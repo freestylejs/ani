@@ -364,6 +364,38 @@ export function spring(options: SpringOptions): Spring {
     return new PhysicalSpring(duration, bounce)
 }
 
+/**
+ * The mass-spring-damper constants of a spring, in the vocabulary of
+ * `follow({ spring })`: `m` mass, `k` stiffness, `c` damping.
+ */
+export interface SpringConstants {
+    readonly m: number
+    readonly k: number
+    readonly c: number
+}
+
+/**
+ * The constants `{ m, k, c }` of the physical spring of `spring` (a `Spring`
+ * or its `{ duration, bounce }` options) carrying `mass` (default 1):
+ * `m = mass`, `k = m·ω₀²`, `c = 2·m·ζ·ω₀`, from the spring's own `omega` and
+ * `zeta`. It is the one conversion between the perceptual and the
+ * mass-spring-damper vocabularies. Throws `ANI_INVALID_CONFIG` for invalid
+ * spring options or a `mass` that is not a finite number > 0.
+ */
+export function springConstants(
+    source: Spring | SpringOptions,
+    mass = 1
+): SpringConstants {
+    const physical = source instanceof PhysicalSpring ? source : spring(source)
+    if (typeof mass !== 'number' || !Number.isFinite(mass) || mass <= 0) {
+        throw invalid(
+            `springConstants mass must be a finite number > 0, received ${String(mass)}.`
+        )
+    }
+    const { omega, zeta } = physical
+    return { m: mass, k: mass * omega * omega, c: 2 * mass * zeta * omega }
+}
+
 /** `settleTime` of a spring, as a free function. */
 export function settleTime(
     s: Spring,

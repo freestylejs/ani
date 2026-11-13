@@ -1,6 +1,17 @@
-import { decay, perceptual, settleTime, spring } from './spring'
+import {
+    decay,
+    perceptual,
+    settleTime,
+    spring,
+    springConstants,
+} from './spring'
 
-export type { SettleTolerance, Spring, SpringOptions } from './spring'
+export type {
+    SettleTolerance,
+    Spring,
+    SpringConstants,
+    SpringOptions,
+} from './spring'
 
 /**
  * Pure numeric physics: the physical spring, its settle time and perceptual
@@ -18,4 +29,6 @@ export const physics = {
     perceptual,
     /** Distance a release coasts at a deceleration rate per millisecond. */
     decay,
+    /** `{ m, k, c }` of a spring, for `follow({ spring })`. */
+    springConstants,
 } as const
