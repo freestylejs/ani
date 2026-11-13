@@ -6928,6 +6928,26 @@ export function createLayoutGroup(
                     continue
                 }
                 const planNode = nodes[i]!
+                // §5.10: a held node's own resize in place before this commit
+                // (its capture already presents another size than the hold
+                // last drew) is real CSS size, taken into the hold as the
+                // held read takes it, with the written pose divided out;
+                // only a change after the capture retargets the size channel
+                const captured = fresh?.rects.get(p) ?? null
+                const drawn = hold.lastDrawn
+                if (
+                    hold.state === 'held' &&
+                    captured &&
+                    drawn &&
+                    (Math.abs(captured.w - drawn.w) > HOLD_SIZE_TOL ||
+                        Math.abs(captured.h - drawn.h) > HOLD_SIZE_TOL)
+                ) {
+                    const pose = writtenPose(p.drive)
+                    hold.size.settleAt(
+                        captured.w / pose.sx,
+                        captured.h / pose.sy
+                    )
+                }
                 const sizeChanged =
                     Math.max(
                         Math.abs(g.a.w - hold.size.targetW),
