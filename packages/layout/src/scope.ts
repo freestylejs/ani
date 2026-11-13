@@ -3118,7 +3118,7 @@ export function createLayoutGroup(
             velocity,
             shiftX: retake ? 0 : rect.x - analytic.x,
             shiftY: retake ? 0 : rect.y - analytic.y,
-            lastDrawn: retake ? rect : analytic,
+            lastDrawn: { ...(retake ? rect : analytic) },
             layoutLeft: holdLayoutLeft,
             layoutTop: holdLayoutTop,
             size,
@@ -3769,13 +3769,16 @@ export function createLayoutGroup(
         frame.forEach((node, i) => {
             node.solved = solved[i]!
         })
-        // the held read compares its next rect with the box this solve wrote
+        // the held read compares its next rect with the box this solve wrote:
+        // a copy, because a held node's drawn box is its reused override
+        // object, which the next solve (a take's, a held read's) rewrites
         frame.forEach((node, i) => {
             const hold = node.p.hold
             const g = node.geometry
             if (!hold || !g) return
             if (!isLiveHold(hold)) return
-            hold.lastDrawn = solved[i]!.drawn
+            const drawn = solved[i]!.drawn
+            hold.lastDrawn = { x: drawn.x, y: drawn.y, w: drawn.w, h: drawn.h }
             hold.lastHX =
                 solved[i]!.drawn.x +
                 g.fx * solved[i]!.drawn.w -
