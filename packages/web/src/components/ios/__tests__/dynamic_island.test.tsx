@@ -69,6 +69,9 @@ function pressEscape(target: EventTarget = document.body) {
 }
 
 it('uncontrolled: the controls drive one persistent shape and report every change', async () => {
+    // the bed's countdown reads wall time (Date.now): pin it, so the shown
+    // remaining time is deterministic under any machine load
+    vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000)
     const mc = createManualClock({ reducedMotion: true })
     const change = vi.fn()
     await render(
