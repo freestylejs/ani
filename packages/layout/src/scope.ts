@@ -76,6 +76,7 @@ import {
     unmapOwn,
     usedOrigin,
 } from './geometry'
+import { HeldSize, HOLD_SIZE_TOL, type TimeOrigin } from './held_size'
 import {
     type AxisScale,
     type KeepAncestor,
@@ -180,8 +181,6 @@ const MAX_SCALE = 50
 const UNOWNED_MAP =
     'a map the engine does not own (a scaled, rotated or skewed ancestor that is not a participant, 3D, or CSS zoom)'
 const IDENTITY_POSE: Pose = { tx: 0, ty: 0, sx: 1, sy: 1 }
-/** One hold-specific size tolerance, in view-space px (§5.10, P4 corrective). */
-const HOLD_SIZE_TOL = 0.5
 /** The origin channels' landing/settle tolerance, in px. */
 const HOLD_ORIGIN_TOL = 0.01
 /** The live scope that owns each registered element (§5.10 concurrency). */
@@ -219,15 +218,6 @@ interface Geometry {
     readonly matrix: Measured['matrix']
     readonly unsupported: string | null
 }
-
-/**
- * A track's time origin (§4.5): the instant its start state (B and its
- * velocity) was true. A number is a pending origin in the clock's `now()`
- * domain: the track's first update advances it by `clock.startDelta(origin)`.
- * `null` is a running time: its start state is the last painted frame, so
- * every update, the first included, advances it by the frame's `dt`.
- */
-type TimeOrigin = number | null
 
 interface DriveFade {
     readonly role: 'lead' | 'follower'
@@ -380,18 +370,8 @@ interface DriveHold {
     /** The element's layout offset at the last geometry read. */
     layoutLeft: number
     layoutTop: number
-    /** The held node's size continuation: its own track, or `null` for a constant size. */
-    sizeTrack: Track | null
-    sizeElapsed: number
-    sizeOrigin: TimeOrigin
-    /** Current size channels and their velocities, in view space. */
-    sizeW: number
-    sizeH: number
-    sizeVW: number
-    sizeVH: number
-    /** A flush updated A's size while the node was held. */
-    sizeTargetW: number
-    sizeTargetH: number
+    /** The held node's size channel: its continuation or a constant size (§5.10). */
+    readonly size: HeldSize
     /** The release origin path; its size channels are unused (the size continuation is). */
     releaseTrack: Track | null
     /** The release origin's own clock, independent of the drive and the size. */
@@ -423,17 +403,10 @@ interface RetakeState {
     readonly takeX: number
     readonly takeY: number
     readonly velocity: LayoutDriveVector
-    readonly sizeTrack: Track | null
-    readonly sizeElapsed: number
-    readonly sizeOrigin: TimeOrigin
+    /** The caught hold's size channel, handed to the new hold. */
+    readonly size: HeldSize
     /** The caught hold's presented state is a painted frame. */
     readonly painted: boolean
-    readonly sizeW: number
-    readonly sizeH: number
-    readonly sizeVW: number
-    readonly sizeVH: number
-    readonly sizeTargetW: number
-    readonly sizeTargetH: number
     readonly drawn: ReadonlyMap<Participant, Box>
     readonly rates: ReadonlyMap<Participant, BoxVelocity>
     readonly tracked: ReadonlySet<Participant>
@@ -1776,14 +1749,14 @@ export function createLayoutGroup(
             box: { x: 0, y: 0, w: 0, h: 0 },
             velocity: { x: 0, y: 0, w: 0, h: 0 },
         })
-        override.box.x = x - fx * hold.sizeW
-        override.box.y = y - fy * hold.sizeH
-        override.box.w = hold.sizeW
-        override.box.h = hold.sizeH
-        override.velocity.x = vx - fx * hold.sizeVW
-        override.velocity.y = vy - fy * hold.sizeVH
-        override.velocity.w = hold.sizeVW
-        override.velocity.h = hold.sizeVH
+        override.box.x = x - fx * hold.size.w
+        override.box.y = y - fy * hold.size.h
+        override.box.w = hold.size.w
+        override.box.h = hold.size.h
+        override.velocity.x = vx - fx * hold.size.vw
+        override.velocity.y = vy - fy * hold.size.vh
+        override.velocity.w = hold.size.vw
+        override.velocity.h = hold.size.vh
         return override
     }
 
@@ -2315,6 +2288,26 @@ export function createLayoutGroup(
         )
     }
 
+    /**
+     * A held read found the layout changed under the hold (§5.10): A and the
+     * presented size are taken from that one read, through the geometry the
+     * flush uses, so a release lands at the re-laid-out box. Every held read
+     * that adopts a layout (a re-layout move, a resize in place, the read
+     * before a release) goes through here.
+     */
+    function adoptPresented(
+        p: Participant,
+        hold: DriveHold,
+        rect: Box,
+        measured: Measured
+    ): Geometry {
+        const g = heldTakeGeometry(p, rect, measured)
+        adoptHeldGeometry(p, g)
+        hold.size.adoptPresented(rect.w, rect.h)
+        hold.size.retarget(g.a.w, g.a.h)
+        return g
+    }
+
     /** The two layout-offset reads a hold needs; counted in `stats`. */
     function readLayoutOffset(element: HTMLElement): [number, number] {
         stats.layoutOffsets += 2
@@ -2375,8 +2368,10 @@ export function createLayoutGroup(
                 ) {
                     const measured = heldRectSupported(p, rect)
                     if (measured !== null) {
-                        const g = heldTakeGeometry(p, rect, measured)
-                        adoptHeldGeometry(p, g)
+                        // a re-layout that moves the box can resize it too
+                        // (a centred element): the hold takes the presented
+                        // size like a resize in place
+                        adoptPresented(p, hold, rect, measured)
                         const dx = layoutLeft - hold.layoutLeft
                         const dy = layoutTop - hold.layoutTop
                         hold.layoutLeft = layoutLeft
@@ -2385,40 +2380,11 @@ export function createLayoutGroup(
                         // the drawn origin stays at H
                         hold.shiftX = deltaX - dx
                         hold.shiftY = deltaY - dy
-                        hold.sizeTargetW = g.a.w
-                        hold.sizeTargetH = g.a.h
-                        // a re-layout that moves the box can resize it too
-                        // (a centred element): the presented size is taken
-                        // into the hold like a resize in place, or the next
-                        // write scales it back to the old size (§5.10)
-                        if (
-                            Math.max(
-                                Math.abs(rect.w - hold.sizeW),
-                                Math.abs(rect.h - hold.sizeH)
-                            ) > HOLD_SIZE_TOL
-                        ) {
-                            hold.sizeTrack = null
-                            hold.sizeElapsed = 0
-                            hold.sizeOrigin = null
-                            hold.sizeW = rect.w
-                            hold.sizeH = rect.h
-                            hold.sizeVW = 0
-                            hold.sizeVH = 0
-                        } else if (!hold.sizeTrack) {
-                            hold.sizeW = rect.w
-                            hold.sizeH = rect.h
-                            hold.sizeVW = 0
-                            hold.sizeVH = 0
-                        }
                         continue
                     }
                 }
             }
-            const sizeError = Math.max(
-                Math.abs(rect.w - hold.sizeW),
-                Math.abs(rect.h - hold.sizeH)
-            )
-            if (sizeError > HOLD_SIZE_TOL) {
+            if (!hold.size.near(rect.w, rect.h)) {
                 const measured = heldRectSupported(p, rect)
                 if (measured === null) {
                     markInvalidated(hold)
@@ -2428,29 +2394,15 @@ export function createLayoutGroup(
                 }
                 // H13-02R: adopt the new A too, not only the presented size;
                 // a release must land at the re-laid-out box and restore it
-                const g = heldTakeGeometry(p, rect, measured)
-                adoptHeldGeometry(p, g)
+                adoptPresented(p, hold, rect, measured)
                 const [layoutLeft, layoutTop] = readLayoutOffset(p.element)
                 hold.layoutLeft = layoutLeft
                 hold.layoutTop = layoutTop
-                hold.sizeTrack = null
-                hold.sizeElapsed = 0
-                hold.sizeOrigin = null
-                hold.sizeW = rect.w
-                hold.sizeH = rect.h
-                hold.sizeVW = 0
-                hold.sizeVH = 0
-                hold.sizeTargetW = g.a.w
-                hold.sizeTargetH = g.a.h
-            } else if (!hold.sizeTrack) {
+            } else if (!hold.size.track) {
                 // one hold size tolerance: a sub-threshold presented size is
                 // snapped into the state so release can finish
-                hold.sizeW = rect.w
-                hold.sizeH = rect.h
-                hold.sizeVW = 0
-                hold.sizeVH = 0
-                hold.sizeTargetW = rect.w
-                hold.sizeTargetH = rect.h
+                hold.size.adoptPresented(rect.w, rect.h)
+                hold.size.retarget(rect.w, rect.h)
                 const g = p.geometry
                 if (
                     g &&
@@ -2459,15 +2411,12 @@ export function createLayoutGroup(
                 ) {
                     const measured = heldRectSupported(p, rect)
                     if (measured !== null) {
-                        const next = heldTakeGeometry(p, rect, measured)
-                        adoptHeldGeometry(p, next)
+                        adoptPresented(p, hold, rect, measured)
                         const [layoutLeft, layoutTop] = readLayoutOffset(
                             p.element
                         )
                         hold.layoutLeft = layoutLeft
                         hold.layoutTop = layoutTop
-                        hold.sizeTargetW = next.a.w
-                        hold.sizeTargetH = next.a.h
                     }
                 }
             }
@@ -2539,20 +2488,6 @@ export function createLayoutGroup(
                 solved: null,
             }
         })
-    }
-
-    /** A held node's current size channels, from its continuation or A. */
-    function sizeOfHold(hold: DriveHold): void {
-        if (!hold.sizeTrack) {
-            hold.sizeVW = 0
-            hold.sizeVH = 0
-            return
-        }
-        const size = trackSize(hold.sizeTrack, hold.sizeElapsed)
-        hold.sizeW = size.w
-        hold.sizeH = size.h
-        hold.sizeVW = size.vw
-        hold.sizeVH = size.vh
     }
 
     /**
@@ -3042,16 +2977,8 @@ export function createLayoutGroup(
                     x: pRate.x + g.fx * pRate.w,
                     y: pRate.y + g.fy * pRate.h,
                 },
-                sizeTrack: existingHold.sizeTrack,
-                sizeElapsed: existingHold.sizeElapsed,
-                sizeOrigin: existingHold.sizeOrigin,
+                size: existingHold.size.clone(),
                 painted: existingHold.painted,
-                sizeW: existingHold.sizeW,
-                sizeH: existingHold.sizeH,
-                sizeVW: existingHold.sizeVW,
-                sizeVH: existingHold.sizeVH,
-                sizeTargetW: existingHold.sizeTargetW,
-                sizeTargetH: existingHold.sizeTargetH,
                 drawn: drawn0,
                 rates: rate0,
                 tracked: tracked0,
@@ -3124,21 +3051,20 @@ export function createLayoutGroup(
             p.drive.track !== null &&
             p.drive.timeline === null &&
             !trackEnded(p.drive.track, p.drive.elapsed)
-        const sizeTrack = retake
-            ? retake.sizeTrack
-            : running
-              ? p.drive!.track
-              : null
-        const size = retake
-            ? {
-                  w: retake.sizeW,
-                  h: retake.sizeH,
-                  vw: retake.sizeVW,
-                  vh: retake.sizeVH,
-              }
-            : sizeTrack
-              ? trackSize(sizeTrack, p.drive!.elapsed)
-              : { w: rect.w, h: rect.h, vw: 0, vh: 0 }
+        const sizeTrack = running ? p.drive!.track : null
+        const size =
+            retake?.size ??
+            new HeldSize({
+                track: sizeTrack,
+                elapsed: p.drive?.elapsed ?? 0,
+                origin: p.drive ? p.drive.origin : clock.now(),
+                ...(sizeTrack
+                    ? trackSize(sizeTrack, p.drive!.elapsed)
+                    : { w: rect.w, h: rect.h, vw: 0, vh: 0 }),
+                targetW: g.a.w,
+                targetH: g.a.h,
+            })
+        size.retarget(g.a.w, g.a.h)
         if (!p.drive) {
             ensureDrive(
                 p,
@@ -3165,19 +3091,7 @@ export function createLayoutGroup(
             lastDrawn: retake ? rect : analytic,
             layoutLeft: holdLayoutLeft,
             layoutTop: holdLayoutTop,
-            sizeTrack,
-            sizeElapsed: retake ? retake.sizeElapsed : (p.drive?.elapsed ?? 0),
-            sizeOrigin: retake
-                ? retake.sizeOrigin
-                : p.drive
-                  ? p.drive.origin
-                  : clock.now(),
-            sizeW: size.w,
-            sizeH: size.h,
-            sizeVW: size.vw,
-            sizeVH: size.vh,
-            sizeTargetW: g.a.w,
-            sizeTargetH: g.a.h,
+            size,
             releaseTrack: null,
             releaseElapsed: 0,
             releaseOrigin: null,
@@ -3213,7 +3127,7 @@ export function createLayoutGroup(
             const b = retake ? retake.drawn.get(parent) : drawnMap.get(parent)
             if (b) return b
             if (parent.hold) {
-                return { w: parent.hold.sizeW, h: parent.hold.sizeH }
+                return { w: parent.hold.size.w, h: parent.hold.size.h }
             }
             return parent.geometry?.a ?? null
         }
@@ -3410,20 +3324,12 @@ export function createLayoutGroup(
             stats.rects += 1
             presented = rect
             const last = hold.lastDrawn
-            const sizeDelta = last
-                ? Math.max(
-                      Math.abs(rect.w - hold.sizeW),
-                      Math.abs(rect.h - hold.sizeH)
-                  )
-                : 0
+            const sizeMoved = last !== null && !hold.size.near(rect.w, rect.h)
             const layoutDelta = Math.max(
                 Math.abs(rect.w - g.a.w),
                 Math.abs(rect.h - g.a.h)
             )
-            if (
-                sizeDelta > HOLD_SIZE_TOL ||
-                (!hold.sizeTrack && layoutDelta > 0.01)
-            ) {
+            if (sizeMoved || (!hold.size.track && layoutDelta > 0.01)) {
                 const measured = heldRectSupported(p, rect)
                 if (measured === null) {
                     markInvalidated(hold)
@@ -3442,19 +3348,7 @@ export function createLayoutGroup(
                     return
                 }
                 // H13-02R: release/landing target from the take read
-                g = heldTakeGeometry(p, rect, measured)
-                adoptHeldGeometry(p, g)
-                if (sizeDelta > HOLD_SIZE_TOL) {
-                    hold.sizeTrack = null
-                    hold.sizeElapsed = 0
-                    hold.sizeOrigin = null
-                    hold.sizeW = rect.w
-                    hold.sizeH = rect.h
-                    hold.sizeVW = 0
-                    hold.sizeVH = 0
-                }
-                hold.sizeTargetW = g.a.w
-                hold.sizeTargetH = g.a.h
+                g = adoptPresented(p, hold, rect, measured)
             }
             if (last) {
                 hold.shiftX = rect.x - last.x
@@ -3480,13 +3374,7 @@ export function createLayoutGroup(
             : hold.hy - hold.shiftY
         if (reduced === 'jump') {
             // jump: land at A with no motion; the size snaps too
-            hold.sizeTrack = null
-            hold.sizeW = target.w
-            hold.sizeH = target.h
-            hold.sizeVW = 0
-            hold.sizeVH = 0
-            hold.sizeTargetW = target.w
-            hold.sizeTargetH = target.h
+            hold.size.settleAt(target.w, target.h)
             hold.releaseTrack = null
             hold.releaseTarget = target
             finishHold(hold, 'ended')
@@ -3494,14 +3382,10 @@ export function createLayoutGroup(
         }
         // the size continuation is independent of the release origin: plan it
         // now if the presented size differs from A beyond the hold tolerance
-        if (
-            !hold.sizeTrack &&
-            (Math.abs(hold.sizeW - target.w) > HOLD_SIZE_TOL ||
-                Math.abs(hold.sizeH - target.h) > HOLD_SIZE_TOL)
-        ) {
+        if (!hold.size.track && !hold.size.near(target.w, target.h)) {
             const motion = motionOf(p, reduced)
             const sizeTrack = createTrack(
-                { x: target.x, y: target.y, w: hold.sizeW, h: hold.sizeH },
+                { x: target.x, y: target.y, w: hold.size.w, h: hold.size.h },
                 target,
                 null,
                 g.fx,
@@ -3511,25 +3395,12 @@ export function createLayoutGroup(
                 null
             )
             if (typeof sizeTrack !== 'string') {
-                hold.sizeTrack = sizeTrack
-                hold.sizeElapsed = 0
-                hold.sizeOrigin = origin
-                hold.sizeTargetW = target.w
-                hold.sizeTargetH = target.h
+                hold.size.continueAlong(sizeTrack, origin, target.w, target.h)
             }
-        } else if (
-            Math.abs(hold.sizeW - target.w) <= HOLD_SIZE_TOL &&
-            Math.abs(hold.sizeH - target.h) <= HOLD_SIZE_TOL
-        ) {
-            hold.sizeTrack = null
-            hold.sizeW = target.w
-            hold.sizeH = target.h
-            hold.sizeVW = 0
-            hold.sizeVH = 0
-            hold.sizeTargetW = target.w
-            hold.sizeTargetH = target.h
+        } else if (hold.size.near(target.w, target.h)) {
+            hold.size.settleAt(target.w, target.h)
         }
-        const size = { w: hold.sizeW, h: hold.sizeH }
+        const size = { w: hold.size.w, h: hold.size.h }
         const before: Box = {
             x: originX - g.fx * size.w,
             y: originY - g.fy * size.h,
@@ -3558,8 +3429,8 @@ export function createLayoutGroup(
         }
         const moving =
             speed > 1e-9 ||
-            Math.abs(hold.sizeVW) > 1e-6 ||
-            Math.abs(hold.sizeVH) > 1e-6
+            Math.abs(hold.size.vw) > 1e-6 ||
+            Math.abs(hold.size.vh) > 1e-6
         const motion = motionOf(p, reduced)
         const refusal: { settle: number | null } = { settle: null }
         const track = createTrack(
@@ -3601,13 +3472,7 @@ export function createLayoutGroup(
             }
             hold.releaseTrack = null
             hold.releaseTarget = target
-            hold.sizeTrack = null
-            hold.sizeW = target.w
-            hold.sizeH = target.h
-            hold.sizeVW = 0
-            hold.sizeVH = 0
-            hold.sizeTargetW = target.w
-            hold.sizeTargetH = target.h
+            hold.size.settleAt(target.w, target.h)
             finishHold(hold, 'ended')
             return
         }
@@ -3815,9 +3680,9 @@ export function createLayoutGroup(
                 const hold = node.p.hold
                 if (!hold) continue
                 hold.painted = true
-                if (hold.sizeTrack) {
-                    hold.sizeElapsed += advanceOf(hold.sizeOrigin, dt)
-                    hold.sizeOrigin = null
+                if (hold.size.track) {
+                    hold.size.elapsed += advanceOf(hold.size.origin, dt)
+                    hold.size.origin = null
                 }
                 if (hold.releaseTrack) {
                     hold.releaseElapsed += advanceOf(hold.releaseOrigin, dt)
@@ -3841,7 +3706,7 @@ export function createLayoutGroup(
         }
         for (const node of frame) {
             const hold = node.p.hold
-            if (hold) sizeOfHold(hold)
+            if (hold) hold.size.sample()
         }
         // a follower whose lead left the frame stays where it is
         for (const node of frame) {
@@ -3943,19 +3808,8 @@ export function createLayoutGroup(
                 if (hold.state === 'held') {
                     // normalize a sub-threshold size so release can finish
                     const target = node.geometry.a
-                    if (
-                        Math.abs(hold.sizeW - target.w) <= HOLD_SIZE_TOL &&
-                        Math.abs(hold.sizeH - target.h) <= HOLD_SIZE_TOL
-                    ) {
-                        hold.sizeTrack = null
-                        hold.sizeElapsed = 0
-                        hold.sizeOrigin = null
-                        hold.sizeW = target.w
-                        hold.sizeH = target.h
-                        hold.sizeVW = 0
-                        hold.sizeVH = 0
-                        hold.sizeTargetW = target.w
-                        hold.sizeTargetH = target.h
+                    if (hold.size.near(target.w, target.h)) {
+                        hold.size.settleAt(target.w, target.h)
                     }
                     queuePose(node, solved[i]!)
                     running = true
@@ -3970,23 +3824,12 @@ export function createLayoutGroup(
                     trackEnded(hold.releaseTrack, hold.releaseElapsed)
                 // one hold size tolerance: snap a sub-threshold difference and
                 // let the same value decide the finish, so the clock can stop
-                const sizeClose =
-                    Math.abs(hold.sizeW - target.w) <= HOLD_SIZE_TOL &&
-                    Math.abs(hold.sizeH - target.h) <= HOLD_SIZE_TOL
-                if (sizeClose) {
-                    hold.sizeTrack = null
-                    hold.sizeElapsed = 0
-                    hold.sizeOrigin = null
-                    hold.sizeW = target.w
-                    hold.sizeH = target.h
-                    hold.sizeVW = 0
-                    hold.sizeVH = 0
-                    hold.sizeTargetW = target.w
-                    hold.sizeTargetH = target.h
+                if (hold.size.near(target.w, target.h)) {
+                    hold.size.settleAt(target.w, target.h)
                 }
                 const sizeEnded =
-                    !hold.sizeTrack ||
-                    trackEnded(hold.sizeTrack, hold.sizeElapsed)
+                    !hold.size.track ||
+                    trackEnded(hold.size.track, hold.size.elapsed)
                 const hx =
                     solved[i]!.drawn.x +
                     g.fx * solved[i]!.drawn.w -
@@ -4001,8 +3844,8 @@ export function createLayoutGroup(
                     sizeEnded &&
                     Math.abs(hx) <= HOLD_ORIGIN_TOL &&
                     Math.abs(hy) <= HOLD_ORIGIN_TOL &&
-                    Math.abs(hold.sizeW - target.w) <= HOLD_ORIGIN_TOL &&
-                    Math.abs(hold.sizeH - target.h) <= HOLD_ORIGIN_TOL &&
+                    Math.abs(hold.size.w - target.w) <= HOLD_ORIGIN_TOL &&
+                    Math.abs(hold.size.h - target.h) <= HOLD_ORIGIN_TOL &&
                     !ancestor &&
                     !hasLiveResiduals(hold)
                 ) {
@@ -6956,32 +6799,26 @@ export function createLayoutGroup(
                 const planNode = nodes[i]!
                 const sizeChanged =
                     Math.max(
-                        Math.abs(g.a.w - hold.sizeTargetW),
-                        Math.abs(g.a.h - hold.sizeTargetH)
+                        Math.abs(g.a.w - hold.size.targetW),
+                        Math.abs(g.a.h - hold.size.targetH)
                     ) > HOLD_SIZE_TOL
                 if (sizeChanged || planNode.optionsChanged) {
                     const pinned =
                         (p.options.layout ?? true) === 'position' ||
                         reducedNow === 'jump'
                     if (pinned) {
-                        hold.sizeTrack = null
-                        hold.sizeElapsed = 0
-                        hold.sizeOrigin = null
-                        hold.sizeW = g.a.w
-                        hold.sizeH = g.a.h
-                        hold.sizeVW = 0
-                        hold.sizeVH = 0
+                        hold.size.settleAt(g.a.w, g.a.h)
                     } else {
                         const motion = motionOf(p, reducedNow)
                         const moving =
-                            Math.abs(hold.sizeVW) > 1e-6 ||
-                            Math.abs(hold.sizeVH) > 1e-6
+                            Math.abs(hold.size.vw) > 1e-6 ||
+                            Math.abs(hold.size.vh) > 1e-6
                         // §4.5: a size continuation keeps its time origin;
                         // a new one starts from rest now
                         const origin: TimeOrigin =
-                            hold.sizeTrack === null
+                            hold.size.track === null
                                 ? clock.now()
-                                : hold.sizeOrigin
+                                : hold.size.origin
                         const refusal: { settle: number | null } = {
                             settle: null,
                         }
@@ -6989,16 +6826,16 @@ export function createLayoutGroup(
                             {
                                 x: g.a.x,
                                 y: g.a.y,
-                                w: hold.sizeW,
-                                h: hold.sizeH,
+                                w: hold.size.w,
+                                h: hold.size.h,
                             },
                             g.a,
                             moving
                                 ? {
                                       x: 0,
                                       y: 0,
-                                      w: hold.sizeVW,
-                                      h: hold.sizeVH,
+                                      w: hold.size.vw,
+                                      h: hold.size.vh,
                                   }
                                 : null,
                             g.fx,
@@ -7021,36 +6858,21 @@ export function createLayoutGroup(
                             }
                             // a size refusal snaps the size channel to A; the
                             // hold itself continues (the policy never ends it)
-                            hold.sizeTrack = null
-                            hold.sizeElapsed = 0
-                            hold.sizeOrigin = null
-                            hold.sizeW = g.a.w
-                            hold.sizeH = g.a.h
-                            hold.sizeVW = 0
-                            hold.sizeVH = 0
+                            hold.size.settleAt(g.a.w, g.a.h)
                         } else {
-                            hold.sizeTrack = track
-                            hold.sizeElapsed = 0
-                            hold.sizeOrigin = origin
+                            hold.size.continueAlong(track, origin, g.a.w, g.a.h)
                         }
                     }
-                    hold.sizeTargetW = g.a.w
-                    hold.sizeTargetH = g.a.h
+                    hold.size.retarget(g.a.w, g.a.h)
                 } else if (
-                    Math.abs(hold.sizeW - g.a.w) <= HOLD_SIZE_TOL &&
-                    Math.abs(hold.sizeH - g.a.h) <= HOLD_SIZE_TOL &&
-                    (hold.sizeTrack !== null ||
-                        Math.abs(hold.sizeW - g.a.w) > 0 ||
-                        Math.abs(hold.sizeH - g.a.h) > 0)
+                    hold.size.near(g.a.w, g.a.h) &&
+                    (hold.size.track !== null ||
+                        hold.size.w !== g.a.w ||
+                        hold.size.h !== g.a.h)
                 ) {
                     // one size tolerance: normalize a sub-threshold difference so
                     // release can reach its finish and the clock can stop
-                    hold.sizeW = g.a.w
-                    hold.sizeH = g.a.h
-                    hold.sizeVW = 0
-                    hold.sizeVH = 0
-                    hold.sizeTargetW = g.a.w
-                    hold.sizeTargetH = g.a.h
+                    hold.size.snapNear(g.a.w, g.a.h)
                 }
                 if (hold.state !== 'held') {
                     const target = hold.releaseTarget
@@ -7284,8 +7106,8 @@ export function createLayoutGroup(
                             ? (fresh?.rects.get(p.parent) ??
                                   (p.parent.hold
                                       ? {
-                                            w: p.parent.hold.sizeW,
-                                            h: p.parent.hold.sizeH,
+                                            w: p.parent.hold.size.w,
+                                            h: p.parent.hold.size.h,
                                         }
                                       : (p.parent.geometry?.a ?? null)))
                             : null
