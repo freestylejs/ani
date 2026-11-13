@@ -72,7 +72,7 @@ group.play({
 
 -   `seek(time)` clamps to `[0, duration]`, pauses the group at that group time and notifies once. It does nothing before the first `play()`.
 -   `reset()` returns to `IDLE` and drops every value (`count` is `0` again).
--   `dispose()` leaves the clock, drops bindings and listeners and is idempotent.
+-   `dispose()` leaves the clock, drops bindings and listeners and is idempotent. The read-only `disposed` is `true` afterwards.
 
 #### Binding elements
 
@@ -178,6 +178,7 @@ interface RafGroup<G extends Groupable> {
   seek(time: number): void;
   reset(): void;
   dispose(): void;
+  readonly disposed: boolean;
   valueAt(index: number): Readonly<AniGroup<G>> | null;
   bind(
     targets: ArrayLike<{ style: CSSStyleDeclaration }>,

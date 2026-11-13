@@ -100,6 +100,8 @@ export interface Follower<G extends Record<string, number>> {
     onUpdate(listener: (frame: FollowFrame<G>) => void): () => void
     /** Stops the motion and drops bindings and listeners. Idempotent. */
     dispose(): void
+    /** `true` once `dispose()` ran. */
+    readonly disposed: boolean
 }
 
 const DEFAULT_SPRING: FollowSpring = { m: 1, k: 170, c: 26 }
@@ -396,6 +398,11 @@ class FollowerImpl<G extends Record<string, number>>
         return () => {
             this._listeners.delete(listener)
         }
+    }
+
+    /** `true` once `dispose()` ran. */
+    get disposed(): boolean {
+        return this._disposed
     }
 
     dispose(): void {

@@ -420,7 +420,7 @@ full.
 ## Presence and View Transitions
 
 - `createPresence(element, motion, options?)` gives one element an enter and an exit, with a
-  watchdog. While it exits, the participants at or inside that element count as exiting for a
+  watchdog; its `disposed` is `true` once `dispose()` ran. While it exits, the participants at or inside that element count as exiting for a
   `layoutId` handoff and crossfade.
 - `viewTransition(update, { share, types, motion })`, `shareElement(element, id)` and
   `retimeViewTransition(motion, names?)` wrap the browser's View Transitions for discrete swaps

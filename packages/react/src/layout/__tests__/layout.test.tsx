@@ -141,6 +141,9 @@ vi.mock('@freestylejs/ani-layout', async (original) => {
                     fake.calls.push('dispose')
                     fake.disposed = true
                 },
+                get disposed() {
+                    return fake.disposed
+                },
                 stats: {
                     captures: 0,
                     reads: 0,

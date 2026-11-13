@@ -167,6 +167,7 @@ Only a root `loop(child, Infinity)` is supported: the child is compiled once and
 | `finish()` | Jumps to the end: status `ENDED`, result `'ended'`. Throws for `repeat: Infinity`. |
 | `reset()` / `cancel()` | Cancels the native animations: status `IDLE`, result `'reset'`. |
 | `dispose()` | `cancel()` and drops the listeners. Further `play()` resolves `'disposed'`. Idempotent. |
+| `disposed` | Read-only; `true` once `dispose()` ran. |
 | `onStatus(listener)` | Called on every status change. Returns an unsubscribe function. |
 | `status` | `'IDLE'`, `'PLAYING'`, `'PAUSED'` or `'ENDED'`. |
 | `duration` | Seconds of one run, without delay or stagger. |
