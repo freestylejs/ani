@@ -115,8 +115,8 @@
         "detail": "§7.5/§9.1: ANI_DEV_LAYOUT_MOVER_HEADROOM, stats.lastMovers and the 80 % headroom warning are specified as \"planned (task 3.E), not emitted yet\"; nothing implements or tests them.",
         "owner": "3.E (director)",
         "rules": ["§7.5-11", "§9.1-04"],
-        "status": "open",
-        "ruling": "2026-11-14: implemented on feat/ani-pg-p3e (2b8562b: stats.lastMovers, metrics movers/maxNodes, ANI_DEV_LAYOUT_MOVER_HEADROOM, caps.test rows); the rules map to those rows at the P3 merge."
+        "status": "resolved",
+        "ruling": "2026-11-14: implemented on feat/ani-pg-p3e (2b8562b: stats.lastMovers, metrics movers/maxNodes, ANI_DEV_LAYOUT_MOVER_HEADROOM, caps.test rows); the rules map to those rows at the P3 merge. Resolved 2026-11-14 (P3 merge, feat/ani-pg-p3): §7.5-11 and §9.1-04 map to caps.test.ts \"§9.1 maxNodes headroom (3.E)\" rows (lastMovers and metrics, the 80 % warning once per scope, holds and riders counted)."
     },
     {
         "id": "F-12",

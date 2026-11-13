@@ -133,6 +133,11 @@ export interface LayoutStats {
     readonly tracks: number
     /** Live drive holds (§5.10). */
     readonly holds: number
+    /**
+     * The visible movers the last flush counted against `maxNodes`, held ones
+     * included (§9.1): its headroom is `maxNodes − lastMovers`.
+     */
+    readonly lastMovers: number
 }
 
 export interface LayoutGroup extends LayoutDrive {
@@ -197,6 +202,10 @@ export interface LayoutDiagnosticMetrics {
     readonly rectReads: number
     readonly styleReads: number
     readonly springSettleMs: number | null
+    /** The visible movers this flush counted against `maxNodes` (0 outside a flush). */
+    readonly movers: number
+    /** The scope's mover budget: headroom is `maxNodes − movers` (§9.1). */
+    readonly maxNodes: number
 }
 
 export interface LayoutDiagnostic {

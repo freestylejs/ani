@@ -1089,7 +1089,7 @@ interface LayoutStats {
   readonly parents: number    // offsetParent reads of the viewport-fixed test (§5.8)
   readonly tracks: number     // running tracks
   readonly holds: number      // live holds
-  readonly lastMovers: number // planned (task 3.E), not shipped: visible movers the last flush planned (§9.1 headroom)
+  readonly lastMovers: number // visible movers the last flush planned (§9.1 `maxNodes` headroom)
 }
 
 interface LayoutGroup extends LayoutDrive {
@@ -1156,8 +1156,8 @@ interface LayoutDiagnostic {
     readonly rectReads: number
     readonly styleReads: number
     readonly springSettleMs: number | null
-    readonly movers: number           // planned (task 3.E), not shipped: visible movers planned by this flush (0 outside a flush)
-    readonly maxNodes: number         // planned (task 3.E), not shipped: the scope's mover budget; headroom = maxNodes − movers
+    readonly movers: number           // visible movers planned by this flush (0 outside a flush)
+    readonly maxNodes: number         // the scope's mover budget; headroom = maxNodes − movers
   }
   readonly error?: unknown
 }
@@ -1344,7 +1344,7 @@ subject with the same problem warns again; the first warning never masks a later
 | `ANI_DEV_LAYOUT_UNSUPPORTED` | A participant snapped `'unsupported'` (§4.2, §9.1); the message names the cause | participant |
 | `ANI_DEV_LAYOUT_SPRING_TIMEOUT` | A spring's settle exceeds 10 s (§5.3) | participant |
 | `ANI_DEV_LAYOUT_MOVER_CAP` / `ANI_DEV_LAYOUT_PARTICIPANT_CAP` | A flush exceeded `maxNodes` / `maxParticipants` (§9.1) | scope |
-| `ANI_DEV_LAYOUT_MOVER_HEADROOM` | Planned (task 3.E), not emitted yet: a flush planned ≥ 80 % of `maxNodes` visible movers (§9.1) | scope |
+| `ANI_DEV_LAYOUT_MOVER_HEADROOM` | A flush planned ≥ 80 % of `maxNodes` visible movers (§9.1) | scope |
 | `ANI_DEV_LAYOUT_DUPLICATE_ID` | Two live participants share one `layoutId` (§5.8) | scope and `layoutId` |
 | `ANI_DEV_LAYOUT_PRESENCE_OPACITY` | A presence animates `opacity` on a `layoutId` participant, so the handoff has no crossfade (§5.8) | participant |
 | `ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER` | A crossfade was skipped for focus (§8) | follower |
@@ -1438,7 +1438,7 @@ they observe and read nothing and production read counts stay exact.
 | No valid before-box (no capture, an aged capture, or a node without a valid B in a fresh capture) | flush; frame marker (§4.1) | §4.4 | `'stale'`; `capture-less-flush` / `capture-aged` |
 | Both boxes outside the viewport ± 10 % (the union of B and A) | plan | that node jumps, uncounted toward `maxNodes`; under a moving ancestor it is still counter-projected | `'culled'` (silent) |
 | Visible movers exceed `maxNodes` | plan | the whole flush snaps (all-or-nothing: no partial animation) | status `'capped'`; `mover-cap` |
-| Visible movers reach 80 % of `maxNodes` | plan | animates normally | planned (task 3.E), not shipped: `stats.lastMovers` and diagnostics `metrics.movers`/`maxNodes` show the headroom; development warning `ANI_DEV_LAYOUT_MOVER_HEADROOM` |
+| Visible movers reach 80 % of `maxNodes` | plan | animates normally | `stats.lastMovers` and diagnostics `metrics.movers`/`maxNodes` show the headroom; development warning `ANI_DEV_LAYOUT_MOVER_HEADROOM` |
 | Connected participants exceed `maxParticipants` | count, before any read | capture and flush read nothing; the whole flush snaps | status `'capped'`; `participant-cap` |
 | A map the engine does not own on a participant (box-changing rotation or skew, 3D, `zoom`) | support check (§4.2) | that subtree snaps to A | `'unsupported'`; `unsupported-geometry` |
 | Rotate, skew or a non-translation transform in computed values, an unparseable transform or authored value, a CSS transition or animation on `translate`/`scale` (§6), zero size, `display: contents`/`inline`, a size change beyond 50× | computed-value classifier on active nodes | that subtree snaps | `'unsupported'` |
@@ -1500,6 +1500,24 @@ opacity 0 (and `inert`) at its presented box until presence unmounts it. Under `
 the pair's clamped timeline is the lead's: the follower and the participants counter-projected
 through it draw at that track for the whole fade, so a per-participant clamp never moves a layer of
 the pair to a different timeline.
+
+### 9.5 Retention
+
+A scope keeps no participant, and so no element, past these points:
+
+| When | What the scope still holds of a participant that left |
+|---|---|
+| it leaves (`remove`, document mismatch) | the open capture and the participant tree only, for the flush that consumes the departure, which needs its scroll containers (§5.8). A support pass that holds it can never verify again (§4.1: the registry no longer yields it), so it is dropped at once, which changes no outcome. |
+| that flush ends | nothing. Its capture is consumed, the participant tree is rebuilt without it, and it is deleted from both capture-scratch slots and from the layer memo of a finished frame. |
+| the last participant leaves, or `dispose()` | nothing at all. Every scratch and cache is released, so a disposed group that the application still references keeps no element alive, even when it is disposed mid-run. |
+
+A `layoutId` lead that leaves keeps its last presented box, velocity, radius and scroll containers
+(not the element itself) for `retain` seconds (§5.8). Gate: browser `layout_soak` (Chromium).
+`ENGINE` runs 3 000 mount/unmount/reorder cycles on one group, then a departure at rest, the last
+departure, and a mid-run `dispose()`. `REACT` runs 900 StrictMode commits through the adapter, then
+the last item leaving and the root unmounting. Both assert zero detached participant elements at
+each point (heap snapshot), unchanged DOM node and listener counts across the churn, and a heap
+plateau. A mutant of each release step fails it.
 
 ## 10. WAAPI engine (`engine: 'waapi'`)
 
@@ -1755,7 +1773,11 @@ Cost gates, measured by the harness:
   `(p95(held frame) − p95(no-hold frame)) / held count`. The absolute total-frame G8 gate is unchanged.
 - Read counts are exact: a commit reads ≤ 2N rects and 2N layout-size pairs, plus the computed
   values of §4.1 and §4.3; steady frames read zero; `stats` counts every production read (the
-  development checks of §7.5 are outside the counts).
+  development checks of §7.5 are outside the counts). Gate (Tier 0, production build, Chromium and
+  WebKit, every change): browser `tier0:N30`, `N300` and `N2000` assert the exact floor, counted
+  at the DOM API and by `stats` alike, and that a steady frame reads nothing and rewrites no
+  unchanged declaration; `tier0:REACT_COMMIT` holds a React layout commit to two layouts and two
+  style recalculations (Chromium).
 
 **Certification instrument (D9, 2026-10-28).** The cost gates are decided on one pinned
 environment, and every bench report records its fingerprint. The original P0/P1 instrument

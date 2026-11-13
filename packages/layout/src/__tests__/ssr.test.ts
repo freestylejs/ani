@@ -28,6 +28,7 @@ describe('layout package without DOM', () => {
             parents: 0,
             tracks: 0,
             holds: 0,
+            lastMovers: 0,
         })
         group.dispose()
         await expect(group.flush()).resolves.toMatchObject({

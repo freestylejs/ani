@@ -172,6 +172,8 @@ import type {
 
 const DEFAULT_THRESHOLD = 1
 const DEFAULT_MAX_NODES = 300
+/** The share of `maxNodes` from which a flush's movers warn about headroom (§9.1). */
+const MOVER_HEADROOM = 0.8
 /** The owned declarations of a drive with no extra property. */
 const POSE_ONLY: readonly string[] = POSE_PROPERTIES
 const DEFAULT_MAX_PARTICIPANTS = 2000
@@ -489,6 +491,8 @@ interface Capture {
      */
     support: {
         readonly list: readonly Participant[]
+        /** `list`'s positions, to tell whether a participant is in the pass. */
+        readonly index: ReadonlyMap<Participant, number>
         readonly parents: readonly number[]
         readonly rects: readonly Box[]
         readonly offsets: readonly (readonly [number, number])[]
@@ -544,6 +548,13 @@ interface ParticipantTree {
 
 const NO_ANCESTRY: ReadonlyMap<Participant, Matrix> = new Map()
 const NO_FLAT: ReadonlyMap<Participant, HTMLElement | null> = new Map()
+
+/** Deletes the participants that left from a participant-keyed scratch. */
+function deleteRemoved(
+    keyed: Map<Participant, unknown> | Set<Participant>
+): void {
+    for (const p of keyed.keys()) if (p.removed) keyed.delete(p)
+}
 const NO_WANTED: readonly boolean[] = []
 
 function sameMatrix(a: Matrix, b: Matrix): boolean {
@@ -1100,6 +1111,8 @@ export function createLayoutGroup(
     const captureScratch: (CaptureScratch | null)[] = [null, null]
     let captureScratchSlot = 0
     let lastSupportSlot: number | null = null
+    /** A participant left since the capture scratch last forgot departures. */
+    let scratchHoldsDeparted = false
     function captureScratchFor(): CaptureScratch {
         let slot = captureScratchSlot
         if (slot === lastSupportSlot) slot ^= 1
@@ -1209,6 +1222,8 @@ export function createLayoutGroup(
         probes: 0,
         parents: 0,
         tracks: 0,
+        /** The visible movers the last flush counted against `maxNodes` (§9.1). */
+        lastMovers: 0,
     }
 
     /* ─────────────────── diagnostics (§7.2, §9.2) ─────────────────── */
@@ -1216,6 +1231,8 @@ export function createLayoutGroup(
     const scopeId = nextLayoutScopeId()
     /** The connected participants of the last pass. */
     let participants = 0
+    /** The visible movers this flush counted against `maxNodes`; 0 outside a flush. */
+    let flushMovers = 0
     /** Reads at the start of the current capture, flush or frame. */
     let readsAt = { rects: 0, styles: 0 }
     /** The id of the flush or frame being executed, for its diagnostics. */
@@ -1247,6 +1264,8 @@ export function createLayoutGroup(
             rectReads: stats.rects - readsAt.rects,
             styleReads: stats.styles - readsAt.styles,
             springSettleMs,
+            movers: inTransaction ? flushMovers : 0,
+            maxNodes,
         }
     }
 
@@ -4677,6 +4696,7 @@ export function createLayoutGroup(
             failing.size === 0
                 ? {
                       list,
+                      index: pass.index,
                       parents,
                       rects,
                       offsets,
@@ -5084,6 +5104,7 @@ export function createLayoutGroup(
         const id = nextLayoutRunId()
         runId = id
         readsAt = { rects: stats.rects, styles: stats.styles }
+        flushMovers = 0
         inTransaction = true
         buffered = []
         deferDepth += 1
@@ -5115,8 +5136,12 @@ export function createLayoutGroup(
             if (deferDepth === 0) flushDeferred()
             touched = null
             inTransaction = false
+            flushMovers = 0
             focusAverted = null
             runId = null
+            // the capture that saw a departure is consumed (§9.5 Retention)
+            if (registry.size === 0) releaseScratch()
+            else if (scratchHoldsDeparted) forgetDeparted()
         }
     }
 
@@ -6336,6 +6361,23 @@ export function createLayoutGroup(
                 snapped: cappedSnaps,
                 degraded: [],
             }
+        }
+
+        // §9.1: the visible movers this flush counted against maxNodes (the
+        // plan's and the held ones), and its headroom
+        flushMovers = result.movers + holdMoverIndices.size
+        stats.lastMovers = flushMovers
+        if (
+            DEV &&
+            result.status !== 'capped' &&
+            flushMovers > 0 &&
+            flushMovers >= MOVER_HEADROOM * maxNodes
+        ) {
+            warn(
+                'ANI_DEV_LAYOUT_MOVER_HEADROOM',
+                devSubject,
+                `a flush moved ${flushMovers} visible participants, at least 80 % of maxNodes (${maxNodes}); past ${maxNodes} the whole change jumps instead of animating. Narrow the scope (one LayoutGroup per region) or raise maxNodes after measuring on your slowest device.`
+            )
         }
 
         // 3. outcome
@@ -8293,6 +8335,7 @@ export function createLayoutGroup(
         forgetCaptured(p)
         stopParticipantDrive(p, true)
         participants = connectedParticipants().length
+        releaseDeparted(p)
         diagnose('document-mismatch', 'finish', { element: p.element })
     }
 
@@ -8313,6 +8356,56 @@ export function createLayoutGroup(
         stopParticipantDrive(p, true)
         p.lastBox = null
         p.geometry = null
+    }
+
+    /**
+     * §9.5 Retention: a participant that left is kept by no cache past the
+     * flush that consumes its departure. A support pass that holds it can
+     * never verify again (the registry no longer yields it), so dropping it
+     * at once changes no outcome. The open capture keeps it for that flush
+     * (its scroll containers, §5.8), which rebuilds the participant tree and
+     * forgets it in the capture scratch. An empty scope keeps none at all.
+     */
+    function releaseDeparted(p: Participant): void {
+        if (lastSupport?.index.has(p)) {
+            lastSupport = null
+            lastSupportSlot = null
+        }
+        scratchHoldsDeparted = true
+        dropStaleLayers()
+        if (registry.size === 0 && !inTransaction) releaseScratch()
+    }
+
+    /** The layer memo of a frame array that is no longer the frame is dead. */
+    function dropStaleLayers(): void {
+        if (epochs !== null && epochs.at !== frame) epochs = null
+    }
+
+    /** Deletes departed participants from both capture scratch slots. */
+    function forgetDeparted(): void {
+        scratchHoldsDeparted = false
+        dropStaleLayers()
+        for (const scratch of captureScratch) {
+            if (!scratch) continue
+            deleteRemoved(scratch.rectsMap)
+            deleteRemoved(scratch.unsupportedMap)
+            deleteRemoved(scratch.radiusMap)
+            deleteRemoved(scratch.added)
+            deleteRemoved(scratch.scrolling)
+            deleteRemoved(scratch.flat)
+        }
+    }
+
+    /** Drops every scratch and cache reference to participants. */
+    function releaseScratch(): void {
+        scratchHoldsDeparted = false
+        captureScratch[0] = null
+        captureScratch[1] = null
+        lastTree = null
+        lastSupport = null
+        lastSupportSlot = null
+        epochs = null
+        flushScratch.lastParent.length = 0
     }
 
     /** A participant whose identity ended has no B in the open capture. */
@@ -8485,6 +8578,7 @@ export function createLayoutGroup(
                         })
                     }, [self])
                 }
+                releaseDeparted(self)
             }
         },
 
@@ -8583,6 +8677,7 @@ export function createLayoutGroup(
                 retained.clear()
                 resting.clear()
                 touched = null
+                releaseScratch()
                 stats.tracks = 0
             }
         },
@@ -8608,6 +8703,7 @@ export function createLayoutGroup(
                 tracks: stats.tracks,
                 holds: [...registry.values()].filter((p) => isLiveHold(p.hold))
                     .length,
+                lastMovers: stats.lastMovers,
             }
         },
     }

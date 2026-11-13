@@ -1,9 +1,25 @@
+import type {
+    AllocationReport,
+    DomCounters,
+    GcReport,
+    RetainedReport,
+} from '../memory_probe'
+
 declare global {
     interface Window {
         /** Exposed by `run.ts`: V8 heap in bytes after two forced GCs. */
         aniHeapUsed(): Promise<number>
         /** Exposed by `run.ts`: CDP `LayoutCount` of this page. */
         aniLayoutCount(): Promise<number>
+        /** Exposed by `run.ts`: CDP `LayoutCount` and `RecalcStyleCount`. */
+        aniRenderingCounts(): Promise<{ layouts: number; recalcs: number }>
+        /** Exposed by `run.ts` (`memory_probe.ts`); Chromium only. */
+        aniDomCounters(): Promise<DomCounters>
+        aniRetained(match: string, pathCount: number): Promise<RetainedReport>
+        aniAllocationStart(samplingInterval: number): Promise<void>
+        aniAllocationStop(): Promise<AllocationReport>
+        aniGcTraceStart(): Promise<void>
+        aniGcTraceStop(): Promise<GcReport>
     }
 }
 
@@ -178,4 +194,23 @@ export const host = {
     heapUsed: (): Promise<number> => window.aniHeapUsed(),
     /** Layouts this page has run so far. */
     layoutCount: (): Promise<number> => window.aniLayoutCount(),
+    /** Layouts and style recalculations this page has run so far (Chromium). */
+    renderingCounts: (): Promise<{ layouts: number; recalcs: number }> =>
+        window.aniRenderingCounts(),
+    /** DOM documents, nodes and listeners alive after two GCs (Chromium). */
+    domCounters: (): Promise<DomCounters> => window.aniDomCounters(),
+    /**
+     * Detached elements alive after two GCs whose snapshot name contains
+     * `match` (an id or class), with the retaining paths of the first
+     * `pathCount` (Chromium).
+     */
+    retained: (match: string, pathCount = 2): Promise<RetainedReport> =>
+        window.aniRetained(match, pathCount),
+    /** Starts sampling allocation, collected objects included (Chromium). */
+    allocationStart: (samplingInterval = 256): Promise<void> =>
+        window.aniAllocationStart(samplingInterval),
+    allocationStop: (): Promise<AllocationReport> => window.aniAllocationStop(),
+    /** Starts tracing GC events (Chromium). */
+    gcTraceStart: (): Promise<void> => window.aniGcTraceStart(),
+    gcTraceStop: (): Promise<GcReport> => window.aniGcTraceStop(),
 }

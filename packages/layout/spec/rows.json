@@ -3505,9 +3505,14 @@
     {
         "id": "§7.5-11",
         "section": "7.5",
-        "quote": "| `ANI_DEV_LAYOUT_MOVER_HEADROOM` | Planned (task 3.E), not emitted yet: a flush planned ≥ 80 % of `maxNodes`",
-        "rows": [],
-        "note": "finding F-11"
+        "quote": "| `ANI_DEV_LAYOUT_MOVER_HEADROOM` | A flush planned ≥ 80 % of `maxNodes` visible movers (§9.1) | scope |",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/caps.test.ts",
+                "name": "at 80 % of maxNodes the flush still animates and warns once per scope"
+            }
+        ],
+        "fit": "direct"
     },
     {
         "id": "§7.5-12",
@@ -3874,9 +3879,22 @@
     {
         "id": "§9.1-04",
         "section": "9.1",
-        "quote": "| Visible movers reach 80 % of `maxNodes` | plan | animates normally | planned (task 3.E), not shipped:",
-        "rows": [],
-        "note": "finding F-11"
+        "quote": "| Visible movers reach 80 % of `maxNodes` | plan | animates normally | `stats.lastMovers` and diagnostics",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/caps.test.ts",
+                "name": "stats.lastMovers and the metrics report the movers a flush counted and the budget"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/caps.test.ts",
+                "name": "at 80 % of maxNodes the flush still animates and warns once per scope"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/caps.test.ts",
+                "name": "a live hold and its riders count as movers"
+            }
+        ],
+        "fit": "direct"
     },
     {
         "id": "§9.1-05",
@@ -4246,6 +4264,20 @@
             {
                 "vitest": "packages/layout/src/__tests__/crossfade_reduced.test.ts",
                 "name": "finishes a running crossfade when the clock turns jump on"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
+        "id": "§9.5-01",
+        "section": "9.5",
+        "quote": "| it leaves (`remove`, document mismatch) | the open capture and the participant tree only",
+        "rows": [
+            {
+                "browser": "layout_soak:ENGINE"
+            },
+            {
+                "browser": "layout_soak:REACT"
             }
         ],
         "fit": "direct"

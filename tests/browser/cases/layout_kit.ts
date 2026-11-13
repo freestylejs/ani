@@ -181,3 +181,78 @@ export function silenceWarnings(): {
         },
     }
 }
+
+/** A 900 × 700 positioned stage on a zero-margin body, for a case's nodes. */
+export function stage(): HTMLElement {
+    document.body.style.margin = '0'
+    const root = document.createElement('div')
+    root.style.cssText = 'position: relative; width: 900px; height: 700px;'
+    document.body.append(root)
+    return root
+}
+
+/** Bytes as KiB, one decimal. */
+export function kib(bytes: number): string {
+    return `${(bytes / 1024).toFixed(1)} KiB`
+}
+
+/** A grid of absolutely positioned tiles, each a participant of `group`. */
+export interface MoverGridShape {
+    readonly count: number
+    readonly columns: number
+    /** Slot pitch, px. */
+    readonly pitch: number
+    /** Tile edge, px. */
+    readonly tile: number
+}
+
+/**
+ * `count` tiles in reading order, every one moved by a reversal of their slots
+ * (no tile keeps its slot when `count` is even). Slot strings are formatted
+ * once, so a measured mutation allocates nothing of its own.
+ */
+export class MoverGrid {
+    readonly tiles: HTMLElement[] = []
+    readonly removers: (() => void)[] = []
+    private readonly forward: { left: string; top: string }[]
+    private readonly backward: { left: string; top: string }[]
+
+    constructor(
+        root: HTMLElement,
+        private readonly group: LayoutGroup,
+        readonly shape: MoverGridShape
+    ) {
+        const slot = (s: number) => ({
+            left: `${(s % shape.columns) * shape.pitch}px`,
+            top: `${Math.floor(s / shape.columns) * shape.pitch}px`,
+        })
+        this.forward = Array.from({ length: shape.count }, (_, i) => slot(i))
+        this.backward = Array.from({ length: shape.count }, (_, i) =>
+            slot(shape.count - 1 - i)
+        )
+        for (let i = 0; i < shape.count; i++) {
+            const tile = document.createElement('div')
+            tile.style.cssText = `position: absolute; width: ${shape.tile}px; height: ${shape.tile}px; left: ${this.forward[i]!.left}; top: ${this.forward[i]!.top}`
+            root.append(tile)
+            this.tiles.push(tile)
+            this.removers.push(group.add(tile, { radius: false }))
+        }
+    }
+
+    /** Moves every tile to its reversed (or its own) slot; no capture, no flush. */
+    place(reversed: boolean): void {
+        const to = reversed ? this.backward : this.forward
+        for (let i = 0; i < this.tiles.length; i++) {
+            const style = this.tiles[i]!.style
+            style.left = to[i]!.left
+            style.top = to[i]!.top
+        }
+    }
+
+    /** capture() → place() → flush(). */
+    commit(reversed: boolean): Promise<LayoutReport> {
+        this.group.capture()
+        this.place(reversed)
+        return this.group.flush()
+    }
+}
