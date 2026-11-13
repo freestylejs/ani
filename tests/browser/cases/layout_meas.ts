@@ -1448,13 +1448,50 @@ async function meas6(withCommit: boolean): Promise<string> {
  *   Every moved node is planned again from its measured B and analytic
  *   velocity toward its new A, and run 1 resolves 'interrupted'.
  */
+
+/**
+ * Runs a row that changes the DOM around a participant with no capture on
+ * purpose (a presented change, a third-party frame callback): the engine's
+ * development check (§7.5) reports it, and the row asserts exactly that:
+ * every message is `ANI_DEV_LAYOUT_UNCAPTURED`, and there is at least one.
+ */
+async function expectingUncaptured(
+    label: string,
+    run: () => Promise<string>
+): Promise<string> {
+    const quiet = silenceWarnings()
+    let detail: string
+    try {
+        detail = await run()
+        // the observer's delivery of the last change
+        await Promise.resolve()
+    } finally {
+        quiet.restore()
+    }
+    const other = quiet.messages.filter(
+        (m) => !m.startsWith('[ANI_DEV_LAYOUT_UNCAPTURED] ')
+    )
+    if (other.length > 0 || quiet.messages.length === 0) {
+        throw new Error(
+            `${label}: want only ANI_DEV_LAYOUT_UNCAPTURED for the uncaptured change, logged ${JSON.stringify(quiet.messages)}`
+        )
+    }
+    return `${detail} (uncaptured change reported ×${quiet.messages.length})`
+}
+
 export function L_MEAS_7(): Promise<string> {
     return variants('L_MEAS_7', [
-        ['flat, presented: path 1', () => meas7Flat(true)],
+        [
+            'flat, presented: path 1',
+            () => expectingUncaptured('flat, presented', () => meas7Flat(true)),
+        ],
         ["flat, in the commit's task: from (B, v)", () => meas7Flat(false)],
         [
             'nested under a live scale, presented: path 1',
-            () => meas7Nested(true),
+            () =>
+                expectingUncaptured('nested, presented', () =>
+                    meas7Nested(true)
+                ),
         ],
         [
             "nested under a live scale, in the commit's task: from (B, v)",
@@ -3231,7 +3268,12 @@ async function meas12Half(): Promise<string> {
  * with no track and is reported 'stale' (§4.4); the intermediate box the
  * earlier callback produced, never presented, is never its B.
  */
-export async function L_MEAS_13(): Promise<string> {
+export function L_MEAS_13(): Promise<string> {
+    // the third-party frame callback moves the card with no capture
+    return expectingUncaptured('L_MEAS_13', meas13)
+}
+
+async function meas13(): Promise<string> {
     const row = 'L_MEAS_13'
     const clock = createClock()
     const snaps: Snap[] = []
@@ -3373,19 +3415,31 @@ export function L_MEAS_14(): Promise<string> {
         ['(a) the WAAPI engine', () => meas14Scroll({ engine: 'waapi' })],
         [
             '(b) a banner grows, non-driven content visible',
-            () => meas14Shift('grow', 'mixed'),
+            () =>
+                expectingUncaptured('grow mixed', () =>
+                    meas14Shift('grow', 'mixed')
+                ),
         ],
         [
             '(b) a banner grows, only driven cards visible',
-            () => meas14Shift('grow', 'driven'),
+            () =>
+                expectingUncaptured('grow driven', () =>
+                    meas14Shift('grow', 'driven')
+                ),
         ],
         [
             '(c) a deletion above, non-driven content visible',
-            () => meas14Shift('delete', 'mixed'),
+            () =>
+                expectingUncaptured('delete mixed', () =>
+                    meas14Shift('delete', 'mixed')
+                ),
         ],
         [
             '(c) a deletion above, only driven cards visible',
-            () => meas14Shift('delete', 'driven'),
+            () =>
+                expectingUncaptured('delete driven', () =>
+                    meas14Shift('delete', 'driven')
+                ),
         ],
     ])
 }

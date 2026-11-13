@@ -1,9 +1,11 @@
-// False-positive corpus (P0 0.E): one real-browser row per trigger-check false
-// positive fixed in the React adapter (strategy/findings.md L4, L5, L7, L8),
-// and one for S3, still open. Each fixed row also runs a positive control (a
+// Uncaptured-change corpus (P0 0.E, P1 1.C): one real-browser row per former
+// trigger-check false positive (strategy/findings.md L4, L5, L7, L8, S3) and
+// per benign Ani write (a follower's sibling width, a presence's filter and
+// opacity, a ticking text), each judged by the engine's measured check
+// (ARCHITECTURE §7.5). Each false-positive row also runs a positive control (a
 // real uncaptured change next to the benign one) so it cannot pass because the
-// detector went quiet. Task 1.C replaces the React heuristic with the engine's
-// measured check and is judged against these same rows.
+// detector went quiet; the true-positive rows warn exactly once, per
+// participant, in vanilla and in React.
 
 import * as ani from '@freestylejs/ani-core'
 import {
@@ -11,6 +13,7 @@ import {
     type ManualClock,
 } from '@freestylejs/ani-core/testing'
 import { createLayoutGroup, layoutRuntime } from '@freestylejs/ani-layout'
+import { useFollow } from '@freestylejs/ani-react'
 import {
     AnimatePresence,
     LayoutGroup,
@@ -18,24 +21,20 @@ import {
     useLayoutDrive,
     usePresence,
 } from '@freestylejs/ani-react/layout'
-import { createElement as h, type ReactNode } from 'react'
+import { createElement as h, type ReactNode, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { macrotask, microtasks, mountRoot } from './layout_frames'
 
 const DOCS = 'https://ani.freestylejs.dev/docs/errors#'
-const UNCAPTURED = `[ANI_DEV_LAYOUT_UNCAPTURED] The DOM around layout participants changed in a commit that rendered none of them, so nothing was captured and the change did not animate. Render a participant, LayoutGroup or AnimatePresence in that commit (put the LayoutGroup inside the component that owns the state), or wrap the change in useLayoutGroup().update(fn). ${DOCS}ani_dev_layout_uncaptured`
+/** One `ANI_DEV_LAYOUT_UNCAPTURED` line about the participant `described`. */
+const uncaptured = (described: string): RegExp =>
+    new RegExp(
+        `^\\[ANI_DEV_LAYOUT_UNCAPTURED\\] A layout participant \\(${described}[^)]*\\) .*useLayoutTrigger\\(\\).* ${DOCS}ani_dev_layout_uncaptured$`
+    )
 
 const STALE = `[ANI_DEV_LAYOUT_STALE] no valid measurement of what was presented (capture-less or aged flush), so participants that moved appear at their new layout without motion. Call capture() (or update()) in the task that changes the DOM. ${DOCS}ani_dev_layout_stale`
-
-/**
- * S3 is open: the row asserts today's exact warning, so it fails loudly when
- * task 1.C lands its fix (then delete the entry and expect no logs).
- */
-const knownFailure = {
-    S3: { owner: '1.C', finding: 'S3', warning: UNCAPTURED, count: 1 },
-} as const
 
 /* ─────────────────────────────── helpers ─────────────────────────────── */
 
@@ -62,11 +61,16 @@ function captureLogs() {
 /** The logs so far are exactly `want` (in order); then forgets them. */
 function expectLogs(
     logged: string[],
-    want: readonly string[],
+    want: readonly (string | RegExp)[],
     label: string
 ): void {
     const got = logged.splice(0)
-    if (got.length === want.length && got.every((line, i) => line === want[i]))
+    const same = (line: string, w: string | RegExp) =>
+        typeof w === 'string' ? line === w : w.test(line)
+    if (
+        got.length === want.length &&
+        got.every((line, i) => same(line, want[i]!))
+    )
         return
     throw new Error(
         `${label}: logged ${got.length === 0 ? 'nothing' : got.map((l) => `"${l}"`).join(', ')}; want ${want.length === 0 ? 'nothing' : want.map((l) => `"${l}"`).join(', ')}`
@@ -161,7 +165,7 @@ export async function L4SsrStyleReserialization(): Promise<string> {
         // positive control: a real authored change from no commit still warns
         item.style.width = '50%'
         await settle(mc)
-        expectLogs(logs.logged, [UNCAPTURED], 'authored change (control)')
+        expectLogs(logs.logged, [uncaptured('li')], 'authored change (control)')
         return `"${serverText}" → "${rewritten}": no warning; control warned once`
     } finally {
         flushSync(() => root?.unmount())
@@ -202,7 +206,7 @@ export async function L5GestureStyleOnHeldElement(): Promise<string> {
             // positive control: its sibling is not held
             q(host, '[data-id="b"]').style.width = '50%'
             await settle(mc)
-            expectLogs(logged, [UNCAPTURED], 'sibling change (control)')
+            expectLogs(logged, [uncaptured('li')], 'sibling change (control)')
             handle.release()
             await settle(mc, 90)
             expectLogs(logged, [], 'release')
@@ -247,10 +251,15 @@ export async function L7PaintOnlyFrames(): Promise<string> {
                 throw new Error('a paint-only frame moved the participant')
             expectLogs(logged, [], 'paint-only frames')
             // positive control: a box-changing declaration from no commit
-            layer.style.paddingTop = '12px'
+            item.style.paddingTop = '12px'
             await settle(mc)
-            expectLogs(logged, [UNCAPTURED], 'padding change (control)')
-            return 'filter/box-shadow/color/backdrop-filter frames: no warning; control warned once'
+            // the row grew and the row below it moved: one line each
+            expectLogs(
+                logged,
+                [uncaptured('li'), uncaptured('li')],
+                'padding change (control)'
+            )
+            return 'filter/box-shadow/color/backdrop-filter frames: no warning; control warned once per moved participant'
         }
     )
 }
@@ -336,9 +345,9 @@ export async function L8PresenceBeforeFirstParticipant(): Promise<string> {
 }
 
 /**
- * S3 (open, owner 1.C): a custom property written per frame on an inner layer
- * and consumed only by a paint-only declaration (`transform: scaleX(var())`,
- * as the Island progress bar and Swipe's --right-reveal do) is flagged.
+ * S3: a custom property written per frame on an inner layer and consumed only
+ * by a paint-only declaration (`transform: scaleX(var())`, as the Island
+ * progress bar and Swipe's --right-reveal do) moves no layout box.
  */
 export async function S3CustomPropertyFeedingPaint(): Promise<string> {
     function Progress(): ReactNode {
@@ -381,19 +390,348 @@ export async function S3CustomPropertyFeedingPaint(): Promise<string> {
                 throw new Error(
                     `the bar did not paint: ${barBox.width} → ${barAfter.width}`
                 )
-            const { owner, finding, warning, count } = knownFailure.S3
-            const got = logged.filter((line) => line === warning).length
-            if (got === 0) {
-                throw new Error(
-                    `knownFailure ${finding} (owner ${owner}) no longer reproduces: "${warning}" was not logged. Fixed? Delete knownFailure.S3 and expect no logs.`
-                )
-            }
+            expectLogs(logged, [], '--progress frames')
+            // positive control: a custom property that feeds a box does warn
+            item.style.setProperty('--progress', '1')
+            item.style.height = 'calc(40px + var(--progress) * 20px)'
+            await settle(mc)
             expectLogs(
                 logged,
-                Array.from({ length: count }, () => warning),
-                `knownFailure ${finding} (owner ${owner})`
+                [uncaptured('li'), uncaptured('li')],
+                'height change (control)'
             )
-            return `KNOWN FAILURE asserted: ${finding}/${owner} ANI_DEV_LAYOUT_UNCAPTURED×${count}; the participant did not move`
+            return '--progress frames: no warning; control warned once per moved participant'
+        }
+    )
+}
+
+/**
+ * An Ani follower writing the width of a participant's sibling moves the
+ * participant: an Ani-owned write, so no warning (the check re-baselines).
+ */
+export async function FollowerSiblingWidth(): Promise<string> {
+    let grow: ((width: number) => void) | null = null
+    function Bar(): ReactNode {
+        const motion = useFollow({ width: 40 })
+        grow = (width) => void motion.follower.set({ width })
+        return h('div', {
+            ref: motion.ref,
+            'data-bar': '',
+            style: { ...motion.style, flex: 'none', height: 20 },
+        })
+    }
+    function Chip(): ReactNode {
+        const ref = useLayout<HTMLDivElement>()
+        return h('div', {
+            ref,
+            'data-chip': '',
+            style: { flex: 'none', width: 60, height: 20 },
+        })
+    }
+    return row(
+        (clock) =>
+            h(
+                LayoutGroup,
+                { clock },
+                h('div', { style: { display: 'flex' } }, h(Bar), h(Chip))
+            ),
+        async (host, mc, logged) => {
+            const chip = q(host, '[data-chip]')
+            const before = chip.offsetLeft
+            grow!(140)
+            // the follower runs on the default clock: real frames
+            for (let i = 0; i < 90 && chip.offsetLeft < before + 99; i++) {
+                await new Promise((resolve) => requestAnimationFrame(resolve))
+                await settle(mc, 1)
+            }
+            if (chip.offsetLeft < before + 99)
+                throw new Error(
+                    `the follower did not move the chip: ${before} → ${chip.offsetLeft}`
+                )
+            const moved = chip.offsetLeft
+            expectLogs(logged, [], 'follower width frames')
+            // positive control: an authored width on the same sibling warns
+            q(host, '[data-bar]').style.width = '10px'
+            await settle(mc)
+            expectLogs(logged, [uncaptured('div')], 'authored width (control)')
+            return `chip ${before} → ${moved} px by follower frames: no warning; control warned once`
+        }
+    )
+}
+
+/**
+ * An Ani presence animating `opacity` and a `filter` (through its resolver)
+ * inside a participant writes paint only: no warning.
+ */
+export async function PresenceFilterOpacity(): Promise<string> {
+    const clock = createManualClock()
+    const enter = ani.ani({
+        to: { opacity: 1, blur: 0 },
+        duration: 0.2,
+        timing: ani.timing.linear(),
+    })
+    const exit = ani.ani({
+        to: { opacity: 0, blur: 8 },
+        duration: 0.2,
+        timing: ani.timing.linear(),
+    })
+    function Fade(): ReactNode {
+        const presence = usePresence(
+            {
+                present: { opacity: 1, blur: 0 },
+                initial: { opacity: 0, blur: 8 },
+                enter,
+                exit,
+            },
+            {
+                clock: clock.clock,
+                resolver: {
+                    blur: (value) => ({
+                        key: 'filter',
+                        value: `blur(${value}px)`,
+                    }),
+                },
+            }
+        )
+        return h(
+            'span',
+            { ref: presence.ref, style: presence.style, 'data-fade': '' },
+            'fade'
+        )
+    }
+    function Row(): ReactNode {
+        const ref = useLayout<HTMLLIElement>()
+        return h(
+            'li',
+            { ref, style: { height: 40 } },
+            h(AnimatePresence, { initial: true }, h(Fade, { key: 'f' }))
+        )
+    }
+    return row(
+        (layoutClock) =>
+            h(
+                LayoutGroup,
+                { clock: layoutClock },
+                h('ul', null, h(Row), h(Item, { id: 'b' }))
+            ),
+        async (host, mc, logged) => {
+            const fade = q(host, '[data-fade]')
+            const filters = new Set<string>()
+            for (let i = 0; i < 20; i++) {
+                clock.frame(16)
+                await settle(mc, 1)
+                filters.add(fade.style.filter)
+            }
+            if (filters.size < 3)
+                throw new Error(
+                    `the presence did not animate its filter: ${[...filters].join(' | ')}`
+                )
+            expectLogs(logged, [], 'presence frames')
+            // positive control: a box change inside the participant warns
+            q(host, 'li').style.height = '60px'
+            await settle(mc)
+            expectLogs(
+                logged,
+                [uncaptured('li'), uncaptured('li')],
+                'height change (control)'
+            )
+            return `${filters.size} filter frames: no warning; control warned once per moved participant`
+        }
+    )
+}
+
+/**
+ * A text that ticks inside a fixed-size participant changes no box: the
+ * check measures (characterData) and finds nothing.
+ */
+export async function TickingTextInFixedBox(): Promise<string> {
+    let tick: ((n: number) => void) | null = null
+    function Ticker(): ReactNode {
+        const [n, setN] = useState(0)
+        tick = (next) => flushSync(() => setN(next))
+        return h('span', null, `0:${String(n).padStart(2, '0')}`)
+    }
+    function Clock(): ReactNode {
+        const ref = useLayout<HTMLLIElement>()
+        return h(
+            'li',
+            { ref, style: { width: 120, height: 40, overflow: 'hidden' } },
+            h(Ticker)
+        )
+    }
+    return row(
+        (clock) =>
+            h(
+                LayoutGroup,
+                { clock },
+                h('ul', null, h(Clock), h(Item, { id: 'b' }))
+            ),
+        async (host, mc, logged) => {
+            for (let n = 1; n <= 12; n++) {
+                tick!(n)
+                await settle(mc, 1)
+            }
+            expectLogs(logged, [], 'ticking text')
+            // positive control: an authored width change of the same box warns
+            q(host, 'li').style.width = '240px'
+            await settle(mc)
+            expectLogs(logged, [uncaptured('li')], 'width change (control)')
+            return '12 ticks: no warning; control warned once'
+        }
+    )
+}
+
+/* ─────────────────────────── true positives ─────────────────────────── */
+
+const TALL = 'fp-corpus-tall'
+function tallRule(): () => void {
+    const style = document.createElement('style')
+    style.textContent = `.${TALL}{height:90px !important}`
+    document.head.append(style)
+    return () => style.remove()
+}
+
+/** A vanilla scope, its first flush done; `body` runs with the logs captured. */
+async function vanilla(
+    build: (host: HTMLElement) => HTMLElement[],
+    body: (
+        participants: HTMLElement[],
+        mc: ManualClock,
+        logged: string[]
+    ) => Promise<string>
+): Promise<string> {
+    const logs = captureLogs()
+    const mc = createManualClock()
+    const host = document.createElement('div')
+    document.body.append(host)
+    const group = createLayoutGroup({ clock: mc.clock })
+    try {
+        const participants = build(host)
+        for (const element of participants) group.add(element)
+        await group.update(() => undefined)
+        await settle(mc)
+        expectLogs(logs.logged, [], 'first flush')
+        return await body(participants, mc, logs.logged)
+    } finally {
+        group.dispose()
+        host.remove()
+        logs.restore()
+    }
+}
+
+/** An uncaptured class change resizing a participant warns once (vanilla). */
+export async function UncapturedClassVanilla(): Promise<string> {
+    const untall = tallRule()
+    try {
+        return await vanilla(
+            (host) => {
+                const list = document.createElement('ul')
+                const items = ['a', 'b'].map((id) => {
+                    const li = document.createElement('li')
+                    li.dataset.id = id
+                    li.style.height = '40px'
+                    list.append(li)
+                    return li
+                })
+                host.append(list)
+                return items
+            },
+            async ([a], mc, logged) => {
+                a!.classList.add(TALL)
+                await settle(mc)
+                // a grew and b moved down: one line per moved participant
+                expectLogs(
+                    logged,
+                    [uncaptured('li'), uncaptured('li')],
+                    'class change'
+                )
+                a!.classList.remove(TALL)
+                await settle(mc)
+                expectLogs(logged, [], 'second change (deduplicated)')
+                return 'class change: one warning per moved participant, once'
+            }
+        )
+    } finally {
+        untall()
+    }
+}
+
+/** An uncaptured text change growing a participant warns once (vanilla). */
+export async function UncapturedTextVanilla(): Promise<string> {
+    return vanilla(
+        (host) => {
+            const box = document.createElement('div')
+            box.style.display = 'inline-block'
+            const text = document.createElement('span')
+            text.textContent = 'a'
+            box.append(text)
+            host.append(box)
+            return [box]
+        },
+        async ([box], mc, logged) => {
+            const node = box!.firstElementChild!.firstChild as Text
+            node.nodeValue = 'a much longer label'
+            await settle(mc)
+            expectLogs(logged, [uncaptured('div')], 'text change')
+            node.nodeValue = 'a'
+            await settle(mc)
+            expectLogs(logged, [], 'second change (deduplicated)')
+            return 'text change: warned once'
+        }
+    )
+}
+
+/** An uncaptured class change resizing a participant warns once (React). */
+export async function UncapturedClassReact(): Promise<string> {
+    const untall = tallRule()
+    try {
+        return await row(
+            (clock) =>
+                h(LayoutGroup, { clock }, h('ul', null, h(Item, { id: 'a' }))),
+            async (host, mc, logged) => {
+                q(host, '[data-id="a"]').classList.add(TALL)
+                await settle(mc)
+                expectLogs(logged, [uncaptured('li')], 'class change')
+                q(host, '[data-id="a"]').classList.remove(TALL)
+                await settle(mc)
+                expectLogs(logged, [], 'second change (deduplicated)')
+                return 'class change: warned once'
+            }
+        )
+    } finally {
+        untall()
+    }
+}
+
+/**
+ * A commit that renders only a text inside a participant (no participant, no
+ * trigger) grows it: one warning naming useLayoutTrigger() (React).
+ */
+export async function UncapturedTextReact(): Promise<string> {
+    let label: ((text: string) => void) | null = null
+    function Label(): ReactNode {
+        const [text, setText] = useState('a')
+        label = (next) => flushSync(() => setText(next))
+        return h('span', null, text)
+    }
+    function Chip(): ReactNode {
+        const ref = useLayout<HTMLDivElement>()
+        return h(
+            'div',
+            { ref, 'data-chip': '', style: { display: 'inline-block' } },
+            h(Label)
+        )
+    }
+    return row(
+        (clock) => h(LayoutGroup, { clock }, h('div', null, h(Chip))),
+        async (_host, mc, logged) => {
+            label!('a much longer label')
+            await settle(mc)
+            expectLogs(logged, [uncaptured('div')], 'text commit')
+            label!('a')
+            await settle(mc)
+            expectLogs(logged, [], 'second change (deduplicated)')
+            return 'text commit: warned once'
         }
     )
 }
