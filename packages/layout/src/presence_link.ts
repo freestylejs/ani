@@ -7,6 +7,7 @@
 import { type FlatTree, flatParent } from './dom'
 
 export interface PresenceLink {
+    /** From `exit()` until `enter()`: an ended exit leaves until unmounted. */
     readonly exiting: boolean
     /** The presence record names `opacity`. */
     readonly opacity: boolean

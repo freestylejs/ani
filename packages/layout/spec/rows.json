@@ -2772,6 +2772,22 @@
     {
         "id": "§6-09",
         "section": "6",
+        "quote": "The element is exiting from `exit()` until `enter()` or its unmount: an",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/crossfade_reduced.test.ts",
+                "name": "pairs an old lead whose reduced-motion exit ended before the flush as the follower (§6)"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/sequence/seq_rows.test.ts",
+                "name": "F2: a reduced-motion handoff flushed after the old lead's exit ended pairs it as the follower"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
+        "id": "§6-10",
+        "section": "6",
         "quote": "**popLayout.** In the render where a child stops being present, `usePresence` measures its CSS box relative",
         "rows": [
             {

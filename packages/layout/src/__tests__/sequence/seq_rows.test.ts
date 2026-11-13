@@ -37,11 +37,13 @@ async function row(ctx: ContextId, ops: readonly Op[]): Promise<void> {
     }
 }
 
-describe('sequence findings (open: each fails until the engine is fixed)', () => {
-    for (const finding of FINDINGS)
-        it.fails(`${finding.id} ${finding.invariant}: ${finding.summary}`, () =>
-            row(finding.ctx, finding.ops))
-})
+// declared only while a finding is open (vitest rejects an empty suite)
+if (FINDINGS.length > 0)
+    describe('sequence findings (open: each fails until the engine is fixed)', () => {
+        for (const finding of FINDINGS)
+            it.fails(`${finding.id} ${finding.invariant}: ${finding.summary}`, () =>
+                row(finding.ctx, finding.ops))
+    })
 
 describe('engine findings fixed in P2 (2.A rows, feat/ani-pg-p2f)', () => {
     // pruneFrame: a prune kept parent indices pointing past dropped ancestors
@@ -214,6 +216,15 @@ describe('engine findings fixed in P2 (2.A rows, feat/ani-pg-p2f)', () => {
             ['c.resize', 'c'],
             ['cancel', 'c'],
             ['c.style', 'b'],
+        ]))
+    // an ended presence exit still leaves until unmounted (§6)
+    it("F2: a reduced-motion handoff flushed after the old lead's exit ended pairs it as the follower", () =>
+        row('K3', [
+            ['reduced'],
+            ['capture'],
+            ['handoff', 'L0'],
+            ['flush'],
+            ['f60'],
         ]))
 })
 

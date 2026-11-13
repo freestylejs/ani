@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { ani } from '@freestylejs/ani-core'
 // H20 (§5.8, §6, §9.4): the two reduced-motion crossfade failures H19 found
 // in S-CARD. `'jump'` must end a pair as a completed fade (lead restored,
 // follower held invisible, inert, radius at the lead's endpoint), and
@@ -9,6 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
 import type { Box } from '../geometry'
+import { createPresence } from '../presence'
 import { linkPresence } from '../presence_link'
 import { layoutRuntime } from '../runtime'
 import { createLayoutGroup } from '../scope'
@@ -83,6 +85,11 @@ function expectBox(actual: Box, expected: Box, label: string): void {
     }
 }
 
+/** A paint-only presence key (outline-offset in px). */
+const LIFT = {
+    lift: (value: number) => ({ key: 'outline-offset', value: `${value}px` }),
+}
+
 const CARD = { x: 16, y: 176, w: 358, h: 440 } as const
 const SHEET = { x: 0, y: 0, w: 390, h: 844 } as const
 const CARD_TITLE = { x: 36, y: 492, w: 300, h: 56 } as const
@@ -139,6 +146,55 @@ describe('H20 §9.4 jump: a handoff ends as a completed fade', () => {
         expect(card.hasAttribute('inert')).toBe(false)
         group.dispose()
         for (const stop of stops) stop()
+    })
+
+    it('pairs an old lead whose reduced-motion exit ended before the flush as the follower (§6)', async () => {
+        const clock = createManualClock({ reducedMotion: true })
+        const group = createLayoutGroup({
+            clock: clock.clock,
+            motion,
+            reducedMotion: 'jump',
+            threshold: 1,
+        })
+        const card = element(CARD)
+        const stopCard = group.add(card, { layoutId: 'card' })
+        // a paint-only key keeps the presence off opacity (the crossfade's)
+        // and off transform (§6)
+        const cardPresence = createPresence(
+            card,
+            {
+                present: { lift: 0 },
+                exit: ani({ to: { lift: 8 }, duration: 0.2 }),
+            },
+            { clock: clock.clock, resolver: LIFT }
+        )
+        group.capture()
+        await group.flush()
+
+        group.capture()
+        // the jump exit ends before the flush; the element is still mounted
+        expect(await cardPresence.exit()).toBe('exited')
+        const sheet = element(SHEET)
+        const stopSheet = group.add(sheet, { layoutId: 'card' })
+        expect(await group.flush()).toMatchObject({ status: 'reduced' })
+
+        // a 'jump' pair: the lead lands, the follower is held invisible and
+        // inert where it was presented, and nothing reports a duplicate id
+        expect(sheet.style.opacity).toBe('')
+        expect(card.style.opacity).toBe('0')
+        expect(card.getAttribute('inert')).toBe('')
+        const warned = vi
+            .mocked(console.warn)
+            .mock.calls.map((call) => String(call[0]))
+        expect(warned.filter((w) => /DUPLICATE_ID|STALE/.test(w))).toEqual([])
+
+        // the owner unmounts it: the follower gives everything back
+        stopCard()
+        cardPresence.dispose()
+        expect(card.style.opacity).toBe('')
+        expect(card.hasAttribute('inert')).toBe(false)
+        stopSheet()
+        group.dispose()
     })
 
     it('finishes a running crossfade when the clock turns jump on', async () => {

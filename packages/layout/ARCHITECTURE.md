@@ -1025,7 +1025,10 @@ position-only track is an `Element.animate()` effect on `translate` (§10).
 
 Presence and layout meet only inside the package: `createPresence` registers its element, its
 exiting phase, whether its record names `opacity`, and a release hold (`presence_link.ts`).
-Adapters see none of it.
+Adapters see none of it. The element is exiting from `exit()` until `enter()` or its unmount: an
+exit that ended (`'exited'`, `'timeout'`) while the element is still mounted is still leaving, so a
+flush that pairs it after a reduced-motion exit already ended makes it the pair's follower (§5.8),
+never a second live node with its id.
 
 **popLayout.** In the render where a child stops being present, `usePresence` measures its CSS box
 relative to its real containing block (the nearest ancestor that establishes one for absolute

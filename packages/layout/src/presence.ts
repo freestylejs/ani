@@ -87,8 +87,10 @@ export function createPresence<G extends GroupableRecord>(
     // layout crossfades this exit must outlive (presence_link.ts)
     const holds = new Set<Promise<void>>()
     const unlink = linkPresence(element, {
+        // an ended exit is still leaving: the element waits for its owner to
+        // unmount it (a reduced-motion exit ends before the flush that pairs it)
         get exiting() {
-            return phase === 'exiting'
+            return phase === 'exiting' || phase === 'exited'
         },
         opacity: 'opacity' in motion.present,
         hold(until) {
