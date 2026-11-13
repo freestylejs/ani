@@ -240,3 +240,31 @@ test('a quote shorter than 40 characters fails', () => {
         failures.join('\n')
     )
 })
+
+test('a finding without a dated ruling fails', () => {
+    const input = copy()
+    input.findings[0] = { ...input.findings[0]!, ruling: 'later' }
+    const failures = failuresFor(checkSpec(input), input.findings[0]!.id)
+    assert.ok(
+        failures.some((line) => line.includes('dated ruling')),
+        failures.join('\n')
+    )
+})
+
+test('a resolved finding whose rule has no rows fails', () => {
+    const input = copy()
+    const open = input.findings.find((f) =>
+        (f.rules ?? []).some(
+            (id) => input.rules.find((r) => r.id === id)?.rows.length === 0
+        )
+    )!
+    open.status = 'resolved'
+    const empty = open.rules!.find(
+        (id) => input.rules.find((r) => r.id === id)?.rows.length === 0
+    )!
+    const failures = failuresFor(checkSpec(input), empty)
+    assert.ok(
+        failures.some((line) => line.includes('is resolved but')),
+        failures.join('\n')
+    )
+})

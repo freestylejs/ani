@@ -45,6 +45,10 @@ export interface Finding {
     detail: string
     owner: string
     rules?: string[]
+    /** `open` (its owner's task is pending) or `resolved` (its rules are mapped). */
+    status: 'open' | 'resolved'
+    /** The director's dated ruling: `YYYY-MM-DD: …`. */
+    ruling: string
 }
 
 export interface Inputs {
@@ -193,6 +197,12 @@ export function checkSpec(input: Inputs): string[] {
         if (!finding.detail || !finding.owner) {
             fail(finding.id, 'a finding needs a detail and an owner')
         }
+        if (finding.status !== 'open' && finding.status !== 'resolved') {
+            fail(finding.id, 'a finding is open or resolved')
+        }
+        if (!/^\d{4}-\d{2}-\d{2}: \S/.test(finding.ruling ?? '')) {
+            fail(finding.id, 'a finding needs a dated ruling ("YYYY-MM-DD: …")')
+        }
         for (const id of finding.rules ?? []) {
             const into = listed.get(id) ?? []
             into.push(finding.id)
@@ -285,6 +295,9 @@ export function checkSpec(input: Inputs): string[] {
         return text.get(path) ?? null
     }
     const exportsCache = new Map<string, Set<string> | null>()
+    const resolved = new Set(
+        findings.filter((f) => f.status === 'resolved').map((f) => f.id)
+    )
     for (const rule of rules) {
         if (rule.rows === undefined || !Array.isArray(rule.rows)) {
             fail(rule.id, 'rule has no rows entry')
@@ -292,6 +305,13 @@ export function checkSpec(input: Inputs): string[] {
         }
         if (rule.rows.length === 0) {
             const by = listed.get(rule.id) ?? []
+            for (const id of by) {
+                if (resolved.has(id))
+                    fail(
+                        rule.id,
+                        `finding ${id} is resolved but the rule has no rows`
+                    )
+            }
             if (by.length === 0) {
                 fail(rule.id, 'no rows and no finding lists this rule')
             } else if (
