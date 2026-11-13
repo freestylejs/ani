@@ -70,7 +70,7 @@ export const FINDINGS: readonly Finding[] = [
     {
         id: 'F10',
         summary:
-            "a take() of a node whose re-plan with a size change is running (c.centred, c.resize, c.class): later frames of the hold draw its origin 7–27 px off take point + offset (25–27 px, half the width change, when its own resize in place follows; 20 px after the size track ends with only a move), as if the size were taken in about the box's left edge instead of its origin (§5.10). The model holds the origin; the director should confirm which side is wrong",
+            "a take() of a node whose re-plan with a size change is running (c.centred, c.resize, c.class): later frames of the hold draw its origin 7–27 px off take point + offset (25–27 px, half the width change, when its own resize in place follows; 20 px after the size track ends with only a move), as if the size were taken in about the box's left edge instead of its origin (§5.10). The model holds the origin; the director should confirm which side is wrong. On 2cc1395 the same take also leaves the held size short of A after the size track's time (K2 [capture, c.centred r2, flush, jank, capture, flush, jank, jank, take r2, jank]: 78.9×57.1 for 72×60) and a cancel after a further c.centred lands 76 px off its last painted box (K3 [capture, c.resize L0, flush, take L0, f60, c.centred L0, cancel L0])",
         ctx: 'K1',
         ops: [
             ['capture'],
@@ -82,17 +82,23 @@ export const FINDINGS: readonly Finding[] = [
         ],
         invariant: 'I8',
         matches(ops, v) {
-            if (v.invariant !== 'I8' || !v.detail.startsWith('held origin'))
-                return false
+            const held =
+                v.invariant === 'I8' &&
+                (v.detail.startsWith('held origin') ||
+                    v.detail.startsWith('held size'))
+            const landing =
+                v.invariant === 'I2' && /^(release|cancel)\(/.test(v.detail)
+            if (!held && !landing) return false
             let take = -1
-            for (let i = 0; i < v.at; i++)
+            for (let i = 0; i < v.at && i < ops.length; i++)
                 if (ops[i]![0] === 'take' && ops[i]![1] === v.subject) take = i
             if (take < 0) return false
-            // its take caught a running size re-plan: a size commit of the subject
-            // flushed less than its 300 ms timing track before the take
+            // its take caught a running size re-plan: a size commit of the
+            // subject flushed within its track's time before the take (a
+            // spring's settle, the first frame's cap: 600 ms of frames)
             let elapsed = 0
             let centred = false
-            for (let i = take - 1; i >= 0 && elapsed < 300; i--) {
+            for (let i = take - 1; i >= 0 && elapsed < 600; i--) {
                 const op = ops[i]!
                 if (isFrame(op)) elapsed += FRAME_MS[op[0] as 'f60']
                 if (
@@ -104,6 +110,141 @@ export const FINDINGS: readonly Finding[] = [
                     centred = true
             }
             return centred
+        },
+    },
+    {
+        id: 'F18',
+        summary:
+            "a held lead's own resize in place, then cancel (or release) and a handoff before the next flush: the engine takes the handoff's B from the new layout box, not the last painted box (§4.5). With no frame between, L1p starts 29 px right of where L0p was last painted and L1 58 px narrower than L0's painted box; with one frame of the landing between (seed 2146), the engine paints the same frame and misses the landing's painted box by 1.2–3.9 px. The engine's output does not change with the frame, so B ignores what was painted. Same numbers on 2cc1395 and on p2f 8b69c5d",
+        ctx: 'K3',
+        ops: [
+            ['take', 'L0'],
+            ['f60'],
+            ['c.resize', 'L0'],
+            ['cancel', 'L0'],
+            ['capture'],
+            ['handoff', 'L0'],
+            ['flush'],
+        ],
+        invariant: 'I2',
+        matches(ops, v) {
+            if (v.invariant !== 'I2' || !v.detail.startsWith('handoff '))
+                return false
+            // before the handoff, back to the last flush or take: a release or cancel after an own resize
+            for (let i = 0; i < ops.length && i <= v.at; i++) {
+                if (ops[i]![0] !== 'handoff') continue
+                let released = false
+                for (let j = i - 1; j >= 0; j--) {
+                    const op = ops[j]!
+                    if (op[0] === 'flush' || op[0] === 'take') break
+                    if (op[0] === 'release' || op[0] === 'cancel')
+                        released = true
+                    if (
+                        released &&
+                        (op[0] === 'c.resize' || op[0] === 'c.centred')
+                    )
+                        return true
+                }
+            }
+            return false
+        },
+    },
+    {
+        id: 'F14',
+        summary:
+            "a painted hold's two resizes in place in one task that leave its size as it was but move its layout (c.resize then c.centred), then cancel or release in that task: the next frame draws it at its new A, a 298 px jump, with no landing from the last painted box (§4.5, 2f78c38's rule for one resize holds)",
+        ctx: 'K1',
+        ops: [
+            ['f60'],
+            ['take', 'a'],
+            ['c.resize', 'a'],
+            ['c.centred', 'a'],
+            ['cancel', 'a'],
+            ['f60'],
+        ],
+        invariant: 'I2',
+        matches(ops, v) {
+            if (v.invariant !== 'I2' || !/^(release|cancel)\(/.test(v.detail))
+                return false
+            let end = -1
+            for (let i = Math.min(v.at, ops.length - 1); i >= 0; i--)
+                if (
+                    (ops[i]![0] === 'release' || ops[i]![0] === 'cancel') &&
+                    ops[i]![1] === v.subject
+                ) {
+                    end = i
+                    break
+                }
+            let changes = 0
+            for (let i = end - 1; i >= 0 && !isFrame(ops[i]); i--)
+                if (
+                    (ops[i]![0] === 'c.resize' || ops[i]![0] === 'c.centred') &&
+                    ops[i]![1] === v.subject
+                )
+                    changes += 1
+            return changes >= 2
+        },
+    },
+    {
+        id: 'F16',
+        summary:
+            "a handoff whose nested shared rider is re-planning (L0p's own layout change), with a long first frame (jank, 120 ms): the nested pair's coverage dips to 0.87–0.90 for that frame and the next ones (I1 needs 0.99), as if the lead's fade and the follower's fade advanced by different first-frame times (§4.5 cap)",
+        ctx: 'K3',
+        ops: [
+            ['capture'],
+            ['c.centred', 'L0p'],
+            ['flush'],
+            ['f60'],
+            ['capture'],
+            ['handoff', 'L0'],
+            ['flush'],
+            ['jank'],
+        ],
+        invariant: 'I1',
+        matches(ops, v) {
+            if (
+                v.invariant !== 'I1' ||
+                !v.detail.startsWith('shared-pair coverage')
+            )
+                return false
+            // the first frame after a handoff's flush was a jank
+            for (let i = 0; i < ops.length; i++) {
+                if (ops[i]![0] !== 'handoff') continue
+                let j = i + 1
+                while (j < ops.length && ops[j]![0] !== 'flush') j++
+                if (ops[j + 1]?.[0] === 'jank' && v.at >= j + 1) return true
+            }
+            return false
+        },
+    },
+    {
+        id: 'F17',
+        summary:
+            "an author's uncaptured layout change (c.bare, a contract miss §7.5 reports) of a node whose track is running, then a take of it and a flush: the hold never leaves stats.holds; the run idles with one hold counted after every handle has ended (cf. F11, fixed in 4a4b53e for the key shape)",
+        ctx: 'K1',
+        ops: [
+            ['capture'],
+            ['c.class', 'a'],
+            ['flush'],
+            ['c.bare', 'b'],
+            ['take', 'b'],
+            ['capture'],
+            ['flush'],
+        ],
+        invariant: 'I6',
+        poison: true,
+        matches(ops, v) {
+            if (
+                v.invariant !== 'I6' ||
+                !/^stats\.holds|hold\(s\) left at idle/.test(v.detail)
+            )
+                return false
+            for (let i = 0; i < ops.length; i++)
+                if (ops[i]![0] === 'c.bare')
+                    for (let j = i + 1; j < ops.length; j++)
+                        if (ops[j]![0] === 'take' && ops[j]![1] === ops[i]![1])
+                            return true
+            return false
         },
     },
     {

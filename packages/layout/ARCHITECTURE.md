@@ -1646,8 +1646,10 @@ clock against the real scope: jsdom with the rect model (logic, and a geometry p
 Chromium and WebKit on real layout (`layout_seq`, which certifies geometry).
 
 - *Op alphabet.* Commits `c.style` (paint-only, uncaptured), `c.class` (height), `c.resize`
-  (width in place), `c.move` (reorder), `c.centred` (move and resize); `capture` (an empty
-  commit); frames `f60`, `f120` and `jank` (one 120 ms frame); `take`, `move`, `release(v)` with
+  (width in place), `c.move` (reorder), `c.centred` (move and resize); `c.bare` (ruling R-D: an
+  author's uncaptured width change of a resting, unheld leaf, a contract miss for which the model
+  predicts exactly one `ANI_DEV_LAYOUT_UNCAPTURED`, §7.5, the first time per participant);
+  `capture` (an empty commit); frames `f60`, `f120` and `jank` (one 120 ms frame); `take`, `move`, `release(v)` with
   `v` ∈ {0, (200, −100), (2000, 1000)} px/s, `cancel`; `enter`, `exit` (presence); `mount`,
   `unmount` (a `layoutId` node, a retained handoff); `handoff` (presence exit of the lead and a new
   lead, with a nested shared rider, in one commit); `strict` (the next React mount under
@@ -1657,9 +1659,10 @@ Chromium and WebKit on real layout (`layout_seq`, which certifies geometry).
   seeded fuzz above.
 - *Contexts and pair matrix.* Every ordered pair (a, b) of a context's alphabet runs at two offsets,
   b in the same task as a and b mid-track (seven 60 Hz frames later), each after the model's
-  minimal prefix for a, then to idle. K1 flat siblings, timing motion (18 symbols: all commits,
-  `capture`, three frames, four drive ops, `scale`, `reduced`, `kill`, `hidden`, `key`); K2 a
-  parent with riders (16: K1 without `scale` and `hidden`); K3 a shared `layoutId` pair with a nested
+  minimal prefix for a, then to idle (`c.bare`'s prefix is a gesture: under a live hold the held
+  node first resizes in place; with none, a hold with that resize runs and lands first). K1 flat siblings, timing motion (19 symbols: all commits
+  with `c.bare`, `capture`, three frames, four drive ops, `scale`, `reduced`, `kill`, `hidden`,
+  `key`); K2 a parent with riders (17: K1 without `scale` and `hidden`); K3 a shared `layoutId` pair with a nested
   shared rider, spring motion (15: `c.style`, `c.resize`, `c.centred`, `capture`, `f60`, `jank`, four
   drive ops, `exit`, `handoff`, `reduced`, `kill`, `key`); K4 presence and a retained handoff (14:
   `c.style`, `c.class`, `c.move`, `capture`, `f60`, `f120`, `take`, `release`, `enter`, `exit`,
@@ -1669,7 +1672,7 @@ Chromium and WebKit on real layout (`layout_seq`, which certifies geometry).
   tree hydrated from its server markup (7: `c.class`, `c.resize`, `f60`, `take`, `move`,
   `release`, `kill`), in the browser only (`layout_seq_r18`: vitest cannot load React 18 beside
   React 19). The browser tier runs the geometric pairs (commits that change layout, frames, drive
-  ops, `exit`, `handoff`) of K1–K3 at the mid-track offset.
+  ops, `exit`, `handoff`; not `c.bare`, which adds no geometry) of K1–K3 at the mid-track offset.
 - *Seeded sequences.* Seed `s` runs vanilla context `s mod 4` (0 K1, 1 K2, 2 K3, 3 K4; the
   browser tier runs the same seeds in the same contexts), and K5 runs the seeds with `s mod 4 = 0`;
   8–30 ops drawn from the model's enabled set, each seed twice (I9). `ANI_SEQUENCE_SEEDS` is 200 on
@@ -1688,15 +1691,18 @@ Chromium and WebKit on real layout (`layout_seq`, which certifies geometry).
   alone (presence-animated declarations set aside); I6 handle states and `stats.holds` follow the
   model (a hold handed off in its own task ends `invalidated` at that flush, a landing ends by its
   oracle settle time); I7 the warnings and diagnostics are exactly those the model predicts (none,
-  or the documented degradations of `kill` and `scale`), and in jsdom I7b the uncaptured-change
+  one `ANI_DEV_LAYOUT_UNCAPTURED` for a participant's first `c.bare`, or the documented
+  degradations of `kill` and `scale`), and in jsdom I7b the uncaptured-change
   check measures nothing for an Ani paint-only frame; I8 a held node is drawn at take point +
-  offset (1 px), at its presented size when no size track runs, and a resting rider keeps its layout
-  offset from its held parent; I9 a seed replays to the same observation log.
+  offset (1 px), at its presented size when no size track runs, a take of a node the oracle follows
+  returns its drawn origin velocity (the box rate plus the size rate at the origin fraction, §4.2,
+  §5.10; 2 px/s + 3 %), and a resting rider keeps its layout offset from its held parent; I9 a seed replays to the same observation log.
 - *Findings.* A disagreement the model holds against the engine is recorded with its minimized row
   (`sequence/findings.ts`, one `it.fails` row each) and recognized precisely, so the tiers stay a
   gate for everything else; a finding that aborts or desynchronizes the run explains what follows
   it in that run. A fixed finding's row becomes an ordinary regression row and its entry leaves the
-  list (the P2 fixes: F1, F3–F5, F7–F9, F11, F12). A hang cannot be observed in-process: a watchdog
+  list (the P2 fixes: F1, F3–F5, F7–F9, F11, F12; open on this line: F2, F6, F10, F14, F16, F17, F18, of which
+  F2, F6, F10 and F17 are fixed on the 2.F line; F13 was a harness defect). A hang cannot be observed in-process: a watchdog
   thread (`watchdog.ts`) turns it into a printed `HANG` row that ends the run. The model keeps no
   engine-defect guards: every contract-obeying sequence is enabled.
 
@@ -1706,7 +1712,11 @@ marker; use the predicted box instead of the measured one; drop the layout-size 
 (a release of a drawn hold, a from-rest track; L-DRIVE-1 and the frame-continuity rows);
 merge motion field by field. In addition, a semantic mutant of each of the fixes L1–L8 of the
 production-grade evaluation (for L4, L5 and L7, of the development check that replaced them) must
-fail at least one generated property of the sequence tier.
+fail at least one generated property of the sequence tier; a substitute for L4, L5 or L7 counts only
+if it first fails the false-positive corpus row of its original defect (ruling R-B). L4's warning
+now rests on the measured comparison alone, whose mutant is L7b (it fails the L4 corpus row): a
+classification-only L4 substitute leaves that row green and is ruled equivalent. Script, patches
+and table: `.trace/ani_production_grade/p2a_mutation_gate.py`, `mutants/`, `p2a_mutation_gate.json`.
 
 ### 11.4 Spikes and their shipped fallbacks
 
