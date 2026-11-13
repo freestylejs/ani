@@ -1479,7 +1479,9 @@ Same plan, realized with `Element.animate()` (`realize/waapi.ts`):
 - **Shape.** Top-level `layout: 'position'` participants only, with a timing motion, without
   `layoutAnchor`, `layoutId` or `radius: true`; an effective spring motion (on `add`/`set`, or the
   group's own `motion`), a nested participant, or `take` throws `ANI_INVALID_OPTIONS`, never
-  degrades. A nesting that appears later in the DOM snaps `'unsupported'`. There is no velocity
+  degrades; the one exception is `take` under the runtime kill switch, which returns a handle that
+  is already `invalidated` before the engine is checked (§5.10). A nesting that appears later in
+  the DOM snaps `'unsupported'`. There is no velocity
   term: a retarget starts from the presented box at rest.
 - **Realization.** Each track is one `translate` animation from its start pose to the authored
   translate, with the track's curve sampled into a CSS `linear()` easing (stops chosen so a move is
@@ -1561,7 +1563,7 @@ once, failing-first, when the row lands.
 | L-SPRING-2 crossfade, radius and presence release on a spring lead | Coverage 1; fade, blend and release end at `t = D` |
 | L-SPRING-3 merge, validation, WAAPI rejection, settle cap | Union semantics; throws before any state change |
 | L-SPRING-4 reduced motion `{ maxDuration }` | Grid search property over the domain; never exceeds `maxDuration` |
-| L-DRIVE-1 take, move, reorder, release; snap-back; cancel | Pointer offset constant under reorder (≤ 0.5 px); `c′(0) = v` exactly; the first release update advances by the time since its origin (the painted frame's `dt`); a release before any held frame advances by `startDelta` from the release instant (§4.5) |
+| L-DRIVE-1 take, move, reorder, release; snap-back; cancel | Pointer offset constant under reorder (≤ 0.5 px); `c′(0) = v` exactly; the first release update advances by the time since its origin (the painted frame's `dt`); the release of a hold that is not painted (taken at rest, released before any frame drew it) advances by `startDelta` from the release instant; a hold taken from a node presented moving is painted at its take (§4.5) |
 | L-DRIVE-2 catch a moving card | Analytic velocity; no jump; size keeps its track |
 | L-DRIVE-6 descendants: parent spring 0.5 s with a child timing 0.1 s, a `layout: 'size'` child, a child already moving at take; take, move, release | Every descendant drawn at residual + `h` (≤ 0.5 px every frame); child-to-parent geometry follows the residual only; release velocity counted once (descendant velocity = residual + `ḣ`) |
 | L-DRIVE-3 scroll while held, under a parent scaling 1 → 2 | Held element under `H` ≤ 0.5 px every frame |
