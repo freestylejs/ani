@@ -142,6 +142,22 @@ export type Clock = AnimationClockInterface & {
      */
     readonly paused: boolean
     /**
+     * The clock's time in milliseconds, in the same domain as its frame
+     * timestamps: the injected `now` option, else `performance.now()`. An
+     * animation stamps its time origin with it.
+     */
+    now(): number
+    /**
+     * Seconds a time that starts at `origin` (milliseconds, the `now()`
+     * domain) advances by on its first update: the time from `origin` to the
+     * frame being run (to `now()` outside a frame), at most one ordinary
+     * frame, capped by `maxDeltaTime` and scaled by `timeScale` like `dt`.
+     * A main-thread block between the origin and the frame therefore delays
+     * the motion by the block instead of skipping it. `0` when `origin` is at
+     * or after that instant; a non-finite `origin` throws a `TypeError`.
+     */
+    startDelta(origin: number): number
+    /**
      * Reconfigure frame timing (`lagThreshold` / `maxDeltaTime`). Atomic:
      * every field is validated first, and an invalid one throws and changes
      * nothing.
@@ -375,6 +391,10 @@ class AnimationClock implements Clock {
     private armedSource: FrameSource | null = null
     private armedAt = 0
     private lastTimestamp = 0
+    // The frame being run (valid while `ticking`): its timestamp and its time
+    // scale, so `startDelta` measures with the scale `dt` was computed with.
+    private frameTimestamp = 0
+    private frameScale = 1
 
     public constructor(options: CreateClockOptions = {}) {
         this.options = options
@@ -688,10 +708,28 @@ class AnimationClock implements Clock {
         return { owner, request, cancel }
     }
 
-    private now(): number {
+    public now(): number {
         if (this.options.now) return this.options.now()
         const perf = (globalThis as { performance?: Performance }).performance
         return perf ? perf.now() : Date.now()
+    }
+
+    public startDelta(origin: number): number {
+        if (!Number.isFinite(origin)) {
+            throw createAniError(
+                TypeError,
+                'ANI_INVALID_OPTIONS',
+                __ANI_DEV__
+                    ? `[Clock] startDelta(origin) takes a finite time in the clock's now() domain, received ${String(origin)}.`
+                    : ''
+            )
+        }
+        const ticking = this.ticking
+        const seconds =
+            ((ticking ? this.frameTimestamp : this.now()) - origin) / 1000
+        if (!(seconds > 0)) return 0
+        const delta = Math.min(seconds, this.ordinaryFrame, this.maxDeltaTime)
+        return delta * (ticking ? this.frameScale : this.scale)
     }
 
     private isStale(source: FrameSource): boolean {
@@ -809,6 +847,8 @@ class AnimationClock implements Clock {
         this.suspended = false
         const scale = this.scale
         const dt = this.toDelta(elapsed, suspended) * scale
+        this.frameTimestamp = timestamp
+        this.frameScale = scale
         if (!suspended && elapsed > 0 && elapsed <= ORDINARY_FRAME_LIMIT) {
             this.ordinaryFrame = elapsed
         }

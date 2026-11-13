@@ -383,6 +383,100 @@ describe('createClock', () => {
         expect(driver.pending).toBe(0)
     })
 
+    describe('time origin: now() and startDelta() (R1)', () => {
+        const ms = (value: number) => value / 1000
+
+        it('now() reads the injected time source in the frame-timestamp domain', () => {
+            const { driver, clock } = make()
+            expect(clock.now()).toBe(driver.now())
+            driver.setNow(1234.5)
+            expect(clock.now()).toBe(1234.5)
+        })
+
+        it('inside a frame, an origin stamped between frames advances by the time since it', () => {
+            const { driver, clock } = make()
+            let origin = 0
+            const seen: number[] = []
+            clock.subscribe({
+                update: () => seen.push(clock.startDelta(origin)),
+            })
+            driver.frame(16)
+            driver.setNow(driver.now() + 9) // a commit 9 ms after the frame
+            origin = clock.now()
+            driver.frame(7) // the next frame lands 16 ms after the previous one
+            expect(seen[1]).toBeCloseTo(ms(7))
+        })
+
+        it("an origin at the previous ordinary frame advances by exactly that frame's dt", () => {
+            const { driver, clock } = make()
+            let previous = 0
+            const pairs: [number, number][] = []
+            clock.subscribe({
+                update: (dt) => {
+                    if (previous) pairs.push([dt, clock.startDelta(previous)])
+                    previous = clock.now()
+                },
+            })
+            driver.frame(16)
+            driver.frame(11)
+            driver.frame(24)
+            driver.frame(33)
+            expect(pairs).toHaveLength(3)
+            for (const [dt, delta] of pairs) expect(delta).toBe(dt)
+        })
+
+        it('a block after the origin costs one ordinary frame, while dt stays real time', () => {
+            const { driver, clock } = make()
+            let origin = 0
+            const seen: [number, number][] = []
+            clock.subscribe({
+                update: (dt) => seen.push([dt, clock.startDelta(origin)]),
+            })
+            driver.frame(16)
+            origin = clock.now() + 2
+            driver.setNow(origin)
+            driver.frame(118) // a 120 ms block between the commit and the frame
+            expect(seen[1]![0]).toBeCloseTo(ms(120)) // no time dilation for dt
+            expect(seen[1]![1]).toBeCloseTo(ms(16)) // the start is delayed, not skipped
+        })
+
+        it('scales by the time scale and caps by maxDeltaTime like dt', () => {
+            const { driver, clock } = make({ maxDeltaTime: 0.01 })
+            let origin = 0
+            const seen: number[] = []
+            clock.subscribe({
+                update: () => seen.push(clock.startDelta(origin)),
+            })
+            driver.frame(16)
+            origin = clock.now()
+            driver.frame(16)
+            expect(seen[1]).toBeCloseTo(0.01)
+            clock.configure({ maxDeltaTime: Number.POSITIVE_INFINITY })
+            clock.timeScale = 0.5
+            origin = clock.now()
+            driver.frame(16)
+            expect(seen[2]).toBeCloseTo(ms(8))
+        })
+
+        it('outside a frame it measures to now(); a future origin is 0', () => {
+            const { driver, clock } = make()
+            const origin = clock.now()
+            driver.setNow(origin + 12)
+            expect(clock.startDelta(origin)).toBeCloseTo(ms(12))
+            expect(clock.startDelta(origin + 30)).toBe(0)
+            driver.setNow(origin + 200)
+            expect(clock.startDelta(origin)).toBeCloseTo(1 / 60)
+        })
+
+        it('rejects a non-finite origin with a TypeError', () => {
+            const { clock } = make()
+            expect(() => clock.startDelta(Number.NaN)).toThrow(TypeError)
+            expect(() => clock.startDelta(Number.POSITIVE_INFINITY)).toThrow(
+                TypeError
+            )
+        })
+    })
+
     describe('first update after joining (R2-2)', () => {
         const ms = (value: number) => value / 1000
 
