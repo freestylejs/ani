@@ -23,17 +23,17 @@
         "detail": "§4.5: \"Fades, held size continuations and release origins take their pair's origin, so they stay in step; a crossfade's timeline starts with its lead's.\" No test asserts that a fade, a held size continuation or a release origin shares its pair's time origin (time_origin.test.ts covers tracks only).",
         "owner": "director, P3 fold 3.G",
         "rules": ["§4.5-05"],
-        "status": "open",
-        "ruling": "2026-11-14: a row asserting that fades, held size continuations and release origins take their pair's origin (§4.5) is added in P3 (fold 3.G, spec-gap rows)."
+        "status": "resolved",
+        "ruling": "2026-11-14: a row asserting that fades, held size continuations and release origins take their pair's origin (§4.5) is added in P3 (fold 3.G, spec-gap rows). Resolved 2026-11-14 (3.G): time_origin.test.ts \"§4.5 a pair runs on one time origin\" pins the crossfade fades (lead and follower) to the lead track's origin on a running scope, the held size channel at take to its track's origin, and the release's size continuation to the release origin, each against the closed-form path at 30/60/120/144 Hz and a hiccup; mutants M-G1–M-G5 are killed (.trace p3g_mutants.log)."
     },
     {
         "id": "F-04",
         "kind": "missing-test",
         "detail": "§5.7: a reduced-motion mode that changed since a track was planned re-plans it at the next flush from its presented box, carrying velocity; WAAPI supplies no v. No row asserts the re-plan of a plain running track: P2ReducedMidCrossfade covers crossfades, L_DRIVE_5 holds, and regressions:Fuzz toggles the policy mid-run but checks only discipline and restoration.",
         "owner": "director, P3 fold 3.G",
-        "rules": ["§5.7-19", "§5.10-11"],
-        "status": "open",
-        "ruling": "2026-11-14: a row pinning the §5.7 re-plan of a plain running track after a reduced-motion toggle (clamped from its presented box, velocity carried under raf) is added in P3 (fold 3.G)."
+        "rules": ["§5.7-19"],
+        "status": "resolved",
+        "ruling": "2026-11-14: a row pinning the §5.7 re-plan of a plain running track after a reduced-motion toggle (clamped from its presented box, velocity carried under raf) is added in P3 (fold 3.G). Resolved 2026-11-14 (3.G): time_origin.test.ts \"maxDuration re-plans a plain running track…\" pins the re-plan against §5.2 with the clamped duration, its B the presented box, its velocity carried and its time continuing the last painted frame (§4.5); mutants M-G6–M-G8 are killed. §5.10-11 left this finding: its development warning is F-05's (§7.5-17)."
     },
     {
         "id": "F-05",
