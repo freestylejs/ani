@@ -3,10 +3,11 @@
 // point plus the offset under scroll, a live ancestor scale and re-layout;
 // release carries the supplied velocity exactly once; descendants ride one
 // inherited displacement h(t) with their own residuals.
-import { timing } from '@freestylejs/ani-core'
+import { ani, timing } from '@freestylejs/ani-core'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import {
     createLayoutGroup,
+    createPresence,
     type LayoutDiagnostic,
     type LayoutDriveHandle,
     layoutRuntime,
@@ -3740,6 +3741,209 @@ export async function L_DRIVE_FIX(): Promise<string> {
             details.push('cross-scope nested hold is an explicit limitation')
         }
 
+        return details.join('; ')
+    } finally {
+        quiet.restore()
+    }
+}
+
+/**
+ * A real gesture (the iOS Photos dismiss): the gesture layer resizes the held
+ * node itself, without a flush, while it moves; then a flick releases it and
+ * the same task hands its layoutId to a new lead while it exits under presence.
+ */
+export async function L_DRIVE_GESTURE(): Promise<string> {
+    const details: string[] = []
+    const quiet = silenceWarnings()
+    try {
+        // G1: a centred held node resized by the gesture (no flush). Its
+        // layout box moves and shrinks at once; the drawn size follows the
+        // re-layout every frame and the drawn origin stays at take + offset.
+        {
+            const h = harness({ motion: { type: 'spring', duration: 0.4, bounce: 0 } })
+            const a = node(
+                h.root,
+                'left:calc(450px - var(--s, 1) * 160px);top:200px;width:calc(var(--s, 1) * 320px);height:calc(var(--s, 1) * 200px)'
+            )
+            h.add(a, { radius: false })
+            h.group.capture()
+            await h.group.flush()
+            const start = originOf(viewBox(a))
+            const handle = h.group.take(a)
+            let worstSize = 0
+            let worstOrigin = 0
+            for (let k = 1; k <= 12; k++) {
+                const s = 1 - 0.03 * k
+                a.style.setProperty('--s', String(s))
+                handle.move({ x: 2 * k, y: 9 * k })
+                h.mc.frame(FRAME)
+                await settleMicrotasks()
+                const box = viewBox(a)
+                worstSize = Math.max(
+                    worstSize,
+                    Math.abs(box.w - 320 * s),
+                    Math.abs(box.h - 200 * s)
+                )
+                const o = originOf(box)
+                worstOrigin = Math.max(
+                    worstOrigin,
+                    Math.abs(o.x - (start.x + 2 * k)),
+                    Math.abs(o.y - (start.y + 9 * k))
+                )
+            }
+            expectClose(worstSize, 0, TOL, 'held size follows the gesture re-layout every frame')
+            // a layout move is told from a screen shift by the integer
+            // offsetLeft/offsetTop (H18-C): a fractional re-layout of a held
+            // node is drawn within 1 px of H (bounded, not accumulated)
+            expectClose(worstOrigin, 0, 1, 'held origin stays within 1 px of take + offset')
+            expectEqual(handle.state, 'held', 'a supported re-layout keeps the hold')
+            a.style.removeProperty('--s')
+            h.group.capture()
+            await h.group.flush()
+            handle.release({ x: 0, y: -600 })
+            await frames(h.mc, 120, () => undefined, () => h.group.stats.holds === 0)
+            expectEqual(handle.state, 'released', 'landing completes as released')
+            expectClose(
+                maxDiff(pageBox(a), { x: 290, y: 200, w: 320, h: 200 }),
+                0,
+                TOL,
+                'lands on the restored layout box'
+            )
+            expectEqual(a.style.translate, '', 'translate restored')
+            expectEqual(a.style.scale, '', 'scale restored')
+            details.push(`G1 size ≤ ${worstSize.toFixed(3)} px, origin ≤ ${worstOrigin.toFixed(3)} px`)
+            h.dispose()
+        }
+
+        // G2: flick-to-dismiss. release(v), then in the same task the node
+        // exits under presence and a new lead takes its layoutId. The held
+        // node becomes the crossfade follower (no own landing, no duplicate),
+        // the lead starts at its presented box with the release velocity.
+        {
+            const h = harness({ motion: { type: 'spring', duration: 0.4, bounce: 0 } })
+            const viewer = node(h.root, 'left:250px;top:150px;width:400px;height:300px')
+            h.add(viewer, { layoutId: 'photo', radius: false })
+            const presence = createPresence(
+                viewer,
+                {
+                    present: { translateY: 0 },
+                    exit: ani({ to: { translateY: 0 }, duration: 0.01, timing: linear }),
+                },
+                { clock: h.mc.clock }
+            )
+            h.group.capture()
+            await h.group.flush()
+            const handle = h.group.take(viewer)
+            handle.move({ x: 20, y: 120 })
+            h.mc.frame(FRAME)
+            await settleMicrotasks()
+            const presented = viewBox(viewer)
+            const v = { x: 150, y: 1400 }
+            handle.release(v)
+            // the same task: capture, exit, mount the lead, flush
+            h.group.capture()
+            let exited: unknown = null
+            void presence.exit().then((result) => {
+                exited = result
+            })
+            const thumb = node(h.root, 'left:40px;top:40px;width:100px;height:100px')
+            h.add(thumb, { layoutId: 'photo', radius: false })
+            let status: string | null = null
+            void h.group.flush().then((r) => {
+                status = r.status
+            })
+            await settleMicrotasks()
+            expectEqual(handle.state, 'invalidated', 'the departing hold ends invalidated')
+            expectEqual(h.group.stats.holds, 0, 'no hold is left landing the follower')
+            expectEqual(viewer.inert, true, 'the departing node is the inert crossfade follower')
+            const duplicates = quiet.messages.filter((m) => m.includes('share layoutId'))
+            expectEqual(duplicates.length, 0, 'no duplicate-id warning')
+            // the flush writes t = 0: the lead is drawn at the departing box.
+            // A moving handoff continues the painted time (§4.3), so the
+            // first frame is already dt along the carried motion.
+            const first = viewBox(thumb)
+            expectClose(maxDiff(first, presented), 0, TOL, 'lead starts at the presented box')
+            // the follower draws at the lead's box
+            expectClose(maxDiff(viewBox(viewer), first), 0, TOL, 'follower drawn at the lead')
+            // velocity continuity: 1 ms steps, origin speed against v
+            const o0 = originOf(viewBox(thumb))
+            h.mc.frame(1)
+            await settleMicrotasks()
+            const o1 = originOf(viewBox(thumb))
+            const vy = (o1.y - o0.y) / 0.001
+            const vx = (o1.x - o0.x) / 0.001
+            expectClose(vy, v.y, 0.06 * v.y, 'lead carries the release velocity (y)')
+            expectClose(vx, v.x, 0.06 * Math.abs(v.y), 'lead carries the release velocity (x)')
+            // run to the end: presence waits for the crossfade, then exits
+            await frames(h.mc, 200, () => undefined, () => exited !== null)
+            expectEqual(exited, 'exited', 'presence exit resolves after the crossfade')
+            expectClose(Number(getComputedStyle(viewer).opacity), 0, 0.01, 'follower faded out')
+            await frames(h.mc, 200, () => undefined, () => h.mc.pending === 0)
+            expectClose(
+                maxDiff(pageBox(thumb), { x: 40, y: 40, w: 100, h: 100 }),
+                0,
+                TOL,
+                'lead settles on its layout box'
+            )
+            expectEqual(thumb.style.translate, '', 'lead translate restored')
+            await settleMicrotasks()
+            expectEqual(status, 'ended', 'the handoff run ends')
+            details.push(`G2 lead v=(${vx.toFixed(0)}, ${vy.toFixed(0)}) px/s for (${v.x}, ${v.y})`)
+            presence.dispose()
+            h.dispose()
+        }
+
+        // G3: the crop rides with its bitmap. A riding descendant departs
+        // with its drawn velocity (residual + ḣ): its new lead carries it, so
+        // the nested pair stays in step (no one-frame lag inside the crop).
+        {
+            const h = harness({ motion: { type: 'spring', duration: 0.4, bounce: 0 } })
+            const crop = node(h.root, 'left:250px;top:150px;width:400px;height:300px;overflow:hidden')
+            const bitmap = node(crop, 'left:0px;top:0px;width:400px;height:300px')
+            h.add(crop, { layoutId: 'crop', radius: false })
+            h.add(bitmap, { layoutId: 'bitmap', radius: false })
+            const presence = createPresence(
+                crop,
+                {
+                    present: { translateY: 0 },
+                    exit: ani({ to: { translateY: 0 }, duration: 0.01, timing: linear }),
+                },
+                { clock: h.mc.clock }
+            )
+            h.group.capture()
+            await h.group.flush()
+            const handle = h.group.take(crop)
+            handle.move({ x: 10, y: 90 })
+            h.mc.frame(FRAME)
+            await settleMicrotasks()
+            const v = { x: 0, y: 1500 }
+            handle.release(v)
+            h.group.capture()
+            void presence.exit()
+            const thumb = node(h.root, 'left:40px;top:40px;width:100px;height:100px;overflow:hidden')
+            const cover = node(thumb, 'left:-25px;top:0px;width:150px;height:100px')
+            h.add(thumb, { layoutId: 'crop', radius: false })
+            h.add(cover, { layoutId: 'bitmap', radius: false })
+            void h.group.flush()
+            await settleMicrotasks()
+            const y0 = { crop: viewBox(thumb).y, bitmap: viewBox(cover).y }
+            h.mc.frame(1)
+            await settleMicrotasks()
+            const vCrop = (viewBox(thumb).y - y0.crop) / 0.001
+            const vBitmap = (viewBox(cover).y - y0.bitmap) / 0.001
+            expectClose(vBitmap, vCrop, 0.06 * v.y, 'nested lead carries the riding velocity')
+            // in step: the bitmap's top stays on the crop's top (both A tops
+            // are equal) on every frame of the flight
+            let worst = 0
+            await frames(h.mc, 40, () => {
+                worst = Math.max(worst, Math.abs(viewBox(cover).y - viewBox(thumb).y))
+            })
+            expectClose(worst, 0, TOL, 'bitmap top stays on the crop top')
+            await frames(h.mc, 200, () => undefined, () => h.mc.pending === 0)
+            details.push(`G3 v crop ${vCrop.toFixed(0)} bitmap ${vBitmap.toFixed(0)} px/s, top gap ≤ ${worst.toFixed(3)} px`)
+            presence.dispose()
+            h.dispose()
+        }
         return details.join('; ')
     } finally {
         quiet.restore()

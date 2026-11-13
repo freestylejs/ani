@@ -2346,6 +2346,29 @@ export function createLayoutGroup(
                         hold.shiftY = deltaY - dy
                         hold.sizeTargetW = g.a.w
                         hold.sizeTargetH = g.a.h
+                        // a re-layout that moves the box can resize it too
+                        // (a centred element): the presented size is taken
+                        // into the hold like a resize in place, or the next
+                        // write scales it back to the old size (§5.10)
+                        if (
+                            Math.max(
+                                Math.abs(rect.w - hold.sizeW),
+                                Math.abs(rect.h - hold.sizeH)
+                            ) > HOLD_SIZE_TOL
+                        ) {
+                            hold.sizeTrack = null
+                            hold.sizeElapsed = 0
+                            hold.sizeStarted = false
+                            hold.sizeW = rect.w
+                            hold.sizeH = rect.h
+                            hold.sizeVW = 0
+                            hold.sizeVH = 0
+                        } else if (!hold.sizeTrack) {
+                            hold.sizeW = rect.w
+                            hold.sizeH = rect.h
+                            hold.sizeVW = 0
+                            hold.sizeVH = 0
+                        }
                         continue
                     }
                 }
@@ -5916,9 +5939,14 @@ export function createLayoutGroup(
                 node.fx = g?.fx ?? 0.5
                 node.fy = g?.fy ?? 0.5
                 node.before = before
-                // the WAAPI engine has no velocity term (§10)
+                // the WAAPI engine has no velocity term (§10). Under a live
+                // hold a descendant is drawn at own(t) + h(t): its analytic
+                // velocity is its residual's plus ḣ even without a track of its
+                // own (§5.10), so a handoff from it, or a track it starts once
+                // the hold ends, carries that velocity (§5.8)
                 node.velocity =
-                    moving && !holding && !waapi
+                    !waapi &&
+                    ((moving && !holding) || (underHold && p.hold === null))
                         ? (velocity.get(p) ?? null)
                         : null
                 node.moving = moving
@@ -7168,6 +7196,20 @@ export function createLayoutGroup(
                 )
             }
         }
+
+        // §5.8/§5.10: a held or landing node that departs under presence and
+        // becomes a handoff's crossfade follower leaves its hold. The new lead
+        // took its drawn box and analytic velocity (the release velocity of a
+        // landing); the follower now draws at the lead's box and fades, so a
+        // hold must not keep landing it on its own. The handle ends
+        // `invalidated` (the node left, like a removal).
+        actions.forEach((action, i) => {
+            if (action.kind !== 'follow' || !action.start) return
+            const p = list[i]!
+            if (!isLiveHold(p.hold)) return
+            invalidateHold(p)
+            holds.delete(p)
+        })
 
         actions.forEach((action, i) => {
             const p = list[i]!
