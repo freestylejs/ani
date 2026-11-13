@@ -179,6 +179,7 @@ See [Reduced motion](/en/docs/guides/reduced-motion).
 When several segments animate the same property at overlapping times (`parallel`, `stagger`, nested trees), the segment that **started most recently** produces the value. If two start together, the later one in declaration order wins.
 
 -   Each segment's `from` is the property's value **at the segment's start time**, captured once. It is never a moving target.
+-   Times within 1e-9 s of each other are **one instant**: sums taken in different orders (a loop's `i * period`, a sequence's durations added one by one) leave the same instant a few ulps apart, and the plan stores one value per instant. A zero-length segment applies at its start time, so a time sampled at that instant shows its value. `rafTimeline` and `waapiTimeline` follow the same rule.
 -   The rule is identical for record and array shapes.
 
 #### Best Practices
