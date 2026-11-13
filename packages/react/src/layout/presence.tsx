@@ -635,14 +635,18 @@ export function usePresence<
         }
     }, [context?.present, context?.willEnter, context?.token])
 
+    // the same resolver the enter writes with, so the first painted frame
+    // (and SSR markup) carries the declarations the enter animates from
+    const resolver = options?.resolver
     const initialStyle = useMemo(
         () =>
             context?.willEnter && motion.initial
                 ? (createStyleSheet(
-                      motion.initial as Record<string, number>
+                      motion.initial as Record<string, number>,
+                      resolver
                   ) as CSSProperties)
                 : undefined,
-        [context?.willEnter, motion.initial]
+        [context?.willEnter, motion.initial, resolver]
     )
     // measured in the render that exits, before React mutates the DOM
     const popping = context !== null && !context.present && context.popLayout

@@ -327,6 +327,35 @@ describe('react presence', () => {
         }
     })
 
+    it('routes motion.initial through options.resolver for the SSR/first-enter style', () => {
+        const motion = {
+            present: { opacity: 1, blur: 0 },
+            initial: { opacity: 0, blur: 8 },
+            exit: a.ani({ to: { opacity: 0, blur: 8 }, duration: 0.1 }),
+        }
+        const resolver = {
+            blur: (value: number) => ({
+                key: 'filter',
+                value: `blur(${value}px)`,
+            }),
+        }
+        let captured: CSSProperties | undefined
+        function Row() {
+            const presence = usePresence(motion, { resolver })
+            captured = presence.style
+            return <div ref={presence.ref} style={presence.style} />
+        }
+        const markup = renderToString(
+            <AnimatePresence initial={true}>
+                <Row key="row" />
+            </AnimatePresence>
+        )
+        // the first painted frame must be the same declarations the enter
+        // writes, not a literal (invalid) `blur` property
+        expect(markup).toContain('filter:blur(8px)')
+        expect(captured).not.toHaveProperty('blur')
+    })
+
     it('pops an exiting child out of flow until its exit completes', async () => {
         const clock = createManualClock()
         const motion = {
