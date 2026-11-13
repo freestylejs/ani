@@ -107,6 +107,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       ANI_PROPERTY_RUNS: 500
+      # P2 2.A: seeded op sequences of the layout model (decision P-RUNS)
+      ANI_SEQUENCE_SEEDS: 10000
     steps:
       - uses: actions/checkout@v4
         name: Checkout
@@ -128,3 +130,6 @@ jobs:
 
       - name: Property tests (500 runs)
         run: pnpm exec vitest run packages/core/src/__tests__/property
+
+      - name: Layout sequence tests (10 000 seeds)
+        run: pnpm exec vitest run packages/layout/src/__tests__/sequence packages/react/src/layout/__tests__/seq_react.test.tsx
