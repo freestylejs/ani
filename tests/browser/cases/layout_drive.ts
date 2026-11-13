@@ -120,9 +120,10 @@ function stylesOf(element: HTMLElement): string {
 /**
  * Take, move, reorder and release. The pointer offset is constant under a
  * reorder (≤ 0.5 px); the release path is the independent oracle's timing
- * track from the held box with the release velocity, its first update
- * `dt = 0`, and `c′(0) = v` exactly; snap-back and cancel restore the
- * authored styles.
+ * track from the held box with the release velocity, and `c′(0) = v`
+ * exactly. A drawn hold's release continues the painted frame's time, so its
+ * first update advances that frame's `dt` (§4.5, D7); snap-back and cancel
+ * restore the authored styles.
  */
 export async function L_DRIVE_1(): Promise<string> {
     const details: string[] = []
@@ -4201,6 +4202,129 @@ async function crossEngineRelease(
     } finally {
         follower.dispose()
         h.dispose()
+    }
+}
+
+/* ─────────────────────────── L-DRIVE-ORDER ─────────────────────────── */
+
+/**
+ * Commit before release (§5.10). A release under an open, unflushed capture
+ * warns ANI_DEV_DRIVE_RELEASE_ORDER once per handle (a cancel of the same
+ * handle adds nothing, a second handle warns again), the flush retargets it
+ * ('interrupted') and it still lands at the new A. `update(commit)` then
+ * `release(v)` warns nothing, resolves 'ended', and its path is the oracle's
+ * track from the held box to the new A with `v`.
+ */
+export async function L_DRIVE_ORDER(): Promise<string> {
+    const details: string[] = []
+    const logs = silenceWarnings()
+    const orderWarnings = () =>
+        logs.messages.filter((message) =>
+            message.includes('ANI_DEV_DRIVE_RELEASE_ORDER')
+        ).length
+    const h = harness({ motion: { duration: 0.3, timing: linear } })
+    try {
+        const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
+        h.add(a, { radius: false })
+        h.group.capture()
+        await h.group.flush()
+        const rootBox = pageBox(h.root)
+        const layoutBox = (): OBox => ({
+            x: rootBox.x + a.offsetLeft,
+            y: rootBox.y + a.offsetTop,
+            w: a.offsetWidth,
+            h: a.offsetHeight,
+        })
+        const settled = () => h.group.stats.holds === 0
+        const landed = async (label: string) => {
+            await frames(h.mc, 60, () => undefined, settled)
+            if (!settled()) throw new Error(`${label}: landing did not end`)
+            expectBoxAt(a, layoutBox(), `${label} lands at the new A`)
+            expectEqual(a.style.translate, '', `${label} restores translate`)
+        }
+        const heldAfterFrame = (offset: { x: number; y: number }) => {
+            const handle = h.group.take(a)
+            handle.move(offset)
+            h.mc.frame(FRAME)
+            return handle
+        }
+
+        // 1. release under an open capture: one warning, retargeted by the flush
+        const first = heldAfterFrame({ x: 40, y: 20 })
+        await settleMicrotasks()
+        h.group.capture()
+        a.style.left = '200px'
+        const interrupted = first.release({ x: 300, y: 0 })
+        let firstResult: string | null = null
+        void interrupted.then((result) => {
+            firstResult = result
+        })
+        expectEqual(
+            first.cancel(),
+            interrupted,
+            'a repeated call: same promise'
+        )
+        expectEqual(orderWarnings(), 1, 'one warning for the handle')
+        await h.group.flush()
+        await settleMicrotasks()
+        expectEqual(firstResult, 'interrupted', 'the flush retargets it')
+        await landed('open-capture release')
+        details.push('open capture: one warning, interrupted, lands at new A')
+
+        // 2. the warning is per handle, not per scope
+        const second = heldAfterFrame({ x: -30, y: 10 })
+        await settleMicrotasks()
+        h.group.capture()
+        a.style.left = '320px'
+        void second.release()
+        expectEqual(orderWarnings(), 2, 'a second handle warns again')
+        await h.group.flush()
+        await landed('second open-capture release')
+
+        // 3. commit first, then release: no warning, one landing at the new A
+        const third = heldAfterFrame({ x: -40, y: 0 })
+        await settleMicrotasks()
+        const heldBox = pageBox(a)
+        void h.group.update(() => {
+            a.style.left = '480px'
+        })
+        // the commit's flush ran in this task: the hold kept its drawn box
+        expectBoxAt(a, heldBox, 'update keeps the held box', 0.01)
+        const v = { x: -300, y: 0, w: 0, h: 0 }
+        const ended = third.release({ x: v.x, y: v.y })
+        let thirdResult: string | null = null
+        void ended.then((result) => {
+            thirdResult = result
+        })
+        expectEqual(orderWarnings(), 2, 'commit, then release: no warning')
+        const oracle = specOf(heldBox, layoutBox(), v, 0.3)
+        let worst = 0
+        await frames(
+            h.mc,
+            60,
+            (elapsed) => {
+                const want = expectedBox(oracle, elapsed)
+                expectBoxAt(a, want, `commit-first release ${elapsed}s`)
+                worst = Math.max(worst, maxDiff(pageBox(a), want))
+            },
+            settled
+        )
+        if (!settled()) throw new Error('commit-first landing did not end')
+        await settleMicrotasks()
+        expectEqual(thirdResult, 'ended', 'commit-first landing ends')
+        expectBoxAt(a, layoutBox(), 'commit-first lands at the new A')
+        details.push(
+            `commit first: no warning, ended, oracle worst ${worst.toFixed(4)} px`
+        )
+        expectEqual(
+            logs.messages.length,
+            orderWarnings(),
+            'no other warning: ' + logs.messages.join(' | ')
+        )
+        return details.join('; ')
+    } finally {
+        h.dispose()
+        logs.restore()
     }
 }
 
