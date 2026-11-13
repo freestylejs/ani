@@ -47,7 +47,7 @@ describe('react bindings', () => {
             await (await mount(<C />)).unmount()
         }
         expect(m.clock.size).toBe(0)
-    }, 60_000)
+    })
 
     it('useAniRef: the resolver of the latest render is used when an element attaches', async () => {
         const m = createManualClock()

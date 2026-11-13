@@ -14,6 +14,13 @@ export default defineConfig({
     plugins: [tsconfigPaths()],
     test: {
         root: 'packages',
+        // Hang detectors, never a performance judgment: a loaded machine makes
+        // a test slower, not wrong. Compute-bound property tests size their work
+        // with ANI_PROPERTY_RUNS instead of a per-test timeout, and nothing is
+        // retried.
+        testTimeout: 60_000,
+        hookTimeout: 30_000,
+        retry: 0,
         coverage: {
             provider: 'v8',
             reporter: ['html', 'text', 'json-summary'],

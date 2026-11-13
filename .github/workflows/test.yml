@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # nightly property sweep (the `property-nightly` job only)
+    - cron: '17 3 * * *'
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -11,7 +14,12 @@ concurrency:
 
 jobs:
   test:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    env:
+      # generated cases per property (packages/core/src/__tests__/property):
+      # 100 is the calibrated size and also the default; the nightly job uses 500
+      ANI_PROPERTY_RUNS: 100
     steps:
       - uses: actions/checkout@v4
         name: Checkout
@@ -31,7 +39,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # biome check -> typecheck -> build -> tests with coverage thresholds
+      # test:ci = pnpm check (biome) -> ts:typecheck -> build -> test:coverage (vitest, thresholds)
+      #   -> test:bench-layout -> test:browser-harness -> test:release
       - name: Verify
         run: pnpm test:ci
 
@@ -39,6 +48,7 @@ jobs:
         run: node --expose-gc bench/soak/run.ts --smoke --seed 1
 
   browser:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -88,3 +98,33 @@ jobs:
         with:
           name: browser-bench-smoke
           path: bench/browser/results/ci-smoke.json
+
+  # Seeded, counted, wall-clock free: 500 generated cases per property. A failure
+  # prints its seed (`seed=<n> ...`), which replays it; see
+  # packages/core/src/__tests__/property/helpers.ts.
+  property-nightly:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    env:
+      ANI_PROPERTY_RUNS: 500
+    steps:
+      - uses: actions/checkout@v4
+        name: Checkout
+
+      - uses: pnpm/action-setup@v4
+        name: Setup PNPM
+        with:
+          # version comes from the `packageManager` field
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        name: Setup Node.js
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Property tests (500 runs)
+        run: pnpm exec vitest run packages/core/src/__tests__/property

@@ -107,6 +107,26 @@ function macrotask(): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, 0))
 }
 
+/** Yield cap while waiting for React's commit: counted in yields, never in time. */
+const MAX_COMMIT_YIELDS = 2000
+
+/**
+ * Yields to the event loop until React has committed what `done` waits for.
+ * React time-slices its render by wall time, so how many macrotasks a commit
+ * needs depends on the machine; the manual clock must not advance meanwhile.
+ */
+async function untilCommitted(
+    done: () => boolean,
+    label: string
+): Promise<void> {
+    for (let yields = 0; !done(); yields++) {
+        if (yields > MAX_COMMIT_YIELDS) {
+            throw new Error(`${label}: React did not commit`)
+        }
+        await macrotask()
+    }
+}
+
 const sleep = (ms: number) =>
     new Promise<void>((resolve) => setTimeout(resolve, ms))
 
@@ -1137,6 +1157,8 @@ const toastMotion = {
 }
 
 let toastClock: ManualClock | null = null
+/** Called with the key of every toast whose exit presence reported complete. */
+let toastExitHook: ((key: string) => void) | null = null
 
 function Toast({ id }: { id: string }): ReactNode {
     const presence = usePresence(toastMotion, { clock: toastClock!.clock })
@@ -1183,7 +1205,11 @@ function Toasts({ ids }: { ids: readonly string[] }): ReactNode {
             },
             h(
                 AnimatePresence,
-                { initial: false, mode: 'popLayout' },
+                {
+                    initial: false,
+                    mode: 'popLayout',
+                    onExitComplete: (key) => toastExitHook?.(key),
+                },
                 ids.map((id) => h(Toast, { key: id, id }))
             )
         )
@@ -1502,8 +1528,21 @@ export async function E5(): Promise<string> {
         let exitError = 0
         let removedAt = Number.NaN
         let lowest = 0
+        // The release is presence's report on the manual clock (the frame it
+        // completes in); the DOM removal follows once React has committed,
+        // which takes a machine-dependent number of macrotasks.
+        let exitedAt = Number.NaN
+        toastExitHook = (key) => {
+            if (key === leaving.id) exitedAt = frame
+        }
         for (let k = 0; k < 40; k++) {
             if (k > 0) await step()
+            if (!Number.isNaN(exitedAt)) {
+                await untilCommitted(
+                    () => !view.host.querySelector(`[data-id="${leaving.id}"]`),
+                    `${leaving.id} exit removal`
+                )
+            }
             const elapsed = (frame - leaving.start) * DT
             exitError = Math.max(
                 exitError,
@@ -1519,7 +1558,9 @@ export async function E5(): Promise<string> {
                 `[data-id="${leaving.id}"]`
             )
             if (!element) {
-                if (Number.isNaN(removedAt)) removedAt = elapsed
+                if (Number.isNaN(removedAt)) {
+                    removedAt = (exitedAt - leaving.start) * DT
+                }
                 continue
             }
             const pose = toastPose(
@@ -1580,6 +1621,7 @@ export async function E5(): Promise<string> {
     } finally {
         view.dispose()
         toastClock = null
+        toastExitHook = null
     }
 }
 
@@ -1904,7 +1946,15 @@ function PopRow({ clock }: { clock: Clock }): ReactNode {
     })
 }
 
-function PopBlock({ clock, show }: { clock: Clock; show: boolean }): ReactNode {
+function PopBlock({
+    clock,
+    show,
+    onExitComplete,
+}: {
+    clock: Clock
+    show: boolean
+    onExitComplete?: () => void
+}): ReactNode {
     return h(
         'div',
         {
@@ -1919,7 +1969,11 @@ function PopBlock({ clock, show }: { clock: Clock; show: boolean }): ReactNode {
         },
         h(
             AnimatePresence,
-            { initial: true, mode: 'popLayout' },
+            {
+                initial: true,
+                mode: 'popLayout',
+                ...(onExitComplete && { onExitComplete }),
+            },
             show ? h(PopRow, { key: 'pop', clock }) : null
         )
     )
@@ -2002,7 +2056,19 @@ async function popMidEnter(): Promise<string> {
         }
         const row = byId(view.host, 'pop')
         expectAt(row, drawn, 'mid-enter at 0.5 s')
-        await view.render(h(PopBlock, { clock: mc.clock, show: false }))
+        // the release is presence's report on the manual clock (the frame the
+        // exit completes in), not the DOM removal: that waits for React's commit
+        let frame = 0
+        let exitFrame = Number.NaN
+        await view.render(
+            h(PopBlock, {
+                clock: mc.clock,
+                show: false,
+                onExitComplete: () => {
+                    exitFrame = frame
+                },
+            })
+        )
         const pop = {
             left: row.style.left,
             top: row.style.top,
@@ -2020,16 +2086,17 @@ async function popMidEnter(): Promise<string> {
             'the CSS box, lifted'
         )
         let released = Number.NaN
-        for (let frame = 1; frame <= 20; frame++) {
+        for (frame = 1; frame <= 20; frame++) {
             mc.frame(FRAME_MS)
             await microtasks()
             await macrotask()
-            if (!row.isConnected) {
-                released = frame * DT
+            if (!Number.isNaN(exitFrame)) {
+                released = exitFrame * DT
                 break
             }
             error = Math.max(error, expectAt(row, drawn, `exit frame ${frame}`))
         }
+        await untilCommitted(() => !row.isConnected, 'popped row removal')
         if (!(released >= 0.2 - 1e-9 && released <= 0.2 + 2 * DT)) {
             throw new Error(`exit released at ${released} s, expected ≈ 0.2 s`)
         }

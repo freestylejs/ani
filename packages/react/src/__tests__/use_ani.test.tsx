@@ -82,5 +82,5 @@ describe('react useAni', () => {
             await (await mount(<C />)).unmount()
         }
         expect(subs.live).toBe(0)
-    }, 60_000)
+    })
 })

@@ -1,7 +1,8 @@
 import { follow } from '@freestylejs/ani-core'
 import { createManualClock } from '@freestylejs/ani-core/testing'
-import { createElement as h, StrictMode, useState } from 'react'
+import { createElement as h, StrictMode, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { createRoot } from 'react-dom/client'
 import { IosAppFolder } from '../../../packages/web/src/components/ios/ios_app_folder'
 import { IosAppStore } from '../../../packages/web/src/components/ios/ios_app_store'
 import { IosExposureSlider } from '../../../packages/web/src/components/ios/ios_exposure_slider'
@@ -780,6 +781,55 @@ export async function FolderStrictModeInstances(): Promise<string> {
     }
 }
 
+/**
+ * Resolves once React has committed every update scheduled before the call.
+ * Pointer moves schedule continuous-priority updates that React renders in
+ * time-sliced scheduler tasks, so when they commit relative to the next input
+ * or the next manual frame depends on the machine. A fresh root's first render
+ * is a lower-priority task than all of them: its commit is the barrier.
+ */
+async function reactIdle(): Promise<void> {
+    const barrier = document.createElement('div')
+    const root = createRoot(barrier)
+    await new Promise<void>((resolve) => {
+        function Barrier() {
+            useEffect(resolve, [])
+            return null
+        }
+        root.render(h(Barrier))
+    })
+    root.unmount()
+}
+
+/** Event-time spacing of the pinned pointer timeline (down, move, move, up). */
+const POINTER_CADENCE_MS = 20
+
+/**
+ * Keeps every pointer event trusted (real input, real dispatch, real React
+ * batching) but pins its `timeStamp` to one event per `POINTER_CADENCE_MS`
+ * from the first, and drops sub-frame coalesced samples. The gesture code
+ * measures velocity from event time only, so its flick no longer depends on
+ * how long the machine took between two inputs. Returns the undo.
+ */
+function pinPointerTimeline(): () => void {
+    const types = ['pointerdown', 'pointermove', 'pointerup'] as const
+    let first: number | null = null
+    let index = 0
+    const pin = (event: Event) => {
+        first ??= event.timeStamp
+        Object.defineProperty(event, 'timeStamp', {
+            value: first + index++ * POINTER_CADENCE_MS,
+        })
+        Object.defineProperty(event, 'getCoalescedEvents', {
+            value: () => [],
+        })
+    }
+    for (const type of types) window.addEventListener(type, pin, true)
+    return () => {
+        for (const type of types) window.removeEventListener(type, pin, true)
+    }
+}
+
 /** Actual trusted pointer input, actual React batching, actual Ani follower. */
 export async function ExposureControlledRelease(): Promise<string> {
     const view = mountRoot()
@@ -834,26 +884,39 @@ export async function ExposureControlledRelease(): Promise<string> {
             const x = rect.x + rect.width / 2,
                 y = rect.y + rect.height / 2
             await window.aniPointerInput('move', x, y)
-            await window.aniPointerInput('down')
-            await new Promise((resolve) => setTimeout(resolve, 20))
-            await window.aniPointerInput('move', x - 20, y)
-            await new Promise((resolve) => setTimeout(resolve, 20))
-            const moved = new Promise<void>((resolve) => {
-                track.addEventListener('pointermove', () => resolve(), {
-                    once: true,
+            // trusted events, event time on a fixed cadence: the velocity the
+            // gesture measures does not depend on how loaded the machine is
+            const unpin = pinPointerTimeline()
+            let beforeRelease: number
+            let host: HTMLElement
+            try {
+                await window.aniPointerInput('down')
+                await window.aniPointerInput('move', x - 20, y)
+                const moved = new Promise<void>((resolve) => {
+                    track.addEventListener('pointermove', () => resolve(), {
+                        once: true,
+                    })
                 })
-            })
-            await window.aniPointerInput('move', x - 40, y)
-            await moved
+                await window.aniPointerInput('move', x - 40, y)
+                await moved
+                await microtasks()
+                // the moves' own updates commit before the release, as they
+                // do on an idle machine
+                await reactIdle()
+                host = view.host.querySelector<HTMLElement>(
+                    '[data-ios-exposure]'
+                )!
+                beforeRelease = Number(
+                    host.style.getPropertyValue('--ani-rail-value')
+                )
+                await window.aniPointerInput('up')
+            } finally {
+                unpin()
+            }
             await microtasks()
-            const host = view.host.querySelector<HTMLElement>(
-                '[data-ios-exposure]'
-            )!
-            const beforeRelease = Number(
-                host.style.getPropertyValue('--ani-rail-value')
-            )
-            await window.aniPointerInput('up')
-            await microtasks()
+            // the owner's state and the follower's `set` (a commit effect)
+            // belong to the release: start the frames after that commit
+            await reactIdle()
             if (!trustedUp || commits.length !== 1 || commits[0]! <= 45)
                 throw new Error(
                     `${mode}: no actual nonzero-velocity trusted flick was exercised`
