@@ -1318,7 +1318,7 @@ function createAniError<E extends Error>(
 
 -   Development builds print misuse that is not an error as a warning: `[ANI_DEV_<AREA>_<WHAT>] message <docs url>`, where the docs URL is the code's entry on the error reference page. `AniDevWarningCode` is the union of every code (core, layout and React layout); the error reference lists each with its cause, consequence and remedy.
 -   Each warning prints once per (code, subject), where the subject is the element, handle or object the warning concerns. Production builds print no warning and carry no warning text.
--   `devWarn(code, message, key)` and `devKey(owner, aspect)` are exported for Ani's own packages (`@freestylejs/ani-layout`, the framework bindings). They are **internal**: their signatures may change in any release, and application code must not call them.
+-   `devWarn(code, message, key)`, `devKey(owner, aspect)`, `noteOwnedWrite(target, property)` and `ownedWritesOf(target)` are exported for Ani's own packages (`@freestylejs/ani-layout`, the framework bindings). `noteOwnedWrite` and `ownedWritesOf` are the development-only ledger of Ani's own style writes, which the layout engine's uncaptured-change check uses to tell Ani's writes from an author's. Every style writer notes its writes; production builds note nothing. All four are **internal**: their signatures may change in any release, and application code must not call them.
 
 
 ## Surface audit (2.0)
