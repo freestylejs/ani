@@ -1149,8 +1149,11 @@ export async function DragRejectedReorderRelease(): Promise<string> {
 
         // Only the final up crosses into slot 1. The authored order rejects it,
         // and the unpainted +30 px pointer coordinate must never become a hold
-        // frame or release origin. The bounded microtask fallback releases from
-        // the painted +24 px origin toward the latest accepted layout (slot 0).
+        // frame or release origin. The up event requests the reorder and then
+        // releases (commit, then release: §5.10), from the painted +24 px
+        // origin toward the latest accepted layout (slot 0). The renders that
+        // follow capture and flush after the release, so the harness's console
+        // gate also proves no ANI_DEV_DRIVE_RELEASE_ORDER.
         pointer('pointerup', y0 + 30, row, { time: 200 })
         expectAt(
             row,
@@ -1159,6 +1162,13 @@ export async function DragRejectedReorderRelease(): Promise<string> {
             0.01
         )
         await microtasks()
+        const status = q(ctx.view.host, '[data-drag-status]')
+        if (!status.textContent?.includes('position 1 of 4')) {
+            throw new Error(
+                'rejected drop must announce the accepted slot: ' +
+                    status.textContent
+            )
+        }
         const landing = physicalSpec(held, home, NATIVE_MOTION)
         // the drawn hold's release continues the painted frame's time (§4.5)
         ctx.mc.frame(16)
