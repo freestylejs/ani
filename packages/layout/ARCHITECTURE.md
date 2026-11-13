@@ -1538,6 +1538,7 @@ once, failing-first, when the row lands.
 | L-DRIVE-GESTURE a held element re-laid out every frame (size and fractional position) by the gesture | Held size follows the re-layout every frame; drawn origin within `HOLD_OFFSET_QUANTUM` (1 px) of `H` (§5.10); the hold stays `held`; lands on the restored layout box |
 | L-DRIVE-ORDER release with an open, unflushed capture; `update(commit)` then `release(v)` | `ANI_DEV_DRIVE_RELEASE_ORDER` once per handle in the first; no warning and a landing at the new A in the second |
 | L-DRIVE-5 reduced motion on at take, toggled while held, three policies at release | Per §5.10 and §9.4 |
+| X-ENGINE one gesture through a layout drive and a core `follow` on the same spring (`physics.springConstants`): moves before each frame, release mid-interval and just before a frame, 60/120 Hz (`layout_drive:X_ENGINE`) | Layout offset and follower value agree ≤ 0.5 px on every held and released frame (the follower continues from its value's time origin, core D9); no warnings |
 | L-OPS-1 kill switch mid-run and mid-P3-hold (crossfade/presence hold), explicit and implicit scopes | Per §7.2; the drive-hold kill switch is L-DRIVE-4 in P4 |
 | L-OPS-2 injected engine exceptions (measure, write, `animate`) | `'failed'`; styles byte-identical; no listener or subscription left |
 | L-OPS-2b (case `L_OPS_2B`) injected user-callback exceptions (`onSnap`, diagnostic listener) | `callback-error`; engine state unchanged; styles byte-identical; asynchronous development rethrow |

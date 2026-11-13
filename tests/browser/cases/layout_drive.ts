@@ -3,7 +3,7 @@
 // point plus the offset under scroll, a live ancestor scale and re-layout;
 // release carries the supplied velocity exactly once; descendants ride one
 // inherited displacement h(t) with their own residuals.
-import { ani, timing } from '@freestylejs/ani-core'
+import { ani, follow, physics, timing } from '@freestylejs/ani-core'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import {
     createLayoutGroup,
@@ -4100,5 +4100,145 @@ export async function L_DRIVE_GESTURE(): Promise<string> {
         return details.join('; ')
     } finally {
         quiet.restore()
+    }
+}
+
+/* ───────────────────────────── X-ENGINE ───────────────────────────── */
+
+type ReleaseTiming = 'mid-interval' | 'frame-aligned'
+
+/**
+ * One gesture through both engines (§4.5, core `follow` time origin, D9): a
+ * layout drive (take, a move per frame, release with v) and a core follower
+ * (a jump per frame, `set()` with v) on the same spring
+ * (`physics.springConstants`) draw the same offset on every frame. Each move
+ * is dispatched before its frame's callbacks (rAF-aligned input); the release
+ * is dispatched mid-interval or just before a frame. Returns the worst
+ * per-frame difference in px; throws above `TOL`.
+ */
+async function crossEngineRelease(
+    frameMs: number,
+    release: ReleaseTiming,
+    duration: number
+): Promise<number> {
+    const h = harness({ motion: { type: 'spring', duration, bounce: 0 } })
+    const follower = follow(
+        { x: 0, y: 0 },
+        {
+            clock: h.mc.clock,
+            spring: physics.springConstants({ duration, bounce: 0 }),
+        }
+    )
+    const label = `${frameMs} ms frames, ${release}`
+    try {
+        const a = node(h.root, 'left:100px;top:300px;width:80px;height:80px')
+        h.add(a, { radius: false })
+        h.group.capture()
+        await h.group.flush()
+        const rest = originOf(viewBox(a))
+        let worst = 0
+        const compare = (phase: string): void => {
+            const drawn = originOf(viewBox(a))
+            const error = Math.max(
+                Math.abs(drawn.x - rest.x - follower.value.x),
+                Math.abs(drawn.y - rest.y - follower.value.y)
+            )
+            if (!(error <= TOL)) {
+                throw new Error(
+                    `${label} ${phase}: layout offset ${JSON.stringify({ x: drawn.x - rest.x, y: drawn.y - rest.y })} vs follower ${JSON.stringify(follower.value)}: ${error.toFixed(3)} px`
+                )
+            }
+            worst = Math.max(worst, error)
+        }
+
+        const velocity = { x: 1500, y: -400 }
+        const handle = h.group.take(a)
+        for (let k = 1; k <= 12; k++) {
+            const offset = {
+                x: (velocity.x * k * frameMs) / 1000,
+                y: (velocity.y * k * frameMs) / 1000,
+            }
+            // the move is dispatched before this frame's callbacks
+            h.mc.advance(frameMs)
+            handle.move(offset)
+            follower.jump(offset)
+            h.mc.frame(0)
+            await settleMicrotasks()
+            compare(`held frame ${k}`)
+        }
+
+        const releaseBoth = (): void => {
+            handle.release(velocity)
+            void follower.set({ x: 0, y: 0 }, { velocity })
+        }
+        if (release === 'mid-interval') {
+            h.mc.advance(frameMs * 0.4)
+            releaseBoth()
+            h.mc.advance(frameMs * 0.6)
+        } else {
+            h.mc.advance(frameMs)
+            releaseBoth()
+        }
+        h.mc.frame(0)
+        await settleMicrotasks()
+        compare('release frame 1')
+
+        let count = 1
+        for (
+            ;
+            count < 400 &&
+            (h.group.stats.holds > 0 || follower.status !== 'IDLE');
+            count++
+        ) {
+            h.mc.frame(frameMs)
+            await settleMicrotasks()
+            compare(`release frame ${count + 1}`)
+        }
+        if (h.group.stats.holds > 0 || follower.status !== 'IDLE') {
+            throw new Error(`${label}: not settled after ${count} frames`)
+        }
+        return worst
+    } finally {
+        follower.dispose()
+        h.dispose()
+    }
+}
+
+/**
+ * X-ENGINE: a layout hold → release and a core follower on the same spring,
+ * fed the same gesture, agree within 0.5 px on every frame, at 60 and
+ * 120 Hz, for a release mid-interval and just before a frame. Neither logs
+ * anything.
+ */
+export async function X_ENGINE(): Promise<string> {
+    const details: string[] = []
+    const failures: string[] = []
+    const logs = silenceWarnings()
+    try {
+        for (const frameMs of [16, 8]) {
+            for (const release of ['mid-interval', 'frame-aligned'] as const) {
+                try {
+                    const worst = await crossEngineRelease(
+                        frameMs,
+                        release,
+                        0.5
+                    )
+                    details.push(
+                        `${frameMs} ms frames, ${release}: worst ${worst.toFixed(4)} px`
+                    )
+                } catch (error) {
+                    failures.push(String((error as Error).message ?? error))
+                }
+            }
+        }
+        if (failures.length > 0) throw new Error(failures.join(' || '))
+        expectEqual(
+            logs.messages.length,
+            0,
+            `warnings: ${logs.messages.join(' | ')}`
+        )
+        return details.join('; ')
+    } finally {
+        logs.restore()
     }
 }
