@@ -264,9 +264,9 @@ const customProperty = (element: HTMLElement, name: string) =>
  */
 interface KnownFailure {
     /** The P1 task that owns the fix. */
-    readonly owner: '1.B' | '1.C'
+    readonly owner: '1.C'
     /** The findings ledger row (strategy/findings.md). */
-    readonly finding: 'S2' | 'S3'
+    readonly finding: 'S3'
     /** The exact console line. */
     readonly warning: string
     /** How many times: dedup is per (code, subject), one per disposed follower. */
@@ -274,9 +274,6 @@ interface KnownFailure {
 }
 
 const DOCS = 'https://ani.freestylejs.dev/docs/errors#'
-/** S2: StrictMode's reconnect pass reaches the follower useOwned disposed. */
-const S2 = (method: string): string =>
-    `[ANI_DEV_DISPOSED_USE] [follow] \`${method}()\` on a disposed follower is a no-op. ${DOCS}ani_dev_disposed_use`
 /** S3: the syntactic trigger check flags a `--var` write feeding paint only. */
 const S3_WARNING = `[ANI_DEV_LAYOUT_UNCAPTURED] The DOM around layout participants changed in a commit that rendered none of them, so nothing was captured and the change did not animate. Render a participant, LayoutGroup or AnimatePresence in that commit (put the LayoutGroup inside the component that owns the state), or wrap the change in useLayoutGroup().update(fn). ${DOCS}ani_dev_layout_uncaptured`
 
@@ -347,9 +344,6 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
         assertion:
             'aria-valuenow="1"; --ani-level runs from 50% to 100% on the manual clock',
         render: (clock) => h(IosSlider, { clock, onValueCommit: noop }),
-        knownFailure: [
-            { owner: '1.B', finding: 'S2', warning: S2('set'), count: 1 },
-        ],
         async run(scene, mc) {
             const slider = q(scene, '[role="slider"]')
             await act(() => key(slider, 'End'))
@@ -394,9 +388,6 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
         assertion:
             'data-expanded="true"; the stacked notifications spread into a list without overlap, the last one running down on the manual clock',
         render: (clock) => h(IosNotificationsStack, { clock }),
-        knownFailure: [
-            { owner: '1.B', finding: 'S2', warning: S2('set'), count: 10 },
-        ],
         async run(scene, mc) {
             await act(() => q(scene, '[data-stack-expand]').click())
             expectState(
@@ -430,9 +421,6 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 imageSrc: EXPOSURE_IMAGE,
                 onValueCommit: noop,
             }),
-        knownFailure: [
-            { owner: '1.B', finding: 'S2', warning: S2('onUpdate'), count: 1 },
-        ],
         async run(scene, mc) {
             const slider = q(scene, '[role="slider"]')
             const rail = q(scene, '[data-ios-exposure]')
@@ -462,9 +450,6 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
         assertion:
             'root data-open="left"; the surface runs right by more than 40 px on the manual clock',
         render: (clock) => h(IosSwipeActions, { clock, onAction: noop }),
-        knownFailure: [
-            { owner: '1.B', finding: 'S2', warning: S2('onUpdate'), count: 1 },
-        ],
         async run(scene, mc) {
             const root = q(scene, '[data-swipe-root]')
             const surface = q(root, '[data-swipe-surface]')
@@ -544,9 +529,6 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
         assertion:
             'the sheet data-detent goes medium → large; its top runs up by more than 50 px on the manual clock',
         render: (clock) => h(IosMapsSheet, { clock, onDetentChange: noop }),
-        knownFailure: [
-            { owner: '1.B', finding: 'S2', warning: S2('jump'), count: 1 },
-        ],
         async run(scene, mc) {
             const sheet = q(scene, 'section[data-detent]')
             expectState(
@@ -574,7 +556,6 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             'the row leaves; the second row runs up into the first row’s place on the manual clock',
         render: (clock) => h(IosMailInbox, { clock }),
         knownFailure: [
-            { owner: '1.B', finding: 'S2', warning: S2('onUpdate'), count: 8 },
             // the rows' swipe paint writes --left/right-reveal on every frame
             { owner: '1.C', finding: 'S3', warning: S3_WARNING, count: 1 },
         ],
