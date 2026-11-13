@@ -10,6 +10,7 @@ import {
     devKey,
     devWarn,
 } from '@freestylejs/ani-core'
+import { createLayoutDevChecks } from './dev'
 import {
     ANCHOR_PROPERTY,
     adoptAuthored,
@@ -4557,6 +4558,7 @@ export function createLayoutGroup(
         fillOffsets(list, offsets)
         stats.rects += list.length
         stats.offsets += list.length
+        dev?.captureRead(list)
         // 2. the support check on what was presented. A plain driven/static
         // box is re-checked at flush; capture-time exactness is needed for a
         // transformed bounding box (rect != layout size), presence and
@@ -5107,6 +5109,7 @@ export function createLayoutGroup(
         const cap = capture
         capture = null
         cap?.disarm()
+        dev?.flushStart()
         if (!hasDOM()) return resolved('no-change')
         /**
          * Only a fresh capture is a valid measurement of what was presented
@@ -5282,6 +5285,7 @@ export function createLayoutGroup(
         fillOffsets(list, offsets)
         stats.rects += list.length
         stats.offsets += list.length
+        dev?.flushRead(list)
         const viewport = viewportBox(doc)
         const styleOf = styleReader(list)
 
@@ -8182,6 +8186,7 @@ export function createLayoutGroup(
     function documentMismatch(p: Participant): void {
         p.removed = true
         registry.delete(p.element)
+        dev?.removed(p.element)
         if (elementScopes.get(p.element) === scopeToken) {
             elementScopes.delete(p.element)
         }
@@ -8242,6 +8247,20 @@ export function createLayoutGroup(
             }
         }
     }
+
+    /** Development checks (§7.5): never constructed in production. */
+    const dev = DEV
+        ? createLayoutDevChecks({
+              participants: connectedParticipants,
+              isParticipant: (element) => registry.has(element as HTMLElement),
+              heldElements: () =>
+                  [...holds]
+                      .filter((p) => isLiveHold(p.hold))
+                      .map((p) => p.element),
+              captureOpen: () => capture !== null,
+              warn,
+          })
+        : null
 
     const group: LayoutGroup = {
         add(element, layoutOptions) {
@@ -8305,6 +8324,7 @@ export function createLayoutGroup(
                 elementScopes.set(element, scopeToken)
                 trackRoot(p)
                 share(nextOptions, 1)
+                dev?.added(element)
             }
             syncListeners()
             const self = p
@@ -8312,6 +8332,7 @@ export function createLayoutGroup(
                 if (self.removed || registry.get(element) !== self) return
                 self.removed = true
                 registry.delete(element)
+                dev?.removed(element)
                 if (elementScopes.get(element) === scopeToken) {
                     elementScopes.delete(element)
                 }
@@ -8456,6 +8477,7 @@ export function createLayoutGroup(
                 chainRoots = new Set()
                 try {
                     structureObserver?.disconnect()
+                    dev?.dispose()
                 } catch {
                     // disposal still completes
                 }

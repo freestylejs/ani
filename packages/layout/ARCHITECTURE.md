@@ -387,8 +387,9 @@ On a supported tree with every `q` read, `E` is the true total scale, which lies
   commit, like a colour or text change. Rotations too small to change the box by the tolerance are
   likewise drawn as their box. Both are documented.
 - **Non-participant ancestors** must only translate (§6). Development builds check this with a
-  memoised computed-style walk at `add` and at the first flush (the development check of §7.5), and
-  warn `ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM` once per participant. Production does not read ancestors.
+  memoised computed-style walk recorded at `add` and evaluated in the next capture or flush read
+  phase, and again at the first flush (the development check of §7.5), and warn
+  `ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM` once per participant. Production does not read ancestors.
 - The flush additionally runs the computed-value classifier of §9.1 on active nodes.
 
 **Presented layout box.** For a node with a running track, the capture gives its presented drawn
@@ -534,7 +535,7 @@ This subsection is the default `'raf'` frame contract; WAAPI timing is §10.
   implicit scope rather than inheriting the outer group's.
 - **A fixed descendant inside a posed participant** is re-contained by the pose: any non-`none`
   `translate`/`scale` establishes a fixed containing block (CSS Transforms 2). A development-only
-  subtree check at `add` (§7.5) warns `ANI_DEV_LAYOUT_FIXED_DESCENDANT` once per participant; the fix
+  subtree check recorded at `add` and evaluated in the next read phase (§7.5) warns `ANI_DEV_LAYOUT_FIXED_DESCENDANT` once per participant; the fix
   is a portal.
 
 ### 4.7 Semantic identity: `layoutKey`
@@ -1261,7 +1262,7 @@ usePresenceControl(options?): { isPresent, safeToRemove }
 | Pure | `measure.ts` | The support check, presented-layout-box recovery, the kept-track re-expression path and stale-flush reporting (§4.2, §4.4, §5.7). |
 | Shell | `presence_link.ts` | Package-internal presence registry (§6). |
 | Shell | `fault.ts` | The internal fault-injection seam of the transactional boundary (§9.2); inert in production, not exported. |
-| Shell (dev) | `dev_checks.ts` | The development checks of §7.5 (uncaptured change, ancestor transform, fixed descendant); compiled out of production. |
+| Shell (dev) | `dev/` | The development checks of §7.5: `UncapturedChangeCheck` (observer, coverage, ledger subtraction, measured boxes), `GeometryChecks` (ancestor transform, fixed descendant) and their injected DOM access (`io.ts`). The scope constructs them only when `DEV`, through `createLayoutDevChecks`, and calls them from its capture and flush read phases. |
 | Kept | `presence.ts`, `presence_state.ts`, `view_transition.ts`, `feature.ts`, `easing.ts` | Presence, View Transitions. |
 
 The pure modules and `physics` import nothing from the DOM or the clock. Participant layout/computed-style
@@ -1304,8 +1305,8 @@ subject with the same problem warns again; the first warning never masks a later
 | Code | Printed when | Subject |
 |---|---|---|
 | `ANI_DEV_LAYOUT_UNCAPTURED` | The uncaptured-change check (below) measured a participant whose layout box moved ≥ 1 px with no capture | participant |
-| `ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM` | A non-participant ancestor has a non-translating transform (§4.2), at `add` or at the first flush | participant |
-| `ANI_DEV_LAYOUT_FIXED_DESCENDANT` | A viewport-fixed descendant sits inside a participant (§4.6), at `add` | participant |
+| `ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM` | A non-participant ancestor has a non-translating transform (§4.2), recorded at `add` (evaluated in the next read phase) or at the first flush | participant |
+| `ANI_DEV_LAYOUT_FIXED_DESCENDANT` | A viewport-fixed descendant sits inside a participant (§4.6), recorded at `add` (evaluated in the next read phase) | participant |
 | `ANI_DEV_LAYOUT_IN_FRAME_CAPTURE` | `capture()` or `update()` ran inside a clock frame (§4.1) | scope |
 | `ANI_DEV_LAYOUT_STALE` | A flush reported `'stale'` nodes (§4.4) | scope |
 | `ANI_DEV_LAYOUT_UNSUPPORTED` | A participant snapped `'unsupported'` (§4.2, §9.1); the message names the cause | participant |
@@ -1329,24 +1330,54 @@ subject with the same problem warns again; the first warning never masks a later
 no-fit warns once (`ANI_DEV_LAYOUT_REDUCED_NO_FIT`). Diagnostics (§7.2) are unaffected by this
 channel: they work in production and are emitted whether or not a warning prints.
 
-**Uncaptured-change check.** In development the scope observes the parent subtrees of its
-participants. After a mutation batch that no capture covered (no capture taken since the last
-flush and none pending), it reads the transform-free layout box (`offsetLeft`, `offsetTop`,
-`offsetWidth`, `offsetHeight`) of the participants under the mutated subtrees and compares each
-with its A at the last flush. It warns only for a participant whose box moved or resized by at
-least 1 CSS px. Ani's own writes (`translate`, `scale`, `opacity`, `border-radius`, filters and
-paint properties, follower and presence styles) cannot move a layout box, so they never warn, and
-neither does a custom property that feeds only paint. Held elements are excluded: the hold owns
-their re-layout (§5.10). The check is the same for vanilla scopes and every adapter; the React
-remedy names `useLayoutTrigger()` first.
+**Uncaptured-change check.** In development the scope observes the parent of each participant
+(its `parentNode`, an element or a shadow root) with its subtree: child lists, text
+(`characterData`) and the `class` and `style` attributes. Coverage is exact:
+- a change made before a capture (taken from the observer at the capture's read phase) is
+  uncovered;
+- a change made between a capture and its flush is covered (taken and dropped at the flush), and
+  so is a batch delivered while a capture is open;
+- a change after a flush with no capture open is uncovered.
 
-**Ancestor and fixed-descendant checks.** At `add`, and for the ancestors again at the first flush,
-the development check walks a participant's non-participant ancestors (memoised per element and
-pass) for a computed transform other than a translation, and its subtree for a viewport-fixed
-descendant, and warns as the table states.
+An uncovered batch first sets aside **Ani's own writes**. Every Ani style writer (core's style
+writer, behind every timeline, group, follower, presence and binding; layout's owned-style writes;
+`view-transition-name`) notes `(element, property)` in core's development write ledger right after
+it writes; a `style` record is reduced to the longhands that changed, and the ledger's are
+subtracted. The ledger is keyed by element, not by writer (an unbind or restore write counts), and
+an entry is cleared once the observers have been delivered its record. If Ani-owned longhands that
+can change layout remain alone (a follower writing a sibling's `width`, a custom property), the
+participants under that parent are re-measured silently as their new baseline; paint-only ones
+(transforms, `opacity`, filters, shadows, colours, radii) need nothing.
 
-**Reads.** The development checks' reads are excluded from the §7 read counts and from `stats`.
-Production builds run none of them, so production read counts stay exact.
+If anything authored remains, the check reads the transform-free layout box of each participant
+under a changed parent and compares it with its box at the last flush (or at the check's last
+measurement): its position is `offsetLeft`/`offsetTop` summed along the `offsetParent` chain (a
+sticky element contributes nothing, since its offset follows scrolling, not layout; the chain ends
+at a fixed element), its size `offsetWidth`/`offsetHeight`. It warns only for a participant that
+moved or resized by at least 1 CSS px, once per participant, and then takes that box as the
+baseline. A paint-only change, a custom property that feeds only paint, or a text that keeps its
+box is measured and never warns. Held elements and their subtrees are excluded: the hold owns
+their re-layout (§5.10); a participant measured after its hold ends takes its box as the baseline
+without warning. The check is the same for vanilla scopes and every adapter; the React remedy names
+`useLayoutTrigger()` first.
+
+Stated limits: a batch in which an author's change and an Ani write that can change layout (a
+follower's `width`) meet under one parent is attributed to the author; a `slot` attribute change
+is not observed; a change outside the participants' parents (above the group's container) is not
+observed, so a participant it moves is not reported.
+
+**Ancestor and fixed-descendant checks.** They are recorded at `add` and evaluated in the scope's
+next capture or flush read phase, where computed transforms resolve without forcing a layout; the
+ancestors are walked again at the participant's first flush. The walk covers a participant's
+non-participant ancestors up to the nearest participant (flat tree, memoised per pass) for a
+computed `transform`, `scale` or `rotate` other than a translation, and its subtree for a
+`position: fixed` descendant, and warns as the table states, once per participant.
+
+**Reads.** The development checks' reads are excluded from the §7 read counts and from `stats`:
+they run through the platform accessors taken when the module loads, never through the engine's
+counted reads, and only in read phases where layout is already clean, or in the observer's
+delivery of an uncovered batch. Production builds never construct the checks (`DEV` is false), so
+they observe and read nothing and production read counts stay exact.
 
 ## 8. Accessibility contract
 
