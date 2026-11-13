@@ -18,6 +18,7 @@ import {
     type OBox,
     type OTrackSpec,
 } from '../../../packages/layout/src/__tests__/oracle'
+import { HOLD_OFFSET_QUANTUM } from '../../../packages/layout/src/dom'
 import {
     clearLayoutFaults,
     injectLayoutFault,
@@ -3828,12 +3829,13 @@ export async function L_DRIVE_GESTURE(): Promise<string> {
             )
             // a layout move is told from a screen shift by the integer
             // offsetLeft/offsetTop (H18-C): a fractional re-layout of a held
-            // node is drawn within 1 px of H (bounded, not accumulated)
+            // node is drawn within HOLD_OFFSET_QUANTUM of H (bounded, not
+            // accumulated; §5.10, O7)
             expectClose(
                 worstOrigin,
                 0,
-                1,
-                'held origin stays within 1 px of take + offset'
+                HOLD_OFFSET_QUANTUM,
+                'held origin stays within HOLD_OFFSET_QUANTUM of take + offset'
             )
             expectEqual(
                 handle.state,

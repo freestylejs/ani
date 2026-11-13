@@ -24,6 +24,15 @@ export function readOffsetSize(
 }
 
 /** Local layout offsets used only by the held rebase/support path. */
+/**
+ * The quantum of the held re-layout read (§5.10, §12; O7): a hold tells a
+ * layout move from a screen shift by `offsetLeft`/`offsetTop`, which are
+ * integer CSS px, so a sub-pixel re-layout under a hold can move the drawn
+ * origin off H by less than this, without accumulating. Rows L-DRIVE-GESTURE
+ * (G1) and S4 assert it at DPR 1, 2 and 3.
+ */
+export const HOLD_OFFSET_QUANTUM = 1
+
 export function readLayoutOffsets(element: HTMLElement): [number, number] {
     return [element.offsetLeft, element.offsetTop]
 }

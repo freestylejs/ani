@@ -989,7 +989,13 @@ style it writes.
     layout offsets, so a fractional re-layout of a held node is read as camera motion up to the
     offsets' rounding. After any re-layout while held, the drawn origin is within 1 CSS px of `H`
     on each axis. The error is a one-off per re-layout and does not accumulate across frames or
-    re-layouts. Row L-DRIVE-GESTURE asserts this named bound.
+    re-layouts. Rows L-DRIVE-GESTURE and S4 assert this named bound (`dom.ts`); measured at DPR 1, 2
+    and 3 in Chromium and WebKit, the drawn error is at most 0.27 px. A parent-relative rect read
+    (the element's rect less its written pose and its `offsetParent`'s rect) is exact in a flat
+    parent, but it reads a scroll of any container between the element and its `offsetParent` as
+    layout (the S4 row measures the whole scroll misread), so making it camera-correct needs a read
+    of every such container per held re-layout; the integer offsets are scroll-independent and stay
+    (O7, 2.E).
 
 **Release and reduced motion.** The held phase is direct manipulation: `move` stays 1:1 under every
 reduced-motion policy, and a policy change while held never ends the hold. The policy applies at
@@ -1586,6 +1592,7 @@ once, failing-first, when the row lands.
 | L-DRIVE-3 scroll while held, under a parent scaling 1 → 2 | Held element under `H` ≤ 0.5 px every frame |
 | L-DRIVE-4 state machine: stale calls, non-finite input, two scopes, ancestor holds, unmount, StrictMode replay, dispose mid-hold, re-take during a landing, take of an exiting follower | Per §5.10; the completion promise resolves `'ended'`, `'interrupted'`, `'invalidated'` or `'disposed'` exactly as §5.10 states, the same promise on a repeated call, never rejects |
 | L-DRIVE-GESTURE a held element re-laid out every frame (size and fractional position) by the gesture | Held size follows the re-layout every frame; drawn origin within `HOLD_OFFSET_QUANTUM` (1 px) of `H` (§5.10); the hold stays `held`; lands on the restored layout box |
+| S4 a held element re-laid out by 0.37 px steps in a fractional parent, and an inner scroller (not its `offsetParent`) scrolled under a hold, at DPR 1, 2 and 3 | Drawn origin within `HOLD_OFFSET_QUANTUM` of `H` under the re-layouts; the inner scroll is a camera move (drawn origin at `H` within 0.01 px); reports the integer read's error and the parent-relative candidate's exactness and scroll misread |
 | L-DRIVE-ORDER release with an open, unflushed capture; `update(commit)` then `release(v)` | `ANI_DEV_DRIVE_RELEASE_ORDER` once per handle in the first; no warning and a landing at the new A in the second |
 | L-DRIVE-5 reduced motion on at take, toggled while held, three policies at release | Per §5.10 and §9.4 |
 | X-ENGINE one gesture through a layout drive and a core `follow` on the same spring (`physics.springConstants`): moves before each frame, release mid-interval and just before a frame, 60/120 Hz (`layout_drive:X_ENGINE`) | Layout offset and follower value agree ≤ 0.5 px on every held and released frame (the follower continues from its value's time origin, core D9); no warnings |
