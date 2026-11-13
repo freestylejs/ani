@@ -551,9 +551,10 @@ async function chainRun(
                     }),
                     velocity: moving ? velocityAt(current.track, t) : null,
                 },
-                // §4.3: from rest, the first frame after the flush shows
-                // elapsed 0; a moving key continues the last painted frame
-                start: moving ? frame : frame + 1,
+                // §4.5: a key from rest starts at the flush and a moving key
+                // continues the last painted frame; either way the first
+                // frame after the flush advances a full frame
+                start: frame,
             })
         }
         const before = snapshot(host)
@@ -1159,12 +1160,13 @@ export async function DragRejectedReorderRelease(): Promise<string> {
         )
         await microtasks()
         const landing = physicalSpec(held, home, NATIVE_MOTION)
+        // the drawn hold's release continues the painted frame's time (§4.5)
         ctx.mc.frame(16)
-        expectAt(row, expectedBox(landing, 0), 'rejected release frame 0', TOL)
+        expectAt(row, expectedBox(landing, DT), 'rejected release frame 0', TOL)
         ctx.mc.frame(16)
         expectAt(
             row,
-            expectedBox(landing, DT),
+            expectedBox(landing, 2 * DT),
             'rejected reorder releases to accepted slot',
             TOL
         )
@@ -1215,9 +1217,14 @@ export async function DragVelocityAndRecatch(): Promise<string> {
             velocity: { x: 0, y: coalescedVelocity, w: 0, h: 0 },
         })
         ctx.mc.frame(16)
-        expectAt(row, expectedBox(flick, 0), 'flick release frame 0', TOL)
+        expectAt(row, expectedBox(flick, DT), 'flick release frame 0', TOL)
         ctx.mc.frame(16)
-        expectAt(row, expectedBox(flick, DT), 'coalesced flick velocity', TOL)
+        expectAt(
+            row,
+            expectedBox(flick, 2 * DT),
+            'coalesced flick velocity',
+            TOL
+        )
 
         // Catch the moving row. take() must freeze the measured current pose,
         // then a new direct offset is relative to that pose rather than A.
@@ -1266,14 +1273,14 @@ export async function DragVelocityAndRecatch(): Promise<string> {
         ctx.mc.frame(16)
         expectAt(
             row,
-            expectedBox(finalSampleTrack, 0),
+            expectedBox(finalSampleTrack, DT),
             'final-up release frame 0',
             TOL
         )
         ctx.mc.frame(16)
         expectAt(
             row,
-            expectedBox(finalSampleTrack, DT),
+            expectedBox(finalSampleTrack, 2 * DT),
             'final-up sample seeds velocity',
             TOL
         )
@@ -1304,7 +1311,7 @@ export async function DragVelocityAndRecatch(): Promise<string> {
         })
         ctx.mc.frame(16)
         ctx.mc.frame(16)
-        expectAt(row, expectedBox(zero, DT), 'zero-speed release', TOL)
+        expectAt(row, expectedBox(zero, 2 * DT), 'zero-speed release', TOL)
         await framesUntilDone(
             ctx.mc,
             180,

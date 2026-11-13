@@ -80,9 +80,10 @@ export async function settleMicrotasks(): Promise<void> {
 }
 
 /**
- * Runs frames of `frameMs` until `done()` or `limit`, checking every frame;
- * the first frame after a flush has `dt = 0`, so frame k (from 0) shows
- * elapsed k·dt for a track from rest.
+ * Runs frames of `frameMs` until `done()` or `limit`, checking every frame.
+ * A track from rest starts at its flush (§4.5) and its first frame advances
+ * by the time since it, so frame k (from 0) after a flush at a frame instant
+ * shows elapsed (k + 1)·dt.
  */
 export async function frames(
     mc: ManualClock,
@@ -94,7 +95,7 @@ export async function frames(
     let count = 0
     for (; count < limit && !done(); count++) {
         mc.frame(frameMs)
-        check((count * frameMs) / 1000, count)
+        check(((count + 1) * frameMs) / 1000, count)
         await settleMicrotasks()
     }
     return count

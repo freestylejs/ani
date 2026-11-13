@@ -100,9 +100,10 @@ export async function W1(): Promise<string> {
                 const animation = only(w)
                 animation.pause()
                 let error = 0
+                // RAF frame k after the flush shows (k + 1)·DT (§4.5)
                 for (let k = 0; k * DT <= delay + 0.5 + DT; k++) {
                     mc.frame(FRAME_MS)
-                    animation.currentTime = k * DT * 1000
+                    animation.currentTime = (k + 1) * DT * 1000
                     error = Math.max(
                         error,
                         maxDiff(within(waapiRoot, w), within(rafRoot, r))
@@ -216,6 +217,57 @@ export async function W3(): Promise<string> {
         expectEqual(done.value?.status, 'ended', 'run')
         expectEqual(element.getAnimations().length, 0, 'no animation left')
         return `first painted frame after a 120 ms block at ${(first * 100).toFixed(2)} %`
+    } finally {
+        group.dispose()
+        root.remove()
+    }
+}
+
+/**
+ * §4.5 and §10: a commit between frames starts its animation, in the next
+ * animation frame, at the time since the flush (at most one frame), not at
+ * τ = 0: the engines share one time origin.
+ */
+export async function W_ORIGIN(): Promise<string> {
+    const root = stage()
+    const group = createLayoutGroup({
+        engine: 'waapi',
+        motion: { duration: 0.4, timing: timing.linear() },
+    })
+    const element = box(root, 'left: 0; top: 20px;')
+    group.add(element, { layout: 'position' })
+    try {
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+        // the commit lands a few ms into the frame interval
+        const into = performance.now() + 4
+        while (performance.now() < into) {
+            // the main thread works for 4 ms after the frame
+        }
+        group.capture()
+        element.style.left = '300px'
+        const before = performance.now()
+        const done = report(group.flush())
+        const after = performance.now()
+        const animation = only(element)
+        // registered after the realizer's callback: same frame, runs later
+        const timestamp = await new Promise<number>((resolve) =>
+            requestAnimationFrame(resolve)
+        )
+        const started = Number(animation.currentTime)
+        const oneFrame = 1000 / 60
+        const low = Math.min(Math.max(0, timestamp - after), oneFrame)
+        const high = Math.min(Math.max(0, timestamp - before), oneFrame)
+        if (!(started >= low - 0.01 && started <= high + 0.01)) {
+            throw new Error(
+                `first frame started at ${started.toFixed(3)} ms, expected the time since the flush in [${low.toFixed(3)}, ${high.toFixed(3)}] ms`
+            )
+        }
+        if (!(started > 0)) {
+            throw new Error('the first frame started at τ = 0')
+        }
+        await sleep(600)
+        expectEqual(done.value?.status, 'ended', 'run')
+        return `first frame started ${started.toFixed(2)} ms into the track (time since the flush, ≤ one frame)`
     } finally {
         group.dispose()
         root.remove()

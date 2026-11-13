@@ -166,9 +166,9 @@ function mountRoot(): Mounted {
 }
 
 /**
- * Advances frames until `done()` or `limit`; the first frame after a flush
- * has `dt = 0`, so frame k (from 0) shows elapsed k·DT. React may commit
- * between frames (a macrotask per frame).
+ * Advances frames until `done()` or `limit`. A track from rest starts at its
+ * flush (§4.5), so frame k (from 0) after a flush at a frame instant shows
+ * elapsed (k + 1)·DT. React may commit between frames (a macrotask per frame).
  */
 async function frames(
     mc: ManualClock,
@@ -179,7 +179,7 @@ async function frames(
     let count = 0
     for (; count < limit && !done(); count++) {
         mc.frame(FRAME_MS)
-        check(count * DT)
+        check((count + 1) * DT)
         await microtasks()
         await macrotask()
     }
@@ -1309,8 +1309,7 @@ function toastExpected(
     const inner = throughPose(toastSlot(host, toast.slot), pose)
     const track = toast.track
     if (!track) return { box: inner, pose, moving: null }
-    const t =
-        Math.max(0, frame - track.flush - (track.spec.velocity ? 0 : 1)) * DT
+    const t = Math.max(0, frame - track.flush) * DT
     const v = expectedBox(track.spec, t)
     // the track's velocity (box per second), while it runs
     let moving: OBox | null = null
@@ -3055,9 +3054,10 @@ async function meas5OnOracle(
     if (tasks) {
         await frames(run.mc, count, check)
     } else {
+        // frame k after the flush shows (k + 1)·DT (§4.5)
         for (let k = 0; k < count; k++) {
             run.mc.frame(FRAME_MS)
-            check(k * DT)
+            check((k + 1) * DT)
             await microtasks()
         }
     }

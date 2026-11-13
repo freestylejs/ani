@@ -201,7 +201,7 @@ export async function L_SPRING_1(): Promise<string> {
                     `first t=${elapsed}`
                 )
             })
-            const shown = springBox(b1, a1, null, D, bounce, k * 0.016)
+            const shown = springBox(b1, a1, null, D, bounce, (k + 1) * 0.016)
             h.group.capture()
             el.style.left = '100px'
             el.style.top = '200px'
@@ -223,7 +223,7 @@ export async function L_SPRING_1(): Promise<string> {
                         shown.velocity,
                         D,
                         bounce,
-                        elapsed + 0.016
+                        elapsed
                     ).box
                     worst = Math.max(
                         worst,
@@ -238,7 +238,7 @@ export async function L_SPRING_1(): Promise<string> {
                             null,
                             D,
                             bounce,
-                            elapsed + 0.016
+                            elapsed
                         ).box
                         jump = maxDiff(pageBox(el), rest)
                     }
