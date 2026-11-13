@@ -150,9 +150,12 @@ strictly between start and end, then settled), and exactly the expected
 console output: none, or the bed's named `knownFailure` entries (finding,
 owning task, exact warning, count). A known failure is asserted, never
 skipped, so the row fails when the fix lands. `Table` fails when an id has no
-probe. `cases/fp_corpus.ts` holds one row per fixed trigger-check false
-positive (L4, L5, L7, L8, each with a positive control) and the open S3 row,
-asserted as a known failure owned by task 1.C.
+probe. `cases/fp_corpus.ts` judges the engine's uncaptured-change check
+(`packages/layout/ARCHITECTURE.md` §7.5): one row per former false positive
+(L4, L5, L7, L8, S3) and per benign Ani write (a follower's sibling width, a
+presence's filter and opacity, a ticking text), each with a positive control
+that must warn, and true-positive rows (a class change and a text change, in
+vanilla and React) that warn exactly once per moved participant.
 
 ## Files
 
@@ -170,7 +173,7 @@ asserted as a known failure owned by task 1.C.
 | `cases/layout*.ts`, `cases/react_layout*.ts` | Layout engine and React layout rows of ARCHITECTURE §11.2 (`layout_kit.ts` and `layout_frames.ts` are their shared harness and oracle helpers; `layout_contracts.ts` holds contract cases re-exported by `layout_ops`) |
 | `cases/acceptance*.ts`, `cases/showcase.ts`, `cases/regressions.ts` | Acceptance scenes (E1–E5, Gallery), the showcase examples and regression rows |
 | `cases/ios_quality.ts`, `cases/qualification.ts` | iOS-grade interaction rows and the production-define proxies |
-| `cases/ios_beds.ts`, `cases/fp_corpus.ts` | The bed smoke gate and the trigger-check false-positive corpus |
+| `cases/ios_beds.ts`, `cases/fp_corpus.ts` | The bed smoke gate and the uncaptured-change corpus |
 | `cases/waapi.ts` | The WAAPI engine rows (W1–W3) |
 | `coverage.ts` | V8 coverage of the layout DOM engine and its floors (`--coverage`) |
 | `bundle.test.ts` | Unit tests of the bundler configuration (`pnpm test:browser-harness`) |

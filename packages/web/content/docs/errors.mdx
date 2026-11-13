@@ -166,10 +166,18 @@ Stop using the object after disposing it, or remove the call. Production builds 
 
 ## ANI_DEV_LAYOUT_UNCAPTURED
 
-**Development builds only.** The layout around participants changed in a commit that captured nothing, so the change did not animate: the elements jumped to their new layout. It is printed once per group.
+**Development builds only.** A participant's layout box moved or resized by at least 1 px after a DOM change that no capture covered, so the change did not animate: the element jumped to its new layout. The check is the engine's, the same for vanilla scopes and every adapter: it observes the parents of the participants (child list, text, `class` and `style`), sets aside Ani's own writes (poses, followers, presence, timelines), and then measures the participants' transform-free boxes against the last flush. A change that moves no box, such as a paint-only style, a custom property feeding a transform, or a text that keeps its box, never warns. Held elements are excluded. The message names the element and its offset; it is printed once per element.
 
 - **React:** call `useLayoutTrigger()` in the component that owns the state; or render the `LayoutGroup` inside that component, so its commits render the group; or wrap an imperative change in `useLayoutGroup().update(fn)`.
 - **Vanilla, Vue, Solid, Svelte:** call `group.update(mutate)`, or `group.capture()` in the same task before the change and `group.flush()` after it.
+
+## ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM
+
+**Development builds only.** A non-participant ancestor of a participant has a transform other than a translation (a scale, rotation, skew or 3D component in `transform`, `scale` or `rotate`). Layout assumes that ancestors which are not participants only translate, so the participant would animate at the wrong scale. Make that ancestor a participant, or remove its transform. Checked when the participant is added and again at its first flush, in the engine's next read phase; printed once per participant.
+
+## ANI_DEV_LAYOUT_FIXED_DESCENDANT
+
+**Development builds only.** A participant contains a `position: fixed` descendant. While the participant is posed (`translate`/`scale`), the pose becomes that descendant's containing block, so it moves and scales with the participant instead of staying fixed to the viewport. Render it through a portal outside the participant. Checked when the participant is added, in the engine's next read phase; printed once per participant.
 
 ## ANI_DEV_LAYOUT_IN_FRAME_CAPTURE
 

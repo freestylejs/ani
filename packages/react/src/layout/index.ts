@@ -12,4 +12,5 @@ export {
     type UseLayoutOptions,
     useLayout,
     useLayoutGroup,
+    useLayoutTrigger,
 } from './use_layout'

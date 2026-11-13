@@ -132,6 +132,25 @@ export function useLayout<E extends HTMLElement = HTMLElement>(
     )
 }
 
+/**
+ * Makes every commit of the calling component a layout trigger (§7.3, D6):
+ * its render captures the nearest scope's before-boxes and its layout effect
+ * queues that scope's one flush, exactly as a participant's render does,
+ * without registering a participant. Call it in the component that owns state
+ * whose change moves participants it does not render (memoized children).
+ */
+export function useLayoutTrigger(): void {
+    const context = useContext(LayoutContext)
+    // a scope that exists: the nearest group's, or the live implicit roots
+    const touched = existingScopes(context, [])
+    for (const scope of touched) scope.touch()
+    const touchedRef = useRef(touched)
+    touchedRef.current = touched
+    useIsoLayoutEffect(() => {
+        for (const scope of touchedRef.current) scope.commit()
+    })
+}
+
 export interface LayoutGroupControl {
     /** `capture()` → `flushSync(fn)` → `flush()`, for changes no participant renders. */
     update(fn: () => void): Promise<LayoutReport>

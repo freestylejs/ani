@@ -1,4 +1,4 @@
-import { noteWriter, releaseWriter } from '~/dev'
+import { noteOwnedWrite, noteWriter, releaseWriter } from '~/dev'
 import { createAniError } from '~/error'
 import {
     VALUE_NUMBER,
@@ -91,6 +91,8 @@ export function createStyleWriter(
                 } else {
                     assignable[key] = value
                 }
+                // after the write: its mutation record is queued first
+                if (__ANI_DEV__) noteOwnedWrite(target, key)
                 cache.set(key, text)
             }
         },
@@ -134,6 +136,7 @@ export function createStyleWriter(
                     }
                     if (__ANI_DEV__) noteWriter(target, writer, key)
                     css.transform = text
+                    if (__ANI_DEV__) noteOwnedWrite(target, key)
                     for (let p = 0; p < parts.length; p++) {
                         const lane = parts[p]!.lane
                         last[lane] = values[lane]!
@@ -157,6 +160,7 @@ export function createStyleWriter(
                 } else {
                     css.setProperty(key, String(value))
                 }
+                if (__ANI_DEV__) noteOwnedWrite(target, key)
                 last[lane] = value
                 seen[lane] = 1
             }

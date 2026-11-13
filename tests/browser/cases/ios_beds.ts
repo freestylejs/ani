@@ -264,18 +264,14 @@ const customProperty = (element: HTMLElement, name: string) =>
  */
 interface KnownFailure {
     /** The P1 task that owns the fix. */
-    readonly owner: '1.C'
+    readonly owner: string
     /** The findings ledger row (strategy/findings.md). */
-    readonly finding: 'S3'
+    readonly finding: string
     /** The exact console line. */
     readonly warning: string
-    /** How many times: dedup is per (code, subject), one per disposed follower. */
+    /** How many times (development warnings dedup per code and subject). */
     readonly count: number
 }
-
-const DOCS = 'https://ani.freestylejs.dev/docs/errors#'
-/** S3: the syntactic trigger check flags a `--var` write feeding paint only. */
-const S3_WARNING = `[ANI_DEV_LAYOUT_UNCAPTURED] The DOM around layout participants changed in a commit that rendered none of them, so nothing was captured and the change did not animate. Render a participant, LayoutGroup or AnimatePresence in that commit (put the LayoutGroup inside the component that owns the state), or wrap the change in useLayoutGroup().update(fn). ${DOCS}ani_dev_layout_uncaptured`
 
 interface Probe {
     /** The bed's own root inside the lab scene. */
@@ -555,10 +551,6 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
         assertion:
             'the row leaves; the second row runs up into the first row’s place on the manual clock',
         render: (clock) => h(IosMailInbox, { clock }),
-        knownFailure: [
-            // the rows' swipe paint writes --left/right-reveal on every frame
-            { owner: '1.C', finding: 'S3', warning: S3_WARNING, count: 1 },
-        ],
         async run(scene, mc) {
             const rows = [
                 ...scene.querySelectorAll<HTMLElement>('[data-mail-row]'),
