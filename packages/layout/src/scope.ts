@@ -3032,7 +3032,11 @@ export function createLayoutGroup(
             }
             p.geometry = null
         }
-        p.geometry = g
+        // the take read is the node's A from now on, in its frame node too: a
+        // node already in the frame (a rider, a running track) would keep the
+        // geometry of the flush that planned it, and its landing would aim at
+        // an A the release does not use (§5.10)
+        adoptHeldGeometry(p, g)
         const analytic = drawnMap.get(p) ?? g.a
         const takeX = retake ? retake.takeX : rect.x + g.fx * rect.w
         const takeY = retake ? retake.takeY : rect.y + g.fy * rect.h
