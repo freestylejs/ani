@@ -34,18 +34,32 @@ export interface LayoutDriveVector {
 export type LayoutDriveState = 'held' | 'released' | 'cancelled' | 'invalidated'
 
 /**
+ * How a hold ended (§5.10): `'ended'` landed at the element's layout;
+ * `'interrupted'` a later flush retargeted the landing or a new `take()`
+ * caught it; `'invalidated'` it ended without landing and the element is at
+ * its layout; `'disposed'` the group was disposed.
+ */
+export type LayoutDriveResult =
+    | 'ended'
+    | 'interrupted'
+    | 'invalidated'
+    | 'disposed'
+
+/**
  * One held element. `velocity` is the drawn origin velocity at the take, in
  * px/s, so a caught moving element has no jump; `move` places the drawn
  * origin at the take point plus `offset`; `release` hands the element back
  * with that incoming velocity exactly once; `cancel` is `release` with zero
- * velocity. Terminal calls are idempotent.
+ * velocity. `release` and `cancel` return the handle's one completion
+ * promise, which resolves once with how the hold ended and never rejects;
+ * a repeated or terminal call returns that same promise.
  */
 export interface LayoutDriveHandle {
     readonly state: LayoutDriveState
     readonly velocity: LayoutDriveVector
     move(offset: LayoutDriveVector): void
-    release(velocity?: LayoutDriveVector): void
-    cancel(): void
+    release(velocity?: LayoutDriveVector): Promise<LayoutDriveResult>
+    cancel(): Promise<LayoutDriveResult>
 }
 
 /** The layout side of direct manipulation. Precise gesture mechanics are the gesture layer's. */

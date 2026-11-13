@@ -577,3 +577,190 @@ describe('D4: adoption invalidates a hold (§4.6, §5.10)', () => {
         h.dispose()
     })
 })
+
+describe('D5: the completion promise (§5.10 "Completion", D3′)', () => {
+    async function held(motion = linear) {
+        const h = harness({ motion })
+        const a = node(h.root, { x: 0, y: 0, w: 80, h: 80 })
+        const remove = h.group.add(a, {})
+        h.group.capture()
+        await h.group.flush()
+        const authored = a.style.cssText
+        const handle = h.group.take(a)
+        handle.move({ x: 40, y: 20 })
+        h.mc.frame(16)
+        return { h, a, handle, remove, authored }
+    }
+
+    /** Runs frames until no hold is live; returns the drawn x per frame. */
+    function land(h: ReturnType<typeof harness>, a: HTMLElement): number[] {
+        const xs: number[] = []
+        for (let i = 0; i < 120 && h.group.stats.holds > 0; i++) {
+            h.mc.frame(16)
+            xs.push(a.getBoundingClientRect().x)
+        }
+        expect(h.group.stats.holds).toBe(0)
+        return xs
+    }
+
+    it("'ended': the landing settles at the layout; every later call returns the same promise", async () => {
+        const { h, a, handle } = await held()
+        const done = handle.release({ x: 300, y: 0 })
+        expect(handle.release()).toBe(done)
+        expect(handle.cancel()).toBe(done)
+        land(h, a)
+        await expect(done).resolves.toBe('ended')
+        expect(handle.release({ x: 1, y: 1 })).toBe(done)
+        h.dispose()
+    })
+
+    it("'ended' at once: a reduced-motion 'jump' release lands at the layout", async () => {
+        const h = harness({ motion: linear, reducedMotion: 'jump' })
+        const a = node(h.root, { x: 0, y: 0, w: 80, h: 80 })
+        h.add(a)
+        h.group.capture()
+        await h.group.flush()
+        const handle = h.group.take(a)
+        handle.move({ x: 40, y: 20 })
+        h.mc.frame(16)
+        h.mc.setReducedMotion(true)
+        const done = handle.release({ x: 300, y: 0 })
+        expect(h.group.stats.holds).toBe(0)
+        await expect(done).resolves.toBe('ended')
+        h.dispose()
+    })
+
+    it("'interrupted': a new take catches the landing; the old handle is invalidated", async () => {
+        const { h, a, handle } = await held()
+        const done = handle.release({ x: 300, y: 0 })
+        h.mc.frame(16)
+        const again = h.group.take(a)
+        expect(handle.state).toBe('invalidated')
+        await expect(done).resolves.toBe('interrupted')
+        const next = again.release()
+        land(h, a)
+        await expect(next).resolves.toBe('ended')
+        h.dispose()
+    })
+
+    for (const end of ['release', 'cancel'] as const) {
+        const landing = end === 'release' ? 'released' : 'cancelled'
+        it(`'interrupted': a later flush retargets a ${landing} landing, which lands at the new layout without a jump`, async () => {
+            const { h, a, handle } = await held()
+            const done =
+                end === 'release'
+                    ? handle.release({ x: 300, y: 0 })
+                    : handle.cancel()
+            h.mc.frame(16)
+            h.group.capture()
+            place(a, { x: 200, y: 0, w: 80, h: 80 })
+            a.style.left = '200px'
+            await h.group.flush()
+            await expect(done).resolves.toBe('interrupted')
+            const before = a.getBoundingClientRect().x
+            const xs = [before, ...land(h, a)]
+            let jump = 0
+            for (let i = 1; i < xs.length; i++) {
+                jump = Math.max(jump, Math.abs(xs[i]! - xs[i - 1]!))
+            }
+            expect(xs.at(-1)).toBeCloseTo(200, 4)
+            // a 0.2 s landing over at most 260 px: no frame jumps the distance
+            expect(jump).toBeLessThan(60)
+            expect(a.style.translate).toBe('')
+            h.dispose()
+        })
+    }
+
+    it("'invalidated': removal ends a landing without landing; a kill-switch handle resolves at once", async () => {
+        const { h, a, handle, remove, authored } = await held()
+        const done = handle.release({ x: 300, y: 0 })
+        h.mc.frame(16)
+        remove()
+        expect(handle.state).toBe('invalidated')
+        await expect(done).resolves.toBe('invalidated')
+        expect(a.style.cssText).toBe(authored)
+        h.dispose()
+
+        const k = harness({ motion: linear })
+        const b = node(k.root, { x: 0, y: 0, w: 80, h: 80 })
+        k.add(b)
+        k.group.capture()
+        await k.group.flush()
+        layoutRuntime.setMode('snap')
+        const terminal = k.group.take(b)
+        expect(terminal.state).toBe('invalidated')
+        const first = terminal.release({ x: 1, y: 0 })
+        expect(terminal.cancel()).toBe(first)
+        await expect(first).resolves.toBe('invalidated')
+        k.dispose()
+    })
+
+    for (const path of ['finish', 'snap'] as const) {
+        it(`'invalidated': ${path === 'finish' ? 'finish()' : 'the kill switch'} on a held element and on a landing`, async () => {
+            for (const phase of ['held', 'landing'] as const) {
+                const { h, handle } = await held()
+                const landing =
+                    phase === 'landing'
+                        ? handle.release({ x: 300, y: 0 })
+                        : null
+                if (path === 'finish') h.group.finish()
+                else layoutRuntime.setMode('snap')
+                expect(handle.state, phase).toBe('invalidated')
+                const done = landing ?? handle.release({ x: 300, y: 0 })
+                await expect(done, phase).resolves.toBe('invalidated')
+                layoutRuntime.setMode('animate')
+                h.dispose()
+            }
+        })
+    }
+
+    it("'disposed': dispose ends a hold and a landing; a later release returns the same result", async () => {
+        for (const phase of ['held', 'landing'] as const) {
+            const { h, handle } = await held()
+            const landing =
+                phase === 'landing' ? handle.release({ x: 300, y: 0 }) : null
+            h.group.dispose()
+            expect(handle.state, phase).toBe('invalidated')
+            const done = landing ?? handle.release({ x: 300, y: 0 })
+            await expect(done, phase).resolves.toBe('disposed')
+            expect(handle.cancel(), phase).toBe(done)
+            h.dispose()
+        }
+    })
+
+    it('ANI_DEV_DRIVE_RELEASE_ORDER: a release under an open capture warns once per handle and is interrupted by the flush', async () => {
+        const warn = vi
+            .spyOn(console, 'warn')
+            .mockImplementation(() => undefined)
+        const order = () =>
+            warn.mock.calls.filter((call) =>
+                String(call[0]).includes('ANI_DEV_DRIVE_RELEASE_ORDER')
+            ).length
+        const { h, a, handle } = await held()
+        h.group.capture()
+        place(a, { x: 200, y: 0, w: 80, h: 80 })
+        a.style.left = '200px'
+        const done = handle.release({ x: 300, y: 0 })
+        handle.cancel()
+        expect(order()).toBe(1)
+        await h.group.flush()
+        await expect(done).resolves.toBe('interrupted')
+        land(h, a)
+        expect(a.getBoundingClientRect().x).toBeCloseTo(200, 4)
+
+        // commit first, then release: no warning, one landing at the new A
+        const again = h.group.take(a)
+        again.move({ x: -40, y: 0 })
+        h.mc.frame(16)
+        void h.group.update(() => {
+            place(a, { x: 400, y: 0, w: 80, h: 80 })
+            a.style.left = '400px'
+        })
+        const next = again.release({ x: -300, y: 0 })
+        expect(order()).toBe(1)
+        land(h, a)
+        await expect(next).resolves.toBe('ended')
+        expect(a.getBoundingClientRect().x).toBeCloseTo(400, 4)
+        h.dispose()
+    })
+})

@@ -46,6 +46,7 @@ import {
     viewportFixed,
     viewRect,
 } from './dom'
+import { DriveOutcome } from './drive_outcome'
 import { layoutFault } from './fault'
 import {
     hasDOM,
@@ -158,6 +159,7 @@ import type {
     LayoutDiagnosticAction,
     LayoutDiagnosticCode,
     LayoutDriveHandle,
+    LayoutDriveResult,
     LayoutDriveState,
     LayoutDriveVector,
     LayoutGroup,
@@ -359,6 +361,8 @@ interface DriveHold {
     handle: LayoutDriveHandle
     readonly owner: Participant
     state: LayoutDriveState
+    /** How the hold ended: `release()`/`cancel()` return its completion (§5.10). */
+    readonly outcome: DriveOutcome
     /** H = take point + offset, view-space CSS px (§5.10). */
     hx: number
     hy: number
@@ -2154,7 +2158,7 @@ export function createLayoutGroup(
     function invalidateHold(p: Participant): void {
         const hold = p.hold
         if (!hold) return
-        if (hold.state !== 'invalidated') hold.state = 'invalidated'
+        markInvalidated(hold)
         p.hold = null
         hold.releaseTrack = null
         for (const rider of hold.rides) {
@@ -2162,6 +2166,16 @@ export function createLayoutGroup(
             if (rider.drive) settle(rider)
         }
         hold.rides.clear()
+    }
+
+    /**
+     * Makes a hold terminal `invalidated` and settles its completion (§5.10):
+     * `'invalidated'`, unless an earlier site already decided how it ended (a
+     * re-take or a retarget `'interrupted'`, a dispose `'disposed'`).
+     */
+    function markInvalidated(hold: DriveHold): void {
+        hold.state = 'invalidated'
+        hold.outcome.settle('invalidated')
     }
 
     /**
@@ -2314,12 +2328,12 @@ export function createLayoutGroup(
             if (!hold || hold.state !== 'held') continue
             // removal, adoption or an invalid handle stops the read
             if (!p.element.isConnected) {
-                hold.state = 'invalidated'
+                markInvalidated(hold)
                 hold.releaseTrack = null
                 continue
             }
             if (scopeDocument && p.element.ownerDocument !== scopeDocument) {
-                hold.state = 'invalidated'
+                markInvalidated(hold)
                 hold.releaseTrack = null
                 continue
             }
@@ -2330,7 +2344,7 @@ export function createLayoutGroup(
                 animatedOwnedNow = ownedAnimationIn(a.element, false)
             }
             if (animatedOwnedNow) {
-                hold.state = 'invalidated'
+                markInvalidated(hold)
                 hold.invalidReason = 'unsupported'
                 hold.releaseTrack = null
                 continue
@@ -2406,7 +2420,7 @@ export function createLayoutGroup(
             if (sizeError > HOLD_SIZE_TOL) {
                 const measured = heldRectSupported(p, rect)
                 if (measured === null) {
-                    hold.state = 'invalidated'
+                    markInvalidated(hold)
                     hold.invalidReason = 'unsupported'
                     hold.releaseTrack = null
                     continue
@@ -2733,8 +2747,12 @@ export function createLayoutGroup(
         return false
     }
 
-    /** Ends a hold at its end state: every handle terminal, every drive settled. */
-    function finishHold(hold: DriveHold): void {
+    /**
+     * Ends a hold at its end state: every handle terminal, every drive
+     * settled, its completion settled with `result` (§5.10).
+     */
+    function finishHold(hold: DriveHold, result: LayoutDriveResult): void {
+        hold.outcome.settle(result)
         const p = hold.owner
         holds.delete(p)
         if (p.hold === hold) p.hold = null
@@ -3037,7 +3055,9 @@ export function createLayoutGroup(
                 rates: rate0,
                 tracked: tracked0,
             }
-            existingHold.state = 'invalidated'
+            // §5.10: a landing caught by a new take ends 'interrupted'
+            existingHold.outcome.settle('interrupted')
+            markInvalidated(existingHold)
             existingHold.releaseTrack = null
             invalidateHold(p)
             if (p.drive) settle(p)
@@ -3133,6 +3153,7 @@ export function createLayoutGroup(
             handle: undefined as unknown as LayoutDriveHandle,
             owner: p,
             state: 'held',
+            outcome: new DriveOutcome(),
             hx: takeX,
             hy: takeY,
             takeX,
@@ -3288,18 +3309,39 @@ export function createLayoutGroup(
                 hold.hy = hold.takeY + offset.y
             },
             release(velocity = { x: 0, y: 0 }) {
-                if (hold.state !== 'held') return
-                validateVector(velocity, 'release velocity')
-                releaseHold(hold, velocity, 'released')
+                if (hold.state === 'held') {
+                    validateVector(velocity, 'release velocity')
+                    warnReleaseOrder(hold)
+                    releaseHold(hold, velocity, 'released')
+                }
+                return hold.outcome.completion()
             },
             cancel() {
-                if (hold.state !== 'held') return
-                releaseHold(hold, { x: 0, y: 0 }, 'cancelled')
+                if (hold.state === 'held') {
+                    warnReleaseOrder(hold)
+                    releaseHold(hold, { x: 0, y: 0 }, 'cancelled')
+                }
+                return hold.outcome.completion()
             },
         }
     }
 
+    /**
+     * §5.10 "Commit before release": a release while the capture is open and
+     * not yet flushed starts toward the old A, and the flush then retargets
+     * it. Development builds say so once per handle.
+     */
+    function warnReleaseOrder(hold: DriveHold): void {
+        if (!DEV || capture === null) return
+        warn(
+            'ANI_DEV_DRIVE_RELEASE_ORDER',
+            hold,
+            'release() or cancel() ran while a capture was open and not flushed: the landing starts toward the old layout and the flush retargets it. Commit first (group.update(commit), or let the framework flush), then release.'
+        )
+    }
+
     function terminalHandle(): LayoutDriveHandle {
+        const outcome = DriveOutcome.ended('invalidated')
         const handle: LayoutDriveHandle = {
             state: 'invalidated',
             velocity: { x: 0, y: 0 },
@@ -3311,10 +3353,10 @@ export function createLayoutGroup(
                 )
             },
             release() {
-                return
+                return outcome.completion()
             },
             cancel() {
-                return
+                return outcome.completion()
             },
         }
         return handle
@@ -3354,7 +3396,7 @@ export function createLayoutGroup(
         const d = p.drive
         let g = p.geometry
         if (!d || !g) {
-            hold.state = 'invalidated'
+            markInvalidated(hold)
             hold.releaseTrack = null
             return
         }
@@ -3383,7 +3425,7 @@ export function createLayoutGroup(
             ) {
                 const measured = heldRectSupported(p, rect)
                 if (measured === null) {
-                    hold.state = 'invalidated'
+                    markInvalidated(hold)
                     hold.invalidReason = 'unsupported'
                     hold.releaseTrack = null
                     warn(
@@ -3395,7 +3437,7 @@ export function createLayoutGroup(
                         element: p.element,
                         reason: 'unsupported',
                     })
-                    finishHold(hold)
+                    finishHold(hold, 'invalidated')
                     return
                 }
                 // H13-02R: release/landing target from the take read
@@ -3446,7 +3488,7 @@ export function createLayoutGroup(
             hold.sizeTargetH = target.h
             hold.releaseTrack = null
             hold.releaseTarget = target
-            finishHold(hold)
+            finishHold(hold, 'ended')
             return
         }
         // the size continuation is independent of the release origin: plan it
@@ -3510,7 +3552,7 @@ export function createLayoutGroup(
         ) {
             hold.releaseTrack = null
             hold.releaseTarget = target
-            finishHold(hold)
+            finishHold(hold, 'ended')
             return
         }
         const moving =
@@ -3565,7 +3607,7 @@ export function createLayoutGroup(
             hold.sizeVH = 0
             hold.sizeTargetW = target.w
             hold.sizeTargetH = target.h
-            finishHold(hold)
+            finishHold(hold, 'ended')
             return
         }
         hold.releaseTrack = track
@@ -3963,7 +4005,7 @@ export function createLayoutGroup(
                     !ancestor &&
                     !hasLiveResiduals(hold)
                 ) {
-                    finishHold(hold)
+                    finishHold(hold, 'ended')
                     return
                 }
                 queuePose(node, solved[i]!)
@@ -6373,7 +6415,7 @@ export function createLayoutGroup(
             for (const p of list) {
                 const hold = p.hold
                 if (!isLiveHold(hold)) continue
-                hold.state = 'invalidated'
+                markInvalidated(hold)
                 invalidateHold(p)
                 if (p.drive) settle(p)
             }
@@ -6902,8 +6944,9 @@ export function createLayoutGroup(
                 const reducedNow = reducedMode()
                 // a released landing follows a policy change at the next flush;
                 // a held phase never does (§5.10, §9.4)
-                if (hold.state === 'released' && reducedNow === 'jump') {
-                    finishHold(hold)
+                // a cancelled landing is a release with zero velocity (§5.10)
+                if (hold.state !== 'held' && reducedNow === 'jump') {
+                    finishHold(hold, 'ended')
                     continue
                 }
                 const planNode = nodes[i]!
@@ -7005,7 +7048,7 @@ export function createLayoutGroup(
                     hold.sizeTargetW = g.a.w
                     hold.sizeTargetH = g.a.h
                 }
-                if (hold.state === 'released') {
+                if (hold.state !== 'held') {
                     const target = hold.releaseTarget
                     const targetOrigin = target
                         ? {
@@ -7030,6 +7073,8 @@ export function createLayoutGroup(
                             planNode.optionsChanged ||
                             modeChanged)
                     ) {
+                        // §5.10: a later flush retargeted the landing
+                        hold.outcome.settle('interrupted')
                         const b = fresh?.rects.get(p) ?? null
                         const v = velocity.get(p) ?? null
                         // the landing keeps its time origin (§4.5)
@@ -7999,6 +8044,14 @@ export function createLayoutGroup(
         const nested = deferDepth > 0
         if (!nested) deferDepth += 1
         try {
+            // §5.10: a dispose ends every hold 'disposed'; finish() and the
+            // kill switch end them without landing ('invalidated')
+            for (const p of holds) {
+                const hold = p.hold
+                if (!hold) continue
+                if (status === 'disposed') hold.outcome.settle('disposed')
+                markInvalidated(hold)
+            }
             // every unresolved run reports the cause before its nodes settle,
             // but the report is not observable until the writes below succeed
             for (const run of [...liveRuns]) {

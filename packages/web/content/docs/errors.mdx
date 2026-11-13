@@ -227,6 +227,10 @@ Stop using the object after disposing it, or remove the call. Production builds 
 
 **Development builds only.** A held element can no longer be drawn exactly (a transform the engine does not own appeared, a CSS animation or transition on `translate`/`scale` started in the held subtree, or its box resized beyond what the hold supports). The hold ends (`invalidated`, diagnostic `unsupported-geometry`) and the element snaps to its layout. Remove the cause while the element is held. Printed once per element.
 
+## ANI_DEV_DRIVE_RELEASE_ORDER
+
+**Development builds only.** A drive handle's `release()` or `cancel()` ran while the group's capture was open and not yet flushed. The landing starts toward the old layout, and the flush then retargets it from its presented state, so its completion promise resolves `'interrupted'`. When a gesture's end changes the layout (a detent, a reorder, a dismissal), commit first and release second in the same task: call `group.update(commit)` (or let the framework commit flush) without awaiting it, then `handle.release(v)`. Printed once per handle.
+
 ## ANI_DEV_PRESENCE_NO_REGISTRANT
 
 **Development builds only.** A child of a React `AnimatePresence` was removed, but nothing in it called `usePresence` (or `usePresenceControl`), so there is no exit to wait for and the child is released at once. Call `usePresence(motion)` in the element that should exit, or render the child outside `AnimatePresence`. Printed once per `AnimatePresence` and key.

@@ -117,9 +117,11 @@ vi.mock('@freestylejs/ani-layout', async (original) => {
                             },
                             release() {
                                 state = 'released'
+                                return Promise.resolve('ended' as const)
                             },
                             cancel() {
                                 state = 'cancelled'
+                                return Promise.resolve('ended' as const)
                             },
                         }
                     }
@@ -130,10 +132,10 @@ vi.mock('@freestylejs/ani-layout', async (original) => {
                             return
                         },
                         release() {
-                            return
+                            return Promise.resolve('invalidated' as const)
                         },
                         cancel() {
-                            return
+                            return Promise.resolve('invalidated' as const)
                         },
                     }
                 },
