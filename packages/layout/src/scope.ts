@@ -701,6 +701,35 @@ function timelinePose(
     )
 }
 
+/**
+ * A participant keeps itself and its subtree from settling (§4.5): its own
+ * track or fade runs, or a hold is live on it or under it.
+ */
+function ownLive(p: Participant): boolean {
+    const d = p.drive
+    if (d !== null && d.kind !== 'held') {
+        if (runs(d)) return true
+        if (d.fade !== null && !fadeEnded(d.fade)) return true
+    }
+    return isLiveHold(p.hold) || isLiveHold(p.ride)
+}
+
+/**
+ * A follower whose opacity timeline ended keeps drawing at the lead's track
+ * until that track ends; its subtree must not settle into the follower's
+ * frozen map before presence unmounts it (§5.8).
+ */
+function fadeLatched(p: Participant): boolean {
+    const d = p.drive
+    return (
+        d !== null &&
+        d.kind !== 'held' &&
+        d.fade !== null &&
+        d.fade.role === 'follower' &&
+        fadeEnded(d.fade)
+    )
+}
+
 /** A drive whose own motion still runs: a track before its end, or a timeline. */
 function runs(d: Drive | null): boolean {
     if (d?.kind !== 'track') return false
@@ -2696,10 +2725,10 @@ export function createLayoutGroup(
         hold.releaseTrack = null
         for (const rider of hold.rides) {
             if (rider.ride === hold) rider.ride = null
-            if (rider.drive) settle(rider)
+            settleOrRest(rider)
         }
         hold.rides.clear()
-        if (p.drive) settle(p)
+        settleOrRest(p)
         pruneFrame()
         stats.tracks = countTracks()
         if (
@@ -3755,33 +3784,15 @@ export function createLayoutGroup(
         const animating: boolean[] = []
         /** A finished follower (and its subtree) is a latched map: it is drawn but does not keep the clock. */
         const latched: boolean[] = []
-        const ownLive: boolean[] = []
+        const lives: boolean[] = []
         let running = false
         for (const node of frame) {
-            const d = node.p.drive
-            const live = d !== null && d.kind !== 'held'
-            const ownTrack = live && runs(d)
-            const ownFade = live && d.fade !== null && !fadeEnded(d.fade)
-            // a follower whose opacity timeline ended keeps drawing at the
-            // lead's track until that track ends; its subtree must not settle
-            // into the follower's frozen map before presence unmounts it
-            const fadeLatched =
-                live &&
-                d.fade !== null &&
-                d.fade.role === 'follower' &&
-                fadeEnded(d.fade)
-            const hold = node.p.hold
-            const held = isLiveHold(hold)
-            const ride = node.p.ride
-            const riding = isLiveHold(ride)
+            const own = ownLive(node.p)
+            const latch = fadeLatched(node.p)
             const parent = node.parent >= 0 && animating[node.parent]!
-            animating.push(
-                ownTrack || ownFade || held || riding || fadeLatched || parent
-            )
-            latched.push(
-                fadeLatched || (node.parent >= 0 && latched[node.parent]!)
-            )
-            ownLive.push(ownTrack || ownFade || held || riding)
+            animating.push(own || latch || parent)
+            latched.push(latch || (node.parent >= 0 && latched[node.parent]!))
+            lives.push(own)
         }
         frame.forEach((node, i) => {
             const p = node.p
@@ -3878,7 +3889,7 @@ export function createLayoutGroup(
                 return
             }
             queuePose(node, solved[i]!)
-            if (!latched[i] || ownLive[i]) running = true
+            if (!latched[i] || lives[i]) running = true
         })
         stats.tracks = countTracks()
         return running
@@ -7841,6 +7852,37 @@ export function createLayoutGroup(
             if (runs(d)) tracks += 1
         }
         return tracks
+    }
+
+    /** An ancestor of `p` in the frame keeps animating (§4.5). */
+    function ancestorAnimates(p: Participant): boolean {
+        const i = frame.findIndex((node) => node.p === p)
+        if (i < 0) return false
+        for (let k = frame[i]!.parent; k >= 0; k = frame[k]!.parent) {
+            const q = frame[k]!.p
+            if (ownLive(q) || fadeLatched(q)) return true
+        }
+        return false
+    }
+
+    /**
+     * A node whose hold ended (§4.5): it settles when no ancestor still
+     * animates; otherwise it rests at A, counter-projected through its
+     * ancestors' poses, and the frame settles it once they stop.
+     */
+    function settleOrRest(p: Participant): void {
+        const d = p.drive
+        if (!d) return
+        if (!ancestorAnimates(p)) {
+            settle(p)
+            return
+        }
+        d.kind = 'static'
+        d.track = null
+        d.timeline = null
+        d.target = p.geometry?.a ?? null
+        d.elapsed = 0
+        d.origin = clock.now()
     }
 
     /**
