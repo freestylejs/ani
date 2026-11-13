@@ -1694,13 +1694,11 @@ Chromium and WebKit on real layout (`layout_seq`, which certifies geometry).
   offset from its held parent; I9 a seed replays to the same observation log.
 - *Findings.* A disagreement the model holds against the engine is recorded with its minimized row
   (`sequence/findings.ts`, one `it.fails` row each) and recognized precisely, so the tiers stay a
-  gate for everything else. A finding that aborts or desynchronizes the run (F2, F4) explains what
-  follows it in that run. A hang cannot be observed in-process: its shapes are kept out of the
-  model's enabled set (F5: in the nested scenes K2 and K3 one hold or landing at a time, no
-  layout commit of a nested node beside one, no take after a key of a nested or shared node;
-  `model.ts` `f5`), its row asserts that guard, and a watchdog thread (`watchdog.ts`) turns any
-  other hang into a printed `HANG` row that ends the run. The guards are removed with the engine
-  fix; a finding's own row runs without them.
+  gate for everything else; a finding that aborts or desynchronizes the run explains what follows
+  it in that run. A fixed finding's row becomes an ordinary regression row and its entry leaves the
+  list (the P2 fixes: F1, F3–F5, F7–F9, F11, F12). A hang cannot be observed in-process: a watchdog
+  thread (`watchdog.ts`) turns it into a printed `HANG` row that ends the run. The model keeps no
+  engine-defect guards: every contract-obeying sequence is enabled.
 
 **Mutation tests**, each of which must fail a named row: consume an aged capture; skip the frame
 marker; use the predicted box instead of the measured one; drop the layout-size check; ignore

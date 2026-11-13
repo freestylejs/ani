@@ -18,23 +18,14 @@ vi.mock('../../dev', async (original) =>
     (await import('./jsdom')).mockDev(original)
 )
 
-/**
- * Runs one printed row: it must keep every invariant. A finding's own row
- * runs without the model's hang guards (F5), which keep some of their shapes
- * out of the generated tiers.
- */
-async function row(
-    ctx: ContextId,
-    ops: readonly Op[],
-    guards = true
-): Promise<void> {
+/** Runs one printed row: it must keep every invariant. */
+async function row(ctx: ContextId, ops: readonly Op[]): Promise<void> {
     const platform = createJsdomPlatform()
     try {
         const result = await runSequence(
             ctx as 'K1',
-            normalize(ctx, ops, guards),
-            platform,
-            { guards }
+            normalize(ctx, ops),
+            platform
         )
         expect(
             result.violations.map(
@@ -46,35 +37,137 @@ async function row(
     }
 }
 
-describe('sequence findings (reported, not fixed: each fails until the engine is)', () => {
-    for (const finding of FINDINGS) {
-        // a hang cannot run in-process: its row shows the model's guard instead
-        // (remove the guard and this row when the engine is fixed)
-        if (finding.invariant === 'hang')
-            it(`${finding.id} hang, kept off by the model: ${finding.summary}`, () => {
-                expect(
-                    normalize(finding.ctx, finding.ops).some(
-                        (op) => op[0] === 'c.class'
-                    )
-                ).toBe(false)
-                const twoHolds: Op[] = [
-                    ['take', 's'],
-                    ['take', 'r1'],
-                    ['move', 'r1'],
-                    ['capture'],
-                    ['flush'],
-                    ['f60'],
-                ]
-                expect(
-                    normalize('K2', twoHolds).some(
-                        (op) => op[0] === 'take' && op[1] === 'r1'
-                    )
-                ).toBe(false)
-            })
-        else
-            it.fails(`${finding.id} ${finding.invariant}: ${finding.summary}`, () =>
-                row(finding.ctx, finding.ops, false))
-    }
+describe('sequence findings (open: each fails until the engine is fixed)', () => {
+    for (const finding of FINDINGS)
+        it.fails(`${finding.id} ${finding.invariant}: ${finding.summary}`, () =>
+            row(finding.ctx, finding.ops))
+})
+
+describe('engine findings fixed in P2 (2.A rows, feat/ani-pg-p2f)', () => {
+    // pruneFrame: a prune kept parent indices pointing past dropped ancestors
+    it("F5: a rider's flushed layout change beside a hold returns from the next frame (hang)", () =>
+        row('K2', [
+            ['take', 's'],
+            ['capture'],
+            ['c.class', 'r1'],
+            ['flush'],
+            ['f60'],
+        ]))
+    it('F5: a moved rider held beside another hold through a flush (hang)', () =>
+        row('K2', [
+            ['take', 's'],
+            ['take', 'r1'],
+            ['move', 'r1'],
+            ['capture'],
+            ['flush'],
+            ['f60'],
+        ]))
+    it("F5: a rider's landing, a key and two parent commits (hang)", () =>
+        row('K2', [
+            ['take', 'r1'],
+            ['move', 'r1'],
+            ['f120'],
+            ['cancel', 'r1'],
+            ['key', 'r2'],
+            ['capture'],
+            ['c.move', 'P'],
+            ['flush'],
+            ['jank'],
+            ['capture'],
+            ['c.centred', 'P'],
+            ['flush'],
+            ['jank'],
+        ]))
+    it('F5: a key and a resize of the shared lead, then a take (hang)', () =>
+        row('K3', [
+            ['key', 'L0'],
+            ['c.resize', 'L0'],
+            ['take', 's'],
+        ]))
+    it('F4: a take after a key change during a crossfade solves (no stack overflow)', () =>
+        row('K3', [
+            ['capture'],
+            ['handoff', 'L0'],
+            ['flush'],
+            ['key', 's'],
+            ['capture'],
+            ['flush'],
+            ['take', 's'],
+            ['f60'],
+        ]))
+    // a hold ends under the §4.5 settle rule, the owner first
+    it("F12: a rider cancelled during its parent's re-plan stays counter-projected", () =>
+        row('K2', [
+            ['capture'],
+            ['c.class', 'P'],
+            ['flush'],
+            ['take', 'r1'],
+            ['f60'],
+            ['cancel', 'r1'],
+        ]))
+    it('SEQ-K2:seed=77: a hold owner settles before its riders decide (I5)', () =>
+        row('K2', [
+            ['capture'],
+            ['c.class', 'P'],
+            ['flush'],
+            ['take', 'P'],
+            ['take', 's'],
+            ['reduced'],
+        ]))
+    // take adopts its read geometry into the frame node
+    it("F11: a rider taken after its parent's resize and key leaves no hold behind", () =>
+        row('K2', [
+            ['take', 'P'],
+            ['c.centred', 'P'],
+            ['key', 'P'],
+            ['take', 'r1'],
+            ['move', 'r1'],
+            ['f60'],
+        ]))
+    // lastDrawn is a copy, not the reused override box
+    it('F1: a take of a second element does not delay a held move', () =>
+        row('K1', [
+            ['take', 'b'],
+            ['f60'],
+            ['move', 'b'],
+            ['take', 'a'],
+            ['f60'],
+        ]))
+    it('F3: a held resize in place in the frame of a move does not delay it', () =>
+        row('K1', [
+            ['take', 'a'],
+            ['f60'],
+            ['move', 'a'],
+            ['c.resize', 'a'],
+            ['f60'],
+            ['f60'],
+        ]))
+    // a release starts at the last painted origin
+    it('F7: a release in the task of its own resize lands from the held point', () =>
+        row('K1', [
+            ['take', 'a'],
+            ['f60'],
+            ['c.resize', 'a'],
+            ['release', 'a', 0],
+            ['f60'],
+        ]))
+    it("F9: an unpainted move and an empty flush do not move the landing's start", () =>
+        row('K1', [
+            ['f60'],
+            ['take', 'a'],
+            ['move', 'a'],
+            ['capture'],
+            ['flush'],
+            ['cancel', 'a'],
+        ]))
+    // CP1-J-001
+    it('F8: a resize in place and a cancel in one task warn nothing later', () =>
+        row('K1', [
+            ['take', 'c'],
+            ['c.resize', 'c'],
+            ['cancel', 'c'],
+            ['c.style', 'b'],
+        ]))
 })
 
 describe('sequence regression rows', () => {

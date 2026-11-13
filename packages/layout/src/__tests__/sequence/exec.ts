@@ -72,8 +72,6 @@ export interface RunOptions {
     readonly firstOnly?: boolean
     /** Frames the settle phase may run. */
     readonly settleFrames?: number
-    /** The model's F5 hang guards (off only for a finding's own row). */
-    readonly guards?: boolean
 }
 
 const TOL = 0.5
@@ -212,7 +210,7 @@ export async function runSequence(
     const violations: Violation[] = []
     const log: string[] = []
     const motion = MOTION[ctx]
-    const world: World = createWorld(ctx, options.guards ?? true)
+    const world: World = createWorld(ctx)
     const mc = createManualClock()
     const root = platform.host.ownerDocument.createElement('div')
     root.setAttribute('data-seq-root', ctx)

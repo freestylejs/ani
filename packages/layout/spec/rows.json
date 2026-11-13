@@ -661,10 +661,18 @@
             {
                 "vitest": "packages/layout/src/__tests__/transaction.test.ts",
                 "name": "flush never rejects, whatever the fault"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/sequence/suite.ts",
+                "name": "every ordered pair of the alphabet, at each offset, keeps I1–I8"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/sequence/suite.ts",
+                "name": "seeded sequences keep I1–I9 (ANI_SEQUENCE_SEEDS)"
             }
         ],
         "fit": "direct",
-        "note": "the \"no read after the first write in a batch\" property of the fuzz (FUZZ) pins the order; finding F-02"
+        "note": "FUZZ pins the order for the lifecycle events; the sequence tier's I4 (no flush reads layout after its first write) pins it with holds and every participant op (§11.3, ruling R-C); finding F-02, resolved"
     },
     {
         "id": "§4.3-02",

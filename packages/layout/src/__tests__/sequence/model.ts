@@ -48,16 +48,8 @@ export interface World {
     hidden: boolean
     scaled: boolean
     strict: boolean
-    /** F5: a K2 rider or a K3 layoutId node was keyed; no take from then on. */
-    keyedNoTake: boolean
-    /** K3: a handoff has run (its crossfade may still run; the model does not know when it ends). */
-    handedOff: boolean
-    /** The F5 hang guards; off only for a finding's own row (`findings.ts`). */
-    readonly guards: boolean
     /** A scale toggle the engine has not observed yet (no flush or frame since). */
     scaleUnseen: boolean
-    /** K2: a rider's layout change is captured and not yet flushed (finding F5). */
-    riderChange: boolean
     /** Names created so far (handoff, mount, enter). */
     serial: number
 }
@@ -225,7 +217,7 @@ export const GEOMETRIC: ReadonlySet<OpName> = new Set<OpName>([
     'scroll.u',
 ])
 
-export function createWorld(ctx: ContextId, guards = true): World {
+export function createWorld(ctx: ContextId): World {
     const ps = new Map<string, PModel>()
     for (const spec of SCENES[ctx])
         ps.set(spec.name, {
@@ -246,11 +238,7 @@ export function createWorld(ctx: ContextId, guards = true): World {
         hidden: false,
         scaled: false,
         strict: false,
-        riderChange: false,
         scaleUnseen: false,
-        keyedNoTake: false,
-        handedOff: false,
-        guards,
         serial: 0,
     }
 }
@@ -321,37 +309,22 @@ export function targets(world: World, op: OpName): string[] {
         case 'c.style':
             return ps.map((p) => p.spec.name)
         case 'key':
-            return ps
-                .filter((p) => !f5(world, p))
-                .filter(
-                    (p) =>
-                        !(
-                            keySensitive(world, p) &&
-                            [...world.ps.values()].some(holding)
-                        )
-                )
-                .map((p) => p.spec.name)
+        case 'c.resize':
+        case 'c.centred':
+            return ps.map((p) => p.spec.name)
         case 'c.class':
         case 'c.move':
             return ps
                 .filter((p) => world.ctx !== 'K3' || !p.spec.layoutId)
-                .filter((p) => !f5(world, p))
                 .map((p) => p.spec.name)
-        case 'c.resize':
-        case 'c.centred':
-            return ps.filter((p) => !f5(world, p)).map((p) => p.spec.name)
         case 'take':
             // take needs supported geometry (§5.10): never under a scaled ancestor
             if (world.scaled) return []
-            // finding F5: a hold over a captured rider change hangs the next frame
-            if (world.guards && (world.riderChange || world.keyedNoTake))
-                return []
             return ps
                 .filter(
                     (p) =>
                         p.hold !== 'held' &&
                         !heldRelative(world, p) &&
-                        !f5Take(world, p) &&
                         // a nested shared rider is driven through its parent
                         !(world.ctx === 'K3' && p.spec.parent !== null)
                 )
@@ -383,56 +356,6 @@ export function targets(world: World, op: OpName): string[] {
         default:
             return ['-']
     }
-}
-
-/**
- * Finding F5 (engine hang, reported, not fixed here): in K2 a layout change of
- * a nested rider (r1, r2) flushed while any element is held or landing from a
- * release never returns from the next frame (scope.ts epochLayers walks a
- * frame-node parent chain that loops). A synchronous hang cannot be observed
- * in-process, so the model keeps the generator off that shape: no rider change
- * while a hold or a landing is live (the model does not know when a landing
- * ends, so after a release K2 changes only P and s), no take while a rider
- * change waits for its flush, no hold beside another hold or landing in K2
- * and K3 (row [take s, take r1, move r1, capture, flush, f60] hangs, and K3
- * rows with a held L0 and a landing s), and no
- * layout commit or key while a rider holds or lands (row [take r1, move r1,
- * f120, cancel r1, key r2, c.move P, flush, jank, capture, c.centred P,
- * flush, jank] hangs). A layoutKey change of a K2 rider or a K3 layoutId node
- * beside a hold or landing hangs as well (rows [key L0, c.resize L0, take s]
- * in K3; key r2 … take s … in K2): such a key waits for no hold, and after it
- * the model takes nothing.
- */
-function f5(world: World, p: PModel): boolean {
-    if (!world.guards || (world.ctx !== 'K2' && world.ctx !== 'K3'))
-        return false
-    for (const q of world.ps.values()) {
-        if (!holding(q)) continue
-        // a rider's hold or landing: no layout commit at all; any hold: no rider commit
-        if (q.spec.parent !== null || p.spec.parent !== null) return true
-    }
-    return false
-}
-
-/** F5 (above): the nodes whose layoutKey change meets no hold. */
-function keySensitive(world: World, p: PModel): boolean {
-    if (!world.guards) return false
-    if (world.ctx === 'K2') return p.spec.parent !== null
-    // after a handoff any key may meet the crossfade (F4's shape hangs too)
-    if (world.ctx === 'K3')
-        return p.spec.layoutId !== undefined || world.handedOff
-    return false
-}
-
-/**
- * F5 (above): in the nested scenes (K2, K3) a hold never runs beside another
- * hold or landing; concurrent holds stay covered by the flat scene K1.
- */
-function f5Take(world: World, p: PModel): boolean {
-    if (!world.guards || (world.ctx !== 'K2' && world.ctx !== 'K3'))
-        return false
-    for (const q of world.ps.values()) if (q !== p && holding(q)) return true
-    return false
 }
 
 /** Whether an op may run bare (no capture): a held node's own in-place resize (§5.10). */
@@ -471,7 +394,6 @@ export function step(world: World, op: Op): boolean {
         case 'flush':
             if (!world.capture) return false
             world.capture = false
-            world.riderChange = false
             world.scaleUnseen = false
             for (const q of world.ps.values()) q.fresh = false
             return true
@@ -499,7 +421,6 @@ export function step(world: World, op: Op): boolean {
             }
             return true
         case 'handoff': {
-            world.handedOff = true
             p!.departing = true
             if (p!.hold !== 'none') p!.hold = 'invalidated'
             for (const child of childrenOf(world, p!.spec.name))
@@ -551,7 +472,6 @@ export function step(world: World, op: Op): boolean {
             })
             return true
         case 'key':
-            if (keySensitive(world, p!)) world.keyedNoTake = true
             p!.layoutKey += 1
             if (p!.hold !== 'none') p!.hold = 'invalidated'
             return true
@@ -582,14 +502,6 @@ export function step(world: World, op: Op): boolean {
             return true
         case 'c.class':
         case 'c.move':
-        case 'c.resize':
-        case 'c.centred':
-            if (
-                (world.ctx === 'K2' || world.ctx === 'K3') &&
-                p!.spec.parent !== null
-            )
-                world.riderChange = true
-            return true
         default:
             return true
     }
@@ -613,12 +525,8 @@ function add(world: World, spec: PSpec): void {
  * before anything that is not a commit, and ends with no open capture. The
  * result is a contract-obeying sequence.
  */
-export function normalize(
-    ctx: ContextId,
-    ops: readonly Op[],
-    guards = true
-): Op[] {
-    const world = createWorld(ctx, guards)
+export function normalize(ctx: ContextId, ops: readonly Op[]): Op[] {
+    const world = createWorld(ctx)
     const out: Op[] = []
     const emit = (op: Op): boolean => {
         const ok = step(world, op)

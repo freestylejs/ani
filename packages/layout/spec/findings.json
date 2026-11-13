@@ -14,8 +14,8 @@
         "detail": "§11.3 claims the fuzz generates drive operations (take, move, release, cancel) \"in every context of the alphabet\"; tests/browser/cases/layout_ops.ts FUZZ and the property harness have no drive operations. §4.3 and §9.2 rows that cite FUZZ for read-before-write and one-writer therefore do not cover holds.",
         "owner": "2.A (H-high)",
         "rules": ["§4.3-01"],
-        "status": "open",
-        "ruling": "2026-11-14: the §11.3 split (ruling R-C) moves drive operations into the 2.A sequence alphabet; at the CP2 merge §4.3-01 maps to the sequence rows and §11.3 states the split."
+        "status": "resolved",
+        "ruling": "2026-11-14: the §11.3 split (ruling R-C) moves drive operations into the 2.A sequence alphabet; at the CP2 merge §4.3-01 maps to the sequence rows and §11.3 states the split. Resolved 2026-11-14 (CP2 merge of 2.A): §11.3 states the split; §4.3-01 maps to the sequence tier's pair and seeded rows (sequence/suite.ts), whose I4 holds on every PR sequence, drive operations included."
     },
     {
         "id": "F-03",
