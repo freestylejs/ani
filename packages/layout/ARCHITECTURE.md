@@ -1488,11 +1488,12 @@ Same plan, realized with `Element.animate()` (`realize/waapi.ts`):
   drawn within 0.05 px), its delay and `fill: 'backwards'`. Without CSS `linear()` support the
   element snaps `'unsupported'`. The animation is created in the flush and held at τ = 0. In the
   next animation frame (timestamp `ts`) it is started at `currentTime = min(max(0, ts − t₀),
-  1000/60)` ms and played, where `t₀` is `performance.now()` at the flush that played it. This is
-  the §4.5 first-update rule on the document timeline, which has no measured ordinary frame, so
-  the bound is one 60 Hz frame. Its first painted frame shows the time since the flush, and a block
-  after the flush costs at most one frame of progress in every browser (a pending `play()` would
-  count the block as elapsed time in Gecko and WebKit). It writes no inline style; settle,
+  1000/60)` ms and played, where `t₀` is `performance.now()` read when the flush plays its tracks
+  (`playTracks`, late in the flush). This is the §4.5 first-update rule on the document timeline,
+  which has no measured ordinary frame, so the bound is one 60 Hz frame. Its first painted frame
+  shows the time since `t₀`; a frame stamped at or before `t₀` (its vsync fell while the flush was
+  still running) starts at exactly 0. A block after the flush costs at most one frame of progress
+  in every browser (a pending `play()` would count the block as elapsed time in Gecko and WebKit). It writes no inline style; settle,
   `finish`, `dispose`, removal, the kill switch, an abort and reduced motion cancel the animation.
 - **Measurement.** B is measured by the capture exactly as with `'raf'` (the rect includes the
   animation's current value). A track's elapsed time is its animation's `currentTime`.
