@@ -2537,14 +2537,15 @@ export function createLayoutGroup(
                 hold.layoutTop = layoutTop
             } else if (!hold.size.track) {
                 // one hold size tolerance: a sub-threshold presented size is
-                // snapped into the state so release can finish
+                // snapped into the state (A stays the target, so a size
+                // frozen at the take keeps its continuation for the release)
                 hold.size.adoptPresented(rect.w, rect.h)
-                hold.size.retarget(rect.w, rect.h)
-                const g = p.geometry
+                // a re-layout in place within that tolerance: the rect's size
+                // moved since the frame drew it. A size frozen away from A is
+                // drawn as the last frame drew it and costs no further read
                 if (
-                    g &&
-                    (Math.abs(g.a.w - rect.w) > 0.01 ||
-                        Math.abs(g.a.h - rect.h) > 0.01)
+                    Math.abs(rect.w - last.w) > 0.01 ||
+                    Math.abs(rect.h - last.h) > 0.01
                 ) {
                     const measured = heldRectSupported(p, rect)
                     if (measured !== null) {

@@ -12,4 +12,5 @@ Fixes for defects that the model-based sequence tests found in the layout engine
 - A rider released while its parent's re-plan runs keeps its size.
 - A hold that a `layoutKey` change invalidates is no longer counted after it ended.
 - A held element's resize in place followed by a release in the same task no longer causes a false `ANI_DEV_LAYOUT_UNCAPTURED` warning.
+- A nested element taken while its animation was kept across a later commit holds its presented size, which the release then continues to the layout. Its hold reads one rect a frame; it no longer also reads the layout offsets and computed style every frame.
 - A presence element whose exit already ended stays exiting until it re-enters or unmounts. A reduced-motion `layoutId` handoff flushed after that exit now pairs the old lead as the follower (held at opacity 0). It no longer warns `ANI_DEV_LAYOUT_DUPLICATE_ID` or `ANI_DEV_LAYOUT_STALE`.

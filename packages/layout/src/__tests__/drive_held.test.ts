@@ -171,3 +171,53 @@ describe('held rebase and release origin (§5.10)', () => {
         group.dispose()
     })
 })
+
+describe('a size frozen at the take (§5.10)', () => {
+    it('a nested node taken during its kept pose timeline holds its presented size at one rect a frame, then the release continues it to A', () => {
+        const mc = createManualClock()
+        const group = createLayoutGroup({ clock: mc.clock, motion })
+        const parent = element({ x: 0, y: 100, w: 400, h: 400 })
+        const child = element({ x: 20, y: 120, w: 80, h: 80 }, parent)
+        group.add(parent)
+        group.add(child)
+        group.capture()
+        void group.flush()
+        group.capture()
+        model.place(child, { x: 20, y: 120, w: 160, h: 160 })
+        void group.flush()
+        mc.frames(3, 1000 / 60)
+        // a commit that leaves the child's track untouched keeps it as a pose
+        // timeline under its parent (§5.7 path 1): it has no single size channel
+        group.capture()
+        void group.flush()
+        mc.frames(3, 1000 / 60)
+        const taken = model.rect(child).w
+        expect(taken).toBeGreaterThan(90)
+        expect(taken).toBeLessThan(150)
+        const handle = group.take(child)
+        for (let k = 0; k < 3; k++) {
+            model.reset()
+            mc.frame(1000 / 60)
+            // the presented size is frozen: no jump to A, and no support read
+            expect(Math.abs(model.rect(child).w - taken)).toBeLessThanOrEqual(
+                0.05
+            )
+            expect(model.reads.rects).toBe(1)
+            expect(model.reads.offsets).toBe(0)
+            expect(model.reads.styles).toBe(0)
+        }
+        void handle.release()
+        // §4.5: the hold was drawn by a frame, so the continuation counts its
+        // time from that frame, from rest (linear: B + (A − B)·τ)
+        for (let k = 1; k <= 30; k++) {
+            mc.frame(1000 / 60)
+            const tau = Math.min(1, k / 60 / motion.duration)
+            expect(
+                Math.abs(model.rect(child).w - (taken + (160 - taken) * tau)),
+                `landing frame ${k}`
+            ).toBeLessThanOrEqual(0.05)
+        }
+        expect(model.rect(child).w).toBeCloseTo(160, 5)
+        group.dispose()
+    })
+})

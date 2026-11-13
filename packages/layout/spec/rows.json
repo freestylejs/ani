@@ -2292,6 +2292,10 @@
             {
                 "vitest": "packages/layout/src/__tests__/drive.test.ts",
                 "name": "take on the waapi engine throws"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/drive_held.test.ts",
+                "name": "a nested node taken during its kept pose timeline holds its presented size at one rect a frame, then the release continues it to A"
             }
         ],
         "fit": "direct"
@@ -2550,6 +2554,10 @@
             {
                 "vitest": "packages/layout/src/__tests__/drive_held.test.ts",
                 "name": "H18-F: the held frame after a flush-covered reorder reads one rect and no support pair/style"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/drive_held.test.ts",
+                "name": "a nested node taken during its kept pose timeline holds its presented size at one rect a frame, then the release continues it to A"
             }
         ],
         "fit": "direct"
