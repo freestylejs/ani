@@ -960,6 +960,9 @@ style it writes.
   is a re-layout, which re-runs the held support check (its computed-style reads counted in
   `stats.styles`) and takes the new layout box and presented size into the hold. A presented size
   differing from the hold's size by more than 0.5 px is taken in as a resize in place.
+  `release()` and `cancel()` take the same read once before they plan the landing, so its B is the
+  origin of the last painted frame moved by camera motion only: a pose written since without a
+  frame (a flush, a resize in place in the same task) was never on screen (§4.5).
 - **Descendants ride one common displacement.** The held node owns one **inherited displacement**
   `h(t) = drawn origin(t) − rest origin(t)` (its origin as drawn minus the origin of its current A,
   both in current view space). `h` is a single function: the held point while held, and the held

@@ -368,6 +368,12 @@ interface DriveHold {
     shiftY: number
     /** The last solved drawn box, view space (the frame the shift is measured against). */
     lastDrawn: Box | null
+    /**
+     * The drawn box of the last clock frame (§4.5: the presented state of a
+     * painted hold), or the presented box at take. A write outside a frame (a
+     * flush, a take) is not painted, so it moves `lastDrawn` but not this.
+     */
+    paintedBox: Box | null
     /** The element's layout offset at the last geometry read. */
     layoutLeft: number
     layoutTop: number
@@ -3119,6 +3125,7 @@ export function createLayoutGroup(
             shiftX: retake ? 0 : rect.x - analytic.x,
             shiftY: retake ? 0 : rect.y - analytic.y,
             lastDrawn: { ...(retake ? rect : analytic) },
+            paintedBox: { ...(retake ? rect : analytic) },
             layoutLeft: holdLayoutLeft,
             layoutTop: holdLayoutTop,
             size,
@@ -3381,8 +3388,19 @@ export function createLayoutGroup(
                 g = adoptPresented(p, hold, rect, measured)
             }
             if (last) {
-                hold.shiftX = rect.x - last.x
-                hold.shiftY = rect.y - last.y
+                // camera motion since the last write; the element's own
+                // re-layout (its integer layout offset) is not camera motion
+                let shiftX = rect.x - last.x
+                let shiftY = rect.y - last.y
+                if (Math.abs(shiftX) > 0.01 || Math.abs(shiftY) > 0.01) {
+                    const [layoutLeft, layoutTop] = readLayoutOffset(p.element)
+                    shiftX -= layoutLeft - hold.layoutLeft
+                    shiftY -= layoutTop - hold.layoutTop
+                    hold.layoutLeft = layoutLeft
+                    hold.layoutTop = layoutTop
+                }
+                hold.shiftX = shiftX
+                hold.shiftY = shiftY
             }
         }
         hold.state = state
@@ -3392,15 +3410,17 @@ export function createLayoutGroup(
         // frame has drawn starts from rest at this instant. Its size
         // continuation starts in step with it.
         const origin: TimeOrigin = hold.painted ? null : clock.now()
-        // H18-E: the release starts at the presented origin, not at the last
-        // finger target H. A move that was not presented yet must not jump on
-        // the first release frame; `H` is only the fallback when the element
-        // could not be read.
-        const originX = presented
-            ? presented.x + g.fx * presented.w
+        // H18-E, §4.5: the release starts at the presented origin of the last
+        // painted frame, moved by the camera since, not at the last finger
+        // target H and not at a pose written since without a frame (a flush,
+        // a resize in place in this task): neither was ever on screen. `H` is
+        // only the fallback when the element could not be read.
+        const painted = presented ? hold.paintedBox : null
+        const originX = painted
+            ? painted.x + g.fx * painted.w + hold.shiftX
             : hold.hx - hold.shiftX
-        const originY = presented
-            ? presented.y + g.fy * presented.h
+        const originY = painted
+            ? painted.y + g.fy * painted.h + hold.shiftY
             : hold.hy - hold.shiftY
         if (reduced === 'jump') {
             // jump: land at A with no motion; the size snaps too
@@ -3779,6 +3799,7 @@ export function createLayoutGroup(
             if (!isLiveHold(hold)) return
             const drawn = solved[i]!.drawn
             hold.lastDrawn = { x: drawn.x, y: drawn.y, w: drawn.w, h: drawn.h }
+            if (dt !== null) hold.paintedBox = hold.lastDrawn
             hold.lastHX =
                 solved[i]!.drawn.x +
                 g.fx * solved[i]!.drawn.w -
