@@ -16,6 +16,7 @@
         "web": "pnpm run --filter=@freestylejs/ani-web",
         "test:watch": "vitest --watch",
         "test:coverage": "vitest run --coverage",
+        "test:react18": "vitest run --config packages/react/vitest.react18.config.mts packages/react/",
         "test:browser": "node tests/browser/run.ts",
         "test:browser-harness": "node --test tests/browser/bundle.test.ts",
         "test:release": "node --test tests/release/contract.test.ts",

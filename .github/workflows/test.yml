@@ -44,6 +44,10 @@ jobs:
       - name: Verify
         run: pnpm test:ci
 
+      # react >= 18 is a supported peer: the react package's tests on 18.3.1 too
+      - name: React 18.3
+        run: pnpm test:react18
+
       - name: Soak (smoke)
         run: node --expose-gc bench/soak/run.ts --smoke --seed 1
 
