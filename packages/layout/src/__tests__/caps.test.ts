@@ -189,6 +189,9 @@ describe('§4.1/§9.1 maxParticipants', () => {
             rectReads: 0,
             styleReads: 0,
             springSettleMs: null,
+            // the participant cap reads nothing: no mover was counted
+            movers: 0,
+            maxNodes: 300,
         })
         stop()
         group.dispose()
@@ -218,6 +221,95 @@ describe('§4.1/§9.1 maxParticipants', () => {
         expect(events.map((e) => e.code)).toEqual(['runtime-disabled'])
         expect(resolveLayoutStatus(['capped', 'disabled'])).toBe('disabled')
         stop()
+        group.dispose()
+    })
+})
+
+describe('§9.1 maxNodes headroom (3.E)', () => {
+    const headroom = () =>
+        vi
+            .mocked(console.warn)
+            .mock.calls.filter((call) =>
+                String(call[0]).includes('ANI_DEV_LAYOUT_MOVER_HEADROOM')
+            )
+
+    /** `count` participants that all move in one flush of a maxNodes-10 scope. */
+    async function moveMany(count: number, maxNodes = 10) {
+        const mc = createManualClock()
+        const group = createLayoutGroup({ clock: mc.clock, motion, maxNodes })
+        const elements = Array.from({ length: count }, (_, i) =>
+            element(i * 50)
+        )
+        for (const e of elements) group.add(e)
+        group.capture()
+        void group.flush()
+        group.capture()
+        elements.forEach((e, i) => model.place(e, box(i * 50 + 20)))
+        const { events, stop } = collect()
+        const run = group.flush()
+        mc.frames(30, 16)
+        const report = await run
+        stop()
+        return { mc, group, elements, events, report }
+    }
+
+    it('stats.lastMovers and the metrics report the movers a flush counted and the budget', async () => {
+        const { group, events, report } = await moveMany(7)
+        expect(report.status).toBe('ended')
+        expect(group.stats.lastMovers).toBe(7)
+        expect(headroom()).toHaveLength(0)
+        expect(events.length).toBe(0)
+        // outside a flush, a diagnostic's metrics carry no movers
+        group.dispose()
+    })
+
+    it('at 80 % of maxNodes the flush still animates and warns once per scope', async () => {
+        const { mc, group, elements, report } = await moveMany(8)
+        expect(report.status).toBe('ended')
+        expect(group.stats.lastMovers).toBe(8)
+        expect(headroom()).toHaveLength(1)
+        expect(String(headroom()[0]![0])).toContain('8 visible participants')
+        // a second near-cap flush of the same scope does not repeat it
+        group.capture()
+        elements.forEach((e, i) => model.place(e, box(i * 50 + 40)))
+        void group.flush()
+        mc.frames(30, 16)
+        expect(headroom()).toHaveLength(1)
+        group.dispose()
+    })
+
+    it('above maxNodes the flush is capped: lastMovers shows the count, mover-cap carries the metrics, no headroom warning', async () => {
+        const { group, events, report } = await moveMany(11)
+        expect(report.status).toBe('capped')
+        expect(group.stats.lastMovers).toBe(11)
+        expect(headroom()).toHaveLength(0)
+        const cap = events.find((e) => e.code === 'mover-cap')!
+        expect(cap.metrics.movers).toBe(11)
+        expect(cap.metrics.maxNodes).toBe(10)
+        group.dispose()
+    })
+
+    it('a live hold and its riders count as movers', async () => {
+        const mc = createManualClock()
+        const group = createLayoutGroup({
+            clock: mc.clock,
+            motion,
+            maxNodes: 10,
+        })
+        const elements = Array.from({ length: 3 }, (_, i) => element(i * 50))
+        for (const e of elements) group.add(e)
+        group.capture()
+        void group.flush()
+        const handle = group.take(elements[0]!)
+        handle.move({ x: 10, y: 0 })
+        mc.frame(16)
+        group.capture()
+        model.place(elements[1]!, box(70))
+        void group.flush()
+        // one held mover plus the one track
+        expect(group.stats.lastMovers).toBe(2)
+        handle.cancel()
+        mc.frames(30, 16)
         group.dispose()
     })
 })

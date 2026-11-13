@@ -172,6 +172,8 @@ import type {
 
 const DEFAULT_THRESHOLD = 1
 const DEFAULT_MAX_NODES = 300
+/** The share of `maxNodes` from which a flush's movers warn about headroom (§9.1). */
+const MOVER_HEADROOM = 0.8
 /** The owned declarations of a drive with no extra property. */
 const POSE_ONLY: readonly string[] = POSE_PROPERTIES
 const DEFAULT_MAX_PARTICIPANTS = 2000
@@ -1174,6 +1176,8 @@ export function createLayoutGroup(
         probes: 0,
         parents: 0,
         tracks: 0,
+        /** The visible movers the last flush counted against `maxNodes` (§9.1). */
+        lastMovers: 0,
     }
 
     /* ─────────────────── diagnostics (§7.2, §9.2) ─────────────────── */
@@ -1181,6 +1185,8 @@ export function createLayoutGroup(
     const scopeId = nextLayoutScopeId()
     /** The connected participants of the last pass. */
     let participants = 0
+    /** The visible movers this flush counted against `maxNodes`; 0 outside a flush. */
+    let flushMovers = 0
     /** Reads at the start of the current capture, flush or frame. */
     let readsAt = { rects: 0, styles: 0 }
     /** The id of the flush or frame being executed, for its diagnostics. */
@@ -1212,6 +1218,8 @@ export function createLayoutGroup(
             rectReads: stats.rects - readsAt.rects,
             styleReads: stats.styles - readsAt.styles,
             springSettleMs,
+            movers: inTransaction ? flushMovers : 0,
+            maxNodes,
         }
     }
 
@@ -4949,6 +4957,7 @@ export function createLayoutGroup(
         const id = nextLayoutRunId()
         runId = id
         readsAt = { rects: stats.rects, styles: stats.styles }
+        flushMovers = 0
         inTransaction = true
         buffered = []
         deferDepth += 1
@@ -4980,6 +4989,7 @@ export function createLayoutGroup(
             if (deferDepth === 0) flushDeferred()
             touched = null
             inTransaction = false
+            flushMovers = 0
             focusAverted = null
             runId = null
         }
@@ -6201,6 +6211,23 @@ export function createLayoutGroup(
                 snapped: cappedSnaps,
                 degraded: [],
             }
+        }
+
+        // §9.1: the visible movers this flush counted against maxNodes (the
+        // plan's and the held ones), and its headroom
+        flushMovers = result.movers + holdMoverIndices.size
+        stats.lastMovers = flushMovers
+        if (
+            DEV &&
+            result.status !== 'capped' &&
+            flushMovers > 0 &&
+            flushMovers >= MOVER_HEADROOM * maxNodes
+        ) {
+            warn(
+                'ANI_DEV_LAYOUT_MOVER_HEADROOM',
+                devSubject,
+                `a flush moved ${flushMovers} visible participants, at least 80 % of maxNodes (${maxNodes}); past ${maxNodes} the whole change jumps instead of animating. Narrow the scope (one LayoutGroup per region) or raise maxNodes after measuring on your slowest device.`
+            )
         }
 
         // 3. outcome
@@ -8388,6 +8415,7 @@ export function createLayoutGroup(
                 tracks: stats.tracks,
                 holds: [...registry.values()].filter((p) => isLiveHold(p.hold))
                     .length,
+                lastMovers: stats.lastMovers,
             }
         },
     }

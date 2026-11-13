@@ -199,6 +199,10 @@ Stop using the object after disposing it, or remove the call. Production builds 
 
 **Development builds only.** More visible participants moved in one flush than `maxNodes` (default 300), so the whole change jumped (`'capped'`, diagnostic `mover-cap`); nothing animates partially. Narrow the group (one `LayoutGroup` per region) or raise `maxNodes` after measuring on your slowest device. Printed once per group.
 
+## ANI_DEV_LAYOUT_MOVER_HEADROOM
+
+**Development builds only.** A flush moved at least 80 % of `maxNodes` visible participants (default 300). It still animated, but a few more movers would make the whole change jump (`'capped'`). `stats.lastMovers` and the diagnostics' `metrics.movers`/`metrics.maxNodes` show the headroom. Narrow the group (one `LayoutGroup` per region) or raise `maxNodes` after measuring on your slowest device. Printed once per group.
+
 ## ANI_DEV_LAYOUT_PARTICIPANT_CAP
 
 **Development builds only.** A group has more connected participants than `maxParticipants` (default 2000), so capture and flush read nothing and the whole change jumped (`'capped'`, diagnostic `participant-cap`). Narrow the group or raise `maxParticipants`. Printed once per group.
