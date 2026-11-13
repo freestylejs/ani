@@ -263,6 +263,50 @@ describe('react layout adapter', () => {
         }
     })
 
+    it('the first flush is not capture-less when an AnimatePresence commits before the first participant registers (§4.4)', async () => {
+        function Row({ id }: { id: string }) {
+            const presence = usePresence({ present: { opacity: 1 } })
+            return <span ref={presence.ref} data-row={id} />
+        }
+        // an AnimatePresence inside a participant (its layout effect runs
+        // before the participant's ref attaches) and one before it in tree
+        // order: both commit the scope before the scope's first `add`
+        function Pill() {
+            const ref = useLayout<HTMLDivElement>()
+            return (
+                <div ref={ref}>
+                    <AnimatePresence initial={false}>
+                        <Row key="a" id="a" />
+                    </AnimatePresence>
+                </div>
+            )
+        }
+        for (const tree of [
+            <LayoutGroup key="inside">
+                <Pill />
+            </LayoutGroup>,
+            <LayoutGroup key="before">
+                <AnimatePresence initial={false}>
+                    <Row key="b" id="b" />
+                </AnimatePresence>
+                <Item id="c" />
+            </LayoutGroup>,
+        ]) {
+            recorder.fakes.length = 0
+            const view = await mount(tree)
+            try {
+                await settle()
+                const [fake] = live()
+                const first = fake!.calls.indexOf('flush')
+                expect(first).toBeGreaterThan(-1)
+                // the mount's capture (B = A) precedes its first flush
+                expect(fake!.calls.slice(0, first)).toContain('capture')
+            } finally {
+                await view.unmount()
+            }
+        }
+    })
+
     it('keeps one scope under StrictMode and flushes once per commit', async () => {
         const view = await mount(
             <StrictMode>

@@ -237,6 +237,8 @@ export function createLayoutScope(
     let touched = false
     /** The first commit captures the whole mount once every ref is attached. */
     let initialCapture = false
+    /** That capture is queued and not taken yet. */
+    let initialPending = false
 
     // development: the trigger contract (§7.2)
     let observer: MutationObserver | null = null
@@ -253,6 +255,14 @@ export function createLayoutScope(
         queued = false
         const current = group
         if (!current) return
+        // A run can be queued before the mount's first `add` (an
+        // AnimatePresence inside or before the first participant commits the
+        // scope first): the mount's capture must still precede its flush.
+        if (initialCapture || initialPending) {
+            initialCapture = false
+            initialPending = false
+            current.capture()
+        }
         void current.flush()
         // the next commit's mutations are covered only by a later capture
         capturedSinceCheck = touched
@@ -348,7 +358,10 @@ export function createLayoutScope(
                 // the first commit's refs are attached by now; capture in a
                 // microtask before the flush microtask, after the whole mount
                 initialCapture = false
+                initialPending = true
                 queueMicrotask(() => {
+                    if (!initialPending) return
+                    initialPending = false
                     group?.capture()
                 })
             }
