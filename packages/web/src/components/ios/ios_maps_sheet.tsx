@@ -1,5 +1,6 @@
 'use client'
 
+import { physics } from '@freestylejs/ani-core'
 import type { LayoutDriveHandle, LayoutMotion } from '@freestylejs/ani-layout'
 import { useFollow } from '@freestylejs/ani-react'
 import {
@@ -18,7 +19,7 @@ import {
     useRef,
     useState,
 } from 'react'
-import { Glyph, type GlyphName, IosDevice, springConstants } from './device'
+import { Glyph, type GlyphName, IosDevice } from './device'
 import { rubberBand } from './interaction_math'
 import { BASE_CSS, type IosMotionProps, useCommitEffect } from './shared'
 import { usePointerDrag } from './use_pointer_drag'
@@ -130,7 +131,10 @@ const SHEET: LayoutMotion = {
     duration: SHEET_DURATION,
     bounce: 0,
 }
-const SHADE_SPRING = { ...springConstants(SHEET_DURATION, 0), tolerance: 0.05 }
+const SHADE_SPRING = {
+    ...physics.springConstants({ duration: SHEET_DURATION }),
+    tolerance: 0.05,
+}
 /** UIScrollView's normal deceleration rate, used to project a flick. */
 const PROJECTION = 0.998 / (1 - 0.998) / 1000
 
