@@ -1,15 +1,33 @@
-# Real-browser binding tests
+# Real-browser tests
 
-Mounts each binding (React, Vue, Solid, Svelte) and the core in headless
-Chromium on the **real** default clock (real `requestAnimationFrame`) and
-checks what the DOM actually shows. jsdom and happy-dom fake rAF, style
+Runs the core, each binding (React, Vue, Solid, Svelte) and the layout engine
+(`layout*`, `react_layout*`, `acceptance*`, `showcase`, `regressions`,
+`ios_quality`, `ios_beds`, `fp_corpus`, `waapi`, `qualification`) in a real headless browser and checks
+what the DOM actually shows. The binding cases use the real default clock; the
+layout geometry rows of `packages/layout/ARCHITECTURE.md` §11.2 run on a manual
+clock against an independent oracle. jsdom and happy-dom fake rAF, style
 serialization and layout; these tests do not.
+
+## Evidence tiers
+
+- **Deterministic (blocking).** Every case in the default `development` build,
+  in Chromium and WebKit on every change. Firefox runs nightly: it gates the
+  layout scroll-anchoring fallback rows (ARCHITECTURE §11.4 S2, `layout_meas`
+  L-MEAS-14) and is advisory for every other case. Without an installed Firefox
+  a local run records BLOCK, never a pass.
+- **Proxy (advisory).** `--build production --case 'qualification:*'` samples
+  real `requestAnimationFrame` cadence and event-to-DOM timing. It bundles
+  `packages/*/src` with `NODE_ENV=production` and `__ANI_DEV__=false`; it does
+  not import the published `dist`, so it is a production-define source proxy,
+  not evidence about the shipped bytes. It is wall-clock evidence and never
+  certifies device presentation (NATIVE_QUALITY.md).
 
 ## Requirements
 
 - Node 24 (the runner is TypeScript executed with native type stripping, so
   only erasable syntax: no enums, namespaces or parameter properties).
-- Chromium for Playwright (`pnpm exec playwright install chromium` if missing).
+- Playwright browsers: `pnpm exec playwright install chromium webkit` (add
+  `firefox` for the nightly rows).
 
 No build is needed: the packages are bundled from their sources. No HTTP server
 and no ports: Playwright request interception serves everything from memory
@@ -23,6 +41,9 @@ pnpm test:browser --case 'react:*'     # one module
 pnpm test:browser --case core:C1 --case vue:B3
 pnpm test:browser --list               # print the case ids
 pnpm test:browser --headed             # show the browser window
+pnpm test:browser --browser webkit     # chromium (default) | webkit | firefox
+pnpm test:browser --build production   # production defines (proxy tier)
+pnpm test:browser --coverage           # layout engine coverage; a full run gates it (Chromium)
 ```
 
 `--case <glob>` is repeatable; `*` and `?` are the wildcards, and a glob
@@ -49,8 +70,13 @@ prints `PASS` with a note to remove the entry.
 **Node side** (`run.ts`, `bundle.ts`, `ssr.ts`):
 
 1. Bundles `cases/<module>.ts` once with esbuild (`bundle: true`, ESM,
-   `conditions: ['browser']`, development `process.env.NODE_ENV`). The
-   `@freestylejs/ani-*` packages are aliased to `packages/*/src`.
+   `conditions: ['browser']`). The default `development` build defines a
+   development `process.env.NODE_ENV`; `--build production` defines
+   `NODE_ENV=production` and `__ANI_DEV__=false`. Either way the
+   `@freestylejs/ani-*` packages are aliased to `packages/*/src`. The
+   `react_layout_r18`, `acceptance_r18`, `acceptance_rc` and `acceptance_r18c`
+   variants rebuild the same cases against React 18.3 and/or the React
+   Compiler.
 2. Opens the module in a probe page to learn the exported cases, `pageOptions`
    and `knownFailures`.
 3. For every case opens a **fresh context and page**, serves the page and the
@@ -94,6 +120,8 @@ with the binding's actions applied by hand).
 
 ## What each case guards
 
+The binding and core cases (the layout rows are listed in ARCHITECTURE §11.2):
+
 | Case | Guards |
 | :--- | :--- |
 | B1 `ref` | A component owns a timeline and binds a `div`. The initial inline style is exactly the initial value right after mount; a 0.3 s linear run resolves `'ended'`, the browser computes `matrix(1, 0, 0, 1, 100, 0)` and opacity `1`, and at least 3 distinct intermediate `transform` values were written. |
@@ -105,6 +133,26 @@ with the binding's actions applied by hand).
 | B7 `B7` (react, vue) | The B1 component rendered to a string in Node and hydrated in the page logs no warning or error, reuses the server DOM and leaves the inline style unchanged. |
 | C1 `core` | Memory gate: one `rafTimeline` playing `repeat: Infinity`, 10,000 fresh `div`s bound, unbound and removed in batches of 100 (one batch per frame). Three `usedSize` measurements (CDP, two forced GCs each): **h0** on the fresh page before anything else, **h1** after 2,000 warm-up cycles, **h2** after the 10,000 measured cycles. Asserts `h2` within 5% of `h1` (the gate: no growth per bind / unbind cycle) and `h2 - h0` at most 512 KiB (an absolute bound on the one-time cost so it cannot grow unnoticed; a percentage of a ~1 MB page is not meaningful). h0, h1, h2, the percentage h2 vs h1 and the bytes h2 - h0 are reported. The warm-up exists because a fresh page's heap grows once during its first ~2,000 cycles (JIT feedback, first-use caches) and is flat afterwards; measured from before the warm-up, that one-time growth would hide or mimic a leak, while a real leak keeps growing past h1 (leaking the unbind closures fails the 5% assertion at about +150%). C1 is not a known failure: both assertions must hold. |
 | C2 `core` | Commit-phase layout: 1,000 elements on one group animating `width`, with an `onUpdate` listener that reads `offsetWidth` through `clock.read`. CDP `LayoutCount` grows by at most 60 + 5 over 60 frames: reads in the read phase never force a layout after the writes. |
+
+## Bed smoke gate
+
+`cases/ios_beds.ts` renders every `IOS_EXAMPLES` id of the iOS lab
+(`packages/web/src/components/ios/lab.tsx`) the way the lab's isolated stage
+does: under `StrictMode` (as `next dev` renders), inside `.ios-lab-isolated >
+.ios-lab-scene`, with `packages/web/src/app/ios/style.css` injected as text
+(`bundle.ts` loads `.css` with esbuild's `text` loader) next to each bed's own
+embedded CSS. No bed uses Tailwind; remote images are replaced by SVG data URIs
+through the beds' image props, and any remote request fails the row. Per
+example it asserts a non-empty render (the bed's root and at least 3
+descendants drawn after clipping, opacity above 0), one scripted input (click,
+key or real mouse) whose state and geometry run on a manual clock (a frame
+strictly between start and end, then settled), and exactly the expected
+console output: none, or the bed's named `knownFailure` entries (finding,
+owning task, exact warning, count). A known failure is asserted, never
+skipped, so the row fails when the fix lands. `Table` fails when an id has no
+probe. `cases/fp_corpus.ts` holds one row per fixed trigger-check false
+positive (L4, L5, L7, L8, each with a positive control) and the open S3 row,
+asserted as a known failure owned by task 1.C.
 
 ## Files
 
@@ -119,4 +167,14 @@ with the binding's actions applied by hand).
 | `cases/{react,vue,solid,svelte}.ts` | Per-framework drivers and exported cases |
 | `cases/{react,vue}_box.ts` | The B1 component, also rendered on the server |
 | `cases/core.ts` | C1 and C2 |
+| `cases/layout*.ts`, `cases/react_layout*.ts` | Layout engine and React layout rows of ARCHITECTURE §11.2 (`layout_kit.ts` and `layout_frames.ts` are their shared harness and oracle helpers; `layout_contracts.ts` holds contract cases re-exported by `layout_ops`) |
+| `cases/acceptance*.ts`, `cases/showcase.ts`, `cases/regressions.ts` | Acceptance scenes (E1–E5, Gallery), the showcase examples and regression rows |
+| `cases/ios_quality.ts`, `cases/qualification.ts` | iOS-grade interaction rows and the production-define proxies |
+| `cases/ios_beds.ts`, `cases/fp_corpus.ts` | The bed smoke gate and the trigger-check false-positive corpus |
+| `cases/waapi.ts` | The WAAPI engine rows (W1–W3) |
+| `coverage.ts` | V8 coverage of the layout DOM engine and its floors (`--coverage`) |
+| `bundle.test.ts` | Unit tests of the bundler configuration (`pnpm test:browser-harness`) |
+| `waapi_trace.ts`, `waapi_trace_page.ts` | The Chromium compositor trace (`pnpm test:waapi-trace`) |
+| `docs_showcase.mjs` | Docs-site showcase screenshot check (`pnpm test:docs-showcase`) |
+| `ios_frames.ts` | Frame capture of the iOS lab examples (manual tool) |
 | `tsconfig.json`, `svelte_internal.d.ts` | Editor and `tsc -p tests/browser` typechecking only |

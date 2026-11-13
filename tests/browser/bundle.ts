@@ -99,6 +99,8 @@ async function bundle(
         format: 'esm',
         alias: variant.react18 ? { ...ALIAS, ...REACT_18_ALIAS } : ALIAS,
         define: defines(variant.mode ?? 'development'),
+        // the iOS bed gate injects the lab's stylesheet as text
+        loader: { '.css': 'text' },
         logLevel: 'silent',
         plugins: variant.compiler
             ? [reactCompiler(variant.react18 === true)]
