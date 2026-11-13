@@ -20,7 +20,9 @@ This repository is structured as follows:
 
 ```
 packages
+├── codemod
 ├── core
+├── layout
 ├── react
 ├── solid
 ├── svelte
@@ -30,7 +32,9 @@ packages
 
 | Path | Description |
 | --- | --- |
+| `packages/codemod` | Migrates code from ANI 1.x to ANI 2. |
 | `packages/core` | The core animation engine. |
+| `packages/layout` | Declarative layout animation and presence. |
 | `packages/react` | `React` hooks and components for the animation engine. |
 | `packages/solid` | `SolidJS` utilities for the animation engine. |
 | `packages/svelte` | `Svelte` utilities for the animation engine. |
@@ -90,6 +94,33 @@ pnpm --filter=@freestylejs/ani-web dev
 ```bash
 pnpm --filter=@freestylejs/ani-core dev
 ```
+
+### Development loop
+
+`next dev` of `@freestylejs/ani-web` is linked to the library **sources**: `@freestylejs/ani-core`, `@freestylejs/ani-layout` and `@freestylejs/ani-react` (every subpath the app imports) resolve to `packages/*/src`, compiled by Next (Turbopack aliases, webpack aliases for `next dev --webpack`, and `transpilePackages`). Editing a library file hot-reloads the page; there is no `tsup --watch`, no `dist` rebuild and no dev-server restart.
+
+```bash
+pnpm --filter=@freestylejs/ani-web dev          # Turbopack (default)
+pnpm --filter=@freestylejs/ani-web exec next dev --webpack
+```
+
+- Measured on a heavily loaded machine (load average about 75): an edit of `packages/layout/src/scope.ts` reached the browser in 1.1 to 2.1 s with Turbopack and about 2.4 s with webpack, versus about 55 s before (rebuild of `dist`, then a restart of the dev server). Treat these numbers as advisory.
+- Core runs as a development build from source: `__ANI_DEV__` is undefined there and defaults to `true` (`packages/core/src/env.ts`), so every dev warning is active.
+- `next build` and `next start` keep consuming the built `dist` (the production truth). `pnpm --filter=@freestylejs/ani-web build` first runs `scripts/assert_fresh_dist.mjs`, which fails when a package's `src` (or `tsup.config.ts`) is newer than its `dist`. Rebuild with `pnpm build` (or `pnpm turbo run build --filter=@freestylejs/ani-web^...`); `turbo run build` already builds the dependencies first (`dependsOn: ["^build"]`).
+- The source link lives in `scripts/source_link.mjs`; it is applied only when `NODE_ENV` is `development`. When the web app starts importing a new workspace specifier (a new package or subpath), add it to `SOURCE_ENTRIES` there: `node --test scripts/source_link.test.mjs` fails until you do.
+- Published manifests are untouched: no `exports` or `main` field points at `src`.
+- Editor types for the web app still come from `dist/*.d.ts`; rebuild (`pnpm --filter=@freestylejs/ani-react build`) to refresh them after changing a public type.
+- One difference between the two graphs: the built `dist/layout.js` carries a `'use client'` banner (`packages/react/tsup.config.ts`), the source `packages/react/src/layout` does not. Import `@freestylejs/ani-react/layout` from client components (the web app does), so dev and build agree.
+
+### CI parity
+
+`.github/workflows/test.yml` is the gate. To reproduce it locally:
+
+- Use Node 24 and the pnpm version in the `packageManager` field of `package.json`.
+- `pnpm test:ci` runs the `test` job: `pnpm check` (biome), `pnpm ts:typecheck`, `pnpm build`, `pnpm test:coverage` (vitest with coverage thresholds), `pnpm test:bench-layout`, `pnpm test:browser-harness` and `pnpm test:release`.
+- The `browser` job needs Playwright browsers (`pnpm exec playwright install --with-deps chromium webkit`) and a real environment, not a sandbox: `pnpm test:browser --browser chromium --coverage`, `pnpm test:browser --browser webkit`, the production proxies (`pnpm test:browser --browser <chromium|webkit> --build production --case 'qualification:*'`), `pnpm test:bench` and `pnpm bench:browser --smoke`.
+- Property tests generate `ANI_PROPERTY_RUNS` cases (default 100, which is also what the `test` job runs; the nightly `property-nightly` job runs 500).
+- Run biome through the local binary: `node_modules/.bin/biome check --write <files>`.
 
 ## Documentation
 
