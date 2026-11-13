@@ -15,6 +15,8 @@ import {
     type Animatable,
     type AnimationClockInterface,
     defaultClock,
+    isTimedClock,
+    type TimedClock,
 } from '~/loop'
 import type { AnimationNode } from '~/nodes'
 import { createStyleSheet, type Resolver } from '~/style/create_sheet'
@@ -208,9 +210,16 @@ export class RafAniTimeline<G extends Groupable>
     implements Animatable, RafTimeline<G>
 {
     private readonly _clock: AnimationClockInterface
+    /** The clock when it measures time, else `null` (see {@link playFrom}). */
+    private readonly _timed: TimedClock | null
     private readonly _reducedMotion: ReducedMotionPolicy
     // plan seconds per clock second: above 1 for a run sped up by `maxDuration`
     private _speed = 1
+    /**
+     * Time origin of a run started by {@link playFrom} (the clock's `now()`
+     * domain) until its first update consumes it; `null` otherwise.
+     */
+    private _origin: number | null = null
 
     private _masterTime = 0
     private _delay = 0
@@ -346,6 +355,7 @@ export class RafAniTimeline<G extends Groupable>
         }
         this._reducedMotion = resolveReducedMotionPolicy(options?.reducedMotion)
         this._clock = options?.clock ?? defaultClock
+        this._timed = isTimedClock(this._clock) ? this._clock : null
 
         this.play = this.play.bind(this)
         this.drive = this.drive.bind(this)
@@ -491,6 +501,11 @@ export class RafAniTimeline<G extends Groupable>
      */
     update(dt: number): void {
         if (this._status !== 'PLAYING' || !this._runtime) return
+        const origin = this._origin
+        if (origin !== null) {
+            this._origin = null
+            if (this._timed) dt = this._timed.startDelta(origin)
+        }
         if (this._progress !== null) {
             this._follow(dt)
             return
@@ -845,6 +860,7 @@ export class RafAniTimeline<G extends Groupable>
         this._lastDt = 0
         this._advanced = false
         this._masterTime = 0
+        this._origin = null
         this._groupDirty = true
         this._snapshotDirty = true
         this._speed = speed
@@ -856,6 +872,29 @@ export class RafAniTimeline<G extends Groupable>
         this._clock.subscribe(this)
         this._notify()
         return promise
+    }
+
+    /**
+     * @private (the follower, D9) A `play()` whose start state (`from` and
+     * `velocity`) became true at `origin`, in the clock's `now()` domain: the
+     * run's first update advances by `clock.startDelta(origin)`, the time since
+     * then, at most one ordinary frame, instead of the time since this call. On
+     * a clock that does not measure time it is a plain `play()`.
+     */
+    public playFrom(
+        config: RafTimelineConfig<G>,
+        origin: number
+    ): Promise<RunResult> {
+        const run = this._runId
+        const result = this.play(config)
+        if (
+            this._timed !== null &&
+            this._runId !== run &&
+            this._status === 'PLAYING'
+        ) {
+            this._origin = origin
+        }
+        return result
     }
 
     /**
@@ -944,6 +983,7 @@ export class RafAniTimeline<G extends Groupable>
         this._groupDirty = true
         this._snapshotDirty = true
         this._progress = progress
+        this._origin = null
         const id = ++this._driveId
         this._status = 'PLAYING'
         this._clock.subscribe(this)
@@ -1006,6 +1046,7 @@ export class RafAniTimeline<G extends Groupable>
         }
         if (this._status !== 'PLAYING') return
         this._status = 'PAUSED'
+        this._origin = null
         this._clock.unsubscribe(this)
     }
 
@@ -1056,6 +1097,7 @@ export class RafAniTimeline<G extends Groupable>
         this._status = 'IDLE'
         this._currentConfig = null
         this._masterTime = 0
+        this._origin = null
         this._delay = 0
         this._runtime = null
         this._keys = null
@@ -1133,6 +1175,7 @@ export class RafAniTimeline<G extends Groupable>
         this._epoch++
         const seekTime = Math.max(0, Math.min(targetTime, this.duration))
         this._delay = 0
+        this._origin = null
         this._masterTime = seekTime
         runtime.evaluate(seekTime, 0)
         this._advanced = false

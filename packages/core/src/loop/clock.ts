@@ -179,6 +179,25 @@ export type Clock = AnimationClockInterface & {
     dispose(): void
 }
 
+/**
+ * A clock that measures time: what a time origin needs (`now()` to stamp it,
+ * `startDelta()` for its first update). Every Ani clock is one; a bare
+ * {@link AnimationClockInterface} is not, and keeps its own first delta.
+ */
+export type TimedClock = AnimationClockInterface &
+    Pick<Clock, 'now' | 'startDelta'>
+
+/** Whether `clock` measures time (see {@link TimedClock}). */
+export function isTimedClock(
+    clock: AnimationClockInterface
+): clock is TimedClock {
+    const timed = clock as Partial<TimedClock>
+    return (
+        typeof timed.now === 'function' &&
+        typeof timed.startDelta === 'function'
+    )
+}
+
 const DEFAULT_LAG_THRESHOLD = 1 / 2
 /**
  * Gaps up to this (seconds) are ordinary frames (>= 20 fps); the latest one

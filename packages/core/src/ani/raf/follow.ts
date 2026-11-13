@@ -5,6 +5,8 @@ import {
     type Animatable,
     type AnimationClockInterface,
     defaultClock,
+    isTimedClock,
+    type TimedClock,
 } from '~/loop'
 import { ani } from '~/nodes'
 import type { Resolver } from '~/style/create_sheet'
@@ -159,6 +161,8 @@ class FollowerImpl<G extends Record<string, number>>
     implements Follower<G>, Animatable
 {
     private readonly _clock: AnimationClockInterface
+    /** The clock when it measures time, else `null`: no time origin (D9). */
+    private readonly _timed: TimedClock | null
     private readonly _reducedMotion: 'jump' | 'ignore'
     private readonly _keys: readonly string[]
     private readonly _zeros: Readonly<G>
@@ -175,6 +179,12 @@ class FollowerImpl<G extends Record<string, number>>
     private _runs = 0
     private _disposed = false
     private _lastValue: Readonly<G> | null = null
+    /**
+     * When the current value became true (the clock's `now()` domain):
+     * construction, a `jump()` or landing, or the frame that advanced it.
+     * `null` on a clock that does not measure time.
+     */
+    private _valueAt: number | null
     private _pendingJump: {
         target: Readonly<G>
         resolve: (result: RunResult) => void
@@ -224,6 +234,8 @@ class FollowerImpl<G extends Record<string, number>>
         const timing = presets.dynamicSpring({ ...spring })
 
         this._clock = options.clock ?? defaultClock
+        this._timed = isTimedClock(this._clock) ? this._clock : null
+        this._valueAt = this._timed ? this._timed.now() : null
         this._reducedMotion = resolveFollowReducedMotion(options.reducedMotion)
         this._keys = keys
         this._initial = Object.freeze(start) as Readonly<G>
@@ -235,7 +247,10 @@ class FollowerImpl<G extends Record<string, number>>
             { clock: this._clock, reducedMotion: 'ignore' }
         )
         this._timeline.onUpdate((frame) => {
-            if (this._muted || this._listeners.size === 0) return
+            // muted notifications (a run's start, priming) change no value
+            if (this._muted) return
+            if (this._timed) this._valueAt = this._timed.now()
+            if (this._listeners.size === 0) return
             const payload: FollowFrame<G> = {
                 state: frame.state as Readonly<G>,
                 status: this.status,
@@ -288,6 +303,7 @@ class FollowerImpl<G extends Record<string, number>>
     }
 
     set(target: Partial<G>, options?: FollowSetOptions<G>): Promise<RunResult> {
+        const fromIdle = this.status === 'IDLE'
         const merged = this._merge(this._target, target, 'set')
         const carried = this._overrideVelocity(options?.velocity)
         if (this._disposed) {
@@ -337,7 +353,11 @@ class FollowerImpl<G extends Record<string, number>>
             return promise
         }
 
-        return this._run(this.value, merged, seed, true)
+        // D9: a velocity from idle is the motion the value had when it became
+        // true, so the run continues from that instant (at most one frame back)
+        const origin =
+            fromIdle && !this._equal(seed, this._zeros) ? this._valueAt : null
+        return this._run(this.value, merged, seed, true, origin)
     }
 
     jump(value: Partial<G>): void {
@@ -441,17 +461,17 @@ class FollowerImpl<G extends Record<string, number>>
         from: Readonly<G>,
         to: Readonly<G>,
         velocity: Readonly<G>,
-        quiet: boolean
+        quiet: boolean,
+        origin: number | null = null
     ): Promise<RunResult> {
         this._runs++
         const wasMuted = this._muted
         if (quiet) this._muted = true
         try {
-            return this._timeline.play({
-                from,
-                keyframes: [to],
-                velocity,
-            })
+            const config = { from, keyframes: [to], velocity }
+            return origin === null
+                ? this._timeline.play(config)
+                : this._timeline.playFrom(config, origin)
         } finally {
             this._muted = wasMuted
         }
