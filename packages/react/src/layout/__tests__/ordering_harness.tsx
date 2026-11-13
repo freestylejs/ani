@@ -164,6 +164,55 @@ export function permutations<T>(items: readonly T[]): T[][] {
     )
 }
 
+/** Every ordered triple `abc` of units that occur in this order (a before b before c) in `order`. */
+export function orderedTriples<T extends string>(
+    order: readonly T[]
+): string[] {
+    const found: string[] = []
+    for (let i = 0; i < order.length; i++) {
+        for (let j = i + 1; j < order.length; j++) {
+            for (let k = j + 1; k < order.length; k++) {
+                found.push(`${order[i]}>${order[j]}>${order[k]}`)
+            }
+        }
+    }
+    return found
+}
+
+/**
+ * The PR tier of the ordering matrix: the identity and its reverse (together
+ * they cover every ordered pair), then, greedily and deterministically (most
+ * uncovered triples first, ties to the earliest permutation), orders until every
+ * ordered triple of units occurs in some order. Layout effects run in tree
+ * order, so what an ordering can break is the relative order of two or three
+ * units; the full 720 run when `ANI_ORDERING_FULL=1`.
+ */
+export function coveringFamily<T extends string>(all: readonly T[][]): T[][] {
+    const uncovered = new Set(all.flatMap((order) => orderedTriples(order)))
+    const family: T[][] = []
+    const take = (order: T[]): void => {
+        family.push(order)
+        for (const triple of orderedTriples(order)) uncovered.delete(triple)
+    }
+    take([...all[0]!])
+    take([...all[0]!].reverse())
+    while (uncovered.size > 0) {
+        let best = all[0]!
+        let bestGain = -1
+        for (const order of all) {
+            const gain = orderedTriples(order).filter((t) =>
+                uncovered.has(t)
+            ).length
+            if (gain > bestGain) {
+                best = order
+                bestGain = gain
+            }
+        }
+        take([...best])
+    }
+    return family
+}
+
 /* ───────────────────────── scenarios and invariants ───────────────────────── */
 
 export const settle = async (turns = 3): Promise<void> => {

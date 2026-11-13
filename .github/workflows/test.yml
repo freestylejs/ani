@@ -111,6 +111,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       ANI_PROPERTY_RUNS: 500
+      ANI_ORDERING_FULL: 1
     steps:
       - uses: actions/checkout@v4
         name: Checkout
@@ -132,3 +133,9 @@ jobs:
 
       - name: Property tests (500 runs)
         run: pnpm exec vitest run packages/core/src/__tests__/property
+
+      # ANI_ORDERING_FULL: all 720 sibling orders instead of the PR covering family
+      - name: Adapter ordering matrix (720 orders, React 19 and 18.3)
+        run: |
+          pnpm exec vitest run packages/react/src/layout/__tests__/ordering_matrix.test.tsx
+          pnpm exec vitest run --config packages/react/vitest.react18.config.mts packages/react/src/layout/__tests__/ordering_matrix.test.tsx

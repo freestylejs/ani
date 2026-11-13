@@ -316,6 +316,53 @@ describe('adapter ordering: the eight named risks (logic W3)', () => {
         )
     })
 
+    it.each([
+        false,
+        true,
+    ])('4b. a scope re-created in a later commit owes its re-added participants a capture (J26 shape, strict %s)', async (strict) => {
+        // J26 on the browser tier: a mounted, settled group whose scope option
+        // changes in a later commit. The core group is re-created and every
+        // participant re-added, and the commit queues its flush with no capture
+        // owed by the mount any more: before D10 that flush was capture-less
+        // (a development warning no React app can obey, `capture-less-flush`).
+        const seen = await observe(async ({ env }) => {
+            const tree = (maxDuration: number) =>
+                wrap(
+                    strict,
+                    <LayoutGroup
+                        clock={env.clock}
+                        reducedMotion={{ maxDuration }}
+                    >
+                        <Participant id="X" />
+                        <Participant id="Y" />
+                    </LayoutGroup>
+                )
+            const view = await mount(tree(0.1))
+            await settle()
+            await view.rerender(tree(0.2))
+            await settle()
+            await view.unmount()
+            await settle()
+        })
+        expectClean(seen)
+        // the replaced group: its own mount pair, plus the capture the changing
+        // commit's render took before the scope was re-created (open, never
+        // flushed: that group is disposed)
+        expect(counts(seen.tallies[0]!)).toMatchObject({ flushes: 1, adds: 2 })
+        // the re-created group: re-added participants, one capture, one flush
+        expect(counts(seen.tallies[1]!)).toEqual({
+            captures: 1,
+            flushes: 1,
+            captureLess: 0,
+            afterDispose: 0,
+            adds: 2,
+        })
+        const last = seen.tallies[1]!
+        expect(last.calls.indexOf('capture')).toBeLessThan(
+            last.calls.indexOf('flush')
+        )
+    })
+
     describe('5. nested presence: the outer unmount drains the members while a run is queued', () => {
         it('React: a commit and the unmount of the whole tree in one task', async () => {
             const seen = await observe(async ({ env }) => {
