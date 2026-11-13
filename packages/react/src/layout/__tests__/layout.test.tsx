@@ -3,6 +3,7 @@
 import * as a from '@freestylejs/ani-core'
 import type {
     LayoutGroup as CoreLayoutGroup,
+    LayoutDriveState,
     LayoutGroupOptions,
     LayoutOptions,
     LayoutReport,
@@ -16,7 +17,8 @@ import {
     useState,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { createRoot } from 'react-dom/client'
+import { createRoot, hydrateRoot } from 'react-dom/client'
+import { renderToString } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../core/src/testing/index'
 import { act, mount } from '../../__tests__/helpers'
@@ -43,6 +45,8 @@ const recorder = vi.hoisted(() => ({
     fakes: [] as Fake[],
     onCapture: null as (() => void) | null,
     onFlush: null as (() => void) | null,
+    /** A take returns a live `'held'` handle instead of an invalidated one. */
+    liveTake: false,
 }))
 
 vi.mock('@freestylejs/ani-layout', async (original) => {
@@ -101,6 +105,24 @@ vi.mock('@freestylejs/ani-layout', async (original) => {
                         })
                         throw error
                     }
+                    if (recorder.liveTake) {
+                        let state: LayoutDriveState = 'held'
+                        return {
+                            get state() {
+                                return state
+                            },
+                            velocity: { x: 0, y: 0 },
+                            move() {
+                                return
+                            },
+                            release() {
+                                state = 'released'
+                            },
+                            cancel() {
+                                state = 'cancelled'
+                            },
+                        }
+                    }
                     return {
                         state: 'invalidated',
                         velocity: { x: 0, y: 0 },
@@ -151,6 +173,7 @@ beforeEach(() => {
     recorder.fakes.length = 0
     recorder.onCapture = null
     recorder.onFlush = null
+    recorder.liveTake = false
 })
 
 afterEach(async () => {
@@ -867,6 +890,124 @@ describe('react layout adapter', () => {
         }
     })
 
+    it('an owned write that re-serializes a server-rendered style attribute is no trigger-contract miss', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(noop)
+        function Styled() {
+            const ref = useLayout<HTMLLIElement>()
+            return <li ref={ref} style={{ top: 0, width: '150%' }} />
+        }
+        const app = (
+            <LayoutGroup>
+                <ul>
+                    <Styled />
+                </ul>
+            </LayoutGroup>
+        )
+        // React's server markup: no spaces, unitless zero
+        const markup = renderToString(app)
+        expect(markup).toContain('style="top:0;width:150%"')
+        const container = document.createElement('div')
+        container.innerHTML = markup
+        document.body.append(container)
+        let root: ReturnType<typeof hydrateRoot> | null = null
+        await act(async () => {
+            root = hydrateRoot(container, app)
+        })
+        try {
+            await settle()
+            const item = container.querySelector('li')!
+            // an owned write re-serializes the whole attribute
+            await act(async () => {
+                item.style.setProperty('translate', '4px 0px', 'important')
+            })
+            await settle()
+            expect(item.getAttribute('style')).not.toContain('top:0;')
+            expect(warn).not.toHaveBeenCalled()
+            // a real authored change of the same element still warns
+            await act(async () => {
+                item.style.width = '50%'
+            })
+            await settle()
+            expect(warn).toHaveBeenCalledTimes(1)
+        } finally {
+            await act(async () => root?.unmount())
+        }
+    })
+
+    it("a gesture's style change on a held element is taken into the hold, not a trigger-contract miss (§5.10)", async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(noop)
+        recorder.liveTake = true
+        let drive: ReturnType<typeof useLayoutDrive> | null = null
+        function Held() {
+            drive = useLayoutDrive()
+            const ref = useLayout<HTMLLIElement>()
+            return <li ref={ref} data-held="" />
+        }
+        const view = await mount(
+            <LayoutGroup>
+                <ul>
+                    <Held />
+                    <Item id="b" />
+                </ul>
+            </LayoutGroup>
+        )
+        try {
+            await settle()
+            const held =
+                view.container.querySelector<HTMLLIElement>('[data-held]')!
+            const handle = drive!.take(held)
+            // the gesture resizes the held node directly while it is held
+            await act(async () => {
+                held.style.setProperty('--drag-s', '0.8')
+                held.style.width = '80%'
+            })
+            await settle()
+            expect(warn).not.toHaveBeenCalled()
+            // its sibling is not held: an uncaptured change of it still warns
+            const sibling =
+                view.container.querySelector<HTMLLIElement>('[data-id="b"]')!
+            await act(async () => {
+                sibling.style.width = '50%'
+            })
+            await settle()
+            expect(warn).toHaveBeenCalledTimes(1)
+            handle.release()
+        } finally {
+            await view.unmount()
+        }
+    })
+
+    it('a style change on a released element is a trigger-contract miss again', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(noop)
+        recorder.liveTake = true
+        let drive: ReturnType<typeof useLayoutDrive> | null = null
+        function Held() {
+            drive = useLayoutDrive()
+            const ref = useLayout<HTMLLIElement>()
+            return <li ref={ref} data-held="" />
+        }
+        const view = await mount(
+            <LayoutGroup>
+                <ul>
+                    <Held />
+                </ul>
+            </LayoutGroup>
+        )
+        try {
+            await settle()
+            const held =
+                view.container.querySelector<HTMLLIElement>('[data-held]')!
+            drive!.take(held).release()
+            await act(async () => {
+                held.style.width = '80%'
+            })
+            await settle()
+            expect(warn).toHaveBeenCalledTimes(1)
+        } finally {
+            await view.unmount()
+        }
+    })
+
     it("the scroll-anchoring fallback's overflow-anchor write is an owned write, not a trigger-contract miss (§6, §11.4 S2)", async () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(noop)
         const view = await mount(<List ids={['a', 'b']} />)
@@ -882,6 +1023,50 @@ describe('react layout adapter', () => {
             })
             await settle()
             expect(warn).not.toHaveBeenCalled()
+        } finally {
+            await view.unmount()
+        }
+    })
+
+    it('a paint-only animation frame inside a participant (filter, shadow, colour) is no trigger-contract miss', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(noop)
+        function Row() {
+            const ref = useLayout<HTMLLIElement>()
+            return (
+                <li ref={ref}>
+                    <span data-layer="" />
+                </li>
+            )
+        }
+        const view = await mount(
+            <LayoutGroup>
+                <ul>
+                    <Row />
+                    <Item id="b" />
+                </ul>
+            </LayoutGroup>
+        )
+        try {
+            await settle()
+            const item = view.container.querySelector('li')!
+            const layer = item.querySelector<HTMLElement>('[data-layer]')!
+            // what a presence or follower writes per frame on an inner layer
+            for (const blur of [6, 4, 2]) {
+                await act(async () => {
+                    layer.style.filter = `blur(${blur}px)`
+                    layer.style.boxShadow = `0 ${blur}px 9px #0004`
+                    layer.style.color = `rgb(${blur}, 0, 0)`
+                    item.style.backdropFilter = `blur(${blur}px)`
+                })
+                await settle()
+            }
+            expect(warn).not.toHaveBeenCalled()
+            // a box-changing declaration from no commit is still a miss
+            await act(async () => {
+                layer.style.paddingTop = '12px'
+            })
+            await settle()
+            expect(warn).toHaveBeenCalledTimes(1)
         } finally {
             await view.unmount()
         }

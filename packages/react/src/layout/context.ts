@@ -118,6 +118,21 @@ const OWNED_STYLE = new Set([
     'border-top-right-radius',
     'border-bottom-right-radius',
     'border-bottom-left-radius',
+    // Paint-only declarations: they never move a layout box, and an Ani
+    // presence, follower or timeline writes them every frame on inner layers
+    // (a blur, a shadow, a tint), outside any commit. Custom properties stay
+    // suspect: a var() can feed a box-changing declaration.
+    'filter',
+    'backdrop-filter',
+    '-webkit-backdrop-filter',
+    'box-shadow',
+    'color',
+    'background-color',
+    'outline-color',
+    'text-shadow',
+    'clip-path',
+    'mask-position',
+    'will-change',
 ])
 
 /** An inline style's declarations other than the owned ones, normalized. */
@@ -137,6 +152,29 @@ function authoredStyle(text: string | null): string {
         .join(';')
 }
 
+let scratchStyle: CSSStyleDeclaration | null = null
+
+/**
+ * The authored declarations as the CSSOM parses them. A CSSOM write (an owned
+ * pose) re-serializes the whole attribute, so a server-rendered `top:0` reads
+ * back as `top: 0px` with no authored change: only parsed values compare.
+ */
+function canonicalStyle(text: string | null, doc: Document): string {
+    if (!text) return ''
+    scratchStyle ??= doc.createElement('div').style
+    scratchStyle.cssText = text
+    const declarations: string[] = []
+    for (let i = 0; i < scratchStyle.length; i++) {
+        const name = scratchStyle.item(i)
+        if (OWNED_STYLE.has(name)) continue
+        declarations.push(
+            `${name}:${scratchStyle.getPropertyValue(name)}${scratchStyle.getPropertyPriority(name) ? '!' : ''}`
+        )
+    }
+    scratchStyle.cssText = ''
+    return declarations.sort().join(';')
+}
+
 /**
  * Whether a batch of mutations around participants can have moved one: any
  * node added or removed, any `class` change, and a `style` change beyond the
@@ -152,8 +190,11 @@ function movesLayout(records: readonly MutationRecord[]): boolean {
         if (!styles.has(target)) styles.set(target, record.oldValue)
     }
     for (const [target, old] of styles) {
+        const now = target.getAttribute('style')
         if (
-            authoredStyle(old) !== authoredStyle(target.getAttribute('style'))
+            authoredStyle(old) !== authoredStyle(now) &&
+            canonicalStyle(old, target.ownerDocument) !==
+                canonicalStyle(now, target.ownerDocument)
         ) {
             return true
         }
@@ -230,11 +271,31 @@ export function createLayoutScope(
         })
     }
 
+    /**
+     * Development only: the elements a gesture holds. A held node's own
+     * re-layout is read every frame and taken into the hold (§5.10), so the
+     * gesture's style or class change on it is no trigger-contract miss.
+     */
+    const holds = new Map<HTMLElement, LayoutDriveHandle>()
+    const heldTarget = (record: MutationRecord): boolean => {
+        if (record.type !== 'attributes') return false
+        const handle = holds.get(record.target as HTMLElement)
+        if (!handle) return false
+        if (handle.state === 'held') return true
+        holds.delete(record.target as HTMLElement)
+        return false
+    }
+
     const observed = new Set<Element>()
     const watch = (element: HTMLElement): void => {
         if (!DEV || typeof MutationObserver === 'undefined') return
-        observer ??= new MutationObserver((records) => {
-            if (warned || !movesLayout(records)) return
+        observer ??= new MutationObserver((all) => {
+            if (warned) return
+            const records =
+                holds.size === 0
+                    ? all
+                    : all.filter((record) => !heldTarget(record))
+            if (records.length === 0 || !movesLayout(records)) return
             // nothing left on screen to jump (an unmount of the whole scope)
             if (![...members.keys()].some((element) => element.isConnected)) {
                 return
@@ -379,7 +440,9 @@ export function createLayoutScope(
                         : ''
                 )
             }
-            return current.take(element)
+            const handle = current.take(element)
+            if (DEV && handle.state === 'held') holds.set(element, handle)
+            return handle
         },
 
         recreate(next) {
