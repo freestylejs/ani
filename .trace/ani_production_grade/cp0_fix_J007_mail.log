@@ -1,0 +1,67 @@
+# CP0 J-007: Mail cascade mutation proof (0.E acceptance 2), re-run on the integrated P1 line
+# worktree: /Users/june/Documents/project/freestylejs/ani-wt/p1f
+# revision: 8c3260af088d789d6018b5eea4438160f50be938 (feat/ani-pg-p1f); working tree carries 1.F edits, none in packages/web/src/components/ios/ios_mail_inbox.tsx
+# date: 2026-11-13T17:54:45Z
+# node v24.19.0; playwright 1.55.0
+
+## 0. baseline: the file is clean
+$ git diff --stat -- packages/web/src/components/ios/ios_mail_inbox.tsx
+(empty = clean)
+$ shasum packages/web/src/components/ios/ios_mail_inbox.tsx
+37d724fa5a9aac93967cafa55022d9483eb80e4e  packages/web/src/components/ios/ios_mail_inbox.tsx
+$ grep -n '^\.ani-ios\.ani-ios-mail{' packages/web/src/components/ios/ios_mail_inbox.tsx
+138:.ani-ios.ani-ios-mail{position:absolute;inset:0;background:#fff;color:#000;font-size:17px;overflow:hidden}
+
+## 1. the mutation: re-introduce the root-cascade bug (.ani-ios.ani-ios-mail -> .ani-ios-mail)
+$ sed -i '' 's/^\.ani-ios\.ani-ios-mail{/.ani-ios-mail{/' packages/web/src/components/ios/ios_mail_inbox.tsx
+$ git diff -- packages/web/src/components/ios/ios_mail_inbox.tsx
+diff --git a/packages/web/src/components/ios/ios_mail_inbox.tsx b/packages/web/src/components/ios/ios_mail_inbox.tsx
+index 953e88f..90d07a4 100644
+--- a/packages/web/src/components/ios/ios_mail_inbox.tsx
++++ b/packages/web/src/components/ios/ios_mail_inbox.tsx
+@@ -135,7 +135,7 @@ const FADE_PRESENCE = {
+ }
+ 
+ const CSS = `${BASE_CSS}
+-.ani-ios.ani-ios-mail{position:absolute;inset:0;background:#fff;color:#000;font-size:17px;overflow:hidden}
++.ani-ios-mail{position:absolute;inset:0;background:#fff;color:#000;font-size:17px;overflow:hidden}
+ .ani-ios-mail-top{position:absolute;z-index:20;top:0;left:0;right:0;height:50px;background:#ffffffd9;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);pointer-events:none}
+ .ani-ios-mail-scroll{position:absolute;inset:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding:50px 0 96px}
+ .ani-ios-mail-scroll::-webkit-scrollbar{display:none}
+
+## 2. the gate fails on the mutant (Chromium, then WebKit)
+$ node tests/browser/run.ts --browser chromium --case 'ios_beds:Mail'
+FAIL ios_beds:Mail (497 ms)
+    non-empty render: [data-ios-mail] draws nothing (clipped {"x":463.5,"y":71,"w":353,"h":0}, opacity 1)
+
+0 passed, 1 failed, 0 known failures, 0 skipped (0.8 s)
+(exit 1)
+$ node tests/browser/run.ts --browser webkit --case 'ios_beds:Mail'
+FAIL ios_beds:Mail (1099 ms)
+    non-empty render: [data-ios-mail] draws nothing (clipped {"x":463.5,"y":71,"w":353,"h":0}, opacity 1)
+
+0 passed, 1 failed, 0 known failures, 0 skipped (2.2 s)
+(exit 1)
+
+## 3. restore
+$ cp $TMPDIR/j007_mail.bak packages/web/src/components/ios/ios_mail_inbox.tsx
+$ shasum packages/web/src/components/ios/ios_mail_inbox.tsx
+37d724fa5a9aac93967cafa55022d9483eb80e4e  packages/web/src/components/ios/ios_mail_inbox.tsx
+$ git diff --stat -- packages/web/src/components/ios/ios_mail_inbox.tsx
+(empty = restored)
+$ git status --short -- packages/web/src/components/ios/ios_mail_inbox.tsx
+(empty = clean)
+
+## 4. the gate passes on the restored file (Chromium, then WebKit)
+$ node tests/browser/run.ts --browser chromium --case 'ios_beds:Mail'
+PASS ios_beds:Mail (1658 ms)
+    drawn 353×758, 92 visible; second row top 361.0→265.0 (frame 1 between); no logs
+
+1 passed, 0 failed, 0 known failures, 0 skipped (2.4 s)
+(exit 0)
+$ node tests/browser/run.ts --browser webkit --case 'ios_beds:Mail'
+PASS ios_beds:Mail (1720 ms)
+    drawn 353×758, 92 visible; second row top 361.0→265.0 (frame 1 between); no logs
+
+1 passed, 0 failed, 0 known failures, 0 skipped (2.5 s)
+(exit 0)

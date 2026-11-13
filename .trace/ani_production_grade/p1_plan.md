@@ -8,25 +8,22 @@ Folded from CP0: (filled when the CP0 trial arrives).
 ---
 ## 1.A One time-origin rule (owner: director) — R1, O1, Q-A
 **Requirement.**
-- **Core clock.** `Clock` gains `now(): number`, a public read of the clock's time source in its
-  timestamp domain. It also gains `deltaSince(origin: number): number`: during a tick, the
-  lag-smoothed, time-scaled delta from `origin` to the current frame timestamp. This is the same rule
-  the clock already applies to subscribers that join a running loop (`joinedAt`).
-  - `deltaSince` is 0 when `origin` ≥ the frame timestamp.
-  - Outside a tick it throws a coded `TypeError`.
-- **Layout RAF engine.** Every track records an origin. Its first update advances by
-  `clock.deltaSince(origin)`; later updates advance by `dt`.
+- **Core clock (as ruled by D7, superseding the draft `deltaSince`).** `Clock` gains `now(): number` (its time
+  source, in its timestamp domain) and `startDelta(origin): number`: the time from `origin` to the frame being run
+  (to `now()` outside a frame), at most one ordinary frame, capped by `maxDeltaTime` and scaled like `dt`; `0`
+  when `origin` is at or after that instant; a non-finite `origin` throws a coded `TypeError`.
+- **Layout RAF engine.** Every track records an origin (`TimeOrigin = number | null`). Its first update advances
+  by `clock.startDelta(origin)`; a running time (`null`, the last painted frame) advances by `dt`.
   - From-rest track: origin = `clock.now()` at the flush.
-  - Continuing track (planned for a node moving at the flush) and the release of a hold a frame has
-    drawn: origin = the last painted frame's timestamp, so the first update advances by exactly that
-    frame's `dt`.
-  - Release of an unpainted hold: origin = `clock.now()` at `release()`.
-  - Fades, size continuations and release origins follow the same rule; they keep "in step with their
-    pair".
-- **Layout WAAPI engine.** §10 is updated so a WAAPI track's `startTime` is its origin on the document
-  timeline. It stays consistent with R1, or §10 states the engine's documented difference.
-- **Core follower.** Already starts at the `set()` instant via `joinedAt`. This is verified by a test
-  and documented (Q-A).
+  - Continuing track (planned for a node moving at the flush) and the release of a painted hold (drawn by a
+    clock frame, or taken from a node presented moving): the last painted frame, so the first update advances
+    by exactly that frame's `dt`.
+  - Release of a hold that is not painted: origin = `clock.now()` at `release()`.
+  - Fades, size continuations and release origins take their pair's origin.
+- **Layout WAAPI engine (D8).** The first rAF starts each animation at `currentTime = min(max(0, ts − origin),
+  1000/60)`, origin = `performance.now()` at the flush (§10; gate `waapi:W_ORIGIN`).
+- **Core follower.** Superseded by D9 (task 1.G): a `set()` from idle with a velocity continues from its
+  value's time origin; without velocity it starts at the `set()` instant.
 
 **Acceptance.**
 1. A dt-invariance oracle (new deterministic suite) samples the same scenario at 30/60/120/144 Hz and
@@ -124,25 +121,52 @@ frame-aligned input (pointer events dispatched before the frame's callbacks), th
 `F − t_set ≈ 0`: the S1 stall reappears in the follower. A mid-interval release lags the layout release (which
 continues the painted frame, §4.5) by `v·(t_set − F_last)`. Layout and follower on one spring therefore
 disagree by up to `v·dt` on the first frame (33 px at 2000 px/s, 60 Hz).
-**Requirement.** One time-origin rule for a follower release. A `set()` from idle that carries a `velocity`
-continues from the instant the follower's current value became true: its last `jump`/`set`/update, when that
-change lies within the last frame interval. Otherwise it starts from rest at the `set()` instant. The first
-update is `startDelta(origin)`. Decide whether the needed clock reads stay internal to core (the follower
-lives in core) and how a non-Ani `AnimationClockInterface` behaves. Record the decision as D9.
+**Requirement (D9).** A follower records the instant its value became true (construction, `jump()`, landing,
+each frame that advanced it). A `set()` from idle with a non-zero start velocity runs its first update by
+`clock.startDelta(t_value)`; a zero-velocity `set()` from idle keeps the real-time join; a running follower keeps
+its time. A clock without `now`/`startDelta` keeps its own join. Core API.md `follow` states it (Q-A text replaced).
 **Acceptance.** (1.A-2 moves here)
 1. The X-ENGINE gate (browser harness, manual clock, Chromium + WebKit): a layout hold → release and a core
    follower on the same spring (`physics.springConstants`), fed the same gesture trace, agree within 0.5 px on
-   every frame. The release falls on a frame boundary, mid-interval and frame-aligned (input before the frame).
+   every frame. The release falls mid-interval and frame-aligned (input before the frame).
 2. Failing first: today's follower fails the frame-aligned and mid-interval rows.
-3. A follower kicked from rest (no recent change) still starts at the `set()` instant (Q-A row stays green).
+3. Core unit rows on the manual clock: frame-aligned and mid-interval releases advance one step on the first
+   frame; a value put in the same interval starts at its jump instant; a value at rest for longer advances one
+   ordinary frame; a zero-velocity `set()` keeps the real-time join; a running `set()` keeps `dt`; a bare
+   `AnimationClockInterface` keeps its join.
 
 ## 1.F Lab warning-free gate (owner: director)
 **Requirement.** Every P0 known failure is removed. The bed smoke gate and the FP corpus pass on
 Chromium + WebKit, with zero warnings in StrictMode.
 
+## 1.H "One instant": core start-time tie order (owner: director) — folded from P2 2.F by CP0 J-005
+**Requirement.** The 500-run nightly property tier is green with no skipped seed, retry or tolerance change.
+The plan builder, the plan runtime fold and the keyframe compiler share one iteration-start formula and one
+tie tolerance (`END_TOLERANCE`), so a zero-length segment at the boundary of an iteration applies at the same
+instant in RAF and WAAPI (API.md states the rule).
+**Acceptance.** The parked regressions (`p2_inbox/engine_agreement_tie_order.test.ts`: seeds 10764540,
+10764547, 10771612) move into `packages/core/src/__tests__/property/` and pass; they fail before the change;
+`ANI_PROPERTY_RUNS=500` green for every property file; 5/100 and the default suite green.
+
+## CP0 folds (tribunal FAIL, 2026-11-14; re-judged with CP1, fix proof in cp1_judgment.md)
+| Row | Sev | Defect | Owner | Correction |
+|---|---|---|---|---|
+| J-001 | S1 | ARCH contradictions: moving-at-take (§4.5, L-DRIVE-1 row), WAAPI start (§10 vs D8), UNCAPTURED subject (errors.mdx per group vs D1), §10 WAAPI take vs the runtime-snap exception (D45) | director | §4.5 + §10 fixed in 80327f8; L-DRIVE-1 row + §10 snap exception; errors.mdx per participant (1.C, 9399c65) |
+| J-002 | S1 | Firefox nightly gate has no task ID; p0_plan register placeholder | director | task ID 3.A-FF; p0_plan points at 02_doc_drift §9 |
+| J-003 | S1 | raw-console guard excludes web | H-mid | guard covers packages/web/src; negative control |
+| J-004 | S1 | changed-file biome exits 1 | H-mid | formatter-only fixes; exit 0 |
+| J-005 | S1 | nightly 500-run tier red (3 seeds) | director | task 1.H |
+| J-006 | S1 | property-run policy text (50/25/500) vs config (100/100/500) | director | p0_plan amended; decision P-RUNS |
+| J-007 | S2 | Mail mutation and 5× D8 runs not inspectable | H-high (Mail), H-mid (D8) | logs cp0_fix_J007_{mail,d8}.log |
+| J-008 | S2 | full `pnpm ts:typecheck` unverified | director | run the real script at CP1 in the provisioned main tree; web uses its own TS 5.9.3 after `next typegen` (TS5101 came from running root TS 6 on web) |
+
+**Amendment to 1.B (director, 2026-11-14).** The clock has no `disposed`: `Clock.dispose()` stops the loop and
+drops subscribers but the clock stays usable (`resetDefaultClock` reuses the shared one), so the flag would
+mislead. Every other listed disposable reports it.
+
 ---
 ## Checkpoint CP1 — gate
-**Inventory:** 1.A–1.G plus the folded CP0 rows.
+**Inventory:** 1.A–1.H plus the CP0 folds J-001–J-008.
 
 **Gates:**
 - every acceptance item with evidence;

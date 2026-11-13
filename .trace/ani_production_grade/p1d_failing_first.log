@@ -1,0 +1,16 @@
+     × 'ended': the landing settles at the layout; every later call returns the same promise 136ms
+     × 'ended' at once: a reduced-motion 'jump' release lands at the layout 9ms
+     × 'interrupted': a new take catches the landing; the old handle is invalidated 13ms
+     × 'interrupted': a later flush retargets a released landing, which lands at the new layout without a jump 13ms
+     × 'interrupted': a later flush retargets a canceld landing, which lands at the new layout without a jump 7ms
+     × 'invalidated': removal ends a landing without landing; a kill-switch handle resolves at once 5ms
+     × 'invalidated': finish() on a held element and on a landing 6ms
+     × 'invalidated': the kill switch on a held element and on a landing 4ms
+     × 'disposed': dispose ends a hold and a landing; a later release returns the same result 3ms
+     × ANI_DEV_DRIVE_RELEASE_ORDER: a release under an open capture warns once per handle and is interrupted by the flush 4ms
+⎯⎯⎯⎯⎯⎯ Failed Tests 10 ⎯⎯⎯⎯⎯⎯⎯
+      Tests  10 failed | 17 skipped (27)
+     × 'interrupted': a later flush retargets a cancelled landing, which lands at the new layout without a jump 19ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+AssertionError: expected 1 to be +0 // Object.is equality
+      Tests  1 failed | 1 passed | 25 skipped (27)

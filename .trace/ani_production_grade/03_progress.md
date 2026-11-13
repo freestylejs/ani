@@ -4,8 +4,12 @@
 - Branch: feat/ani-production-grade @ 830900a (CP0 code complete; `.trace/` committed as the CP0 record)
 - Phase: CP0 frozen, self-judged PASS (cp0_judgment.md); tribunal pending → cp0_trial_result.md. P1 running.
 - Integrated P1 line: ../ani-wt/p1a (feat/ani-pg-p1a from 830900a): P1.A core/layout/browser + 1.E cherry-picked.
-- Running helpers: H-high (ad3ed4415d65f3689) 1.C Phase B in ../ani-wt/p1c; H-mid (a439355a93635db78) bench
-  R1 rewrite in ../ani-wt/p1 (`bench/` only), then 1.B.
+- Integrated P1 line p1a @ cc2b2cf: P1.A + 1.E + bench + 1.G + 1.D + 1.B/1.C merges + J-001 docs (0bde766) +
+  1.H (9cdf1ed) + p1r merge (J-003 563c079, J-004 83acd63).
+- Running helpers: H-high (ad3ed4415d65f3689) P2 2.A design note (read-only) → p2a_design.md;
+  H-mid (a439355a93635db78) CP1 drift re-check (read-only) → cp1_drift_recheck.md.
+- Running: full browser suites on p1a (bg bvl4502y1; started before the p1f merge: early signal only).
+- Running tribunals: none. CP0 trial: **FAIL** (cp0_trial_result.md: J-001–J-008), folded into P1 (p1_plan "CP0 folds").
 - Evidence worktree: ../ani-wt/evidence @ a7427c9 (removable).
 
 ## Log
@@ -58,8 +62,33 @@
 - D8 recorded (WAAPI start rule). F-X1 found while writing X-ENGINE → new task 1.G (follower release time
   origin, X-ENGINE gate moved there); D9 to be recorded in 1.G. 2.F recorded as an open design item.
 
+- Bench R1 rewrite (H-mid) accepted: 881c1ab on p1 → 57d75e7 on p1a (G2 release row + dt = 0 stall negative
+  control; node --test 169/169; Chromium/WebKit five-scene runs pass, s-island after the islandPlan offset fix).
+  ARCH §4.5 painted-hold clause + §10 WAAPI start rule: 80327f8 on p1a. Tie-order inbox: seeds 10764547 and
+  10771612 rows added (5 fail, 2 pass by design).
+
+- 1.G done on p1a (director): D9 recorded; 99d103e feat(core) follower time origin (timeline playFrom, TimedClock
+  guard; follow.test D9 rows 4 failing-first → p1g_follower_failing_first.log, 16/16 after; core+react 1247/1247,
+  web 76/76); 2a67424 layout changeset; d199f0a X-ENGINE gate (4 rows failed before, 3.6–14.5 px →
+  p1g_xengine_failing_first.log; Chromium + WebKit PASS, worst 0.083 px). ARCH §11.2 X-ENGINE row.
+
+- 1.D done (49c8c1c): DriveOutcome resolve-once; per-outcome tests D5 (10 failing first → p1d_failing_first.log);
+  cancelled-landing retarget defect found and fixed (old engine: the hold never finished); Maps bed on the promise
+  (e916634). 1.B/1.C reviewed, committed in their worktrees and merged (clock `disposed` removed by director).
+
+- 1.H done (9cdf1ed): unifyInstants in plan_builder; INSTANT_TOLERANCE (END_TOLERANCE/4, below the keyframe
+  left-limit offset) in the runtime cursor and fold; fold caps i at count − 1 (found by the 500 tier: end of a
+  finite loop). Seeds into core (8 rows; 5 failed first → p1h_failing_first.log). 500-run tier 43/43
+  (p1h_property_500.log); default vitest 2164/2164.
+- CP0 folds: J-001 docs 80327f8 + 0bde766; J-002/J-006 records; J-003/J-004 (H-mid); J-005 = 1.H; J-007 D8 runs
+  10/10 (cp0_fix_J007_d8.log); J-007 Mail (H-high pending); J-008 at CP1 (real script in main tree).
+
+- 1.F done (H-high, p1f → 9c343e4): island bed on its clock (4985f45; failing first under a skewed wall clock),
+  W_ORIGIN test-side flake fixed (1bc5414; Chromium 8/20 → 20/20), J-007 Mail log. §10 t0 wording 82605d8.
+- p2_plan.md written (2.A–2.E, CP2 gate).
+
 ## Next actions
-1. Commit `.trace/` (CP0 record), create ../ani-wt/cp0 at it, run the CP0 tribunal → cp0_trial_result.md.
-2. P1.A on p1a: ARCH §10/§4.5 doc edits; cherry-pick H-mid's bench commits from p1 once reported.
-3. 1.G (follower origin + X-ENGINE), 1.D (DriveOutcome), 1.F (lab warning-free gate, island on clock.now()).
-4. Merge 1.C (H-high) and 1.B (H-mid) into p1a; CP1 with the same protocol, folding in CP0 trial failures.
+1. On H-high's report: review, commit in p1f, merge into p1a.
+2. CP1: merge p1a into feat/ani-production-grade (main tree); restart nothing on 3311 unless needed; run
+   `pnpm ts:typecheck` (J-008), full vitest, 500-run property tier, both browser suites, bench self-tests,
+   changed-file biome; write cp1_judgment.md (with the CP0 fix proof report); commit records; tribunal.

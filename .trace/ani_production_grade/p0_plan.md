@@ -109,7 +109,8 @@ Fix every pure doc-stale row.
 ## 0.F Timing policy (owner: H-mid)
 **Requirement.**
 - vitest gets a global `testTimeout` of 60 s that serves only as a hang detector.
-- Property tests read `ANI_PROPERTY_RUNS` (default 50; CI PR 25; nightly 500), print their seed, and
+- Property tests read `ANI_PROPERTY_RUNS` (default 100; CI PR and main 100; nightly 500 — amended from 50/25/500 by
+  decision P-RUNS, 2026-11-14, CP0 J-006), print their seed, and
   carry no per-test wall-clock timeout.
 - D8 browser cases (ios_quality:ExposureControlledRelease, react_layout:J27, react_layout_r18:E5) are
   made independent of wall-clock spacing, or moved to the labelled proxy tier with the same assertion
@@ -138,4 +139,4 @@ Fix every pure doc-stale row.
 ## Implementation gap register (Doc is authority; code follows in the named task)
 | Gap | Authority | Owning task |
 |---|---|---|
-| (filled by 0.A from 02_doc_drift.md) | | |
+| **The register of record is `02_doc_drift.md` §9** (one copy; CP0 J-002). The rows below are mirrored for reading; §9 wins on any difference. | | |
