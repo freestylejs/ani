@@ -591,7 +591,9 @@ describe('§8 focus-in-follower', () => {
         const warnings = vi
             .mocked(console.warn)
             .mock.calls.map(([message]) => String(message))
-            .filter((message) => message.includes('focus is inside the departing element'))
+            .filter((message) =>
+                message.includes('focus is inside the departing element')
+            )
         expect(warnings).toHaveLength(1)
         expect(warnings[0]).toContain('§8')
         expect(warnings[0]).toContain('in the same commit')
