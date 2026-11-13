@@ -234,6 +234,58 @@ describe('UncapturedChangeCheck (§7.5)', () => {
         h.checks.dispose()
     })
 
+    it('CP1-J-001: a hold whose batch holds only its own records still re-baselines its participant', async () => {
+        const h = harness()
+        const [a] = list(h, ['a'])
+        h.held = [a!]
+        // the hold re-lays a out; the batch has no other record to evaluate
+        a!.style.width = '200px'
+        h.boxes.set(a!, { x: 0, y: 0, w: 200, h: 40 })
+        await flushMicrotasks()
+        expect(h.warnings).toEqual([])
+        // released: a paint-only change measures a, whose hold-made box is
+        // its new baseline
+        h.held = []
+        a!.style.color = 'red'
+        await flushMicrotasks()
+        expect(h.warnings).toEqual([])
+        // a genuine uncaptured layout change after that warns, once
+        a!.className = 'wide'
+        h.boxes.set(a!, { x: 0, y: 0, w: 300, h: 40 })
+        await flushMicrotasks()
+        expect(uncaptured(h).map((w) => w.subject)).toEqual([a])
+        a!.style.color = 'blue'
+        await flushMicrotasks()
+        expect(uncaptured(h)).toHaveLength(1)
+        h.checks.dispose()
+    })
+
+    it('CP1-J-001: a participant inside a held element re-baselines after the hold, then warns for a genuine miss', async () => {
+        const h = harness()
+        const [a] = list(h, ['a'])
+        const c = document.createElement('span')
+        a!.append(c)
+        h.boxes.set(c, { x: 0, y: 0, w: 20, h: 20 })
+        h.checks.added(c)
+        h.participants = [a!, c]
+        h.flush()
+        h.held = [a!]
+        // the held subtree re-lays out: only held records in the batch
+        c.style.width = '60px'
+        h.boxes.set(c, { x: 0, y: 0, w: 60, h: 20 })
+        await flushMicrotasks()
+        expect(h.warnings).toEqual([])
+        h.held = []
+        c.style.color = 'red'
+        await flushMicrotasks()
+        expect(h.warnings).toEqual([])
+        c.className = 'wide'
+        h.boxes.set(c, { x: 0, y: 0, w: 90, h: 20 })
+        await flushMicrotasks()
+        expect(uncaptured(h).map((w) => w.subject)).toEqual([c])
+        h.checks.dispose()
+    })
+
     it('a participant in a shadow root is observed through its ShadowRoot parent', async () => {
         const h = harness()
         host = document.createElement('div')
