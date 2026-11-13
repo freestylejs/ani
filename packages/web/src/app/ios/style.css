@@ -549,3 +549,18 @@ button {
         transition: none;
     }
 }
+.ios-lab-scene:has(> .ani-ios-device),
+.ios-lab-scene:has(> * > .ani-ios-device) {
+    min-height: 860px;
+    padding: 40px 0;
+}
+.ios-lab-isolated > .ios-lab-scene:has(.ani-ios-device) {
+    height: auto;
+    min-height: 100dvh;
+}
+@media (max-width: 500px) {
+    .ios-lab-scene:has(.ani-ios-device) {
+        padding: 0;
+        min-height: 100dvh;
+    }
+}

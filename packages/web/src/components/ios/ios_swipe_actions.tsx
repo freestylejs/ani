@@ -9,6 +9,7 @@ import {
     useRef,
     useState,
 } from 'react'
+import { Glyph, type GlyphName } from './device'
 import { finiteClamp, swipeRelease } from './interaction_math'
 import {
     ActionIcon,
@@ -22,7 +23,8 @@ import { usePointerDrag } from './use_pointer_drag'
 export interface IosSwipeAction {
     readonly id: string
     readonly label: string
-    readonly icon: ActionIconName
+    /** A swipe-action icon, or any `Glyph` name (envelope, ellipsis, trash...). */
+    readonly icon: ActionIconName | GlyphName
     readonly color: string
     readonly primary?: boolean | undefined
 }
@@ -32,48 +34,133 @@ export interface IosSwipeActionsProps extends IosMotionProps {
     readonly rightActions?: readonly IosSwipeAction[] | undefined
     readonly onAction?: ((id: string) => void) | undefined
     readonly disabled?: boolean | undefined
+    /** Accessible name of the row surface. */
+    readonly label?: string | undefined
 }
+/** Mail-like defaults: swipe right for Unread, swipe left for More, Flag and Trash. */
 const LEFT: readonly IosSwipeAction[] = [
     {
         id: 'read',
-        label: 'Action 1',
-        icon: 'mail',
-        color: '#ff9500',
+        label: 'Unread',
+        icon: 'envelope',
+        color: '#0a84ff',
         primary: true,
     },
-    { id: 'later', label: 'Action 2', icon: 'clock', color: '#75757e' },
 ]
 const RIGHT: readonly IosSwipeAction[] = [
-    { id: 'flag', label: 'Action 4', icon: 'flag', color: '#1d75ff' },
+    { id: 'more', label: 'More', icon: 'ellipsis', color: '#8e8e93' },
+    { id: 'flag', label: 'Flag', icon: 'flag', color: '#ff9f0a' },
     {
-        id: 'archive',
-        label: 'Action 3',
-        icon: 'archive',
-        color: '#a000ff',
+        id: 'trash',
+        label: 'Trash',
+        icon: 'trash',
+        color: '#ff3b30',
         primary: true,
     },
 ]
+const ACTION_ICONS: ReadonlySet<string> = new Set([
+    'mail',
+    'clock',
+    'flag',
+    'archive',
+    'close',
+    'back',
+])
+const isActionIcon = (name: string): name is ActionIconName =>
+    ACTION_ICONS.has(name)
+function SwipeIcon({ name }: { name: ActionIconName | GlyphName }) {
+    return isActionIcon(name) ? (
+        <ActionIcon name={name} />
+    ) : (
+        <Glyph name={name} size={22} strokeWidth={1.8} />
+    )
+}
+
+export interface IosMailRowContentProps {
+    readonly sender: string
+    readonly time: string
+    readonly subject: string
+    readonly preview: string
+    readonly unread?: boolean | undefined
+    readonly flagged?: boolean | undefined
+}
+/** The text of an iOS Mail row: unread dot, sender, time, subject and a two-line preview. */
+export function IosMailRowContent({
+    sender,
+    time,
+    subject,
+    preview,
+    unread = false,
+    flagged = false,
+}: IosMailRowContentProps) {
+    return (
+        <span
+            className="ani-ios-mailrow"
+            data-unread={unread ? '' : undefined}
+            data-flagged={flagged ? '' : undefined}
+        >
+            <span className="ani-ios-mailrow-dot" aria-hidden="true" />
+            <span className="ani-ios-mailrow-top">
+                <span className="ani-ios-mailrow-from">{sender}</span>
+                <span className="ani-ios-mailrow-time">
+                    {time}
+                    <Glyph name="chevron-right" size={11} strokeWidth={2.6} />
+                </span>
+            </span>
+            <span className="ani-ios-mailrow-subject">{subject}</span>
+            <span className="ani-ios-mailrow-preview">{preview}</span>
+            <span className="ani-ios-mailrow-flag" aria-hidden="true">
+                <Glyph name="flag" size={14} strokeWidth={0} filled={true} />
+            </span>
+        </span>
+    )
+}
+export const MAIL_ROW_CSS = `
+.ani-ios-mailrow{position:relative;display:block;width:100%;height:100%;padding:8px 16px 8px 36px;text-align:left;font-size:15px;line-height:19px;letter-spacing:-.2px;cursor:inherit}
+.ani-ios-mailrow::after{content:"";position:absolute;left:36px;right:0;bottom:0;height:.5px;background:var(--swipe-sep,#38383a)}
+.ani-ios-mailrow-dot{position:absolute;left:13px;top:15px;width:10px;height:10px;border-radius:5px;background:var(--swipe-accent,#0a84ff);opacity:0;transform:scale(.4);transition:opacity .18s,transform .22s cubic-bezier(.3,1.5,.5,1)}
+.ani-ios-mailrow[data-unread] .ani-ios-mailrow-dot{opacity:1;transform:none}
+.ani-ios-mailrow-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.ani-ios-mailrow-from{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:17px;line-height:22px;font-weight:600;letter-spacing:-.4px;color:var(--swipe-ink,#fff)}
+.ani-ios-mailrow-time{display:inline-flex;align-items:center;gap:3px;flex:none;font-size:15px;color:var(--swipe-dim,#8e8e93)}
+.ani-ios-mailrow-time svg{opacity:.7}
+.ani-ios-mailrow-subject{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--swipe-ink,#fff)}
+.ani-ios-mailrow-preview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;color:var(--swipe-dim,#8e8e93)}
+.ani-ios-mailrow[data-flagged] .ani-ios-mailrow-subject{padding-right:22px}
+.ani-ios-mailrow-flag{position:absolute;right:16px;top:33px;display:none;color:#ff9f0a}
+.ani-ios-mailrow[data-flagged] .ani-ios-mailrow-flag{display:block}
+`
 const CSS = `${BASE_CSS}
-.ani-ios-swipe{width:min(384px,100%);height:80px;position:relative;border-radius:8px;overflow:hidden;background:#0b1211;border:1px solid #192020;--left-reveal:0px;--right-reveal:0px}
+.ani-ios-swipe{width:var(--swipe-w,min(384px,100%));height:var(--swipe-h,96px);position:relative;border-radius:var(--swipe-radius,0);overflow:hidden;background:var(--swipe-bg,#000);--left-reveal:0px;--right-reveal:0px}
 .ani-ios-swipe-actions{display:flex;position:absolute;top:0;bottom:0;overflow:hidden}
 .ani-ios-swipe-actions[data-side="left"]{left:0;width:var(--left-reveal)}
 .ani-ios-swipe-actions[data-side="right"]{right:0;width:var(--right-reveal)}
-.ani-ios-swipe-actions button{flex:1 0 0;min-width:0;border:0;color:#fff;padding:0;display:flex;align-items:center;justify-content:center;gap:7px;flex-direction:column;cursor:pointer;overflow:hidden;font-size:10px;white-space:nowrap}
+.ani-ios-swipe-actions button{flex:1 0 0;min-width:0;border:0;color:#fff;padding:0;display:flex;align-items:center;justify-content:center;gap:5px;flex-direction:column;cursor:pointer;overflow:hidden;font-size:13px;font-weight:500;letter-spacing:-.1px;white-space:nowrap}
+.ani-ios-swipe-actions button:active{filter:brightness(.88)}
 .ani-ios-swipe-actions svg{width:22px;height:22px;flex:none}
-.ani-ios-swipe-surface{position:absolute;inset:0;background:#0b1211;border-radius:7px;color:#6d737d;display:flex;align-items:center;justify-content:center;font-size:12px;touch-action:pan-y;user-select:none;outline:none;cursor:grab;will-change:transform}
+.ani-ios-swipe-surface{position:absolute;inset:0;background:var(--swipe-bg,#000);color:var(--swipe-dim,#8e8e93);display:flex;align-items:center;justify-content:center;font-size:15px;touch-action:pan-y;user-select:none;outline:none;cursor:grab;will-change:transform}
 .ani-ios-swipe-surface:active{cursor:grabbing}
 .ani-ios-swipe-surface:focus-visible{outline:2px solid #2388ff;outline-offset:-3px}
-`
+${MAIL_ROW_CSS}`
 
 /** The row has one transform writer: Ani. Input policy stays outside the layout engine. */
 export function IosSwipeActions({
     clock,
     className = '',
-    children = 'Swipe left or right to reveal actions',
+    children = (
+        <IosMailRowContent
+            sender="Maya Chen"
+            time="9:41 AM"
+            subject="Dinner on Friday?"
+            preview="I booked a table at Lilia for 7:30. Let me know if that still works for you and I will ask them to move it."
+            unread={true}
+        />
+    ),
     leftActions = LEFT,
     rightActions = RIGHT,
     onAction,
     disabled = false,
+    label = 'Swipe actions',
 }: IosSwipeActionsProps) {
     const root = useRef<HTMLDivElement | null>(null)
     const surface = useRef<HTMLDivElement | null>(null)
@@ -301,10 +388,10 @@ export function IosSwipeActions({
                                     tabIndex={-1}
                                     disabled={disabled}
                                     style={{ background: action.color }}
-                                    aria-label={`${action.label}: ${action.id}`}
+                                    aria-label={action.label}
                                     onClick={() => activate(action, side)}
                                 >
-                                    <ActionIcon name={action.icon} />
+                                    <SwipeIcon name={action.icon} />
                                     <span>{action.label}</span>
                                 </button>
                             )
@@ -318,7 +405,7 @@ export function IosSwipeActions({
                     data-swipe-surface=""
                     role="button"
                     tabIndex={disabled ? -1 : 0}
-                    aria-label="Swipe actions"
+                    aria-label={label}
                     aria-expanded="false"
                     aria-disabled={disabled}
                     onKeyDown={keyDown}

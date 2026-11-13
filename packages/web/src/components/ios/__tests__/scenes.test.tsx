@@ -145,7 +145,7 @@ it('notification stack preserves content and exposes its three cards only when e
     )
     expect(host.querySelectorAll('[data-notification]')).toHaveLength(3)
     await click('[data-stack-expand]')
-    expect(host.textContent).toContain('Notifications')
+    expect(host.textContent).toContain('Notification Center')
     expect(
         host.querySelector('[data-stack-root]')!.getAttribute('data-expanded')
     ).toBe('true')

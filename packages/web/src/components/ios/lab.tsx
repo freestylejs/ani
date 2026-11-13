@@ -6,8 +6,12 @@ import { type ReactNode, useState } from 'react'
 import {
     IosAppFolder,
     IosAppStore,
+    IosDynamicIsland,
     IosExposureSlider,
+    IosMailInbox,
+    IosMapsSheet,
     IosNotificationsStack,
+    IosPhotos,
     IosPointer,
     IosSlider,
     IosSwipeActions,
@@ -58,7 +62,7 @@ export const IOS_EXAMPLES = [
         mode: 'Ani follower',
         light: false,
         version: '2f1131661fe3',
-        hint: 'Hover over the stack, then click to expand. Collapse and reopen before the motion settles.',
+        hint: 'Tap the stack to fan it out, then Show less or Escape. Collapse and reopen before the motion settles. Clear all, then restore.',
     },
     {
         id: 'carousel-ios-exposure-slider',
@@ -87,7 +91,61 @@ export const IOS_EXAMPLES = [
         version: 'eec1716818a3',
         hint: 'Open and close a card. This uses native snapshots, not layout projection. Unsupported browsers update immediately.',
     },
+    {
+        id: 'photos',
+        name: 'Photos',
+        subtitle: 'Zoom in. Flick it away.',
+        mode: 'Shared layout · drive',
+        light: false,
+        version: null,
+        hint: 'Open a photo. Drag it down to dismiss — it shrinks under your finger and flies back with your release velocity. Release early or flick up to keep it.',
+    },
+    {
+        id: 'maps',
+        name: 'Maps',
+        subtitle: 'Detents that follow your thumb.',
+        mode: 'Layout drive · follower',
+        light: true,
+        version: null,
+        hint: 'Drag or flick the sheet between its three detents; the release velocity carries into the spring. Tap a place for its card, then flick the card away. The grabber also takes arrow keys.',
+    },
+    {
+        id: 'mail',
+        name: 'Mail',
+        subtitle: 'Swipe, trash, undo.',
+        mode: 'Presence · reflow',
+        light: true,
+        version: null,
+        hint: 'Swipe a row left for Trash (a full swipe trashes it), right for Unread. Trash several quickly, then Undo while one is still leaving. The search field filters with the same exit.',
+    },
+    {
+        id: 'dynamic-island',
+        name: 'Dynamic Island',
+        subtitle: 'One shape, many lives.',
+        mode: 'Size morph · presence',
+        light: false,
+        version: null,
+        hint: 'Pick a Live Activity and switch before the morph settles. Tap or long-press Now Playing to expand it; Escape or tap outside collapses it.',
+    },
 ] as const
+const STUDY_COUNT =
+    [
+        'Zero',
+        'One',
+        'Two',
+        'Three',
+        'Four',
+        'Five',
+        'Six',
+        'Seven',
+        'Eight',
+        'Nine',
+        'Ten',
+        'Eleven',
+        'Twelve',
+        'Thirteen',
+        'Fourteen',
+    ][IOS_EXAMPLES.length] ?? String(IOS_EXAMPLES.length)
 export type IosExampleId = (typeof IOS_EXAMPLES)[number]['id']
 export function isIosExample(value: string): value is IosExampleId {
     return IOS_EXAMPLES.some((example) => example.id === value)
@@ -122,6 +180,7 @@ export function IosLab({
         [reduced]
     )
     const example = IOS_EXAMPLES.find((item) => item.id === selected)!
+    const comparing = compare && example.version !== null
     const select = (id: IosExampleId) => {
         setSelected(id)
         setFeedback('')
@@ -167,6 +226,20 @@ export function IosLab({
             />
         ),
         'animate-view-app-store': () => <IosViewAppStore clock={clock} />,
+        photos: () => <IosPhotos clock={clock} />,
+        mail: () => <IosMailInbox clock={clock} />,
+        'dynamic-island': () => (
+            <IosDynamicIsland
+                clock={clock}
+                onActivityChange={(activity) => setFeedback(activity)}
+            />
+        ),
+        maps: () => (
+            <IosMapsSheet
+                clock={clock}
+                onDetentChange={(detent) => setFeedback(`Sheet ${detent}`)}
+            />
+        ),
     }
     const stage = (
         <div
@@ -198,7 +271,7 @@ export function IosLab({
                     </span>
                 </a>
                 <span className="ios-lab-build">
-                    <i /> Eight studies · one engine
+                    <i /> {STUDY_COUNT} studies · one engine
                 </span>
             </header>
             <section className="ios-lab-intro">
@@ -206,7 +279,7 @@ export function IosLab({
                     <p className="ios-lab-eyebrow">IOS INTERACTION STUDIES</p>
                     <h1>Feel every detail.</h1>
                     <p className="ios-lab-lead">
-                        Eight familiar interactions. Built with Ani.
+                        {STUDY_COUNT} familiar interactions. Built with Ani.
                         <br />A dedicated space to pull, interrupt, reverse, and
                         compare.
                     </p>
@@ -263,13 +336,15 @@ export function IosLab({
                         >
                             ↺ <span>Reset</span>
                         </button>
-                        <button
-                            type="button"
-                            aria-pressed={compare}
-                            onClick={() => setCompare(!compare)}
-                        >
-                            Compare
-                        </button>
+                        {example.version !== null && (
+                            <button
+                                type="button"
+                                aria-pressed={compare}
+                                onClick={() => setCompare(!compare)}
+                            >
+                                Compare
+                            </button>
+                        )}
                         <a
                             href={`/ios?example=${selected}&isolated=1`}
                             target="_blank"
@@ -281,7 +356,7 @@ export function IosLab({
                     </div>
                 </header>
                 <div
-                    className={`ios-lab-canvases ${compare ? 'is-comparing' : ''}`}
+                    className={`ios-lab-canvases ${comparing ? 'is-comparing' : ''}`}
                 >
                     <div className="ios-lab-canvas">
                         <div className="ios-lab-canvas-label">
@@ -290,7 +365,7 @@ export function IosLab({
                         </div>
                         {stage}
                     </div>
-                    {compare && (
+                    {comparing && (
                         <div className="ios-lab-reference">
                             <div className="ios-lab-canvas-label">
                                 <span>MOTION · OFFICIAL PREVIEW</span>
