@@ -2279,39 +2279,79 @@ export function createLayoutGroup(
         }
         const doc = p.element.ownerDocument
         const dpr = doc.defaultView?.devicePixelRatio ?? 1
-        let takeRect = rect
-        let takeMeasured = measured
-        if (p.drive && p.geometry) {
-            const written = writtenPose(p.drive)
-            const was = p.geometry
-            if (written.sx > 0 && written.sy > 0) {
-                const local = mapBox(invert(parentFull), rect)
-                const unposed = {
-                    x: was.ox + (local.x - was.ox - written.tx) / written.sx,
-                    y: was.oy + (local.y - was.oy - written.ty) / written.sy,
-                    w: local.w / written.sx,
-                    h: local.h / written.sy,
-                }
-                takeRect = mapBox(parentFull, unposed)
-                const authored = p.drive.authored
-                takeMeasured = {
-                    ...measured,
-                    translate: [
-                        { px: authored.tx, pct: 0 },
-                        { px: authored.ty, pct: 0 },
-                    ],
-                    scale: [authored.sx, authored.sy],
-                }
-            }
-        }
+        const read = unposedRead(p, rect, measured, parentFull, dpr)
         return resolveGeometry(
             p,
-            takeRect,
-            takeMeasured,
+            read.rect,
+            read.measured,
             parentFull,
             parentRest,
             dpr
         ).geometry
+    }
+
+    /**
+     * P4-C9: a driven node's rect is drawn under the pose layout wrote last.
+     * Divide the parent's map and that pose out, about the transform origin
+     * of the box as it is now, and give resolveGeometry the authored map only
+     * (the measured computed translate/scale include the pose as well). After
+     * a re-layout (a resize in place, a centred move) the origin moved with
+     * the box: the origin of the box the pose was written for misplaces A.
+     * A rest node's rect is its box.
+     */
+    function unposedRead(
+        p: Participant,
+        rect: Box,
+        measured: Measured,
+        parentFull: Map2,
+        dpr: number
+    ): { readonly rect: Box; readonly measured: Measured } {
+        if (!p.drive || !p.geometry) return { rect, measured }
+        const written = writtenPose(p.drive)
+        const kx = measured.scale[0] * measured.matrix.a
+        const ky = measured.scale[1] * measured.matrix.d
+        if (!(written.sx > 0 && written.sy > 0 && kx > 0 && ky > 0)) {
+            return { rect, measured }
+        }
+        const local = mapBox(invert(parentFull), rect)
+        const w = local.w / kx
+        const h = local.h / ky
+        const [originX, originY] = usedOrigin(
+            measured.origin,
+            measured.originPct,
+            w,
+            h,
+            dpr
+        )
+        // the transform origin, local frame: the rect is drawn about it
+        const ox =
+            local.x -
+            resolveLen(measured.translate[0], w) -
+            measured.scale[0] * measured.matrix.e +
+            kx * originX
+        const oy =
+            local.y -
+            resolveLen(measured.translate[1], h) -
+            measured.scale[1] * measured.matrix.f +
+            ky * originY
+        const unposed = {
+            x: ox + (local.x - ox - written.tx) / written.sx,
+            y: oy + (local.y - oy - written.ty) / written.sy,
+            w: local.w / written.sx,
+            h: local.h / written.sy,
+        }
+        const authored = p.drive.authored
+        return {
+            rect: mapBox(parentFull, unposed),
+            measured: {
+                ...measured,
+                translate: [
+                    { px: authored.tx, pct: 0 },
+                    { px: authored.ty, pct: 0 },
+                ],
+                scale: [authored.sx, authored.sy],
+            },
+        }
     }
 
     /** Adopts a held node's re-resolved geometry in its frame node too. */
@@ -3022,37 +3062,11 @@ export function createLayoutGroup(
         // P4-C9: take reads, not the stale last-flush geometry. A driven
         // node's rect is under its last written pose; divide parent and pose
         // out before resolving the CSS box. A rest node's rect is its box.
-        let takeRect = rect
-        let takeMeasured = measured
-        if (p.drive && p.geometry) {
-            const written = writtenPose(p.drive)
-            const was = p.geometry
-            if (written.sx > 0 && written.sy > 0) {
-                const local = mapBox(invert(parentFull), rect)
-                const unposed = {
-                    x: was.ox + (local.x - was.ox - written.tx) / written.sx,
-                    y: was.oy + (local.y - was.oy - written.ty) / written.sy,
-                    w: local.w / written.sx,
-                    h: local.h / written.sy,
-                }
-                takeRect = mapBox(parentFull, unposed)
-                // the measured computed translate/scale include the pose as
-                // well: give resolveGeometry the authored map only
-                const authored = p.drive.authored
-                takeMeasured = {
-                    ...measured,
-                    translate: [
-                        { px: authored.tx, pct: 0 },
-                        { px: authored.ty, pct: 0 },
-                    ],
-                    scale: [authored.sx, authored.sy],
-                }
-            }
-        }
+        const read = unposedRead(p, rect, measured, parentFull, dpr)
         const g = resolveGeometry(
             p,
-            takeRect,
-            takeMeasured,
+            read.rect,
+            read.measured,
             parentFull,
             parentRest,
             dpr
