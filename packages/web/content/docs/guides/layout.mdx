@@ -15,11 +15,11 @@ pnpm add @freestylejs/ani-core @freestylejs/ani-layout @freestylejs/ani-react
 
 -   **Before the change, capture.** Every render of a participant, a `LayoutGroup` or an `AnimatePresence` reads where the participants of its group are drawn now. React has not changed the DOM yet, so this is what the user sees.
 -   **After the commit, flush.** One microtask per group, after every layout effect and before paint, reads where layout put each participant and starts an animation for every box that moved by at least `threshold` pixels (default 1).
--   **Frames do no reads outside a drive hold.** Each frame computes every moving box from its two ends, parent before child, and writes only `translate` and `scale` (plus `opacity` for a shared-element crossfade and `border-radius` when `radius` is on). With the default `'raf'` engine, the animation runs on Ani's clock together with every other Ani animation; the optional [`'waapi'` engine](#compositor-engine) uses the document timeline. A drive hold adds one rect read per held element (see [Direct manipulation](#direct-manipulation)).
+-   **Frames do no reads outside a drive hold.** Each frame computes every moving box from its two ends, parent before child, and writes only `translate` and `scale` (plus `opacity` for a shared-element crossfade and `border-radius` when `radius` is on). With the default `'raf'` engine, the animation runs on Ani's clock together with every other Ani animation; the optional [`'waapi'` engine](#compositor-engine) uses the document timeline. A drive hold adds one rect read per held element per frame, plus its integer layout offsets when that rect moved (see [Direct manipulation](#direct-manipulation)).
 -   **Both ends are what the user sees.** The start is the box as it was drawn, including any transform on screen (an animation in progress, a presence enter, a hover scale). The end is where the element will rest. An interrupted element therefore continues from where it is drawn. The default `'raf'` engine keeps nested participants exact at any depth; the optional [`'waapi'` engine](#compositor-engine) accepts only flat participants.
 -   **Jump, never move wrongly.** An element the engine cannot animate exactly jumps to its final layout and is reported with a [reason](#when-an-element-jumps) where the contract names one (culled and reduced jumps are silent by design).
 
-The first painted frame after a change shows the previous picture; the last frame is the real layout with your inline styles exactly as they were. A participant that mounts has no previous box: it appears where it lays out (give it an enter with [presence](#presence)), unless it takes over a [`layoutId`](#shared-elements). On the server nothing runs, and hydration never animates.
+The first painted frame after a change has advanced by the time since the change was committed (at most one ordinary frame, so a long block after the commit costs one late frame, not the block), from where the element was drawn; a moving element simply continues; the last frame is the real layout with your inline styles exactly as they were. A participant that mounts has no previous box: it appears where it lays out (give it an enter with [presence](#presence)), unless it takes over a [`layoutId`](#shared-elements). On the server nothing runs, and hydration never animates.
 
 ### Native-quality evidence
 
@@ -110,10 +110,10 @@ export function Panel({ open, children }: { open: boolean; children: ReactNode }
 
 | Field | Default | Meaning |
 | :--- | :--- | :--- |
-| `duration` | `0.35` | Seconds. |
+| `duration` | `0.35` (timing), `0.55` (spring) | Seconds. For the spring it is the perceptual duration. |
 | `delay` | `0` | Seconds. Applies to an element at rest when the change happens. A moving RAF element starts at once and keeps its speed; a WAAPI retarget follows the compositor rule below and carries no speed. |
 | `timing` | `timing.easeOut()` | A core timing function. |
-| `type` + `bounce` | — | `{ type: 'spring', bounce }` selects the physical spring; `duration` is perceptual and `bounce` lies strictly inside (−1, 1). A layer with `timing` selects the timing kind. |
+| `type` + `bounce` | `bounce` `0` | `{ type: 'spring', duration?, bounce? }` selects the physical spring; `duration` is perceptual and `bounce` lies strictly inside (−1, 1), `0` being critically damped. A layer with `timing` selects the timing kind. |
 
 The timing must be stateless and must start with a finite slope. The default `'raf'` engine needs that slope to carry a moving element's velocity into the curve; WAAPI uses the same validated timing but retargets at rest. `timing.linear()`, `timing.bezier(...)`, the CSS presets and `timing.spring(...)` work. `timing.dynamicSpring(...)` and a bezier with `x1 = 0` and `y1 ≠ 0` throw a `TypeError` or `RangeError` with the code `ANI_INVALID_OPTIONS` as soon as you pass them. Like everywhere in Ani, `timing.spring` is fitted to `duration` (see [timing](/en/docs/core-api/timing)).
 
@@ -156,13 +156,13 @@ The optional WAAPI engine is intentionally narrower, not an alternative native p
 
 Elements with the same `layoutId` are one element to the user. On the default `'raf'` engine (the only engine that accepts `layoutId`), when the element that carries an id leaves and another one with the id is rendered, the new one starts from the box and speed of the one that left.
 
--   **Lead.** Per id, the newest mounted element that is not exiting leads. Two mounted, non-exiting elements with one id print a development warning; the newest leads and the other animates on its own.
+-   **Lead.** Per id, the newest mounted element that is not exiting leads. Two mounted, non-exiting elements with one id warn `ANI_DEV_LAYOUT_DUPLICATE_ID` in development; the newest leads and the other animates on its own.
 -   **Handoff.** The new lead starts from the drawn box of the element it replaces: the live box of an element exiting under presence, or the box of a removed element, kept for `retain` seconds (default 1). A handoff out of an actively scrolling container is a presence enter instead; where the browser has no `scrollend` event (WebKit 26), that active state is never cleared by time, so such handoffs stay presence enters.
 -   **Crossfade.** When the previous element is exiting under [presence](#presence) and the box moved, both draw at the lead's box while the lead fades in and the exiting element fades out, on the lead's curve. The lead fades in over the first half and the exiting element fades out only after it, so the pair never shows what is behind it. The exiting element stays invisible until presence removes it, and presence waits for the crossfade to end. `layoutCrossfade: false` on either element turns it off.
 -   **Inert follower.** The exiting follower is `inert` from the crossfade's first frame, so there is one interactive and accessible target while the pair shares a box. Your own `inert` value, or its absence, is restored byte for byte when the element re-enters (a reversal), unmounts, or the run aborts or is disposed.
 -   **Corners.** Unless either element sets `radius: false`, the corners blend from the radius the old element showed to the new element's own, on the same curve, so the shape changes with the box.
--   **Opacity.** If the exiting element's presence animates `opacity` itself, there is no crossfade and a development warning is printed. Animate opacity on a child instead.
--   **Focus.** If focus is inside the exiting follower, the pair does not crossfade: the new lead appears at its final layout, the follower exits under presence alone, and the `focus-in-follower` diagnostic is emitted with action `'none'`. Layout never moves focus; the author moves it.
+-   **Opacity.** If the exiting element's presence animates `opacity` itself, there is no crossfade and development builds warn `ANI_DEV_LAYOUT_PRESENCE_OPACITY`. Animate opacity on a child instead.
+-   **Focus.** If focus is inside the exiting follower, the pair does not crossfade: the new lead appears at its final layout, the follower exits under presence alone, the `focus-in-follower` diagnostic is emitted with action `'none'`, and development builds warn `ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER`. Layout never moves focus; the author moves it.
 
 A card that opens into a detail view, with the surface, the image and the title as three nested ids:
 
@@ -269,7 +269,7 @@ export function Cards({ cards }: { cards: CardData[] }) {
 
 -   **Ownership.** Layout never changes DOM order, never moves focus, and never owns `tabindex`, roles or ARIA. A keyed reorder and a re-render while an element moves keep the same element and `document.activeElement`. Give focusable content its own accessible markup; layout only animates boxes.
 -   **Crossfade followers.** An exiting crossfade follower is `inert` from the first fade frame, so the pair does not expose a duplicate interactive or accessible target while it crossfades. If focus is inside a live follower (for example after you removed its `inert`), the pair is ended at once: both opacities return, the presence hold releases, the follower exits under presence alone, and `focus-in-follower` is emitted. A follower that has already finished its fade is settled the same way, so it cannot remain an invisible interactive element. The authored `inert` attribute (present or absent, and its value) is saved and restored byte for byte on reversal, unmount, abort and dispose.
--   **Focus inside the follower.** When focus is inside the exiting follower (in the flat tree, through open and closed shadow roots), the crossfade is skipped for that pair: the lead appears at its final layout, the follower exits under presence alone, and `focus-in-follower` is emitted with action `'none'`. This also applies to a focus that arrives during a live fade or to a held follower: the pair is ended and both opacities return. Layout does not set `inert` in this case, because that would take focus away. Move focus to the new surface yourself, as part of the interaction that opened or closed it.
+-   **Focus inside the follower.** When focus is inside the exiting follower (in the flat tree, through open and closed shadow roots), the crossfade is skipped for that pair: the lead appears at its final layout, the follower exits under presence alone, and `focus-in-follower` is emitted with action `'none'` (with the development warning `ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER`). This also applies to a focus that arrives during a live fade or to a held follower: the pair is ended and both opacities return. Layout does not set `inert` in this case, because that would take focus away. Move focus to the new surface yourself, as part of the interaction that opened or closed it.
 -   **Reduced motion.** The accessibility rules are unchanged; [reduced motion](#reduced-motion) only shortens or removes the motion.
 
 For keyboard and screen-reader behavior of a shared open/close, keep the trigger and the close control in the rest of your markup, and move focus when the surface opens or closes. The layout engine's part is to keep the duplicate target out of the tab order and to leave focus where it was.
@@ -305,7 +305,7 @@ A participant with no `LayoutGroup` above it joins an implicit root group, one p
 
 -   `id` namespaces the `layoutId`s of the participants below it (`outer/inner/id`), so two lists with the same ids do not hand off to each other.
 -   `motion` supplies defaults, merged by kind from the outermost group to the participant. A layer that names `type: 'spring'`, `timing` or `type: 'timing'` selects the kind; a kind switch keeps only `delay`; `duration`, `timing` and `bounce` override within the chosen kind. `duration` never switches the kind.
--   Group options are read from the outermost `LayoutGroup` only. A nested group that sets one prints a development warning.
+-   Group options are read from the outermost `LayoutGroup` only. A nested group that sets one warns `ANI_DEV_LAYOUT_NESTED_GROUP_OPTION` in development, once per nested group.
 
 | Group option | Default | Meaning |
 | :--- | :--- | :--- |
@@ -313,7 +313,7 @@ A participant with no `LayoutGroup` above it joins an implicit root group, one p
 | `motion` | — | Defaults merged by kind into every participant's `motion`. |
 | `reducedMotion` | `'jump'` | See [Reduced motion](#reduced-motion). |
 | `threshold` | `1` | Pixels a box must move to animate. |
-| `maxNodes` | `300` | Visible moving elements per flush. Above it, the whole change jumps (`'capped'`). |
+| `maxNodes` | `300` | Visible moving elements per flush, a budget rather than a measured limit. Above it, the whole change jumps (`'capped'`); nothing animates partially. At 80 % of it, development builds warn `ANI_DEV_LAYOUT_MOVER_HEADROOM`, and `stats.lastMovers` and the diagnostics metrics show the headroom. |
 | `maxParticipants` | `2000` | Connected participants. Above it, capture and flush read nothing and the whole change jumps (`'capped'`). |
 | `retain` | `1` | Seconds a removed `layoutId` element's box stays available for a handoff. |
 | `onSnap` | — | `(element, reason) => void` for every element that jumped. The latest prop is always called; each call is isolated. |
@@ -341,12 +341,13 @@ It also behaves differently from the default `'raf'` engine:
 
 ### When a change animates
 
-A commit animates when it renders a participant, a `LayoutGroup` or an `AnimatePresence` of the group: rendering is when the boxes are captured. A change that renders none of them, for example a reorder in a component whose items are memoized, changes the DOM without a capture, so it does not animate. In development, a `MutationObserver` prints one warning per group when that happens.
+A commit animates when it renders a participant, a `LayoutGroup` or an `AnimatePresence` of the group, or a component that calls `useLayoutTrigger()`: rendering is when the boxes are captured. A change that renders none of them, for example a reorder in a component whose items are memoized, changes the DOM without a capture, so it does not animate. In development, the layout engine measures such a change: a participant whose layout box moved by 1 px or more with no capture is reported once per element as [`ANI_DEV_LAYOUT_UNCAPTURED`](/en/docs/errors#ani_dev_layout_uncaptured). Paint-only changes (colors, filters, a custom property feeding only paint, Ani's own `translate`/`scale`/`opacity` writes) cannot move a layout box and never warn; held elements are excluded.
 
-Two fixes:
+Three fixes:
 
+-   Call `useLayoutTrigger()` in the component that owns the state. It captures in that component's render and flushes after its commit, without rendering a participant.
 -   Put the `LayoutGroup` inside the component that owns the state. Every render of that component renders the group.
--   Wrap the change in `useLayoutGroup().update(fn)`. It captures, runs `fn` inside `flushSync`, and flushes.
+-   Wrap an imperative change in `useLayoutGroup().update(fn)`. It captures, runs `fn` inside `flushSync`, and flushes.
 
 ```tsx
 import { useLayout, useLayoutGroup } from '@freestylejs/ani-react/layout'
@@ -527,8 +528,9 @@ group.add(card, { layout: true })
 
 const take = group.take(card) // held; throws unless the element can be driven
 take.move({ x: 12, y: -4 }) // view-space CSS px from the take point
-take.release({ x: 0, y: 900 }) // px/s; default 0
-// take.cancel(): back to the slot with zero velocity
+const result = await take.release({ x: 0, y: 900 }) // px/s; default 0
+// result: 'ended' | 'interrupted' | 'invalidated' | 'disposed'
+// take.cancel(): back to the slot with zero velocity, same kind of promise
 ```
 
 ```tsx
@@ -560,21 +562,42 @@ function Card() {
 ```
 
 The example is only the wiring: pointer capture, `pointerId`, `touch-action`, velocity estimation,
-keyboard operation and announcements belong to your gesture layer. Map `pointercancel` and
+keyboard operation and announcements belong to the gesture, `@freestylejs/ani-gesture` (a
+framework-agnostic pointer session and a numbers-only velocity estimator; the React hook is
+`@freestylejs/ani-react/gesture`) or your own pointer code. Map `pointercancel` and
 `lostpointercapture` to `cancel()`.
 
+-   **Completion.** `release()` and `cancel()` return a promise that resolves once and never
+    rejects: `'ended'` when the landing settled at the layout (or landed at once under reduced
+    motion or a zero-duration jump), `'interrupted'` when a later flush retargeted it or a new
+    `take()` caught it, `'invalidated'` when the hold ended without landing (the element is at its
+    layout), `'disposed'` when the group was disposed. A repeated call returns the same promise.
+-   **Commit, then release.** When the end of the gesture changes the layout (a detent, a reorder,
+    a dismissal), commit that state first and release second, in the same task: start
+    `group.update(commit)` (or the React state change) without awaiting it, then call
+    `handle.release(velocity)`, which lands at the new layout. A release while a capture is open
+    and unflushed starts toward the old layout and is retargeted by the flush; development builds
+    warn `ANI_DEV_DRIVE_RELEASE_ORDER`.
+-   **Translate-only.** The drive poses the element's origin, never a scale. To change size during
+    a gesture, change real CSS size (for example a custom property the element's `width` reads);
+    the hold reads it every frame.
+
 -   **The hold.** The drawn origin is the take point plus the offset every frame, under a scroll, a
-    live ancestor scale, sticky positioning (the element or an ancestor) and a re-layout. The only
-    read a frame adds is one rect per held element, in the clock's read phase before any write; a
-    size change also verifies support and the animated-owned probe: a running CSS animation or
+    live ancestor scale, sticky positioning (the element or an ancestor) and a re-layout. A frame
+    adds one rect read per held element, in the clock's read phase before any write; when that rect
+    moved, the hold also reads the element's integer `offsetLeft`/`offsetTop`
+    (`stats.layoutOffsets`) to tell a re-layout from camera motion, and a re-layout also verifies
+    support and the animated-owned probe: a running CSS animation or
     transition on `translate`/`scale` on the held element, a participant ancestor, or any element in
     the held subtree invalidates with `unsupported-geometry`. A box-preserving 180° rotation/zoom
     that the support check cannot classify is a residual risk: the check may invalidate the hold.
     `stats.rects` counts the reads; `stats.holds` counts every live hold (`held`, `released` and
     `cancelled` until it finishes or is invalidated).
 -   **Size and descendants.** The held element's size keeps its track under one hold-specific
-    tolerance (0.5 px): a supported re-layout is taken into the hold, a sub-threshold difference is
-    snapped, and release always reaches its finish. Its participant descendants ride one inherited
+    tolerance (0.5 px): a supported re-layout that changes the integer layout offsets is taken into
+    the hold, a sub-threshold size difference is snapped, and release always reaches its finish.
+    Because the re-layout test uses integer offsets, a fractional re-layout leaves the drawn origin
+    within 1 CSS px of the take point plus offset, once per re-layout and without accumulating. Its participant descendants ride one inherited
     displacement `h(t)` with their own residuals, so their geometry relative to the held element
     does not depend on how fast `h` decays. The release velocity enters exactly once, through the
     held node's origin track.
@@ -582,25 +605,28 @@ keyboard operation and announcements belong to your gesture layer. Map `pointerc
     still a live hold: the kill switch, abort, cap, removal, support failure and dispose invalidate
     it before the hold clears; only normal landing completion keeps `released`/`cancelled`.
     `release`/`cancel` are terminal and
-    idempotent; a `move` after a terminal state is a no-op with one development warning per handle.
+    idempotent; a `move` after a terminal state is a no-op with one `ANI_DEV_DRIVE_TERMINAL_MOVE`
+    development warning per handle.
     Non-finite offsets and velocities throw `ANI_INVALID_OPTIONS` before any state change. A hold
     invalidated by removal, `ownerDocument` change, `layoutKey`, `dispose()`, `finish()`, the kill
     switch, a failed held read or an internal abort follows that event's rule and stops reading.
     The authored inline style is restored byte for byte. A `take` during a landing settles the old
-    landing at its current drawn box, invalidates the old handle and starts a new hold from it.
+    landing at its current drawn box, invalidates the old handle (its promise resolves
+    `'interrupted'`) and starts a new hold from it.
 -   **Reduced motion.** The held phase is direct manipulation: `move` stays 1:1 and a policy change
     while held never ends the hold. The policy at `release`/`cancel` decides the landing: `'jump'`
     lands at A with no motion, `{ maxDuration }` clamps, `'ignore'` plays in full. A release that
     finds no reduced-motion fit becomes `released` and lands at A (a reduced jump); a refused spring
     emits `spring-timeout` and snaps. A release that finds no fitting path emits the typed
-    `reduced-no-fit` diagnostic and lands at A. Under `'jump'`, a flush while held or landing
+    `reduced-no-fit` diagnostic, warns `ANI_DEV_LAYOUT_REDUCED_NO_FIT` once in development, and
+    lands at A. Under `'jump'`, a flush while held or landing
     settles every descendant residual at its own A. A release with no layout change springs back to
     the slot.
 -   **Ancestor motion.** A trackless participant child that is counter-projected to its own A under
     an animating participant ancestor still reports the ancestor's drawn origin velocity at `take`
-    (P4-C10). A reflowing child whose A moves carries that layout delta through its own track.
--   **Admission and limits.** An exiting crossfade follower is rejected with a `drive-rejected`
-    diagnostic. An element belongs to at most one live group; adding it to a second throws. The
+    A reflowing child whose A moves carries that layout delta through its own track.
+-   **Admission and limits.** `take` of an exiting crossfade follower throws `ANI_INVALID_OPTIONS`
+    with a `drive-rejected` diagnostic and the development warning `ANI_DEV_DRIVE_FOLLOWER_TAKE`. An element belongs to at most one live group; adding it to a second throws. The
     ancestor/descendant hold exclusion is scope-local: a cross-scope nested hold is allowed, and a
     driven cross-scope child does not ride the other group's `h`. Held nodes and their riders count
     as visible movers for `maxNodes`; exceeding it invalidates the holds and reports `'capped'`.
@@ -612,12 +638,12 @@ keyboard operation and announcements belong to your gesture layer. Map `pointerc
 `useLayoutDrive()` returns a dispatcher for the same port. Its `take(element)` routes to the live
 `LayoutGroup` that owns the registered element, otherwise to the implicit root of its document, and
 throws `ANI_INVALID_OPTIONS` when no scope owns it. A StrictMode same-task ref detach and re-attach
-preserves a live hold, just as it preserves registration. The gesture layer maps `pointercancel`
+preserves a live hold, just as it preserves registration. The gesture maps `pointercancel`
 and `lostpointercapture` to `cancel()`, so a cancelled gesture never becomes a release; a
 box-preserving 180° rotation/zoom shares the documented support residual risk above. `dispose()`,
 abort and the kill switch remove the scope's scroll listeners and clock subscription;
 `setMode('animate')` re-arms them so a later handoff still sees an active scroll. Pointer capture
-and the pointer listeners belong to the gesture layer.
+and the pointer listeners belong to the gesture.
 
 ### Reduced motion
 
@@ -657,7 +683,7 @@ Anything the engine cannot animate exactly jumps to its final layout. Each chang
 | The layout runtime's kill switch is on | Every mover jumps, at the next flush and synchronously while running | `'disabled'` |
 | An internal exception aborts a flush or frame | Every owned declaration and the crossfade follower's `inert` are restored byte-identically, holds release, listeners and markers disarm, and every affected element is listed | `'failed'` |
 
-`'unsupported'`, `'capped'` and `'stale'` print one development warning per group, naming the cause. `'culled'`, `'reduced'`, `'disabled'` and `'failed'` stay silent, and `'failed'` is reported through `internal-error`.
+`'unsupported'`, `'capped'` and `'stale'` print one coded development warning per element (or per group for a group-wide condition), naming the cause: `ANI_DEV_LAYOUT_UNSUPPORTED`, `ANI_DEV_LAYOUT_MOVER_CAP` / `ANI_DEV_LAYOUT_PARTICIPANT_CAP`, `ANI_DEV_LAYOUT_STALE`. `'culled'`, `'reduced'`, `'disabled'` and `'failed'` stay silent, except that a reduced-motion release or residual that no path can fit warns once (`ANI_DEV_LAYOUT_REDUCED_NO_FIT`); `'failed'` is reported through `internal-error`.
 
 | `status` | When |
 | :--- | :--- |
@@ -693,7 +719,7 @@ stop()
 
 The kill switch is synchronous in every explicit and implicit group: live tracks finish at identity with their styles restored, P3 crossfade/presence holds finish as a completed fade, drive holds are invalidated and restored, and pending reports resolve `'disabled'` with reason `'disabled'`. Later movers snap `'disabled'`. It is distinct from reduced motion.
 
-`onDiagnostic` returns an unsubscribe. Payloads are built only when a listener exists, so the stream costs nothing when unused; it also works in production builds. Every listener runs after the engine's state is consistent, each inside its own `try`. A throwing listener is reported as `callback-error` to the other listeners only, never back to itself and never recursively, and is rethrown asynchronously in development. `onSnap` runs after the flush's diagnostics and is isolated the same way. A capture begun inside a clock frame prints the §4.1 development warning at capture; the flush that consumes the aged capture emits one `capture-aged` event per reported node (or one element-less event when none is reported).
+`onDiagnostic` returns an unsubscribe. Payloads are built only when a listener exists, so the stream costs nothing when unused; it also works in production builds. Every listener runs after the engine's state is consistent, each inside its own `try`. A throwing listener is reported as `callback-error` to the other listeners only, never back to itself and never recursively, and is rethrown asynchronously in development. `onSnap` runs after the flush's diagnostics and is isolated the same way. A capture begun inside a clock frame warns `ANI_DEV_LAYOUT_IN_FRAME_CAPTURE` at capture; the flush that consumes the aged capture emits one `capture-aged` event per reported node (or one element-less event when none is reported).
 
 ```ts
 import type { SnapReason } from '@freestylejs/ani-layout'
@@ -727,14 +753,18 @@ interface LayoutDiagnostic {
         readonly rectReads: number
         readonly styleReads: number
         readonly springSettleMs: number | null
+        readonly movers: number // visible movers this flush planned (0 outside a flush)
+        readonly maxNodes: number // the group's mover budget; headroom = maxNodes - movers
     }
     readonly error?: unknown
 }
 ```
 
+Development warnings use one coded channel: `[ANI_DEV_…] message <docs url>`, printed once per (code, element), or per handle, group or document for a warning that concerns no single element. Each code has an entry in the [error reference](/en/docs/errors). Production builds print nothing to the console; the diagnostics stream above is the production channel. The development checks (an uncaptured layout change, a non-translating ancestor transform, a viewport-fixed descendant inside a participant) read outside `stats`, so production read counts are unchanged.
+
 A flush and every frame callback run inside one transactional boundary. On an internal exception the engine restores every owned declaration and the crossfade follower's `inert` byte-identically, cancels browser animations, clears pending writes, invalidates holds, releases presence holds, disarms the frame marker and listeners, stops the clock subscription, resolves every affected report `'failed'` and emits `internal-error` with action `'abort'`. A failed report lists only the participants the transaction touched and the affected run nodes; the style and `inert` restore remains conservative for the whole scope. `flush()` never rejects.
 
-`focus-in-follower` is a diagnostic, not a jump: no element is added to `snapped` and `onSnap` is not called. It is emitted when the crossfade is skipped because focus is inside the exiting follower (see [Accessibility](#accessibility)).
+`focus-in-follower` is a diagnostic, not a jump: no element is added to `snapped` and `onSnap` is not called (development builds also warn `ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER`). It is emitted when the crossfade is skipped because focus is inside the exiting follower (see [Accessibility](#accessibility)).
 
 Invalid options (an unknown key, a negative duration, an anchor outside 0–1, a stateful timing) throw a `TypeError` or `RangeError` with the code `ANI_INVALID_OPTIONS` when they are passed, never inside a frame.
 
@@ -743,14 +773,15 @@ Invalid options (an unknown key, a negative duration, an anchor outside 0–1, a
 -   The default `'raf'` layout engine runs on the main thread, on Ani's clock, so it does not advance on screen while the main thread is blocked. The optional [WAAPI engine](#compositor-engine) is the gated compositor-smooth exception.
 -   The drive seam ([Direct manipulation](#direct-manipulation)) is layout's side only: pointer
     capture, `pointerId`, `touch-action`, velocity estimation, keyboard operation and announcements
-    belong to your gesture layer. A re-render during a track is not a drive hold.
+    belong to the gesture (`@freestylejs/ani-gesture` or your own pointer code). A re-render during a track is not a drive hold.
 -   Capture reads the DOM during render. These are reads only, but when styles changed since the last layout they force one.
--   A change that renders no participant, `LayoutGroup` or `AnimatePresence` does not animate (see [When a change animates](#when-a-change-animates)).
+-   A change that renders no participant, `LayoutGroup`, `AnimatePresence` or `useLayoutTrigger()` caller does not animate (see [When a change animates](#when-a-change-animates)).
+-   A held element re-laid out by a fraction of a pixel is drawn within 1 CSS px of its held point (integer layout offsets; once per re-layout, no accumulation).
 -   Text inside an element that scales is re-rasterized and can look soft until the animation ends. Use `layout: 'position'` on text.
 -   A change of your own `translate` or `scale` during a run applies when the run ends, as one jump.
 -   A presence `transform` that animates during a layout run moves the element and its participants on top of their layout motion.
 -   A size channel whose carried velocity would take it below one pixel loses that part of the velocity; the channel still reaches its target.
--   Not supported: 3D transforms, rotation and skew, SVG and inline elements, pointer capture and velocity estimation (the gesture layer owns those; layout provides the drive seam), scroll-linked layout without a scroll driver, shadow correction and curved paths.
+-   Not supported: 3D transforms, rotation and skew, SVG and inline elements, pointer capture and velocity estimation (`@freestylejs/ani-gesture` or your own pointer code owns those; layout provides the drive seam), scroll-linked layout without a scroll driver, shadow correction and curved paths.
 
 ### Vanilla API
 
@@ -790,8 +821,8 @@ group.dispose()
 | `update(mutate)` | `capture()`, `mutate()`, `flush()`. A throwing `mutate` discards the capture and rethrows. |
 | `take(element)` | Starts a direct-manipulation hold and returns its handle; see [Direct manipulation](#direct-manipulation). |
 | `finish()` | Jumps every running animation to its end. |
-| `dispose()` | Cancels everything and restores every style the group wrote. |
-| `stats` | `{ captures, reads, rects, offsets, styles, layoutOffsets, probes, parents, tracks, holds }`: `reads` is `rects + offsets + styles + layoutOffsets` (rects, layout-size pairs, computed styles and held rebase/support reads); `probes` counts the one-time scroll-anchoring probe, `parents` the `offsetParent` reads of the viewport-fixed test. |
+| `dispose()` | Cancels everything and restores every style the group wrote. `disposed` is `true` afterwards. |
+| `stats` | `{ captures, reads, rects, offsets, styles, layoutOffsets, probes, parents, tracks, holds, lastMovers }`: `reads` is `rects + offsets + styles + layoutOffsets` (rects, layout-size pairs, computed styles and held rebase/support reads); `probes` counts the one-time scroll-anchoring probe, `parents` the `offsetParent` reads of the viewport-fixed test; `lastMovers` the visible movers the last flush planned. Development checks read outside `stats`. |
 
 `createLayoutGroup(options?)` takes the group options of the table in [Groups](#groups) plus `motion`. `createPresence(element, motion, options?)` is the presence handle behind `usePresence`: `enter()`, `exit()` and `dispose()`. A participant inside an exiting presence element takes part in a `layoutId` crossfade.
 
@@ -823,10 +854,10 @@ unshare()
 
 Use layout animation, not View Transitions, for reorders, accordions, toasts and anything that can be interrupted.
 
-### Migrating from the 0.1/0.2 surface
+### Migrating from the 0.1 surface
 
 The old 0.1.0 surface was never published; 0.2.0 replaces it with no shim, alias, compatibility
-layer or legacy bridge. Code written against the earlier surface must change:
+layer or bridge. Code written against the earlier surface must change:
 
 -   **No page boxes.** The old surface assumed page coordinates and scroll markers. Each flush now
     plans in its own view space and moves kept tracks by their rest displacement. There is no
@@ -848,19 +879,8 @@ layer or legacy bridge. Code written against the earlier surface must change:
 
 ### Release status and evidence
 
-The P5 evidence body records the engine geometry/script qualification history: `.trace/ani_ios_production/p5_bench.md`; it does **not** by itself earn an iOS native-device claim.
-is a final TRIBUNAL PASS on the D9 instrument in `ARCHITECTURE.md` §11.5, after the P0–P4 evidence
-body and every carried tribunal defect was closed. The full report is
-`bench/layout/iteration-12/pre-fix/report.json` at code `f552728`; the D13 independent repeat is
-`pre-fix/cost-repeat-3.json`; the final code `ea1475c` adds the lifecycle fix covered by the
-final-source browser suite. The claim is bounded Chromium/WebKit Playwright evidence under
-D5/D8–D13, not iOS-device or Mobile Safari certification. A report with a mismatched fingerprint,
-a skipped scene, a missing metric or a weakened tolerance is not a pass.
+Ani claims what its current gates prove: the deterministic browser rows of the layout contract in Chromium and WebKit (Firefox runs nightly for the scroll-anchoring fallback and is advisory elsewhere), and the unit suites. It makes no iOS-device or Mobile Safari claim: the device qualification record is BLOCK until real-device presentation and input evidence exists. Production-mode browser proxies are wall-clock evidence that advises; they bundle the package sources with production defines until they run against the packed artifact, and they say so in their output.
 
-Cost evidence follows D12/D13: Chromium decides G9/G11/G12; WebKit cost rows are BLOCK/advisory
-while its frame/scoring/shape/status rows decide. The recorded 1-minute load may be above the
-retired D9 `<1.0` pin; under D13 it is controlled-load evidence, not by itself an advisory reason.
-P5 requires two independent five-run Chromium cost invocations (a full combined report plus a
-cost-only repeat) with G11 ≤ 2× and G9/G10/G12 green.
+The layout bench's cost rows are wall-clock evidence and advise. They decide only on the pinned instrument, whose OS has since been updated, so cost reports are advisory until it is re-pinned. A report with a mismatched fingerprint, a skipped scene, a missing metric or a weakened tolerance is not a pass.
 
 See the live [Layout Showcase](/en/docs/showcase/layout).

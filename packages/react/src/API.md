@@ -2,7 +2,7 @@
 
 These React hooks integrate the `@freestylejs/ani-core` animation engine with React. Element styling goes through the core (`bind`, `bindAt`, `machine.bind`, `follower.bind`), so frames are written to the DOM without rendering the component. DOM events are React's job: use `onClick` and friends and call the timeline from there.
 
-**Ownership:** a primitive that receives a timeline, group or machine never disposes it. A creating primitive (`useTimeline`, `useAniStates`, `useFollow`) owns its **committed** object and disposes it when the component unmounts or a replacement commits. Speculative renders cannot replace the committed owner. StrictMode effect reconnection re-creates a disposed object.
+**Ownership:** a primitive that receives a timeline, group or machine never disposes it. A creating primitive (`useTimeline`, `useAniStates`, `useFollow`) owns its **committed** object and disposes it when the component unmounts or a replacement commits. Speculative renders cannot replace the committed owner. Disposal on unmount is deferred by one microtask: StrictMode's synchronous effect disconnect and reconnect cancels it, so the committed object keeps its identity and is never disposed by the replay. A dependency change disposes the previous object synchronously when the replacement commits. A hide longer than one microtask (React 19 `<Activity>`, a Suspense re-hide) disposes the object, and the reveal re-creates it from its initial value: correct, but not identity-preserving. `dispose()` is final; every owned object exposes a read-only `disposed`, for continuations that cannot key on identity.
 
 **Pure construction:** factories run during render and must be pure, discard-safe constructors. Return an inert Ani timeline/group/follower/clock (or an equivalently inert object); do not start playback, subscribe, attach listeners, allocate external resources, or mutate the DOM in the factory. Start that work in a ref callback, effect, or event handler after commit. React may discard an uncommitted construction without calling `dispose()`, including Suspense, abandoned updates, StrictMode render replay, and SSR. Such constructions must therefore require no external cleanup. No compatibility mode permits resource acquisition during render.
 
@@ -28,7 +28,7 @@ function useTimeline<T extends { dispose(): void }>(
 ): T
 ```
 
-Constructs an inert candidate on the first render. For unchanged committed dependencies, returns the same committed instance with its progress intact, even if an intervening speculative dependency change suspends and is abandoned. A changed dependency creates a render candidate; only a successful commit retires the preceding object. Disposes committed objects on unmount or replacement. Under StrictMode effect replay, a disposed instance is re-created and the component renders again with it. The pure-construction rule above applies to all candidates; `dispose()` is not a render-abort callback.
+Constructs an inert candidate on the first render. For unchanged committed dependencies, returns the same committed instance with its progress intact, even if an intervening speculative dependency change suspends and is abandoned. A changed dependency creates a render candidate; only a successful commit retires the preceding object. Disposes committed objects on unmount (one microtask later) or on replacement (synchronously). Under StrictMode effect replay the committed instance stays the same object and is not disposed. The pure-construction rule above applies to all candidates; `dispose()` is not a render-abort callback.
 
 ```tsx
 const timeline = useTimeline(() =>
@@ -133,9 +133,31 @@ function useFollow<G extends Record<string, number>>(
 }
 ```
 
-Owns the follower (`follow`); `initial` and `options` are read on the first render only. `ref` binds the element with `follower.bind`; `style` is built from `initial`. `follower` is stable (StrictMode re-creates it once in development) and disposed on unmount.
+Owns the follower (`follow`); `initial` and `options` are read on the first render only. `ref` binds the element with `follower.bind`; `style` is built from `initial`. `follower` is one object for the component's lifetime (StrictMode's effect replay keeps it) and is disposed one microtask after unmount.
 
 ```tsx
 const { ref, style, follower } = useFollow({ translateX: 0 })
 // onPointerMove={(e) => follower.set({ translateX: e.clientX })}
 ```
+
+---
+
+## Layout (`@freestylejs/ani-react/layout`)
+
+The layout entry is optional (peer `@freestylejs/ani-layout`). Its contract is `packages/layout/ARCHITECTURE.md` §7.3; the guide is the Layout page of the documentation site.
+
+| Hook / component | Purpose |
+| :--- | :--- |
+| `useLayout(options?)` | Mark an element as a layout participant; returns a ref callback (`options.ref` composes another ref). |
+| `<LayoutGroup>` | Scope options (`clock`, `motion`, `reducedMotion`, `threshold`, `maxNodes`, `maxParticipants`, `retain`, `onSnap`, `engine`) and a `layoutId` namespace (`id`). Renders no DOM. A nested group joins the outermost group's scope; setting a scope option on it warns `ANI_DEV_LAYOUT_NESTED_GROUP_OPTION`. |
+| `useLayoutGroup()` | `{ update(fn), finish() }`: `update` runs `capture()` → `flushSync(fn)` → `flush()` for an imperative change. |
+| `useLayoutTrigger()` | Makes the calling component's commits animate the scope without rendering a participant: it captures in render and flushes from a layout effect. Use it in a state owner that renders no participant, group or `AnimatePresence`. |
+| `useLayoutDrive()` | A dispatcher: `take(element)` routes to the scope that owns the element. `release()`/`cancel()` return `Promise<'ended' \| 'interrupted' \| 'invalidated' \| 'disposed'>`. |
+| `<AnimatePresence initial? mode? custom? onExitComplete?>` | Keeps departing children mounted until their exit finishes. `mode` is `'sync'`, `'popLayout'` or `'wait'`. `custom` is data passed to every child's `usePresence().custom`, including a departing child whose props are frozen (use it for an exit direction that depends on the change that removed the child). |
+| `usePresence(motion, options?)` | `{ ref, style, isPresent, custom }` for one element's enter and exit. |
+| `usePresenceControl(options?)` | `{ isPresent, safeToRemove }` for a hand-written exit. |
+
+**Trigger contract.** A commit animates when it renders the group, an `AnimatePresence`, any participant of the scope, or a component calling `useLayoutTrigger()`. A layout change that no capture covered is reported in development by `ANI_DEV_LAYOUT_UNCAPTURED` (a participant's layout box moved by 1 px or more); its remedy is `useLayoutTrigger()` in the component that owns the state, a `LayoutGroup` inside it, or `useLayoutGroup().update(fn)`.
+
+**Warnings.** Every development warning is coded (`[ANI_DEV_…] message <docs url>`, see the error reference) and printed once per (code, element). Production builds print none.
+

@@ -52,15 +52,20 @@ objects here; start playback, subscriptions and external-resource acquisition in
 ref callback, effect or event instead. React may discard a candidate render without
 an effect or disposal callback. An abandoned dependency render never replaces the
 still-committed timeline or loses its progress. Only committed replacement/unmount
-retires an owned object; StrictMode effect reconnection re-creates a disposed one.
+retires an owned object. Unmount disposal is deferred one microtask, so StrictMode's synchronous
+effect reconnection keeps the committed object (same identity, never disposed by the replay); a
+dependency change disposes synchronously; a hide longer than a microtask (`<Activity>`, a Suspense
+re-hide) disposes it, and the reveal re-creates it from its initial value. Owned objects expose a
+read-only `disposed`.
 See `src/API.md` for the single ownership contract.
 
 ## Layout animation
 
 `@freestylejs/ani-react/layout` animates layout changes on commits that render a participant,
-group or presence owner. Adapter 2.0.0 needs the optional peer `@freestylejs/ani-layout` `^0.2.0`
-and uses its typed `captureAdded` lifecycle directly. Upgrade the pair together; the old 0.2.x
-symbol protocol has no fallback. The base React entry does not require layout:
+group, presence owner or `useLayoutTrigger()` caller. It needs the optional peer
+`@freestylejs/ani-layout` (`^0.2.0`) and uses its typed `captureAdded` lifecycle directly. Upgrade
+the pair together; there is no symbol-protocol fallback. The base React entry does not require
+layout:
 
 ```sh
 npm install @freestylejs/ani-layout
@@ -116,18 +121,20 @@ full engine contract.
 
 ### Trigger contract
 
-A commit animates when it renders a participant, a `LayoutGroup` or an `AnimatePresence`: that
-render captures the before-boxes, and one microtask per group flushes after the commit's layout
-effects, before paint. A change that renders none of them (for example, a reorder under memoized
-children) changes the DOM without a capture and does not animate; a development-only
-`MutationObserver` prints one warning per group.
+A commit animates when it renders a participant, a `LayoutGroup`, an `AnimatePresence` or a
+component that calls `useLayoutTrigger()`: that render captures the before-boxes, and one
+microtask per group flushes after the commit's layout effects, before paint. A change that renders
+none of them (for example, a reorder under memoized children) changes the DOM without a capture
+and does not animate. In development the layout engine measures it: a participant whose layout
+box moved by 1 px or more with no capture is reported once per element as
+`ANI_DEV_LAYOUT_UNCAPTURED`.
 
-Two fixes:
+Three fixes:
 
-- Put the `LayoutGroup` inside the component that owns the state, so that component's render
-  renders the group.
-- Wrap the change in `useLayoutGroup().update(fn)`. It captures, runs `fn` in `flushSync` and
-  flushes, and resolves the layout report.
+- Call `useLayoutTrigger()` in the component that owns the state.
+- Put the `LayoutGroup` inside that component, so its render renders the group.
+- Wrap an imperative change in `useLayoutGroup().update(fn)`. It captures, runs `fn` in
+  `flushSync` and flushes, and resolves the layout report.
 
 `useLayoutGroup()` returns the nearest group's controls: `update(fn)` and `finish()`. Under
 `StrictMode`, replayed renders, effects and ref callbacks keep one group and each participant's
@@ -153,10 +160,13 @@ function Card() {
             ref={ref}
             onPointerDown={(event) => {
                 const handle = drive.take(event.currentTarget)
-                // the gesture layer owns pointer capture, pointerId,
-                // touch-action, velocity estimation, keyboard operation and
-                // announcements; layout owns the held styles
-                handle.release({ x: 0, y: 0 })
+                // @freestylejs/ani-gesture (or your pointer code) owns
+                // pointer capture, pointerId, touch-action, velocity
+                // estimation, keyboard operation and announcements;
+                // layout owns the held styles
+                void handle.release({ x: 0, y: 0 }).then((result) => {
+                    // 'ended' | 'interrupted' | 'invalidated' | 'disposed'
+                })
             }}
         />
     )
@@ -164,7 +174,10 @@ function Card() {
 ```
 
 A hold survives a StrictMode same-task ref detach/re-attach. Map `pointercancel` and
-`lostpointercapture` to `cancel()`, so a cancelled gesture never becomes a release. The drive is
+`lostpointercapture` to `cancel()`, so a cancelled gesture never becomes a release. When the end
+of the gesture changes the layout (a detent), commit that state first and release second in the
+same event; a release while a capture is open and unflushed warns `ANI_DEV_DRIVE_RELEASE_ORDER`.
+The drive is translate-only; a size change is real CSS size. The drive is
 not available on `engine: 'waapi'` except for the kill switch's invalidated handle.
 
 ### Presence
@@ -173,6 +186,10 @@ not available on `engine: 'waapi'` except for the kill switch's invalidated hand
 its children; each child that should animate calls `usePresence(motion)`. `mode` is `'sync'`
 (default), `'popLayout'` (the exiting child leaves the flow at once, so siblings move from the
 first frame) or `'wait'` (the enter waits for the exit).
+
+`AnimatePresence` also takes `initial` (`false` skips the first enter), `custom` (data every
+child reads from `usePresence().custom`, including a departing child whose props are frozen) and
+`onExitComplete(key)`.
 
 `usePresence(motion, options?)` returns `{ ref, style, isPresent, custom }`. The motion has
 `present`, a required `exit`, and optional `enter` and `initial`. Spread `style` after your own
@@ -187,7 +204,7 @@ presence, accessibility and shared-element contracts.
 
 ### Migrating the layout entry
 
-This entry replaces the unreleased 0.1/0.2 layout surface with no bridge or alias. The React
+This entry replaces the earlier pre-release layout surface with no bridge or alias. The React
 changes are: `useLayout` now accepts all `LayoutOptions` (not only `layout` and `layoutId`);
 `layout: 'box'` / `'preserve-aspect'` are gone (`layout: true` plus `radius: true` replaces box);
 `useLayoutGroup().update()` resolves `LayoutReport` (`{ status, snapped }`), not a `LayoutResult`
@@ -196,12 +213,10 @@ The vanilla migration table is in the layout README.
 
 ### Release status
 
-The iOS-native-grade claim is **earned** by the P5 evidence body:
-`.trace/ani_ios_production/p5_bench.md` is a final TRIBUNAL PASS on the D9 instrument, with the
-full report and the D13 repeat recorded in `bench/layout/iteration-12/pre-fix/`. The adapter's
-React layout rows are part of that evidence. The claim is bounded Chromium/WebKit Playwright
-evidence, not iOS-device certification. The layout README carries the evidence contract, D12/D13
-cost rules and the certification commands.
+The adapter claims what its current gates prove: the React layout rows of the browser suite in
+Chromium and WebKit (React 18.3 and 19) and the unit suites. It makes no native-device claim; the
+device qualification record is BLOCK until real-device evidence exists. The layout README carries
+the evidence contract and the bench commands.
 
 ## Documentation
 

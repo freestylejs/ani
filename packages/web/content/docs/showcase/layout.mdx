@@ -27,7 +27,7 @@ and browser callback cadence do not certify physical iOS display or touch latenc
 
 - **Shuffle.** Reorder the array; every tile moves from where it is drawn.
 - **Drag to reorder.** `useLayoutDrive()` takes the row, moves its held origin 1:1, and releases
-  it with the gesture's velocity into its latest slot. The gesture layer owns pointer identity,
+  it with the gesture's velocity into its latest slot. The showcase's gesture code owns pointer identity,
   capture, cancellation and keyboard reorder; layout is the only position writer.
 - **To-do list.** Add, tick and remove under `AnimatePresence mode="popLayout"`.
 - **Stacked notifications.** A collapsed stack that fans out into a list.
