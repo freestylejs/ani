@@ -46,6 +46,7 @@ const MODULES = [
     'layout_drive',
     'layout_s4',
     'layout_alloc',
+    'layout_soak',
     'react_layout',
     'acceptance',
     'showcase',

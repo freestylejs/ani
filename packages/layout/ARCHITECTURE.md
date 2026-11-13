@@ -1493,6 +1493,24 @@ the pair's clamped timeline is the lead's: the follower and the participants cou
 through it draw at that track for the whole fade, so a per-participant clamp never moves a layer of
 the pair to a different timeline.
 
+### 9.5 Retention
+
+A scope keeps no participant, and so no element, past these points:
+
+| When | What the scope still holds of a participant that left |
+|---|---|
+| it leaves (`remove`, document mismatch) | the open capture and the participant tree only, for the flush that consumes the departure, which needs its scroll containers (§5.8). A support pass that holds it can never verify again (§4.1: the registry no longer yields it), so it is dropped at once, which changes no outcome. |
+| that flush ends | nothing. Its capture is consumed, the participant tree is rebuilt without it, and it is deleted from both capture-scratch slots and from the layer memo of a finished frame. |
+| the last participant leaves, or `dispose()` | nothing at all. Every scratch and cache is released, so a disposed group that the application still references keeps no element alive, even when it is disposed mid-run. |
+
+A `layoutId` lead that leaves keeps its last presented box, velocity, radius and scroll containers
+(not the element itself) for `retain` seconds (§5.8). Gate: browser `layout_soak` (Chromium).
+`ENGINE` runs 3 000 mount/unmount/reorder cycles on one group, then a departure at rest, the last
+departure, and a mid-run `dispose()`. `REACT` runs 900 StrictMode commits through the adapter, then
+the last item leaving and the root unmounting. Both assert zero detached participant elements at
+each point (heap snapshot), unchanged DOM node and listener counts across the churn, and a heap
+plateau. A mutant of each release step fails it.
+
 ## 10. WAAPI engine (`engine: 'waapi'`)
 
 An explicit group option, for flat moves that must stay smooth while the main thread is blocked.
