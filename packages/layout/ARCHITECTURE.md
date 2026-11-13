@@ -1621,23 +1621,94 @@ track's velocity.
 
 ### 11.3 Fuzz and mutation
 
-**Model-based fuzzing.** A pure model of the scope's lifecycle generates seeded event sequences:
-capture, frame markers, flush, presented and unpresented scroll, browser layout change, detach and
-re-add, document change, `layoutKey` change, take, move, release, cancel, reduced-motion toggles,
-the kill switch, visibility changes and injected exceptions. Properties: no NaN; B equals the box
-of a capture read in the flush's rendering interval, or the node is reported snapped; no read after
-the first write in a batch; one writer per property; every listener, marker and subscription is
-released when idle; every presence and drive handle reaches a terminal state and every drive
-completion promise resolves; every report resolves; styles and `inert` restore byte-identically.
-The drive operations are generated in every context of the alphabet (all pairs of operations, plus
-a seeded nightly run with shrinking), so a hold meets every other event.
+**Seeded fuzz (`layout_ops:FUZZ`, browser).** A pure model of the scope's lifecycle generates
+seeded event sequences: capture, frame markers, flush, presented and unpresented scroll, browser
+layout change, detach and re-add, document change, `layoutKey` change, reduced-motion toggles, the
+kill switch, visibility changes and injected exceptions. Properties: no NaN; B equals the box of a
+capture read in the flush's rendering interval, or the node is reported snapped; no read after the
+first write in a batch; one writer per property; every listener, marker and subscription is
+released when idle; every presence handle reaches a terminal state; every report resolves; styles
+and `inert` restore byte-identically. The fuzz has no drive operations: holds are the sequence
+tier's (below).
+
+**The split (ruling R-C).** The seeded fuzz keeps the scope's lifecycle events (scroll, detach and
+re-add, document change, injected exceptions); the sequence tier owns the participant operations,
+the drive operations (`take`, `move`, `release`, `cancel`) among them, and the operations the fuzz
+never had (`strict`, `hidden`, `key` against holds and handoffs). A rule about a flush with a hold
+(§4.3's read-before-write, the one-writer rule of §9.2) is therefore pinned by the sequence rows
+(I4, I5, I7), not by FUZZ alone.
+
+**Model-based sequence testing (P2 2.A).** A reference model of the participant state product
+(registration, motion, hold, presence, identity, ancestry) decides which ops are enabled and repairs
+every generated sequence into a contract-obeying one (a capture before every layout commit, a flush
+before every frame; a held node's own resize stays bare, §5.10). The executors run on the manual
+clock against the real scope: jsdom with the rect model (logic, and a geometry pre-signal), and
+Chromium and WebKit on real layout (`layout_seq`, which certifies geometry).
+
+- *Op alphabet.* Commits `c.style` (paint-only, uncaptured), `c.class` (height), `c.resize`
+  (width in place), `c.move` (reorder), `c.centred` (move and resize); `capture` (an empty
+  commit); frames `f60`, `f120` and `jank` (one 120 ms frame); `take`, `move`, `release(v)` with
+  `v` ∈ {0, (200, −100), (2000, 1000)} px/s, `cancel`; `enter`, `exit` (presence); `mount`,
+  `unmount` (a `layoutId` node, a retained handoff); `handoff` (presence exit of the lead and a new
+  lead, with a nested shared rider, in one commit); `strict` (the next React mount under
+  StrictMode); `scale` (a non-participant ancestor's `scale`, an unsupported map with its documented
+  degradation); `reduced`, `kill`, `hidden` (clock visibility) and `key` (`layoutKey`). Presented
+  and unpresented scroll, document change, detach and re-add, and injected exceptions stay in the
+  seeded fuzz above.
+- *Contexts and pair matrix.* Every ordered pair (a, b) of a context's alphabet runs at two offsets,
+  b in the same task as a and b mid-track (seven 60 Hz frames later), each after the model's
+  minimal prefix for a, then to idle. K1 flat siblings, timing motion (18 symbols: all commits,
+  `capture`, three frames, four drive ops, `scale`, `reduced`, `kill`, `hidden`, `key`); K2 a
+  parent with riders (16: K1 without `scale` and `hidden`); K3 a shared `layoutId` pair with a nested
+  shared rider, spring motion (15: `c.style`, `c.resize`, `c.centred`, `capture`, `f60`, `jank`, four
+  drive ops, `exit`, `handoff`, `reduced`, `kill`, `key`); K4 presence and a retained handoff (14:
+  `c.style`, `c.class`, `c.move`, `capture`, `f60`, `f120`, `take`, `release`, `enter`, `exit`,
+  `mount`, `unmount`, `reduced`, `kill`); K5 React 19 with an `AnimatePresence` before the first
+  participant (16: `c.style`, `c.class`, `c.resize`, `c.move`, `f60`, `jank`, `take`, `move`,
+  `release`, `enter`, `exit`, `mount`, `unmount`, `strict`, `reduced`, `kill`); K6 a React 18.3
+  tree hydrated from its server markup (7: `c.class`, `c.resize`, `f60`, `take`, `move`,
+  `release`, `kill`), in the browser only (`layout_seq_r18`: vitest cannot load React 18 beside
+  React 19). The browser tier runs the geometric pairs (commits that change layout, frames, drive
+  ops, `exit`, `handoff`) of K1–K3 at the mid-track offset.
+- *Seeded sequences.* Seed `s` runs vanilla context `s mod 4` (0 K1, 1 K2, 2 K3, 3 K4; the
+  browser tier runs the same seeds in the same contexts), and K5 runs the seeds with `s mod 4 = 0`;
+  8–30 ops drawn from the model's enabled set, each seed twice (I9). `ANI_SEQUENCE_SEEDS` is 200 on
+  PR and main and 10,000 in the nightly job (decision P-RUNS); `ANI_SEQUENCE_SEED=n` replays one
+  seed. Every run has zero retries: a flaky row is a harness defect. A failure is shrunk by delta debugging (same invariant, same participant) and printed as a
+  paste-ready `row(ctx, ops)`.
+- *Invariants.* I1 shared-pair coverage `1 − (1 − α_lead)(1 − α_follower)` ≥ 0.99 with the
+  follower drawn at its lead's box (0.5 px); I2 the three frames after a re-plan (a commit from rest
+  or from a running track, a release, a handoff) follow an independent piecewise oracle seeded only
+  by the painted box, the release velocity or its own still-matching segment, with the time origins
+  of §4.5 (a first update from rest capped at one ordinary frame, the clock's latest frame gap of
+  at most 50 ms), and an enter's first frame is its t = 0 through the presence resolver; I3 at most one
+  visible non-follower per `layoutId`; I4 no `capture-less-flush` or `capture-aged`, and (jsdom)
+  no flush reads layout (rect, offset or computed style) after its first write (§4.3); I5 at idle and
+  after dispose the CSSOM serialization of each element equals that of the author's declarations
+  alone (presence-animated declarations set aside); I6 handle states and `stats.holds` follow the
+  model (a hold handed off in its own task ends `invalidated` at that flush, a landing ends by its
+  oracle settle time); I7 the warnings and diagnostics are exactly those the model predicts (none,
+  or the documented degradations of `kill` and `scale`), and in jsdom I7b the uncaptured-change
+  check measures nothing for an Ani paint-only frame; I8 a held node is drawn at take point +
+  offset (1 px), at its presented size when no size track runs, and a resting rider keeps its layout
+  offset from its held parent; I9 a seed replays to the same observation log.
+- *Findings.* A disagreement the model holds against the engine is recorded with its minimized row
+  (`sequence/findings.ts`, one `it.fails` row each) and recognized precisely, so the tiers stay a
+  gate for everything else. A finding that aborts or desynchronizes the run (F2, F4) explains what
+  follows it in that run. A hang cannot be observed in-process: its shapes are kept out of the
+  model's enabled set (F5: in the nested scenes K2 and K3 one hold or landing at a time, no
+  layout commit of a nested node beside one, no take after a key of a nested or shared node;
+  `model.ts` `f5`), its row asserts that guard, and a watchdog thread (`watchdog.ts`) turns any
+  other hang into a printed `HANG` row that ends the run. The guards are removed with the engine
+  fix; a finding's own row runs without them.
 
 **Mutation tests**, each of which must fail a named row: consume an aged capture; skip the frame
 marker; use the predicted box instead of the measured one; drop the layout-size check; ignore
 `scrollend`; skip cleanup on abort; a track's first update advances by 0 regardless of its origin
 (a release of a drawn hold, a from-rest track; L-DRIVE-1 and the frame-continuity rows);
-merge motion field by field. In addition, reverting any one of the fixes L1–L8 of the
-production-grade evaluation must fail at least one generated property of the fuzz.
+merge motion field by field. In addition, a semantic mutant of each of the fixes L1–L8 of the
+production-grade evaluation (for L4, L5 and L7, of the development check that replaced them) must
+fail at least one generated property of the sequence tier.
 
 ### 11.4 Spikes and their shipped fallbacks
 

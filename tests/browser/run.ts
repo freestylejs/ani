@@ -53,6 +53,8 @@ const MODULES = [
     'waapi',
     'ios_beds',
     'fp_corpus',
+    'layout_seq',
+    'layout_seq_r18',
     'react_layout_r18',
     'acceptance_r18',
     'acceptance_rc',
@@ -64,6 +66,7 @@ const MODULES = [
  */
 const VARIANTS: Partial<Record<(typeof MODULES)[number], BrowserVariant>> = {
     react_layout_r18: { react18: true },
+    layout_seq_r18: { react18: true },
     acceptance_r18: { react18: true },
     acceptance_rc: { compiler: true },
     acceptance_r18c: { react18: true, compiler: true },

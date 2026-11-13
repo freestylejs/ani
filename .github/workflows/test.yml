@@ -112,6 +112,8 @@ jobs:
     env:
       ANI_PROPERTY_RUNS: 500
       ANI_ORDERING_FULL: 1
+      # P2 2.A: seeded op sequences of the layout model (decision P-RUNS)
+      ANI_SEQUENCE_SEEDS: 10000
     steps:
       - uses: actions/checkout@v4
         name: Checkout
@@ -139,3 +141,6 @@ jobs:
         run: |
           pnpm exec vitest run packages/react/src/layout/__tests__/ordering_matrix.test.tsx
           pnpm exec vitest run --config packages/react/vitest.react18.config.mts packages/react/src/layout/__tests__/ordering_matrix.test.tsx
+
+      - name: Layout sequence tests (10 000 seeds)
+        run: pnpm exec vitest run packages/layout/src/__tests__/sequence packages/react/src/layout/__tests__/seq_react.test.tsx
