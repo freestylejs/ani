@@ -2,7 +2,14 @@
  * The layout scope: registry, capture epochs, flush, runs and lifecycle
  * (§4, §5.5, §5.6, §9). The public `LayoutGroup`.
  */
-import { type Clock, DEV, defaultClock } from '@freestylejs/ani-core'
+import {
+    type AniDevWarningCode,
+    type Clock,
+    DEV,
+    defaultClock,
+    devKey,
+    devWarn,
+} from '@freestylejs/ani-core'
 import {
     ANCHOR_PROPERTY,
     adoptAuthored,
@@ -390,8 +397,6 @@ interface DriveHold {
     readonly rides: Set<Participant>
     /** Why a held read failed, when it did: a diagnostic, then invalidation. */
     invalidReason: 'unsupported' | null
-    /** A development warning was printed for a `move` after a terminal state. */
-    warnedMove: boolean
     /** Reused per-frame override object (one allocation per hold). */
     override: { box: Mutable<Box>; velocity: Mutable<Box> } | null
 }
@@ -1163,7 +1168,8 @@ export function createLayoutGroup(
     const leads = new Map<string, Participant>()
     /** Drawn boxes and velocities of leads removed within `retain` seconds. */
     const retained = new Map<string, Retained>()
-    const warned = new Set<string>()
+    /** This scope's identity in development-warning keys (§7.5). */
+    const devSubject: object = {}
     /** Every read the engine makes, counted where it is made (§7.1). */
     const stats = {
         captures: 0,
@@ -1384,11 +1390,17 @@ export function createLayoutGroup(
     }
     const unregisterRuntimeScope = registerRuntimeScope(runtimeScope)
 
-    function warn(kind: string, message: string): void {
-        if (!DEV || warned.has(kind)) return
-        warned.add(kind)
-        // biome-ignore lint/suspicious/noConsole: development warning
-        console.warn(`[ani-layout] ${message}`)
+    /**
+     * A coded development warning (§7.5), once per (code, subject): the
+     * element it concerns, its hold, or `devSubject` for a scope-wide one.
+     */
+    function warn(
+        code: AniDevWarningCode,
+        subject: object,
+        message: string
+    ): void {
+        if (!DEV) return
+        devWarn(code, message, devKey(subject, code))
     }
 
     /**
@@ -2646,7 +2658,8 @@ export function createLayoutGroup(
                 })
             } else {
                 warn(
-                    'reduced',
+                    'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
+                    p.element,
                     'reduced motion found no residual path that fits maxDuration; the descendant residual jumps to its layout.'
                 )
                 diagnose('reduced-no-fit', 'snap', {
@@ -2765,7 +2778,8 @@ export function createLayoutGroup(
             // P4-C2: an exiting follower is inert and being removed; the
             // internal follower hold is not a drive hold
             warn(
-                'drive-follower',
+                'ANI_DEV_DRIVE_FOLLOWER_TAKE',
+                element,
                 'take refused an exiting crossfade follower: it is inert and being removed.'
             )
             diagnose('drive-rejected', 'none', { element })
@@ -3131,7 +3145,6 @@ export function createLayoutGroup(
             lastHY: 0,
             rides: new Set(),
             invalidReason: null,
-            warnedMove: false,
             override: null,
         }
         const handle = makeHandle(hold)
@@ -3239,13 +3252,11 @@ export function createLayoutGroup(
             velocity: hold.velocity,
             move(offset) {
                 if (hold.state !== 'held') {
-                    if (!hold.warnedMove && DEV) {
-                        hold.warnedMove = true
-                        // biome-ignore lint/suspicious/noConsole: development warning
-                        console.warn(
-                            '[ani-layout] move() on a terminal drive handle is a no-op.'
-                        )
-                    }
+                    warn(
+                        'ANI_DEV_DRIVE_TERMINAL_MOVE',
+                        hold,
+                        'move() on a terminal drive handle is a no-op.'
+                    )
                     return
                 }
                 validateVector(offset, 'move offset')
@@ -3265,16 +3276,14 @@ export function createLayoutGroup(
     }
 
     function terminalHandle(): LayoutDriveHandle {
-        let warned = false
-        return {
+        const handle: LayoutDriveHandle = {
             state: 'invalidated',
             velocity: { x: 0, y: 0 },
             move() {
-                if (warned || !DEV) return
-                warned = true
-                // biome-ignore lint/suspicious/noConsole: development warning
-                console.warn(
-                    '[ani-layout] move() on an invalidated drive handle is a no-op.'
+                warn(
+                    'ANI_DEV_DRIVE_TERMINAL_MOVE',
+                    handle,
+                    'move() on an invalidated drive handle is a no-op.'
                 )
             },
             release() {
@@ -3284,6 +3293,7 @@ export function createLayoutGroup(
                 return
             },
         }
+        return handle
     }
 
     function validateVector(
@@ -3353,7 +3363,8 @@ export function createLayoutGroup(
                     hold.invalidReason = 'unsupported'
                     hold.releaseTrack = null
                     warn(
-                        'unsupported',
+                        'ANI_DEV_DRIVE_HOLD_UNSUPPORTED',
+                        p.element,
                         'a held element cannot be drawn exactly any more; the hold ends and the element snaps to its layout.'
                     )
                     diagnose('unsupported-geometry', 'snap', {
@@ -3508,7 +3519,8 @@ export function createLayoutGroup(
                 })
             } else {
                 warn(
-                    'reduced',
+                    'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
+                    p.element,
                     'reduced motion found no release path that fits maxDuration; the element lands at its layout.'
                 )
                 diagnose('reduced-no-fit', 'snap', {
@@ -3691,7 +3703,8 @@ export function createLayoutGroup(
             if (!hold || hold.state !== 'invalidated') continue
             if (hold.invalidReason === 'unsupported') {
                 warn(
-                    'unsupported',
+                    'ANI_DEV_DRIVE_HOLD_UNSUPPORTED',
+                    p.element,
                     'a held element cannot be drawn exactly any more (a map the engine does not own or a box resize); the hold ends and the element snaps to its layout.'
                 )
                 diagnose('unsupported-geometry', 'snap', {
@@ -4653,7 +4666,8 @@ export function createLayoutGroup(
         }
         if (inFrame) {
             warn(
-                'in-frame',
+                'ANI_DEV_LAYOUT_IN_FRAME_CAPTURE',
+                devSubject,
                 'capture() or update() ran while the clock runs a frame (a requestAnimationFrame callback), so its capture is aged and the change does not animate. Call it from an ordinary task: an event handler, a timer or a promise callback.'
             )
         } else if (arm) {
@@ -6185,18 +6199,21 @@ export function createLayoutGroup(
         for (const warning of result.warnings) {
             if (warning.kind === 'duplicate-id') {
                 warn(
-                    `duplicate:${warning.id}`,
+                    'ANI_DEV_LAYOUT_DUPLICATE_ID',
+                    devKey(devSubject, warning.id),
                     `two live participants share layoutId "${warning.id}"; the newest leads and the other animates on its own.`
                 )
             } else if (warning.kind === 'spring-timeout') {
                 const m = list[warning.index]!.motion?.value
                 warn(
-                    'spring-timeout',
+                    'ANI_DEV_LAYOUT_SPRING_TIMEOUT',
+                    list[warning.index]!.element,
                     `a spring would take longer than 10 s to settle${m?.kind === 'spring' ? ` (duration ${m.duration} s, bounce ${m.bounce})` : ''}, so the node snaps 'unsupported'. Lower the bounce or the duration.`
                 )
             } else {
                 warn(
-                    'presence-opacity',
+                    'ANI_DEV_LAYOUT_PRESENCE_OPACITY',
+                    list[warning.index]!.element,
                     'presence animates opacity on a layoutId participant, so it hands off without a crossfade. Animate opacity on a child instead.'
                 )
             }
@@ -6439,17 +6456,20 @@ export function createLayoutGroup(
             if (reason === 'unsupported') {
                 const i = index.get(registry.get(element)!)!
                 warn(
-                    'unsupported',
+                    'ANI_DEV_LAYOUT_UNSUPPORTED',
+                    element,
                     `a participant cannot be animated exactly and snaps (${why[i] ?? 'unsupported'}).`
                 )
             } else if (reason === 'capped') {
                 warn(
-                    'capped',
+                    'ANI_DEV_LAYOUT_MOVER_CAP',
+                    devSubject,
                     `more than ${maxNodes} visible participants moved at once; the change snaps. Raise maxNodes or narrow the scope.`
                 )
             } else if (reason === 'stale') {
                 warn(
-                    'stale',
+                    'ANI_DEV_LAYOUT_STALE',
+                    devSubject,
                     'no valid measurement of what was presented (capture-less or aged flush), so participants that moved appear at their new layout without motion. Call capture() (or update()) in the task that changes the DOM.'
                 )
             }
@@ -6492,7 +6512,8 @@ export function createLayoutGroup(
             // shared element, so the silent no-motion is worth one warning.
             if (reason === 'focus-in-follower') {
                 warn(
-                    'focus-in-follower',
+                    'ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER',
+                    list[i]!.element,
                     'focus is inside the departing element of a layoutId handoff, so the pair does not animate (§8): the new element appears in place. Move focus out of it in the same commit (for example into the new element, from a layout effect).'
                 )
             }
@@ -7842,7 +7863,8 @@ export function createLayoutGroup(
         const reason: SnapReason = disabled ? 'disabled' : 'capped'
         if (!disabled) {
             warn(
-                'capped',
+                'ANI_DEV_LAYOUT_PARTICIPANT_CAP',
+                devSubject,
                 `more than ${maxParticipants} connected participants; the change snaps without a read. Raise maxParticipants or narrow the scope.`
             )
         }

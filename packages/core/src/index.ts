@@ -55,6 +55,7 @@ export {
 } from './ani/waapi'
 export type { TimelineControllerHooks } from './binding'
 export { createTimelineController } from './binding'
+export { devKey, devWarn } from './dev'
 export { DEV } from './env'
 export type { AniDevWarningCode, AniErrorCode } from './error'
 export { AniError, createAniError, isAniError } from './error'

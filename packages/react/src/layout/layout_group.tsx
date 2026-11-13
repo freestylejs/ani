@@ -1,4 +1,4 @@
-import { DEV } from '@freestylejs/ani-core'
+import { DEV, devKey, devWarn } from '@freestylejs/ani-core'
 import type { LayoutGroupOptions } from '@freestylejs/ani-layout'
 import {
     createElement,
@@ -124,7 +124,8 @@ export function LayoutGroup(props: LayoutGroupProps): ReactNode {
         parent &&
         SCOPE_OPTIONS.some((name) => props[name] !== undefined)
     ) {
-        warnNested()
+        // the component's own ref object identifies this nested group
+        warnNested(owned)
     }
 
     useIsoLayoutEffect(() => {
@@ -179,13 +180,11 @@ export function LayoutGroup(props: LayoutGroupProps): ReactNode {
     return createElement(LayoutContext.Provider, { value }, props.children)
 }
 
-let nestedWarned = false
-
-function warnNested(): void {
-    if (nestedWarned) return
-    nestedWarned = true
-    // biome-ignore lint/suspicious/noConsole: development warning
-    console.warn(
-        `[ani-react/layout] A nested LayoutGroup joins its outermost group's scope: ${SCOPE_OPTIONS.join(', ')} are read from the outermost group only. Set them there.`
+/** `ANI_DEV_LAYOUT_NESTED_GROUP_OPTION`, once per nested group (ARCHITECTURE §7.5). */
+function warnNested(group: object): void {
+    devWarn(
+        'ANI_DEV_LAYOUT_NESTED_GROUP_OPTION',
+        `A nested LayoutGroup joins its outermost group's scope: ${SCOPE_OPTIONS.join(', ')} are read from the outermost group only. Set them there.`,
+        devKey(group, 'ANI_DEV_LAYOUT_NESTED_GROUP_OPTION')
     )
 }

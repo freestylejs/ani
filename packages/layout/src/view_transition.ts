@@ -1,4 +1,11 @@
-import { type TimingFunction, timing } from '@freestylejs/ani-core'
+import {
+    type AniDevWarningCode,
+    DEV,
+    devKey,
+    devWarn,
+    type TimingFunction,
+    timing,
+} from '@freestylejs/ani-core'
 import { cssEasing } from './easing'
 import { hasDOM, reducedLayoutMotion, supportsViewTransition } from './feature'
 import {
@@ -35,8 +42,10 @@ function defaultTiming(): TimingFunction {
     })
 }
 
-function warn(message: string): void {
-    if (typeof console !== 'undefined') console.warn(`[ani-layout] ${message}`)
+/** A coded development warning (ARCHITECTURE §7.5), once per (code, subject). */
+function warn(code: AniDevWarningCode, subject: object, message: string): void {
+    if (!DEV) return
+    devWarn(code, message, devKey(subject, code))
 }
 
 function hash(value: string): string {
@@ -187,7 +196,10 @@ export async function viewTransition(
     const named = new Map<string, { element: HTMLElement; name: string }>()
     for (const id of ids) {
         if (names.length >= MAX_NAMES) {
+            // the page-wide name registry is the subject: once per page
             warn(
+                'ANI_DEV_VIEW_TRANSITION_NAME_LIMIT',
+                shared,
                 `viewTransition: at most ${MAX_NAMES} shared names are allowed; extras are unnamed.`
             )
             break
@@ -221,6 +233,8 @@ export async function viewTransition(
                 performance.now() - started > 100
             ) {
                 warn(
+                    'ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE',
+                    update,
                     'viewTransition: update took more than 100ms; load data before starting the transition.'
                 )
             }

@@ -1,4 +1,10 @@
-import { createStyleSheet, type GroupableRecord } from '@freestylejs/ani-core'
+import {
+    createStyleSheet,
+    DEV,
+    devKey,
+    devWarn,
+    type GroupableRecord,
+} from '@freestylejs/ani-core'
 import {
     createPresence,
     type PresenceEntry,
@@ -235,13 +241,16 @@ export function AnimatePresence(props: AnimatePresenceProps): ReactNode {
                 !entry.present &&
                 (registrants.current.get(entry.key)?.size ?? 0) === 0
             ) {
-                if (committedKeys.current.has(entry.key)) {
-                    if (typeof console !== 'undefined') {
-                        // biome-ignore lint/suspicious/noConsole: development warning
-                        console.warn(
-                            `[ani-react/layout] AnimatePresence has no usePresence registrant for "${String(entry.key)}"; releasing it now.`
+                if (DEV && committedKeys.current.has(entry.key)) {
+                    // once per (AnimatePresence, departing key)
+                    devWarn(
+                        'ANI_DEV_PRESENCE_NO_REGISTRANT',
+                        `AnimatePresence has no usePresence registrant for "${String(entry.key)}"; releasing it now.`,
+                        devKey(
+                            registrants,
+                            `ANI_DEV_PRESENCE_NO_REGISTRANT:${String(entry.key)}`
                         )
-                    }
+                    )
                 }
                 settle(entry.key, entry.token)
             }

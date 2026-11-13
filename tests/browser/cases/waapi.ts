@@ -355,11 +355,16 @@ export async function W4(): Promise<string> {
         parent.style.left = '20px'
         const supports = CSS.supports
         let noLinear: LayoutReport
+        warnings.length = 0
+        console.warn = (...args: unknown[]) => {
+            warnings.push(args.map(String).join(' '))
+        }
         try {
             CSS.supports = () => false
             noLinear = await group.flush()
         } finally {
             CSS.supports = supports
+            console.warn = originalWarn
         }
         expectEqual(
             noLinear.snapped.some(
@@ -368,6 +373,14 @@ export async function W4(): Promise<string> {
             ),
             true,
             'missing CSS linear() snaps unsupported'
+        )
+        // one coded warning per (code, element): `parent` is a new subject
+        expectEqual(
+            warnings.length === 1 &&
+                warnings[0]!.startsWith('[ANI_DEV_LAYOUT_UNSUPPORTED]') &&
+                warnings[0]!.includes('no CSS linear() easing'),
+            true,
+            `missing CSS linear() warns once, coded and naming the cause: ${warnings.join(' | ')}`
         )
         return `${cases.length} add and ${setCases.length} set invalid shapes throw ANI_INVALID_OPTIONS; radius false is allowed; later nesting and missing CSS linear() snap unsupported`
     } finally {

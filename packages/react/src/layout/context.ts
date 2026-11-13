@@ -1,4 +1,10 @@
-import { type Clock, createAniError, DEV } from '@freestylejs/ani-core'
+import {
+    type Clock,
+    createAniError,
+    DEV,
+    devKey,
+    devWarn,
+} from '@freestylejs/ani-core'
 import {
     createLayoutGroup,
     type LayoutDriveHandle,
@@ -65,7 +71,7 @@ interface Member {
 }
 
 const TRIGGER_WARNING =
-    '[ani-react/layout] The DOM around layout participants changed in a commit that rendered none of them, so nothing was captured and the change did not animate. Render a participant, LayoutGroup or AnimatePresence in that commit (put the LayoutGroup inside the component that owns the state), or wrap the change in useLayoutGroup().update(fn).'
+    'The DOM around layout participants changed in a commit that rendered none of them, so nothing was captured and the change did not animate. Render a participant, LayoutGroup or AnimatePresence in that commit (put the LayoutGroup inside the component that owns the state), or wrap the change in useLayoutGroup().update(fn).'
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null
@@ -315,8 +321,14 @@ export function createLayoutScope(
                 return
             }
             warned = true
-            // biome-ignore lint/suspicious/noConsole: development warning
-            console.warn(TRIGGER_WARNING)
+            // the syntactic detector cannot name the moved participant, so
+            // its subject is the scope (`members`); the engine's measured
+            // check (ARCHITECTURE §7.5) keys it per element
+            devWarn(
+                'ANI_DEV_LAYOUT_UNCAPTURED',
+                TRIGGER_WARNING,
+                devKey(members, 'ANI_DEV_LAYOUT_UNCAPTURED')
+            )
         })
         // the parent's subtree: the parent itself, the participants and
         // their siblings, with everything inside them

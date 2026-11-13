@@ -16,12 +16,32 @@ export type AniErrorCode =
     | 'ANI_SUBSCRIBER_QUARANTINED'
 
 /**
- * Codes of the development-only warnings (`devWarn`). They are never thrown:
- * production builds carry no warning code at all.
+ * Codes of the development-only warnings (`devWarn`) of core, layout and the
+ * framework bindings, named `ANI_DEV_<AREA>_<WHAT>`. They are never thrown:
+ * production builds carry no warning code at all. Every member has a heading
+ * on the error reference page (`docsFor`).
  */
 export type AniDevWarningCode =
     | 'ANI_DEV_CONFLICTING_WRITERS'
     | 'ANI_DEV_DISPOSED_USE'
+    | 'ANI_DEV_LAYOUT_UNCAPTURED'
+    | 'ANI_DEV_LAYOUT_IN_FRAME_CAPTURE'
+    | 'ANI_DEV_LAYOUT_STALE'
+    | 'ANI_DEV_LAYOUT_UNSUPPORTED'
+    | 'ANI_DEV_LAYOUT_SPRING_TIMEOUT'
+    | 'ANI_DEV_LAYOUT_MOVER_CAP'
+    | 'ANI_DEV_LAYOUT_PARTICIPANT_CAP'
+    | 'ANI_DEV_LAYOUT_DUPLICATE_ID'
+    | 'ANI_DEV_LAYOUT_PRESENCE_OPACITY'
+    | 'ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER'
+    | 'ANI_DEV_LAYOUT_REDUCED_NO_FIT'
+    | 'ANI_DEV_LAYOUT_NESTED_GROUP_OPTION'
+    | 'ANI_DEV_DRIVE_FOLLOWER_TAKE'
+    | 'ANI_DEV_DRIVE_TERMINAL_MOVE'
+    | 'ANI_DEV_DRIVE_HOLD_UNSUPPORTED'
+    | 'ANI_DEV_PRESENCE_NO_REGISTRANT'
+    | 'ANI_DEV_VIEW_TRANSITION_NAME_LIMIT'
+    | 'ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE'
 
 const CODES: ReadonlySet<string> = new Set<AniErrorCode>([
     'ANI_INVALID_NODE',

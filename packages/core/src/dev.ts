@@ -8,6 +8,9 @@ const keys = new WeakMap<object, Map<string, object>>()
 /**
  * Interned `owner` + `aspect` key object: the "once per key" unit of
  * {@link devWarn}. Kept in a WeakMap, so a warned owner can be collected.
+ *
+ * @internal Exported for Ani's own packages (layout, framework bindings);
+ * not an application API, and its signature may change in any release.
  */
 export function devKey(owner: object, aspect: string): object {
     let byAspect = keys.get(owner)
@@ -27,6 +30,10 @@ export function devKey(owner: object, aspect: string): object {
  * Development-only warning channel: `console.warn` once per key with
  * `[CODE] message <docs url>`. A no-op in production builds, where the call
  * sites are guarded by `__ANI_DEV__` and dropped by the minifier.
+ *
+ * @internal Exported for Ani's own packages (layout, framework bindings),
+ * which guard their calls with `DEV`; not an application API, and its
+ * signature may change in any release.
  */
 export function devWarn(
     code: AniDevWarningCode,
