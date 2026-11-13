@@ -2339,8 +2339,19 @@ export function createLayoutGroup(
     ): Geometry {
         const g = heldTakeGeometry(p, rect, measured)
         adoptHeldGeometry(p, g)
-        hold.size.adoptPresented(rect.w, rect.h)
-        hold.size.retarget(g.a.w, g.a.h)
+        // §5.10: the presented layout box is the rect with the written pose
+        // divided out (g.a), not the rect, which still shows the new layout
+        // through the old pose's scale. A changed layout size is a resize in
+        // place, taken in at rest; a re-layout that keeps the size leaves the
+        // size channel (a continuation, or a constant) going toward it
+        if (
+            Math.abs(g.a.w - hold.size.targetW) > HOLD_SIZE_TOL ||
+            Math.abs(g.a.h - hold.size.targetH) > HOLD_SIZE_TOL
+        ) {
+            hold.size.settleAt(g.a.w, g.a.h)
+        } else {
+            hold.size.retarget(g.a.w, g.a.h)
+        }
         return g
     }
 
@@ -2348,6 +2359,42 @@ export function createLayoutGroup(
     function readLayoutOffset(element: HTMLElement): [number, number] {
         stats.layoutOffsets += 2
         return readLayoutOffsets(element)
+    }
+
+    /**
+     * Camera motion since the last write, from one held read (§5.10). The
+     * rect's origin point moved by the camera and by the element's own
+     * re-layout as drawn through the pose it was written with. The drawn
+     * origin is fixed under any scale about it, so the re-layout moves it by
+     * the layout origin's own change: the integer offset change `(dx, dy)`
+     * and the origin's place in the resized box (`fx` of each box), both
+     * through the parent's current scale. A left edge would also move with
+     * the written scale and the size change, which is not camera motion.
+     */
+    function heldCameraShift(
+        p: Participant,
+        rect: Box,
+        last: Box,
+        dx: number,
+        dy: number,
+        was: { readonly fx: number; readonly fy: number },
+        now: { readonly fx: number; readonly fy: number }
+    ): { x: number; y: number } {
+        const d = p.drive
+        const pose = writtenPose(d)
+        const sx = (d?.authored.sx ?? 1) * pose.sx
+        const sy = (d?.authored.sy ?? 1) * pose.sy
+        const i = frame.findIndex((node) => node.p === p)
+        const parent = i >= 0 ? frame[i]!.parent : -1
+        const map = parent >= 0 ? frame[parent]!.solved?.map : undefined
+        const mx = map?.x.k ?? 1
+        const my = map?.y.k ?? 1
+        const originX = rect.x + now.fx * rect.w - (last.x + was.fx * last.w)
+        const originY = rect.y + now.fy * rect.h - (last.y + was.fy * last.h)
+        return {
+            x: originX - mx * dx - (now.fx * rect.w - was.fx * last.w) / sx,
+            y: originY - my * dy - (now.fy * rect.h - was.fy * last.h) / sy,
+        }
     }
 
     /** The capture read phase's rect read for one held element (§5.10, §4.5). */
@@ -2396,6 +2443,7 @@ export function createLayoutGroup(
             // held-frame read: H18-F).
             const deltaX = rect.x - last.x
             const deltaY = rect.y - last.y
+            const was = p.geometry ?? { fx: 0.5, fy: 0.5 }
             if (Math.abs(deltaX) > 0.01 || Math.abs(deltaY) > 0.01) {
                 const [layoutLeft, layoutTop] = readLayoutOffset(p.element)
                 if (
@@ -2407,19 +2455,30 @@ export function createLayoutGroup(
                         // a re-layout that moves the box can resize it too
                         // (a centred element): the hold takes the presented
                         // size like a resize in place
-                        adoptPresented(p, hold, rect, measured)
+                        const g = adoptPresented(p, hold, rect, measured)
                         const dx = layoutLeft - hold.layoutLeft
                         const dy = layoutTop - hold.layoutTop
                         hold.layoutLeft = layoutLeft
                         hold.layoutTop = layoutTop
-                        // remove the layout move from the camera shift, so
-                        // the drawn origin stays at H
-                        hold.shiftX = deltaX - dx
-                        hold.shiftY = deltaY - dy
+                        // only the camera shift is removed from H: the
+                        // drawn origin stays at H through the re-layout
+                        const shift = heldCameraShift(
+                            p,
+                            rect,
+                            last,
+                            dx,
+                            dy,
+                            was,
+                            g
+                        )
+                        hold.shiftX = shift.x
+                        hold.shiftY = shift.y
                         continue
                     }
                 }
             }
+            let dx = 0
+            let dy = 0
             if (!hold.size.near(rect.w, rect.h)) {
                 const measured = heldRectSupported(p, rect)
                 if (measured === null) {
@@ -2432,6 +2491,8 @@ export function createLayoutGroup(
                 // a release must land at the re-laid-out box and restore it
                 adoptPresented(p, hold, rect, measured)
                 const [layoutLeft, layoutTop] = readLayoutOffset(p.element)
+                dx = layoutLeft - hold.layoutLeft
+                dy = layoutTop - hold.layoutTop
                 hold.layoutLeft = layoutLeft
                 hold.layoutTop = layoutTop
             } else if (!hold.size.track) {
@@ -2451,13 +2512,24 @@ export function createLayoutGroup(
                         const [layoutLeft, layoutTop] = readLayoutOffset(
                             p.element
                         )
+                        dx = layoutLeft - hold.layoutLeft
+                        dy = layoutTop - hold.layoutTop
                         hold.layoutLeft = layoutLeft
                         hold.layoutTop = layoutTop
                     }
                 }
             }
-            hold.shiftX = rect.x - last.x
-            hold.shiftY = rect.y - last.y
+            const shift = heldCameraShift(
+                p,
+                rect,
+                last,
+                dx,
+                dy,
+                was,
+                p.geometry ?? was
+            )
+            hold.shiftX = shift.x
+            hold.shiftY = shift.y
         }
     }
 
@@ -3358,6 +3430,7 @@ export function createLayoutGroup(
         // current A and a final support check (outside a frame, so no write
         // precedes it)
         let presented: Box | null = null
+        const was = { fx: g.fx, fy: g.fy }
         if (p.element.isConnected) {
             const rect = viewRect(p.element)
             stats.rects += 1
@@ -3391,18 +3464,25 @@ export function createLayoutGroup(
             }
             if (last) {
                 // camera motion since the last write; the element's own
-                // re-layout (its integer layout offset) is not camera motion
-                let shiftX = rect.x - last.x
-                let shiftY = rect.y - last.y
-                if (Math.abs(shiftX) > 0.01 || Math.abs(shiftY) > 0.01) {
+                // re-layout (its integer offset, its size) is not camera
+                // motion, so the offsets are read when the rect moved
+                let dx = 0
+                let dy = 0
+                if (
+                    Math.abs(rect.x - last.x) > 0.01 ||
+                    Math.abs(rect.y - last.y) > 0.01 ||
+                    Math.abs(rect.w - last.w) > 0.01 ||
+                    Math.abs(rect.h - last.h) > 0.01
+                ) {
                     const [layoutLeft, layoutTop] = readLayoutOffset(p.element)
-                    shiftX -= layoutLeft - hold.layoutLeft
-                    shiftY -= layoutTop - hold.layoutTop
+                    dx = layoutLeft - hold.layoutLeft
+                    dy = layoutTop - hold.layoutTop
                     hold.layoutLeft = layoutLeft
                     hold.layoutTop = layoutTop
                 }
-                hold.shiftX = shiftX
-                hold.shiftY = shiftY
+                const shift = heldCameraShift(p, rect, last, dx, dy, was, g)
+                hold.shiftX = shift.x
+                hold.shiftY = shift.y
             }
         }
         hold.state = state
