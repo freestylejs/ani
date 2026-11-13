@@ -15,6 +15,36 @@ describe('follow()', () => {
         expect(clock.size).toBe(0)
     })
 
+    it('starts a set() from idle at the set() instant, on a running clock (R1, Q-A)', () => {
+        // reference: the set() and the clock's arming coincide, so its frames
+        // are 11, 16, 16 ... ms after the set()
+        const ref = createManualClock()
+        const r = follow({ y: 0 }, { clock: ref.clock })
+        void r.set({ y: 100 }, { velocity: { y: 800 } })
+        // subject: the clock is already running; the set() lands 5 ms after a
+        // frame, so its first frame is 11 ms after the set()
+        const m = createManualClock()
+        m.clock.subscribe({
+            update() {
+                // keeps the loop running across the set()
+            },
+        })
+        m.frame(16)
+        const f = follow({ y: 0 }, { clock: m.clock })
+        m.advance(5)
+        void f.set({ y: 100 }, { velocity: { y: 800 } })
+        ref.frame(11)
+        m.frame(11)
+        expect(f.value.y).toBeGreaterThan(0)
+        expect(f.value.y).toBe(r.value.y)
+        for (let i = 0; i < 20; i++) {
+            ref.frame(16)
+            m.frame(16)
+            expect(f.value.y).toBe(r.value.y)
+            expect(f.velocity.y).toBe(r.velocity.y)
+        }
+    })
+
     it('keeps the velocity of a set that no frame has advanced yet', () => {
         const m = createManualClock()
         const f = follow({ y: 0 }, { clock: m.clock })
