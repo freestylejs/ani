@@ -1,9 +1,10 @@
 # Browser frame benchmark
 
-Runs ANI inside real (headless) Chromium and reports frame cost plus layout and
-style work. Every number collected so far lives in Node with no DOM; this
-benchmark is the browser-side baseline that V2 work such as batched DOM commits
-and multi-target groups is measured against.
+Runs ANI core inside real (headless) Chromium and reports frame cost plus layout
+and style work: the browser-side baseline that core work such as batched DOM
+commits and multi-target groups is measured against. The layout engine has its
+own instrument (`bench/layout`). This is a wall-clock tier: its results advise,
+except the release-machine budget gate below.
 
 ## Requirements
 
@@ -36,7 +37,9 @@ pnpm bench:browser --compare bench/browser/results/box-a.json --out bench/browse
 | `--check` | release gate: runs the budget scenarios at `n=5000` and exits `1` if a budget fails (see [Budgets](#budgets)) |
 | `--update-budget` | re-baselines the `raf-timelines` p95, clamps `raf-group` p95 to the hard **4.5 ms**, and preserves the 2.5x guard and 1.05 recalc ceiling |
 
-The core package is built automatically before the run. The exit code is `0`
+The `pnpm bench:browser` and `pnpm bench:check` scripts build the core package
+before the run; `node bench/browser/run.ts` reads `packages/core/dist` as it is,
+so build core first when you call it directly. The exit code is `0`
 on success and `1` on any page error or bad invocation; page errors and
 `console.error` output are forwarded to stderr.
 
@@ -119,12 +122,13 @@ A value is `-` when the scenarios it needs were not run.
 | `minGroupGain` | guard for the `groupGain` ratio: **2.5x** |
 | `maxRafReadStyleRecalcsPerFrame` | maximum `sty/f` of `raf-read` |
 
-**Gate amendment (2026-10-20).** The V2 group gate has three separate numbers:
+**The group gate** (the authority for this gate; owner-approved 2026-10-20,
+replacing a 3x `groupGain` criterion) has three separate numbers:
 a **hard budget of 4.5 ms** for `raf-group` `tick p95` at N=5000
 (`rafGroupP95Ms` in `budget.json`), a **release target of 4.0 ms**, and a
 **groupGain guard of 2.5x** (`minGroupGain`). At 5,000 elements the group
 performs 10,000 DOM declarations per frame (`transform` + `opacity`); the
-measured floor is p50 3.3-3.4 ms and p95 4.0 ms. The per-timeline baseline is
+measured floor is p50 3.3-3.4 ms and p95 3.9-4.2 ms. The per-timeline baseline is
 10.2-11.8 ms, so the retired threefold ratio would require the group to beat the DOM
 write floor; it is not a sound release criterion. `groupGain` is still recorded
 and guarded at 2.5x so an amortization regression still fails `--check`, while
@@ -132,7 +136,7 @@ the absolute 4.0 ms target is reported against the 4.5 ms hard budget.
 
 ```sh
 pnpm bench:check                           # build core, run the budget scenarios, exit 1 on a miss
-node bench/browser/run.ts --update-budget  # re-baseline budget.json on this machine
+pnpm bench:browser --update-budget        # build core, re-baseline budget.json on this machine
 ```
 
 `--check` runs exactly `raf-timelines`, `raf-group` and `raf-read` at `n=5000`
@@ -152,9 +156,12 @@ disk. Neither flag can be combined with `--scenario`, `--n` or `--smoke`.
 
 The budgets are absolute times, so they only mean something on the machine that
 produced them. Run `--update-budget` on the release machine and commit the
-result; `--check` runs there before a release. CI is not changed: shared runners
-are too noisy for frame budgets, so CI only runs `--smoke` to prove the
-scenarios still execute.
+result. `pnpm bench:check` is a **manual release-machine gate**: the release
+owner runs it there before a release, and neither CI nor the publish workflow
+runs it. Shared runners are too noisy for frame budgets, so CI only runs
+`--smoke` to prove the scenarios still execute. Bundle-size budgets are not part
+of this benchmark; they are the ratchet budgets of the size gate on the real
+consumer entries.
 
 ## Method
 
