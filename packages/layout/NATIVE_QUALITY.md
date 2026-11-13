@@ -13,9 +13,11 @@ UI must not be locked until a spring's completion promise resolves. Core `timing
 still a finite timing curve, suitable only where that authored timing behavior is intended.
 It is not the native layout showcase's alternative/legacy backend.
 
-A gesture owns pointer identity/capture, timestamped velocity estimation, coalesced-event
-fallback, final pointer-up sampling, cancellation and keyboard operation. Layout owns
-`take → move → release(velocity)` and `cancel`, projection and landing. There is one drag path:
+The gesture package `@freestylejs/ani-gesture` (a framework-agnostic pointer session and a
+numbers-only velocity estimator; the React hook is `@freestylejs/ani-react/gesture`) owns pointer
+identity/capture, timestamped velocity estimation, coalesced-event fallback, final pointer-up
+sampling, cancellation and keyboard operation. Layout owns `take → move → release(velocity)` and
+`cancel`, projection and landing; `release`/`cancel` resolve how the hold ended. There is one drag path:
 no extra authored `transform` writer competes with the layout drive. Cancel, lost capture,
 unmount, runtime disable and invalidation must terminate idempotently and leave no live hold.
 
@@ -27,8 +29,10 @@ of arbitrary CSS mask/clip/shadow correction. The current solver does not become
 
 ## Commit boundary
 
-Automatic React layout requires a participant, `LayoutGroup` or presence owner to render in
-the changing commit. Use `useLayoutGroup().update(fn)` for an otherwise invisible mutation.
+Automatic React layout requires a participant, `LayoutGroup`, presence owner or
+`useLayoutTrigger()` caller to render in the changing commit. Use `useLayoutGroup().update(fn)` for
+an imperative mutation. A layout change no capture covered is reported in development
+(`ANI_DEV_LAYOUT_UNCAPTURED`).
 A browser-driven reflow can move a running transformed box with its layout; that does not
 mean an uncaptured image/font/resize shift is itself interpolated. Reserve intrinsic size or
 use an explicit transaction. A ResizeObserver notification is not a historical presentation
@@ -40,7 +44,7 @@ snapshot. Aged/missing capture must continue to degrade truthfully rather than g
 |---|---|---|
 | Geometry / continuity / lifetime | Existing independent oracle, real DOM geometry, analytic limits, exact restore/read-count tests | Physical pixels displayed at a deadline |
 | Script cost | Existing real-clock callback/commit instrumentation, bounded workload and environment | Paint, raster, compositor and display cost |
-| Browser frame/input proxy | Production-path real-rAF cadence and event-to-observed DOM update, identified as proxies | Input-to-photon latency or physical 120 Hz presentation |
+| Browser frame/input proxy | Real-rAF cadence and event-to-observed DOM update in production mode, identified as proxies; the record states whether it bundled `src` with production defines or imported the packed artifact | Input-to-photon latency, physical 120 Hz presentation, or the published bytes (for a `src` proxy) |
 | Actual presentation/input | Real iOS Safari device, OS/browser/build identity, actual cadence, presentation-capable trace/video method with limitations | Other unmeasured devices or unrestricted main-thread stalls |
 | Content/accessibility | Real scene glyph/crop/clip/radius/coverage, focus/inert, reduced motion and keyboard checks | Arbitrary unsupported CSS geometry |
 
