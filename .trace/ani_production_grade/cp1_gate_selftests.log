@@ -1,0 +1,10 @@
+# bench + harness + release self-tests @ 7ef3e34 2026-11-13T18:18:54Z
+bench-layout exit 0
+bench-browser exit 0
+browser-harness exit 0
+release exit 0
+# counts (node --test summary lines, same commands re-run @ 7ef3e34)
+test:bench-layout  ℹ tests 169  pass 169  fail 0
+test:bench         ℹ tests 8    pass 8    fail 0
+test:browser-harness ℹ tests 4  pass 4    fail 0
+test:release       ℹ tests 4    pass 4    fail 0
