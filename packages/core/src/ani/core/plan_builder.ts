@@ -230,9 +230,36 @@ export function buildPlan<G extends Groupable>(
         rankOf[slot] = rank
     })
 
-    // stable: simultaneous starts keep their declaration order
+    unifyInstants(plan)
+    // stable: one instant keeps its declaration order (the later one wins)
     plan.sort((a, b) => a.startTime - b.startTime)
     return { plan, loops: state.loops, slotCount, rankOf }
+}
+
+/**
+ * One instant, one number (API.md, "Same-property overlap"). Sums taken in
+ * different orders (`loop` adds `i * period`, `sequence` adds durations one by
+ * one) leave the same instant a few ulps apart, which would order two
+ * simultaneous segments by float noise instead of by declaration. Every start
+ * and end within `END_TOLERANCE` of the earliest time of its instant becomes
+ * that time, so the plan order, the runtime and the keyframe compiler see
+ * one value per instant. The walk emits the plan in declaration order, so a
+ * stable sort afterwards keeps it within an instant.
+ */
+function unifyInstants(plan: ExecutionPlan<Groupable>): void {
+    const times: number[] = []
+    for (const segment of plan) times.push(segment.startTime, segment.endTime)
+    times.sort((a, b) => a - b)
+    const instant = new Map<number, number>()
+    let anchor = Number.NaN
+    for (const time of times) {
+        if (!(time - anchor <= END_TOLERANCE)) anchor = time
+        instant.set(time, anchor)
+    }
+    for (const segment of plan) {
+        segment.startTime = instant.get(segment.startTime) ?? segment.startTime
+        segment.endTime = instant.get(segment.endTime) ?? segment.endTime
+    }
 }
 
 /**
