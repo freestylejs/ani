@@ -10,6 +10,7 @@ import { layoutRuntime } from '../runtime'
 import { createLayoutGroup } from '../scope'
 import { createTrack, trackOrigin } from '../solve'
 import type { LayoutDiagnostic } from '../types'
+import { expectedBox } from './oracle'
 
 const TOL = 0.5
 
@@ -459,7 +460,7 @@ describe('D2: take point, velocity and the first release frame (§5.10, §4.5)',
         h.dispose()
     })
 
-    it('release starts from rest timing-wise and advances on the second frame', async () => {
+    it("a release continues the painted frame's time: its first frame advances by that frame's dt (R1)", async () => {
         const h = harness({ motion: { ...linear, duration: 0.2 } })
         const a = node(h.root, { x: 0, y: 0, w: 80, h: 80 })
         h.add(a)
@@ -468,12 +469,26 @@ describe('D2: take point, velocity and the first release frame (§5.10, §4.5)',
         const handle = h.group.take(a)
         handle.move({ x: 40, y: 0 })
         h.mc.frame(16)
-        const held = a.style.translate
+        expect(a.style.translate).toBe('40px 0px')
+        h.mc.advance(5)
         handle.release({ x: 0, y: 0 })
-        h.mc.frame(16)
-        expect(a.style.translate).toBe(held)
-        h.mc.frame(16)
-        expect(a.style.translate).not.toBe(held)
+        h.mc.frame(11)
+        // the release track from the painted box at 16 ms after that frame,
+        // not 0 (a stall) and not 11 ms (the time since the release call)
+        const spec = {
+            before: { x: 40, y: 0, w: 80, h: 80 },
+            after: { x: 0, y: 0, w: 80, h: 80 },
+            velocity: { x: 0, y: 0, w: 0, h: 0 },
+            fx: 0.5,
+            fy: 0.5,
+            mode: true as const,
+            duration: 0.2,
+            delay: 0,
+            timing: linear.timing,
+        }
+        const x = Number.parseFloat(a.style.translate)
+        expect(x).toBeCloseTo(expectedBox(spec, 0.016).x, 4)
+        expect(Math.abs(x - 40)).toBeGreaterThan(0.1)
         h.mc.frames(30)
         expect(a.style.translate).toBe('')
         expect(a.style.scale).toBe('')

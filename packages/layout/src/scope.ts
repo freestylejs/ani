@@ -217,13 +217,22 @@ interface Geometry {
     readonly unsupported: string | null
 }
 
+/**
+ * A track's time origin (§4.5): the instant its start state (B and its
+ * velocity) was true. A number is a pending origin in the clock's `now()`
+ * domain: the track's first update advances it by `clock.startDelta(origin)`.
+ * `null` is a running time: its start state is the last painted frame, so
+ * every update, the first included, advances it by the frame's `dt`.
+ */
+type TimeOrigin = number | null
+
 interface DriveFade {
     readonly role: 'lead' | 'follower'
     /** This layer's opacity at the start (§5.6). */
     readonly from: number
     elapsed: number
-    /** Its first clock update has happened (independent of the track's). */
-    started: boolean
+    /** Its time origin (§4.5), taken from its pair's track, independent of it afterwards. */
+    origin: TimeOrigin
     /** The lead track's law (§5.8). */
     readonly law: TrackLaw
     /**
@@ -246,7 +255,7 @@ interface Ghost {
     /** Per node, the pose timeline it was itself drawn with, if any. */
     readonly timelines: readonly (Timeline | null)[]
     readonly elapsed: number[]
-    readonly started: boolean[]
+    readonly origins: TimeOrigin[]
     /** The poses solved at `tick`. */
     solved: {
         readonly tick: number
@@ -281,11 +290,8 @@ interface Drive {
     /** The A its track runs to. */
     target: Box | null
     elapsed: number
-    /**
-     * Its time runs: every clock update advances it. A track from rest
-     * starts unstarted, so its first update has `dt = 0` (§4.3).
-     */
-    started: boolean
+    /** Its track's time origin (§4.5). */
+    origin: TimeOrigin
     fade: DriveFade | null
     /** A follower held after its lead left: the last drawn box, view space. */
     frozen: { readonly box: Box; readonly velocity: BoxVelocity } | null
@@ -372,7 +378,7 @@ interface DriveHold {
     /** The held node's size continuation: its own track, or `null` for a constant size. */
     sizeTrack: Track | null
     sizeElapsed: number
-    sizeStarted: boolean
+    sizeOrigin: TimeOrigin
     /** Current size channels and their velocities, in view space. */
     sizeW: number
     sizeH: number
@@ -385,7 +391,13 @@ interface DriveHold {
     releaseTrack: Track | null
     /** The release origin's own clock, independent of the drive and the size. */
     releaseElapsed: number
-    releaseStarted: boolean
+    releaseOrigin: TimeOrigin
+    /**
+     * The presented state is a painted frame: a clock frame drew the hold, or
+     * it was taken from a node presented moving. A release continues that
+     * frame's time (§4.5, §5.10).
+     */
+    painted: boolean
     /** The A the release origin is aimed at (may move on a flush). */
     releaseTarget: Box | null
     /** The reduced-motion mode the release origin was planned under. */
@@ -408,7 +420,9 @@ interface RetakeState {
     readonly velocity: LayoutDriveVector
     readonly sizeTrack: Track | null
     readonly sizeElapsed: number
-    readonly sizeStarted: boolean
+    readonly sizeOrigin: TimeOrigin
+    /** The caught hold's presented state is a painted frame. */
+    readonly painted: boolean
     readonly sizeW: number
     readonly sizeH: number
     readonly sizeVW: number
@@ -2108,7 +2122,7 @@ export function createLayoutGroup(
             timeline: null,
             target: null,
             elapsed: 0,
-            started: false,
+            origin: clock.now(),
             fade: null,
             frozen: null,
             radiusBlend: null,
@@ -2370,7 +2384,7 @@ export function createLayoutGroup(
                         ) {
                             hold.sizeTrack = null
                             hold.sizeElapsed = 0
-                            hold.sizeStarted = false
+                            hold.sizeOrigin = null
                             hold.sizeW = rect.w
                             hold.sizeH = rect.h
                             hold.sizeVW = 0
@@ -2406,7 +2420,7 @@ export function createLayoutGroup(
                 hold.layoutTop = layoutTop
                 hold.sizeTrack = null
                 hold.sizeElapsed = 0
-                hold.sizeStarted = false
+                hold.sizeOrigin = null
                 hold.sizeW = rect.w
                 hold.sizeH = rect.h
                 hold.sizeVW = 0
@@ -2562,7 +2576,7 @@ export function createLayoutGroup(
             d.target = a
             d.kind = 'static'
             d.elapsed = 0
-            d.started = false
+            d.origin = clock.now()
             d.mode = reduced
             return
         }
@@ -2672,11 +2686,14 @@ export function createLayoutGroup(
             d.target = a
             d.kind = 'static'
             d.elapsed = 0
-            d.started = false
+            d.origin = clock.now()
             d.mode = reduced
             return
         }
-        const continues = d.started
+        // §4.5: a moving residual continues its drive's time (the last painted
+        // frame, or the origin of a track no frame has drawn yet); one at
+        // rest starts from rest now
+        const origin: TimeOrigin = moving ? d.origin : clock.now()
         if (d.run) {
             const old = d.run
             old.nodes.delete(p)
@@ -2688,7 +2705,7 @@ export function createLayoutGroup(
         d.timeline = null
         d.target = a
         d.elapsed = 0
-        d.started = continues && moving
+        d.origin = origin
         d.mode = reduced
         d.lead = null
         d.fade = null
@@ -3008,7 +3025,8 @@ export function createLayoutGroup(
                 },
                 sizeTrack: existingHold.sizeTrack,
                 sizeElapsed: existingHold.sizeElapsed,
-                sizeStarted: existingHold.sizeStarted,
+                sizeOrigin: existingHold.sizeOrigin,
+                painted: existingHold.painted,
                 sizeW: existingHold.sizeW,
                 sizeH: existingHold.sizeH,
                 sizeVW: existingHold.sizeVW,
@@ -3127,9 +3145,11 @@ export function createLayoutGroup(
             layoutTop: holdLayoutTop,
             sizeTrack,
             sizeElapsed: retake ? retake.sizeElapsed : (p.drive?.elapsed ?? 0),
-            sizeStarted: retake
-                ? retake.sizeStarted
-                : (p.drive?.started ?? false),
+            sizeOrigin: retake
+                ? retake.sizeOrigin
+                : p.drive
+                  ? p.drive.origin
+                  : clock.now(),
             sizeW: size.w,
             sizeH: size.h,
             sizeVW: size.vw,
@@ -3138,7 +3158,11 @@ export function createLayoutGroup(
             sizeTargetH: g.a.h,
             releaseTrack: null,
             releaseElapsed: 0,
-            releaseStarted: false,
+            releaseOrigin: null,
+            // a node presented moving was drawn so by its last painted frame
+            painted:
+                (retake?.painted ?? false) ||
+                Math.hypot(velocity.x, velocity.y) > 1e-9,
             releaseTarget: null,
             releaseMode: reducedMode(),
             lastHX: 0,
@@ -3380,7 +3404,7 @@ export function createLayoutGroup(
                 if (sizeDelta > HOLD_SIZE_TOL) {
                     hold.sizeTrack = null
                     hold.sizeElapsed = 0
-                    hold.sizeStarted = false
+                    hold.sizeOrigin = null
                     hold.sizeW = rect.w
                     hold.sizeH = rect.h
                     hold.sizeVW = 0
@@ -3397,6 +3421,10 @@ export function createLayoutGroup(
         hold.state = state
         const reduced = reducedMode()
         const target = g.a
+        // §4.5: a hold a frame has drawn continues that frame's time; one no
+        // frame has drawn starts from rest at this instant. Its size
+        // continuation starts in step with it.
+        const origin: TimeOrigin = hold.painted ? null : clock.now()
         // H18-E: the release starts at the presented origin, not at the last
         // finger target H. A move that was not presented yet must not jump on
         // the first release frame; `H` is only the fallback when the element
@@ -3442,7 +3470,7 @@ export function createLayoutGroup(
             if (typeof sizeTrack !== 'string') {
                 hold.sizeTrack = sizeTrack
                 hold.sizeElapsed = 0
-                hold.sizeStarted = false
+                hold.sizeOrigin = origin
                 hold.sizeTargetW = target.w
                 hold.sizeTargetH = target.h
             }
@@ -3542,7 +3570,7 @@ export function createLayoutGroup(
         }
         hold.releaseTrack = track
         hold.releaseElapsed = 0
-        hold.releaseStarted = false
+        hold.releaseOrigin = origin
         hold.releaseTarget = target
         hold.releaseMode = reduced
         d.kind = 'track'
@@ -3550,8 +3578,7 @@ export function createLayoutGroup(
         d.timeline = null
         d.target = target
         d.elapsed = 0
-        // §4.5: a release starts from rest timing-wise with its velocity
-        d.started = false
+        d.origin = origin
         d.mode = reduced
         if (trackEnded(track, 0) && deferDepth === 0 && !clock.inFrame) {
             // An explicit jump needs no clock time. Re-solve the scene so
@@ -3600,6 +3627,8 @@ export function createLayoutGroup(
      * pose to the authored translate, keeping the running ones.
      */
     function playTracks(): void {
+        // §4.5: every WAAPI track starts from rest at this flush (§10)
+        const origin = now()
         let settled = false
         for (const node of frame) {
             const p = node.p
@@ -3632,6 +3661,7 @@ export function createLayoutGroup(
                     noAnchor:
                         knownTransformAnchoring(p.element.ownerDocument) ===
                         true,
+                    origin,
                 },
                 () => {
                     if (animations.get(p)?.animation !== animation) return
@@ -3692,6 +3722,14 @@ export function createLayoutGroup(
     }
 
     /**
+     * What one clock update advances a time by (§4.5): a running time the
+     * frame's `dt`, a pending origin the clock's start delta from it.
+     */
+    function advanceOf(origin: TimeOrigin, dt: number): number {
+        return origin === null ? dt : clock.startDelta(origin)
+    }
+
+    /**
      * Solves the current frame; `dt === null` writes the current time without
      * advancing (the flush's t = 0 pose). Returns whether anything animates.
      */
@@ -3720,12 +3758,12 @@ export function createLayoutGroup(
             for (const node of frame) {
                 const d = node.p.drive
                 if (!d || d.kind === 'held') continue
-                if (d.started) d.elapsed += dt
-                else d.started = true
+                d.elapsed += advanceOf(d.origin, dt)
+                d.origin = null
                 // a fade kept across a retarget stays in step with its pair
                 if (d.fade) {
-                    if (d.fade.started) d.fade.elapsed += dt
-                    else d.fade.started = true
+                    d.fade.elapsed += advanceOf(d.fade.origin, dt)
+                    d.fade.origin = null
                 }
             }
             // a held node's size continuation has its own clock, because the
@@ -3733,13 +3771,14 @@ export function createLayoutGroup(
             for (const node of frame) {
                 const hold = node.p.hold
                 if (!hold) continue
+                hold.painted = true
                 if (hold.sizeTrack) {
-                    if (hold.sizeStarted) hold.sizeElapsed += dt
-                    else hold.sizeStarted = true
+                    hold.sizeElapsed += advanceOf(hold.sizeOrigin, dt)
+                    hold.sizeOrigin = null
                 }
                 if (hold.releaseTrack) {
-                    if (hold.releaseStarted) hold.releaseElapsed += dt
-                    else hold.releaseStarted = true
+                    hold.releaseElapsed += advanceOf(hold.releaseOrigin, dt)
+                    hold.releaseOrigin = null
                 }
             }
             // every ghost a kept pose timeline reads runs on the same clock,
@@ -3750,9 +3789,9 @@ export function createLayoutGroup(
                 if (t) collectGhosts(t, ghosts)
             }
             for (const ghost of ghosts) {
-                ghost.started.forEach((started, j) => {
-                    if (started) ghost.elapsed[j] = ghost.elapsed[j]! + dt
-                    else ghost.started[j] = true
+                ghost.origins.forEach((origin, j) => {
+                    ghost.elapsed[j] = ghost.elapsed[j]! + advanceOf(origin, dt)
+                    ghost.origins[j] = null
                 })
             }
             tick += 1
@@ -3867,7 +3906,7 @@ export function createLayoutGroup(
                     ) {
                         hold.sizeTrack = null
                         hold.sizeElapsed = 0
-                        hold.sizeStarted = false
+                        hold.sizeOrigin = null
                         hold.sizeW = target.w
                         hold.sizeH = target.h
                         hold.sizeVW = 0
@@ -3894,7 +3933,7 @@ export function createLayoutGroup(
                 if (sizeClose) {
                     hold.sizeTrack = null
                     hold.sizeElapsed = 0
-                    hold.sizeStarted = false
+                    hold.sizeOrigin = null
                     hold.sizeW = target.w
                     hold.sizeH = target.h
                     hold.sizeVW = 0
@@ -5087,7 +5126,7 @@ export function createLayoutGroup(
         const drawnState = frame.map((node) => {
             const d = node.p.drive
             return {
-                started: d?.started ?? true,
+                origin: d ? d.origin : null,
                 timeline: d?.kind === 'track' ? d.timeline : null,
             }
         })
@@ -6704,7 +6743,7 @@ export function createLayoutGroup(
                     }),
                     timelines: order.map((j) => drawnState[j]!.timeline),
                     elapsed: order.map((j) => ghostNodes[j]!.elapsed),
-                    started: order.map((j) => drawnState[j]!.started),
+                    origins: order.map((j) => drawnState[j]!.origin),
                     solved: null,
                 }
                 for (const [i, j] of wanted) {
@@ -6880,7 +6919,7 @@ export function createLayoutGroup(
                     if (pinned) {
                         hold.sizeTrack = null
                         hold.sizeElapsed = 0
-                        hold.sizeStarted = false
+                        hold.sizeOrigin = null
                         hold.sizeW = g.a.w
                         hold.sizeH = g.a.h
                         hold.sizeVW = 0
@@ -6890,8 +6929,12 @@ export function createLayoutGroup(
                         const moving =
                             Math.abs(hold.sizeVW) > 1e-6 ||
                             Math.abs(hold.sizeVH) > 1e-6
-                        const continues =
-                            hold.sizeStarted && hold.sizeTrack !== null
+                        // §4.5: a size continuation keeps its time origin;
+                        // a new one starts from rest now
+                        const origin: TimeOrigin =
+                            hold.sizeTrack === null
+                                ? clock.now()
+                                : hold.sizeOrigin
                         const refusal: { settle: number | null } = {
                             settle: null,
                         }
@@ -6933,7 +6976,7 @@ export function createLayoutGroup(
                             // hold itself continues (the policy never ends it)
                             hold.sizeTrack = null
                             hold.sizeElapsed = 0
-                            hold.sizeStarted = false
+                            hold.sizeOrigin = null
                             hold.sizeW = g.a.w
                             hold.sizeH = g.a.h
                             hold.sizeVW = 0
@@ -6941,7 +6984,7 @@ export function createLayoutGroup(
                         } else {
                             hold.sizeTrack = track
                             hold.sizeElapsed = 0
-                            hold.sizeStarted = continues
+                            hold.sizeOrigin = origin
                         }
                     }
                     hold.sizeTargetW = g.a.w
@@ -6989,7 +7032,8 @@ export function createLayoutGroup(
                     ) {
                         const b = fresh?.rects.get(p) ?? null
                         const v = velocity.get(p) ?? null
-                        const continues = hold.releaseStarted
+                        // the landing keeps its time origin (§4.5)
+                        const origin = hold.releaseOrigin
                         if (b && v) {
                             const motion = motionOf(p, reducedNow)
                             const speed = Math.hypot(v.x, v.y)
@@ -7006,7 +7050,7 @@ export function createLayoutGroup(
                             if (typeof track !== 'string') {
                                 hold.releaseTrack = track
                                 hold.releaseElapsed = 0
-                                hold.releaseStarted = continues
+                                hold.releaseOrigin = origin
                                 hold.releaseTarget = g.a
                                 hold.releaseMode = reducedNow
                                 const d = p.drive
@@ -7014,7 +7058,7 @@ export function createLayoutGroup(
                                     d.track = track
                                     d.target = g.a
                                     d.elapsed = 0
-                                    d.started = continues
+                                    d.origin = origin
                                     d.mode = reducedNow
                                 }
                             }
@@ -7126,7 +7170,7 @@ export function createLayoutGroup(
                         d.target = g.a
                         d.kind = 'static'
                         d.elapsed = 0
-                        d.started = false
+                        d.origin = clock.now()
                         d.mode = reduced
                     }
                     continue
@@ -7408,19 +7452,22 @@ export function createLayoutGroup(
                         if (!action.fadeLead) restoreOpacity(p.element, drive)
                         releaseInert(p.element, drive)
                     }
-                    // a node painted moving continues from that frame's time:
-                    // B and its velocity are the drawn box and velocity of the
-                    // last painted frame, so a held first frame would stall it
-                    // (§4.3); a drive no frame has drawn yet is still at rest
-                    const continues =
-                        action.track.moving && (d?.started ?? true)
+                    // §4.5: a node painted moving continues from that frame's
+                    // time: B and its velocity are the drawn box and velocity
+                    // of the last painted frame; a drive no frame has drawn yet
+                    // keeps its origin; a node at rest starts from rest now
+                    const origin: TimeOrigin = action.track.moving
+                        ? d
+                            ? d.origin
+                            : null
+                        : clock.now()
                     drive.release?.()
                     drive.release = null
                     drive.track = action.track
                     drive.timeline = null
                     drive.target = nodes[i]!.a
                     drive.elapsed = 0
-                    drive.started = continues
+                    drive.origin = origin
                     drive.mode = reduced
                     drive.lead = null
                     drive.radiusBlend = radiusBlendFrom.get(i) ?? null
@@ -7429,7 +7476,7 @@ export function createLayoutGroup(
                               role: 'lead',
                               from: fadeFrom.get(i)?.lead ?? 0,
                               elapsed: -action.track.delay,
-                              started: continues,
+                              origin,
                               law: action.track.law,
                           }
                         : keptFade
@@ -7472,7 +7519,7 @@ export function createLayoutGroup(
                         drive.timeline = null
                         drive.target = null
                         drive.elapsed = 0
-                        drive.started = true
+                        drive.origin = null
                         drive.lead = null
                         drive.radiusBlend = null
                         drive.fade = null
@@ -7492,14 +7539,18 @@ export function createLayoutGroup(
                     const leadAction = actions[action.lead]!
                     const track =
                         leadAction.kind === 'track' ? leadAction.track : null
-                    // in step with the lead's fade: the lead's own rule, from
-                    // its new drive or (not started yet) its previous one
-                    const continues =
-                        track !== null &&
-                        track.moving &&
-                        (lead.drive?.track === track
-                            ? lead.drive.started
-                            : (lead.drive?.started ?? true))
+                    // in step with the lead's fade: its new drive's origin, or
+                    // (not planned yet) the lead's own rule from its previous one
+                    const origin: TimeOrigin =
+                        track === null
+                            ? clock.now()
+                            : lead.drive?.track === track
+                              ? lead.drive.origin
+                              : track.moving
+                                ? lead.drive
+                                    ? lead.drive.origin
+                                    : null
+                                : clock.now()
                     const drive = startDrive(
                         p,
                         'follow',
@@ -7510,14 +7561,14 @@ export function createLayoutGroup(
                     drive.timeline = null
                     drive.target = null
                     drive.elapsed = 0
-                    drive.started = false
+                    drive.origin = clock.now()
                     drive.lead = lead
                     drive.radiusBlend = radiusBlendFrom.get(action.lead) ?? null
                     drive.fade = {
                         role: 'follower',
                         from: fadeFrom.get(action.lead)?.follower ?? 1,
                         elapsed: -(track?.delay ?? 0),
-                        started: continues,
+                        origin,
                         law: track?.law ?? INSTANT_LAW,
                     }
                     const presence = exitingPresence(p.element, tree)
