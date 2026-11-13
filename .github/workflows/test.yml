@@ -87,6 +87,13 @@ jobs:
       - name: Production interaction proxies (WebKit)
         run: pnpm test:browser --browser webkit --build production --case 'qualification:*'
 
+      # Tier 0: counts and bytes in the production build, load-independent (G4)
+      - name: Tier-0 work gates (production, Chromium)
+        run: pnpm test:browser --browser chromium --build production --case 'tier0:*'
+
+      - name: Tier-0 work gates (production, WebKit)
+        run: pnpm test:browser --browser webkit --build production --case 'tier0:*'
+
       - name: Browser benchmark unit tests
         run: pnpm test:bench
 

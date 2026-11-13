@@ -1696,7 +1696,11 @@ Cost gates, measured by the harness:
   `(p95(held frame) − p95(no-hold frame)) / held count`. The absolute total-frame G8 gate is unchanged.
 - Read counts are exact: a commit reads ≤ 2N rects and 2N layout-size pairs, plus the computed
   values of §4.1 and §4.3; steady frames read zero; `stats` counts every production read (the
-  development checks of §7.5 are outside the counts).
+  development checks of §7.5 are outside the counts). Gate (Tier 0, production build, Chromium and
+  WebKit, every change): browser `tier0:N30`, `N300` and `N2000` assert the exact floor, counted
+  at the DOM API and by `stats` alike, and that a steady frame reads nothing and rewrites no
+  unchanged declaration; `tier0:REACT_COMMIT` holds a React layout commit to two layouts and two
+  style recalculations (Chromium).
 
 **Certification instrument (D9, 2026-10-28).** The cost gates are decided on one pinned
 environment, and every bench report records its fingerprint. The original P0/P1 instrument

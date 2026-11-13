@@ -11,6 +11,8 @@ declare global {
         aniHeapUsed(): Promise<number>
         /** Exposed by `run.ts`: CDP `LayoutCount` of this page. */
         aniLayoutCount(): Promise<number>
+        /** Exposed by `run.ts`: CDP `LayoutCount` and `RecalcStyleCount`. */
+        aniRenderingCounts(): Promise<{ layouts: number; recalcs: number }>
         /** Exposed by `run.ts` (`memory_probe.ts`); Chromium only. */
         aniDomCounters(): Promise<DomCounters>
         aniRetained(match: string, pathCount: number): Promise<RetainedReport>
@@ -192,6 +194,9 @@ export const host = {
     heapUsed: (): Promise<number> => window.aniHeapUsed(),
     /** Layouts this page has run so far. */
     layoutCount: (): Promise<number> => window.aniLayoutCount(),
+    /** Layouts and style recalculations this page has run so far (Chromium). */
+    renderingCounts: (): Promise<{ layouts: number; recalcs: number }> =>
+        window.aniRenderingCounts(),
     /** DOM documents, nodes and listeners alive after two GCs (Chromium). */
     domCounters: (): Promise<DomCounters> => window.aniDomCounters(),
     /**

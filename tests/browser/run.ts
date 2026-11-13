@@ -47,6 +47,7 @@ const MODULES = [
     'layout_s4',
     'layout_alloc',
     'layout_soak',
+    'tier0',
     'react_layout',
     'acceptance',
     'showcase',
@@ -119,6 +120,11 @@ interface CaseModule {
     knownFailures: Record<string, string>
     /** Cases that measure through CDP: skipped, not run, in Firefox and WebKit. */
     chromiumOnly: string[]
+    /**
+     * Cases that count production work (Tier 0): skipped, not run, in a
+     * development build, whose §7.5 checks read outside the counts.
+     */
+    productionOnly: string[]
     /** Cases that measure time: never instrumented for coverage. */
     timed: string[]
 }
@@ -319,6 +325,16 @@ async function openPage(
             metrics.find((metric) => metric.name === 'LayoutCount')?.value ?? 0
         )
     })
+    await page.exposeFunction('aniRenderingCounts', async () => {
+        const client = await session()
+        const { metrics } = await client.send('Performance.getMetrics')
+        const metric = (name: string) =>
+            metrics.find((m) => m.name === name)?.value ?? 0
+        return {
+            layouts: metric('LayoutCount'),
+            recalcs: metric('RecalcStyleCount'),
+        }
+    })
     const memory = new MemoryProbe(session)
     await page.exposeFunction('aniDomCounters', () => memory.domCounters())
     await page.exposeFunction(
@@ -389,6 +405,7 @@ async function inspect(
         pageOptions: {},
         knownFailures: {},
         chromiumOnly: [],
+        productionOnly: [],
         timed: [],
     }
     const context = await browser.newContext()
@@ -411,6 +428,7 @@ async function inspect(
                     string
                 >,
                 chromiumOnly: (cases.chromiumOnly ?? []) as string[],
+                productionOnly: (cases.productionOnly ?? []) as string[],
                 timed: (cases.timed ?? []) as string[],
             }
         })
@@ -645,6 +663,7 @@ async function findCases(name: ModuleName): Promise<string[]> {
             key !== 'pageOptions' &&
             key !== 'knownFailures' &&
             key !== 'chromiumOnly' &&
+            key !== 'productionOnly' &&
             key !== 'timed'
     )
 }
@@ -759,6 +778,14 @@ async function main(): Promise<number> {
                 ) {
                     counts.SKIP += 1
                     writeOut(`SKIP ${id} (CDP: Chromium only)`)
+                    continue
+                }
+                if (
+                    options.build !== 'production' &&
+                    module.productionOnly.includes(caseName)
+                ) {
+                    counts.SKIP += 1
+                    writeOut(`SKIP ${id} (production build only)`)
                     continue
                 }
                 const outcome = await runCase(
