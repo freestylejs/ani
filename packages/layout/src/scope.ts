@@ -2729,12 +2729,14 @@ export function createLayoutGroup(
         holds.delete(p)
         if (p.hold === hold) p.hold = null
         hold.releaseTrack = null
+        // the owner first: its riders rest only under an ancestor that still
+        // animates after it settled (its own track ends when it settles)
+        settleOrRest(p)
         for (const rider of hold.rides) {
             if (rider.ride === hold) rider.ride = null
             settleOrRest(rider)
         }
         hold.rides.clear()
-        settleOrRest(p)
         pruneFrame()
         stats.tracks = countTracks()
         if (
