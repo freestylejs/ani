@@ -245,9 +245,22 @@ export async function W_ORIGIN(): Promise<string> {
         }
         group.capture()
         element.style.left = '300px'
-        const before = performance.now()
-        const done = report(group.flush())
-        const after = performance.now()
+        // t₀ is a `performance.now()` read of the flush (§10): record every
+        // read the flush makes, so the first frame is judged against t₀
+        // itself, not against a bracket around the flush
+        const reads: number[] = []
+        const platformNow = performance.now.bind(performance)
+        performance.now = () => {
+            const value = platformNow()
+            reads.push(value)
+            return value
+        }
+        let done: ReturnType<typeof report>
+        try {
+            done = report(group.flush())
+        } finally {
+            Reflect.deleteProperty(performance, 'now')
+        }
         const animation = only(element)
         // registered after the realizer's callback: same frame, runs later
         const timestamp = await new Promise<number>((resolve) =>
@@ -255,19 +268,27 @@ export async function W_ORIGIN(): Promise<string> {
         )
         const started = Number(animation.currentTime)
         const oneFrame = 1000 / 60
-        const low = Math.min(Math.max(0, timestamp - after), oneFrame)
-        const high = Math.min(Math.max(0, timestamp - before), oneFrame)
-        if (!(started >= low - 0.01 && started <= high + 0.01)) {
+        // D8: currentTime = min(max(0, ts − t₀), 1000/60). A frame stamped at
+        // or before t₀ (its vsync came while the flush still ran, which a
+        // loaded main thread makes common) starts at exactly 0; a later one
+        // at the time since t₀, at most one frame
+        const expected = reads.map((t0) =>
+            Math.min(Math.max(0, timestamp - t0), oneFrame)
+        )
+        const match = expected.findIndex(
+            (value) => Math.abs(value - started) <= 0.01
+        )
+        if (match < 0) {
             throw new Error(
-                `first frame started at ${started.toFixed(3)} ms, expected the time since the flush in [${low.toFixed(3)}, ${high.toFixed(3)}] ms`
+                `first frame started at ${started.toFixed(3)} ms; D8 from any performance.now() read of the flush gives ${expected.map((v) => v.toFixed(3)).join(', ') || 'nothing (no read)'} (ts ${timestamp.toFixed(3)}, reads ${reads.map((v) => v.toFixed(3)).join(', ')})`
             )
-        }
-        if (!(started > 0)) {
-            throw new Error('the first frame started at τ = 0')
         }
         await sleep(600)
         expectEqual(done.value?.status, 'ended', 'run')
-        return `first frame started ${started.toFixed(2)} ms into the track (time since the flush, ≤ one frame)`
+        const t0 = reads[match]!
+        return timestamp > t0
+            ? `first frame started ${started.toFixed(2)} ms into the track = ts − t₀ (${(timestamp - t0).toFixed(2)} ms, ≤ one frame)`
+            : `first frame stamped ${(t0 - timestamp).toFixed(2)} ms before t₀: started at 0 (max(0, ts − t₀))`
     } finally {
         group.dispose()
         root.remove()
