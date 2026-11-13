@@ -1,6 +1,6 @@
 'use client'
 
-import { ani, timing } from '@freestylejs/ani-core'
+import { ani, defaultClock, timing } from '@freestylejs/ani-core'
 import type { LayoutMotion, PresenceMotion } from '@freestylejs/ani-layout'
 import {
     AnimatePresence,
@@ -9,7 +9,6 @@ import {
     usePresence,
 } from '@freestylejs/ani-react/layout'
 import {
-    type CSSProperties,
     type MutableRefObject,
     type ReactNode,
     useEffect,
@@ -239,8 +238,9 @@ interface SceneApi {
     readonly togglePlaying: () => void
     readonly track: number
     readonly step: (delta: number) => void
-    readonly timerAnchor: MutableRefObject<number>
-    readonly callAnchor: MutableRefObject<number>
+    /** When the shown timer and call started, in the bed clock's `now()` domain. */
+    readonly timerAnchor: MutableRefObject<number | null>
+    readonly callAnchor: MutableRefObject<number | null>
     readonly musicPos: MutableRefObject<number>
     /** Set by a user action that expands the island: focus follows into the card. */
     readonly focusInto: MutableRefObject<boolean>
@@ -305,13 +305,23 @@ function formatTime(seconds: number) {
     return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
 
-/** A leaf that owns its own 1 s tick: the island never re-renders per second. */
+/** The time of the bed's clock: the injected one, else the default clock. */
+const clockNow = (clock: IosMotionProps['clock']): number =>
+    (clock ?? defaultClock).now()
+
+/**
+ * A leaf that owns its own 1 s tick: the island never re-renders per second.
+ * The shown time is read from the bed's clock, so an injected (manual) clock
+ * makes it deterministic; the interval only schedules the reads.
+ */
 function Countdown({
     anchor,
+    clock,
     mode,
     tone,
 }: {
-    anchor: MutableRefObject<number>
+    anchor: MutableRefObject<number | null>
+    clock: IosMotionProps['clock']
     mode: 'down' | 'up'
     tone: 'timer' | 'call'
 }) {
@@ -319,12 +329,19 @@ function Countdown({
     useCommitEffect(() => {
         const read = () =>
             setElapsed(
-                Math.max(0, Math.floor((Date.now() - anchor.current) / TICK_MS))
+                Math.max(
+                    0,
+                    Math.floor(
+                        (clockNow(clock) -
+                            (anchor.current ?? clockNow(clock))) /
+                            TICK_MS
+                    )
+                )
             )
         read()
         const id = setInterval(read, TICK_MS)
         return () => clearInterval(id)
-    }, [anchor])
+    }, [anchor, clock])
     const shown = mode === 'down' ? TIMER_SECONDS - elapsed : elapsed
     return (
         <span className="ani-island-time" data-tone={tone}>
@@ -359,7 +376,12 @@ function TimerScene({ api }: { api: SceneApi }) {
                 />
             </Piece>
             <Piece clock={api.clock}>
-                <Countdown anchor={api.timerAnchor} mode="down" tone="timer" />
+                <Countdown
+                    anchor={api.timerAnchor}
+                    clock={api.clock}
+                    mode="down"
+                    tone="timer"
+                />
             </Piece>
         </div>
     )
@@ -384,16 +406,24 @@ function Progress({ api }: { api: SceneApi }) {
     const [position, setPosition] = useState(api.musicPos.current)
     useCommitEffect(() => {
         setPosition(api.musicPos.current)
+        // whole seconds of the bed's clock since the last one accounted for:
+        // the interval only schedules the reads (a manual clock is exact)
+        let accounted = clockNow(api.clock)
         const id = setInterval(() => {
+            const seconds = Math.floor(
+                (clockNow(api.clock) - accounted) / TICK_MS
+            )
+            if (seconds <= 0) return
+            accounted += seconds * TICK_MS
             if (api.playingRef.current)
                 api.musicPos.current = Math.min(
                     length,
-                    api.musicPos.current + 1
+                    api.musicPos.current + seconds
                 )
             setPosition(api.musicPos.current)
         }, TICK_MS)
         return () => clearInterval(id)
-    }, [api.musicPos, api.playingRef, length, api.track])
+    }, [api.musicPos, api.playingRef, api.clock, length, api.track])
     return (
         <div
             role="progressbar"
@@ -554,7 +584,12 @@ function CallActiveScene({ api }: { api: SceneApi }) {
                 />
             </Piece>
             <Piece clock={api.clock}>
-                <Countdown anchor={api.callAnchor} mode="up" tone="call" />
+                <Countdown
+                    anchor={api.callAnchor}
+                    clock={api.clock}
+                    mode="up"
+                    tone="call"
+                />
             </Piece>
         </div>
     )
@@ -691,17 +726,17 @@ export function IosDynamicIsland({
     const playingRef = useRef(playing)
     playingRef.current = playing
     const musicPos = useRef(START_POSITION)
-    const timerAnchor = useRef(0)
-    const callAnchor = useRef(0)
+    const timerAnchor = useRef<number | null>(null)
+    const callAnchor = useRef<number | null>(null)
     const seen = useRef(current)
-    if (timerAnchor.current === 0) timerAnchor.current = Date.now()
-    if (callAnchor.current === 0) callAnchor.current = Date.now()
+    timerAnchor.current ??= clockNow(clock)
+    callAnchor.current ??= clockNow(clock)
     // A timer or call that appears starts counting from now; one that only
     // changes shape (timer -> split) keeps its count.
     if (seen.current !== current) {
         if (!hasTimer(seen.current) && hasTimer(current))
-            timerAnchor.current = Date.now()
-        if (current === 'call-active') callAnchor.current = Date.now()
+            timerAnchor.current = clockNow(clock)
+        if (current === 'call-active') callAnchor.current = clockNow(clock)
         seen.current = current
     }
     const latest = useRef({ current, activity, onActivityChange })
