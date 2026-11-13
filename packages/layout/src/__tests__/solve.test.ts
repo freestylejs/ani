@@ -506,10 +506,10 @@ describe('solve: track endpoints and velocity', () => {
                 w: (d1.w - d0.w) / h,
                 h: (d1.h - d0.h) / h,
             }
+            // a finite difference only confirms the derivative's sign and
+            // size; the exactness claim (§4.2, §5.2) is the analytic velocity
             expect(maxDiff(fd, v)).toBeLessThan(0.5)
-            expect(maxDiff(drawnVelocities([node(0)])[0]!, v)).toBeLessThan(
-                1e-3
-            )
+            expect(maxDiff(drawnVelocities([node(0)])[0]!, v)).toBeLessThan(TOL)
         })
     }
 

@@ -648,8 +648,7 @@
             }
         ],
         "fit": "direct",
-        "oracle": "finite differences (solve.test.ts)",
-        "note": "finding F-01"
+        "oracle": "finite differences (solve.test.ts)"
     },
     {
         "id": "§4.3-01",
@@ -1273,8 +1272,7 @@
                 "name": "a timing release has c′(0) = v and starts at the held origin"
             }
         ],
-        "fit": "direct",
-        "note": "finding F-01"
+        "fit": "direct"
     },
     {
         "id": "§5.2-03",
@@ -2839,10 +2837,13 @@
             {
                 "vitest": "packages/react/src/layout/__tests__/layout.test.tsx",
                 "name": "P1-001: validates each LayoutGroup motion layer before merging or touching state"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/capture.test.ts",
+                "name": "a throwing mutate discards the capture and rethrows"
             }
         ],
-        "fit": "topic",
-        "note": "finding F-06"
+        "fit": "direct"
     },
     {
         "id": "§7.1-04",
@@ -2990,8 +2991,7 @@
                 "name": "skips the pair: lead at A, no crossfade, diagnostic action none"
             }
         ],
-        "fit": "direct",
-        "note": "finding F-07"
+        "fit": "direct"
     },
     {
         "id": "§7.2-10",
@@ -3099,10 +3099,12 @@
             {
                 "vitest": "packages/layout/src/__tests__/transaction.test.ts",
                 "name": "an injected diagnostic-listener fault is callback-error to the others only"
+            },
+            {
+                "browser": "layout_ops:L_OPS_2"
             }
         ],
-        "fit": "direct",
-        "note": "finding F-08"
+        "fit": "direct"
     },
     {
         "id": "§7.2-17",
@@ -3116,10 +3118,12 @@
             {
                 "vitest": "packages/layout/src/__tests__/runtime.test.ts",
                 "name": "OPS-18: onSnap may re-enter flush(), dispose() and setMode() without corrupting the engine"
+            },
+            {
+                "browser": "layout_ops:L_OPS_2"
             }
         ],
-        "fit": "direct",
-        "note": "finding F-08"
+        "fit": "direct"
     },
     {
         "id": "§7.3-01",
@@ -3327,8 +3331,13 @@
         "id": "§7.4-02",
         "section": "7.4",
         "quote": "The pure modules and `physics` import nothing from the DOM or the clock. Participant layout/computed-style",
-        "rows": [],
-        "note": "finding F-10"
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/module_boundaries.test.ts",
+                "name": "imports nothing from the DOM or the clock"
+            }
+        ],
+        "fit": "direct"
     },
     {
         "id": "§7.5-01",
@@ -4046,10 +4055,12 @@
             {
                 "vitest": "packages/layout/src/__tests__/runtime.test.ts",
                 "name": "a throwing listener is reported callback-error to the others only"
+            },
+            {
+                "browser": "layout_ops:L_OPS_2"
             }
         ],
-        "fit": "direct",
-        "note": "finding F-08"
+        "fit": "direct"
     },
     {
         "id": "§9.1-18",
@@ -4114,10 +4125,12 @@
             {
                 "vitest": "packages/layout/src/__tests__/runtime.test.ts",
                 "name": "a throwing onSnap still calls the other snaps and never changes the run"
+            },
+            {
+                "browser": "layout_ops:L_OPS_2"
             }
         ],
-        "fit": "direct",
-        "note": "finding F-08"
+        "fit": "direct"
     },
     {
         "id": "§9.3-01",

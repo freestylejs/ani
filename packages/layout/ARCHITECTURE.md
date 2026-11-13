@@ -1284,6 +1284,8 @@ usePresenceControl(options?): { isPresent, safeToRemove }
 | Shell | `realize/waapi.ts` | The WAAPI engine's animations, sampled easing and its validation (§10). |
 | Pure | `measure.ts` | The support check, presented-layout-box recovery, the kept-track re-expression path and stale-flush reporting (§4.2, §4.4, §5.7). |
 | Shell | `presence_link.ts` | Package-internal presence registry (§6). |
+| Pure | `held_size.ts` | `HeldSize`: a held node's size channels (the presented size it adopts, its settle, snap and continuation along the release, §5.10) and `adoptPresented`, the one adoption of a presented box. |
+| Pure | `drawn_velocity.ts` | `originVelocity` (a drawn box velocity at an origin fraction) and `carriesDrawnVelocity` (which nodes carry their drawn velocity into their next track: the rule of §4.2 Velocity, §5.8 and §5.10). |
 | Pure | `drive_outcome.ts` | `DriveOutcome`: the resolve-once completion of one drive hold (§5.10). Every terminal site of the hold settles it, the first settle wins, and the promise is created by the first `release()`/`cancel()` (or terminal call). |
 | Shell | `fault.ts` | The internal fault-injection seam of the transactional boundary (§9.2); inert in production, not exported. |
 | Shell (dev) | `dev/index.ts`, `dev/uncaptured.ts`, `dev/geometry.ts`, `dev/io.ts` | The development checks of §7.5: `UncapturedChangeCheck` (`uncaptured.ts`: observer, coverage, ledger subtraction, measured boxes), `GeometryChecks` (`geometry.ts`: ancestor transform, fixed descendant), their injected DOM access (`io.ts`) and `createLayoutDevChecks` (`index.ts`). The scope constructs them only when `DEV` and calls them from its capture and flush read phases. |
@@ -1599,7 +1601,7 @@ once, failing-first, when the row lands.
 | X-ENGINE one gesture through a layout drive and a core `follow` on the same spring (`physics.springConstants`): moves before each frame, release mid-interval and just before a frame, 60/120 Hz (`layout_drive:X_ENGINE`) | Layout offset and follower value agree ≤ 0.5 px on every held and released frame (the follower continues from its value's time origin, core D9); no warnings |
 | L-OPS-1 kill switch mid-run and mid-P3-hold (crossfade/presence hold), explicit and implicit scopes | Per §7.2; the drive-hold kill switch is L-DRIVE-4 in P4 |
 | L-OPS-2 injected engine exceptions (measure, write, `animate`) | `'failed'`; styles byte-identical; no listener or subscription left |
-| L-OPS-2b (case `L_OPS_2B`) injected user-callback exceptions (`onSnap`, diagnostic listener) | `callback-error`; engine state unchanged; styles byte-identical; asynchronous development rethrow |
+| L-OPS-2b (in case `L_OPS_2`, after the engine faults) injected user-callback exceptions (`onSnap`, diagnostic listener) | `callback-error`; engine state unchanged; styles byte-identical; asynchronous development rethrow |
 | L-KEY-1 recycled node with a `layoutKey` change under scroll | Fresh baseline, no interpolation |
 | L-DOC-1 cross-document `add`; adoption; React portal into an iframe | Throw; invalidation; per-document scope |
 | L-A11Y-1 reorder and hold with focus inside; crossfade follower | `activeElement` stable; follower `inert`; focus-in-follower rule |
