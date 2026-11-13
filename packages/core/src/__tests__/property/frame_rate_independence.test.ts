@@ -3,7 +3,7 @@ import { rafTimeline } from '~/ani/raf/timeline'
 import { createManualClock } from '../integration/manual_clock'
 import type { AnimationRecord } from './gen'
 import { caseMessage, generateTree, mulberry32 } from './gen'
-import { snapshot } from './helpers'
+import { announceSeeds, propertyRuns, snapshot } from './helpers'
 
 /**
  * P2: the value at a wall-clock timestamp must not depend on the frame
@@ -12,8 +12,9 @@ import { snapshot } from './helpers'
  * timestamps and agree with a fresh `seek` there.
  */
 
-const CASES = 200
+const CASES = propertyRuns(200)
 const BASE_SEED = 0xa42001
+announceSeeds('frame_rate_independence', BASE_SEED, CASES)
 const STATELESS_TOLERANCE = 1e-9
 /** dynamicSpring tolerance: 1e-4 of the key's observed value range. */
 const DYNAMIC_RANGE_FACTOR = 1e-4

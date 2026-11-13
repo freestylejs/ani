@@ -6,8 +6,10 @@ import { SpringTimingFunction, TimingFunction } from '~/timing'
 import type { AnimationRecord } from './gen'
 import { caseMessage, generateTree, mulberry32 } from './gen'
 import {
+    announceSeeds,
     DEFAULT_SETTLE_TOLERANCE,
     planOutcome,
+    propertyRuns,
     snapshot,
     sortedPlan,
 } from './helpers'
@@ -20,8 +22,9 @@ import {
  * (ties: later declaration).
  */
 
-const CASES = 200
+const CASES = propertyRuns(200)
 const BASE_SEED = 0xa43001
+announceSeeds('boundaries', BASE_SEED, CASES)
 /**
  * `SpringTimingFunction` evaluates its `from` at t=0 as `(from - to) + to`,
  * which can differ from `from` by a few ulp. Only keys driven by one get this

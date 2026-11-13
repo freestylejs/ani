@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { physics } from '~/index'
 import { mulberry32 } from './gen'
+import { announceSeeds, expectShare, propertyRuns } from './helpers'
 
 /**
  * The physical spring against an independent oracle: the textbook closed
@@ -73,6 +74,19 @@ function rk4(
     return { d: x, v }
 }
 
+const ORACLE_CASES = propertyRuns(4000)
+const RK4_CASES = propertyRuns(60)
+const SETTLE_CASES = propertyRuns(400)
+const EXACT_SETTLE_CASES = propertyRuns(600)
+announceSeeds(
+    'physics',
+    0x5a1e01,
+    ORACLE_CASES,
+    RK4_CASES,
+    SETTLE_CASES,
+    EXACT_SETTLE_CASES
+)
+
 const BOUNCES = [
     -0.95, -0.8, -0.5, -0.3, -0.1, 0, 0.1, 0.2, 0.4, 0.6, 0.9, 0.95,
 ]
@@ -80,7 +94,7 @@ const BOUNCES = [
 describe('physics.spring', () => {
     it('S1: matches the closed-form oracle within 1e-9 over the domain', () => {
         const rng = mulberry32(0x5a1e01).unit
-        for (let i = 0; i < 4000; i++) {
+        for (let i = 0; i < ORACLE_CASES; i++) {
             const D = 0.1 + rng() * 1.9
             const b = BOUNCES[Math.floor(rng() * BOUNCES.length)]!
             const x0 = (rng() - 0.5) * 2000
@@ -101,7 +115,7 @@ describe('physics.spring', () => {
 
     it('S2: integrates the spring ODE (RK4) within 1e-7', () => {
         const rng = mulberry32(0x5a1e02).unit
-        for (let i = 0; i < 60; i++) {
+        for (let i = 0; i < RK4_CASES; i++) {
             const D = 0.2 + rng()
             const b = BOUNCES[Math.floor(rng() * BOUNCES.length)]!
             const x0 = (rng() - 0.5) * 600
@@ -216,7 +230,7 @@ describe('physics.settleTime', () => {
 
     it('T2: after the settle time position and speed stay within tolerance', () => {
         const rng = mulberry32(0x5e771e).unit
-        for (let i = 0; i < 400; i++) {
+        for (let i = 0; i < SETTLE_CASES; i++) {
             const D = 0.15 + rng() * 1.2
             const b = BOUNCES[Math.floor(rng() * BOUNCES.length)]!
             const x0 = (rng() - 0.5) * 1600
@@ -236,7 +250,7 @@ describe('physics.settleTime', () => {
     it('T6: the settle time is exact: just before it a tolerance is still exceeded', () => {
         const rng = mulberry32(0x5e7716).unit
         let checked = 0
-        for (let i = 0; i < 600; i++) {
+        for (let i = 0; i < EXACT_SETTLE_CASES; i++) {
             const D = 0.15 + rng() * 1.2
             const b = BOUNCES[Math.floor(rng() * BOUNCES.length)]!
             const x0 = (rng() - 0.5) * 1600
@@ -251,7 +265,8 @@ describe('physics.settleTime', () => {
             ).toBe(true)
             checked += 1
         }
-        expect(checked).toBeGreaterThan(500)
+        // most of the cases have a non-zero settle time
+        expectShare(checked, EXACT_SETTLE_CASES, 5 / 6, 'non-zero settle times')
     })
 
     it('T3: critically damped from rest is exact (the envelope is the response)', () => {

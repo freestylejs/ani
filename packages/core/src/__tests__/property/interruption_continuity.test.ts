@@ -5,7 +5,14 @@ import { rafTimeline } from '~/ani/raf/timeline'
 import { DynamicSpringTimingFunction, TimingFunction } from '~/timing'
 import type { AnimationRecord } from './gen'
 import { caseMessage, generateTree, mulberry32 } from './gen'
-import { planDuration, snapshot, sortedPlan } from './helpers'
+import {
+    announceSeeds,
+    expectShare,
+    planDuration,
+    propertyRuns,
+    snapshot,
+    sortedPlan,
+} from './helpers'
 
 /**
  * P6: interruption continuity. Playing a new run over a PLAYING timeline
@@ -30,8 +37,9 @@ import { planDuration, snapshot, sortedPlan } from './helpers'
  * started with the interrupted run's velocity given explicitly.
  */
 
-const CASES = 200
+const CASES = propertyRuns(200)
 const BASE_SEED = 0xa46001
+announceSeeds('interruption_continuity', BASE_SEED, CASES)
 const FRAME = 1 / 60
 const TIME_EPSILON = 1e-9
 const JUMP_EPSILON = 1e-6
@@ -108,7 +116,7 @@ function frameFor(plan: Plan): number {
 }
 
 describe('P6: interruption continuity', () => {
-    it('continues without a jump when a new run overrides PLAYING (200 trees)', () => {
+    it('continues without a jump when a new run overrides PLAYING', () => {
         let interrupted = 0
         let dynamicLanes = 0
         let movingDynamicLanes = 0
@@ -226,8 +234,8 @@ describe('P6: interruption continuity', () => {
 
         // the sweep must really exercise mid-run interruptions and springs
         // that carry velocity, or the properties above would hold vacuously
-        expect(interrupted, 'interrupted runs').toBeGreaterThan(CASES / 2)
-        expect(dynamicLanes, 'dynamic spring lanes').toBeGreaterThan(20)
-        expect(movingDynamicLanes, 'dynamic lanes moving').toBeGreaterThan(10)
+        expectShare(interrupted, CASES, 1 / 2, 'interrupted runs')
+        expectShare(dynamicLanes, CASES, 1 / 10, 'dynamic spring lanes')
+        expectShare(movingDynamicLanes, CASES, 1 / 20, 'dynamic lanes moving')
     })
 })

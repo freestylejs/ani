@@ -14,6 +14,7 @@ import {
     timing,
 } from '~/timing'
 import { END_TOLERANCE } from '~/utils/time'
+import { verticalTangentDeviation } from './bezier_tangent'
 import type { AnimationRecord } from './gen'
 import {
     caseMessage,
@@ -22,7 +23,14 @@ import {
     NUMBER_KEYS,
     type TreeOptions,
 } from './gen'
-import { planDuration, snapshot, sortedPlan } from './helpers'
+import {
+    announceSeeds,
+    expectShare,
+    planDuration,
+    propertyRuns,
+    snapshot,
+    sortedPlan,
+} from './helpers'
 import { numericValue, referenceValueAt } from './waapi_reference'
 
 /**
@@ -36,8 +44,9 @@ import { numericValue, referenceValueAt } from './waapi_reference'
  * within the chord error of the RAF curve itself everywhere else.
  */
 
-const CASES = 100
+const CASES = propertyRuns(100)
 const BASE_SEED = 0xa44001
+announceSeeds('engine_agreement', BASE_SEED, CASES)
 const KEYFRAME_TOLERANCE = 1e-6
 const EXACT_EASING_TOLERANCE = 1e-6
 const TIME_EPSILON = 1e-9
@@ -264,6 +273,30 @@ function engineNoise(c: Case, key: string, time: number): number {
     return BEZIER_PROGRESS_ERROR * Math.abs(to - start)
 }
 
+/**
+ * Extra left-limit slack where the driver is a bezier ending at `time` with a
+ * vertical end tangent (`p3.x = 1`): its value one `LEFT_LIMIT_GAP` before the
+ * end is square-root far from `to`, which no chord slope bounds (see
+ * `verticalTangentDeviation`).
+ */
+function verticalEndSlack(c: Case, key: string, time: number): number {
+    const driver = driverBefore(c.plan, key, time)
+    if (driver === null || Math.abs(driver.endTime - time) > TIME_EPSILON) {
+        return 0
+    }
+    const timing = timingOf(driver, key)
+    if (!(timing instanceof BezierTimingFunction)) return 0
+    const start = valuesAt(c.line, driver.startTime)[key]!
+    const to = (driver.node.props.to as AnimationRecord)[key]!
+    return verticalTangentDeviation(
+        timing,
+        'end',
+        to - start,
+        driver.node.duration,
+        LEFT_LIMIT_GAP
+    )
+}
+
 function writesValues(segment: Segment): boolean {
     return Object.keys(segment.node.props.to as AnimationRecord).length > 0
 }
@@ -373,7 +406,8 @@ function checkKeyframes(c: Case, groups: readonly OffsetGroup[]): void {
                         (span - LEFT_LIMIT_GAP)
                 )
             }
-            const noise = engineNoise(c, key, time)
+            const noise =
+                engineNoise(c, key, time) + verticalEndSlack(c, key, time)
             expect(
                 Math.abs(before[key]! - numericValue(group.first[key])),
                 caseMessage(seed, `value just before t=${time} key "${key}"`)
@@ -497,9 +531,9 @@ function mutateSamples(
     })
 }
 
-// 100 generated trees: ~1 s alone, several times that on a loaded CI runner
-describe('P4: RAF/WAAPI agreement', { timeout: 20_000 }, () => {
-    it('matches at keyframes and inside intervals (100 record trees)', () => {
+// no per-test timeout: the size is ANI_PROPERTY_RUNS, the global testTimeout only detects hangs
+describe('P4: RAF/WAAPI agreement', () => {
+    it('matches at keyframes and inside intervals (record trees)', () => {
         for (let i = 0; i < CASES; i++) {
             const c = buildCase(BASE_SEED + i)
             checkKeyframes(c, groupByOffset(c.keyframes, c.duration))
@@ -509,9 +543,9 @@ describe('P4: RAF/WAAPI agreement', { timeout: 20_000 }, () => {
                 caseMessage(c.seed, worst.detail)
             ).toBeLessThanOrEqual(1)
         }
-    }, 20_000)
+    })
 
-    it('matches on loops the RAF engine represents once (100 record trees)', () => {
+    it('matches on loops the RAF engine represents once (record trees)', () => {
         let folded = 0
         for (let i = 0; i < CASES; i++) {
             const c = buildCase(BASE_SEED + 7000 + i)
@@ -527,7 +561,7 @@ describe('P4: RAF/WAAPI agreement', { timeout: 20_000 }, () => {
                 caseMessage(c.seed, worst.detail)
             ).toBeLessThanOrEqual(1)
         }
-        expect(folded, 'trees with a folded loop').toBeGreaterThan(CASES / 10)
+        expectShare(folded, CASES, 1 / 10, 'trees with a folded loop')
     })
 
     it.each<Mutation>([
@@ -545,10 +579,8 @@ describe('P4: RAF/WAAPI agreement', { timeout: 20_000 }, () => {
         }
         // most generated trees have sampled curves, and nearly all of those
         // move enough inside a cell to show a wrong sample
-        expect(sampled, 'cases with sampled keyframes').toBeGreaterThan(30)
-        expect(rejected, `${rejected}/${sampled} rejected`).toBeGreaterThan(
-            sampled * 0.9
-        )
+        expectShare(sampled, CASES, 0.3, 'cases with sampled keyframes')
+        expectShare(rejected, sampled, 0.9, `${rejected}/${sampled} rejected`)
     })
 
     it('agrees across a zero-length jump at an interval end (seed 10764340)', () => {

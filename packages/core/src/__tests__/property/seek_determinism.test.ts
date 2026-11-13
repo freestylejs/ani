@@ -3,7 +3,7 @@ import { ManualClock } from '~/ani/core/__tests__/manual_clock'
 import { rafTimeline } from '~/ani/raf/timeline'
 import type { AnimationRecord } from './gen'
 import { caseMessage, generateTree, mulberry32 } from './gen'
-import { snapshot } from './helpers'
+import { announceSeeds, propertyRuns, snapshot } from './helpers'
 
 /**
  * P1: `seek(t)` is a pure time-domain override. The value at `t` must not
@@ -11,8 +11,9 @@ import { snapshot } from './helpers'
  * already performed (stateful dynamic springs included).
  */
 
-const CASES = 200
+const CASES = propertyRuns(200)
 const BASE_SEED = 0xa41001
+announceSeeds('seek_determinism', BASE_SEED, CASES)
 const DYNAMIC_SPRING_TOLERANCE = 1e-9
 
 type Snapshots = Record<number, AnimationRecord>
@@ -34,7 +35,7 @@ function seekInOrder(
 }
 
 describe('P1: seek determinism', () => {
-    it('agrees across ascending, descending and fresh seeks (200 trees)', () => {
+    it('agrees across ascending, descending and fresh seeks', () => {
         for (let i = 0; i < CASES; i++) {
             const seed = BASE_SEED + i
             const rng = mulberry32(seed)
