@@ -160,7 +160,7 @@ function Card() {
             ref={ref}
             onPointerDown={(event) => {
                 const handle = drive.take(event.currentTarget)
-                // @freestylejs/ani-gesture (or your pointer code) owns
+                // your pointer code (a gesture layer is planned) owns
                 // pointer capture, pointerId, touch-action, velocity
                 // estimation, keyboard operation and announcements;
                 // layout owns the held styles
