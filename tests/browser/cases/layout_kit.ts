@@ -181,3 +181,17 @@ export function silenceWarnings(): {
         },
     }
 }
+
+/** A 900 × 700 positioned stage on a zero-margin body, for a case's nodes. */
+export function stage(): HTMLElement {
+    document.body.style.margin = '0'
+    const root = document.createElement('div')
+    root.style.cssText = 'position: relative; width: 900px; height: 700px;'
+    document.body.append(root)
+    return root
+}
+
+/** Bytes as KiB, one decimal. */
+export function kib(bytes: number): string {
+    return `${(bytes / 1024).toFixed(1)} KiB`
+}

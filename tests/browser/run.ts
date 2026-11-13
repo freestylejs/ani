@@ -20,6 +20,7 @@ import {
     bundleForBrowser,
 } from './bundle.ts'
 import { EngineCoverage } from './coverage.ts'
+import { MemoryProbe } from './memory_probe.ts'
 import { renderToMarkup } from './ssr.ts'
 
 declare global {
@@ -44,6 +45,7 @@ const MODULES = [
     'layout_ops',
     'layout_drive',
     'layout_s4',
+    'layout_alloc',
     'react_layout',
     'acceptance',
     'showcase',
@@ -316,6 +318,20 @@ async function openPage(
             metrics.find((metric) => metric.name === 'LayoutCount')?.value ?? 0
         )
     })
+    const memory = new MemoryProbe(session)
+    await page.exposeFunction('aniDomCounters', () => memory.domCounters())
+    await page.exposeFunction(
+        'aniRetained',
+        (match: string, pathCount: number) => memory.retained(match, pathCount)
+    )
+    await page.exposeFunction('aniAllocationStart', (interval: number) =>
+        memory.startAllocation(interval)
+    )
+    await page.exposeFunction('aniAllocationStop', () =>
+        memory.stopAllocation()
+    )
+    await page.exposeFunction('aniGcTraceStart', () => memory.startGcTrace())
+    await page.exposeFunction('aniGcTraceStop', () => memory.stopGcTrace())
 
     await page.route(`${ORIGIN}/**`, async (route: Route) => {
         const { pathname } = new URL(route.request().url())

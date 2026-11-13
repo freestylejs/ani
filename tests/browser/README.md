@@ -95,6 +95,13 @@ under the `PASS` line (C1 and C2 report their numbers this way).
 `waitFor(predicate, timeoutMs)`, `nextFrame()`, `frames(n)`, `styleLog(elements)`
 (a `MutationObserver` on `style` that records, per mutation, the element and a
 frame counter bumped by a rAF loop) and `host.heapUsed()` / `host.layoutCount()`.
+Chromium also exposes the memory probe (`memory_probe.ts`): `host.domCounters()`,
+`host.retained(match)` (detached elements still alive whose snapshot name contains
+`match`, with their shortest retaining paths), `host.allocationStart()` /
+`host.allocationStop()` (sampled bytes, objects collected by GC included) and
+`host.gcTraceStart()` / `host.gcTraceStop()` (scavenges and major GCs). Every read
+collects twice first. Detached elements come from a heap snapshot, never from
+`DOM.getDetachedDomNodes`, which keeps every node it reports alive.
 
 The B cases are written once in `cases/shared.ts`. A framework module only
 provides a `Driver`, which mounts that framework's components with that
@@ -132,6 +139,8 @@ The binding and core cases (the layout rows are listed in ARCHITECTURE §11.2):
 | B6 `reducedMotion` | With `prefers-reduced-motion: reduce` emulated before load, a 2 s run under the default policy resolves `'ended'` within 3 frames with the final value shown; with `reducedMotion: 'ignore'` it is still `PLAYING` after 5 frames. |
 | B7 `B7` (react, vue) | The B1 component rendered to a string in Node and hydrated in the page logs no warning or error, reuses the server DOM and leaves the inline style unchanged. |
 | C1 `core` | Memory gate: one `rafTimeline` playing `repeat: Infinity`, 10,000 fresh `div`s bound, unbound and removed in batches of 100 (one batch per frame). Three `usedSize` measurements (CDP, two forced GCs each): **h0** on the fresh page before anything else, **h1** after 2,000 warm-up cycles, **h2** after the 10,000 measured cycles. Asserts `h2` within 5% of `h1` (the gate: no growth per bind / unbind cycle) and `h2 - h0` at most 512 KiB (an absolute bound on the one-time cost so it cannot grow unnoticed; a percentage of a ~1 MB page is not meaningful). h0, h1, h2, the percentage h2 vs h1 and the bytes h2 - h0 are reported. The warm-up exists because a fresh page's heap grows once during its first ~2,000 cycles (JIT feedback, first-use caches) and is flat afterwards; measured from before the warm-up, that one-time growth would hide or mimic a leak, while a real leak keeps growing past h1 (leaking the unbind closures fails the 5% assertion at about +150%). C1 is not a known failure: both assertions must hold. |
+| `layout_alloc:ALLOC_300` | Allocation at the mover cap: 300 movers on a manual clock (so bytes do not depend on load), JIT-warm. Reports the sampled bytes of the commit and per moving frame, the top allocating sites, and scavenges per frame (P3 3.F; a measurement row, budgets are 3.A's). |
+| `layout_alloc:ALLOC_RAF` | The same scene on the real frame clock for 2 s: frames, scavenges per second and per frame, ms per scavenge. Advisory timing (G4). |
 | C2 `core` | Commit-phase layout: 1,000 elements on one group animating `width`, with an `onUpdate` listener that reads `offsetWidth` through `clock.read`. CDP `LayoutCount` grows by at most 60 + 5 over 60 frames: reads in the read phase never force a layout after the writes. |
 
 ## Bed smoke gate
@@ -170,6 +179,8 @@ vanilla and React) that warn exactly once per moved participant.
 | `cases/{react,vue,solid,svelte}.ts` | Per-framework drivers and exported cases |
 | `cases/{react,vue}_box.ts` | The B1 component, also rendered on the server |
 | `cases/core.ts` | C1 and C2 |
+| `memory_probe.ts` | Chromium memory over CDP for `host`: DOM counters, snapshot retention, sampled allocation, GC trace |
+| `cases/layout_alloc.ts` | Allocation at the mover cap (ALLOC_300, ALLOC_RAF) |
 | `cases/layout*.ts`, `cases/react_layout*.ts` | Layout engine and React layout rows of ARCHITECTURE §11.2 (`layout_kit.ts` and `layout_frames.ts` are their shared harness and oracle helpers; `layout_contracts.ts` holds contract cases re-exported by `layout_ops`) |
 | `cases/acceptance*.ts`, `cases/showcase.ts`, `cases/regressions.ts` | Acceptance scenes (E1–E5, Gallery), the showcase examples and regression rows |
 | `cases/ios_quality.ts`, `cases/qualification.ts` | iOS-grade interaction rows and the production-define proxies |
