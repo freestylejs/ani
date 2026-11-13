@@ -265,7 +265,14 @@ describe('react layout adapter', () => {
 
     it('the first flush is not capture-less when an AnimatePresence commits before the first participant registers (§4.4)', async () => {
         function Row({ id }: { id: string }) {
-            const presence = usePresence({ present: { opacity: 1 } })
+            const presence = usePresence({
+                present: { opacity: 1 },
+                exit: a.ani({
+                    to: { opacity: 0 },
+                    duration: 0.2,
+                    timing: a.timing.linear(),
+                }),
+            })
             return <span ref={presence.ref} data-row={id} />
         }
         // an AnimatePresence inside a participant (its layout effect runs
