@@ -160,6 +160,53 @@ describe('engine findings fixed in P2 (2.A rows, feat/ani-pg-p2f)', () => {
             ['flush'],
             ['cancel', 'a'],
         ]))
+    // the held read: camera by origin points, the box's current origin,
+    // a resize in place before a commit taken in
+    it('F10: a take during a size re-plan, then a resize in place, keeps the origin at H', () =>
+        row('K1', [
+            ['capture'],
+            ['c.centred', 'c'],
+            ['flush'],
+            ['take', 'c'],
+            ['c.resize', 'c'],
+            ['f60'],
+        ]))
+    it('F6: a resize in place, a commit, then another resize keeps the origin at H', () =>
+        row('K1', [
+            ['take', 'a'],
+            ['c.resize', 'a'],
+            ['capture'],
+            ['flush'],
+            ['c.resize', 'a'],
+            ['f60'],
+        ]))
+    it('F6: a resize in place, a commit, a frame, then a centred re-layout', () =>
+        row('K1', [
+            ['take', 'a'],
+            ['c.resize', 'a'],
+            ['capture'],
+            ['flush'],
+            ['f60'],
+            ['c.centred', 'a'],
+            ['f60'],
+        ]))
+    it("F6: a held lead's resize in place before a commit is taken in once (K3)", () =>
+        row('K3', [
+            ['take', 'L0'],
+            ['c.resize', 'L0'],
+            ['capture'],
+            ['flush'],
+            ['f60'],
+        ]))
+    it('a resize committed after the capture animates the held size (control)', () =>
+        row('K1', [
+            ['take', 'a'],
+            ['capture'],
+            ['c.resize', 'a'],
+            ['flush'],
+            ['f60'],
+            ['f60'],
+        ]))
     // CP1-J-001
     it('F8: a resize in place and a cancel in one task warn nothing later', () =>
         row('K1', [
