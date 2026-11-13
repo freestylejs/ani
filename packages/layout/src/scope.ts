@@ -47,6 +47,7 @@ import {
     viewportFixed,
     viewRect,
 } from './dom'
+import { carriesDrawnVelocity, originVelocity } from './drawn_velocity'
 import { DriveOutcome } from './drive_outcome'
 import { layoutFault } from './fault'
 import {
@@ -2973,10 +2974,7 @@ export function createLayoutGroup(
             retake = {
                 takeX: rect.x + g.fx * rect.w,
                 takeY: rect.y + g.fy * rect.h,
-                velocity: {
-                    x: pRate.x + g.fx * pRate.w,
-                    y: pRate.y + g.fy * pRate.h,
-                },
+                velocity: originVelocity(pRate, g.fx, g.fy),
                 size: existingHold.size.clone(),
                 painted: existingHold.painted,
                 drawn: drawn0,
@@ -3027,23 +3025,22 @@ export function createLayoutGroup(
                 const ancestor = chain[i]!
                 const rate = engine.rates.get(ancestor)
                 if (!rate) continue
-                const fx = ancestor.geometry?.fx ?? 0.5
-                const fy = ancestor.geometry?.fy ?? 0.5
-                const vx = rate.x + fx * rate.w
-                const vy = rate.y + fy * rate.h
-                if (Math.hypot(vx, vy) > 1e-6) {
-                    ancestorVX = vx
-                    ancestorVY = vy
+                const v = originVelocity(
+                    rate,
+                    ancestor.geometry?.fx ?? 0.5,
+                    ancestor.geometry?.fy ?? 0.5
+                )
+                if (Math.hypot(v.x, v.y) > 1e-6) {
+                    ancestorVX = v.x
+                    ancestorVY = v.y
                     break
                 }
             }
         }
+        const own = originVelocity(drawnVelocity, g.fx, g.fy)
         const velocity: LayoutDriveVector = retake
             ? retake.velocity
-            : {
-                  x: drawnVelocity.x + g.fx * drawnVelocity.w + ancestorVX,
-                  y: drawnVelocity.y + g.fy * drawnVelocity.h + ancestorVY,
-              }
+            : { x: own.x + ancestorVX, y: own.y + ancestorVY }
         // a kept pose timeline has no single size channel to continue: freeze
         // the presented size instead (continuous at the take)
         const running =
@@ -5881,16 +5878,15 @@ export function createLayoutGroup(
                 node.fx = g?.fx ?? 0.5
                 node.fy = g?.fy ?? 0.5
                 node.before = before
-                // the WAAPI engine has no velocity term (§10). Under a live
-                // hold a descendant is drawn at own(t) + h(t): its analytic
-                // velocity is its residual's plus ḣ even without a track of its
-                // own (§5.10), so a handoff from it, or a track it starts once
-                // the hold ends, carries that velocity (§5.8)
-                node.velocity =
-                    !waapi &&
-                    ((moving && !holding) || (underHold && p.hold === null))
-                        ? (velocity.get(p) ?? null)
-                        : null
+                node.velocity = carriesDrawnVelocity({
+                    waapi,
+                    ownTrack: moving,
+                    delayed: holding,
+                    underHold,
+                    held: p.hold !== null,
+                })
+                    ? (velocity.get(p) ?? null)
+                    : null
                 node.moving = moving
                 node.track = moving ? d!.track : null
                 node.trackTarget = moving ? d!.target : null
@@ -6986,7 +6982,7 @@ export function createLayoutGroup(
                 const dh =
                     hold.state === 'held'
                         ? { x: 0, y: 0 }
-                        : { x: v.x + g.fx * v.w, y: v.y + g.fy * v.h }
+                        : originVelocity(v, g.fx, g.fy)
                 const display =
                     hold.state === 'held'
                         ? { x: hold.hx - originX, y: hold.hy - originY }
