@@ -463,7 +463,8 @@ export class ReorderScene {
             }
             // The release is not an engine commit (§5.10/§7.1): hand the
             // origin back with the exact 900 px/s vector, then record the
-            // t = 0 held box. The first update is dt = 0.
+            // t = 0 held box. The release continues the last painted frame
+            // (§4.5): its first update advances one step.
             const releaseFrame = frame
             if (cancelInstead) handle?.cancel()
             else handle?.release({ x: 0, y: 900 })

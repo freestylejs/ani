@@ -97,7 +97,7 @@ myTimeline.play({
 -   The clock runs each frame in phases. `update` only computes; bound styles are written and `onUpdate` callbacks run in the **commit** phase, after every timeline on the clock has computed. A frame notifies **once**: the frame a run ends notifies once with `ENDED` and the final value, and a frame that wraps a repeat notifies once with the post-wrap value. `play()`, `seek()` and `reset()` still notify synchronously.
 -   `bind(target, [{ resolver }])` writes the value to `target.style` (via `createStyleSheet`; `resolver` maps the animated values to style declarations) before the listeners of the same notification run, and only the declarations that changed since that binding's previous write. A timeline that already has a value writes it immediately. An invalid `target` (not an element or an object with a `style` object) throws a `TypeError` synchronously. The returned function unbinds (idempotent, styles are kept). Positional (array) values cannot be styled: the first write reports a `TypeError` asynchronously and drops the binding. A failing write is isolated per binding and reported asynchronously.
 -   All `onUpdate` callbacks of one notification receive the **same** `state` object (read-only). Errors thrown by callbacks are rethrown asynchronously and do not affect other callbacks.
--   Same-property overlap: the most recently started segment produces the value (ties: later declaration); each segment's `from` is the value at its start.
+-   Same-property overlap: the most recently started segment produces the value; segments that start at one instant are ordered by declaration, and the later one wins. Times within 1e-9 s of each other are **one instant**: sums taken in different orders (a loop's `i * period`, a sequence's durations added one by one) leave the same instant a few ulps apart, and the plan stores one value per instant. A zero-length segment applies at its start time, so a time sampled at that instant shows its value. Each segment's `from` is the value at its start. `rafTimeline` and `waapiTimeline` follow the same rule.
 -   Per-frame cost depends on the number of animated properties, not on the number of segments.
 
 #### Progress-linked time
@@ -191,6 +191,7 @@ interface RafTimeline<G extends Groupable> {
   seek(time: number): void;
   reset(): void;
   dispose(): void;
+  readonly disposed: boolean;
   bind(target: { style: CSSStyleDeclaration } | HTMLElement, options?: { resolver?: Resolver<Record<string, number>> }): () => void;
   onUpdate(callback: OnUpdateCallback<G>): () => void;
 }
@@ -274,7 +275,7 @@ window.addEventListener('keydown', () => void scroll.set({ y: scroll.target.y + 
 
 -   Keys are fixed by `initial`. `set` / `jump` merge a partial record; an unknown key, a non-finite number or a non-record throws `TypeError` synchronously and changes nothing. `spring` is validated like `dynamicSpring` (`RangeError`).
 -   `set(partial, [{ velocity }])`: `target` changes immediately, the value springs toward it and the current velocity carries over (`velocity` overrides it per key). The promise resolves `'ended'` (settled; also at once for a `set` to the current target while idle), `'interrupted'` (a later `set` / `jump`) or `'disposed'`.
--   Time origin: a `set()` from idle starts its time at the `set()` instant, and its first frame advances by the time since then under the clock's subscriber rule (lag-smoothed like every `dt`, never dilated and not clamped to one frame; the one-frame clamp is only the layout commit's latency-hiding rule). A `set()` while `PLAYING` continues the running motion from its current value and velocity.
+-   Time origin. A follower knows when its value became true: at construction, at each `jump()` or landing, and at each frame that advances it. A `set()` from idle with a non-zero `velocity` continues the motion that velocity describes from that instant: its first frame advances by `clock.startDelta(origin)`, the time since then, at most one ordinary frame. A drag fed by `jump()` and released with `set(target, { velocity })` therefore neither stalls (release dispatched just before a frame) nor lags (release mid-interval), and moves like a layout drive released on the same spring. A follower at rest for longer than a frame starts one ordinary frame on. A `set()` from idle without velocity starts at the `set()` instant (the clock's subscriber rule, lag-smoothed, not clamped). A `set()` while `PLAYING` continues the running motion from its current value and velocity. A clock that only implements `subscribe`/`unsubscribe` cannot measure time, so its own first delta applies.
 -   `jump(partial)`: value and target change at once, velocity 0, `IDLE`; bound targets are written and listeners notified synchronously; a pending `set` resolves `'interrupted'`.
 -   `status` is `PLAYING` while moving, else `IDLE`. One clock subscription while moving, none while idle.
 -   `bind` writes in the commit phase (changed declarations only) and writes the current value at once. `onUpdate` gets one `{ state, status }` frame per clock frame while moving, plus `jump`'s synchronous notification.
@@ -412,6 +413,7 @@ interface WaapiTimeline<G extends Groupable> {
     cancel(): void;
     reset(): void;
     dispose(): void;
+    readonly disposed: boolean;
     onStatus(listener: (status: TimelineStatus) => void): () => void;
     readonly status: TimelineStatus;
     readonly duration: number;
@@ -1083,6 +1085,7 @@ interface StateController<AnimationStates extends AnimationStateShape> {
         callback: (state: keyof AnimationStates, timeline: GetTimeline<AnimationStates>) => void
     ): () => void;
     dispose(): void;
+    readonly disposed: boolean;
 }
 
 function createStates<AnimationStates extends AnimationStateShape>(
@@ -1126,7 +1129,7 @@ By default timelines share one process-wide clock with a **single** `requestAnim
 
 -   At most one pending frame request; a re-entrant `subscribe` / `unsubscribe` never creates a second loop.
 -   Every frame runs three phases over all subscribers: **read** (first the one-shot `clock.read(fn)` callbacks in FIFO order, then each subscriber's optional `read()`), **update** (`update(dt)`, compute only) and **commit** (each subscriber's optional `commit()`, write only). Rule: read in `read`, compute in `update`, write in `commit`. A subscriber with only `update` works as before.
--   A subscriber added during a tick (in any phase) first runs on the next tick; one unsubscribed before its `update` ran gets neither `update` nor `commit`. One that unsubscribes itself in `update` still commits in that tick (a timeline ending this frame writes its final value). The first update advances by the time since it subscribed, lag-smoothed like every `dt` (a follower's `set()` from idle subscribes at the `set()` instant, so this is its time origin; see `follow`).
+-   A subscriber added during a tick (in any phase) first runs on the next tick; one unsubscribed before its `update` ran gets neither `update` nor `commit`. One that unsubscribes itself in `update` still commits in that tick (a timeline ending this frame writes its final value). The first update advances by the time since it subscribed, lag-smoothed like every `dt` (a follower's `set()` from idle without velocity starts so; one with a velocity starts at its value's time origin, see `follow`).
 -   `clock.read(fn)` queues `fn` for the read phase of the next frame and arms an idle loop; callbacks queued during a tick run in the next tick, and a queued callback does not keep the loop alive after it ran. Without a frame source it is a silent no-op.
 -   A callback that throws (in any phase) does not stop the others or the next frame. The error goes to `onError` or is rethrown asynchronously.
 -   Quarantine: a subscriber whose `read`, `update` or `commit` throws in **3 consecutive ticks** is unsubscribed. Each error is still reported, then one extra `AniError('ANI_SUBSCRIBER_QUARANTINED')` whose `cause` is the last error. A tick without a throw (or an `unsubscribe`) resets the count.
@@ -1186,7 +1189,7 @@ const coast = physics.decay(1200); // px a 1200 px/s release coasts at rate 0.99
 -   `perceptual(t, D) = min(1, s(t)/s(D))` with `s(t) = 1 − (1 + ω₀t)e^(−ω₀t)`, for finite `t` (`0` for `t <= 0`, `1` for `t >= D`) and finite `D > 0`: monotone, exactly 1 at `D`, independent of bounce. Use it for what should finish when the motion *looks* done (fades, release of exit holds); the physical settle comes later.
 -   `decay(v, rate = 0.998)` is `(v/1000)·r/(1 − r)` for finite `v` and `rate` strictly inside `(0, 1)`: the distance a release coasts under per-millisecond deceleration (UIKit's normal rate 0.998, fast 0.99).
 -   Invalid (non-finite or out-of-range) parameters throw `AniError('ANI_INVALID_CONFIG')`.
--   `springConstants(spring | { duration, bounce? }, mass = 1)` converts the perceptual spring to the mass-spring-damper constants `{ m, k, c }` that `follow`'s `spring` option takes: `m = mass`, `k = m·ω₀²`, `c = 2·m·ζ·ω₀`, from the same `omega` and `zeta` as `physics.spring`. It is the only conversion between the two vocabularies, so a follower and a layout spring of one `{ duration, bounce }` are one physical spring. They still agree to numerical tolerance, not bit for bit: `follow` integrates numerically while `physics.spring` is closed form, and a follower's `tolerance` is in value units where layout's settle tolerance is in px.
+-   `springConstants(spring | { duration, bounce? }, mass = 1)` converts the perceptual spring to the mass-spring-damper constants `{ m, k, c }` that `follow`'s `spring` option takes: `m = mass`, `k = m·ω₀²`, `c = 2·m·ζ·ω₀`, from the same `omega` and `zeta` as `physics.spring`. It is the only conversion between the two vocabularies, so a follower and a layout spring of one `{ duration, bounce }` are one physical spring. They still agree to numerical tolerance, not bit for bit: `follow` integrates numerically (RK4 with fixed substeps of at most 1/120 s, like `timing.dynamicSpring`) while `physics.spring` is closed form, and a follower's `tolerance` is in value units where layout's settle tolerance is in px.
 -   `timing.spring` is unrelated: it stays a timing curve over a duration.
 
 ### API Reference
@@ -1318,7 +1321,7 @@ function createAniError<E extends Error>(
 
 -   Development builds print misuse that is not an error as a warning: `[ANI_DEV_<AREA>_<WHAT>] message <docs url>`, where the docs URL is the code's entry on the error reference page. `AniDevWarningCode` is the union of every code (core, layout and React layout); the error reference lists each with its cause, consequence and remedy.
 -   Each warning prints once per (code, subject), where the subject is the element, handle or object the warning concerns. Production builds print no warning and carry no warning text.
--   `devWarn(code, message, key)` and `devKey(owner, aspect)` are exported for Ani's own packages (`@freestylejs/ani-layout`, the framework bindings). They are **internal**: their signatures may change in any release, and application code must not call them.
+-   `devWarn(code, message, key)`, `devKey(owner, aspect)`, `noteOwnedWrite(target, property)` and `ownedWritesOf(target)` are exported for Ani's own packages (`@freestylejs/ani-layout`, the framework bindings). `noteOwnedWrite` and `ownedWritesOf` are the development-only ledger of Ani's own style writes, which the layout engine's uncaptured-change check uses to tell Ani's writes from an author's. Every style writer notes its writes; production builds note nothing. All four are **internal**: their signatures may change in any release, and application code must not call them.
 
 
 ## Surface audit (2.0)

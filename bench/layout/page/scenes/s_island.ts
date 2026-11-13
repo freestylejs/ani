@@ -565,8 +565,9 @@ class IslandRuntime {
             this.layer.cardContent.style.opacity = String(this.cardOpacity)
             if (p >= 1) this.cardFade = null
         } else if (this.expandStart !== null && this.cardFadeStart === null) {
-            // The from-rest lead's first clock frame carries dt = 0 (§4.5).
-            const elapsed = (now - this.expandStart - STEP) / 1000
+            // The from-rest lead's origin is the flush: its first clock frame
+            // advances by the time since then (§4.5).
+            const elapsed = (now - this.expandStart) / 1000
             const p = perceptual(EXPAND_D, elapsed)
             if (p >= 0.5) {
                 this.cardFadeStart = now

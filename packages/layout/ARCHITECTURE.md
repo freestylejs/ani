@@ -387,8 +387,9 @@ On a supported tree with every `q` read, `E` is the true total scale, which lies
   commit, like a colour or text change. Rotations too small to change the box by the tolerance are
   likewise drawn as their box. Both are documented.
 - **Non-participant ancestors** must only translate (§6). Development builds check this with a
-  memoised computed-style walk at `add` and at the first flush (the development check of §7.5), and
-  warn `ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM` once per participant. Production does not read ancestors.
+  memoised computed-style walk recorded at `add` and evaluated in the next capture or flush read
+  phase, and again at the first flush (the development check of §7.5), and warn
+  `ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM` once per participant. Production does not read ancestors.
 - The flush additionally runs the computed-value classifier of §9.1 on active nodes.
 
 **Presented layout box.** For a node with a running track, the capture gives its presented drawn
@@ -488,11 +489,13 @@ This subsection is the default `'raf'` frame contract; WAAPI timing is §10.
   frame: its B and velocity are the presented box and velocity of that frame, so its first update
   advances by the frame's `dt` like every running track. A track that no frame has drawn yet (two
   flushes in one frame) keeps that track's origin.
-- A track started by a **release** (§5.10) carries the release velocity. The release of a hold
-  that a frame has drawn continues that frame's time: B is the presented origin of the last painted
-  frame, and the first update advances by that frame's `dt`. The release of a hold that no frame
-  has drawn yet starts from rest at the release instant: `t₀` is the clock's `now()` at
-  `release()`, and the first update advances by `clock.startDelta(t₀)`.
+- A track started by a **release** (§5.10) carries the release velocity. A hold is **painted**
+  when a clock frame has drawn it, or when it was taken from a node presented moving (its take
+  velocity is non-zero: the frame that drew that motion is its last painted frame). The release of
+  a painted hold continues that frame's time: B is the presented origin of the last painted frame,
+  and the first update advances by that frame's `dt`. The release of a hold that is not painted (a
+  take of a node at rest, released before any frame) starts from rest at the release instant: `t₀`
+  is the clock's `now()` at `release()`, and the first update advances by `clock.startDelta(t₀)`.
 - Fades, held size continuations and release origins take their pair's origin, so they stay in
   step; a crossfade's timeline starts with its lead's.
 - The read phase is used only by held elements (§5.10); `update` solves; `commit`
@@ -534,7 +537,7 @@ This subsection is the default `'raf'` frame contract; WAAPI timing is §10.
   implicit scope rather than inheriting the outer group's.
 - **A fixed descendant inside a posed participant** is re-contained by the pose: any non-`none`
   `translate`/`scale` establishes a fixed containing block (CSS Transforms 2). A development-only
-  subtree check at `add` (§7.5) warns `ANI_DEV_LAYOUT_FIXED_DESCENDANT` once per participant; the fix
+  subtree check recorded at `add` and evaluated in the next read phase (§7.5) warns `ANI_DEV_LAYOUT_FIXED_DESCENDANT` once per participant; the fix
   is a portal.
 
 ### 4.7 Semantic identity: `layoutKey`
@@ -928,7 +931,7 @@ style it writes.
 | `released`/`cancelled` landing | `take(el)` again | the old landing settles at its current drawn box, the old handle becomes `invalidated` (its promise resolves `'interrupted'`), and a new hold starts from that box; only after every precondition and the current take geometry validate |
 | `held` | `move(o)` with finite `o` | origin target = take point + `o`; applied at the next frame |
 | `held` | `move`/`release` with a non-finite component | throws `ANI_INVALID_OPTIONS`, no state change |
-| `held` | `release(v)` | `released`; normally the next frame starts the origin track from the presented origin of the last painted frame toward the current A with incoming `v`, its time per §4.5 (continuing the last painted frame's time, or from rest at the release instant when no frame has drawn the hold), under the effective motion and reduced-motion policy; an explicit zero-duration/zero-delay timing jump outside a clock frame applies immediately. Descendants keep their independent residuals and ride `h` (below); they are not finished merely because the origin reached A. |
+| `held` | `release(v)` | `released`; normally the next frame starts the origin track from the presented origin of the last painted frame toward the current A with incoming `v`, its time per §4.5 (continuing the last painted frame's time when the hold is painted, or from rest at the release instant when it is not), under the effective motion and reduced-motion policy; an explicit zero-duration/zero-delay timing jump outside a clock frame applies immediately. Descendants keep their independent residuals and ride `h` (below); they are not finished merely because the origin reached A. |
 | `held` | `cancel()` | `cancelled`; as `release({ x: 0, y: 0 })` |
 | `held`, `released`/`cancelled` landing | removal, `ownerDocument` change, `layoutKey` change, `dispose`, `finish`, kill switch, a failed support check of the held read, a running CSS animation or transition on `translate`/`scale` in the held subtree or a participant ancestor (`unsupported-geometry`), a flush over `maxNodes` (`'capped'`), a `'failed'` abort | `invalidated`; the node follows that event's rule; reads stop; the completion promise resolves `'disposed'` for `dispose`, else `'invalidated'` |
 | terminal | `release`/`cancel` | no state change; returns the handle's completion promise |
@@ -1074,7 +1077,7 @@ interface LayoutStats {
   readonly parents: number    // offsetParent reads of the viewport-fixed test (§5.8)
   readonly tracks: number     // running tracks
   readonly holds: number      // live holds
-  readonly lastMovers: number // visible movers the last flush planned (§9.1 `maxNodes` headroom)
+  readonly lastMovers: number // planned (task 3.E), not shipped: visible movers the last flush planned (§9.1 headroom)
 }
 
 interface LayoutGroup extends LayoutDrive {
@@ -1141,8 +1144,8 @@ interface LayoutDiagnostic {
     readonly rectReads: number
     readonly styleReads: number
     readonly springSettleMs: number | null
-    readonly movers: number           // visible movers planned by this flush (0 outside a flush)
-    readonly maxNodes: number         // the scope's mover budget; headroom = maxNodes − movers
+    readonly movers: number           // planned (task 3.E), not shipped: visible movers planned by this flush (0 outside a flush)
+    readonly maxNodes: number         // planned (task 3.E), not shipped: the scope's mover budget; headroom = maxNodes − movers
   }
   readonly error?: unknown
 }
@@ -1260,8 +1263,9 @@ usePresenceControl(options?): { isPresent, safeToRemove }
 | Shell | `realize/waapi.ts` | The WAAPI engine's animations, sampled easing and its validation (§10). |
 | Pure | `measure.ts` | The support check, presented-layout-box recovery, the kept-track re-expression path and stale-flush reporting (§4.2, §4.4, §5.7). |
 | Shell | `presence_link.ts` | Package-internal presence registry (§6). |
+| Pure | `drive_outcome.ts` | `DriveOutcome`: the resolve-once completion of one drive hold (§5.10). Every terminal site of the hold settles it, the first settle wins, and the promise is created by the first `release()`/`cancel()` (or terminal call). |
 | Shell | `fault.ts` | The internal fault-injection seam of the transactional boundary (§9.2); inert in production, not exported. |
-| Shell (dev) | `dev_checks.ts` | The development checks of §7.5 (uncaptured change, ancestor transform, fixed descendant); compiled out of production. |
+| Shell (dev) | `dev/index.ts`, `dev/uncaptured.ts`, `dev/geometry.ts`, `dev/io.ts` | The development checks of §7.5: `UncapturedChangeCheck` (`uncaptured.ts`: observer, coverage, ledger subtraction, measured boxes), `GeometryChecks` (`geometry.ts`: ancestor transform, fixed descendant), their injected DOM access (`io.ts`) and `createLayoutDevChecks` (`index.ts`). The scope constructs them only when `DEV` and calls them from its capture and flush read phases. |
 | Kept | `presence.ts`, `presence_state.ts`, `view_transition.ts`, `feature.ts`, `easing.ts` | Presence, View Transitions. |
 
 The pure modules and `physics` import nothing from the DOM or the clock. Participant layout/computed-style
@@ -1304,14 +1308,14 @@ subject with the same problem warns again; the first warning never masks a later
 | Code | Printed when | Subject |
 |---|---|---|
 | `ANI_DEV_LAYOUT_UNCAPTURED` | The uncaptured-change check (below) measured a participant whose layout box moved ≥ 1 px with no capture | participant |
-| `ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM` | A non-participant ancestor has a non-translating transform (§4.2), at `add` or at the first flush | participant |
-| `ANI_DEV_LAYOUT_FIXED_DESCENDANT` | A viewport-fixed descendant sits inside a participant (§4.6), at `add` | participant |
+| `ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM` | A non-participant ancestor has a non-translating transform (§4.2), recorded at `add` (evaluated in the next read phase) or at the first flush | participant |
+| `ANI_DEV_LAYOUT_FIXED_DESCENDANT` | A viewport-fixed descendant sits inside a participant (§4.6), recorded at `add` (evaluated in the next read phase) | participant |
 | `ANI_DEV_LAYOUT_IN_FRAME_CAPTURE` | `capture()` or `update()` ran inside a clock frame (§4.1) | scope |
 | `ANI_DEV_LAYOUT_STALE` | A flush reported `'stale'` nodes (§4.4) | scope |
 | `ANI_DEV_LAYOUT_UNSUPPORTED` | A participant snapped `'unsupported'` (§4.2, §9.1); the message names the cause | participant |
 | `ANI_DEV_LAYOUT_SPRING_TIMEOUT` | A spring's settle exceeds 10 s (§5.3) | participant |
 | `ANI_DEV_LAYOUT_MOVER_CAP` / `ANI_DEV_LAYOUT_PARTICIPANT_CAP` | A flush exceeded `maxNodes` / `maxParticipants` (§9.1) | scope |
-| `ANI_DEV_LAYOUT_MOVER_HEADROOM` | A flush planned ≥ 80 % of `maxNodes` visible movers (§9.1) | scope |
+| `ANI_DEV_LAYOUT_MOVER_HEADROOM` | Planned (task 3.E), not emitted yet: a flush planned ≥ 80 % of `maxNodes` visible movers (§9.1) | scope |
 | `ANI_DEV_LAYOUT_DUPLICATE_ID` | Two live participants share one `layoutId` (§5.8) | scope and `layoutId` |
 | `ANI_DEV_LAYOUT_PRESENCE_OPACITY` | A presence animates `opacity` on a `layoutId` participant, so the handoff has no crossfade (§5.8) | participant |
 | `ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER` | A crossfade was skipped for focus (§8) | follower |
@@ -1329,24 +1333,54 @@ subject with the same problem warns again; the first warning never masks a later
 no-fit warns once (`ANI_DEV_LAYOUT_REDUCED_NO_FIT`). Diagnostics (§7.2) are unaffected by this
 channel: they work in production and are emitted whether or not a warning prints.
 
-**Uncaptured-change check.** In development the scope observes the parent subtrees of its
-participants. After a mutation batch that no capture covered (no capture taken since the last
-flush and none pending), it reads the transform-free layout box (`offsetLeft`, `offsetTop`,
-`offsetWidth`, `offsetHeight`) of the participants under the mutated subtrees and compares each
-with its A at the last flush. It warns only for a participant whose box moved or resized by at
-least 1 CSS px. Ani's own writes (`translate`, `scale`, `opacity`, `border-radius`, filters and
-paint properties, follower and presence styles) cannot move a layout box, so they never warn, and
-neither does a custom property that feeds only paint. Held elements are excluded: the hold owns
-their re-layout (§5.10). The check is the same for vanilla scopes and every adapter; the React
-remedy names `useLayoutTrigger()` first.
+**Uncaptured-change check.** In development the scope observes the parent of each participant
+(its `parentNode`, an element or a shadow root) with its subtree: child lists, text
+(`characterData`) and the `class` and `style` attributes. Coverage is exact:
+- a change made before a capture (taken from the observer at the capture's read phase) is
+  uncovered;
+- a change made between a capture and its flush is covered (taken and dropped at the flush), and
+  so is a batch delivered while a capture is open;
+- a change after a flush with no capture open is uncovered.
 
-**Ancestor and fixed-descendant checks.** At `add`, and for the ancestors again at the first flush,
-the development check walks a participant's non-participant ancestors (memoised per element and
-pass) for a computed transform other than a translation, and its subtree for a viewport-fixed
-descendant, and warns as the table states.
+An uncovered batch first sets aside **Ani's own writes**. Every Ani style writer (core's style
+writer, behind every timeline, group, follower, presence and binding; layout's owned-style writes;
+`view-transition-name`) notes `(element, property)` in core's development write ledger right after
+it writes; a `style` record is reduced to the longhands that changed, and the ledger's are
+subtracted. The ledger is keyed by element, not by writer (an unbind or restore write counts), and
+an entry is cleared once the observers have been delivered its record. If Ani-owned longhands that
+can change layout remain alone (a follower writing a sibling's `width`, a custom property), the
+participants under that parent are re-measured silently as their new baseline; paint-only ones
+(transforms, `opacity`, filters, shadows, colours, radii) need nothing.
 
-**Reads.** The development checks' reads are excluded from the §7 read counts and from `stats`.
-Production builds run none of them, so production read counts stay exact.
+If anything authored remains, the check reads the transform-free layout box of each participant
+under a changed parent and compares it with its box at the last flush (or at the check's last
+measurement): its position is `offsetLeft`/`offsetTop` summed along the `offsetParent` chain (a
+sticky element contributes nothing, since its offset follows scrolling, not layout; the chain ends
+at a fixed element), its size `offsetWidth`/`offsetHeight`. It warns only for a participant that
+moved or resized by at least 1 CSS px, once per participant, and then takes that box as the
+baseline. A paint-only change, a custom property that feeds only paint, or a text that keeps its
+box is measured and never warns. Held elements and their subtrees are excluded: the hold owns
+their re-layout (§5.10); a participant measured after its hold ends takes its box as the baseline
+without warning. The check is the same for vanilla scopes and every adapter; the React remedy names
+`useLayoutTrigger()` first.
+
+Stated limits: a batch in which an author's change and an Ani write that can change layout (a
+follower's `width`) meet under one parent is attributed to the author; a `slot` attribute change
+is not observed; a change outside the participants' parents (above the group's container) is not
+observed, so a participant it moves is not reported.
+
+**Ancestor and fixed-descendant checks.** They are recorded at `add` and evaluated in the scope's
+next capture or flush read phase, where computed transforms resolve without forcing a layout; the
+ancestors are walked again at the participant's first flush. The walk covers a participant's
+non-participant ancestors up to the nearest participant (flat tree, memoised per pass) for a
+computed `transform`, `scale` or `rotate` other than a translation, and its subtree for a
+`position: fixed` descendant, and warns as the table states, once per participant.
+
+**Reads.** The development checks' reads are excluded from the §7 read counts and from `stats`:
+they run through the platform accessors taken when the module loads, never through the engine's
+counted reads, and only in read phases where layout is already clean, or in the observer's
+delivery of an uncovered batch. Production builds never construct the checks (`DEV` is false), so
+they observe and read nothing and production read counts stay exact.
 
 ## 8. Accessibility contract
 
@@ -1375,7 +1409,7 @@ Production builds run none of them, so production read counts stay exact.
 | No valid before-box (no capture, an aged capture, or a node without a valid B in a fresh capture) | flush; frame marker (§4.1) | §4.4 | `'stale'`; `capture-less-flush` / `capture-aged` |
 | Both boxes outside the viewport ± 10 % (the union of B and A) | plan | that node jumps, uncounted toward `maxNodes`; under a moving ancestor it is still counter-projected | `'culled'` (silent) |
 | Visible movers exceed `maxNodes` | plan | the whole flush snaps (all-or-nothing: no partial animation) | status `'capped'`; `mover-cap` |
-| Visible movers reach 80 % of `maxNodes` | plan | animates normally | `stats.lastMovers` and diagnostics `metrics.movers`/`maxNodes` show the headroom; development warning `ANI_DEV_LAYOUT_MOVER_HEADROOM` |
+| Visible movers reach 80 % of `maxNodes` | plan | animates normally | planned (task 3.E), not shipped: `stats.lastMovers` and diagnostics `metrics.movers`/`maxNodes` show the headroom; development warning `ANI_DEV_LAYOUT_MOVER_HEADROOM` |
 | Connected participants exceed `maxParticipants` | count, before any read | capture and flush read nothing; the whole flush snaps | status `'capped'`; `participant-cap` |
 | A map the engine does not own on a participant (box-changing rotation or skew, 3D, `zoom`) | support check (§4.2) | that subtree snaps to A | `'unsupported'`; `unsupported-geometry` |
 | Rotate, skew or a non-translation transform in computed values, an unparseable transform or authored value, a CSS transition or animation on `translate`/`scale` (§6), zero size, `display: contents`/`inline`, a size change beyond 50× | computed-value classifier on active nodes | that subtree snaps | `'unsupported'` |
@@ -1446,15 +1480,22 @@ Same plan, realized with `Element.animate()` (`realize/waapi.ts`):
 - **Shape.** Top-level `layout: 'position'` participants only, with a timing motion, without
   `layoutAnchor`, `layoutId` or `radius: true`; an effective spring motion (on `add`/`set`, or the
   group's own `motion`), a nested participant, or `take` throws `ANI_INVALID_OPTIONS`, never
-  degrades. A nesting that appears later in the DOM snaps `'unsupported'`. There is no velocity
+  degrades; the one exception is `take` under the runtime kill switch, which returns a handle that
+  is already `invalidated` before the engine is checked (§5.10). A nesting that appears later in
+  the DOM snaps `'unsupported'`. There is no velocity
   term: a retarget starts from the presented box at rest.
 - **Realization.** Each track is one `translate` animation from its start pose to the authored
   translate, with the track's curve sampled into a CSS `linear()` easing (stops chosen so a move is
   drawn within 0.05 px), its delay and `fill: 'backwards'`. Without CSS `linear()` support the
-  element snaps `'unsupported'`. The animation is created in the flush and held at τ = 0, then
-  played from the next animation frame without a `startTime`: the first painted frame is τ = 0 in
-  every browser. It writes no inline style; settle, `finish`, `dispose`, removal, the kill switch,
-  an abort and reduced motion cancel the animation.
+  element snaps `'unsupported'`. The animation is created in the flush and held at τ = 0. In the
+  next animation frame (timestamp `ts`) it is started at `currentTime = min(max(0, ts − t₀),
+  1000/60)` ms and played, where `t₀` is `performance.now()` read when the flush plays its tracks
+  (`playTracks`, late in the flush). This is the §4.5 first-update rule on the document timeline,
+  which has no measured ordinary frame, so the bound is one 60 Hz frame. Its first painted frame
+  shows the time since `t₀`; a frame stamped at or before `t₀` (its vsync fell while the flush was
+  still running) starts at exactly 0. A block after the flush costs at most one frame of progress
+  in every browser (a pending `play()` would count the block as elapsed time in Gecko and WebKit). It writes no inline style; settle,
+  `finish`, `dispose`, removal, the kill switch, an abort and reduced motion cancel the animation.
 - **Measurement.** B is measured by the capture exactly as with `'raf'` (the rect includes the
   animation's current value). A track's elapsed time is its animation's `currentTime`.
 - **Time.** The animations run on the document timeline, not on the Ani clock: they do not follow
@@ -1462,8 +1503,9 @@ Same plan, realized with `Element.animate()` (`realize/waapi.ts`):
   the compositor may have drawn ahead of the main thread's value, so a retarget can step back by
   the frames the main thread missed.
 - **Gates.** (1) RAF-vs-WAAPI differential ≤ 0.5 px per frame (`waapi:W1`); (2) the first painted
-  frame after a 120 ms block ≤ 6 % (`waapi:W3`); (3) a Chromium trace shows compositor frames
-  drawing during a 120 ms block, where the RAF engine draws none (`pnpm test:waapi-trace`).
+  frame after a 120 ms block ≤ 6 % (`waapi:W3`); (3) the first frame starts at the time since the
+  flush, at most one frame (`waapi:W_ORIGIN`); (4) a Chromium trace shows compositor frames drawing
+  during a 120 ms block, where the RAF engine draws none (`pnpm test:waapi-trace`).
 
 ## 11. Acceptance
 
@@ -1523,7 +1565,7 @@ once, failing-first, when the row lands.
 | L-SPRING-2 crossfade, radius and presence release on a spring lead | Coverage 1; fade, blend and release end at `t = D` |
 | L-SPRING-3 merge, validation, WAAPI rejection, settle cap | Union semantics; throws before any state change |
 | L-SPRING-4 reduced motion `{ maxDuration }` | Grid search property over the domain; never exceeds `maxDuration` |
-| L-DRIVE-1 take, move, reorder, release; snap-back; cancel | Pointer offset constant under reorder (≤ 0.5 px); `c′(0) = v` exactly; the first release update advances by the time since its origin (the painted frame's `dt`); a release before any held frame advances by `startDelta` from the release instant (§4.5) |
+| L-DRIVE-1 take, move, reorder, release; snap-back; cancel | Pointer offset constant under reorder (≤ 0.5 px); `c′(0) = v` exactly; the first release update advances by the time since its origin (the painted frame's `dt`); the release of a hold that is not painted (taken at rest, released before any frame drew it) advances by `startDelta` from the release instant; a hold taken from a node presented moving is painted at its take (§4.5) |
 | L-DRIVE-2 catch a moving card | Analytic velocity; no jump; size keeps its track |
 | L-DRIVE-6 descendants: parent spring 0.5 s with a child timing 0.1 s, a `layout: 'size'` child, a child already moving at take; take, move, release | Every descendant drawn at residual + `h` (≤ 0.5 px every frame); child-to-parent geometry follows the residual only; release velocity counted once (descendant velocity = residual + `ḣ`) |
 | L-DRIVE-3 scroll while held, under a parent scaling 1 → 2 | Held element under `H` ≤ 0.5 px every frame |
@@ -1531,6 +1573,7 @@ once, failing-first, when the row lands.
 | L-DRIVE-GESTURE a held element re-laid out every frame (size and fractional position) by the gesture | Held size follows the re-layout every frame; drawn origin within `HOLD_OFFSET_QUANTUM` (1 px) of `H` (§5.10); the hold stays `held`; lands on the restored layout box |
 | L-DRIVE-ORDER release with an open, unflushed capture; `update(commit)` then `release(v)` | `ANI_DEV_DRIVE_RELEASE_ORDER` once per handle in the first; no warning and a landing at the new A in the second |
 | L-DRIVE-5 reduced motion on at take, toggled while held, three policies at release | Per §5.10 and §9.4 |
+| X-ENGINE one gesture through a layout drive and a core `follow` on the same spring (`physics.springConstants`): moves before each frame, release mid-interval and just before a frame, 60/120 Hz (`layout_drive:X_ENGINE`) | Layout offset and follower value agree ≤ 0.5 px on every held and released frame (the follower continues from its value's time origin, core D9); no warnings |
 | L-OPS-1 kill switch mid-run and mid-P3-hold (crossfade/presence hold), explicit and implicit scopes | Per §7.2; the drive-hold kill switch is L-DRIVE-4 in P4 |
 | L-OPS-2 injected engine exceptions (measure, write, `animate`) | `'failed'`; styles byte-identical; no listener or subscription left |
 | L-OPS-2b (case `L_OPS_2B`) injected user-callback exceptions (`onSnap`, diagnostic listener) | `callback-error`; engine state unchanged; styles byte-identical; asynchronous development rethrow |

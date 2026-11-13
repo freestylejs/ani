@@ -548,8 +548,8 @@ export async function E3Folder(): Promise<string> {
         // k holds scale 0.2 for k staggers, then follows the fixture's
         // spring (its own step function, from 0.2 to 1 over the enter
         // duration) about the folder origin. An enter's timeline starts at
-        // the commit, so the harness frame at elapsed t (whose layout dt is
-        // 0) is one frame into it: `p = t + DT`.
+        // the commit, like a layout track from rest (§4.5), so the harness
+        // frame at elapsed t is t into it.
         const enterScale = (k: number, p: number) => {
             const local = p - k * E3.stagger
             if (local <= 0) return E3.enterScale
@@ -617,7 +617,7 @@ export async function E3Folder(): Promise<string> {
                             enterPath,
                             expectAt(
                                 item,
-                                enterBox(k, enterScale(k, t + DT)),
+                                enterBox(k, enterScale(k, t)),
                                 `${label}: item ${k} enter t=${t}`
                             )
                         )
@@ -626,7 +626,7 @@ export async function E3Folder(): Promise<string> {
                             Number.isNaN(starts[k]!) &&
                             scale - E3.enterScale > 1e-3
                         ) {
-                            starts[k] = t + DT
+                            starts[k] = t
                         }
                     })
                 },

@@ -1,6 +1,11 @@
 'use client'
 
-import type { LayoutDriveHandle, LayoutMotion } from '@freestylejs/ani-layout'
+import { physics } from '@freestylejs/ani-core'
+import type {
+    LayoutDriveHandle,
+    LayoutDriveResult,
+    LayoutMotion,
+} from '@freestylejs/ani-layout'
 import { useFollow } from '@freestylejs/ani-react'
 import {
     LayoutGroup,
@@ -18,7 +23,7 @@ import {
     useRef,
     useState,
 } from 'react'
-import { Glyph, type GlyphName, IosDevice, springConstants } from './device'
+import { Glyph, type GlyphName, IosDevice } from './device'
 import { rubberBand } from './interaction_math'
 import { BASE_CSS, type IosMotionProps, useCommitEffect } from './shared'
 import { usePointerDrag } from './use_pointer_drag'
@@ -130,7 +135,10 @@ const SHEET: LayoutMotion = {
     duration: SHEET_DURATION,
     bounce: 0,
 }
-const SHADE_SPRING = { ...springConstants(SHEET_DURATION, 0), tolerance: 0.05 }
+const SHADE_SPRING = {
+    ...physics.springConstants({ duration: SHEET_DURATION }),
+    tolerance: 0.05,
+}
 /** UIScrollView's normal deceleration rate, used to project a flick. */
 const PROJECTION = 0.998 / (1 - 0.998) / 1000
 
@@ -272,6 +280,7 @@ function Sheet({
     detents,
     onDetent,
     onDismiss,
+    onLanding,
     shade,
     label,
     className = '',
@@ -283,6 +292,13 @@ function Sheet({
     detents: readonly (MapsDetent | 'hidden')[]
     onDetent: (detent: MapsDetent | 'hidden', velocity: number) => void
     onDismiss?: (() => void) | undefined
+    /** A drag's release: how the held sheet's landing at `detent` ended. */
+    onLanding?:
+        | ((
+              detent: MapsDetent | 'hidden',
+              landing: Promise<LayoutDriveResult>
+          ) => void)
+        | undefined
     shade?: { jump(top: number): void } | undefined
     label: string
     className?: string
@@ -325,7 +341,7 @@ function Sheet({
         }
         onDetent(best, velocity)
         // the flush inside onDetent already moved A; the release lands there
-        state.handle.release({ x: 0, y: velocity })
+        onLanding?.(best, state.handle.release({ x: 0, y: velocity }))
     }
     const gesture = usePointerDrag({
         axis: 'y',
@@ -560,25 +576,41 @@ function MapsScene({
         }
         // the card falls away and the search sheet comes back up in one flush
         const back = restore.current
-        // The report also covers a drag: the sheet's release (right after
-        // this call) lands the held card, and the run ends when it is off
-        // screen. A reopen mid-fall interrupts it, so the card stays.
-        void group
-            .update(() => {
-                onPlaceDetent('hidden')
-                onDetent(back)
-            })
-            .then((report) => {
-                // every other status has landed it (or jumped it there)
-                if (
-                    report.status === 'interrupted' ||
-                    report.status === 'disposed'
-                )
-                    return
-                onPlace(null)
-                opener.current?.focus({ preventScroll: true })
-            })
+        const report = group.update(() => {
+            onPlaceDetent('hidden')
+            onDetent(back)
+        })
         aim(g()[back], velocity)
+        return report
+    }
+    const closePlace = () => {
+        onPlace(null)
+        opener.current?.focus({ preventScroll: true })
+    }
+    /**
+     * A dismissal without a drag ends with the flush that moved the card; a
+     * reopen mid-fall interrupts it, so the card stays.
+     */
+    const dismissPlace = () => {
+        void placeDetentTo('hidden', 0)?.then((report) => {
+            if (report.status === 'interrupted' || report.status === 'disposed')
+                return
+            closePlace()
+        })
+    }
+    /**
+     * A dragged dismissal ends with its hold: the release promise resolves
+     * 'ended' once the card landed off screen, 'interrupted' when a reopen
+     * retargeted it (the card stays).
+     */
+    const placeLanding = (
+        next: MapsDetent | 'hidden',
+        landing: Promise<LayoutDriveResult>
+    ) => {
+        if (next !== 'hidden') return
+        void landing.then((result) => {
+            if (result === 'ended') closePlace()
+        })
     }
     const openPlace = (next: MapsPlace, from: HTMLElement) => {
         opener.current = from
@@ -608,7 +640,7 @@ function MapsScene({
                     placeDetent !== 'hidden'
                 ) {
                     event.preventDefault()
-                    placeDetentTo('hidden', 0)
+                    dismissPlace()
                 }
             }}
         >
@@ -736,7 +768,8 @@ function MapsScene({
                     detent={placeDetent}
                     detents={['hidden', 'medium', 'large']}
                     onDetent={placeDetentTo}
-                    onDismiss={() => placeDetentTo('hidden', 0)}
+                    onDismiss={dismissPlace}
+                    onLanding={placeLanding}
                     shade={{ jump: (top) => shade.follower.jump({ top }) }}
                     label={place.name}
                     className="ani-ios-sheet-place"
@@ -754,7 +787,7 @@ function MapsScene({
                                 className="ani-ios-place-close"
                                 aria-label="Close"
                                 data-place-close=""
-                                onClick={() => placeDetentTo('hidden', 0)}
+                                onClick={dismissPlace}
                             >
                                 <Glyph
                                     name="xmark"

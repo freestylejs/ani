@@ -166,9 +166,9 @@ function mountRoot(): Mounted {
 }
 
 /**
- * Advances frames until `done()` or `limit`; the first frame after a flush
- * has `dt = 0`, so frame k (from 0) shows elapsed k·DT. React may commit
- * between frames (a macrotask per frame).
+ * Advances frames until `done()` or `limit`. A track from rest starts at its
+ * flush (§4.5), so frame k (from 0) after a flush at a frame instant shows
+ * elapsed (k + 1)·DT. React may commit between frames (a macrotask per frame).
  */
 async function frames(
     mc: ManualClock,
@@ -179,7 +179,7 @@ async function frames(
     let count = 0
     for (; count < limit && !done(); count++) {
         mc.frame(FRAME_MS)
-        check(count * DT)
+        check((count + 1) * DT)
         await microtasks()
         await macrotask()
     }
@@ -881,10 +881,16 @@ export async function RL6(): Promise<string> {
         second.forEach((id, i) =>
             expectAt(byId(view.host, id), slot(view.host, i), `${id} jumped`)
         )
-        const matching = warnings.filter((w) =>
-            w.includes('useLayoutGroup().update')
+        // the engine's measured check (§7.5): one line per moved item,
+        // each naming useLayoutTrigger() first
+        const matching = warnings.filter(
+            (w) =>
+                w.startsWith('[ANI_DEV_LAYOUT_UNCAPTURED] ') &&
+                w.indexOf('useLayoutTrigger()') <
+                    w.indexOf('useLayoutGroup().update(fn)')
         )
-        expectEqual(matching.length, 1, 'one trigger-contract warning')
+        expectEqual(matching.length, 3, 'one uncaptured warning per moved item')
+        expectEqual(warnings.length, 3, 'no other warning')
 
         // the same change through update(fn) animates on the oracle
         const { error } = await reorderOnOracle(
@@ -900,18 +906,13 @@ export async function RL6(): Promise<string> {
                 await microtasks()
             }
         )
-        // a third change without update: still a single warning per scope
+        // a third change without update: the same items, already warned
         flushSync(() => controls.set!((s) => ({ ...s, order: second })))
         await microtasks()
         await macrotask()
-        expectEqual(
-            warnings.filter((w) => w.includes('useLayoutGroup().update'))
-                .length,
-            1,
-            'warned once per scope'
-        )
+        expectEqual(warnings.length, 3, 'warned once per participant')
         const attributes = await parentAttributeWarnings(warnings)
-        return `memoized subtree: snapped with one warning; update(fn) on the oracle, max error ${error.toFixed(4)} px; ${attributes}`
+        return `memoized subtree: snapped with one warning per moved item; update(fn) on the oracle, max error ${error.toFixed(4)} px; ${attributes}`
     } finally {
         console.warn = warn
         view.dispose()
@@ -991,9 +992,9 @@ const MemoPresenceFlexItem = memo(PresenceFlexItem)
 
 /**
  * J-031: a memoized subtree under a parent whose class or style changes
- * warns exactly once per scope; a captured change (participants render) and
- * the frames it animates (layout poses, presence transform and opacity) do
- * not warn.
+ * warns once per moved participant (§7.5: b and p move, a stays); a captured
+ * change (participants render) and the frames it animates (layout poses,
+ * presence transform and opacity) do not warn.
  */
 async function parentAttributeWarnings(warnings: string[]): Promise<string> {
     const sheet = document.createElement('style')
@@ -1001,7 +1002,8 @@ async function parentAttributeWarnings(warnings: string[]): Promise<string> {
         '.rl6-column { display: flex; flex-direction: column } .rl6-row { display: flex; flex-direction: row }'
     document.head.append(sheet)
     const count = () =>
-        warnings.filter((w) => w.includes('useLayoutGroup().update')).length
+        warnings.filter((w) => w.startsWith('[ANI_DEV_LAYOUT_UNCAPTURED] '))
+            .length
     const results: string[] = []
     try {
         for (const by of ['class', 'style'] as const) {
@@ -1040,24 +1042,28 @@ async function parentAttributeWarnings(warnings: string[]): Promise<string> {
                     await settleAll(mc, view.host)
                     const added = count() - before
                     if (memoized) {
-                        // not captured: b jumped, with one warning
+                        // not captured: b and p jumped, one warning each
                         expectEqual(
                             [to.x - origin.x, to.y - origin.y],
                             [flex.w, 0],
                             `${by}: b jumped to the row`
                         )
-                        expectEqual(added, 1, `${by}: one warning`)
-                        // a second change in the same scope: still one
+                        expectEqual(
+                            added,
+                            2,
+                            `${by}: one warning per moved item`
+                        )
+                        // a second change moves the same items: no more
                         flushSync(() => flip.set!(false))
                         await microtasks()
                         await macrotask()
                         expectEqual(
                             count() - before,
-                            1,
-                            `${by}: warned once per scope`
+                            2,
+                            `${by}: warned once per participant`
                         )
                         results.push(
-                            `memoized ${by}: b (0, 50) → (40, 0) with ${added} warning`
+                            `memoized ${by}: b (0, 50) → (40, 0) with ${added} warnings`
                         )
                     } else {
                         // captured: b drawn where it was, then animated
@@ -1309,8 +1315,7 @@ function toastExpected(
     const inner = throughPose(toastSlot(host, toast.slot), pose)
     const track = toast.track
     if (!track) return { box: inner, pose, moving: null }
-    const t =
-        Math.max(0, frame - track.flush - (track.spec.velocity ? 0 : 1)) * DT
+    const t = Math.max(0, frame - track.flush) * DT
     const v = expectedBox(track.spec, t)
     // the track's velocity (box per second), while it runs
     let moving: OBox | null = null
@@ -3055,9 +3060,10 @@ async function meas5OnOracle(
     if (tasks) {
         await frames(run.mc, count, check)
     } else {
+        // frame k after the flush shows (k + 1)·DT (§4.5)
         for (let k = 0; k < count; k++) {
             run.mc.frame(FRAME_MS)
-            check(k * DT)
+            check((k + 1) * DT)
             await microtasks()
         }
     }

@@ -1,6 +1,6 @@
 'use client'
 
-import { ani, timing } from '@freestylejs/ani-core'
+import { ani, physics, timing } from '@freestylejs/ani-core'
 import type { LayoutDriveHandle, LayoutMotion } from '@freestylejs/ani-layout'
 import { useFollow } from '@freestylejs/ani-react'
 import {
@@ -19,7 +19,7 @@ import {
     useRef,
     useState,
 } from 'react'
-import { Glyph, IosDevice, springConstants } from './device'
+import { Glyph, IosDevice } from './device'
 import { finiteClamp, rubberBand } from './interaction_math'
 import { BASE_CSS, type IosMotionProps, useCommitEffect } from './shared'
 import { usePointerDrag } from './use_pointer_drag'
@@ -257,7 +257,10 @@ export const PHOTOS: readonly IosPhoto[] = [
 
 /** Zoom spring: perceptual 0.42 s with a hint of bounce, like the native photo zoom. */
 const ZOOM: LayoutMotion = { type: 'spring', duration: 0.42, bounce: 0.12 }
-const DIM_SPRING = { ...springConstants(0.42, 0), tolerance: 0.001 }
+const DIM_SPRING = {
+    ...physics.springConstants({ duration: 0.42 }),
+    tolerance: 0.001,
+}
 /** A shared node only needs to exist until the crossfade owns it. */
 const HOLD = {
     present: { translateY: 0 },

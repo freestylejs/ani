@@ -678,8 +678,6 @@ interface DragState {
     readonly startSlot: number
     requested: number
     readonly samples: DragSample[]
-    pendingRelease: { x: number; y: number } | null
-    pendingAnnouncement: string
 }
 
 const SLOT = DRAG.height + DRAG.gap
@@ -788,6 +786,8 @@ function DragList({
 }) {
     const drive = useLayoutDrive()
     const drag = useRef<DragState | null>(null)
+    /** The row just dropped; its accepted position is announced after the commit. */
+    const dropped = useRef<number | null>(null)
     const orderRef = useRef(order)
     orderRef.current = order
     const [dragging, setDragging] = useState<number | null>(null)
@@ -891,47 +891,20 @@ function DragList({
             )
         )
 
-    const finishRelease = (
-        state: DragState,
-        velocity: { x: number; y: number },
-        message: string
-    ) => {
+    /**
+     * Commit, then release, in the same event (ARCHITECTURE §5.10): the
+     * caller has already sent the final reorder request, so an author who
+     * accepts it has committed in this event and the landing goes to the slot
+     * that commit lays out; a rejected request lands in the latest accepted
+     * slot. Releasing later (a microtask, a layout effect) could fall between
+     * a render's capture and its flush.
+     */
+    const drop = (state: DragState, velocity: { x: number; y: number }) => {
         if (!held(state)) return
         state.handle.release(velocity)
-        clearLocal(state, message)
+        dropped.current = state.id
+        clearLocal(state)
         releaseCapture(state)
-    }
-
-    const finishPendingRelease = (state: DragState, message: string) => {
-        const velocity = state.pendingRelease
-        if (!velocity) return
-        state.pendingRelease = null
-        state.pendingAnnouncement = ''
-        finishRelease(state, velocity, message)
-    }
-
-    const releaseWhenReady = (
-        state: DragState,
-        velocity: { x: number; y: number },
-        message: string
-    ) => {
-        const slot = orderRef.current.indexOf(state.id)
-        if (slot === state.requested) {
-            finishRelease(state, velocity, message)
-            return
-        }
-        state.pendingRelease = velocity
-        state.pendingAnnouncement = message
-        releaseCapture(state)
-        queueMicrotask(() => {
-            if (drag.current !== state || !state.pendingRelease) return
-            const accepted = orderRef.current.indexOf(state.id)
-            const acceptedMessage =
-                accepted < 0
-                    ? message
-                    : `Dropped ${DRAG.labels[state.id]}, position ${accepted + 1} of ${orderRef.current.length}.`
-            finishPendingRelease(state, acceptedMessage)
-        })
     }
 
     const cancel = (state: DragState, message: string) => {
@@ -941,16 +914,15 @@ function DragList({
     }
 
     useLayoutEffect(() => {
-        const state = drag.current
-        if (
-            !state ||
-            !state.pendingRelease ||
-            orderRef.current.indexOf(state.id) !== state.requested
-        ) {
-            return
-        }
-        const message = state.pendingAnnouncement
-        finishPendingRelease(state, message)
+        const id = dropped.current
+        if (id === null) return
+        dropped.current = null
+        const slot = orderRef.current.indexOf(id)
+        setAnnouncement(
+            slot < 0
+                ? `Dropped ${DRAG.labels[id]}.`
+                : `Dropped ${DRAG.labels[id]}, position ${slot + 1} of ${orderRef.current.length}.`
+        )
     })
 
     useEffect(
@@ -990,8 +962,6 @@ function DragList({
             startSlot: slot,
             requested: slot,
             samples: [],
-            pendingRelease: null,
-            pendingAnnouncement: '',
         }
         recordPointer(state, event.nativeEvent)
         drag.current = state
@@ -1031,11 +1001,7 @@ function DragList({
         }
         recordPointer(state, event.nativeEvent)
         requestReorder(state, pointerTargetSlot(state, event.clientY))
-        releaseWhenReady(
-            state,
-            recentVelocity(state),
-            `Dropped ${DRAG.labels[state.id]}, position ${state.requested + 1} of ${order.length}.`
-        )
+        drop(state, recentVelocity(state))
     }
 
     const pointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -1055,8 +1021,7 @@ function DragList({
         if (
             !state ||
             state.input !== 'pointer' ||
-            state.pointerId !== event.pointerId ||
-            state.pendingRelease
+            state.pointerId !== event.pointerId
         ) {
             return
         }
@@ -1079,8 +1044,6 @@ function DragList({
             startSlot: slot,
             requested: slot,
             samples: [],
-            pendingRelease: null,
-            pendingAnnouncement: '',
         }
         setDragging(id)
         setAnnouncement(
@@ -1106,11 +1069,7 @@ function DragList({
         }
         if (isToggle) {
             event.preventDefault()
-            releaseWhenReady(
-                state,
-                { x: 0, y: 0 },
-                `Dropped ${DRAG.labels[id]}, position ${state.requested + 1} of ${order.length}.`
-            )
+            drop(state, { x: 0, y: 0 })
             return
         }
         if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return

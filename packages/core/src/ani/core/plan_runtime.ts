@@ -5,7 +5,7 @@ import {
     TimingFunction,
     type TimingFunctionContext,
 } from '~/timing'
-import { END_TOLERANCE } from '~/utils/time'
+import { END_TOLERANCE, INSTANT_TOLERANCE } from '~/utils/time'
 import type {
     ExecutionPlan,
     ExecutionSegment,
@@ -644,11 +644,25 @@ export class PlanRuntime {
             let i = Math.floor((t - origin) / period)
             let local: number
             if (Number.isSafeInteger(i)) {
-                // rounding moves the estimate by an iteration or two at most
-                for (let n = 0; n < 4 && origin + i * period > t; n++) i--
-                for (let n = 0; n < 4 && origin + (i + 1) * period <= t; n++) {
+                // rounding moves the estimate by an iteration or two at most;
+                // a boundary within INSTANT_TOLERANCE after `t` is that
+                // instant, and the next iteration starts at it (one instant,
+                // API.md); the end of the last iteration starts none
+                for (
+                    let n = 0;
+                    n < 4 && origin + i * period > t + INSTANT_TOLERANCE;
+                    n++
+                ) {
+                    i--
+                }
+                for (
+                    let n = 0;
+                    n < 4 && origin + (i + 1) * period <= t + INSTANT_TOLERANCE;
+                    n++
+                ) {
                     i++
                 }
+                if (i > fCount[f]! - 1) i = fCount[f]! - 1
                 local = Math.min(Math.max(t - (origin + i * period), 0), period)
             } else {
                 // beyond 2^53 iterations neighbouring indices are not
@@ -706,19 +720,23 @@ export class PlanRuntime {
                 if (this.folded) allDone = false
             }
 
+            // a segment starting within INSTANT_TOLERANCE after `t` has
+            // started: one instant (API.md, "Same-property overlap"), so a
+            // zero-length one applies at its start
+            const reach = t + INSTANT_TOLERANCE
             let c = cursor[k]!
-            if (c >= lo && eStart[c]! > t) {
+            if (c >= lo && eStart[c]! > reach) {
                 // seek backwards: re-locate the winner
                 let a = lo - 1
                 let b = c
                 while (b - a > 1) {
                     const mid = (a + b) >> 1
-                    if (eStart[mid]! <= t) a = mid
+                    if (eStart[mid]! <= reach) a = mid
                     else b = mid
                 }
                 c = a
             }
-            while (c + 1 < hi && eStart[c + 1]! <= t) c++
+            while (c + 1 < hi && eStart[c + 1]! <= reach) c++
             cursor[k] = c
 
             if (c < lo) {
@@ -728,7 +746,7 @@ export class PlanRuntime {
                 continue
             }
 
-            const local = t - eStart[c]!
+            const local = Math.max(t - eStart[c]!, 0)
             const dur = eDur[c]!
             if (local >= dur - END_TOLERANCE) {
                 values[k] = eTo[c]!

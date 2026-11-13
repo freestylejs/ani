@@ -98,7 +98,6 @@ interface SimState {
     readonly to: Box
     readonly motion: SegmentPlan['motion']
     readonly v0: Box
-    readonly moving: boolean
     readonly carrying: boolean
     readonly settle: number
 }
@@ -107,9 +106,8 @@ function elapsedAt(state: SimState, frame: number, stepMs: number): number {
     if (state.kind === 'none') return 0
     const local = frame - state.startFrame
     if (local <= 0) return 0
-    return state.moving
-        ? (local * stepMs) / 1000
-        : (Math.max(0, local - 1) * stepMs) / 1000
+    // ARCHITECTURE §4.5: frame k after the flush shows k steps, from rest or not
+    return (local * stepMs) / 1000
 }
 
 function valueAt(state: SimState, frame: number, stepMs: number): Box {
@@ -406,16 +404,6 @@ function maxDurationPlan(plan: ScenePlan, trace: SceneTrace): ScenePlan {
                 segment.velocityOverride === undefined
                     ? sourceVelocity
                     : (segment.velocityOverride ?? zeroBoxVelocity())
-            const moving =
-                segment.holdRelease === true
-                    ? false
-                    : segment.startMoving === true ||
-                      (segment.velocityOverride === undefined
-                          ? active
-                          : v0.x !== 0 ||
-                            v0.y !== 0 ||
-                            v0.w !== 0 ||
-                            v0.h !== 0)
             const target = targetOf(segment, from)
             let kind = segment.kind
             let motion = segment.motion
@@ -466,7 +454,6 @@ function maxDurationPlan(plan: ScenePlan, trace: SceneTrace): ScenePlan {
                     to: target,
                     motion: kind === 'none' ? undefined : motion,
                     v0,
-                    moving,
                     carrying,
                     settle,
                 },

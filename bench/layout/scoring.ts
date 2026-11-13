@@ -74,7 +74,6 @@ interface SegmentState {
     readonly to: Box
     readonly motion: SegmentPlan['motion']
     readonly v0: Box
-    readonly moving: boolean
     /** A moving retarget carries the analytic velocity into a timing curve. */
     readonly carrying: boolean
     readonly settle: number
@@ -113,7 +112,7 @@ interface Expected {
         readonly error: number
         readonly frame: number
     }[]
-    /** The release's first frame against HoldEvidence.releaseBox (dt = 0). */
+    /** The release's first frame against the release track one step on (§4.5, §5.10). */
     readonly releaseContinuity: readonly {
         readonly key: string
         readonly source: string
@@ -175,13 +174,19 @@ function velocityAllowed(before: number, after: number): number {
     return 0.01 * Math.max(Math.abs(before), Math.abs(after)) + 1
 }
 
+/**
+ * Time into the track at `frame` (ARCHITECTURE §4.5): frame `k` after the
+ * flush shows `k` steps. A track from rest has its origin at the flush, which
+ * on the manual clock is a frame instant, so its first update advances one
+ * step (the time since the origin); a track for a moving node and the release
+ * of a drawn hold continue the last painted frame, whose first update also
+ * advances one step. One rule, whatever the start.
+ */
 function elapsedAt(state: SegmentState, frame: number, stepMs: number): number {
     if (state.kind === 'none') return 0
     const local = frame - state.startFrame
     if (local <= 0) return 0
-    return state.moving
-        ? (local * stepMs) / 1000
-        : (Math.max(0, local - 1) * stepMs) / 1000
+    return (local * stepMs) / 1000
 }
 
 function valueAt(state: SegmentState, frame: number, stepMs: number): Box {
@@ -307,6 +312,8 @@ function buildExpected(plan: ScenePlan, trace: SceneTrace): Expected {
     const holdContinuity: Expected['holdContinuity'][number][] = []
     const releaseContinuity: Expected['releaseContinuity'][number][] = []
     const states = new Map<string, SegmentState>()
+    /** The track of each hold release, by `<commit label>\0<key>`. */
+    const releaseTracks = new Map<string, SegmentState>()
     const commitByLabel = new Map(
         plan.commits.map((commit) => [commit.label, commit])
     )
@@ -390,13 +397,6 @@ function buildExpected(plan: ScenePlan, trace: SceneTrace): Expected {
                     segment.velocityOverride === undefined
                         ? sourceVelocity
                         : (segment.velocityOverride ?? zeroBoxVelocity())
-                const moving =
-                    segment.holdRelease === true
-                        ? false
-                        : segment.startMoving === true ||
-                          (segment.velocityOverride === undefined
-                              ? active
-                              : v0.x !== 0 || v0.y !== 0)
                 const target = segment.toFromB
                     ? {
                           x: from.x + segment.toFromB.dx,
@@ -435,13 +435,18 @@ function buildExpected(plan: ScenePlan, trace: SceneTrace): Expected {
                     to: target,
                     motion: segment.motion,
                     v0,
-                    moving,
                     carrying: carryingChosen,
                     settle,
                     jump: segment.reducedJump === true,
                     holdFrom: segment.reducedHoldFrom === true,
                 }
                 pending.push({ segment, state, source })
+                if (segment.holdRelease === true) {
+                    releaseTracks.set(
+                        `${commitPlan.label}\u0000${segment.key}`,
+                        state
+                    )
+                }
                 if (segment.kind !== 'none') {
                     const sourceBox = previousObservation?.boxes[source] ?? null
                     const drawn = observation.boxes[segment.key] ?? null
@@ -557,25 +562,30 @@ function buildExpected(plan: ScenePlan, trace: SceneTrace): Expected {
         byObservation.set(index, expected)
     })
 
-    // F8: the release's first frame is dt = 0 (§5.10). Measure the drawn box
-    // of the release frame's next frame against HoldEvidence.releaseBox.
-    // Reduced-motion `'jump'` lands at A with no motion, so the release
-    // continuity row is policy-N/A (G1 at the flush and G5 decide).
+    // F8: the release continues the last painted frame (§4.5, §5.10): its first
+    // update advances one step from the presented box, so the first frame after
+    // the release is the release track one step on, not the box itself. The
+    // value comes from the bench's independent oracle (`trackState`, carrying
+    // the release velocity); a release that stalls a frame (dt = 0) draws the
+    // box instead and fails. Reduced-motion `'jump'` lands at A with no motion,
+    // so the row is policy-N/A there (G1 at the flush and G5 decide).
     if (plan.reducedMotion !== 'jump')
-        plan.holds?.forEach((hold, holdIndex) => {
-            const evidence = trace.holds?.[holdIndex]
+        plan.holds?.forEach((hold) => {
             const releasePlan = plan.commits.find(
                 (commit) =>
                     commit.kind === 'release' &&
                     commit.frame === hold.releaseFrame
             )
             if (!releasePlan) return
+            const track = releaseTracks.get(
+                `${releasePlan.label}\u0000${hold.key}`
+            )
             const flushIndex = trace.observations.findIndex(
                 (observation) =>
                     observation.kind === 'flush' &&
                     observation.commitLabel === releasePlan.label
             )
-            if (flushIndex < 0) return
+            if (!track || flushIndex < 0) return
             const next = trace.observations
                 .slice(flushIndex + 1)
                 .find(
@@ -583,11 +593,8 @@ function buildExpected(plan: ScenePlan, trace: SceneTrace): Expected {
                         observation.kind === 'frame' &&
                         observation.frame > hold.releaseFrame
                 )
-            const releaseBox =
-                evidence?.releaseBox ??
-                trace.observations[flushIndex]?.boxes[hold.key] ??
-                null
-            if (!next || !releaseBox) return
+            if (!next) return
+            const held = valueAt(track, next.frame, stepMs)
             const riders = [
                 { key: hold.key, dx: 0, dy: 0, held: true },
                 ...hold.riders.map((rider) => ({ ...rider, held: false })),
@@ -600,10 +607,10 @@ function buildExpected(plan: ScenePlan, trace: SceneTrace): Expected {
                 // held size here would manufacture a width-edge failure.
                 const rest = plan.initial[rider.key]
                 const want = {
-                    x: releaseBox.x + rider.dx,
-                    y: releaseBox.y + rider.dy,
-                    w: rider.held ? releaseBox.w : (rest?.w ?? releaseBox.w),
-                    h: rider.held ? releaseBox.h : (rest?.h ?? releaseBox.h),
+                    x: held.x + rider.dx,
+                    y: held.y + rider.dy,
+                    w: rider.held ? held.w : (rest?.w ?? held.w),
+                    h: rider.held ? held.h : (rest?.h ?? held.h),
                 }
                 releaseContinuity.push({
                     key: rider.key,
@@ -717,12 +724,12 @@ function scoreContinuity(trace: SceneTrace, expected: Expected): MetricFinding {
             worstKey = pair.key
             worstLabel = 'release first frame'
             worstDetail =
-                'release dt = 0: drawn box against HoldEvidence.releaseBox, gate 0.05 px'
+                'release first frame: drawn box against the release track one step on (§4.5), gate 0.05 px'
         }
     }
     return {
         id: 'G2',
-        label: 'First-frame continuity against the last presented frame',
+        label: 'First-frame continuity: the track at its origin against the last presented frame, and the first frame against the oracle at the time since its origin (§4.5)',
         gate: '<= 0.05 px; <= 0.5 px only for the aged participant of that commit',
         unit: 'px',
         value: worst,
@@ -1903,13 +1910,6 @@ function stateHistory(
                 to: target,
                 motion: segment.motion,
                 v0,
-                moving:
-                    segment.holdRelease === true
-                        ? false
-                        : segment.startMoving === true ||
-                          (segment.velocityOverride === undefined
-                              ? active
-                              : v0.x !== 0 || v0.y !== 0),
                 carrying,
                 settle,
                 jump: segment.reducedJump === true,

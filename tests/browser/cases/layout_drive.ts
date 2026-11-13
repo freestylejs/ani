@@ -3,7 +3,7 @@
 // point plus the offset under scroll, a live ancestor scale and re-layout;
 // release carries the supplied velocity exactly once; descendants ride one
 // inherited displacement h(t) with their own residuals.
-import { ani, timing } from '@freestylejs/ani-core'
+import { ani, follow, physics, timing } from '@freestylejs/ani-core'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import {
     createLayoutGroup,
@@ -120,9 +120,10 @@ function stylesOf(element: HTMLElement): string {
 /**
  * Take, move, reorder and release. The pointer offset is constant under a
  * reorder (≤ 0.5 px); the release path is the independent oracle's timing
- * track from the held box with the release velocity, its first update
- * `dt = 0`, and `c′(0) = v` exactly; snap-back and cancel restore the
- * authored styles.
+ * track from the held box with the release velocity, and `c′(0) = v`
+ * exactly. A drawn hold's release continues the painted frame's time, so its
+ * first update advances that frame's `dt` (§4.5, D7); snap-back and cancel
+ * restore the authored styles.
  */
 export async function L_DRIVE_1(): Promise<string> {
     const details: string[] = []
@@ -203,12 +204,19 @@ export async function L_DRIVE_1(): Promise<string> {
             expectBoxAt(a, want, `release ${elapsed.toFixed(3)}s`)
             releaseWorst = Math.max(releaseWorst, maxDiff(pageBox(a), want))
             if (firstFrame) {
+                // §4.5: a release of a drawn hold continues the painted
+                // frame's time, so its first update advances a full frame
                 expectClose(
-                    maxDiff(pageBox(a), heldBox),
+                    maxDiff(pageBox(a), expectedBox(oracle, DT)),
                     0,
                     0.01,
-                    'release first update is dt = 0'
+                    'release first update advances the painted frame dt'
                 )
+                if (maxDiff(pageBox(a), heldBox) < 0.5) {
+                    throw new Error(
+                        'the first release frame repeated the held box'
+                    )
+                }
                 firstFrame = false
             }
         })
@@ -299,9 +307,9 @@ export async function L_DRIVE_2(): Promise<string> {
         a.style.left = '300px'
         a.style.width = '160px'
         const run = h.group.flush()
-        // two frames: the t = 0 pose, then 16 ms of the track
+        // two frames of the track from rest, each a full frame (§4.5)
         await frames(h.mc, 2, () => undefined)
-        const takeElapsed = DT
+        const takeElapsed = 2 * DT
         const before = pageBox(a)
         const spec = specOf(b, { ...b, x: 300, w: 160 }, null, 0.6)
         const atTake = expectedBox(spec, takeElapsed)
@@ -388,12 +396,14 @@ export async function L_DRIVE_2(): Promise<string> {
         await frames(h.mc, 40, (_elapsed, index) => {
             // H13-15R: the release origin follows its own independent oracle
             // for several frames; the caught take velocity (≈566 px/s) is not
-            // added to the supplied 200 px/s
+            // added to the supplied 200 px/s. The drawn hold's release
+            // continues the painted frame's time (§4.5): frame k shows the
+            // release track at (k + 1)·DT.
+            const wantOrigin = releaseOracle((index + 1) * DT)
             if (index === 0) {
-                expectOrigin(a, releaseOrigin, 'caught-card release origin')
+                expectOrigin(a, wantOrigin, 'caught-card release origin')
             }
-            const wantOrigin = releaseOracle(index * DT)
-            if (index > 0 && index <= 5) {
+            if (index <= 5) {
                 const now = originOf(pageBox(a))
                 originWorst = Math.max(
                     originWorst,
@@ -403,7 +413,7 @@ export async function L_DRIVE_2(): Promise<string> {
                 firstV = (now.x - previous.x) / DT
                 previous = now
             }
-            if (index === 1) {
+            if (index === 0) {
                 expectClose(firstV, 200, 20, 'release velocity enters once')
                 expectEqual(
                     firstV < 400,
@@ -742,8 +752,9 @@ export async function L_DRIVE_6(): Promise<string> {
         h.group.flush()
         await frames(h.mc, 2, () => undefined)
         const cmSpec = specOf(am, { ...am, x: am.x + 60 }, null, 0.1)
-        const csAtTake = expectedBox(csSpec, 3 * DT)
-        const cmAtTake = expectedBox(cmSpec, DT)
+        // four and two full frames since their flushes (§4.5)
+        const csAtTake = expectedBox(csSpec, 4 * DT)
+        const cmAtTake = expectedBox(cmSpec, 2 * DT)
         expectClose(maxDiff(pageBox(cs), csAtTake), 0, TOL, 'moving size child')
         expectClose(maxDiff(pageBox(cm), cmAtTake), 0, TOL, 'moving child')
         const csResidual = specOf(
@@ -840,7 +851,8 @@ export async function L_DRIVE_6(): Promise<string> {
             h: { x: number; y: number }
         } | null = null
         await frames(h.mc, 22, (_elapsed, index) => {
-            const tRel = index * DT
+            // the drawn hold's release continues the painted frame's time
+            const tRel = (index + 1) * DT
             const parentBox = expectedBox(parentSpec, tRel)
             const hNow = {
                 x: originOf(parentBox).x - parentAOrigin.x,
@@ -2770,6 +2782,7 @@ export async function L_DRIVE_FIX(): Promise<string> {
             h.add(a, { radius: false })
             h.group.capture()
             await h.group.flush()
+            const layoutBox = pageBox(a)
             const handle = h.group.take(a)
             handle.move({ x: 60, y: 20 })
             h.mc.frame(FRAME)
@@ -2778,12 +2791,24 @@ export async function L_DRIVE_FIX(): Promise<string> {
             handle.release({ x: 240, y: 0 })
             h.mc.frame(FRAME)
             await settleMicrotasks()
-            // H13-15: the first release update is the held box (dt = 0)
+            // H13-15 under §4.5: the first landing frame is the release track
+            // from the held box one painted frame on, with no replayed origin
             expectClose(
-                maxDiff(pageBox(a), heldBox),
+                maxDiff(
+                    pageBox(a),
+                    expectedBox(
+                        specOf(
+                            heldBox,
+                            layoutBox,
+                            { x: 240, y: 0, w: 0, h: 0 },
+                            0.5
+                        ),
+                        DT
+                    )
+                ),
                 0,
                 0.01,
-                'landing first frame = held box'
+                'landing first frame = release track at one frame'
             )
             const before = pageBox(a)
             h.group.capture()
@@ -3084,9 +3109,10 @@ export async function L_DRIVE_FIX(): Promise<string> {
                 { x: 0, y: 0, w: 0, h: 0 },
                 0.3
             )
+            // frame 5 is the sixth painted frame of the release (§4.5)
             expectClose(
                 early,
-                expectedBox(releaseSpec, 5 * DT).x,
+                expectedBox(releaseSpec, 6 * DT).x,
                 0.5,
                 'position re-layout lands toward the new A'
             )
@@ -3592,12 +3618,13 @@ export async function L_DRIVE_FIX(): Promise<string> {
             const childAfter = { ...childBefore, x: childBefore.x + 260 }
             const parentSpec = specOf(parentBefore, parentAfter, null, 0.5)
             const childSpec = specOf(childBefore, childAfter, null, 0.2)
-            const parentDrawn = expectedBox(parentSpec, DT)
-            const childDrawn = expectedBox(childSpec, DT)
+            // two full frames from rest since the flush (§4.5)
+            const parentDrawn = expectedBox(parentSpec, 2 * DT)
+            const childDrawn = expectedBox(childSpec, 2 * DT)
             expectBoxAt(parent, parentDrawn, 'moving parent at the take')
             expectBoxAt(child, childDrawn, 'moving child at the take')
-            const parentV = velocityOf(parentSpec, DT)
-            const childV = velocityOf(childSpec, DT)
+            const parentV = velocityOf(parentSpec, 2 * DT)
+            const childV = velocityOf(childSpec, 2 * DT)
             const handle = h.group.take(parent)
             expectEqual(handle.state, 'held', 'moving parent held')
             expectClose(
@@ -3760,7 +3787,9 @@ export async function L_DRIVE_GESTURE(): Promise<string> {
         // layout box moves and shrinks at once; the drawn size follows the
         // re-layout every frame and the drawn origin stays at take + offset.
         {
-            const h = harness({ motion: { type: 'spring', duration: 0.4, bounce: 0 } })
+            const h = harness({
+                motion: { type: 'spring', duration: 0.4, bounce: 0 },
+            })
             const a = node(
                 h.root,
                 'left:calc(450px - var(--s, 1) * 160px);top:200px;width:calc(var(--s, 1) * 320px);height:calc(var(--s, 1) * 200px)'
@@ -3791,18 +3820,41 @@ export async function L_DRIVE_GESTURE(): Promise<string> {
                     Math.abs(o.y - (start.y + 9 * k))
                 )
             }
-            expectClose(worstSize, 0, TOL, 'held size follows the gesture re-layout every frame')
+            expectClose(
+                worstSize,
+                0,
+                TOL,
+                'held size follows the gesture re-layout every frame'
+            )
             // a layout move is told from a screen shift by the integer
             // offsetLeft/offsetTop (H18-C): a fractional re-layout of a held
             // node is drawn within 1 px of H (bounded, not accumulated)
-            expectClose(worstOrigin, 0, 1, 'held origin stays within 1 px of take + offset')
-            expectEqual(handle.state, 'held', 'a supported re-layout keeps the hold')
+            expectClose(
+                worstOrigin,
+                0,
+                1,
+                'held origin stays within 1 px of take + offset'
+            )
+            expectEqual(
+                handle.state,
+                'held',
+                'a supported re-layout keeps the hold'
+            )
             a.style.removeProperty('--s')
             h.group.capture()
             await h.group.flush()
             handle.release({ x: 0, y: -600 })
-            await frames(h.mc, 120, () => undefined, () => h.group.stats.holds === 0)
-            expectEqual(handle.state, 'released', 'landing completes as released')
+            await frames(
+                h.mc,
+                120,
+                () => undefined,
+                () => h.group.stats.holds === 0
+            )
+            expectEqual(
+                handle.state,
+                'released',
+                'landing completes as released'
+            )
             expectClose(
                 maxDiff(pageBox(a), { x: 290, y: 200, w: 320, h: 200 }),
                 0,
@@ -3811,7 +3863,9 @@ export async function L_DRIVE_GESTURE(): Promise<string> {
             )
             expectEqual(a.style.translate, '', 'translate restored')
             expectEqual(a.style.scale, '', 'scale restored')
-            details.push(`G1 size ≤ ${worstSize.toFixed(3)} px, origin ≤ ${worstOrigin.toFixed(3)} px`)
+            details.push(
+                `G1 size ≤ ${worstSize.toFixed(3)} px, origin ≤ ${worstOrigin.toFixed(3)} px`
+            )
             h.dispose()
         }
 
@@ -3820,14 +3874,23 @@ export async function L_DRIVE_GESTURE(): Promise<string> {
         // node becomes the crossfade follower (no own landing, no duplicate),
         // the lead starts at its presented box with the release velocity.
         {
-            const h = harness({ motion: { type: 'spring', duration: 0.4, bounce: 0 } })
-            const viewer = node(h.root, 'left:250px;top:150px;width:400px;height:300px')
+            const h = harness({
+                motion: { type: 'spring', duration: 0.4, bounce: 0 },
+            })
+            const viewer = node(
+                h.root,
+                'left:250px;top:150px;width:400px;height:300px'
+            )
             h.add(viewer, { layoutId: 'photo', radius: false })
             const presence = createPresence(
                 viewer,
                 {
                     present: { translateY: 0 },
-                    exit: ani({ to: { translateY: 0 }, duration: 0.01, timing: linear }),
+                    exit: ani({
+                        to: { translateY: 0 },
+                        duration: 0.01,
+                        timing: linear,
+                    }),
                 },
                 { clock: h.mc.clock }
             )
@@ -3846,25 +3909,52 @@ export async function L_DRIVE_GESTURE(): Promise<string> {
             void presence.exit().then((result) => {
                 exited = result
             })
-            const thumb = node(h.root, 'left:40px;top:40px;width:100px;height:100px')
+            const thumb = node(
+                h.root,
+                'left:40px;top:40px;width:100px;height:100px'
+            )
             h.add(thumb, { layoutId: 'photo', radius: false })
             let status: string | null = null
             void h.group.flush().then((r) => {
                 status = r.status
             })
             await settleMicrotasks()
-            expectEqual(handle.state, 'invalidated', 'the departing hold ends invalidated')
-            expectEqual(h.group.stats.holds, 0, 'no hold is left landing the follower')
-            expectEqual(viewer.inert, true, 'the departing node is the inert crossfade follower')
-            const duplicates = quiet.messages.filter((m) => m.includes('share layoutId'))
+            expectEqual(
+                handle.state,
+                'invalidated',
+                'the departing hold ends invalidated'
+            )
+            expectEqual(
+                h.group.stats.holds,
+                0,
+                'no hold is left landing the follower'
+            )
+            expectEqual(
+                viewer.inert,
+                true,
+                'the departing node is the inert crossfade follower'
+            )
+            const duplicates = quiet.messages.filter((m) =>
+                m.includes('share layoutId')
+            )
             expectEqual(duplicates.length, 0, 'no duplicate-id warning')
             // the flush writes t = 0: the lead is drawn at the departing box.
             // A moving handoff continues the painted time (§4.3), so the
             // first frame is already dt along the carried motion.
             const first = viewBox(thumb)
-            expectClose(maxDiff(first, presented), 0, TOL, 'lead starts at the presented box')
+            expectClose(
+                maxDiff(first, presented),
+                0,
+                TOL,
+                'lead starts at the presented box'
+            )
             // the follower draws at the lead's box
-            expectClose(maxDiff(viewBox(viewer), first), 0, TOL, 'follower drawn at the lead')
+            expectClose(
+                maxDiff(viewBox(viewer), first),
+                0,
+                TOL,
+                'follower drawn at the lead'
+            )
             // velocity continuity: 1 ms steps, origin speed against v
             const o0 = originOf(viewBox(thumb))
             h.mc.frame(1)
@@ -3872,13 +3962,42 @@ export async function L_DRIVE_GESTURE(): Promise<string> {
             const o1 = originOf(viewBox(thumb))
             const vy = (o1.y - o0.y) / 0.001
             const vx = (o1.x - o0.x) / 0.001
-            expectClose(vy, v.y, 0.06 * v.y, 'lead carries the release velocity (y)')
-            expectClose(vx, v.x, 0.06 * Math.abs(v.y), 'lead carries the release velocity (x)')
+            expectClose(
+                vy,
+                v.y,
+                0.06 * v.y,
+                'lead carries the release velocity (y)'
+            )
+            expectClose(
+                vx,
+                v.x,
+                0.06 * Math.abs(v.y),
+                'lead carries the release velocity (x)'
+            )
             // run to the end: presence waits for the crossfade, then exits
-            await frames(h.mc, 200, () => undefined, () => exited !== null)
-            expectEqual(exited, 'exited', 'presence exit resolves after the crossfade')
-            expectClose(Number(getComputedStyle(viewer).opacity), 0, 0.01, 'follower faded out')
-            await frames(h.mc, 200, () => undefined, () => h.mc.pending === 0)
+            await frames(
+                h.mc,
+                200,
+                () => undefined,
+                () => exited !== null
+            )
+            expectEqual(
+                exited,
+                'exited',
+                'presence exit resolves after the crossfade'
+            )
+            expectClose(
+                Number(getComputedStyle(viewer).opacity),
+                0,
+                0.01,
+                'follower faded out'
+            )
+            await frames(
+                h.mc,
+                200,
+                () => undefined,
+                () => h.mc.pending === 0
+            )
             expectClose(
                 maxDiff(pageBox(thumb), { x: 40, y: 40, w: 100, h: 100 }),
                 0,
@@ -3888,7 +4007,9 @@ export async function L_DRIVE_GESTURE(): Promise<string> {
             expectEqual(thumb.style.translate, '', 'lead translate restored')
             await settleMicrotasks()
             expectEqual(status, 'ended', 'the handoff run ends')
-            details.push(`G2 lead v=(${vx.toFixed(0)}, ${vy.toFixed(0)}) px/s for (${v.x}, ${v.y})`)
+            details.push(
+                `G2 lead v=(${vx.toFixed(0)}, ${vy.toFixed(0)}) px/s for (${v.x}, ${v.y})`
+            )
             presence.dispose()
             h.dispose()
         }
@@ -3897,16 +4018,28 @@ export async function L_DRIVE_GESTURE(): Promise<string> {
         // with its drawn velocity (residual + ḣ): its new lead carries it, so
         // the nested pair stays in step (no one-frame lag inside the crop).
         {
-            const h = harness({ motion: { type: 'spring', duration: 0.4, bounce: 0 } })
-            const crop = node(h.root, 'left:250px;top:150px;width:400px;height:300px;overflow:hidden')
-            const bitmap = node(crop, 'left:0px;top:0px;width:400px;height:300px')
+            const h = harness({
+                motion: { type: 'spring', duration: 0.4, bounce: 0 },
+            })
+            const crop = node(
+                h.root,
+                'left:250px;top:150px;width:400px;height:300px;overflow:hidden'
+            )
+            const bitmap = node(
+                crop,
+                'left:0px;top:0px;width:400px;height:300px'
+            )
             h.add(crop, { layoutId: 'crop', radius: false })
             h.add(bitmap, { layoutId: 'bitmap', radius: false })
             const presence = createPresence(
                 crop,
                 {
                     present: { translateY: 0 },
-                    exit: ani({ to: { translateY: 0 }, duration: 0.01, timing: linear }),
+                    exit: ani({
+                        to: { translateY: 0 },
+                        duration: 0.01,
+                        timing: linear,
+                    }),
                 },
                 { clock: h.mc.clock }
             )
@@ -3920,8 +4053,14 @@ export async function L_DRIVE_GESTURE(): Promise<string> {
             handle.release(v)
             h.group.capture()
             void presence.exit()
-            const thumb = node(h.root, 'left:40px;top:40px;width:100px;height:100px;overflow:hidden')
-            const cover = node(thumb, 'left:-25px;top:0px;width:150px;height:100px')
+            const thumb = node(
+                h.root,
+                'left:40px;top:40px;width:100px;height:100px;overflow:hidden'
+            )
+            const cover = node(
+                thumb,
+                'left:-25px;top:0px;width:150px;height:100px'
+            )
             h.add(thumb, { layoutId: 'crop', radius: false })
             h.add(cover, { layoutId: 'bitmap', radius: false })
             void h.group.flush()
@@ -3931,21 +4070,299 @@ export async function L_DRIVE_GESTURE(): Promise<string> {
             await settleMicrotasks()
             const vCrop = (viewBox(thumb).y - y0.crop) / 0.001
             const vBitmap = (viewBox(cover).y - y0.bitmap) / 0.001
-            expectClose(vBitmap, vCrop, 0.06 * v.y, 'nested lead carries the riding velocity')
+            expectClose(
+                vBitmap,
+                vCrop,
+                0.06 * v.y,
+                'nested lead carries the riding velocity'
+            )
             // in step: the bitmap's top stays on the crop's top (both A tops
             // are equal) on every frame of the flight
             let worst = 0
             await frames(h.mc, 40, () => {
-                worst = Math.max(worst, Math.abs(viewBox(cover).y - viewBox(thumb).y))
+                worst = Math.max(
+                    worst,
+                    Math.abs(viewBox(cover).y - viewBox(thumb).y)
+                )
             })
             expectClose(worst, 0, TOL, 'bitmap top stays on the crop top')
-            await frames(h.mc, 200, () => undefined, () => h.mc.pending === 0)
-            details.push(`G3 v crop ${vCrop.toFixed(0)} bitmap ${vBitmap.toFixed(0)} px/s, top gap ≤ ${worst.toFixed(3)} px`)
+            await frames(
+                h.mc,
+                200,
+                () => undefined,
+                () => h.mc.pending === 0
+            )
+            details.push(
+                `G3 v crop ${vCrop.toFixed(0)} bitmap ${vBitmap.toFixed(0)} px/s, top gap ≤ ${worst.toFixed(3)} px`
+            )
             presence.dispose()
             h.dispose()
         }
         return details.join('; ')
     } finally {
         quiet.restore()
+    }
+}
+
+/* ───────────────────────────── X-ENGINE ───────────────────────────── */
+
+type ReleaseTiming = 'mid-interval' | 'frame-aligned'
+
+/**
+ * One gesture through both engines (§4.5, core `follow` time origin, D9): a
+ * layout drive (take, a move per frame, release with v) and a core follower
+ * (a jump per frame, `set()` with v) on the same spring
+ * (`physics.springConstants`) draw the same offset on every frame. Each move
+ * is dispatched before its frame's callbacks (rAF-aligned input); the release
+ * is dispatched mid-interval or just before a frame. Returns the worst
+ * per-frame difference in px; throws above `TOL`.
+ */
+async function crossEngineRelease(
+    frameMs: number,
+    release: ReleaseTiming,
+    duration: number
+): Promise<number> {
+    const h = harness({ motion: { type: 'spring', duration, bounce: 0 } })
+    const follower = follow(
+        { x: 0, y: 0 },
+        {
+            clock: h.mc.clock,
+            spring: physics.springConstants({ duration, bounce: 0 }),
+        }
+    )
+    const label = `${frameMs} ms frames, ${release}`
+    try {
+        const a = node(h.root, 'left:100px;top:300px;width:80px;height:80px')
+        h.add(a, { radius: false })
+        h.group.capture()
+        await h.group.flush()
+        const rest = originOf(viewBox(a))
+        let worst = 0
+        const compare = (phase: string): void => {
+            const drawn = originOf(viewBox(a))
+            const error = Math.max(
+                Math.abs(drawn.x - rest.x - follower.value.x),
+                Math.abs(drawn.y - rest.y - follower.value.y)
+            )
+            if (!(error <= TOL)) {
+                throw new Error(
+                    `${label} ${phase}: layout offset ${JSON.stringify({ x: drawn.x - rest.x, y: drawn.y - rest.y })} vs follower ${JSON.stringify(follower.value)}: ${error.toFixed(3)} px`
+                )
+            }
+            worst = Math.max(worst, error)
+        }
+
+        const velocity = { x: 1500, y: -400 }
+        const handle = h.group.take(a)
+        for (let k = 1; k <= 12; k++) {
+            const offset = {
+                x: (velocity.x * k * frameMs) / 1000,
+                y: (velocity.y * k * frameMs) / 1000,
+            }
+            // the move is dispatched before this frame's callbacks
+            h.mc.advance(frameMs)
+            handle.move(offset)
+            follower.jump(offset)
+            h.mc.frame(0)
+            await settleMicrotasks()
+            compare(`held frame ${k}`)
+        }
+
+        const releaseBoth = (): void => {
+            handle.release(velocity)
+            void follower.set({ x: 0, y: 0 }, { velocity })
+        }
+        if (release === 'mid-interval') {
+            h.mc.advance(frameMs * 0.4)
+            releaseBoth()
+            h.mc.advance(frameMs * 0.6)
+        } else {
+            h.mc.advance(frameMs)
+            releaseBoth()
+        }
+        h.mc.frame(0)
+        await settleMicrotasks()
+        compare('release frame 1')
+
+        let count = 1
+        for (
+            ;
+            count < 400 &&
+            (h.group.stats.holds > 0 || follower.status !== 'IDLE');
+            count++
+        ) {
+            h.mc.frame(frameMs)
+            await settleMicrotasks()
+            compare(`release frame ${count + 1}`)
+        }
+        if (h.group.stats.holds > 0 || follower.status !== 'IDLE') {
+            throw new Error(`${label}: not settled after ${count} frames`)
+        }
+        return worst
+    } finally {
+        follower.dispose()
+        h.dispose()
+    }
+}
+
+/* ─────────────────────────── L-DRIVE-ORDER ─────────────────────────── */
+
+/**
+ * Commit before release (§5.10). A release under an open, unflushed capture
+ * warns ANI_DEV_DRIVE_RELEASE_ORDER once per handle (a cancel of the same
+ * handle adds nothing, a second handle warns again), the flush retargets it
+ * ('interrupted') and it still lands at the new A. `update(commit)` then
+ * `release(v)` warns nothing, resolves 'ended', and its path is the oracle's
+ * track from the held box to the new A with `v`.
+ */
+export async function L_DRIVE_ORDER(): Promise<string> {
+    const details: string[] = []
+    const logs = silenceWarnings()
+    const orderWarnings = () =>
+        logs.messages.filter((message) =>
+            message.includes('ANI_DEV_DRIVE_RELEASE_ORDER')
+        ).length
+    const h = harness({ motion: { duration: 0.3, timing: linear } })
+    try {
+        const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
+        h.add(a, { radius: false })
+        h.group.capture()
+        await h.group.flush()
+        const rootBox = pageBox(h.root)
+        const layoutBox = (): OBox => ({
+            x: rootBox.x + a.offsetLeft,
+            y: rootBox.y + a.offsetTop,
+            w: a.offsetWidth,
+            h: a.offsetHeight,
+        })
+        const settled = () => h.group.stats.holds === 0
+        const landed = async (label: string) => {
+            await frames(h.mc, 60, () => undefined, settled)
+            if (!settled()) throw new Error(`${label}: landing did not end`)
+            expectBoxAt(a, layoutBox(), `${label} lands at the new A`)
+            expectEqual(a.style.translate, '', `${label} restores translate`)
+        }
+        const heldAfterFrame = (offset: { x: number; y: number }) => {
+            const handle = h.group.take(a)
+            handle.move(offset)
+            h.mc.frame(FRAME)
+            return handle
+        }
+
+        // 1. release under an open capture: one warning, retargeted by the flush
+        const first = heldAfterFrame({ x: 40, y: 20 })
+        await settleMicrotasks()
+        h.group.capture()
+        a.style.left = '200px'
+        const interrupted = first.release({ x: 300, y: 0 })
+        let firstResult: string | null = null
+        void interrupted.then((result) => {
+            firstResult = result
+        })
+        expectEqual(
+            first.cancel(),
+            interrupted,
+            'a repeated call: same promise'
+        )
+        expectEqual(orderWarnings(), 1, 'one warning for the handle')
+        await h.group.flush()
+        await settleMicrotasks()
+        expectEqual(firstResult, 'interrupted', 'the flush retargets it')
+        await landed('open-capture release')
+        details.push('open capture: one warning, interrupted, lands at new A')
+
+        // 2. the warning is per handle, not per scope
+        const second = heldAfterFrame({ x: -30, y: 10 })
+        await settleMicrotasks()
+        h.group.capture()
+        a.style.left = '320px'
+        void second.release()
+        expectEqual(orderWarnings(), 2, 'a second handle warns again')
+        await h.group.flush()
+        await landed('second open-capture release')
+
+        // 3. commit first, then release: no warning, one landing at the new A
+        const third = heldAfterFrame({ x: -40, y: 0 })
+        await settleMicrotasks()
+        const heldBox = pageBox(a)
+        void h.group.update(() => {
+            a.style.left = '480px'
+        })
+        // the commit's flush ran in this task: the hold kept its drawn box
+        expectBoxAt(a, heldBox, 'update keeps the held box', 0.01)
+        const v = { x: -300, y: 0, w: 0, h: 0 }
+        const ended = third.release({ x: v.x, y: v.y })
+        let thirdResult: string | null = null
+        void ended.then((result) => {
+            thirdResult = result
+        })
+        expectEqual(orderWarnings(), 2, 'commit, then release: no warning')
+        const oracle = specOf(heldBox, layoutBox(), v, 0.3)
+        let worst = 0
+        await frames(
+            h.mc,
+            60,
+            (elapsed) => {
+                const want = expectedBox(oracle, elapsed)
+                expectBoxAt(a, want, `commit-first release ${elapsed}s`)
+                worst = Math.max(worst, maxDiff(pageBox(a), want))
+            },
+            settled
+        )
+        if (!settled()) throw new Error('commit-first landing did not end')
+        await settleMicrotasks()
+        expectEqual(thirdResult, 'ended', 'commit-first landing ends')
+        expectBoxAt(a, layoutBox(), 'commit-first lands at the new A')
+        details.push(
+            `commit first: no warning, ended, oracle worst ${worst.toFixed(4)} px`
+        )
+        expectEqual(
+            logs.messages.length,
+            orderWarnings(),
+            'no other warning: ' + logs.messages.join(' | ')
+        )
+        return details.join('; ')
+    } finally {
+        h.dispose()
+        logs.restore()
+    }
+}
+
+/**
+ * X-ENGINE: a layout hold → release and a core follower on the same spring,
+ * fed the same gesture, agree within 0.5 px on every frame, at 60 and
+ * 120 Hz, for a release mid-interval and just before a frame. Neither logs
+ * anything.
+ */
+export async function X_ENGINE(): Promise<string> {
+    const details: string[] = []
+    const failures: string[] = []
+    const logs = silenceWarnings()
+    try {
+        for (const frameMs of [16, 8]) {
+            for (const release of ['mid-interval', 'frame-aligned'] as const) {
+                try {
+                    const worst = await crossEngineRelease(
+                        frameMs,
+                        release,
+                        0.5
+                    )
+                    details.push(
+                        `${frameMs} ms frames, ${release}: worst ${worst.toFixed(4)} px`
+                    )
+                } catch (error) {
+                    failures.push(String((error as Error).message ?? error))
+                }
+            }
+        }
+        if (failures.length > 0) throw new Error(failures.join(' || '))
+        expectEqual(
+            logs.messages.length,
+            0,
+            `warnings: ${logs.messages.join(' | ')}`
+        )
+        return details.join('; ')
+    } finally {
+        logs.restore()
     }
 }

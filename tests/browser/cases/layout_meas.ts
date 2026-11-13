@@ -81,16 +81,12 @@ function spec(
 }
 
 /**
- * Elapsed time of a track planned at rest after `f` frames since its flush
- * (§4.5): `f = 0` is the flush's own write (B), and the first frame has
- * `dt = 0`.
+ * Elapsed time of a track `f` frames after its flush at a frame instant
+ * (§4.5): `f = 0` is the flush's own write (B). A track from rest starts at
+ * the flush and one planned for a moving node continues the last painted
+ * frame, so either has advanced by `f` frames.
  */
-function restAt(f: number): number {
-    return Math.max(0, f - 1) * DT
-}
-
-/** Elapsed time of a track planned for a moving node (§4.5): it continues the last painted frame. */
-function movingAt(f: number): number {
+function frameAt(f: number): number {
     return f * DT
 }
 
@@ -348,8 +344,11 @@ function expectJump(
     return j
 }
 
-/** The frame at which a track from rest planned at frame 0 ends (τ = 1). */
-const END_FRAME = Math.round(D / DT) + 1
+/**
+ * The frame at which a track from rest planned at frame 0 ends (τ = 1): its
+ * first frame advances a full frame (§4.5), so frame `f` shows `f·DT`.
+ */
+const END_FRAME = Math.round(D / DT)
 
 /**
  * Checks that a run whose tracks were kept ends on its original schedule:
@@ -556,7 +555,7 @@ export async function L_MEAS_2(): Promise<string> {
         while (run.value === null && f < 60) {
             f++
             await step(h.mc)
-            worst = Math.max(worst, check(`frame ${f}`, restAt(f)))
+            worst = Math.max(worst, check(`frame ${f}`, frameAt(f)))
         }
         expectReport(names, run.value!, 'ended', [], `${row} move run`)
         expectSnapCalls(names, snaps, [], `${row} move run`)
@@ -640,7 +639,7 @@ export async function L_MEAS_3(): Promise<string> {
         while (run.value === null && f < 60) {
             f++
             await step(h.mc)
-            worst = Math.max(worst, check(`frame ${f}`, restAt(f)))
+            worst = Math.max(worst, check(`frame ${f}`, frameAt(f)))
         }
         expectReport(names, run.value!, 'ended', [], `${row} open run`)
         expectSnapCalls(names, snaps, [], `${row} open run`)
@@ -747,7 +746,7 @@ async function meas4Rest(move: number): Promise<string> {
         let dyOuter = 0
         let f = 0
         const tracks = (label: string) => {
-            const t = restAt(f)
+            const t = frameAt(f)
             return expectAll(`${row} ${label} t=${t.toFixed(3)}`, [
                 [inner, shiftBox(expectedBox(sInner, t), dx, dyInner), 'inner'],
                 [outer, shiftBox(expectedBox(sOuter, t), dx, dyOuter), 'outer'],
@@ -825,7 +824,7 @@ async function meas4Rest(move: number): Promise<string> {
                 worst,
                 expectViewAt(
                     trigger,
-                    expectedBox(sTrigger, restAt(g)),
+                    expectedBox(sTrigger, frameAt(g)),
                     `${row} frame ${f} trigger`
                 )
             )
@@ -930,7 +929,7 @@ async function meas4Live(scale: 0.5 | 2, move: number): Promise<string> {
         }
         let f = 0
         const first = (label: string) => {
-            const t = restAt(f)
+            const t = frameAt(f)
             return expectAll(`${row} ${label} t=${t.toFixed(3)}`, [
                 [parent, parentAt(t), 'parent'],
                 [child, childAt(t), 'child'],
@@ -958,7 +957,7 @@ async function meas4Live(scale: 0.5 | 2, move: number): Promise<string> {
         }
 
         // the commit at t_k
-        const tk = restAt(f)
+        const tk = frameAt(f)
         const live = expectedBox(sParent, tk).h / aParent.h
         const measured = viewBox(child)
         const velocity = velocityOf(childAt, tk)
@@ -996,14 +995,14 @@ async function meas4Live(scale: 0.5 | 2, move: number): Promise<string> {
         /** The child's expected box `g` frames after the commit, frame `f` since flush 1. */
         const childNow = (fi: number, gi: number): readonly [OBox, string] =>
             path === 1
-                ? [childAt(restAt(fi)), 'child (path 1, its own timeline)']
+                ? [childAt(frameAt(fi)), 'child (path 1, its own timeline)']
                 : [
                       shiftBox(
-                          expectedBox(sRetarget, movingAt(gi)),
+                          expectedBox(sRetarget, frameAt(gi)),
                           0,
-                          drift(restAt(fi))
+                          drift(frameAt(fi))
                       ),
-                      `child (path 3) t'=${movingAt(gi).toFixed(3)}`,
+                      `child (path 3) t'=${frameAt(gi).toFixed(3)}`,
                   ]
         const context = `a ${sigma.toFixed(2)} px inner scroll under the parent's live scale ${live.toFixed(3)} and a ${pageScroll} px page scroll presented since flush 1${move === 0 ? '' : `; the commit moved the child ${move} px`}; ${describeJump(jump)}: path ${path}`
         /**
@@ -1022,9 +1021,9 @@ async function meas4Live(scale: 0.5 | 2, move: number): Promise<string> {
             } catch (error) {
                 if (path === 3) {
                     const trackOnly = shiftBox(
-                        expectedBox(sTrackOnly, movingAt(gi)),
+                        expectedBox(sTrackOnly, frameAt(gi)),
                         0,
-                        drift(restAt(fi))
+                        drift(frameAt(fi))
                     )
                     const off = maxDiff(viewBox(child), trackOnly)
                     if (error instanceof Error && off <= 0.05) {
@@ -1064,7 +1063,7 @@ async function meas4Live(scale: 0.5 | 2, move: number): Promise<string> {
             g++
             await step(h.mc)
             if (path === 3 && g <= 6) {
-                const t = movingAt(g)
+                const t = frameAt(g)
                 dropGap = Math.max(
                     dropGap,
                     maxDiff(expectedBox(sDropped, t), expectedBox(sRetarget, t))
@@ -1075,8 +1074,8 @@ async function meas4Live(scale: 0.5 | 2, move: number): Promise<string> {
                 worst,
                 afterCommit(`${row} frame ${f}`, f, g, [
                     [child, want, name],
-                    [parent, parentAt(restAt(f)), 'parent'],
-                    [trigger, expectedBox(sTrigger, restAt(g)), 'trigger'],
+                    [parent, parentAt(frameAt(f)), 'parent'],
+                    [trigger, expectedBox(sTrigger, frameAt(g)), 'trigger'],
                 ])
             )
             if (endedAt === null && run1.value !== null) endedAt = f
@@ -1186,7 +1185,7 @@ async function meas4Amplified(): Promise<string> {
         }
         let f = 0
         const first = (label: string) => {
-            const t = restAt(f)
+            const t = frameAt(f)
             return expectAll(`${row} ${label} t=${t.toFixed(3)}`, [
                 [anc, ancAt(t), 'ancestor'],
                 [child, childAt(t), 'child'],
@@ -1206,7 +1205,7 @@ async function meas4Amplified(): Promise<string> {
         await step(h.mc)
         worst = Math.max(worst, first(`layered frame ${f}`))
 
-        const tk = restAt(f)
+        const tk = frameAt(f)
         const rho = pose(tk) * layer
         const delta = shift * q0
         const measured = viewBox(child)
@@ -1258,10 +1257,10 @@ async function meas4Amplified(): Promise<string> {
             f++
             g++
             await step(h.mc)
-            const t = movingAt(g)
+            const t = frameAt(g)
             path1Gap = Math.max(
                 path1Gap,
-                maxDiff(childAt(restAt(f)), expectedBox(sRetarget, t))
+                maxDiff(childAt(frameAt(f)), expectedBox(sRetarget, t))
             )
             worst = Math.max(
                 worst,
@@ -1271,8 +1270,8 @@ async function meas4Amplified(): Promise<string> {
                         expectedBox(sRetarget, t),
                         `child (path 3) t'=${t.toFixed(3)}`,
                     ],
-                    [anc, ancAt(restAt(f)), 'ancestor'],
-                    [trigger, expectedBox(sTrigger, restAt(g)), 'trigger'],
+                    [anc, ancAt(frameAt(f)), 'ancestor'],
+                    [trigger, expectedBox(sTrigger, frameAt(g)), 'trigger'],
                 ])
             )
         }
@@ -1353,7 +1352,7 @@ async function meas6(withCommit: boolean): Promise<string> {
         let dy = 0
         let f = 0
         const at = (label: string) => {
-            const t = restAt(f)
+            const t = frameAt(f)
             return expectViewAt(
                 sticky,
                 shiftBox(expectedBox(s1, t), dx, dy),
@@ -1416,7 +1415,7 @@ async function meas6(withCommit: boolean): Promise<string> {
             if (sTrigger) {
                 expectViewAt(
                     trigger,
-                    expectedBox(sTrigger, restAt(g)),
+                    expectedBox(sTrigger, frameAt(g)),
                     `${row} frame ${f} trigger`
                 )
             }
@@ -1449,13 +1448,50 @@ async function meas6(withCommit: boolean): Promise<string> {
  *   Every moved node is planned again from its measured B and analytic
  *   velocity toward its new A, and run 1 resolves 'interrupted'.
  */
+
+/**
+ * Runs a row that changes the DOM around a participant with no capture on
+ * purpose (a presented change, a third-party frame callback): the engine's
+ * development check (§7.5) reports it, and the row asserts exactly that:
+ * every message is `ANI_DEV_LAYOUT_UNCAPTURED`, and there is at least one.
+ */
+async function expectingUncaptured(
+    label: string,
+    run: () => Promise<string>
+): Promise<string> {
+    const quiet = silenceWarnings()
+    let detail: string
+    try {
+        detail = await run()
+        // the observer's delivery of the last change
+        await Promise.resolve()
+    } finally {
+        quiet.restore()
+    }
+    const other = quiet.messages.filter(
+        (m) => !m.startsWith('[ANI_DEV_LAYOUT_UNCAPTURED] ')
+    )
+    if (other.length > 0 || quiet.messages.length === 0) {
+        throw new Error(
+            `${label}: want only ANI_DEV_LAYOUT_UNCAPTURED for the uncaptured change, logged ${JSON.stringify(quiet.messages)}`
+        )
+    }
+    return `${detail} (uncaptured change reported ×${quiet.messages.length})`
+}
+
 export function L_MEAS_7(): Promise<string> {
     return variants('L_MEAS_7', [
-        ['flat, presented: path 1', () => meas7Flat(true)],
+        [
+            'flat, presented: path 1',
+            () => expectingUncaptured('flat, presented', () => meas7Flat(true)),
+        ],
         ["flat, in the commit's task: from (B, v)", () => meas7Flat(false)],
         [
             'nested under a live scale, presented: path 1',
-            () => meas7Nested(true),
+            () =>
+                expectingUncaptured('nested, presented', () =>
+                    meas7Nested(true)
+                ),
         ],
         [
             "nested under a live scale, in the commit's task: from (B, v)",
@@ -1499,7 +1535,7 @@ async function meas7Flat(presented: boolean): Promise<string> {
         const cardAt = (t: number) => shiftBox(expectedBox(s1, t), 0, dy)
         let f = 0
         const at = (label: string) => {
-            const t = restAt(f)
+            const t = frameAt(f)
             return expectViewAt(
                 card,
                 cardAt(t),
@@ -1527,7 +1563,7 @@ async function meas7Flat(presented: boolean): Promise<string> {
         }
 
         // the commit at t_k
-        const tk = restAt(f)
+        const tk = frameAt(f)
         const measured = viewBox(card)
         const velocity = velocityOf(cardAt, tk)
         const target = shiftBox(a1, 0, grow)
@@ -1580,7 +1616,7 @@ async function meas7Flat(presented: boolean): Promise<string> {
             if (presented) {
                 worst = Math.max(worst, at(`frame ${f}`))
             } else {
-                const t = movingAt(g)
+                const t = frameAt(g)
                 if (g <= 6) {
                     dropGap = Math.max(
                         dropGap,
@@ -1603,7 +1639,7 @@ async function meas7Flat(presented: boolean): Promise<string> {
                 worst,
                 expectViewAt(
                     trigger,
-                    expectedBox(sTrigger, restAt(g)),
+                    expectedBox(sTrigger, frameAt(g)),
                     `${row} frame ${f} trigger`
                 )
             )
@@ -1678,7 +1714,7 @@ async function meas7Nested(presented: boolean): Promise<string> {
         const childAt = (t: number) => shiftBox(expectedBox(sChild, t), 0, dy)
         let f = 0
         const first = (label: string) => {
-            const t = restAt(f)
+            const t = frameAt(f)
             return expectAll(`${row} ${label} t=${t.toFixed(3)}`, [
                 [parent, parentAt(t), 'parent'],
                 [child, childAt(t), 'child'],
@@ -1705,7 +1741,7 @@ async function meas7Nested(presented: boolean): Promise<string> {
         }
 
         // the commit at t_k
-        const tk = restAt(f)
+        const tk = frameAt(f)
         const live = expectedBox(sParent, tk).w / aParent.w
         const measured = [viewBox(parent), viewBox(child)] as const
         const velocity = [velocityOf(parentAt, tk), velocityOf(childAt, tk)]
@@ -1766,7 +1802,7 @@ async function meas7Nested(presented: boolean): Promise<string> {
             if (presented) {
                 worst = Math.max(worst, first(`frame ${f}`))
             } else {
-                const t = movingAt(g)
+                const t = frameAt(g)
                 if (g <= 6) {
                     dropGap = Math.max(
                         dropGap,
@@ -1796,7 +1832,7 @@ async function meas7Nested(presented: boolean): Promise<string> {
                 worst,
                 expectViewAt(
                     trigger,
-                    expectedBox(sTrigger, restAt(g)),
+                    expectedBox(sTrigger, frameAt(g)),
                     `${row} frame ${f} trigger`
                 )
             )
@@ -1909,7 +1945,7 @@ export async function L_MEAS_8(): Promise<string> {
         const sInner = spec(bInner, aInner, { timing: ease })
         let f = 0
         const at = (label: string) => {
-            const t = restAt(f)
+            const t = frameAt(f)
             return expectAll(`${row} ${label} t=${t.toFixed(3)}`, [
                 [sheet, expectedBox(sSheet, t), 'sheet'],
                 [inner, expectedBox(sInner, t), 'inner'],
@@ -2003,7 +2039,7 @@ async function meas9Fresh(): Promise<string> {
         const sChild = spec(bChild, aChild, { timing: ease })
         let f = 0
         const first = (label: string) => {
-            const t = restAt(f)
+            const t = frameAt(f)
             return expectAll(`${row} ${label} t=${t.toFixed(3)}`, [
                 [parent, expectedBox(sParent, t), 'parent'],
                 [child, expectedBox(sChild, t), 'child'],
@@ -2017,7 +2053,7 @@ async function meas9Fresh(): Promise<string> {
             worst = Math.max(worst, first(`frame ${f}`))
         }
 
-        const tk = restAt(f)
+        const tk = frameAt(f)
         const mParent = viewBox(parent)
         const mChild = viewBox(child)
         const vParent = velocityOf((t) => expectedBox(sParent, t), tk)
@@ -2060,7 +2096,7 @@ async function meas9Fresh(): Promise<string> {
         while (run2.value === null && g < 60) {
             g++
             await step(h.mc)
-            const t = movingAt(g)
+            const t = frameAt(g)
             worst = Math.max(
                 worst,
                 expectAll(`${row} retarget frame ${g} t'=${t.toFixed(3)}`, [
@@ -2112,7 +2148,7 @@ async function meas9Aged(): Promise<string> {
         let dChild = 0
         let f = 0
         const at = (label: string) => {
-            const t = restAt(f)
+            const t = frameAt(f)
             return expectAll(`${row} ${label} t=${t.toFixed(3)}`, [
                 [
                     parent,
@@ -2328,7 +2364,7 @@ async function meas10Moved(from: 'document' | 'closed root'): Promise<string> {
         const sKid = spec(bKid, aKid, { timing: ease })
         let worst = 0
         const check = (label: string, f: number) => {
-            const t = restAt(f)
+            const t = frameAt(f)
             try {
                 worst = Math.max(
                     worst,
@@ -2472,7 +2508,7 @@ async function meas10(mode: ShadowRootMode, move: number): Promise<string> {
         }
         let f = 0
         const first = (label: string) => {
-            const t = restAt(f)
+            const t = frameAt(f)
             try {
                 return expectAll(`${row} ${label} t=${t.toFixed(3)}`, [
                     [panel, panelAt(t), 'panel'],
@@ -2513,7 +2549,7 @@ async function meas10(mode: ShadowRootMode, move: number): Promise<string> {
             worst = Math.max(worst, first(`scrolled frame ${f}`))
         }
 
-        const tk = restAt(f)
+        const tk = frameAt(f)
         const live = expectedBox(sPanel, tk).w / aPanel.w
         const measured = kids.map(viewBox)
         const velocity = kids.map((_, i) => velocityOf((t) => kidAt(i, t), tk))
@@ -2551,12 +2587,12 @@ async function meas10(mode: ShadowRootMode, move: number): Promise<string> {
         ): readonly [OBox, string] =>
             path === 1
                 ? [
-                      kidAt(i, restAt(fi)),
+                      kidAt(i, frameAt(fi)),
                       `${nameOf(names, kids[i]!)} (path 1, its own timeline)`,
                   ]
                 : [
-                      expectedBox(sRetarget[i]!, movingAt(gi)),
-                      `${nameOf(names, kids[i]!)} (path 3) t'=${movingAt(gi).toFixed(3)}`,
+                      expectedBox(sRetarget[i]!, frameAt(gi)),
+                      `${nameOf(names, kids[i]!)} (path 3) t'=${frameAt(gi).toFixed(3)}`,
                   ]
         const jumpText = kids
             .map((k, i) => `${nameOf(names, k)} ${describeJump(jumps[i]!)}`)
@@ -2600,9 +2636,9 @@ async function meas10(mode: ShadowRootMode, move: number): Promise<string> {
             worst = Math.max(
                 worst,
                 expectAll(`${row} frame ${f}`, [
-                    [panel, panelAt(restAt(f)), 'panel'],
+                    [panel, panelAt(frameAt(f)), 'panel'],
                     ...kids.map((k, i) => [k, ...kidNow(i, f, g)] as const),
-                    [trigger, expectedBox(sTrigger, restAt(g)), 'trigger'],
+                    [trigger, expectedBox(sTrigger, frameAt(g)), 'trigger'],
                 ])
             )
             if (endedAt === null && run1.value !== null) endedAt = f
@@ -2854,7 +2890,7 @@ async function meas11(mode: 'capture-less' | 'aged'): Promise<string> {
         /** `slack`: the amplified node may be off by its reported bound after the flush (§4.4). */
         let slack = 0
         const at = (label: string) => {
-            const t = restAt(f)
+            const t = frameAt(f)
             let worst = expectAll(`${row} ${label} t=${t.toFixed(3)}`, [
                 [
                     drivenAbove,
@@ -2894,7 +2930,7 @@ async function meas11(mode: 'capture-less' | 'aged'): Promise<string> {
         f++
         await step(h.mc)
         worst = Math.max(worst, at(`layered frame ${f}`))
-        const tk = restAt(f)
+        const tk = frameAt(f)
         const rho = pose(tk) * layer
         const delta = shift * q0
 
@@ -3036,7 +3072,7 @@ async function meas12Added(): Promise<string> {
         await expectRunning(names, run1, `${row} flush 1`)
         for (let f = 1; f <= 4; f++) {
             await step(h.mc)
-            const t = restAt(f)
+            const t = frameAt(f)
             worst = Math.max(
                 worst,
                 expectAll(`${row} frame ${f} t=${t.toFixed(3)}`, [
@@ -3206,8 +3242,8 @@ async function meas12Half(): Promise<string> {
                 worst,
                 expectViewAt(
                     card,
-                    expectedBox(s, restAt(f)),
-                    `${row} frame ${f} t=${restAt(f).toFixed(3)} card`
+                    expectedBox(s, frameAt(f)),
+                    `${row} frame ${f} t=${frameAt(f).toFixed(3)} card`
                 )
             )
         }
@@ -3232,7 +3268,12 @@ async function meas12Half(): Promise<string> {
  * with no track and is reported 'stale' (§4.4); the intermediate box the
  * earlier callback produced, never presented, is never its B.
  */
-export async function L_MEAS_13(): Promise<string> {
+export function L_MEAS_13(): Promise<string> {
+    // the third-party frame callback moves the card with no capture
+    return expectingUncaptured('L_MEAS_13', meas13)
+}
+
+async function meas13(): Promise<string> {
     const row = 'L_MEAS_13'
     const clock = createClock()
     const snaps: Snap[] = []
@@ -3374,19 +3415,31 @@ export function L_MEAS_14(): Promise<string> {
         ['(a) the WAAPI engine', () => meas14Scroll({ engine: 'waapi' })],
         [
             '(b) a banner grows, non-driven content visible',
-            () => meas14Shift('grow', 'mixed'),
+            () =>
+                expectingUncaptured('grow mixed', () =>
+                    meas14Shift('grow', 'mixed')
+                ),
         ],
         [
             '(b) a banner grows, only driven cards visible',
-            () => meas14Shift('grow', 'driven'),
+            () =>
+                expectingUncaptured('grow driven', () =>
+                    meas14Shift('grow', 'driven')
+                ),
         ],
         [
             '(c) a deletion above, non-driven content visible',
-            () => meas14Shift('delete', 'mixed'),
+            () =>
+                expectingUncaptured('delete mixed', () =>
+                    meas14Shift('delete', 'mixed')
+                ),
         ],
         [
             '(c) a deletion above, only driven cards visible',
-            () => meas14Shift('delete', 'driven'),
+            () =>
+                expectingUncaptured('delete driven', () =>
+                    meas14Shift('delete', 'driven')
+                ),
         ],
     ])
 }
@@ -3566,7 +3619,7 @@ async function meas14Scroll(
         await expectRunning(names, run, `${row} flush`)
         for (let f = 1; f <= ANCHOR_FRAMES; f++) {
             await step(h.mc)
-            worst = Math.max(worst, check(`frame ${f}`, restAt(f)))
+            worst = Math.max(worst, check(`frame ${f}`, frameAt(f)))
             if (run.value === null && engine === 'raf') {
                 expectAnchorFallback(names, driven, `${row} frame ${f}`)
             }
@@ -3666,7 +3719,7 @@ async function meas14Shift(
         let expectedScroll = s0
         let worst = 0
         const check = (label: string, f: number) => {
-            const t = restAt(f)
+            const t = frameAt(f)
             if (Math.abs(column.scrollTop - expectedScroll) > 0.5) {
                 throw new Error(
                     `${row} ${label}: the column's scroll offset is ${column.scrollTop}, expected ${expectedScroll} (${f >= 5 ? (compensates ? `the browser compensates the ${shift} px shift through the visible non-driven note` : `the ${shift} px shift is presented uncompensated: ${visible === 'driven' ? 'only driven cards are visible' : 'this engine has no CSS anchoring'}`) : 'before the shift'}, §12)`
@@ -3823,7 +3876,7 @@ export async function L_HAND_1(): Promise<string> {
             while ((run.value === null || exited === null) && f < 60) {
                 f++
                 await step(h.mc)
-                check(`frame ${f}`, restAt(f))
+                check(`frame ${f}`, frameAt(f))
             }
             expectReport(names, run.value!, 'ended', [], `${row} ${leg} run`)
             expectSnapCalls(names, snaps, [], `${row} ${leg} run`)
@@ -4198,8 +4251,8 @@ async function hand2(
                 worst,
                 expectViewAt(
                     second.lead,
-                    expectedBox(s, restAt(f)),
-                    `${row} after scrollend frame ${f} t=${restAt(f).toFixed(3)} lead`
+                    expectedBox(s, frameAt(f)),
+                    `${row} after scrollend frame ${f} t=${frameAt(f).toFixed(3)} lead`
                 )
             )
         }
@@ -4340,8 +4393,8 @@ async function hand2Reparent(): Promise<string> {
                 worst,
                 expectViewAt(
                     second.element,
-                    expectedBox(s, restAt(f)),
-                    `${row} after scrollend frame ${f} t=${restAt(f).toFixed(3)} card 2`
+                    expectedBox(s, frameAt(f)),
+                    `${row} after scrollend frame ${f} t=${frameAt(f).toFixed(3)} card 2`
                 )
             )
         }
@@ -4451,8 +4504,8 @@ export async function L_KEY_1(): Promise<string> {
                 worst,
                 expectViewAt(
                     recycled,
-                    expectedBox(s2, restAt(f)),
-                    `${row} same key frame ${f} t=${restAt(f).toFixed(3)} row`
+                    expectedBox(s2, frameAt(f)),
+                    `${row} same key frame ${f} t=${frameAt(f).toFixed(3)} row`
                 )
             )
         }
@@ -4573,7 +4626,7 @@ export async function L_DOC_1(): Promise<string> {
                 worst,
                 expectViewAt(
                     card,
-                    expectedBox(s, restAt(f)),
+                    expectedBox(s, frameAt(f)),
                     `${row} frame ${f} card`
                 )
             )
@@ -4653,7 +4706,7 @@ export async function L_DOC_1(): Promise<string> {
                 worst,
                 expectViewAt(
                     card,
-                    expectedBox(s2, restAt(f)),
+                    expectedBox(s2, frameAt(f)),
                     `${row} re-added frame ${f} card`
                 )
             )

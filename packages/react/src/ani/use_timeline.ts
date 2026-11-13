@@ -4,8 +4,10 @@ import { useOwned } from './owned'
 /**
  * Owns a committed inert object (a timeline, group or follower). Only a
  * committed dependency change replaces it; abandoned renders cannot reset it.
- * Disposes committed instances on replacement/unmount. StrictMode effect
- * reconnection re-creates a disposed instance.
+ * Disposes the committed instance on a dependency change (synchronously) and
+ * on unmount (one microtask later). StrictMode's synchronous effect replay keeps
+ * the same instance; a hide that outlasts a microtask disposes it and the
+ * reveal re-creates it (see `owned.ts`).
  *
  * @param factory - Pure, discard-safe constructor. React may discard a render
  * candidate without disposal. Do not start playback or acquire external

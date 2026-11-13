@@ -29,6 +29,7 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
+import { expectedBox } from '../../../packages/layout/src/__tests__/oracle'
 import {
     clearLayoutFaults,
     injectLayoutFault,
@@ -2922,8 +2923,8 @@ function reasonsOf(report: LayoutReport): string[] {
  * MUTATION (§11.3): deliberately wrong decisions at the row's observation
  * boundary. M2/M3/M5/M6 are real engine runs with a mutated clock, capture or
  * capability input; M1 is an explicit checker control that feeds the aged B;
- * M4/M8 are labelled synthetic negative controls; M7 (release `dt`) is
- * P4/L-DRIVE-1 per C3.
+ * M4/M8 are labelled synthetic negative controls; M7 is the §11.3 time-origin
+ * control: a first update forced to `dt = 0` regardless of its origin.
  */
 export async function MUTATION(): Promise<string> {
     const details: string[] = []
@@ -3383,13 +3384,14 @@ export async function MUTATION(): Promise<string> {
             details.push('M6 abort cleanup -> L-OPS-2 (real blocked removal)')
         }
 
-        // 7. release with dt ≠ 0 -> L-DRIVE-1 (§11.3; C3 moves M7 to P4)
+        // 7. first update at dt = 0 regardless of its origin -> L-DRIVE-1 (§11.3)
         {
             const h = harness({ motion })
             const a = node(h.root, boxAt(0, 0))
             h.add(a, { radius: false })
             h.group.capture()
             await h.group.flush()
+            const layout = viewBox(a)
             const handle = h.group.take(a)
             handle.move({ x: 60, y: 20 })
             h.mc.frame(FRAME_MS)
@@ -3399,9 +3401,6 @@ export async function MUTATION(): Promise<string> {
             h.mc.frame(FRAME_MS)
             await microtasks()
             const first = viewBox(a)
-            h.mc.frame(FRAME_MS)
-            await microtasks()
-            const second = viewBox(a)
             const diff = (a0: typeof first, b0: typeof first) =>
                 Math.max(
                     Math.abs(a0.x - b0.x),
@@ -3409,32 +3408,50 @@ export async function MUTATION(): Promise<string> {
                     Math.abs(a0.w - b0.w),
                     Math.abs(a0.h - b0.h)
                 )
+            // §4.5: the drawn hold's release continues the painted frame's
+            // time, so its first frame is the release track one frame on
+            const oneFrame = expectedBox(
+                {
+                    before: held,
+                    after: layout,
+                    velocity: { x: 500, y: 0, w: 0, h: 0 },
+                    fx: 0,
+                    fy: 0,
+                    mode: true,
+                    duration: D,
+                    delay: 0,
+                    timing: motion.timing,
+                },
+                FRAME_MS / 1000
+            )
             const real = {
-                firstError: diff(first, held),
-                secondDx: Math.abs(second.x - first.x),
+                firstError: diff(first, oneFrame),
+                stall: diff(first, held),
             }
-            // the wrong decision: the release's first update advances by dt,
-            // so its first painted frame is the real second frame
+            // the wrong decision: the first update advances by 0, so the
+            // first release frame repeats the held box
             const mutant = {
-                firstError: diff(second, held),
-                secondDx: 0,
+                firstError: diff(held, oneFrame),
+                stall: 0,
             }
             expectMutation(
-                'release with dt ≠ 0 (real second frame as the wrong first)',
+                'first update at dt = 0 regardless of its origin',
                 'L-DRIVE-1',
                 (o) => {
                     if ((o.firstError as number) > TOL)
                         throw new Error(
-                            `L-DRIVE-1: first release frame is ${String(o.firstError)} px from the held box`
+                            `L-DRIVE-1: first release frame is ${String(o.firstError)} px from the track one frame on`
                         )
-                    if (!((o.secondDx as number) > TOL))
-                        throw new Error('L-DRIVE-1: the release never advanced')
+                    if (!((o.stall as number) > TOL))
+                        throw new Error(
+                            'L-DRIVE-1: the first release frame repeated the held box'
+                        )
                 },
                 real,
                 mutant
             )
             details.push(
-                'M7 release first update dt = 0 -> L-DRIVE-1 (wrong first frame control)'
+                'M7 first update at dt = 0 regardless of its origin -> L-DRIVE-1'
             )
             handle.cancel()
             h.dispose()

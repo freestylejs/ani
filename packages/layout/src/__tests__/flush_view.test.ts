@@ -115,7 +115,8 @@ async function nested(inner: number) {
     model.place(parent, box(0, 0, 20, 20))
     model.place(child, box(2, 2, 4, 4))
     const first = group.flush()
-    mc.frames(2)
+    // 16 ms into the shrink: the first frame advances by its dt (§4.5)
+    mc.frames(1)
     await nextTask()
     return { mc, group, parent, child, first }
 }
@@ -874,14 +875,10 @@ describe('H17 regressions', () => {
         model.place(parent, box(0.5, 0, 100, 40))
         model.place(child, box(50.5, 10, 20, 20))
         const report = group.flush()
-        const frames: Box[] = []
-        for (let i = 0; i < 6; i++) {
-            mc.frame()
-            frames.push(model.rect(child))
-        }
-        // The parent's 0.5 px move is part of the anchored offset at t = 0;
-        // losing the parent plan made the child draw 20 instead of 20.5.
-        expect(frames[0]!.x).toBeCloseTo(20.5, 9)
+        // The parent's 0.5 px move is part of the anchored offset at t = 0
+        // (the pose the flush writes); losing the parent plan made the child
+        // draw 20 instead of 20.5.
+        expect(model.rect(child).x).toBeCloseTo(20.5, 9)
         mc.frames(FRAMES)
         await report
         expectBox(model.rect(child), model.layout(child), 1e-9)

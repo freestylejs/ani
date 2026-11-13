@@ -160,8 +160,8 @@ describe('§9.2 a failed flush', () => {
         group.capture()
         model.place(a, box(120))
         const run = group.flush()
-        // 13 frames: elapsed 0.192 s; the next frame passes the 0.2 s end
-        mc.frames(13)
+        // 12 frames: elapsed 0.192 s; the next frame passes the 0.2 s end
+        mc.frames(12)
         const { events, stop } = collect()
         const error = new Error('finish-frame write')
         injectLayoutFault('write', error)

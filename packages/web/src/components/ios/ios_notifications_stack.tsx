@@ -1,6 +1,6 @@
 'use client'
 
-import { ani, delay, sequence, timing } from '@freestylejs/ani-core'
+import { ani, delay, physics, sequence, timing } from '@freestylejs/ani-core'
 import type { LayoutMotion } from '@freestylejs/ani-layout'
 import { useFollow } from '@freestylejs/ani-react'
 import {
@@ -18,7 +18,7 @@ import {
     useRef,
     useState,
 } from 'react'
-import { Glyph, IosDevice, springConstants } from './device'
+import { Glyph, IosDevice } from './device'
 import { BASE_CSS, type IosMotionProps, useCommitEffect } from './shared'
 
 export interface IosNotification {
@@ -163,7 +163,10 @@ const STACK_MOTION: LayoutMotion = {
     duration: 0.45,
     bounce: 0.15,
 }
-const DIM_SPRING = { ...springConstants(0.45, 0.15), tolerance: 0.001 }
+const DIM_SPRING = {
+    ...physics.springConstants({ duration: 0.45, bounce: 0.15 }),
+    tolerance: 0.001,
+}
 
 const HEADER_PRESENCE = {
     initial: { opacity: 0, translateY: -6 },

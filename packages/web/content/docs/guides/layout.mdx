@@ -313,7 +313,7 @@ A participant with no `LayoutGroup` above it joins an implicit root group, one p
 | `motion` | — | Defaults merged by kind into every participant's `motion`. |
 | `reducedMotion` | `'jump'` | See [Reduced motion](#reduced-motion). |
 | `threshold` | `1` | Pixels a box must move to animate. |
-| `maxNodes` | `300` | Visible moving elements per flush, a budget rather than a measured limit. Above it, the whole change jumps (`'capped'`); nothing animates partially. At 80 % of it, development builds warn `ANI_DEV_LAYOUT_MOVER_HEADROOM`, and `stats.lastMovers` and the diagnostics metrics show the headroom. |
+| `maxNodes` | `300` | Visible moving elements per flush, a budget rather than a measured limit. Above it, the whole change jumps (`'capped'`); nothing animates partially. |
 | `maxParticipants` | `2000` | Connected participants. Above it, capture and flush read nothing and the whole change jumps (`'capped'`). |
 | `retain` | `1` | Seconds a removed `layoutId` element's box stays available for a handoff. |
 | `onSnap` | — | `(element, reason) => void` for every element that jumped. The latest prop is always called; each call is isolated. |
@@ -753,8 +753,6 @@ interface LayoutDiagnostic {
         readonly rectReads: number
         readonly styleReads: number
         readonly springSettleMs: number | null
-        readonly movers: number // visible movers this flush planned (0 outside a flush)
-        readonly maxNodes: number // the group's mover budget; headroom = maxNodes - movers
     }
     readonly error?: unknown
 }
@@ -822,9 +820,9 @@ group.dispose()
 | `take(element)` | Starts a direct-manipulation hold and returns its handle; see [Direct manipulation](#direct-manipulation). |
 | `finish()` | Jumps every running animation to its end. |
 | `dispose()` | Cancels everything and restores every style the group wrote. `disposed` is `true` afterwards. |
-| `stats` | `{ captures, reads, rects, offsets, styles, layoutOffsets, probes, parents, tracks, holds, lastMovers }`: `reads` is `rects + offsets + styles + layoutOffsets` (rects, layout-size pairs, computed styles and held rebase/support reads); `probes` counts the one-time scroll-anchoring probe, `parents` the `offsetParent` reads of the viewport-fixed test; `lastMovers` the visible movers the last flush planned. Development checks read outside `stats`. |
+| `stats` | `{ captures, reads, rects, offsets, styles, layoutOffsets, probes, parents, tracks, holds }`: `reads` is `rects + offsets + styles + layoutOffsets` (rects, layout-size pairs, computed styles and held rebase/support reads); `probes` counts the one-time scroll-anchoring probe, `parents` the `offsetParent` reads of the viewport-fixed test. Development checks read outside `stats`. |
 
-`createLayoutGroup(options?)` takes the group options of the table in [Groups](#groups) plus `motion`. `createPresence(element, motion, options?)` is the presence handle behind `usePresence`: `enter()`, `exit()` and `dispose()`. A participant inside an exiting presence element takes part in a `layoutId` crossfade.
+`createLayoutGroup(options?)` takes the group options of the table in [Groups](#groups) plus `motion`. `createPresence(element, motion, options?)` is the presence handle behind `usePresence`: `enter()`, `exit()` and `dispose()` (the read-only `disposed` is `true` afterwards). A participant inside an exiting presence element takes part in a `layoutId` crossfade.
 
 `layoutRuntime` and its `LayoutDiagnostic` payload are exported from `@freestylejs/ani-layout`; see [Runtime and diagnostics](#runtime-and-diagnostics).
 

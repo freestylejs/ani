@@ -128,11 +128,11 @@ function Glyph({
         ref: label.ref,
     })
     useCommitEffect(() => {
-        if ((appearance.follower as { _disposed?: boolean })._disposed) return
+        if (appearance.follower.disposed) return
         void appearance.follower.set({ opacity: visible ? 1 : 0 })
     }, [visible, appearance.follower])
     useCommitEffect(() => {
-        if ((label.follower as { _disposed?: boolean })._disposed) return
+        if (label.follower.disposed) return
         void label.follower.set({ opacity: open ? 1 : 0 })
     }, [open, label.follower])
     return (

@@ -4,6 +4,7 @@
  * and topology/lifecycle decisions; feature.ts owns isolated capability probes.
  */
 
+import { DEV, noteOwnedWrite } from '@freestylejs/ani-core'
 import { layoutFault } from './fault'
 import type { Box } from './geometry'
 
@@ -650,6 +651,8 @@ export function put(
 ): void {
     if (value === '') element.style.removeProperty(property)
     else element.style.setProperty(property, value, priority)
+    // after the write, for the uncaptured-change check (§7.5)
+    if (DEV) noteOwnedWrite(element, property)
 }
 
 /** Owned declarations are important, so stylesheet rules cannot override them mid-run. */

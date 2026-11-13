@@ -935,8 +935,9 @@ class CardRuntime {
         const delay = contentDelay()
         let target = this.contentOpacity
         if (this.contentMode === 'opening') {
-            // The from-rest lead's first clock frame carries dt = 0 (§4.5).
-            const lead = Math.max(0, elapsed - 0.016)
+            // The from-rest lead's origin is the flush: its first clock frame
+            // advances by the time since then (§4.5), so its progress is `elapsed`.
+            const lead = elapsed
             const p = perceptual(0.55, lead)
             target =
                 p < 0.5

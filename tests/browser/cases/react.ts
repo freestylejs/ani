@@ -137,6 +137,9 @@ export async function OwnerAbortedRender(): Promise<string> {
             'StrictMode live instance executes'
         )
         flushSync(() => root.unmount())
+        // an unmount disposes after one microtask (a StrictMode replay of the
+        // same slot cancels it); no frame runs in between
+        await Promise.resolve()
         expectEqual(mc.clock.size, 0)
         for (const entry of created) {
             if (entry.commits > 0 && entry.disposals !== 1)

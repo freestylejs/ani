@@ -210,10 +210,3 @@ export function Glyph({
         </svg>
     )
 }
-
-/** Spring constants of a layout `{ duration, bounce }` spring (Apple's model, mass 1). */
-export function springConstants(duration: number, bounce = 0) {
-    const omega = (2 * Math.PI) / duration
-    const zeta = bounce >= 0 ? 1 - bounce : 1 / (1 + bounce)
-    return { m: 1, k: omega * omega, c: 2 * zeta * omega }
-}

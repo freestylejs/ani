@@ -275,6 +275,8 @@ export interface WaapiTimeline<G extends Groupable> {
     reset(): void
     /** Cancels the run, drops every listener; later `play()` is a no-op. */
     dispose(): void
+    /** `true` once `dispose()` ran. */
+    readonly disposed: boolean
 }
 
 const WAAPI_FUNCTIONS = [
@@ -837,6 +839,11 @@ export class WebAniTimeline<G extends Groupable>
      */
     public reset(): void {
         this.cancel()
+    }
+
+    /** `true` once `dispose()` ran. */
+    public get disposed(): boolean {
+        return this._disposed
     }
 
     /**

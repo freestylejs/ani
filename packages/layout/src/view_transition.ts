@@ -3,6 +3,7 @@ import {
     DEV,
     devKey,
     devWarn,
+    noteOwnedWrite,
     type TimingFunction,
     timing,
 } from '@freestylejs/ani-core'
@@ -94,6 +95,7 @@ function setName(element: HTMLElement, value: string, priority = ''): void {
     if (value)
         element.style.setProperty('view-transition-name', value, priority)
     else element.style.removeProperty('view-transition-name')
+    if (DEV) noteOwnedWrite(element, 'view-transition-name')
 }
 
 function restoreNames(saved: Map<HTMLElement, SavedName>): void {

@@ -93,37 +93,38 @@ interface State {
     readonly from: Box
     readonly to: Box
     readonly v0: Box
-    readonly moving: boolean
     readonly settle: number
+}
+
+/**
+ * ARCHITECTURE §4.5: frame k after a flush shows k steps of the track. A track
+ * from rest (origin = the flush, a frame instant on the manual clock) and a
+ * retarget of a moving node (continues the last painted frame) both advance
+ * one step on their first update.
+ */
+function elapsedOf(state: State, frame: number): number {
+    return ((frame - state.start) * 16) / 1000
 }
 
 function valueAt(state: State, frame: number): Box {
     if (frame === state.start) return state.from
-    const local = frame - state.start
-    const elapsed = state.moving
-        ? (local * 16) / 1000
-        : (Math.max(0, local - 1) * 16) / 1000
     return trackState(
         MOTION,
         state.from,
         state.to,
         state.v0,
-        elapsed,
+        elapsedOf(state, frame),
         state.settle
     ).box
 }
 
 function velocityAt(state: State, frame: number): Box {
-    const local = frame - state.start
-    const elapsed = state.moving
-        ? (local * 16) / 1000
-        : (Math.max(0, local - 1) * 16) / 1000
     return trackState(
         MOTION,
         state.from,
         state.to,
         state.v0,
-        elapsed,
+        elapsedOf(state, frame),
         state.settle
     ).velocity
 }
@@ -134,7 +135,6 @@ function makeTrace(plan: ScenePlan): SceneTrace {
         from: plan.initial.pill!,
         to: plan.commits[0]!.segments[0]!.to,
         v0: zeroBoxVelocity(),
-        moving: false,
         settle: settleOfBox(
             0.5,
             0,
@@ -154,7 +154,6 @@ function makeTrace(plan: ScenePlan): SceneTrace {
         from: secondFrom,
         to: secondPlan.to,
         v0: secondV0,
-        moving: secondPlan.velocityOverride === undefined ? true : false,
         settle: settleOfBox(0.5, 0, secondFrom, secondPlan.to, secondV0),
     }
     const observations: Observation[] = []
@@ -317,6 +316,138 @@ test('negative control G2: a 0.1 px first-frame jump fails continuity', () => {
     const score = scoreScene(plan, trace)
     assert.equal(metric(score, 'G2').pass, false)
     assert.ok(metric(score, 'G2').value >= 0.1 - 1e-12)
+})
+
+/* ── release of a hold (§4.5, §5.10) ── */
+
+const RELEASE_FRAME = 4
+const RELEASE_VELOCITY = { x: 900, y: 0 }
+
+function releasePlan(): ScenePlan {
+    return {
+        ...basePlan(),
+        scene: 'unit-release',
+        commits: [
+            {
+                frame: RELEASE_FRAME,
+                label: 'release',
+                kind: 'release',
+                segments: [
+                    {
+                        key: 'pill',
+                        kind: 'spring',
+                        to: END,
+                        motion: MOTION,
+                        holdRelease: true,
+                        velocityOverride: {
+                            ...RELEASE_VELOCITY,
+                            w: 0,
+                            h: 0,
+                        },
+                    },
+                ],
+                expectedStatus: 'no-change',
+            },
+        ],
+        settleFrames: [60],
+        holds: [
+            {
+                key: 'pill',
+                riders: [],
+                takeFrame: 0,
+                points: [1, 2, 3, 4].map((frame) => ({
+                    frame,
+                    x: 10 * frame,
+                    y: 0,
+                })),
+                releaseFrame: RELEASE_FRAME,
+                releaseVelocity: RELEASE_VELOCITY,
+            },
+        ],
+    }
+}
+
+/**
+ * Held frames at the finger, the release flush at the last held box, then the
+ * release track. `stall` draws the release's first frame at the held box (the
+ * release applying `dt = 0`) and runs the track one frame late from there.
+ */
+function releaseTrace(plan: ScenePlan, stall: boolean): SceneTrace {
+    const held: Box = { ...START, x: 40 }
+    const track: State = {
+        start: RELEASE_FRAME,
+        from: held,
+        to: END,
+        v0: { ...RELEASE_VELOCITY, w: 0, h: 0 },
+        settle: settleOfBox(0.5, 0, held, END, {
+            ...RELEASE_VELOCITY,
+            w: 0,
+            h: 0,
+        }),
+    }
+    const base = makeTrace(basePlan())
+    const observations: Observation[] = []
+    const add = (
+        kind: 'frame' | 'flush',
+        frame: number,
+        box: Box,
+        label?: string
+    ) => {
+        observations.push({
+            ...base.observations[0]!,
+            kind,
+            frame,
+            now: 1000 + frame * 16,
+            commitLabel: label,
+            boxes: { pill: box },
+        })
+    }
+    add('frame', 0, START)
+    for (let frame = 1; frame <= RELEASE_FRAME; frame++) {
+        add('frame', frame, { ...START, x: 10 * frame })
+    }
+    add('flush', RELEASE_FRAME, held, 'release')
+    for (let frame = RELEASE_FRAME + 1; frame <= 60; frame++) {
+        add('frame', frame, valueAt(track, stall ? frame - 1 : frame))
+    }
+    return {
+        ...base,
+        scene: plan.scene,
+        observations,
+        commits: [],
+        reports: [],
+        settleFrames: [60],
+    }
+}
+
+test('G2 release: the first frame is the release track one step on (§4.5)', () => {
+    const plan = releasePlan()
+    const score = scoreScene(plan, releaseTrace(plan, false))
+    assert.equal(metric(score, 'G1').pass, true, `${metric(score, 'G1').value}`)
+    assert.equal(metric(score, 'G2').pass, true, `${metric(score, 'G2').value}`)
+    assert.equal(metric(score, 'G2').measured, true)
+    // one step of the 900 px/s release is ~ 14 px: the oracle value is not the box
+    const first = valueAt(
+        {
+            start: RELEASE_FRAME,
+            from: { ...START, x: 40 },
+            to: END,
+            v0: { ...RELEASE_VELOCITY, w: 0, h: 0 },
+            settle: 1,
+        },
+        RELEASE_FRAME + 1
+    )
+    assert.ok(first.x - 40 > 10, `release first frame moved ${first.x - 40} px`)
+})
+
+test('negative control G2: a release that stalls one frame (dt = 0) fails', () => {
+    const plan = releasePlan()
+    const score = scoreScene(plan, releaseTrace(plan, true))
+    const g2 = metric(score, 'G2')
+    assert.equal(g2.pass, false)
+    assert.equal(g2.worst?.label, 'release first frame')
+    assert.ok(g2.value > 10, `release stall error ${g2.value}`)
+    assert.equal(metric(score, 'G1').pass, false)
 })
 
 test('negative control G3: starting a retarget from rest fails velocity continuity', () => {

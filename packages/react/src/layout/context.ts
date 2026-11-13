@@ -1,10 +1,4 @@
-import {
-    type Clock,
-    createAniError,
-    DEV,
-    devKey,
-    devWarn,
-} from '@freestylejs/ani-core'
+import { type Clock, createAniError, DEV } from '@freestylejs/ani-core'
 import {
     createLayoutGroup,
     type LayoutDriveHandle,
@@ -70,9 +64,6 @@ interface Member {
     leaving: boolean
 }
 
-const TRIGGER_WARNING =
-    'The DOM around layout participants changed in a commit that rendered none of them, so nothing was captured and the change did not animate. Render a participant, LayoutGroup or AnimatePresence in that commit (put the LayoutGroup inside the component that owns the state), or wrap the change in useLayoutGroup().update(fn).'
-
 const isObject = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null
 
@@ -105,107 +96,6 @@ export function sameValue(a: unknown, b: unknown): boolean {
         return false
     }
     return sameFields(a, b)
-}
-
-/**
- * Declarations layout (`!important` poses, crossfade opacity, owned corners,
- * `overflow-anchor` under the scroll-anchoring fallback), presence and Core
- * (`transform`, `opacity`) write while they animate: they never change a
- * layout box, so changing them is no trigger-contract miss.
- */
-const OWNED_STYLE = new Set([
-    'translate',
-    'scale',
-    'transform',
-    'opacity',
-    'overflow-anchor',
-    'border-radius',
-    'border-top-left-radius',
-    'border-top-right-radius',
-    'border-bottom-right-radius',
-    'border-bottom-left-radius',
-    // Paint-only declarations: they never move a layout box, and an Ani
-    // presence, follower or timeline writes them every frame on inner layers
-    // (a blur, a shadow, a tint), outside any commit. Custom properties stay
-    // suspect: a var() can feed a box-changing declaration.
-    'filter',
-    'backdrop-filter',
-    '-webkit-backdrop-filter',
-    'box-shadow',
-    'color',
-    'background-color',
-    'outline-color',
-    'text-shadow',
-    'clip-path',
-    'mask-position',
-    'will-change',
-])
-
-/** An inline style's declarations other than the owned ones, normalized. */
-function authoredStyle(text: string | null): string {
-    if (!text) return ''
-    return text
-        .split(';')
-        .map((declaration) => declaration.trim())
-        .filter(
-            (declaration) =>
-                declaration !== '' &&
-                !OWNED_STYLE.has(
-                    declaration.slice(0, declaration.indexOf(':')).trim()
-                )
-        )
-        .sort()
-        .join(';')
-}
-
-let scratchStyle: CSSStyleDeclaration | null = null
-
-/**
- * The authored declarations as the CSSOM parses them. A CSSOM write (an owned
- * pose) re-serializes the whole attribute, so a server-rendered `top:0` reads
- * back as `top: 0px` with no authored change: only parsed values compare.
- */
-function canonicalStyle(text: string | null, doc: Document): string {
-    if (!text) return ''
-    scratchStyle ??= doc.createElement('div').style
-    scratchStyle.cssText = text
-    const declarations: string[] = []
-    for (let i = 0; i < scratchStyle.length; i++) {
-        const name = scratchStyle.item(i)
-        if (OWNED_STYLE.has(name)) continue
-        declarations.push(
-            `${name}:${scratchStyle.getPropertyValue(name)}${scratchStyle.getPropertyPriority(name) ? '!' : ''}`
-        )
-    }
-    scratchStyle.cssText = ''
-    return declarations.sort().join(';')
-}
-
-/**
- * Whether a batch of mutations around participants can have moved one: any
- * node added or removed, any `class` change, and a `style` change beyond the
- * owned declarations (compared from each element's first old value to now).
- */
-function movesLayout(records: readonly MutationRecord[]): boolean {
-    const styles = new Map<Element, string | null>()
-    for (const record of records) {
-        if (record.type !== 'attributes' || record.attributeName !== 'style') {
-            return true
-        }
-        const target = record.target as Element
-        if (!styles.has(target)) styles.set(target, record.oldValue)
-    }
-    for (const [target, old] of styles) {
-        const now = target.getAttribute('style')
-        if (
-            authoredStyle(old) !== authoredStyle(now) &&
-            canonicalStyle(old, target.ownerDocument) !==
-                canonicalStyle(now, target.ownerDocument)
-        ) {
-            return true
-        }
-    }
-    return false
 }
 
 /**
@@ -246,11 +136,6 @@ export function createLayoutScope(
     /** That capture is queued and not taken yet. */
     let initialPending = false
 
-    // development: the trigger contract (§7.2)
-    let observer: MutationObserver | null = null
-    let capturedSinceCheck = false
-    let warned = false
-
     const live = (): LayoutGroup => {
         group ??= createLayoutGroup(options)
         return group
@@ -270,8 +155,6 @@ export function createLayoutScope(
             current.capture()
         }
         void current.flush()
-        // the next commit's mutations are covered only by a later capture
-        capturedSinceCheck = touched
         // a render that started in the commit's task reused the capture this
         // flush consumed: its before-boxes are the after-boxes just read
         if (touched) {
@@ -287,63 +170,6 @@ export function createLayoutScope(
         })
     }
 
-    /**
-     * Development only: the elements a gesture holds. A held node's own
-     * re-layout is read every frame and taken into the hold (§5.10), so the
-     * gesture's style or class change on it is no trigger-contract miss.
-     */
-    const holds = new Map<HTMLElement, LayoutDriveHandle>()
-    const heldTarget = (record: MutationRecord): boolean => {
-        if (record.type !== 'attributes') return false
-        const handle = holds.get(record.target as HTMLElement)
-        if (!handle) return false
-        if (handle.state === 'held') return true
-        holds.delete(record.target as HTMLElement)
-        return false
-    }
-
-    const observed = new Set<Element>()
-    const watch = (element: HTMLElement): void => {
-        if (!DEV || typeof MutationObserver === 'undefined') return
-        observer ??= new MutationObserver((all) => {
-            if (warned) return
-            const records =
-                holds.size === 0
-                    ? all
-                    : all.filter((record) => !heldTarget(record))
-            if (records.length === 0 || !movesLayout(records)) return
-            // nothing left on screen to jump (an unmount of the whole scope)
-            if (![...members.keys()].some((element) => element.isConnected)) {
-                return
-            }
-            if (capturedSinceCheck) {
-                capturedSinceCheck = false
-                return
-            }
-            warned = true
-            // the syntactic detector cannot name the moved participant, so
-            // its subject is the scope (`members`); the engine's measured
-            // check (ARCHITECTURE §7.5) keys it per element
-            devWarn(
-                'ANI_DEV_LAYOUT_UNCAPTURED',
-                TRIGGER_WARNING,
-                devKey(members, 'ANI_DEV_LAYOUT_UNCAPTURED')
-            )
-        })
-        // the parent's subtree: the parent itself, the participants and
-        // their siblings, with everything inside them
-        const parent = element.parentElement
-        if (!parent || observed.has(parent)) return
-        observed.add(parent)
-        observer.observe(parent, {
-            childList: true,
-            subtree: true,
-            attributes: true,
-            attributeFilter: ['class', 'style'],
-            attributeOldValue: true,
-        })
-    }
-
     const scope: LayoutScope = {
         document: doc,
         get clock() {
@@ -352,7 +178,6 @@ export function createLayoutScope(
         touch() {
             if (!hasDOM()) return
             touched = true
-            capturedSinceCheck = true
             // a first render that knows no participant must not create the
             // scope's empty capture; the first ref's commit captures B = A
             if (members.size === 0 && group === null) return
@@ -408,7 +233,6 @@ export function createLayoutScope(
                 if (created) initialCapture = true
                 members.set(element, member)
                 owners.set(element, scope)
-                watch(element)
             }
             const self = member
             return () => {
@@ -442,7 +266,6 @@ export function createLayoutScope(
             }
             // an earlier commit's pending flush keeps its own capture
             run(generation)
-            capturedSinceCheck = true
             const report = live().update(() => flushSync(fn))
             // the commit inside `fn` was flushed by `update` itself
             queued = false
@@ -465,9 +288,7 @@ export function createLayoutScope(
                         : ''
                 )
             }
-            const handle = current.take(element)
-            if (DEV && handle.state === 'held') holds.set(element, handle)
-            return handle
+            return current.take(element)
         },
 
         recreate(next) {
@@ -495,9 +316,6 @@ export function createLayoutScope(
                 if (owners.get(element) === scope) owners.delete(element)
             }
             members.clear()
-            observer?.disconnect()
-            observer = null
-            observed.clear()
         },
     }
     emptied()

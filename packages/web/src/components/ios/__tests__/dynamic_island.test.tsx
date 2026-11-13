@@ -69,9 +69,7 @@ function pressEscape(target: EventTarget = document.body) {
 }
 
 it('uncontrolled: the controls drive one persistent shape and report every change', async () => {
-    // the bed's countdown reads wall time (Date.now): pin it, so the shown
-    // remaining time is deterministic under any machine load
-    vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000)
+    // the countdown reads the injected manual clock, never wall time
     const mc = createManualClock({ reducedMotion: true })
     const change = vi.fn()
     await render(
@@ -302,6 +300,8 @@ it('accepting a call collapses to a compact pill with a running timer', async ()
     expect(document.activeElement).toBe(control('call'))
     expect(q('[data-scene="call-active"]')!.textContent).toBe('0:00')
     await act(async () => {
+        // seven seconds of the bed's clock; the interval schedules the reads
+        mc.advance(7000)
         vi.advanceTimersByTime(7000)
     })
     expect(q('[data-scene="call-active"]')!.textContent).toBe('0:07')
@@ -312,6 +312,7 @@ it('the timer counts down once per second and keeps its count when the shape bec
     const mc = createManualClock({ reducedMotion: true })
     await render(<IosDynamicIsland clock={mc.clock} defaultActivity="timer" />)
     await act(async () => {
+        mc.advance(3000)
         vi.advanceTimersByTime(3000)
     })
     expect(q('[data-scene="timer"]')!.textContent).toBe('4:56')
