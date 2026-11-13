@@ -143,7 +143,7 @@ export interface HoldEvidence {
     readonly releaseFrame: number
     readonly releaseState: string
     readonly releaseVelocity: { readonly x: number; readonly y: number }
-    /** The drawn box at the release flush: the first update is dt = 0. */
+    /** The drawn box at the release flush: B of the release track (its first update advances one step, §4.5). */
     readonly releaseBox: Box
     readonly holdsAtRelease: number
     readonly finalHolds: number
@@ -300,8 +300,9 @@ export interface SegmentPlan {
     /** G3 before-velocity override for a release from direct manipulation. */
     readonly velocityBefore?: Box | undefined
     /**
-     * A release from a hold: the incoming velocity is carried, but the first
-     * update is `dt = 0` (§5.10/§1.4), so the from-rest elapsed rule applies.
+     * A release from a hold: the incoming velocity is carried, and the track
+     * continues the last painted frame (§4.5, §5.10): its first update
+     * advances one step from the presented box.
      */
     readonly holdRelease?: boolean | undefined
     /** The departing layer this new lead takes B and velocity from. */
@@ -314,8 +315,8 @@ export interface SegmentPlan {
     readonly velocityOverride?: Box | null | undefined
     /**
      * Author timeline starting at the commit (presence enter/exit or a
-     * gesture layer): its first frame advances by dt instead of the
-     * from-rest dt = 0 rule.
+     * gesture layer): its first frame advances by dt, like a layout track
+     * (whose first frame advances by the time since its origin, §4.5).
      */
     readonly startMoving?: boolean | undefined
     /**

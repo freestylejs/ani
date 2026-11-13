@@ -542,10 +542,11 @@ export function islandPlan(trace: SceneTrace): ScenePlan {
     const expandFrame = commitFrame(trace, 'expand')
     const reverseFrame = commitFrame(trace, 'reverse')
     const stepMs = 10
-    // The content starts when the lead's perceptual timeline reaches 0.5;
-    // the fade starts on the first frame at or after that instant.
+    // The content starts when the lead's perceptual timeline reaches 0.5; the
+    // fade starts on the first frame at or after that instant. The lead's
+    // origin is the flush, so frame k after it shows k steps (ARCHITECTURE §4.5).
     let cardFadeOffset = 1
-    while (perceptualSpring(0.5, ((cardFadeOffset - 1) * stepMs) / 1000) < 0.5)
+    while (perceptualSpring(0.5, (cardFadeOffset * stepMs) / 1000) < 0.5)
         cardFadeOffset += 1
     const cardFadeFrame = expandFrame + cardFadeOffset
     const cardAtReverse = bezierAt(
