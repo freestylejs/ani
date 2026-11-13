@@ -6487,7 +6487,15 @@ export function createLayoutGroup(
         for (const { index: i, reason } of result.degraded) {
             if (disabled) continue
             // §5.8, §8: a degradation, not a snap; focus in the exiting
-            // follower skips the pair's crossfade, nothing is moved
+            // follower skips the pair's crossfade, nothing is moved. The
+            // usual cause is a clicked trigger that is itself the departing
+            // shared element, so the silent no-motion is worth one warning.
+            if (reason === 'focus-in-follower') {
+                warn(
+                    'focus-in-follower',
+                    'focus is inside the departing element of a layoutId handoff, so the pair does not animate (§8): the new element appears in place. Move focus out of it in the same commit (for example into the new element, from a layout effect).'
+                )
+            }
             diagnose(
                 reason,
                 reason === 'focus-in-follower' ? 'none' : 'enter',

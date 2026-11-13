@@ -586,6 +586,15 @@ describe('§8 focus-in-follower', () => {
         expect(focus[0]!.element).toBe(card)
         expect(focus[0]!.engine).toBe('raf')
         expect(focus[0]!.version).toBe(1)
+        // the skipped pair is no silent degradation: the developer learns why
+        // and how to keep the handoff (move focus in the same commit)
+        const warnings = vi
+            .mocked(console.warn)
+            .mock.calls.map(([message]) => String(message))
+            .filter((message) => message.includes('focus is inside the departing element'))
+        expect(warnings).toHaveLength(1)
+        expect(warnings[0]).toContain('§8')
+        expect(warnings[0]).toContain('in the same commit')
         // the new lead was registered after the capture and has no B: it
         // appears at A and is reported stale by the fixed §4.4 rule
         await expect(run).resolves.toMatchObject({
