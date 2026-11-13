@@ -488,11 +488,13 @@ This subsection is the default `'raf'` frame contract; WAAPI timing is §10.
   frame: its B and velocity are the presented box and velocity of that frame, so its first update
   advances by the frame's `dt` like every running track. A track that no frame has drawn yet (two
   flushes in one frame) keeps that track's origin.
-- A track started by a **release** (§5.10) carries the release velocity. The release of a hold
-  that a frame has drawn continues that frame's time: B is the presented origin of the last painted
-  frame, and the first update advances by that frame's `dt`. The release of a hold that no frame
-  has drawn yet starts from rest at the release instant: `t₀` is the clock's `now()` at
-  `release()`, and the first update advances by `clock.startDelta(t₀)`.
+- A track started by a **release** (§5.10) carries the release velocity. A hold is **painted**
+  when a clock frame has drawn it, or when it was taken from a node presented moving (its take
+  velocity is non-zero: the frame that drew that motion is its last painted frame). The release of
+  a painted hold continues that frame's time: B is the presented origin of the last painted frame,
+  and the first update advances by that frame's `dt`. The release of a hold that is not painted (a
+  take of a node at rest, released before any frame) starts from rest at the release instant: `t₀`
+  is the clock's `now()` at `release()`, and the first update advances by `clock.startDelta(t₀)`.
 - Fades, held size continuations and release origins take their pair's origin, so they stay in
   step; a crossfade's timeline starts with its lead's.
 - The read phase is used only by held elements (§5.10); `update` solves; `commit`
@@ -928,7 +930,7 @@ style it writes.
 | `released`/`cancelled` landing | `take(el)` again | the old landing settles at its current drawn box, the old handle becomes `invalidated` (its promise resolves `'interrupted'`), and a new hold starts from that box; only after every precondition and the current take geometry validate |
 | `held` | `move(o)` with finite `o` | origin target = take point + `o`; applied at the next frame |
 | `held` | `move`/`release` with a non-finite component | throws `ANI_INVALID_OPTIONS`, no state change |
-| `held` | `release(v)` | `released`; normally the next frame starts the origin track from the presented origin of the last painted frame toward the current A with incoming `v`, its time per §4.5 (continuing the last painted frame's time, or from rest at the release instant when no frame has drawn the hold), under the effective motion and reduced-motion policy; an explicit zero-duration/zero-delay timing jump outside a clock frame applies immediately. Descendants keep their independent residuals and ride `h` (below); they are not finished merely because the origin reached A. |
+| `held` | `release(v)` | `released`; normally the next frame starts the origin track from the presented origin of the last painted frame toward the current A with incoming `v`, its time per §4.5 (continuing the last painted frame's time when the hold is painted, or from rest at the release instant when it is not), under the effective motion and reduced-motion policy; an explicit zero-duration/zero-delay timing jump outside a clock frame applies immediately. Descendants keep their independent residuals and ride `h` (below); they are not finished merely because the origin reached A. |
 | `held` | `cancel()` | `cancelled`; as `release({ x: 0, y: 0 })` |
 | `held`, `released`/`cancelled` landing | removal, `ownerDocument` change, `layoutKey` change, `dispose`, `finish`, kill switch, a failed support check of the held read, a running CSS animation or transition on `translate`/`scale` in the held subtree or a participant ancestor (`unsupported-geometry`), a flush over `maxNodes` (`'capped'`), a `'failed'` abort | `invalidated`; the node follows that event's rule; reads stop; the completion promise resolves `'disposed'` for `dispose`, else `'invalidated'` |
 | terminal | `release`/`cancel` | no state change; returns the handle's completion promise |
@@ -1451,10 +1453,14 @@ Same plan, realized with `Element.animate()` (`realize/waapi.ts`):
 - **Realization.** Each track is one `translate` animation from its start pose to the authored
   translate, with the track's curve sampled into a CSS `linear()` easing (stops chosen so a move is
   drawn within 0.05 px), its delay and `fill: 'backwards'`. Without CSS `linear()` support the
-  element snaps `'unsupported'`. The animation is created in the flush and held at τ = 0, then
-  played from the next animation frame without a `startTime`: the first painted frame is τ = 0 in
-  every browser. It writes no inline style; settle, `finish`, `dispose`, removal, the kill switch,
-  an abort and reduced motion cancel the animation.
+  element snaps `'unsupported'`. The animation is created in the flush and held at τ = 0. In the
+  next animation frame (timestamp `ts`) it is started at `currentTime = min(max(0, ts − t₀),
+  1000/60)` ms and played, where `t₀` is `performance.now()` at the flush that played it. This is
+  the §4.5 first-update rule on the document timeline, which has no measured ordinary frame, so
+  the bound is one 60 Hz frame. Its first painted frame shows the time since the flush, and a block
+  after the flush costs at most one frame of progress in every browser (a pending `play()` would
+  count the block as elapsed time in Gecko and WebKit). It writes no inline style; settle,
+  `finish`, `dispose`, removal, the kill switch, an abort and reduced motion cancel the animation.
 - **Measurement.** B is measured by the capture exactly as with `'raf'` (the rect includes the
   animation's current value). A track's elapsed time is its animation's `currentTime`.
 - **Time.** The animations run on the document timeline, not on the Ani clock: they do not follow
@@ -1462,8 +1468,9 @@ Same plan, realized with `Element.animate()` (`realize/waapi.ts`):
   the compositor may have drawn ahead of the main thread's value, so a retarget can step back by
   the frames the main thread missed.
 - **Gates.** (1) RAF-vs-WAAPI differential ≤ 0.5 px per frame (`waapi:W1`); (2) the first painted
-  frame after a 120 ms block ≤ 6 % (`waapi:W3`); (3) a Chromium trace shows compositor frames
-  drawing during a 120 ms block, where the RAF engine draws none (`pnpm test:waapi-trace`).
+  frame after a 120 ms block ≤ 6 % (`waapi:W3`); (3) the first frame starts at the time since the
+  flush, at most one frame (`waapi:W_ORIGIN`); (4) a Chromium trace shows compositor frames drawing
+  during a 120 ms block, where the RAF engine draws none (`pnpm test:waapi-trace`).
 
 ## 11. Acceptance
 
