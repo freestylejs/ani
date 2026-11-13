@@ -1,0 +1,211 @@
+PASS layout:CAUSES (588 ms)
+    8 causes snap 'unsupported' and name themselves in the warning; 4 look-alikes animate
+PASS layout:J16 (344 ms)
+    23 flushes with equivalent options (defaults, inherited fields, spring key order; inside the delay too); on the oracle, max error 0.0000 px; omitted ↔ explicit ease-out 16× on the oracle within 0.0000 px, ended; easeIn interrupts
+FAIL layout:J17 (346 ms)
+    lead continuous at the retarget: drawn {"x":99.19998168945312,"y":0,"w":238.72000122070312,"h":80} differs from {"x":96,"y":0,"w":233.6,"h":80} by 5.120 px
+PASS layout:J18 (229 ms)
+    flush 3 reads before 3 writes; 14 frame writes all in commit (2 settle removals)
+FAIL layout:J19 (194 ms)
+    clamped 0 at 0.016 s: drawn {"x":51.31919860839844,"y":0,"w":40,"h":40} differs from {"x":69.15973120000001,"y":0,"w":40,"h":40} by 17.841 px
+FAIL layout:J20 (198 ms)
+    leaving at x: 41.600006103515625 is not within 0.01 of 38.4
+FAIL layout:J21 (181 ms)
+    settle at 0.000 s: drawn {"x":89.43233489990234,"y":0,"w":57.88648223876953,"h":40} differs from {"x":83.0452301824,"y":0,"w":56.60904603648,"h":40} by 6.387 px
+FAIL layout:J22 (336 ms)
+    settle at 0.208 s: drawn {"x":93.5999984741211,"y":0,"w":40.00000762939453,"h":40} differs from {"x":87.2,"y":0,"w":40,"h":40} by 6.400 px
+FAIL layout:J23 (192 ms)
+    b t=0.064: drawn {"x":53.33332824707031,"y":60,"w":40,"h":40} differs from {"x":42.666666666666686,"y":60,"w":40,"h":40} by 10.667 px
+FAIL layout:J25 (166 ms)
+    under scale 0.8: drawn {"x":133.27999877929688,"y":50,"w":32,"h":32} differs from {"x":130.72,"y":50,"w":32,"h":32} by 2.560 px
+FAIL layout:J32 (200 ms)
+    drawn through scaleX(1): drawn {"x":43.19999694824219,"y":0,"w":40,"h":40} differs from {"x":40,"y":0,"w":40,"h":40} by 3.200 px
+FAIL layout:J32B (152 ms)
+    drawn through scaleX(1): drawn {"x":64.79999542236328,"y":0,"w":40,"h":40} differs from {"x":60,"y":0,"w":40,"h":40} by 4.800 px
+FAIL layout:J35 (263 ms)
+    centred on the parent: drawn {"x":123.19999694824219,"y":30,"w":40,"h":40} differs from {"x":120,"y":30,"w":40,"h":40} by 3.200 px
+FAIL layout:J35B (387 ms)
+    centred on the parent: drawn {"x":123.19999694824219,"y":30,"w":40,"h":40} differs from {"x":120,"y":30,"w":40,"h":40} by 3.200 px
+FAIL layout:J37 (250 ms)
+    lead after the layer change: drawn {"x":143.1999969482422,"y":0,"w":52.96000671386719,"h":40} differs from {"x":140,"y":0,"w":52,"h":40} by 3.200 px
+FAIL layout:J37Control (136 ms)
+    lead after the layer change: drawn {"x":143.1999969482422,"y":0,"w":52.96000671386719,"h":40} differs from {"x":140,"y":0,"w":52,"h":40} by 3.200 px
+FAIL layout:J37Moving (235 ms)
+    lead after the layer change: drawn {"x":164.79998779296875,"y":0,"w":52.96002197265625,"h":40} differs from {"x":160,"y":0,"w":52,"h":40} by 4.800 px
+FAIL layout:J37Retarget (292 ms)
+    lead after the layer change: drawn {"x":143.1999969482422,"y":0,"w":52.96000671386719,"h":40} differs from {"x":140,"y":0,"w":52,"h":40} by 3.200 px
+FAIL layout:J38 (265 ms)
+    follower B: drawn {"x":121.5999984741211,"y":0,"w":40.00000762939453,"h":40} differs from {"x":120,"y":0,"w":40,"h":40} by 1.600 px
+FAIL layout:J38Shared (324 ms)
+    follower B: drawn {"x":121.5999984741211,"y":0,"w":40.00000762939453,"h":40} differs from {"x":120,"y":0,"w":40,"h":40} by 1.600 px
+FAIL layout:J38Unchanged (557 ms)
+    follower B: drawn {"x":121.5999984741211,"y":0,"w":32.00000762939453,"h":40} differs from {"x":120,"y":0,"w":32,"h":40} by 1.600 px
+FAIL layout:JOIN (365 ms)
+    t=0.016: drawn {"x":48.3192138671875,"y":0,"w":40,"h":40} differs from {"x":51.91239550326565,"y":0,"w":40,"h":40} by 3.593 px
+PASS layout:OPTIONS (638 ms)
+    17 invalid group options throw ANI_INVALID_OPTIONS; boundaries accepted; re-add replaces options, either remove removes once
+PASS layout:ORIGINPCT (238 ms)
+    7 origins: percentages read from the Typed OM
+PASS layout:P2RadiusCaptureAccuracy (441 ms)
+    style-only resting radius captured for retained and live handoffs within 0.0001 px
+PASS layout:P2RadiusCrossfade (429 ms)
+    live shared radius 20×12 → 8×24 on both layers within 0.0001 px
+PASS layout:P2RadiusOptOut (364 ms)
+    radius: false on one side does not blend; lead stays 8×24 within 0.0000 px
+PASS layout:P2RadiusReadDiscipline (387 ms)
+    capture 5 rects then 3 styles; no-op flush 5 rects/0 styles; unrelated flush 5 rects/1 style; frames 0 reads
+PASS layout:P2RadiusRetained (159 ms)
+    retained %/elliptical radius 40×10 → 20×50 within 0.0000 px
+FAIL layout:P2RadiusRetarget (336 ms)
+    lead retarget blend t=0.016: radius 0 is 15.372752741521198, expected 15.0656 (error 0.30715274152119854)
+PASS layout:P2ReducedMidCrossfade (440 ms)
+    reduced mid-crossfade holds follower at 0, releases presence, restores byte-identically on unmount
+PASS layout:PRESENCE_LAYER (367 ms)
+    a no-op flush while the presence animates: trajectory identical to the run without it (scaleX 0.0000 px, scaleX + translateY 0.0000 px); the track is kept
+PASS layout:RADIUS_AUTHOR_CHANGE (318 ms)
+    32 frames, new authored corner from next flush; radius within 0.0000 px
+FAIL layout:RADIUS_CROSSFADE_REVERSAL (278 ms)
+    card reversed fade t=0.016: radius 0 is 17.529608638653563, expected 17.299200000000003 (error 0.23040863865356087)
+PASS layout:RADIUS_NOOP_FLUSH (172 ms)
+    noop: 32 frames, radius within 0.0000 px
+PASS layout:RADIUS_RETARGET_FLUSH (331 ms)
+    retarget: 41 frames, radius within 0.0000 px
+PASS layout:RADIUS_SIBLING_FLUSH (167 ms)
+    sibling: 41 frames, radius within 0.0000 px
+PASS layout:RADIUS_VALUE_KINDS (157 ms)
+    32 frames × 4 value kinds within 0.0000 px; calc 32 frames within 0.0000 px
+PASS layout:REFBOX (159 ms)
+    13 frames × 5 fractional boxes, max error 0.0003 px
+PASS layout:RadiusSharedDefault (264 ms)
+    omitted radius on both sides blends 20×12 → 8×24 within 0.0000 px
+PASS layout:SCALE (1103 ms)
+    50 (50 moving): commit 1.40 ms, frame p50 0.070 / p95 0.200 ms; 300 (300 moving): commit 3.60 ms, frame p50 0.280 / p95 0.720 ms; 1000 (1000 moving): commit 13.60 ms, frame p50 0.790 / p95 1.620 ms
+PASS layout:T1 (249 ms)
+    13 frames, max error 0.0001 px
+PASS layout:T10 (235 ms)
+    culled, capped, unsupported (rotate, scaled ancestor, transition), stale; 5 development warnings
+PASS layout:T11 (532 ms)
+    jump: 0 writes, 0 subscribers; maxDuration 0.1 s: 7 frames; ignore: 13 frames; toggle: the active run finished at the next flush
+PASS layout:T12 (267 ms)
+    finish: ended + restored; dispose: disposed + restored; update rethrows
+PASS layout:T13 (187 ms)
+    25 frames with a re-render every 3rd; max error 0.0000 px
+PASS layout:T2 (208 ms)
+    22 frames × 3 nodes, max error 0.0002 px
+PASS layout:T3 (209 ms)
+    centre error ≤ 0.0000 px; size starts at 0.816 s
+FAIL layout:T4 (178 ms)
+    retarget t=0.016: drawn {"x":130.99647521972656,"y":0,"w":40,"h":40} differs from {"x":128.21529600000002,"y":0,"w":40,"h":40} by 2.781 px
+PASS layout:T5 (216 ms)
+    crossfade opacity within 0.000000, coverage within 0.000000; max error 0.0001 px; release at 0.304 s
+PASS layout:T6 (161 ms)
+    child x at the parent-halfway frame 40.000 px; max error 0.0000 px
+PASS layout:T7 (176 ms)
+    19 frames under a changing presence scale; max error 0.0000 px
+PASS layout:T8 (279 ms)
+    capture 10 rects + 10 sizes + 0 styles; flush 10 rects + 10 sizes + 3 styles + 0 Typed OM before 3 writes; 0 reads in 5 steady frames
+PASS layout:T9 (219 ms)
+    max error 0.0000 px; radius within 0.0000 px
+PASS layout:VT1 (511 ms)
+    view transition: finished
+FAIL layout_spring:L_SPRING_1 (317 ms)
+    retarget t=0.016: drawn {"x":313.63726806640625,"y":4.4277496337890625,"w":60,"h":60} differs from {"x":296.7325196455131,"y":15.697585393866234,"w":60,"h":60} by 16.905 px
+PASS layout_spring:L_SPRING_2 (352 ms)
+    max 0.026 px; opacity 4.7e-7; radius 0.0001; release 0.304 s; settle 0.592 s
+PASS layout_spring:L_SPRING_3 (162 ms)
+    waapi rejects springs; validation before any state change; duration keeps the spring kind; settle cap snaps unsupported
+PASS layout_spring:L_SPRING_4 (205 ms)
+    b=0.5 max 0.4: factor 0.2, 0.384 s, ≤ 0.000 px; b=0 max 0.25: factor 0.1, 0.208 s, ≤ 0.000 px; b=-0.3 max 0.6: factor 0.1, 0.368 s, ≤ 0.000 px; max 0.02: jump
+PASS layout_meas:L_DOC_1 (323 ms)
+    foreign add/set throw; adoption ends the run 'disposed' with styles restored; re-added card animates ≤ 0.000 px
+PASS layout_meas:L_HAND_1 (306 ms)
+    forward 20 and back 20 frames; pair ≤ 0.000 px, coverage within 0.0e+0
+PASS layout_meas:L_HAND_2 (315 ms)
+    an inner scroller: active: no flight; after scrollend: 20 frames on the oracle ≤ 0.000 px; the document, a viewport-fixed lead: active: no flight; after scrollend: 20 frames on the oracle ≤ 0.000 px; a scroller in an open root that holds no participant, around a slot: active: no flight; after scrollend: 20 frames on the oracle ≤ 0.000 px; a scroller in an outer root, around the root that holds the items: active: no flight; after scrollend: 20 frames on the oracle ≤ 0.000 px; an inner scroller, the new lead with a presence: active: no flight; after scrollend: 20 frames on the oracle ≤ 0.000 px; a reparent into a viewport-fixed sheet while the document scrolls: active: no flight; after scrollend: 20 frames on the oracle ≤ 0.000 px
+PASS layout_meas:L_KEY_1 (222 ms)
+    fresh baselines at rest and mid-run, no interpolation; ≤ 0.000 px
+PASS layout_meas:L_MEAS_1 (312 ms)
+    panel scroller: 11 messages held ≤ 0.000 px for 25 frames (CSS anchoring); page scroller: 11 messages held ≤ 0.000 px for 25 frames (CSS anchoring)
+FAIL layout_meas:L_MEAS_10 (225 ms)
+    L_MEAS_10 [open root (i), path 1] L_MEAS_10 open (i) run 1: the run ended at frame 20, expected frame 21 (no restart)
+    L_MEAS_10 [closed root (i), path 1] L_MEAS_10 closed (i) run 1: the run ended at frame 20, expected frame 21 (no restart) (the slotted child's assignedSlot is null in a closed root although it is slotted into the panel, so a parent lookup through assignedSlot misses the panel)
+FAIL layout_meas:L_MEAS_11 (242 ms)
+    L_MEAS_11 [capture-less flush] L_MEAS_11 capture-less run 1: the run ended at frame 20, expected frame 21 (no restart)
+    L_MEAS_11 [aged capture] L_MEAS_11 aged run 1: the run ended at frame 20, expected frame 21 (no restart)
+PASS layout_meas:L_MEAS_11_LATE (193 ms)
+    fresh capture + late participant: status 'stale', snapped [late: stale]
+PASS layout_meas:L_MEAS_11_LATE_HANDOFF (279 ms)
+    late retained handoff: 0px → no-change, 0.5px → no-change
+PASS layout_meas:L_MEAS_12 (304 ms)
+    (a) added mid-run: subtree snapped unsupported at A (run 1 ended); ≤ 0.000 px before; (b) present at capture, removed by the commit: subtree snapped unsupported at A ≤ 0.000 px; (c) 180° removed by the commit: box moves exactly, 20 frames ≤ 0.000 px
+PASS layout_meas:L_MEAS_13 (278 ms)
+    aged at once; card at A (200), never at the intermediate 80
+PASS layout_meas:L_MEAS_14 (409 ms)
+    (a) a commit that also scrolls: 7 cards, 24 frames ≤ 0.000 px, scroll offsets held at 0, 120; (a) overflow: hidden cards: 7 cards, 24 frames ≤ 0.000 px, scroll offsets held at 0, 120; (a) the WAAPI engine: 7 cards, 24 frames ≤ 0.017 px, scroll offsets held at 0, 120; (b) a banner grows, non-driven content visible: 6 cards ≤ 0.000 px; the 40 px shift compensated (scroll 150 → 190); (b) a banner grows, only driven cards visible: 8 cards ≤ 0.000 px; the 40 px shift presented uncompensated, cards followed content (scroll held at 170); (c) a deletion above, non-driven content visible: 6 cards ≤ 0.000 px; the -50 px shift compensated (scroll 150 → 100); (c) a deletion above, only driven cards visible: 8 cards ≤ 0.000 px; the -50 px shift presented uncompensated, cards followed content (scroll held at 170)
+PASS layout_meas:L_MEAS_14_CLASSIC (215 ms)
+    7 cards, 24 frames ≤ 0.000 px, scroll offsets held at 0, 120
+PASS layout_meas:L_MEAS_2 (168 ms)
+    7 cards from their presented boxes, 20 frames ≤ 0.000 px
+PASS layout_meas:L_MEAS_3 (242 ms)
+    scrollY 550; participants glide from their presented boxes, 20 frames ≤ 0.000 px
+FAIL layout_meas:L_MEAS_4 (319 ms)
+    L_MEAS_4 [(i) parent at rest, path 1] L_MEAS_4 (i) rest run 1: the run ended at frame 20, expected frame 21 (no restart)
+    L_MEAS_4 [(i) live parent scale 0.5, path 1] L_MEAS_4 (i) live 0.5 run 1: the run ended at frame 20, expected frame 21 (no restart)
+    L_MEAS_4 [(i) live parent scale 2, path 1] L_MEAS_4 (i) live 2 run 1: the run ended at frame 20, expected frame 21 (no restart)
+    L_MEAS_4 [(ii) parent at rest, path 2] L_MEAS_4 (ii) rest run 1: the run ended at frame 20, expected frame 21 (no restart)
+FAIL layout_meas:L_MEAS_6 (483 ms)
+    L_MEAS_6 [(a) no later commit] L_MEAS_6 (a) run 1: the run ended at frame 20, expected frame 21 (no restart)
+    L_MEAS_6 [(b) a later commit] L_MEAS_6 (b) run 1: the run ended at frame 20, expected frame 21 (no restart)
+FAIL layout_meas:L_MEAS_7 (204 ms)
+    L_MEAS_7 [flat, presented: path 1] L_MEAS_7 flat presented run 1: the run ended at frame 20, expected frame 21 (no restart)
+    L_MEAS_7 [nested under a live scale, presented: path 1] L_MEAS_7 nested presented run 1: the run ended at frame 20, expected frame 21 (no restart)
+PASS layout_meas:L_MEAS_8 (250 ms)
+    page scrolls 100 → 380 → 620 → 900 → 150 → 400 move nothing; 20 frames ≤ 0.000 px
+FAIL layout_meas:L_MEAS_9 (233 ms)
+    L_MEAS_9 [(b) aged capture] L_MEAS_9 (b) run 1: the run ended at frame 20, expected frame 21 (no restart)
+PASS layout_ops:CAPS (267 ms)
+    participant cap and mover cap: no reads over the cap, typed diagnostics
+PASS layout_ops:CAPS_STATUS (429 ms)
+    CAPS_STATUS: participant cap at 2: animates; participant cap over 2: capped, zero reads; disabled precedes capped; failed precedes capped; participant cap with a live follower: held until dispose; capped flush with a follower + fault: abort restored; mover cap at 1: animates; mover cap over 1: capped
+PASS layout_ops:FUZZ (500 ms)
+    FUZZ: 16 seeds × 10–14 events; per-node B, per-document read/write, owned properties, exact fault/disabled/reduced outcomes, handoff-scroll degradation, every report and handle terminal, styles/inert restored
+PASS layout_ops:L_A11Y_1 (334 ms)
+    L-A11Y-1: absent inert: first frame, held, unmount restored; authored inert preserved; reversal swaps inert ownership; focus in follower: no crossfade, no inert, focus kept; focus through a closed shadow root; focus through two nested closed shadow roots; continuing follower focus: pair ended, focus kept; held invisible follower focus: settled, focus kept; held follower -> focus-skipped lead under a moving ancestor; authored inert present/absent through reversal, abort, dispose; keyed reorder and held re-render keep activeElement and attributes
+PASS layout_ops:L_OPS_1 (313 ms)
+    L-OPS-1: explicit mid-run: restored, disabled, no subscription; implicit root: restored, disabled, re-enabled; mid-crossfade: follower held at 0, lead restored; P3 crossfade/presence hold: stays invisible, no false event
+PASS layout_ops:L_OPS_2 (242 ms)
+    L-OPS-2: measure: failed, restored; write mid-flush: failed, restored; write mid-frame: failed, restored; animate: failed, no animation left; OPS-03: throwing cancel still cleans up; onSnap: callback-error, state unchanged; diagnostic listener: callback-error to the others only
+PASS layout_ops:L_OPS_MAXP (308 ms)
+    React maxParticipants: 1 → capped, 0 → capped
+PASS layout_ops:L_OPS_MAXP_LATE (318 ms)
+    React late add over maxParticipants: capped, reads 0, metric 0
+PASS layout_ops:L_OPS_RELEASE_RESIDUAL (253 ms)
+    zero and short parent landings preserve longer descendant motion on real DOM
+PASS layout_ops:L_OPS_VT_POLICY_NATIVE (502 ms)
+    native effect policy: default:finished/10 effects; explicit:finished/10 effects; zero cap skips
+PASS layout_ops:L_OPS_ZERO_SYNC (259 ms)
+    RAF/WAAPI zero jumps restore synchronously on running/frozen/paused clocks
+FAIL layout_ops:MUTATION (332 ms)
+    L-DRIVE-1: first release frame is 6.927497863769531 px from the held box
+PASS layout_ops:ONE_WRITER (394 ms)
+    ONE_WRITER: one write per element/property per flush and frame; only owned names; inert once; authored translate restored
+FAIL layout_drive:L_DRIVE_1 (207 ms)
+    release first update is dt = 0: 9.046279907226562 is not within 0.01 of 0
+FAIL layout_drive:L_DRIVE_2 (207 ms)
+    presented box at the take: 7.999969482421875 is not within 0.5 of 0
+PASS layout_drive:L_DRIVE_3 (204 ms)
+    scroll H error ≤ 0.0000 px; scale 1→2 H error ≤ 0.0001 px; sticky H error ≤ 0.0000 px; sticky ancestor H error ≤ 0.0000 px
+PASS layout_drive:L_DRIVE_4 (222 ms)
+    unmount invalidated and stopped the read; drive-hold kill switch invalidated synchronously; released landing kill switch invalidated; cancelled landing kill switch invalidated
+PASS layout_drive:L_DRIVE_5 (266 ms)
+    jump: held {"x":70,"y":20,"w":80,"h":80} then landed at once; policy toggled while held; hold stayed at {"x":40,"y":10,"w":80,"h":80}; maxDuration 0.1 s landed on the clamped oracle, worst 0.0000 px; ignore played the full 0.6 s, worst 0.0000 px; nonzero no-layout-change release sprang back; effective jump policy applied at release; reduced no-fit mapped to released + jump; spring refusal emitted spring-timeout and snapped; jump flush settled the descendant residual at A; capture-less jump settled the descendant residual; landing policy change finished at A
+FAIL layout_drive:L_DRIVE_6 (328 ms)
+    moving size child: 6.400036621093747 is not within 0.5 of 0
+PASS layout_drive:L_DRIVE_EDGES (271 ms)
+    take preconditions and non-finite input; descendant animated-owned probe; released abort invalidated the handle; cancelled abort invalidated the handle; retake write fault aborted cleanly; fault-related listener cleanup; refused size track snapped and kept the hold; animated-owned take/hold refusal
+FAIL layout_drive:L_DRIVE_FIX (273 ms)
+    landing first frame = held box: 3.4772567749023438 is not within 0.01 of 0
+PASS layout_drive:L_DRIVE_GESTURE (326 ms)
+    G1 size ≤ 0.013 px, origin ≤ 0.797 px; G2 lead v=(101, 1338) px/s for (150, 1400); G3 v crop 1452 bitmap 1452 px/s, top gap ≤ 0.000 px
+
+67 passed, 34 failed, 0 known failures, 0 skipped (31.9 s)

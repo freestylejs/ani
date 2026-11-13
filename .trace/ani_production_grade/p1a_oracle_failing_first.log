@@ -1,0 +1,18 @@
+     × a from-rest commit starts its time at the flush, on an idle clock 1466ms
+     × a from-rest commit between frames of a running clock starts at the commit 67ms
+     × a second commit into a running scope starts at its own flush, not at the frame before it 180ms
+     × a retarget mid-flight continues from the last painted frame 7ms
+     × a release with velocity after painted drag frames continues from the last painted frame 110ms
+     × a release of a hold no frame has drawn starts from rest at the release instant 65ms
+ FAIL  layout/src/__tests__/time_origin.test.ts > R1 dt-invariance oracle (§4.5, §5.10) > a from-rest commit starts its time at the flush, on an idle clock
+AssertionError: idle 30 Hz: worst 33.3333 px at t = 1066.667 ms: expected 33.33333366666653 to be less than or equal to 0.05
+ FAIL  layout/src/__tests__/time_origin.test.ts > R1 dt-invariance oracle (§4.5, §5.10) > a from-rest commit between frames of a running clock starts at the commit
+AssertionError: running 30 Hz: worst 28.3333 px at t = 1083.333 ms: expected 28.333333666666647 to be less than or equal to 0.05
+ FAIL  layout/src/__tests__/time_origin.test.ts > R1 dt-invariance oracle (§4.5, §5.10) > a second commit into a running scope starts at its own flush, not at the frame before it
+AssertionError: second commit 30 Hz: worst 20.2222 px at t = 1266.667 ms: expected 20.22222266666651 to be less than or equal to 0.05
+ FAIL  layout/src/__tests__/time_origin.test.ts > R1 dt-invariance oracle (§4.5, §5.10) > a retarget mid-flight continues from the last painted frame
+AssertionError: retarget 30 Hz (first track): worst 47.9316 px at t = 1166.667 ms: expected 47.93163567158149 to be less than or equal to 0.05
+ FAIL  layout/src/__tests__/time_origin.test.ts > R1 dt-invariance oracle (§4.5, §5.10) > a release with velocity after painted drag frames continues from the last painted frame
+AssertionError: expected -3.333325935273024e-7 to be greater than 33.33333333333326
+ FAIL  layout/src/__tests__/time_origin.test.ts > R1 dt-invariance oracle (§4.5, §5.10) > a release of a hold no frame has drawn starts from rest at the release instant
+AssertionError: expected 0 to be greater than 0
