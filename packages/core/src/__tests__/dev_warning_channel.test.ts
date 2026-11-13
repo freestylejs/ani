@@ -12,8 +12,6 @@ const ERROR_SOURCE = join(PACKAGES, 'core/src/error/ani_error.ts')
 const ERRORS_PAGE = join(PACKAGES, 'web/content/docs/errors.mdx')
 /** The one module allowed to print: the channel itself. */
 const CHANNEL = join(PACKAGES, 'core/src/dev.ts')
-/** The docs site is an application, not a library package source. */
-const APPLICATIONS = new Set(['web'])
 const CONSOLE = /\bconsole\s*\.\s*(warn|error|log|info|debug|trace)\b/
 
 function sources(directory: string): string[] {
@@ -35,7 +33,7 @@ function sources(directory: string): string[] {
 function librarySources(): string[] {
     const files: string[] = []
     for (const entry of readdirSync(PACKAGES, { withFileTypes: true })) {
-        if (!entry.isDirectory() || APPLICATIONS.has(entry.name)) continue
+        if (!entry.isDirectory()) continue
         const src = join(PACKAGES, entry.name, 'src')
         try {
             files.push(...sources(src))
@@ -59,9 +57,12 @@ function headings(page: string): string[] {
 }
 
 describe('development warning channel', () => {
-    it('no library source prints to the console except core/src/dev.ts', () => {
+    it('no package source prints to the console except core/src/dev.ts', () => {
         const files = librarySources()
-        // the scan covers every library package, not an empty set
+        // the scan covers every package under packages/ (the docs site included)
+        expect(
+            files.some((file) => file.includes(`${sep}web${sep}src${sep}`))
+        ).toBe(true)
         expect(files.length).toBeGreaterThan(100)
         const offenders: string[] = []
         for (const file of files) {
