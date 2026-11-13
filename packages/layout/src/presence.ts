@@ -196,6 +196,10 @@ export function createPresence<G extends GroupableRecord>(
             return promise
         },
 
+        get disposed() {
+            return disposed
+        },
+
         dispose(): void {
             if (disposed) return
             disposed = true

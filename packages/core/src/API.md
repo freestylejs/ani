@@ -191,6 +191,7 @@ interface RafTimeline<G extends Groupable> {
   seek(time: number): void;
   reset(): void;
   dispose(): void;
+  readonly disposed: boolean;
   bind(target: { style: CSSStyleDeclaration } | HTMLElement, options?: { resolver?: Resolver<Record<string, number>> }): () => void;
   onUpdate(callback: OnUpdateCallback<G>): () => void;
 }
@@ -412,6 +413,7 @@ interface WaapiTimeline<G extends Groupable> {
     cancel(): void;
     reset(): void;
     dispose(): void;
+    readonly disposed: boolean;
     onStatus(listener: (status: TimelineStatus) => void): () => void;
     readonly status: TimelineStatus;
     readonly duration: number;
@@ -1083,6 +1085,7 @@ interface StateController<AnimationStates extends AnimationStateShape> {
         callback: (state: keyof AnimationStates, timeline: GetTimeline<AnimationStates>) => void
     ): () => void;
     dispose(): void;
+    readonly disposed: boolean;
 }
 
 function createStates<AnimationStates extends AnimationStateShape>(

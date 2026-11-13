@@ -8527,6 +8527,10 @@ export function createLayoutGroup(
             }
         },
 
+        get disposed() {
+            return disposed
+        },
+
         get stats() {
             return {
                 captures: stats.captures,

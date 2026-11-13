@@ -63,6 +63,7 @@ The `createStates` function returns a controller object with the following membe
 | `onUpdate(callback)` | Receives the same `{ state, status }` frames as a timeline listener, from the current timeline and every later one. Returns an unsubscribe function. |
 | `onTransition(callback)` | Called with `(state, timeline)` right **before** the new timeline starts playing, so listeners see its first update. Returns an unsubscribe function. Errors thrown by callbacks are rethrown asynchronously. |
 | `dispose()` | Disposes the current timeline and clears every binding and subscriber. Idempotent. Afterwards `transitionTo` resolves `'disposed'`. |
+| `disposed` | Read-only; `true` once `dispose()` ran. |
 
 ```typescript
 import * as a from "@freestylejs/ani-core";

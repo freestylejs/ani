@@ -115,6 +115,8 @@ export interface RafTimeline<G extends Groupable> {
     reset(): void
     /** Stops the timeline for good and releases everything. */
     dispose(): void
+    /** `true` once `dispose()` ran. */
+    readonly disposed: boolean
     /** Writes the value to `target.style` on every notification. */
     bind(
         target: { style: CSSStyleDeclaration } | HTMLElement,
@@ -1111,6 +1113,11 @@ export class RafAniTimeline<G extends Groupable>
         this._clock.unsubscribe(this)
         this._remainingRepeats = 0
         if (notify) this._notify()
+    }
+
+    /** `true` once `dispose()` ran. */
+    public get disposed(): boolean {
+        return this._disposed
     }
 
     /**

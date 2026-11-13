@@ -70,6 +70,9 @@ export function createTimelineController<G extends Groupable>(
             hooks.onReset?.()
         },
         dispose: () => getTimeline().dispose(),
+        get disposed() {
+            return getTimeline().disposed
+        },
         bind: (target, options) => getTimeline().bind(target, options),
         onUpdate: (callback) => getTimeline().onUpdate(callback),
     } satisfies TimelineMembers<RafTimeline<G>>

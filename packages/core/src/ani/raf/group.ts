@@ -127,6 +127,8 @@ export interface RafGroup<G extends Groupable> {
     reset(): void
     /** Stops the group for good: leaves the clock and drops bindings and listeners. */
     dispose(): void
+    /** `true` once `dispose()` ran. */
+    readonly disposed: boolean
     /** Frozen snapshot of one target, `null` out of range or before `play()`. */
     valueAt(index: number): Readonly<AniGroup<G>> | null
     /**
@@ -895,8 +897,9 @@ class RafAniGroup<G extends Groupable>
     }
 
     private _dropBinding(binding: Binding, report = false): void {
-        if (binding.writer !== null) binding.writer.release()
-        else for (const writer of binding.writers) writer.release()
+        if (binding.writer === null)
+            for (const writer of binding.writers) writer.release()
+        else binding.writer.release()
         if (binding.index === null) {
             this._bindings.delete(binding)
         } else {
@@ -1304,6 +1307,11 @@ class RafAniGroup<G extends Groupable>
         this._pending = false
         this._speed = 1
         this._clock.unsubscribe(this)
+    }
+
+    /** `true` once `dispose()` ran. */
+    public get disposed(): boolean {
+        return this._disposed
     }
 
     /**

@@ -223,6 +223,7 @@ When several segments animate the same property at overlapping times (`parallel`
 | `seek(time)` | Jump to `time` seconds and pause. |
 | `reset()` | Return to `IDLE`. |
 | `dispose()` | Stop for good and release everything. |
+| `disposed` | Read-only; `true` once `dispose()` ran. |
 | `bind(target, options?)` | Write the value to `target.style` on every notification. Returns an unbind function. |
 | `onUpdate(cb)` | Subscribe to `{ state, status }` (commit phase). Returns an unsubscribe function. |
 

@@ -159,6 +159,8 @@ export interface LayoutGroup extends LayoutDrive {
     finish(): void
     /** Cancels every track, restores every owned style, releases presence holds. */
     dispose(): void
+    /** `true` once `dispose()` ran. */
+    readonly disposed: boolean
     readonly stats: LayoutStats
 }
 
@@ -259,6 +261,8 @@ export interface PresenceHandle {
     enter(): Promise<RunResult>
     exit(): Promise<PresenceExitResult>
     dispose(): void
+    /** `true` once `dispose()` ran. */
+    readonly disposed: boolean
 }
 
 /* ─────────────────── View Transitions ─────────────────── */
