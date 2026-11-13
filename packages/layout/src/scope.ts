@@ -2700,7 +2700,7 @@ export function createLayoutGroup(
         }
         hold.rides.clear()
         if (p.drive) settle(p)
-        frame = frame.filter((node) => node.p.drive !== null)
+        pruneFrame()
         stats.tracks = countTracks()
         if (
             !frame.some(
@@ -2987,7 +2987,7 @@ export function createLayoutGroup(
             existingHold.releaseTrack = null
             invalidateHold(p)
             if (p.drive) settle(p)
-            frame = frame.filter((node) => node.p.drive !== null)
+            pruneFrame()
             if (deferDepth === 0) {
                 // a fault in these restores aborts the boundary cleanly and
                 // leaves no new hold behind
@@ -3573,7 +3573,7 @@ export function createLayoutGroup(
                     d.elapsed = trackEndTime(track)
                     settle(p)
                     commitWrites()
-                    frame = frame.filter((n) => n.p.drive !== null)
+                    pruneFrame()
                     stats.tracks = animations.size
                 }
             )
@@ -3581,7 +3581,7 @@ export function createLayoutGroup(
         }
         if (settled) {
             commitWrites()
-            frame = frame.filter((node) => node.p.drive !== null)
+            pruneFrame()
         }
         stats.tracks = animations.size
     }
@@ -7820,7 +7820,7 @@ export function createLayoutGroup(
             settle(p)
         }
         commitWrites()
-        frame = frame.filter((node) => node.p.drive !== null)
+        pruneFrame()
         realizer.stop()
         stats.tracks = 0
         if (disabled) {
@@ -7843,6 +7843,37 @@ export function createLayoutGroup(
         return tracks
     }
 
+    /**
+     * Drops the frame nodes nothing draws any more. The frame is every driven
+     * node and its participant ancestors (the flush builds it so): a node
+     * stays while it has a drive or a frame descendant that has one, and every
+     * survivor's parent index is re-linked to its parent's new position. A
+     * plain filter would shift the indices under a drive-less ancestor and
+     * leave a node naming another node, or itself, as its parent.
+     */
+    function pruneFrame(): void {
+        const keep = frame.map((node) => node.p.drive !== null)
+        for (let i = 0; i < frame.length; i++) {
+            if (frame[i]!.p.drive === null) continue
+            for (
+                let k = frame[i]!.parent;
+                k >= 0 && !keep[k];
+                k = frame[k]!.parent
+            )
+                keep[k] = true
+        }
+        if (keep.every(Boolean)) return
+        const position: number[] = []
+        const next: FrameNode[] = []
+        frame.forEach((node, i) => {
+            position[i] = keep[i] ? next.length : -1
+            if (keep[i]) next.push(node)
+        })
+        for (const node of next)
+            node.parent = node.parent >= 0 ? position[node.parent]! : -1
+        frame = next
+    }
+
     function rebuildFrame(): void {
         const kept = frame.filter((node) => !node.p.removed)
         const position = new Map<Participant, number>()
@@ -7860,6 +7891,9 @@ export function createLayoutGroup(
                 solved: node.solved,
             }
         })
+        // a stopped node and its settled subtree leave the frame with their
+        // stale geometry: a later take or hold reads the node afresh
+        pruneFrame()
     }
 
     function finishAll(status: 'ended' | 'disposed' | 'disabled'): void {
@@ -7934,7 +7968,7 @@ export function createLayoutGroup(
                 if (status === 'disposed' || d.kind !== 'held') settle(node.p)
             }
             commitWrites()
-            frame = frame.filter((node) => node.p.drive !== null)
+            pruneFrame()
             realizer.stop()
             stats.tracks = 0
             // §7.2: the kill switch also disarms the scroll listeners;
