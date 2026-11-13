@@ -1210,7 +1210,22 @@ usePresenceControl(options?): { isPresent, safeToRemove }
   `maxNodes`, `maxParticipants`, `retain`, `onSnap`, `engine`) are read from the outermost group
   only, and a nested group that sets one warns `ANI_DEV_LAYOUT_NESTED_GROUP_OPTION` (once per
   nested group). A change of a scope option
-  recreates the scope (compared by value; `onSnap` is always the latest prop).
+  recreates the scope (compared by value; `onSnap` is always the latest prop): the old scope's
+  runs end at their layout, and the new scope's first flush has B = A, so that commit's own layout
+  change does not animate and nothing warns.
+- **Capture/flush ordering.** Each scope runs one phase machine (`flush_schedule.ts`): `idle`;
+  `mount-pending` (a core group was created holding registrations, at a mount or by a re-creation
+  that re-adds its participants; its capture is owed); `flush-queued` (a commit's layout effects
+  queued the scope's one flush for a microtask); `flushing`. A render captures the before-boxes,
+  except after a commit's layout effects and before its flush, where the open capture holds that
+  commit's before-boxes and the render's capture is taken right after that flush (K14). The rule,
+  at the one place a flush runs: **a flush never runs without the capture it owes**. A created
+  group's capture is taken immediately before its first flush, whatever queued that flush (an
+  `AnimatePresence` or a `useLayoutTrigger()` that commits before the first participant registers
+  included), after every ref of the commit is attached, so that flush has B = A for every
+  participant. `useLayoutGroup().update(fn)` runs a queued flush first, then captures, commits and
+  flushes by itself; nothing queued or owed survives it. A render that React abandons after a
+  commit's layout effects still leaves the capture it was owed open until the next flush.
 - A participant's `motion` is merged over its groups' `motion` by the kind-level rule of §5.1 (the
   same function as the vanilla scope).
 - **`useLayoutDrive()`** always returns a dispatcher. `take(el)` routes to the live scope that
