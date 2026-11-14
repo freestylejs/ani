@@ -1,6 +1,6 @@
 {
     "schema": "ani-perf-scale/v1",
-    "generated": "2026-11-14T02:42:58.225Z",
+    "generated": "2026-11-14T03:09:59.135Z",
     "advisory": "Wall-clock columns are advisory (G4; host load recorded). Chromium thread time decides the envelope.",
     "viewport": {
         "width": 2560,
@@ -17,22 +17,22 @@
         "commitMs": 50
     },
     "envelope": {
-        "frameN": 1000,
+        "frameN": 301,
         "commitN": 600
     },
     "environments": [
         {
             "browser": "chromium 140.0.7339.16",
             "os": "darwin arm64",
-            "load1": 28.39111328125
+            "load1": 50.08935546875
         },
         {
             "browser": "webkit 26.0",
             "os": "darwin arm64",
-            "load1": 37.27880859375
+            "load1": 69.02978515625
         }
     ],
-    "load1": [28.6865234375, 51.5888671875],
+    "load1": [50.08935546875, 54.44287109375],
     "rows": [
         {
             "engine": "chromium",
@@ -55,11 +55,11 @@
             "diagnostics": {},
             "warnings": null,
             "frames": 151,
-            "frameThreadP50": 0.232,
-            "frameThreadP95": 0.559,
-            "frameWallP95": 0.5,
-            "commitThreadMs": 2.288,
-            "commitWallMs": 2.2000000001862645,
+            "frameThreadP50": 0.233,
+            "frameThreadP95": 0.33,
+            "frameWallP95": 0.26500000059604645,
+            "commitThreadMs": 2.016,
+            "commitWallMs": 1.9800000004470348,
             "runs": 3
         },
         {
@@ -83,11 +83,11 @@
             "diagnostics": {},
             "warnings": ["ANI_DEV_LAYOUT_MOVER_HEADROOM"],
             "frames": 151,
-            "frameThreadP50": 0.361,
-            "frameThreadP95": 0.546,
-            "frameWallP95": 0.5,
-            "commitThreadMs": 5.317,
-            "commitWallMs": 5.5,
+            "frameThreadP50": 0.369,
+            "frameThreadP95": 0.545,
+            "frameWallP95": 0.47499999962747097,
+            "commitThreadMs": 3.933,
+            "commitWallMs": 3.925000000745058,
             "runs": 3
         },
         {
@@ -111,11 +111,11 @@
             "diagnostics": {},
             "warnings": ["ANI_DEV_LAYOUT_MOVER_HEADROOM"],
             "frames": 151,
-            "frameThreadP50": 0.427,
-            "frameThreadP95": 0.648,
-            "frameWallP95": 0.599999999627471,
-            "commitThreadMs": 4.908,
-            "commitWallMs": 5.400000000372529,
+            "frameThreadP50": 0.44,
+            "frameThreadP95": 0.679,
+            "frameWallP95": 0.6199999991804361,
+            "commitThreadMs": 5.171,
+            "commitWallMs": 5.215000000782311,
             "runs": 3
         },
         {
@@ -151,8 +151,8 @@
             "frameThreadP50": null,
             "frameThreadP95": null,
             "frameWallP95": null,
-            "commitThreadMs": 3.262,
-            "commitWallMs": 2.5,
+            "commitThreadMs": 3.218,
+            "commitWallMs": 2.614999999292195,
             "runs": 3
         },
         {
@@ -176,11 +176,11 @@
             "diagnostics": {},
             "warnings": null,
             "frames": 151,
-            "frameThreadP50": 0.456,
-            "frameThreadP95": 0.69,
-            "frameWallP95": 0.7000000001862645,
-            "commitThreadMs": 5.405,
-            "commitWallMs": 5.7000000001862645,
+            "frameThreadP50": 0.458,
+            "frameThreadP95": 0.692,
+            "frameWallP95": 0.6350000007078052,
+            "commitThreadMs": 5.017,
+            "commitWallMs": 5.195000000298023,
             "runs": 3
         },
         {
@@ -216,8 +216,8 @@
             "frameThreadP50": null,
             "frameThreadP95": null,
             "frameWallP95": null,
-            "commitThreadMs": 5,
-            "commitWallMs": 4.2999999998137355,
+            "commitThreadMs": 4.89,
+            "commitWallMs": 4.21999999973923,
             "runs": 3
         },
         {
@@ -241,11 +241,11 @@
             "diagnostics": {},
             "warnings": null,
             "frames": 151,
-            "frameThreadP50": 0.767,
-            "frameThreadP95": 1.04,
-            "frameWallP95": 1,
-            "commitThreadMs": 9.185,
-            "commitWallMs": 9.299999999813735,
+            "frameThreadP50": 0.775,
+            "frameThreadP95": 2.15,
+            "frameWallP95": 2.099999999627471,
+            "commitThreadMs": 9.31,
+            "commitWallMs": 9.364999999292195,
             "runs": 3
         },
         {
@@ -281,8 +281,8 @@
             "frameThreadP50": null,
             "frameThreadP95": null,
             "frameWallP95": null,
-            "commitThreadMs": 6.496,
-            "commitWallMs": 5.400000000372529,
+            "commitThreadMs": 7.405,
+            "commitWallMs": 6.634999999776483,
             "runs": 3
         },
         {
@@ -306,11 +306,11 @@
             "diagnostics": {},
             "warnings": null,
             "frames": 151,
-            "frameThreadP50": 1.067,
-            "frameThreadP95": 1.798,
-            "frameWallP95": 1.7999999998137355,
-            "commitThreadMs": 13.571,
-            "commitWallMs": 13.599999999627471,
+            "frameThreadP50": 1.262,
+            "frameThreadP95": 3.794,
+            "frameWallP95": 3.6949999993667006,
+            "commitThreadMs": 15.072,
+            "commitWallMs": 15.269999999552965,
             "runs": 3
         },
         {
@@ -346,8 +346,8 @@
             "frameThreadP50": null,
             "frameThreadP95": null,
             "frameWallP95": null,
-            "commitThreadMs": 13.812,
-            "commitWallMs": 12.599999999627471,
+            "commitThreadMs": 18.41,
+            "commitWallMs": 17.520000000484288,
             "runs": 3
         },
         {
@@ -371,11 +371,11 @@
             "diagnostics": {},
             "warnings": null,
             "frames": 151,
-            "frameThreadP50": 2.082,
-            "frameThreadP95": 3.093,
-            "frameWallP95": 3,
-            "commitThreadMs": 25.769,
-            "commitWallMs": 26.200000000186265,
+            "frameThreadP50": 2.009,
+            "frameThreadP95": 6.189,
+            "frameWallP95": 6.129999999888241,
+            "commitThreadMs": 25.914,
+            "commitWallMs": 26.084999999962747,
             "runs": 3
         },
         {
@@ -411,8 +411,8 @@
             "frameThreadP50": null,
             "frameThreadP95": null,
             "frameWallP95": null,
-            "commitThreadMs": 3.356,
-            "commitWallMs": 1.8999999994412065,
+            "commitThreadMs": 3.553,
+            "commitWallMs": 1.815000000409782,
             "runs": 3
         },
         {
@@ -435,12 +435,12 @@
             },
             "diagnostics": {},
             "warnings": null,
-            "frames": 152,
-            "frameThreadP50": 1.969,
-            "frameThreadP95": 2.716,
-            "frameWallP95": 2.7000000001862645,
-            "commitThreadMs": 25.111,
-            "commitWallMs": 26.5,
+            "frames": 151,
+            "frameThreadP50": 1.971,
+            "frameThreadP95": 6.046,
+            "frameWallP95": 5.990000000223517,
+            "commitThreadMs": 27.678,
+            "commitWallMs": 28.03500000014901,
             "runs": 3
         },
         {
@@ -468,7 +468,7 @@
             "frameThreadP95": null,
             "frameWallP95": 1,
             "commitThreadMs": null,
-            "commitWallMs": 4,
+            "commitWallMs": 5,
             "runs": 3
         },
         {
@@ -491,12 +491,12 @@
             },
             "diagnostics": {},
             "warnings": ["ANI_DEV_LAYOUT_MOVER_HEADROOM"],
-            "frames": 152,
+            "frames": 151,
             "frameThreadP50": null,
             "frameThreadP95": null,
-            "frameWallP95": 1.0000000000002274,
+            "frameWallP95": 1,
             "commitThreadMs": null,
-            "commitWallMs": 5.000000000000057,
+            "commitWallMs": 6,
             "runs": 3
         },
         {
@@ -524,7 +524,7 @@
             "frameThreadP95": null,
             "frameWallP95": 1.0000000000002274,
             "commitThreadMs": null,
-            "commitWallMs": 7,
+            "commitWallMs": 8.000000000000028,
             "runs": 3
         },
         {
@@ -561,7 +561,7 @@
             "frameThreadP95": null,
             "frameWallP95": null,
             "commitThreadMs": null,
-            "commitWallMs": 2,
+            "commitWallMs": 4,
             "runs": 3
         },
         {
@@ -584,12 +584,12 @@
             },
             "diagnostics": {},
             "warnings": null,
-            "frames": 151,
+            "frames": 152,
             "frameThreadP50": null,
             "frameThreadP95": null,
-            "frameWallP95": 1.0000000000002274,
+            "frameWallP95": 1.0000000000004547,
             "commitThreadMs": null,
-            "commitWallMs": 6,
+            "commitWallMs": 5.000000000000028,
             "runs": 3
         },
         {
@@ -626,7 +626,7 @@
             "frameThreadP95": null,
             "frameWallP95": null,
             "commitThreadMs": null,
-            "commitWallMs": 5,
+            "commitWallMs": 4,
             "runs": 3
         },
         {
@@ -649,12 +649,12 @@
             },
             "diagnostics": {},
             "warnings": null,
-            "frames": 152,
+            "frames": 147,
             "frameThreadP50": null,
             "frameThreadP95": null,
-            "frameWallP95": 2,
+            "frameWallP95": 3,
             "commitThreadMs": null,
-            "commitWallMs": 9.999999999999943,
+            "commitWallMs": 12,
             "runs": 3
         },
         {
@@ -691,7 +691,7 @@
             "frameThreadP95": null,
             "frameWallP95": null,
             "commitThreadMs": null,
-            "commitWallMs": 6.999999999999972,
+            "commitWallMs": 11,
             "runs": 3
         },
         {
@@ -714,12 +714,12 @@
             },
             "diagnostics": {},
             "warnings": null,
-            "frames": 150,
+            "frames": 144,
             "frameThreadP50": null,
             "frameThreadP95": null,
-            "frameWallP95": 2.0000000000004547,
+            "frameWallP95": 3,
             "commitThreadMs": null,
-            "commitWallMs": 26,
+            "commitWallMs": 23,
             "runs": 3
         },
         {
@@ -756,7 +756,7 @@
             "frameThreadP95": null,
             "frameWallP95": null,
             "commitThreadMs": null,
-            "commitWallMs": 26,
+            "commitWallMs": 42.99999999999997,
             "runs": 3
         },
         {
@@ -779,7 +779,7 @@
             },
             "diagnostics": {},
             "warnings": null,
-            "frames": 107,
+            "frames": 110,
             "frameThreadP50": null,
             "frameThreadP95": null,
             "frameWallP95": 5,
@@ -821,7 +821,7 @@
             "frameThreadP95": null,
             "frameWallP95": null,
             "commitThreadMs": null,
-            "commitWallMs": 2,
+            "commitWallMs": 3,
             "runs": 3
         },
         {
@@ -844,12 +844,12 @@
             },
             "diagnostics": {},
             "warnings": null,
-            "frames": 107,
+            "frames": 110,
             "frameThreadP50": null,
             "frameThreadP95": null,
-            "frameWallP95": 5,
+            "frameWallP95": 6,
             "commitThreadMs": null,
-            "commitWallMs": 32,
+            "commitWallMs": 33,
             "runs": 3
         }
     ]
