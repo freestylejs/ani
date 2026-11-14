@@ -188,8 +188,8 @@ its children; each child that should animate calls `usePresence(motion)`. `mode`
 first frame) or `'wait'` (the enter waits for the exit).
 
 `AnimatePresence` also takes `initial` (`false` skips the first enter), `custom` (data every
-child reads from `usePresence().custom`, including a departing child whose props are frozen) and
-`onExitComplete(key)`.
+child reads from `usePresence().custom`, including a departing child whose props are frozen; it is
+data, never called and not an exit-variant resolver) and `onExitComplete(key)`.
 
 `usePresence(motion, options?)` returns `{ ref, style, isPresent, custom }`. The motion has
 `present`, a required `exit`, and optional `enter` and `initial`. Spread `style` after your own
