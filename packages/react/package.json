@@ -5,6 +5,9 @@
     "description": "Ani for react.",
     "keywords": ["react", "animation"],
     "license": "MIT",
+    "engines": {
+        "node": ">=18"
+    },
     "type": "module",
     "sideEffects": false,
     "private": false,

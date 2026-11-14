@@ -8,7 +8,7 @@ Svelte actions and stores for the FreestyleJS animation library. Frames are writ
 npm install @freestylejs/ani-core @freestylejs/ani-svelte
 ```
 
-`svelte` `>=4.0.0` is a peer dependency.
+`svelte` `>=4.0.0` is a peer dependency. Node `>=18` is supported for `import`; CommonJS `require('@freestylejs/ani-svelte')` needs Node `>=22.12`, because svelte 5's `svelte/store` is an ES module only.
 
 ## Quick start
 

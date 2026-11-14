@@ -4,6 +4,9 @@
     "version": "0.2.0",
     "description": "Declarative layout animation and presence for Ani.",
     "license": "MIT",
+    "engines": {
+        "node": ">=18"
+    },
     "type": "module",
     "keywords": ["animation", "layout", "flip", "presence"],
     "sideEffects": false,
