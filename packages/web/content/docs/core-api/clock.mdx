@@ -140,7 +140,7 @@ The gap between two frames is turned into animation time with one rule:
 
 #### `createClock(options?)`
 
-Returns an independent `Clock` (`AnimationClockInterface` plus a read-only `size` and `read(fn)`).
+Returns an independent `Clock` (`AnimationClockInterface` plus the members in the table below).
 
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -163,6 +163,9 @@ Returns an independent `Clock` (`AnimationClockInterface` plus a read-only `size
 | `clock.size` | Number of animatables currently subscribed. |
 | `clock.subscribe(animatable)` / `clock.unsubscribe(animatable)` | Used by timelines. An `Animatable` is `{ read?(), update(dt), commit?() }`. |
 | `clock.read(fn)` | Runs `fn` once in the read phase of the next frame, before any subscriber's `read` / `update`. |
+| `clock.now()` | The clock's current time in ms, in the domain of its frame timestamps (the injected `now` for `createClock`, the manual time for `createManualClock`). |
+| `clock.startDelta(origin)` | The first-update delta of a motion whose start state was true at `origin` (ms, from `now()`): the time since `origin`, at most one ordinary frame, lag-smoothed, `maxDeltaTime`-capped and time-scaled like `dt`. Inside a frame it measures to that frame's timestamp; outside a frame, to `now()`. A non-finite `origin` throws a `TypeError` (`ANI_INVALID_OPTIONS`). |
+| `clock.inFrame` | Read-only: `true` while the clock runs a frame (its read callbacks, read, update and commit phases), `false` otherwise. |
 | `clock.timeScale` | Get / set the delta multiplier. Throws `RangeError` for values that are not finite or are negative. |
 | `clock.reducedMotion` | Read-only boolean: the current effective reduced-motion preference. |
 | `clock.paused` | `true` after `pause()` until `resume()` or `dispose()`. |
