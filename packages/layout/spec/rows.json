@@ -4010,9 +4010,23 @@
     {
         "id": "§8-03",
         "section": "8",
-        "quote": "`@freestylejs/ani-gesture` (and any gesture implementing the port) must offer keyboard operation through the",
-        "rows": [],
-        "note": "finding F-13"
+        "quote": "A dragged control must stay keyboard-operable through the same port (take, stepwise move, cancel, release);",
+        "rows": [
+            {
+                "vitest": "packages/gesture/src/__tests__/session.test.ts",
+                "name": "keydown reaches onKey with the live frame, or null when idle; a key can cancel"
+            },
+            {
+                "vitest": "packages/web/src/components/ios/__tests__/controls.test.tsx",
+                "name": "swipe keyboard reveals an action, activates once and cancels without activation"
+            },
+            {
+                "vitest": "packages/web/src/components/ios/__tests__/controls.test.tsx",
+                "name": "brightness keyboard input is semantic, bounded and leaves no clock subscription on unmount"
+            }
+        ],
+        "note": "the session's key hook (package) and two beds that drive the port from keys (component pattern); finding F-13 resolved by 4.A",
+        "fit": "direct"
     },
     {
         "id": "§9.1-01",
