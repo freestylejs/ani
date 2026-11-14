@@ -256,4 +256,112 @@ describe('WebAniTimeline', () => {
         expect(() => timeline.finish()).toThrow(RangeError)
         expect(timeline.status).toBe('PLAYING')
     })
+
+    // API.md waapiTimeline, Methods: "`finish()` | Jumps to the end: status
+    // `ENDED`, result `'ended'`"; the method doc: no-op in any other status
+    // than PLAYING / PAUSED.
+    it('finish() is a no-op before the first play() and after the run ended', async () => {
+        const timeline = waapiTimeline(ani({ to: { opacity: 1 }, duration: 1 }))
+        const statuses: string[] = []
+        timeline.onStatus((status) => statuses.push(status))
+
+        expect(() => timeline.finish()).not.toThrow()
+        expect(timeline.status).toBe('IDLE')
+        expect(timeline.animations).toHaveLength(0)
+
+        const run = timeline.play({} as Element, { from: { opacity: 0 } })
+        timeline.finish()
+        await expect(run).resolves.toBe('ended')
+        expect(timeline.status).toBe('ENDED')
+        const finishes = createdAnimations[0]!.finish.mock.calls.length
+
+        timeline.finish()
+        expect(timeline.status).toBe('ENDED')
+        expect(createdAnimations[0]!.finish.mock.calls.length).toBe(finishes)
+        expect(statuses).toEqual(['PLAYING', 'ENDED'])
+    })
+
+    // API.md waapiTimeline, Methods: "`cancel()` / `reset()` | Cancels the
+    // animations: status `IDLE`, result `'reset'`"; RunResult table: "'reset' |
+    // `cancel()` / `reset()` / `dispose()` stopped the run".
+    it('reset() cancels every animation, returns to IDLE and resolves the run reset', async () => {
+        const timeline = waapiTimeline(ani({ to: { opacity: 1 }, duration: 1 }))
+        const run = timeline.play([{} as Element, {} as Element], {
+            from: { opacity: 0 },
+        })
+        expect(timeline.animations).toHaveLength(2)
+
+        timeline.reset()
+        await expect(run).resolves.toBe('reset')
+        expect(timeline.status).toBe('IDLE')
+        expect(timeline.animations).toHaveLength(0)
+        expect(timeline.value).toBeNull()
+        for (const animation of createdAnimations) {
+            expect(animation.cancel).toHaveBeenCalledTimes(1)
+        }
+        // the timeline plays again after a reset
+        const again = timeline.play({} as Element, { from: { opacity: 0 } })
+        expect(timeline.status).toBe('PLAYING')
+        timeline.finish()
+        await expect(again).resolves.toBe('ended')
+    })
+
+    // API.md "Errors": `ANI_INVALID_CONFIG` for a wrong `play` / `seek` config
+    // or argument (non-finite number, seek time); "Invalid input throws
+    // synchronously and changes nothing".
+    describe('invalid input (ANI_INVALID_CONFIG)', () => {
+        const codeOf = (run: () => unknown) => {
+            try {
+                run()
+            } catch (error) {
+                return [
+                    (error as Error).constructor.name,
+                    (error as { code?: string }).code,
+                ]
+            }
+            return null
+        }
+        const make = () =>
+            waapiTimeline(ani({ to: { opacity: 1 }, duration: 1 }))
+
+        it('rejects a non-finite from value', () => {
+            const timeline = make()
+            expect(
+                codeOf(() =>
+                    timeline.play({} as Element, {
+                        from: { opacity: Number.NaN },
+                    })
+                )
+            ).toEqual(['TypeError', 'ANI_INVALID_CONFIG'])
+            expect(timeline.status).toBe('IDLE')
+            expect(createdAnimations).toHaveLength(0)
+        })
+
+        it.each([
+            ['negative', () => -1],
+            ['NaN', () => Number.NaN],
+        ])('rejects a stagger function returning a %s offset', (_, stagger) => {
+            const timeline = make()
+            expect(
+                codeOf(() =>
+                    timeline.play([{} as Element, {} as Element], {
+                        from: { opacity: 0 },
+                        stagger,
+                    })
+                )
+            ).toEqual(['RangeError', 'ANI_INVALID_CONFIG'])
+            expect(timeline.status).toBe('IDLE')
+            expect(createdAnimations).toHaveLength(0)
+        })
+
+        it('rejects a NaN seek time on a run', () => {
+            const timeline = make()
+            timeline.play({} as Element, { from: { opacity: 0 } })
+            expect(codeOf(() => timeline.seek(Number.NaN))).toEqual([
+                'RangeError',
+                'ANI_INVALID_CONFIG',
+            ])
+            expect(timeline.status).toBe('PLAYING')
+        })
+    })
 })

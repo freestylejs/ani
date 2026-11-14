@@ -275,4 +275,218 @@ describe('rafGroup', () => {
         expect(group.status).toBe('ENDED')
         expect(statuses).toEqual(['ENDED'])
     })
+
+    // API.md `rafTimeline` config: "`repeat`: ... Use `Infinity` for an endless
+    // loop. Frame overshoot carries into the next run (no drift)."; rafGroup:
+    // "`repeat` repeats the whole group run".
+    it('repeat: Infinity wraps with the overshoot carried and never ends', async () => {
+        const clock = new ManualClock()
+        const group = rafGroup(tree(), { clock })
+        const results: string[] = []
+        let notified = 0
+        group.onUpdate(() => {
+            notified++
+        })
+        group
+            .play({ from: { x: 0 }, count: 1, repeat: Infinity })
+            .then((r) => results.push(r))
+        notified = 0
+
+        clock.tick(0.5)
+        expect(group.valueAt(0)!.x).toBeCloseTo(50, 9)
+        clock.tick(0.75)
+        expect(group.valueAt(0)!.x).toBeCloseTo(25, 9)
+        expect(notified).toBe(2)
+        clock.run(100, 0.37)
+        expect(group.status).toBe('PLAYING')
+        // 0.5 + 0.75 + 100 * 0.37 = 38.25 s: no drift across 38 wraps
+        expect(group.valueAt(0)!.x).toBeCloseTo(25, 6)
+        await Promise.resolve()
+        expect(results).toEqual([])
+    })
+
+    // API.md: "a frame that wraps a repeat notifies once with the post-wrap
+    // value"; overshoot carries into the next run.
+    it('a frame longer than a whole repeat skips that repeat, notifies once, and ends on time', async () => {
+        const clock = new ManualClock()
+        const group = rafGroup(tree(0.1), { clock })
+        const results: string[] = []
+        const statuses: string[] = []
+        group.onUpdate(({ status }) => {
+            statuses.push(status)
+        })
+        const run = group
+            .play({ from: { x: 0 }, count: 1, repeat: 3 })
+            .then((r) => results.push(r))
+        statuses.length = 0
+
+        // 0.25 s: runs 1 and 2 elapse, run 3 is at 0.05 s
+        clock.tick(0.25)
+        expect(group.valueAt(0)!.x).toBeCloseTo(50, 6)
+        expect(group.status).toBe('PLAYING')
+        expect(statuses).toEqual(['PLAYING'])
+
+        // four runs of 0.1 s end at 0.4 s
+        clock.tick(0.1)
+        expect(group.status).toBe('PLAYING')
+        clock.tick(0.06)
+        expect(group.status).toBe('ENDED')
+        expect(group.valueAt(0)!.x).toBe(100)
+        await run
+        expect(results).toEqual(['ended'])
+        expect(statuses.filter((s) => s === 'ENDED')).toHaveLength(1)
+    })
+
+    // API.md rafGroup: "`pause()` / `resume()` | Pause a `PLAYING` group";
+    // lifecycle: "`pause()` only acts on `PLAYING`".
+    it('pause() acts only on a PLAYING group', () => {
+        const clock = new ManualClock()
+        const group = rafGroup(tree(), { clock })
+        let notified = 0
+        group.onUpdate(() => {
+            notified++
+        })
+
+        group.pause()
+        expect(group.status).toBe('IDLE')
+
+        group.play({ from: { x: 0 }, count: 1 })
+        clock.tick(0.25)
+        group.pause()
+        expect(group.status).toBe('PAUSED')
+        expect(clock.size).toBe(0)
+        const before = notified
+        group.pause()
+        expect(group.status).toBe('PAUSED')
+        expect(notified).toBe(before)
+
+        group.resume()
+        clock.tick(1)
+        expect(group.status).toBe('ENDED')
+        group.pause()
+        expect(group.status).toBe('ENDED')
+        expect(clock.size).toBe(0)
+    })
+
+    // API.md rafGroup: "`bindAt(index, target, [options])` | Binds one element
+    // to target `index`. Returns an unbind function."
+    it('the unbind returned by bindAt stops the writes, and the index can be bound again', () => {
+        const clock = new ManualClock()
+        const node = ani({
+            to: { translateX: 100 },
+            duration: 1,
+            timing: linear,
+        })
+        const group = rafGroup(node, { clock })
+        const first = { style: {} as Record<string, unknown> }
+        const second = { style: {} as Record<string, unknown> }
+        const unbind = group.bindAt(0, first as unknown as HTMLElement)
+        group.play({ from: { translateX: 0 }, count: 1 })
+        clock.tick(0.25)
+        expect(first.style.transform).toBe('translateX(25px)')
+
+        unbind()
+        clock.tick(0.25)
+        expect(first.style.transform).toBe('translateX(25px)')
+        expect(() => unbind()).not.toThrow()
+
+        group.bindAt(0, second as unknown as HTMLElement)
+        expect(second.style.transform).toBe('translateX(50px)')
+        clock.tick(0.25)
+        expect(second.style.transform).toBe('translateX(75px)')
+        expect(first.style.transform).toBe('translateX(25px)')
+    })
+
+    // API.md "Errors": "Errors stay native: a wrong type is a `TypeError`, a
+    // value out of range a `RangeError`. Each carries `code`" and "Invalid
+    // input throws synchronously and changes nothing"; table:
+    // `ANI_INVALID_CONFIG` is "A wrong ... group `play` config or argument
+    // (`from`, shape, non-finite number, ..., `velocity`, seek time)".
+    describe('invalid play() and seek() input (ANI_INVALID_CONFIG)', () => {
+        const record = () => rafGroup(tree(), { clock: new ManualClock() })
+        const array = () =>
+            rafGroup(ani({ to: [100], duration: 1, timing: linear }), {
+                clock: new ManualClock(),
+            })
+        const cases: readonly [
+            string,
+            () => ReturnType<typeof rafGroup<never>>,
+            unknown,
+        ][] = [
+            ['a config that is not an object', record, null],
+            [
+                'a from() that returns a non-object for a later target',
+                record,
+                { from: (i: number) => (i === 0 ? { x: 0 } : 5), count: 2 },
+            ],
+            [
+                'a from() whose later array has another length',
+                array,
+                { from: (i: number) => (i === 0 ? [0] : [0, 0]), count: 2 },
+            ],
+            [
+                'a non-finite from value',
+                array,
+                { from: [Number.NaN], count: 1 },
+            ],
+            [
+                'a velocity that is not an array or record',
+                record,
+                { from: { x: 0 }, count: 1, velocity: 5 },
+            ],
+            [
+                'a record velocity for an array from',
+                array,
+                { from: [0], count: 1, velocity: { x: 1 } },
+            ],
+            [
+                'a non-finite record velocity',
+                record,
+                { from: { x: 0 }, count: 1, velocity: { x: Number.NaN } },
+            ],
+            [
+                'a non-finite array velocity',
+                array,
+                { from: [0], count: 1, velocity: [Number.NaN] },
+            ],
+            [
+                'a __proto__ property name',
+                record,
+                { from: JSON.parse('{"__proto__": 0, "x": 0}'), count: 1 },
+            ],
+        ]
+
+        it.each(
+            cases
+        )('rejects %s with a TypeError and changes nothing', (_, make, config) => {
+            const group = make()
+            let error: unknown
+            try {
+                group.play(config as never)
+            } catch (caught) {
+                error = caught
+            }
+            expect(error).toBeInstanceOf(TypeError)
+            expect((error as { code?: string }).code).toBe('ANI_INVALID_CONFIG')
+            expect(group.status).toBe('IDLE')
+            expect(group.valueAt(0)).toBeNull()
+        })
+
+        it('rejects a NaN seek time with a RangeError and keeps the time', () => {
+            const clock = new ManualClock()
+            const group = rafGroup(tree(), { clock })
+            group.play({ from: { x: 0 }, count: 1 })
+            clock.tick(0.25)
+            let error: unknown
+            try {
+                group.seek(Number.NaN)
+            } catch (caught) {
+                error = caught
+            }
+            expect(error).toBeInstanceOf(RangeError)
+            expect((error as { code?: string }).code).toBe('ANI_INVALID_CONFIG')
+            expect(group.valueAt(0)!.x).toBeCloseTo(25, 9)
+            expect(group.status).toBe('PLAYING')
+        })
+    })
 })

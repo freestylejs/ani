@@ -742,3 +742,46 @@ describe('Timeline Controller', () => {
         })
     })
 })
+
+// API.md "Errors" (`ANI_INVALID_CONFIG`: a wrong `play` config: shape,
+// `velocity`) and rafTimeline lifecycle: "`play()` throws synchronously for
+// malformed configs (... array/record mismatch, record `timing` missing a
+// property ...). The timeline stays untouched."
+describe('rafTimeline: invalid play() config (ANI_INVALID_CONFIG)', () => {
+    function rejected(run: () => unknown): { error: unknown } {
+        try {
+            run()
+        } catch (error) {
+            return { error }
+        }
+        return { error: undefined }
+    }
+
+    it('rejects a record velocity for an array from', () => {
+        const clock = new ManualClock()
+        const t = rafTimeline(ani({ to: [100], duration: 1, timing: linear }), {
+            clock,
+        })
+        const { error } = rejected(() =>
+            t.play({ from: [0], velocity: { x: 1 } as never })
+        )
+        expect(error).toBeInstanceOf(TypeError)
+        expect((error as { code?: string }).code).toBe('ANI_INVALID_CONFIG')
+        expect(t.status).toBe('IDLE')
+        expect(clock.size).toBe(0)
+    })
+
+    it('rejects an array timing with no function for an animated value', () => {
+        const clock = new ManualClock()
+        const t = rafTimeline(
+            ani({ to: [1, 2], duration: 1, timing: [linear] as never }),
+            { clock }
+        )
+        const { error } = rejected(() => t.play({ from: [0, 0] }))
+        expect(error).toBeInstanceOf(TypeError)
+        expect((error as { code?: string }).code).toBe('ANI_INVALID_CONFIG')
+        expect(t.status).toBe('IDLE')
+        expect(t.value).toBeNull()
+        expect(clock.size).toBe(0)
+    })
+})
