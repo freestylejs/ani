@@ -3,7 +3,7 @@
     "version": "1.0.0",
     "private": true,
     "type": "module",
-    "description": "Tiny, but Powerful Declarative Animation Library.",
+    "description": "Powerful Declarative Animation Library.",
     "keywords": ["animation", "composition", "declarative", "animation engine"],
     "author": "freestyle",
     "license": "MIT",

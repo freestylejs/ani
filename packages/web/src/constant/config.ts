@@ -4,7 +4,7 @@ const prodUrl = process.env.VERCEL_PROD_URL
 
 export const CONFIG = {
     libName: 'Ani',
-    siteName: 'Ani - Tiny, but Powerful Declarative Animation Library.',
+    siteName: 'Ani - Powerful Declarative Animation Library.',
     authorName: 'freestylejs',
     repoUrl: 'https://github.com/freestylejs/ani',
     siteUrl: prodUrl,
