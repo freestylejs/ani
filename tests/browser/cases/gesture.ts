@@ -88,11 +88,45 @@ type Driver = 'paced' | 'timed'
 /**
  * The trace's own times as event timestamps (timed replay) leave only the
  * browser's timestamp coarsening (≤ 0.1 ms per event) between the observed
- * events and the trace: the velocity is the trace's closed form within 1 %
- * (+ 1 px/s).
+ * events and the trace. The timed replay asserts exactly that: every trace
+ * event is delivered, at its position, within the coarsening of its time.
+ * With the release velocity equal to the contract on the delivered events
+ * (checked for both drivers), the chain to the trace's closed form is
+ * complete; the closed form on the exact trace is the unit tests' (traces.ts).
+ *
+ * The velocity itself is not compared with the closed form here: the window
+ * is a cut (§velocity contract, 80 ms), and a trace sample on its boundary
+ * (GT3, GT5: t = 120 with the lift at 200) falls in or out of it with 0.1 ms
+ * of coarsening, which moves the velocity by a whole sample, not by 1 %.
  */
-const TIMED_RELATIVE = 0.01
-const TIMED_ABSOLUTE_PX_S = 1
+const TIMED_POSITION_PX = 0.01
+/** Two coarsened timestamps (the event's and the press's), 0.1 ms each. */
+const TIMED_TIME_MS = 0.2
+
+/** How the delivered events differ from the trace (timed replay). */
+function delivery(trace: PointerTrace, seen: readonly Seen[]): string[] {
+    const samples = trace.samples
+    if (seen.length !== samples.length)
+        return [
+            `${seen.length} events delivered for a trace of ${samples.length}`,
+        ]
+    const t0 = seen[0]!.time
+    const s0 = samples[0]!.time
+    const problems: string[] = []
+    samples.forEach((sample, i) => {
+        const e = seen[i]!
+        const dx = Math.hypot(
+            e.x - (ORIGIN.x + sample.x),
+            e.y - (ORIGIN.y + sample.y)
+        )
+        const dt = Math.abs(e.time - t0 - (sample.time - s0))
+        if (!(dx <= TIMED_POSITION_PX) || !(dt <= TIMED_TIME_MS))
+            problems.push(
+                `event ${i} delivered at (${e.x}, ${e.y}) +${(e.time - t0).toFixed(2)} ms, trace (${ORIGIN.x + sample.x}, ${ORIGIN.y + sample.y}) +${sample.time - s0} ms`
+            )
+    })
+    return problems
+}
 
 async function replay(
     trace: PointerTrace,
@@ -218,18 +252,12 @@ async function replay(
             y: number
         }
         const law = trace.expected
-        const lawOff = Math.hypot(got.x - law.x, got.y - law.y)
-        const lawBound =
-            TIMED_RELATIVE * Math.hypot(law.x, law.y) + TIMED_ABSOLUTE_PX_S
-        if (driver === 'timed' && !(lawOff <= lawBound))
-            problems.push(
-                `release velocity (${got.x.toFixed(2)}, ${got.y.toFixed(2)}) is ${lawOff.toFixed(2)} px/s off the trace's closed form (${law.x.toFixed(2)}, ${law.y.toFixed(2)}); bound ${lawBound.toFixed(2)}`
-            )
+        if (driver === 'timed') problems.push(...delivery(trace, seen))
         if (problems.length > 0)
             throw new Error(`${trace.name}: ${problems.join('; ')}`)
         const label =
             driver === 'timed'
-                ? `= trace closed form (${law.x.toFixed(1)}, ${law.y.toFixed(1)}) within ${lawBound.toFixed(1)} px/s [timed replay]`
+                ? `the trace delivered exactly (positions ${TIMED_POSITION_PX} px, times ${TIMED_TIME_MS} ms); unit closed form (${law.x.toFixed(1)}, ${law.y.toFixed(1)}) [timed replay]`
                 : `trace law (${law.x.toFixed(1)}, ${law.y.toFixed(1)}) [proxy, paced replay]`
         return `${trace.name}: ${seen.length} events, v=(${got.x.toFixed(1)}, ${got.y.toFixed(1)}) px/s = contract on observed events; ${label}`
     }
