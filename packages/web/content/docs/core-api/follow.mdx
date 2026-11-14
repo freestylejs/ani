@@ -76,7 +76,7 @@ element.addEventListener("pointerup", () => {
 -   The promise of `set` resolves `'ended'` when the spring settles, `'interrupted'` when a later `set` / `jump` replaces the motion and `'disposed'` after `dispose()`. A `set` to the current target while idle resolves `'ended'` at once.
 -   `jump(partial)`: value and target change at once, velocity is `0`, status is `IDLE`. Bound targets are written and listeners notified synchronously; a pending `set` resolves `'interrupted'`.
 -   `status` is `PLAYING` while moving and `IDLE` before any motion and once settled. A moving follower adds one clock subscription, an idle one none.
--   `spring` is `{ m, k, c, tolerance? }`, validated like `a.timing.dynamicSpring` (`RangeError`). The default is `{ m: 1, k: 170, c: 26 }`.
+-   `spring` is `{ m, k, c, tolerance? }`, validated like `a.timing.dynamicSpring`: a number out of range is a `RangeError`, a value that is not a number a `TypeError` (code `ANI_INVALID_NODE`). The default is `{ m: 1, k: 170, c: 26 }`.
 -   `bind(target, [{ resolver }])` writes the value in the commit phase (changed declarations only) and writes the current value at once, also before any motion.
 -   `onUpdate` listeners get one `{ state, status }` frame per clock frame while moving (commit phase), plus the synchronous notification of `jump`.
 -   `dispose()` stops the motion and drops bindings and listeners. Later `set` calls resolve `'disposed'`, `jump` does nothing. It is idempotent; `disposed` reads `true` afterwards.

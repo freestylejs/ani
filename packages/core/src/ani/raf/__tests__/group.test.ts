@@ -421,10 +421,33 @@ describe('rafGroup', () => {
                 { from: (i: number) => (i === 0 ? { x: 0 } : 5), count: 2 },
                 TypeError,
             ],
+            // API.md "Errors": a count that differs is a RangeError, a
+            // structure that differs a TypeError
             [
-                'a from() whose later array has another length',
+                'a from() whose later array has another length (a count)',
                 array,
                 { from: (i: number) => (i === 0 ? [0] : [0, 0]), count: 2 },
+                RangeError,
+            ],
+            [
+                'a from() that returns a record for an array target (a structure)',
+                array,
+                { from: (i: number) => (i === 0 ? [0] : { x: 0 }), count: 2 },
+                TypeError,
+            ],
+            [
+                'a from() that returns an array for a record target (a structure)',
+                record,
+                { from: (i: number) => (i === 0 ? { x: 0 } : [0]), count: 2 },
+                TypeError,
+            ],
+            [
+                'a from() whose later record has another key set (a structure)',
+                record,
+                {
+                    from: (i: number) => (i === 0 ? { x: 0 } : { x: 0, y: 1 }),
+                    count: 2,
+                },
                 TypeError,
             ],
             [

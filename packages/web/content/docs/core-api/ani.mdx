@@ -38,8 +38,8 @@ The `ani` function is a **"leaf" node in the animation tree**, meaning it doesn'
 
 #### Validation
 
--   `duration` must be a finite number `>= 0` (seconds). Anything else throws a `RangeError` when the node is created.
--   `to` values must be finite numbers. Non-finite values throw a `TypeError` when you call `play()` on a timeline.
+-   `duration` must be a finite number `>= 0` (seconds): a number out of range throws a `RangeError`, a value that is not a number a `TypeError`, when the node is created.
+-   `to` must be an array or a record of finite numbers: a `to` that is not an object, or a member that is not a number, throws a `TypeError`; a non-finite member a `RangeError`, also when the node is created.
 -   Every property in `to` must exist in the `from` passed to `play()`.
 
 #### Timing

@@ -786,6 +786,35 @@ describe('rafTimeline: invalid play() config (ANI_INVALID_CONFIG)', () => {
     })
 })
 
+// API.md "Errors": a count that differs is a `RangeError`, a structure that
+// differs (array vs record, another key set, another lane count between a
+// segment and `from`) a `TypeError`. The count rule is `keyframes` /
+// `durations` against the nodes and a group `from` array against the target
+// count (group.test.ts).
+describe('rafTimeline: a structure that differs is a TypeError (ANI_INVALID_CONFIG)', () => {
+    it.each([
+        ['an array to with a record from', { to: [1] }, { x: 0 }],
+        ['a record to with an array from', { to: { x: 1 } }, [0]],
+        ['an array to with another lane count than from', { to: [1] }, [0, 0]],
+        ['a property missing from from', { to: { x: 1, y: 1 } }, { x: 0 }],
+    ])('rejects %s', (_, props, from) => {
+        const t = rafTimeline(
+            ani({ ...props, duration: 1, timing: timing.linear() } as never),
+            { clock: new ManualClock() }
+        )
+        let caught: unknown
+        try {
+            t.play({ from: from as never })
+        } catch (error) {
+            caught = error
+        }
+        expect(caught).toBeInstanceOf(TypeError)
+        expect(caught).not.toBeInstanceOf(RangeError)
+        expect((caught as { code?: string }).code).toBe('ANI_INVALID_CONFIG')
+        expect(t.status).toBe('IDLE')
+    })
+})
+
 // API.md "Errors": a wrong type is a `TypeError`, a value out of range a
 // `RangeError`; `ANI_INVALID_CONFIG` covers a wrong `play` config (`keyframes`,
 // `durations`) and the seek time; invalid input throws synchronously and

@@ -350,9 +350,13 @@ function lastExit(
  */
 export function spring(options: SpringOptions): Spring {
     if (typeof options !== 'object' || options === null) {
-        throw invalid(
-            `spring options must be an object, received ${String(options)}.`,
-            options
+        // a container that is not an object is a wrong type, whatever it is
+        throw createAniError(
+            TypeError,
+            'ANI_INVALID_CONFIG',
+            __ANI_DEV__
+                ? `[ani] spring options must be an object, received ${String(options)}.`
+                : ''
         )
     }
     const duration = options.duration
@@ -426,9 +430,12 @@ export function settleTime(
         s === null ||
         typeof s.settleTime !== 'function'
     ) {
-        throw invalid(
-            `settleTime requires a Spring from physics.spring(), received ${String(s)}.`,
-            s
+        throw createAniError(
+            TypeError,
+            'ANI_INVALID_CONFIG',
+            __ANI_DEV__
+                ? `[ani] settleTime requires a Spring from physics.spring(), received ${String(s)}.`
+                : ''
         )
     }
     return s.settleTime(x0, v0, tolerance)

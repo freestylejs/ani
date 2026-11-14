@@ -115,6 +115,9 @@ The same gesture without the bindings, for adapters that already receive the eve
 range. `rubberBand(distance, limit)` is `limit · d / (limit + |d|)`: odd, monotone, bounded by
 `limit`, slope 1 at the edge; it throws `RangeError` on a non-finite distance or a non-positive
 limit.
+Both functions throw `RangeError` for any argument that is not a finite number, a wrong type (a string)
+included: the package has no core dependency and deliberately keeps its own rule instead of core's
+`TypeError` / `RangeError` split.
 
 ## Status
 

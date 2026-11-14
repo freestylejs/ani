@@ -109,7 +109,10 @@ Layers merge by kind, outermost first: a layer that names `type: 'spring'`, `tim
 | `engine` | `'raf'` | `'waapi'` runs flat position moves as compositor animations, smooth while the main thread is blocked. Requirements below. |
 
 Invalid options throw a `TypeError` or `RangeError` with the code `ANI_INVALID_OPTIONS`, from
-`createLayoutGroup`, `add`, `set` or `take`, never inside a frame.
+`createLayoutGroup`, `add`, `set` or `take`, never inside a frame. The same code is thrown for
+invalid `viewTransition` / `retimeViewTransition` motion, `layoutRuntime.setMode` and
+`onDiagnostic` arguments, and, from `@freestylejs/ani-react/layout`, a `useLayoutDrive().take` that
+no scope can serve.
 
 ### `engine: 'waapi'`
 

@@ -263,12 +263,23 @@ function readFrom(
     }
     const values = new Array<number>(laneCount)
     if (keys === null) {
-        if (!Array.isArray(from) || from.length !== laneCount) {
+        if (!Array.isArray(from)) {
+            // a structure that differs (a record for an array target): TypeError
             throw createAniError(
                 TypeError,
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__
                     ? `[Group] \`from\` of target ${index} must be an array of ${laneCount} numbers like the first target.`
+                    : ''
+            )
+        }
+        if (from.length !== laneCount) {
+            // a count that differs: RangeError
+            throw createAniError(
+                RangeError,
+                'ANI_INVALID_CONFIG',
+                __ANI_DEV__
+                    ? `[Group] \`from\` of target ${index} must be an array of ${laneCount} numbers like the first target, received ${from.length}.`
                     : ''
             )
         }
