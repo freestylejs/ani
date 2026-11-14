@@ -1,23 +1,9 @@
-/** Pure product interaction policy. No DOM, clock or replacement animation engine. */
+/**
+ * The iOS beds' product interaction policy. No DOM, clock or replacement
+ * animation engine. The generic gesture math is `@freestylejs/ani-gesture`.
+ */
+import { finiteClamp, rubberBand } from '@freestylejs/ani-gesture'
 import type { LayoutMotion } from '@freestylejs/ani-layout'
-
-export function finiteClamp(value: number, min: number, max: number): number {
-    if (![value, min, max].every(Number.isFinite) || min > max) {
-        throw new RangeError(
-            'Expected a finite value and ordered finite bounds.'
-        )
-    }
-    return Math.max(min, Math.min(max, value))
-}
-
-export function rubberBand(distance: number, limit: number): number {
-    if (!Number.isFinite(distance) || !Number.isFinite(limit) || limit <= 0) {
-        throw new RangeError(
-            'Elastic distance must be finite and its limit positive.'
-        )
-    }
-    return (limit * distance) / (limit + Math.abs(distance))
-}
 
 export function sliderPose(raw: number, height: number, maxPull = 20) {
     if (!Number.isFinite(height) || height <= 0)
@@ -26,53 +12,6 @@ export function sliderPose(raw: number, height: number, maxPull = 20) {
     const pull = rubberBand((value - raw) * height, maxPull)
     const amount = Math.abs(pull) / maxPull
     return { value, pull, sx: 1 - 0.08 * amount, sy: 1 + 0.08 * amount }
-}
-
-export interface PointerSample {
-    readonly x: number
-    readonly y: number
-    readonly time: number
-}
-
-const SAMPLE_WINDOW_MS = 80
-const MIN_SAMPLE_SPAN_MS = 8
-const MAX_SAMPLES = 32
-
-/** Bound memory and reject non-monotone/coalesced duplicates, using event time only. */
-export function recordSample(
-    samples: PointerSample[],
-    sample: PointerSample
-): void {
-    if (![sample.x, sample.y, sample.time].every(Number.isFinite)) return
-    const last = samples.at(-1)
-    if (last && sample.time < last.time) return
-    // Coalesced / final-up events may share a timer-resolution bucket. Keep
-    // the latest position without manufacturing a zero-duration velocity.
-    if (last && sample.time === last.time) samples[samples.length - 1] = sample
-    else samples.push(sample)
-    while (
-        samples.length > 1 &&
-        samples[0]!.time < sample.time - SAMPLE_WINDOW_MS
-    )
-        samples.shift()
-    if (samples.length > MAX_SAMPLES)
-        samples.splice(0, samples.length - MAX_SAMPLES)
-}
-
-export function sampleVelocity(samples: readonly PointerSample[]): {
-    x: number
-    y: number
-} {
-    const last = samples.at(-1)
-    const first =
-        last &&
-        samples.find((sample) => {
-            const span = last.time - sample.time
-            return span >= MIN_SAMPLE_SPAN_MS && span <= SAMPLE_WINDOW_MS
-        })
-    if (!first || !last) return { x: 0, y: 0 }
-    const seconds = (last.time - first.time) / 1000
-    return { x: (last.x - first.x) / seconds, y: (last.y - first.y) / seconds }
 }
 
 /** Product snap policy, not a recovered private Motion implementation. */

@@ -1,6 +1,8 @@
 'use client'
 
+import { finiteClamp } from '@freestylejs/ani-gesture'
 import { useFollow } from '@freestylejs/ani-react'
+import { usePointerDrag } from '@freestylejs/ani-react/gesture'
 import {
     type KeyboardEvent,
     type ReactNode,
@@ -10,7 +12,7 @@ import {
     useState,
 } from 'react'
 import { Glyph, type GlyphName } from './device'
-import { finiteClamp, swipeRelease } from './interaction_math'
+import { swipeRelease } from './interaction_math'
 import {
     ActionIcon,
     type ActionIconName,
@@ -18,7 +20,6 @@ import {
     type IosMotionProps,
     useCommitEffect,
 } from './shared'
-import { usePointerDrag } from './use_pointer_drag'
 
 export interface IosSwipeAction {
     readonly id: string

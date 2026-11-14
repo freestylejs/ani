@@ -10,31 +10,6 @@ async function math() {
 }
 
 describe('iOS interaction math (independent of DOM/animation)', () => {
-    it('clamps finite values and rejects a corrupt external range', async () => {
-        const { finiteClamp } = await math()
-        expect(finiteClamp(0.4, 0, 1)).toBe(0.4)
-        expect(finiteClamp(-2, 0, 1)).toBe(0)
-        expect(finiteClamp(2, 0, 1)).toBe(1)
-        for (const value of [Number.NaN, Infinity, -Infinity]) {
-            expect(() => finiteClamp(value, 0, 1)).toThrow(RangeError)
-        }
-        expect(() => finiteClamp(0, 1, 0)).toThrow(RangeError)
-    })
-
-    it('rubber band is odd, continuous, monotone and bounded, never a linear runaway', async () => {
-        const { rubberBand } = await math()
-        expect(rubberBand(0, 20)).toBe(0)
-        expect(rubberBand(20, 20)).toBe(10)
-        let previous = 0
-        for (const d of [0.001, 1, 5, 20, 100, 1e6]) {
-            const x = rubberBand(d, 20)
-            expect(x).toBeGreaterThan(previous)
-            expect(x).toBeLessThan(20)
-            expect(rubberBand(-d, 20)).toBe(-x)
-            previous = x
-        }
-    })
-
     it('slider returns semantic bounds while its separate elastic pose stretches', async () => {
         const { sliderPose } = await math()
         expect(sliderPose(0.5, 225)).toEqual({
@@ -54,22 +29,6 @@ describe('iOS interaction math (independent of DOM/animation)', () => {
         expect(above.sx).toBe(below.sx)
         expect(above.sy).toBe(below.sy)
         expect(above.pull).toBe(-below.pull)
-    })
-
-    it('recent velocity ignores stale, duplicate and non-monotone samples', async () => {
-        const { recordSample, sampleVelocity } = await math()
-        const samples: Array<{ x: number; y: number; time: number }> = []
-        recordSample(samples, { x: 0, y: 0, time: 100 })
-        recordSample(samples, { x: 0, y: 20, time: 120 })
-        recordSample(samples, { x: 0, y: 20, time: 120 })
-        recordSample(samples, { x: 999, y: 999, time: 110 })
-        expect(samples).toHaveLength(2)
-        expect(sampleVelocity(samples)).toEqual({ x: 0, y: 1000 })
-        recordSample(samples, { x: 0, y: 20, time: 300 })
-        expect(sampleVelocity(samples)).toEqual({ x: 0, y: 0 })
-        for (let i = 0; i < 1000; i++)
-            recordSample(samples, { x: i, y: 20, time: 301 + i })
-        expect(samples.length).toBeLessThanOrEqual(32)
     })
 
     it('swipe releases select a side or retract; a projected fling alone cannot commit', async () => {

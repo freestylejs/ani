@@ -1,8 +1,8 @@
 'use client'
 
 import type { Clock } from '@freestylejs/ani-core'
+import { finiteClamp } from '@freestylejs/ani-gesture'
 import { type SVGProps, useEffect, useLayoutEffect, useRef } from 'react'
-import { finiteClamp } from './interaction_math'
 
 export interface IosMotionProps {
     readonly clock?: Clock | undefined
