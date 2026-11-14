@@ -48,5 +48,25 @@
             "gzip": 79082,
             "brotli": 69347
         }
+    },
+    "gesture": {
+        "measured": {
+            "gzip": 1781,
+            "brotli": 1611
+        },
+        "budget": {
+            "gzip": 1835,
+            "brotli": 1660
+        }
+    },
+    "react-gesture": {
+        "measured": {
+            "gzip": 1645,
+            "brotli": 1485
+        },
+        "budget": {
+            "gzip": 1695,
+            "brotli": 1530
+        }
     }
 }

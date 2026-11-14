@@ -75,9 +75,20 @@ export const PACKAGES: readonly PackedPackage[] = [
     {
         dir: 'react',
         name: '@freestylejs/ani-react',
-        entries: [dual('', 'index'), dual('/layout', 'layout')],
+        entries: [
+            dual('', 'index'),
+            dual('/layout', 'layout'),
+            dual('/gesture', 'gesture'),
+        ],
         peers: { react: '^19.2.1', 'react-dom': '^19.2.1' },
         dev: true,
+    },
+    {
+        dir: 'gesture',
+        name: '@freestylejs/ani-gesture',
+        entries: [dual('', 'index')],
+        peers: {},
+        dev: false,
     },
     {
         dir: 'vue',

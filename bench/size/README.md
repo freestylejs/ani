@@ -2,9 +2,11 @@
 
 Decision O4: size gates real consumer bundles, ratchet-only.
 
-Five entries (`measure.ts`): `core-raf-minimal` (`ani`, `rafTimeline`), `layout`
+Seven entries (`measure.ts`): `core-raf-minimal` (`ani`, `rafTimeline`), `layout`
 (`createLayoutGroup`, `createPresence`), `react-layout` (`@freestylejs/ani-react/layout`),
-`adapter-react` (`useAni`, `useTimeline`) and `everything` (core, layout and react/layout).
+`adapter-react` (`useAni`, `useTimeline`), `gesture` (`createPointerSession`,
+`createVelocityEstimator`), `react-gesture` (`@freestylejs/ani-react/gesture`) and `everything`
+(core, layout and react/layout).
 Each is bundled by esbuild from the built packages (`pnpm build` first), minified, browser
 platform, the production condition (no `development`), React external. gzip (level 9) and
 brotli (quality 11) are measured; both must fit the entry's budget in `budget.json`.

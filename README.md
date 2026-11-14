@@ -10,7 +10,8 @@ Ani is a declarative animation library. You describe an animation once as an imm
 | :--- | :--- |
 | `@freestylejs/ani-core` | The engine: animation nodes, timelines, clock. |
 | `@freestylejs/ani-layout` | Layout animation, presence and View Transitions, with a direct-manipulation drive. |
-| `@freestylejs/ani-react` | React hooks (and `@freestylejs/ani-react/layout`). |
+| `@freestylejs/ani-gesture` | Pointer-gesture ownership and the release-velocity contract. |
+| `@freestylejs/ani-react` | React hooks (and `@freestylejs/ani-react/layout`, `@freestylejs/ani-react/gesture`). |
 | `@freestylejs/ani-vue` | Vue composables. |
 | `@freestylejs/ani-solid` | Solid primitives. |
 | `@freestylejs/ani-svelte` | Svelte actions and stores. |

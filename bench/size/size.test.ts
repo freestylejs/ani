@@ -25,12 +25,14 @@ async function sizes(): Promise<Record<string, Size>> {
     return out
 }
 
-test('the five real-consumer entries are budgeted', () => {
+test('the real-consumer entries (O4) and the gesture entries (4.A) are budgeted', () => {
     assert.deepEqual(SCENARIOS.map((s) => s.name).sort(), [
         'adapter-react',
         'core-raf-minimal',
         'everything',
+        'gesture',
         'layout',
+        'react-gesture',
         'react-layout',
     ])
     assert.deepEqual(
