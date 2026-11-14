@@ -34,9 +34,9 @@ function output(
     const lines = [
         `qualification provenance; revision=abc123; artifact=${options.artifact ?? 'packed tarballs installed in /tmp/consumer'}; mode=production; frame_rate=${options.frame ?? (rate === 'native' ? 'native browser rAF' : `simulated ${rate} Hz (timer-driven rAF replacement, not display presentation)`)}; browser=chromium 140; os=darwin arm64; load1=1`,
     ]
-    for (let i = 0; i < (options.beds ?? 6); i++) {
+    for (let i = 0; i < (options.beds ?? 9); i++) {
         // the last bed is the layout-drive drag, the release metric's source
-        const drive = i === (options.beds ?? 6) - 1 && options.drive !== false
+        const drive = i === (options.beds ?? 9) - 1 && options.drive !== false
         const data = {
             bed: drive ? 'drag-reorder' : `bed${i}`,
             scene: 's',
@@ -56,14 +56,14 @@ function output(
         )
     }
     lines.push(
-        `${options.beds ?? 6} passed, 0 failed, 0 known failures, 0 skipped (1.0 s)`
+        `${options.beds ?? 9} passed, 0 failed, 0 known failures, 0 skipped (1.0 s)`
     )
     return lines.join('\n')
 }
 
-test('a report of six beds with 30 samples, packed, with the layout-drive release metric, passes', () => {
+test('a report of nine beds with 30 samples, packed, with the layout-drive release metric, passes', () => {
     const run = parseRun(output(), 'chromium', 'native')
-    assert.equal(run.cases.length, 6)
+    assert.equal(run.cases.length, 9)
     assert.deepEqual(validate(run), [])
     assert.deepEqual(
         validate(parseRun(output({ rate: 120 }), 'chromium', 120)),
@@ -115,7 +115,7 @@ test('negative control: a source-bundle run, a failed case and too few beds fail
         validate(parseRun(output({ beds: 4 }), 'chromium', 'native')).join(
             '\n'
         ),
-        /4 beds measured, need 6/
+        /4 beds measured, need 9/
     )
 })
 

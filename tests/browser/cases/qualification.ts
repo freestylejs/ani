@@ -5,7 +5,10 @@ import {
     CREATOR_APPS,
     IosAppFolder,
 } from '../../../packages/web/src/components/ios/ios_app_folder'
+import { IosAppStore } from '../../../packages/web/src/components/ios/ios_app_store'
+import { IosMessagesMenu } from '../../../packages/web/src/components/ios/ios_messages_menu'
 import { IosSwipeActions } from '../../../packages/web/src/components/ios/ios_swipe_actions'
+import { STORE_ITEMS } from '../../../packages/web/src/components/ios/store_shared'
 import {
     DragFixture,
     SwitchFixture,
@@ -107,6 +110,8 @@ export const caseTimeouts: Record<string, number> = {
     BED_APP_FOLDER: 120_000,
     BED_SWIPE_RELEASE: 120_000,
     BED_DRAG_REORDER: 120_000,
+    BED_APP_STORE: 120_000,
+    BED_MESSAGES_MENU: 240_000,
 }
 
 interface Metric {
@@ -380,13 +385,16 @@ function labStage(): HTMLElement {
     return document.body
 }
 
-function labScene(id: string, children: ReturnType<typeof h>) {
+function labScene(id: string, children: ReturnType<typeof h>, light = false) {
     return h(
         'main',
         { className: 'ios-lab-isolated', 'data-ios-lab': 'isolated' },
         h(
             'div',
-            { className: 'ios-lab-scene is-dark', 'data-ios-scene': id },
+            {
+                className: `ios-lab-scene ${light ? 'is-light' : 'is-dark'}`,
+                'data-ios-scene': id,
+            },
             children
         )
     )
@@ -768,6 +776,247 @@ export async function BED_DRAG_REORDER(): Promise<string> {
                 'engine=layout drive (take/move/release): the authoritative release_to_first_moving_frame source',
             ],
         })
+    } finally {
+        view.dispose()
+    }
+}
+
+/* ───────── beds 7 to 9: the 4.D iOS beds (App Store, Messages menu; the folder is bed 4) ───────── */
+
+/** Bed 7: the App Store: open a card (shared layout, presence), close it by its button. */
+export async function BED_APP_STORE(): Promise<string> {
+    labStage()
+    const view = mountRoot()
+    try {
+        const fills = ['#5b8def', '#f29d4b', '#58b368', '#c75fd1', '#e5534b']
+        const items = STORE_ITEMS.map((item, i) => ({
+            ...item,
+            imageSrc: svgImage(
+                item.imageWidth ?? 800,
+                item.imageHeight ?? 1000,
+                fills[i % fills.length]!
+            ),
+        }))
+        await view.render(
+            labScene(
+                'app-store',
+                h(IosAppStore, {
+                    items,
+                    avatarSrc: svgImage(64, 64, '#8e8e93'),
+                }),
+                true
+            )
+        )
+        await nextFrame()
+        const root = action(view, '[data-ios-store]')
+        return await clickTrials({
+            bed: 'app-store',
+            scene: 'IosAppStore: open the first card (its close button returns it to rest)',
+            root,
+            target: () => action(view, '[data-store-card]'),
+            reset: async () => {
+                action(view, '[data-store-close]').click()
+                await settle(root)
+            },
+        })
+    } finally {
+        view.dispose()
+    }
+}
+
+/**
+ * Bed 8: the Messages context menu. Three input-to-write metrics through one
+ * trial: the context-menu key (keyboard open: event to first DOM write), a
+ * real-mouse drag onto an item after a real 450 ms hold (the highlight's
+ * event to first DOM write), and the release on an item (release to first DOM
+ * write, and to the first frame the bubble leaves the lifted copy's box: the
+ * layout handoff's release). The hold is bed policy, a timer, not a measured
+ * input: the long press itself has no input event of its own to time.
+ */
+export async function BED_MESSAGES_MENU(): Promise<string> {
+    labStage()
+    const view = mountRoot()
+    try {
+        await view.render(
+            labScene(
+                'messages',
+                h(IosMessagesMenu, { onChoose: () => undefined }),
+                true
+            )
+        )
+        await nextFrame()
+        const root = action(view, '[data-ios-messages]')
+        const bubble = () => action(view, '[data-message-bubble="m3"]')
+        const sheet = () => action(view, '[data-messages-sheet]')
+        const keyOpen: number[] = []
+        const highlight: number[] = []
+        const releaseWrite: number[] = []
+        const releaseMoving: number[] = []
+        const intervals: number[] = []
+        const firstWrite = (watch: HTMLElement) => {
+            const state: { at: number | null } = { at: null }
+            const observer = new MutationObserver((records) => {
+                if (state.at === null && records.length > 0)
+                    state.at = performance.now()
+            })
+            observer.observe(watch, {
+                subtree: true,
+                attributes: true,
+                childList: true,
+            })
+            return {
+                read: () => {
+                    observer.takeRecords()
+                    observer.disconnect()
+                    return state.at
+                },
+            }
+        }
+        const finite = (value: number, label: string) => {
+            if (!(value >= 0 && value < 1000))
+                throw new Error(`invalid ${label} latency ${value}`)
+            return value
+        }
+        for (let trial = 0; trial < TRIALS; trial++) {
+            // keyboard: the context-menu key opens the menu
+            await settle(root)
+            const target = bubble()
+            target.focus({ preventScroll: true })
+            let keyStamp = Number.NaN
+            target.addEventListener(
+                'keydown',
+                (event) => {
+                    keyStamp = inputStamp(event)
+                },
+                { capture: true, once: true }
+            )
+            const opened = firstWrite(root)
+            target.dispatchEvent(
+                new KeyboardEvent('keydown', {
+                    key: 'ContextMenu',
+                    bubbles: true,
+                    cancelable: true,
+                })
+            )
+            const frames = await timestamps(14)
+            const openWrite = opened.read()
+            if (openWrite === null)
+                throw new Error(
+                    `trial ${trial}: the context-menu key wrote nothing`
+                )
+            keyOpen.push(finite(openWrite - keyStamp, 'key-to-DOM'))
+            intervals.push(...intervalsOf(frames))
+            sheet().dispatchEvent(
+                new KeyboardEvent('keydown', {
+                    key: 'Escape',
+                    bubbles: true,
+                    cancelable: true,
+                })
+            )
+            await settle(root)
+
+            // pointer: hold, drag onto Copy, release
+            const box = bubble().getBoundingClientRect()
+            await window.aniPointerInput(
+                'move',
+                box.left + box.width / 2,
+                box.top + box.height / 2
+            )
+            await window.aniPointerInput('down')
+            await new Promise((done) => setTimeout(done, 520))
+            await settle(root)
+            const copy = action(view, '[data-menu-item="action:copy"]')
+            const c = copy.getBoundingClientRect()
+            let moveStamp = Number.NaN
+            window.addEventListener(
+                'pointermove',
+                (event) => {
+                    moveStamp = inputStamp(event)
+                },
+                { capture: true, once: true }
+            )
+            const moved = firstWrite(root)
+            await window.aniPointerInput(
+                'move',
+                c.left + c.width / 2,
+                c.top + c.height / 2
+            )
+            for (
+                let wait = 0;
+                wait < 6 && !copy.hasAttribute('data-highlighted');
+                wait++
+            )
+                await nextFrame()
+            const moveWrite = moved.read()
+            if (moveWrite === null)
+                throw new Error(
+                    `trial ${trial}: the drag onto Copy wrote nothing`
+                )
+            highlight.push(finite(moveWrite - moveStamp, 'drag-to-DOM'))
+            await timestamps(2)
+
+            let upStamp = Number.NaN
+            // the write observer starts inside the pointerup's capture phase, so a
+            // late write of something still settling cannot count as the release's
+            let released: ReturnType<typeof firstWrite> | null = null
+            window.addEventListener(
+                'pointerup',
+                (event) => {
+                    upStamp = inputStamp(event)
+                    released = firstWrite(root)
+                },
+                { capture: true, once: true }
+            )
+            const lifted = action(view, '[data-message-lifted]')
+            const held = lifted.getBoundingClientRect()
+            await window.aniPointerInput('up')
+            let firstMoving: number | null = null
+            const afterFrames: number[] = []
+            for (let frame = 0; frame < 14; frame++) {
+                const at = await nextFrame()
+                afterFrames.push(at)
+                // the bubble returns to the list; until then the lifted copy holds
+                const live =
+                    view.host.querySelector<HTMLElement>(
+                        '[data-message-bubble="m3"]'
+                    ) ?? lifted
+                const now = live.getBoundingClientRect()
+                if (
+                    firstMoving === null &&
+                    Math.hypot(now.left - held.left, now.top - held.top) > 0.05
+                )
+                    firstMoving = at
+            }
+            const releaseAt =
+                (released as ReturnType<typeof firstWrite> | null)?.read() ??
+                null
+            if (releaseAt === null)
+                throw new Error(`trial ${trial}: the release wrote nothing`)
+            if (firstMoving === null)
+                throw new Error(
+                    `trial ${trial}: nothing moved after the release`
+                )
+            releaseWrite.push(finite(releaseAt - upStamp, 'release-to-DOM'))
+            releaseMoving.push(
+                finite(firstMoving - upStamp, 'release-to-moving')
+            )
+            intervals.push(...intervalsOf(afterFrames))
+        }
+        return record(
+            'messages-menu',
+            'IosMessagesMenu: ContextMenu key; real-mouse hold 520 ms, drag onto Copy, release',
+            {
+                event_to_first_dom_write_ms: metric(keyOpen),
+                drag_highlight_to_first_dom_write_ms: metric(highlight),
+                release_to_first_dom_write_ms: metric(releaseWrite),
+                release_to_first_moving_frame_ms: metric(releaseMoving),
+                frame_interval_ms: metric(intervals),
+            },
+            [
+                'event_to_first_dom_write=the ContextMenu keydown (synthetic) to the first write; the 450 ms long-press hold is a bed timer and not measured',
+                'engine=layout shared element handoff plus presence (no drive): the release metric is the bubble leaving the lifted copy box, not the layout drive source',
+            ]
+        )
     } finally {
         view.dispose()
     }
