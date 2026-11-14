@@ -49,6 +49,7 @@ import {
 } from './dom'
 import { carriesDrawnVelocity, originVelocity } from './drawn_velocity'
 import { DriveOutcome } from './drive_outcome'
+import { enclosingFades, type FadeNode } from './fade_nesting'
 import { layoutFault } from './fault'
 import {
     hasDOM,
@@ -2435,6 +2436,53 @@ export function createLayoutGroup(
             x: originX - mx * dx - (now.fx * rect.w - was.fx * last.w) / sx,
             y: originY - my * dy - (now.fy * rect.h - was.fy * last.h) / sy,
         }
+    }
+
+    /**
+     * §5.8 Nested pairs: a pair that starts inside a fading pair (its lead in
+     * that pair's lead, its followers in that pair's followers) takes the
+     * enclosing pair's fade clock, so the multiplied layers keep coverage 1.
+     */
+    function alignNestedFades(
+        list: readonly Participant[],
+        parents: readonly number[],
+        index: ReadonlyMap<Participant, number>,
+        actions: readonly {
+            readonly kind: string
+            readonly fadeLead?: boolean
+        }[]
+    ): void {
+        let nested = false
+        const nodes: FadeNode[] = list.map((p, i) => {
+            const fade = p.drive?.fade
+            const role = fade && !fadeEnded(fade) ? fade.role : null
+            const action = actions[i]!
+            const fresh =
+                role === 'lead' &&
+                action.kind === 'track' &&
+                action.fadeLead === true
+            if (fresh && parents[i]! >= 0) nested = true
+            const lead = p.drive?.kind === 'follow' ? p.drive.lead : null
+            return {
+                parent: parents[i]!,
+                role,
+                leadOf: lead ? (index.get(lead) ?? -1) : -1,
+                fresh,
+            }
+        })
+        if (!nested) return
+        enclosingFades(nodes).forEach((clock, i) => {
+            if (clock < 0) return
+            const d = list[i]!.drive
+            const from = list[clock]!.drive?.fade
+            if (!d?.fade || !from) return
+            d.fade = {
+                ...d.fade,
+                elapsed: from.elapsed,
+                origin: from.origin,
+                law: from.law,
+            }
+        })
     }
 
     /** The capture read phase's rect read for one held element (§5.10, §4.5). */
@@ -7618,6 +7666,7 @@ export function createLayoutGroup(
                 }
             }
         })
+        alignNestedFades(list, parents, index, actions)
 
         // the frame: every driven node and its participant ancestors; a
         // follower's lead stays in the frame even after it settles, so the

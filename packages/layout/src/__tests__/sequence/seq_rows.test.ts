@@ -237,6 +237,18 @@ describe('engine findings fixed in P2 (2.A rows, feat/ani-pg-p2f)', () => {
             ['capture'],
             ['flush'],
         ]))
+    // a nested pair takes its enclosing pair's fade clock (§5.8)
+    it('F16: a handoff whose nested rider re-plans keeps pair coverage through a long first frame', () =>
+        row('K3', [
+            ['capture'],
+            ['c.centred', 'L0p'],
+            ['flush'],
+            ['f60'],
+            ['capture'],
+            ['handoff', 'L0'],
+            ['flush'],
+            ['jank'],
+        ]))
     // an ended presence exit still leaves until unmounted (§6)
     it("F2: a reduced-motion handoff flushed after the old lead's exit ended pairs it as the follower", () =>
         row('K3', [

@@ -820,6 +820,14 @@ the same keep test applies (§10).
   `out(p) = clamp((p − 0.5) / 0.45, 0, 1)`. The lead draws `L = from_L + (1 − from_L)·in(p)` and the
   follower draws `F = from_F·(1 − out(p))`. A new handoff starts with `from_L = 0` and `from_F = 1`,
   so an opaque new pair has source-over coverage `1 − (1 − L)(1 − F) = 1` at every frame.
+- **Nested pairs.** Opacities multiply down the tree, so a pair whose lead is inside another
+  pair's lead and whose followers are inside that pair's followers is drawn at `L_inner·L_outer`
+  over `F_inner·F_outer`. A pair that starts while such an enclosing pair fades takes the
+  enclosing pair's fade clock (its lead's law, time origin and elapsed time) instead of its own
+  lead's: both `in` phases then complete before either `out` phase begins, and the pair's coverage
+  stays 1 whatever the first frame's length (a nested lead moving at the flush would otherwise
+  advance its fade by that frame's `dt` while the enclosing pair starts from rest, §4.5). Its own
+  `from` values are kept; a fade already running is never re-timed.
 - **Inert follower.** The exiting follower is set `inert` from the crossfade's first frame and
   restored byte-identically if it re-enters (reversal) or when presence unmounts it (§6, §8).
 - **Reversal.** When the new lead is the follower of the running crossfade (a menu reopened while it
