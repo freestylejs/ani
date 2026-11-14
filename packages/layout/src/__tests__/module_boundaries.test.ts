@@ -18,6 +18,13 @@ const PURE = [
     'drawn_velocity',
 ] as const
 
+/**
+ * `./env`: the build-time development flag (`DEV`), a constant that reads no
+ * DOM and no clock; a pure module may import it (3.C: layout folds its own
+ * development text, so it cannot take the flag from its peer core).
+ */
+const FLAG_MODULES = ['env'] as const
+
 /** Clock-free @freestylejs/ani-core names (physics, timing curves, errors). */
 const CORE_ALLOWED = new Set([
     'physics',
@@ -78,7 +85,10 @@ export function boundaryViolations(source: string): string[] {
             if (target === 'types') {
                 if (!entry.typeOnly)
                     violations.push(`value import from ./types`)
-            } else if (!(PURE as readonly string[]).includes(target)) {
+            } else if (
+                !(PURE as readonly string[]).includes(target) &&
+                !(FLAG_MODULES as readonly string[]).includes(target)
+            ) {
                 violations.push(`imports ${entry.from}, not a pure module`)
             }
         } else if (entry.from === '@freestylejs/ani-core') {

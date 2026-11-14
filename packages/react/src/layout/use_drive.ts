@@ -1,8 +1,8 @@
-import { createAniError, DEV } from '@freestylejs/ani-core'
+import { createAniError } from '@freestylejs/ani-core'
 import type { LayoutDrive, LayoutDriveHandle } from '@freestylejs/ani-layout'
 import { useMemo } from 'react'
-
 import { hasDOM, ownerOf } from './context'
+import { DEV } from './env'
 
 /**
  * The layout side of a gesture (§5.10): a dispatcher that routes `take(el)`

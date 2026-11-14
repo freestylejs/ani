@@ -4,6 +4,9 @@
     "version": "2.0.0",
     "description": "Core functionality for the Ani animation library.",
     "license": "MIT",
+    "engines": {
+        "node": ">=18"
+    },
     "type": "module",
     "keywords": ["animation", "core"],
     "sideEffects": [

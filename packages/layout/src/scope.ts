@@ -5,7 +5,6 @@
 import {
     type AniDevWarningCode,
     type Clock,
-    DEV,
     defaultClock,
     devKey,
     devWarn,
@@ -49,6 +48,7 @@ import {
 } from './dom'
 import { carriesDrawnVelocity, originVelocity } from './drawn_velocity'
 import { DriveOutcome } from './drive_outcome'
+import { DEV } from './env'
 import { enclosingFades, type FadeNode } from './fade_nesting'
 import { layoutFault } from './fault'
 import {
@@ -173,6 +173,8 @@ import type {
 
 const DEFAULT_THRESHOLD = 1
 const DEFAULT_MAX_NODES = 300
+/** The share of `maxNodes` from which a flush's movers warn about headroom (§9.1). */
+const MOVER_HEADROOM = 0.8
 /** The owned declarations of a drive with no extra property. */
 const POSE_ONLY: readonly string[] = POSE_PROPERTIES
 const DEFAULT_MAX_PARTICIPANTS = 2000
@@ -180,8 +182,9 @@ const DEFAULT_RETAIN = 1
 const MIN_SCALE = 1 / 50
 const MAX_SCALE = 50
 /** Why a node fails the support check (§4.2). */
-const UNOWNED_MAP =
-    'a map the engine does not own (a scaled, rotated or skewed ancestor that is not a participant, 3D, or CSS zoom)'
+const UNOWNED_MAP = DEV
+    ? 'a map the engine does not own (a scaled, rotated or skewed ancestor that is not a participant, 3D, or CSS zoom)'
+    : 'unsupported'
 const IDENTITY_POSE: Pose = { tx: 0, ty: 0, sx: 1, sy: 1 }
 /** The origin channels' landing/settle tolerance, in px. */
 const HOLD_ORIGIN_TOL = 0.01
@@ -490,6 +493,8 @@ interface Capture {
      */
     support: {
         readonly list: readonly Participant[]
+        /** `list`'s positions, to tell whether a participant is in the pass. */
+        readonly index: ReadonlyMap<Participant, number>
         readonly parents: readonly number[]
         readonly rects: readonly Box[]
         readonly offsets: readonly (readonly [number, number])[]
@@ -545,6 +550,13 @@ interface ParticipantTree {
 
 const NO_ANCESTRY: ReadonlyMap<Participant, Matrix> = new Map()
 const NO_FLAT: ReadonlyMap<Participant, HTMLElement | null> = new Map()
+
+/** Deletes the participants that left from a participant-keyed scratch. */
+function deleteRemoved(
+    keyed: Map<Participant, unknown> | Set<Participant>
+): void {
+    for (const p of keyed.keys()) if (p.removed) keyed.delete(p)
+}
 const NO_WANTED: readonly boolean[] = []
 
 function sameMatrix(a: Matrix, b: Matrix): boolean {
@@ -866,7 +878,9 @@ function validateGroupOptions(options: unknown): void {
     if (typeof options !== 'object' || options === null) {
         throw invalidOptions(
             'type',
-            `layout group options must be an object, received ${String(options)}.`
+            DEV
+                ? `layout group options must be an object, received ${String(options)}.`
+                : ''
         )
     }
     const value = options as Record<string, unknown>
@@ -879,7 +893,7 @@ function validateGroupOptions(options: unknown): void {
             typeof clock.subscribe !== 'function' ||
             typeof clock.unsubscribe !== 'function')
     ) {
-        throw invalidOptions('type', 'clock must be an Ani clock.')
+        throw invalidOptions('type', DEV ? 'clock must be an Ani clock.' : '')
     }
     validateMotion(value.motion)
     validateMotionLayers([value.motion as LayoutMotion | undefined])
@@ -890,7 +904,9 @@ function validateGroupOptions(options: unknown): void {
     ) {
         throw invalidOptions(
             'type',
-            "the 'waapi' engine realizes timing curves only; a spring motion needs the 'raf' engine."
+            DEV
+                ? "the 'waapi' engine realizes timing curves only; a spring motion needs the 'raf' engine."
+                : ''
         )
     }
     validateReducedMotion(value.reducedMotion)
@@ -903,7 +919,9 @@ function validateGroupOptions(options: unknown): void {
     ) {
         throw invalidOptions(
             'range',
-            `threshold must be a finite number of px >= 0, received ${String(threshold)}.`
+            DEV
+                ? `threshold must be a finite number of px >= 0, received ${String(threshold)}.`
+                : ''
         )
     }
     const maxNodes = value.maxNodes
@@ -915,7 +933,9 @@ function validateGroupOptions(options: unknown): void {
     ) {
         throw invalidOptions(
             'range',
-            `maxNodes must be an integer >= 0, received ${String(maxNodes)}.`
+            DEV
+                ? `maxNodes must be an integer >= 0, received ${String(maxNodes)}.`
+                : ''
         )
     }
     const maxParticipants = value.maxParticipants
@@ -927,7 +947,9 @@ function validateGroupOptions(options: unknown): void {
     ) {
         throw invalidOptions(
             'range',
-            `maxParticipants must be an integer >= 0, received ${String(maxParticipants)}.`
+            DEV
+                ? `maxParticipants must be an integer >= 0, received ${String(maxParticipants)}.`
+                : ''
         )
     }
     const retain = value.retain
@@ -937,17 +959,21 @@ function validateGroupOptions(options: unknown): void {
     ) {
         throw invalidOptions(
             'range',
-            `retain must be a number of seconds >= 0, received ${String(retain)}.`
+            DEV
+                ? `retain must be a number of seconds >= 0, received ${String(retain)}.`
+                : ''
         )
     }
     if (value.onSnap !== undefined && typeof value.onSnap !== 'function') {
-        throw invalidOptions('type', 'onSnap must be a function.')
+        throw invalidOptions('type', DEV ? 'onSnap must be a function.' : '')
     }
     const engine = value.engine
     if (engine !== undefined && engine !== 'raf' && engine !== 'waapi') {
         throw invalidOptions(
             'type',
-            `engine must be 'raf' or 'waapi', received ${String(engine)}.`
+            DEV
+                ? `engine must be 'raf' or 'waapi', received ${String(engine)}.`
+                : ''
         )
     }
 }
@@ -963,7 +989,9 @@ function validateWaapiOptions(
     const reject = (what: string) =>
         invalidOptions(
             'type',
-            `the 'waapi' engine animates layout: 'position' participants only; ${what} needs the 'raf' engine.`
+            DEV
+                ? `the 'waapi' engine animates layout: 'position' participants only; ${what} needs the 'raf' engine.`
+                : ''
         )
     if (options?.layout !== 'position')
         throw reject(`layout: ${JSON.stringify(options?.layout ?? true)}`)
@@ -1101,6 +1129,8 @@ export function createLayoutGroup(
     const captureScratch: (CaptureScratch | null)[] = [null, null]
     let captureScratchSlot = 0
     let lastSupportSlot: number | null = null
+    /** A participant left since the capture scratch last forgot departures. */
+    let scratchHoldsDeparted = false
     function captureScratchFor(): CaptureScratch {
         let slot = captureScratchSlot
         if (slot === lastSupportSlot) slot ^= 1
@@ -1210,6 +1240,8 @@ export function createLayoutGroup(
         probes: 0,
         parents: 0,
         tracks: 0,
+        /** The visible movers the last flush counted against `maxNodes` (§9.1). */
+        lastMovers: 0,
     }
 
     /* ─────────────────── diagnostics (§7.2, §9.2) ─────────────────── */
@@ -1217,6 +1249,8 @@ export function createLayoutGroup(
     const scopeId = nextLayoutScopeId()
     /** The connected participants of the last pass. */
     let participants = 0
+    /** The visible movers this flush counted against `maxNodes`; 0 outside a flush. */
+    let flushMovers = 0
     /** Reads at the start of the current capture, flush or frame. */
     let readsAt = { rects: 0, styles: 0 }
     /** The id of the flush or frame being executed, for its diagnostics. */
@@ -1248,6 +1282,8 @@ export function createLayoutGroup(
             rectReads: stats.rects - readsAt.rects,
             styleReads: stats.styles - readsAt.styles,
             springSettleMs,
+            movers: inTransaction ? flushMovers : 0,
+            maxNodes,
         }
     }
 
@@ -1729,7 +1765,9 @@ export function createLayoutGroup(
             const boundUrl = scopeDocument.URL || 'about:blank'
             throw invalidOptions(
                 'type',
-                `element belongs to another document (${targetUrl}); this layout scope is bound to ${boundUrl}.`
+                DEV
+                    ? `element belongs to another document (${targetUrl}); this layout scope is bound to ${boundUrl}.`
+                    : ''
             )
         }
     }
@@ -2821,7 +2859,9 @@ export function createLayoutGroup(
                 warn(
                     'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
                     p.element,
-                    'reduced motion found no residual path that fits maxDuration; the descendant residual jumps to its layout.'
+                    DEV
+                        ? 'reduced motion found no residual path that fits maxDuration; the descendant residual jumps to its layout.'
+                        : ''
                 )
                 diagnose('reduced-no-fit', 'snap', {
                     element: p.element,
@@ -2918,15 +2958,23 @@ export function createLayoutGroup(
         if (!p || p.removed) {
             throw invalidOptions(
                 'type',
-                'take: the element is not registered in this layout group.'
+                DEV
+                    ? 'take: the element is not registered in this layout group.'
+                    : ''
             )
         }
         if (!element.isConnected) {
-            throw invalidOptions('type', 'take: the element is not connected.')
+            throw invalidOptions(
+                'type',
+                DEV ? 'take: the element is not connected.' : ''
+            )
         }
         assertDocument(element)
         if (disposed) {
-            throw invalidOptions('type', 'take: the layout group is disposed.')
+            throw invalidOptions(
+                'type',
+                DEV ? 'take: the layout group is disposed.' : ''
+            )
         }
         // P4-C1: a released/cancelled landing may be caught again, but only
         // after every precondition and the current take geometry validate.
@@ -2940,7 +2988,7 @@ export function createLayoutGroup(
             ) {
                 throw invalidOptions(
                     'type',
-                    'take: the element is already held or landing.'
+                    DEV ? 'take: the element is already held or landing.' : ''
                 )
             }
         }
@@ -2950,12 +2998,16 @@ export function createLayoutGroup(
             warn(
                 'ANI_DEV_DRIVE_FOLLOWER_TAKE',
                 element,
-                'take refused an exiting crossfade follower: it is inert and being removed.'
+                DEV
+                    ? 'take refused an exiting crossfade follower: it is inert and being removed.'
+                    : ''
             )
             diagnose('drive-rejected', 'none', { element })
             throw invalidOptions(
                 'type',
-                'take: an exiting crossfade follower is inert and cannot be taken.'
+                DEV
+                    ? 'take: an exiting crossfade follower is inert and cannot be taken.'
+                    : ''
             )
         }
         // no held ancestor or descendant
@@ -2969,7 +3021,9 @@ export function createLayoutGroup(
             ) {
                 throw invalidOptions(
                     'type',
-                    'take: a held element cannot have a held ancestor or descendant.'
+                    DEV
+                        ? 'take: a held element cannot have a held ancestor or descendant.'
+                        : ''
                 )
             }
         }
@@ -2983,7 +3037,9 @@ export function createLayoutGroup(
         if (waapi) {
             throw invalidOptions(
                 'type',
-                "the 'waapi' engine cannot take a drive hold; use engine: 'raf'."
+                DEV
+                    ? "the 'waapi' engine cannot take a drive hold; use engine: 'raf'."
+                    : ''
             )
         }
         // H18-D: take may run before the first flush (the scene starts at rest
@@ -3017,11 +3073,16 @@ export function createLayoutGroup(
         if (measured.unsupported) {
             throw invalidOptions(
                 'type',
-                `take: the element cannot be driven (${measured.unsupported}).`
+                DEV
+                    ? `take: the element cannot be driven (${measured.unsupported}).`
+                    : ''
             )
         }
         if (!(rect.w > 0) || !(rect.h > 0)) {
-            throw invalidOptions('type', 'take: the element is zero-sized.')
+            throw invalidOptions(
+                'type',
+                DEV ? 'take: the element is zero-sized.' : ''
+            )
         }
         // E = E_π · p · q: fold the participant ancestors' exact scales into
         // this node's pose and run the §4.2 comparison once for this element
@@ -3044,7 +3105,9 @@ export function createLayoutGroup(
             if (typeof at === 'string') {
                 throw invalidOptions(
                     'type',
-                    `take: a participant ancestor cannot be measured (${at}).`
+                    DEV
+                        ? `take: a participant ancestor cannot be measured (${at}).`
+                        : ''
                 )
             }
             expectedX *= apose.sx * at.scale[0] * at.matrix.a
@@ -3057,7 +3120,7 @@ export function createLayoutGroup(
         if (!(ownX > 0) || !(ownY > 0)) {
             throw invalidOptions(
                 'type',
-                'take: the element has a zero or negative scale.'
+                DEV ? 'take: the element has a zero or negative scale.' : ''
             )
         }
         const support = supportCheck(
@@ -3083,7 +3146,7 @@ export function createLayoutGroup(
         if (!support.supported[0]) {
             throw invalidOptions(
                 'type',
-                'take: the element geometry is not supported.'
+                DEV ? 'take: the element geometry is not supported.' : ''
             )
         }
         const frameNodes = frame.length > 0 ? solveNodes(frame) : []
@@ -3389,7 +3452,9 @@ export function createLayoutGroup(
                     warn(
                         'ANI_DEV_DRIVE_TERMINAL_MOVE',
                         hold,
-                        'move() on a terminal drive handle is a no-op.'
+                        DEV
+                            ? 'move() on a terminal drive handle is a no-op.'
+                            : ''
                     )
                     return
                 }
@@ -3425,7 +3490,9 @@ export function createLayoutGroup(
         warn(
             'ANI_DEV_DRIVE_RELEASE_ORDER',
             hold,
-            'release() or cancel() ran while a capture was open and not flushed: the landing starts toward the old layout and the flush retargets it. Commit first (group.update(commit), or let the framework flush), then release.'
+            DEV
+                ? 'release() or cancel() ran while a capture was open and not flushed: the landing starts toward the old layout and the flush retargets it. Commit first (group.update(commit), or let the framework flush), then release.'
+                : ''
         )
     }
 
@@ -3438,7 +3505,9 @@ export function createLayoutGroup(
                 warn(
                     'ANI_DEV_DRIVE_TERMINAL_MOVE',
                     handle,
-                    'move() on an invalidated drive handle is a no-op.'
+                    DEV
+                        ? 'move() on an invalidated drive handle is a no-op.'
+                        : ''
                 )
             },
             release() {
@@ -3465,7 +3534,7 @@ export function createLayoutGroup(
         ) {
             throw invalidOptions(
                 'range',
-                `${label} must be a finite { x, y } vector.`
+                DEV ? `${label} must be a finite { x, y } vector.` : ''
             )
         }
     }
@@ -3539,7 +3608,9 @@ export function createLayoutGroup(
                     warn(
                         'ANI_DEV_DRIVE_HOLD_UNSUPPORTED',
                         p.element,
-                        'a held element cannot be drawn exactly any more; the hold ends and the element snaps to its layout.'
+                        DEV
+                            ? 'a held element cannot be drawn exactly any more; the hold ends and the element snaps to its layout.'
+                            : ''
                     )
                     diagnose('unsupported-geometry', 'snap', {
                         element: p.element,
@@ -3668,7 +3739,9 @@ export function createLayoutGroup(
                 warn(
                     'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
                     p.element,
-                    'reduced motion found no release path that fits maxDuration; the element lands at its layout.'
+                    DEV
+                        ? 'reduced motion found no release path that fits maxDuration; the element lands at its layout.'
+                        : ''
                 )
                 diagnose('reduced-no-fit', 'snap', {
                     element: p.element,
@@ -3856,7 +3929,9 @@ export function createLayoutGroup(
                 warn(
                     'ANI_DEV_DRIVE_HOLD_UNSUPPORTED',
                     p.element,
-                    'a held element cannot be drawn exactly any more (a map the engine does not own or a box resize); the hold ends and the element snaps to its layout.'
+                    DEV
+                        ? 'a held element cannot be drawn exactly any more (a map the engine does not own or a box resize); the hold ends and the element snaps to its layout.'
+                        : ''
                 )
                 diagnose('unsupported-geometry', 'snap', {
                     element: p.element,
@@ -4736,6 +4811,7 @@ export function createLayoutGroup(
             failing.size === 0
                 ? {
                       list,
+                      index: pass.index,
                       parents,
                       rects,
                       offsets,
@@ -4785,7 +4861,9 @@ export function createLayoutGroup(
             warn(
                 'ANI_DEV_LAYOUT_IN_FRAME_CAPTURE',
                 devSubject,
-                'capture() or update() ran while the clock runs a frame (a requestAnimationFrame callback), so its capture is aged and the change does not animate. Call it from an ordinary task: an event handler, a timer or a promise callback.'
+                DEV
+                    ? 'capture() or update() ran while the clock runs a frame (a requestAnimationFrame callback), so its capture is aged and the change does not animate. Call it from an ordinary task: an event handler, a timer or a promise callback.'
+                    : ''
             )
         } else if (arm) {
             armMarker(
@@ -4879,7 +4957,8 @@ export function createLayoutGroup(
         let unsupported = m.unsupported
         const kx = m.scale[0] * m.matrix.a
         const ky = m.scale[1] * m.matrix.d
-        if (!(kx > 0) || !(ky > 0)) unsupported ??= 'a zero or negative scale'
+        if (!(kx > 0) || !(ky > 0))
+            unsupported ??= DEV ? 'a zero or negative scale' : 'unsupported'
         const sx = kx > 0 ? kx : 1
         const sy = ky > 0 ? ky : 1
         const w = local.w / sx
@@ -5143,6 +5222,7 @@ export function createLayoutGroup(
         const id = nextLayoutRunId()
         runId = id
         readsAt = { rects: stats.rects, styles: stats.styles }
+        flushMovers = 0
         inTransaction = true
         buffered = []
         deferDepth += 1
@@ -5174,8 +5254,12 @@ export function createLayoutGroup(
             if (deferDepth === 0) flushDeferred()
             touched = null
             inTransaction = false
+            flushMovers = 0
             focusAverted = null
             runId = null
+            // the capture that saw a departure is consumed (§9.5 Retention)
+            if (registry.size === 0) releaseScratch()
+            else if (scratchHoldsDeparted) forgetDeparted()
         }
     }
 
@@ -6032,10 +6116,13 @@ export function createLayoutGroup(
                 let unsupported = g?.unsupported ?? unowned[i] ?? null
                 if (waapi && !unsupported) {
                     if (parents[i]! >= 0 || hasChild[i])
-                        unsupported =
-                            "a nested participant (the 'waapi' engine)"
+                        unsupported = DEV
+                            ? "a nested participant (the 'waapi' engine)"
+                            : 'unsupported'
                     else if (!supportsLinearEasing())
-                        unsupported = 'no CSS linear() easing'
+                        unsupported = DEV
+                            ? 'no CSS linear() easing'
+                            : 'unsupported'
                 }
                 if (!unsupported && (a.w <= 0 || a.h <= 0))
                     unsupported = 'zero size'
@@ -6050,7 +6137,9 @@ export function createLayoutGroup(
                         ry < MIN_SCALE ||
                         ry > MAX_SCALE
                     ) {
-                        unsupported = 'a size change beyond 50×'
+                        unsupported = DEV
+                            ? 'a size change beyond 50×'
+                            : 'unsupported'
                     }
                 }
                 const hasDependency = 'layoutDependency' in options
@@ -6319,20 +6408,26 @@ export function createLayoutGroup(
                 warn(
                     'ANI_DEV_LAYOUT_DUPLICATE_ID',
                     devKey(devSubject, warning.id),
-                    `two live participants share layoutId "${warning.id}"; the newest leads and the other animates on its own.`
+                    DEV
+                        ? `two live participants share layoutId "${warning.id}"; the newest leads and the other animates on its own.`
+                        : ''
                 )
             } else if (warning.kind === 'spring-timeout') {
                 const m = list[warning.index]!.motion?.value
                 warn(
                     'ANI_DEV_LAYOUT_SPRING_TIMEOUT',
                     list[warning.index]!.element,
-                    `a spring would take longer than 10 s to settle${m?.kind === 'spring' ? ` (duration ${m.duration} s, bounce ${m.bounce})` : ''}, so the node snaps 'unsupported'. Lower the bounce or the duration.`
+                    DEV
+                        ? `a spring would take longer than 10 s to settle${m?.kind === 'spring' ? ` (duration ${m.duration} s, bounce ${m.bounce})` : ''}, so the node snaps 'unsupported'. Lower the bounce or the duration.`
+                        : ''
                 )
             } else {
                 warn(
                     'ANI_DEV_LAYOUT_PRESENCE_OPACITY',
                     list[warning.index]!.element,
-                    'presence animates opacity on a layoutId participant, so it hands off without a crossfade. Animate opacity on a child instead.'
+                    DEV
+                        ? 'presence animates opacity on a layoutId participant, so it hands off without a crossfade. Animate opacity on a child instead.'
+                        : ''
                 )
             }
         }
@@ -6395,6 +6490,25 @@ export function createLayoutGroup(
                 snapped: cappedSnaps,
                 degraded: [],
             }
+        }
+
+        // §9.1: the visible movers this flush counted against maxNodes (the
+        // plan's and the held ones), and its headroom
+        flushMovers = result.movers + holdMoverIndices.size
+        stats.lastMovers = flushMovers
+        if (
+            DEV &&
+            result.status !== 'capped' &&
+            flushMovers > 0 &&
+            flushMovers >= MOVER_HEADROOM * maxNodes
+        ) {
+            warn(
+                'ANI_DEV_LAYOUT_MOVER_HEADROOM',
+                devSubject,
+                DEV
+                    ? `a flush moved ${flushMovers} visible participants, at least 80 % of maxNodes (${maxNodes}); past ${maxNodes} the whole change jumps instead of animating. Narrow the scope (one LayoutGroup per region) or raise maxNodes after measuring on your slowest device.`
+                    : ''
+            )
         }
 
         // 3. outcome
@@ -6576,19 +6690,25 @@ export function createLayoutGroup(
                 warn(
                     'ANI_DEV_LAYOUT_UNSUPPORTED',
                     element,
-                    `a participant cannot be animated exactly and snaps (${why[i] ?? 'unsupported'}).`
+                    DEV
+                        ? `a participant cannot be animated exactly and snaps (${why[i] ?? 'unsupported'}).`
+                        : ''
                 )
             } else if (reason === 'capped') {
                 warn(
                     'ANI_DEV_LAYOUT_MOVER_CAP',
                     devSubject,
-                    `more than ${maxNodes} visible participants moved at once; the change snaps. Raise maxNodes or narrow the scope.`
+                    DEV
+                        ? `more than ${maxNodes} visible participants moved at once; the change snaps. Raise maxNodes or narrow the scope.`
+                        : ''
                 )
             } else if (reason === 'stale') {
                 warn(
                     'ANI_DEV_LAYOUT_STALE',
                     devSubject,
-                    'no valid measurement of what was presented (capture-less or aged flush), so participants that moved appear at their new layout without motion. Call capture() (or update()) in the task that changes the DOM.'
+                    DEV
+                        ? 'no valid measurement of what was presented (capture-less or aged flush), so participants that moved appear at their new layout without motion. Call capture() (or update()) in the task that changes the DOM.'
+                        : ''
                 )
             }
         }
@@ -6632,7 +6752,9 @@ export function createLayoutGroup(
                 warn(
                     'ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER',
                     list[i]!.element,
-                    'focus is inside the departing element of a layoutId handoff, so the pair does not animate (§8): the new element appears in place. Move focus out of it in the same commit (for example into the new element, from a layout effect).'
+                    DEV
+                        ? 'focus is inside the departing element of a layoutId handoff, so the pair does not animate (§8): the new element appears in place. Move focus out of it in the same commit (for example into the new element, from a layout effect).'
+                        : ''
                 )
             }
             diagnose(
@@ -7998,7 +8120,9 @@ export function createLayoutGroup(
             warn(
                 'ANI_DEV_LAYOUT_PARTICIPANT_CAP',
                 devSubject,
-                `more than ${maxParticipants} connected participants; the change snaps without a read. Raise maxParticipants or narrow the scope.`
+                DEV
+                    ? `more than ${maxParticipants} connected participants; the change snaps without a read. Raise maxParticipants or narrow the scope.`
+                    : ''
             )
         }
         const snapped = list.map((p) => ({
@@ -8353,6 +8477,7 @@ export function createLayoutGroup(
         forgetCaptured(p)
         stopParticipantDrive(p, true)
         participants = connectedParticipants().length
+        releaseDeparted(p)
         diagnose('document-mismatch', 'finish', { element: p.element })
     }
 
@@ -8375,6 +8500,56 @@ export function createLayoutGroup(
         p.geometry = null
     }
 
+    /**
+     * §9.5 Retention: a participant that left is kept by no cache past the
+     * flush that consumes its departure. A support pass that holds it can
+     * never verify again (the registry no longer yields it), so dropping it
+     * at once changes no outcome. The open capture keeps it for that flush
+     * (its scroll containers, §5.8), which rebuilds the participant tree and
+     * forgets it in the capture scratch. An empty scope keeps none at all.
+     */
+    function releaseDeparted(p: Participant): void {
+        if (lastSupport?.index.has(p)) {
+            lastSupport = null
+            lastSupportSlot = null
+        }
+        scratchHoldsDeparted = true
+        dropStaleLayers()
+        if (registry.size === 0 && !inTransaction) releaseScratch()
+    }
+
+    /** The layer memo of a frame array that is no longer the frame is dead. */
+    function dropStaleLayers(): void {
+        if (epochs !== null && epochs.at !== frame) epochs = null
+    }
+
+    /** Deletes departed participants from both capture scratch slots. */
+    function forgetDeparted(): void {
+        scratchHoldsDeparted = false
+        dropStaleLayers()
+        for (const scratch of captureScratch) {
+            if (!scratch) continue
+            deleteRemoved(scratch.rectsMap)
+            deleteRemoved(scratch.unsupportedMap)
+            deleteRemoved(scratch.radiusMap)
+            deleteRemoved(scratch.added)
+            deleteRemoved(scratch.scrolling)
+            deleteRemoved(scratch.flat)
+        }
+    }
+
+    /** Drops every scratch and cache reference to participants. */
+    function releaseScratch(): void {
+        scratchHoldsDeparted = false
+        captureScratch[0] = null
+        captureScratch[1] = null
+        lastTree = null
+        lastSupport = null
+        lastSupportSlot = null
+        epochs = null
+        flushScratch.lastParent.length = 0
+    }
+
     /** A participant whose identity ended has no B in the open capture. */
     function forgetCaptured(p: Participant): void {
         capture?.rects.delete(p)
@@ -8393,7 +8568,9 @@ export function createLayoutGroup(
             ) {
                 throw invalidOptions(
                     'type',
-                    "the 'waapi' engine animates top-level participants only; a nested participant needs the 'raf' engine."
+                    DEV
+                        ? "the 'waapi' engine animates top-level participants only; a nested participant needs the 'raf' engine."
+                        : ''
                 )
             }
         }
@@ -8427,7 +8604,9 @@ export function createLayoutGroup(
             if (owner !== undefined && owner !== scopeToken) {
                 throw invalidOptions(
                     'type',
-                    'the element is already registered in another layout group; one element belongs to at most one live scope.'
+                    DEV
+                        ? 'the element is already registered in another layout group; one element belongs to at most one live scope.'
+                        : ''
                 )
             }
             scopeDocument ??= element.ownerDocument
@@ -8545,6 +8724,7 @@ export function createLayoutGroup(
                         })
                     }, [self])
                 }
+                releaseDeparted(self)
             }
         },
 
@@ -8643,6 +8823,7 @@ export function createLayoutGroup(
                 retained.clear()
                 resting.clear()
                 touched = null
+                releaseScratch()
                 stats.tracks = 0
             }
         },
@@ -8668,6 +8849,7 @@ export function createLayoutGroup(
                 tracks: stats.tracks,
                 holds: [...registry.values()].filter((p) => isLiveHold(p.hold))
                     .length,
+                lastMovers: stats.lastMovers,
             }
         },
     }

@@ -29,6 +29,7 @@ import {
     type Case,
     pairCases,
     printRow,
+    SEQUENCE_TIMEOUT_MS,
     seedBudget,
     seededCase,
     shrink,
@@ -750,32 +751,40 @@ async function runCases(cases: readonly Case[], replay: boolean) {
 }
 
 describe('sequence K5 (React)', () => {
-    it('K5: every ordered pair of the alphabet, at each offset, keeps I2–I8', async () => {
-        const offsets: ('now' | 'mid')[] =
-            process.env.ANI_SEQUENCE_OFFSETS === 'mid'
-                ? ['mid']
-                : ['now', 'mid']
-        const cases = pairCases('K5', offsets)
-        const { rows, failures, known, ms } = await runCases(cases, false)
-        // biome-ignore lint/suspicious/noConsole: the runtime record of the PR tier
-        console.log(
-            `[sequence] K5 pairs: ${cases.length} cases, ${failures} failing, known findings ${JSON.stringify([...known])}, ${ms.toFixed(0)} ms`
-        )
-        expect(rows, rows.join('\n\n')).toEqual([])
-    })
+    it(
+        'K5: every ordered pair of the alphabet, at each offset, keeps I2–I8',
+        async () => {
+            const offsets: ('now' | 'mid')[] =
+                process.env.ANI_SEQUENCE_OFFSETS === 'mid'
+                    ? ['mid']
+                    : ['now', 'mid']
+            const cases = pairCases('K5', offsets)
+            const { rows, failures, known, ms } = await runCases(cases, false)
+            // biome-ignore lint/suspicious/noConsole: the runtime record of the PR tier
+            console.log(
+                `[sequence] K5 pairs: ${cases.length} cases, ${failures} failing, known findings ${JSON.stringify([...known])}, ${ms.toFixed(0)} ms`
+            )
+            expect(rows, rows.join('\n\n')).toEqual([])
+        },
+        SEQUENCE_TIMEOUT_MS
+    )
 
-    it('K5: seeded sequences keep I2–I9 (ANI_SEQUENCE_SEEDS)', async () => {
-        const { seeds, only } = seedBudget(process.env)
-        // K5 runs its own seeds: every fourth one of the budget
-        const list: number[] = only === null ? [] : [only]
-        if (only === null)
-            for (let s = 1; s <= seeds; s++) if (s % 4 === 0) list.push(s)
-        const cases = list.map((s) => seededCase('K5', s))
-        const { rows, failures, known, ms } = await runCases(cases, true)
-        // biome-ignore lint/suspicious/noConsole: the runtime record of the PR tier
-        console.log(
-            `[sequence] K5 seeds: ${cases.length} cases, ${failures} failing, known findings ${JSON.stringify([...known])}, ${ms.toFixed(0)} ms`
-        )
-        expect(rows, rows.join('\n\n')).toEqual([])
-    })
+    it(
+        'K5: seeded sequences keep I2–I9 (ANI_SEQUENCE_SEEDS)',
+        async () => {
+            const { seeds, only } = seedBudget(process.env)
+            // K5 runs its own seeds: every fourth one of the budget
+            const list: number[] = only === null ? [] : [only]
+            if (only === null)
+                for (let s = 1; s <= seeds; s++) if (s % 4 === 0) list.push(s)
+            const cases = list.map((s) => seededCase('K5', s))
+            const { rows, failures, known, ms } = await runCases(cases, true)
+            // biome-ignore lint/suspicious/noConsole: the runtime record of the PR tier
+            console.log(
+                `[sequence] K5 seeds: ${cases.length} cases, ${failures} failing, known findings ${JSON.stringify([...known])}, ${ms.toFixed(0)} ms`
+            )
+            expect(rows, rows.join('\n\n')).toEqual([])
+        },
+        SEQUENCE_TIMEOUT_MS
+    )
 })

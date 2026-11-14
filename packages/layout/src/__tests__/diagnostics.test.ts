@@ -92,6 +92,9 @@ describe('§7.2 diagnostics payloads', () => {
             rectReads: expect.any(Number),
             styleReads: expect.any(Number),
             springSettleMs: null,
+            // a capture-less flush animates nothing: no mover counted
+            movers: 0,
+            maxNodes: 300,
         })
         expect(event!.metrics.rectReads).toBeGreaterThanOrEqual(1)
         stop()

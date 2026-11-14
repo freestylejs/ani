@@ -1,0 +1,96 @@
+// The size gate: real-consumer bundles of the five O4 entries, minified with
+// the production condition, against budget.json (measured + 3 %, ratchet-only).
+//
+//   node bench/size/check.ts            gate: exit 1 when an entry exceeds its budget
+//   node bench/size/check.ts --update   lower budgets (never raises; see budget.ts)
+//
+// ANI_SIZE_INJECT=<percent> appends an incompressible payload of that gzip
+// size to every entry (the mutant of the gate).
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { type Budget, ceilBudget, entryFor, evaluate } from './budget.ts'
+import { measure, REPO_ROOT, SCENARIOS, type Size } from './measure.ts'
+
+const BUDGET_FILE = join(REPO_ROOT, 'bench/size/budget.json')
+
+/** A deterministic, nearly incompressible payload (base64 of PRNG bytes). */
+export function payload(bytes: number): string {
+    let seed = 0x9e3779b9
+    const raw = Buffer.alloc(bytes)
+    for (let i = 0; i < bytes; i++) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+        raw[i] = seed >>> 24
+    }
+    return `\nglobalThis.__size_payload__ = "${raw.toString('base64')}"\n`
+}
+
+/** Bisects the payload until the gzip size is `percent` above `base` (within 0.3 %). */
+export async function injected(
+    scenario: (typeof SCENARIOS)[number],
+    base: Size,
+    percent: number
+): Promise<Size> {
+    const target = base.gzip * (1 + percent / 100)
+    const tolerance = base.gzip * 0.003
+    let low = 0
+    let high = Math.ceil(((target - base.gzip) * 4) / 3) * 2 + 64
+    let best = await measure(scenario, { extra: payload(high) })
+    for (let i = 0; i < 14; i++) {
+        const middle = Math.floor((low + high) / 2)
+        const size = await measure(scenario, { extra: payload(middle) })
+        best = size
+        if (Math.abs(size.gzip - target) <= tolerance) return size
+        if (size.gzip < target) low = middle
+        else high = middle
+    }
+    return best
+}
+
+export async function main(argv: string[]): Promise<number> {
+    const update = argv.includes('--update')
+    const inject = Number(process.env.ANI_SIZE_INJECT ?? 0)
+    const budget = JSON.parse(readFileSync(BUDGET_FILE, 'utf8')) as Budget
+    const sizes: Record<string, Size> = {}
+    for (const scenario of SCENARIOS) {
+        const base = await measure(scenario)
+        sizes[scenario.name] =
+            inject > 0 ? await injected(scenario, base, inject) : base
+    }
+    const verdicts = evaluate(sizes, budget)
+    const rows = verdicts.map((v) => {
+        const size = sizes[v.name]
+        const delta = size
+            ? (size.gzip / (budget[v.name]?.measured.gzip ?? size.gzip) - 1) *
+              100
+            : 0
+        return `${v.ok ? 'ok  ' : 'FAIL'} ${v.name.padEnd(18)} gzip ${String(v.gzip).padStart(6)} / ${String(v.budgetGzip).padStart(6)}  brotli ${String(v.brotli).padStart(6)} / ${String(v.budgetBrotli).padStart(6)}  (${delta >= 0 ? '+' : ''}${delta.toFixed(1)} % vs measured)${v.reason ? `  ${v.reason}` : ''}`
+    })
+    process.stdout.write(`${rows.join('\n')}\n`)
+    if (update) {
+        const next: Budget = { ...budget }
+        for (const scenario of SCENARIOS) {
+            const size = sizes[scenario.name] as Size
+            const old = budget[scenario.name]
+            const fresh = entryFor(size)
+            if (
+                old &&
+                (fresh.budget.gzip > old.budget.gzip ||
+                    fresh.budget.brotli > old.budget.brotli)
+            ) {
+                process.stderr.write(
+                    `${scenario.name}: a budget rises only with an owner-approved changeset line; not raised\n`
+                )
+                continue
+            }
+            next[scenario.name] = fresh
+        }
+        writeFileSync(BUDGET_FILE, `${JSON.stringify(next, null, 4)}\n`)
+        void ceilBudget
+        return verdicts.every((v) => v.ok) ? 0 : 1
+    }
+    return verdicts.every((v) => v.ok) ? 0 : 1
+}
+
+if (process.argv[1] === new URL(import.meta.url).pathname) {
+    process.exit(await main(process.argv.slice(2)))
+}

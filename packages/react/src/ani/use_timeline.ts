@@ -18,5 +18,5 @@ export function useTimeline<T extends { dispose(): void }>(
     factory: () => T,
     deps: DependencyList = []
 ): T {
-    return useOwned(factory, deps)[0]
+    return useOwned(factory, deps).value
 }

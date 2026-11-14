@@ -1,0 +1,52 @@
+{
+    "core-raf-minimal": {
+        "measured": {
+            "gzip": 12400,
+            "brotli": 11268
+        },
+        "budget": {
+            "gzip": 12772,
+            "brotli": 11607
+        }
+    },
+    "layout": {
+        "measured": {
+            "gzip": 59514,
+            "brotli": 52496
+        },
+        "budget": {
+            "gzip": 61300,
+            "brotli": 54071
+        }
+    },
+    "react-layout": {
+        "measured": {
+            "gzip": 53332,
+            "brotli": 47007
+        },
+        "budget": {
+            "gzip": 54932,
+            "brotli": 48418
+        }
+    },
+    "adapter-react": {
+        "measured": {
+            "gzip": 1562,
+            "brotli": 1428
+        },
+        "budget": {
+            "gzip": 1609,
+            "brotli": 1471
+        }
+    },
+    "everything": {
+        "measured": {
+            "gzip": 76778,
+            "brotli": 67327
+        },
+        "budget": {
+            "gzip": 79082,
+            "brotli": 69347
+        }
+    }
+}

@@ -157,6 +157,7 @@ vi.mock('@freestylejs/ani-layout', async (original) => {
                     parents: 0,
                     tracks: 0,
                     holds: 0,
+                    lastMovers: 0,
                 },
             }
             return group

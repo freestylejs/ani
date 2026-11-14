@@ -16,6 +16,7 @@ import {
 } from '@freestylejs/ani-layout'
 import { createManualClock } from '../../../../core/src/testing/index'
 import { settleOracle } from '../oracle'
+import { EventLedger } from './events'
 import {
     createWorld,
     heldAncestor,
@@ -75,6 +76,11 @@ export interface RunOptions {
 }
 
 const TOL = 0.5
+/** A landing's target origin moved by less is the same target (§5.7 on the origin track). */
+const LANDING_ORIGIN_TOL = 0.01
+/** Measurement switch: every drawn velocity from the painted-frame finite difference. */
+const FD_ONLY =
+    typeof process !== 'undefined' && process.env.ANI_SEQUENCE_FD === '1'
 
 const ORIGIN_TOL = 1
 const I2_FRAMES = 3
@@ -269,6 +275,32 @@ export async function runSequence(
     let stop = false
     /** Last painted box per participant (the previous frame's observation). */
     const lastPainted = new Map<string, Box>()
+    /**
+     * The boxes of the last two drawn frames and their clock times: the
+     * painted-frame velocity (design note §4: a backward finite difference of
+     * painted frames, never a solver field).
+     */
+    let frameNow = new Map<string, Box>()
+    let framePrev = new Map<string, Box>()
+    let frameNowAt = Number.NaN
+    let framePrevAt = Number.NaN
+    /**
+     * A rider of a held or landing participant (§5.10): drawn at
+     * `own(t) + h(t)`, where `own` is its residual (`seg`, or its A when null)
+     * and `h` the parent's painted origin minus its current rest origin.
+     */
+    interface Rider {
+        readonly parent: string
+        seg: Segment | null
+        /**
+         * The rider's A when the residual was planned. A track is an offset
+         * from A: an uncaptured re-layout of a held subtree moves A under it
+         * (no flush re-plans it), so the residual is drawn about the current A.
+         */
+        readonly target: Box
+        readonly label: string
+    }
+    const riders = new Map<string, Rider>()
 
     const fail = (invariant: string, subject: string, detail: string) => {
         violations.push({ invariant, subject, at, detail })
@@ -443,53 +475,50 @@ export async function runSequence(
     }
 
     // ── observation ──────────────────────────────────────────────────────
-    const allowed = { runtime: false, geometry: false }
+    /** I7: the events each op must produce, predicted from the model (design note §4). */
+    const ledger = new EventLedger()
+    /** The scene root was scaled when the open capture read it. */
+    let scaledAtCapture = false
+    /** Participants whose ANI_DEV_LAYOUT_UNSUPPORTED printed (once per element), or may have. */
+    const warnedUnsupported = new Set<string>()
+    const maybeWarnedUnsupported = new Set<string>()
 
     function drainEvents(context: string): void {
         const messages = platform.messages()
-        for (const message of messages) {
-            log.push(`warn ${message.slice(0, 60)}`)
-            if (
-                allowed.geometry &&
-                (message.includes('ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM') ||
-                    message.includes('ANI_DEV_LAYOUT_UNSUPPORTED'))
-            )
-                continue
-            fail('I7', '-', `${context}: warning ${message.slice(0, 160)}`)
-        }
-        const events = diagnostics.splice(0)
-        for (const event of events) {
+        for (const message of messages) log.push(`warn ${message.slice(0, 60)}`)
+        const observed: { code: string; subject: string }[] = []
+        for (const event of diagnostics.splice(0)) {
             const subject = event.element?.getAttribute('data-seq') ?? '-'
             log.push(`diag ${event.code} ${subject}`)
-            if (event.code === 'runtime-disabled' && allowed.runtime) continue
-            if (event.code === 'unsupported-geometry' && allowed.geometry)
-                continue
             if (
                 event.code === 'capture-less-flush' ||
                 event.code === 'capture-aged'
             )
                 fail('I4', subject, `${context}: ${event.code}`)
-            fail(
-                'I7',
-                subject,
-                `${context}: diagnostic ${event.code}${
-                    event.error
-                        ? ` (${String(event.error).slice(0, 200)} ${String(
-                              (event.error as Error)?.stack ?? ''
-                          )
-                              .split('\n')
-                              .filter(
-                                  (l) =>
-                                      l.includes('scope.ts') ||
-                                      l.includes('solve') ||
-                                      l.includes('plan')
-                              )
-                              .slice(0, 6)
-                              .join(' | ')})`
-                        : ''
-                }`
-            )
+            if (event.error) {
+                // an abort: never predicted, reported with its stack
+                fail(
+                    'I7',
+                    subject,
+                    `${context}: diagnostic ${event.code} (${String(event.error).slice(0, 200)} ${String(
+                        (event.error as Error)?.stack ?? ''
+                    )
+                        .split('\n')
+                        .filter(
+                            (l) =>
+                                l.includes('scope.ts') ||
+                                l.includes('solve') ||
+                                l.includes('plan')
+                        )
+                        .slice(0, 6)
+                        .join(' | ')})`
+                )
+                continue
+            }
+            observed.push({ code: event.code, subject })
         }
+        for (const failure of ledger.settle(messages, observed))
+            fail('I7', failure.subject, `${context}: ${failure.detail}`)
     }
 
     function styleMap(el: HTMLElement): Map<string, string> {
@@ -578,36 +607,61 @@ export async function runSequence(
                     drive.name,
                     `held size ${box.w.toFixed(2)}×${box.h.toFixed(2)} ≠ presented ${item.layout.w}×${item.layout.h}`
                 )
-            for (const child of items.values()) {
-                if (child.spec.parent !== drive.name) continue
-                const cp = world.ps.get(child.name)
-                if (
-                    !cp?.connected ||
-                    cp.departing ||
-                    now <= (busyUntil.get(child.name) ?? 0)
-                )
-                    continue
-                const cb = painted.get(child.name)
-                if (!cb) continue
-                const rel = {
-                    x: centre(cb).x - o.x,
-                    y: centre(cb).y - o.y,
-                }
-                const lay = {
-                    x: centre(child.layout).x - centre(item.layout).x,
-                    y: centre(child.layout).y - centre(item.layout).y,
-                }
-                const re = Math.max(
-                    Math.abs(rel.x - lay.x),
-                    Math.abs(rel.y - lay.y)
-                )
-                if (!(re <= ORIGIN_TOL))
-                    fail(
-                        'I8',
-                        child.name,
-                        `rider off its held parent by ${re.toFixed(3)} px`
-                    )
+        }
+
+        // I8 / I2 (§5.10): every rider of a held or landing parent paints at
+        // its residual plus the parent's common displacement h, every frame
+        for (const [name, rider] of [...riders]) {
+            const box = painted.get(name)
+            const parent = items.get(rider.parent)
+            const pb = parent ? painted.get(rider.parent) : undefined
+            const it = items.get(name)
+            const rp = world.ps.get(name)
+            if (
+                !box ||
+                !pb ||
+                !parent ||
+                !it ||
+                !animate ||
+                !rp?.connected ||
+                rp.departing
+            ) {
+                riders.delete(name)
+                continue
             }
+            if (rider.seg) firstFrame(rider.seg, now, ordinaryMs)
+            // a contract miss (c.bare) leaves its track aimed at the old A
+            // until the next flush: no geometry is owed for it until then
+            if (bareStale.has(name)) continue
+            const hx = centre(pb).x - centre(parent.layout).x
+            const hy = centre(pb).y - centre(parent.layout).y
+            const L = it.layout
+            const r = rider.seg ? predict(rider.seg, now) : rider.target
+            const own = {
+                x: r.x + L.x - rider.target.x,
+                y: r.y + L.y - rider.target.y,
+                w: r.w + L.w - rider.target.w,
+                h: r.h + L.h - rider.target.h,
+            }
+            const want = { x: own.x + hx, y: own.y + hy, w: own.w, h: own.h }
+            const e = diff(box, want)
+            if (!(e <= TOL)) {
+                const held = world.ps.get(rider.parent)?.hold === 'held'
+                fail(
+                    held ? 'I8' : 'I2',
+                    name,
+                    `${rider.label}: rider off residual + h by ${e.toFixed(3)} px (got ${box.x.toFixed(2)},${box.y.toFixed(2)} ${box.w.toFixed(2)}×${box.h.toFixed(2)} want ${want.x.toFixed(2)},${want.y.toFixed(2)} ${want.w.toFixed(2)}×${want.h.toFixed(2)}, h ${hx.toFixed(2)},${hy.toFixed(2)})`
+                )
+            }
+            if (rider.seg && !running(rider.seg, now)) rider.seg = null
+            // settled: no residual and no displacement left, nothing held
+            if (
+                !rider.seg &&
+                Math.abs(hx) < 1e-6 &&
+                Math.abs(hy) < 1e-6 &&
+                world.ps.get(rider.parent)?.hold !== 'held'
+            )
+                riders.delete(name)
         }
 
         // I2: the first frames after a re-plan follow the oracle
@@ -626,8 +680,9 @@ export async function runSequence(
                     Math.abs(centre(box).x - centre(want).x),
                     Math.abs(centre(box).y - centre(want).y)
                 ) > TOL
-            )
+            ) {
                 segments.delete(name)
+            }
         }
         for (let i = checks.length - 1; i >= 0; i--) {
             const check = checks[i]!
@@ -728,6 +783,197 @@ export async function runSequence(
                 `stats.holds ${group.stats.holds} > live and landing holds ${bound}`
             )
         for (const [name, box] of painted) lastPainted.set(name, box)
+        framePrev = frameNow
+        framePrevAt = frameNowAt
+        frameNow = painted
+        frameNowAt = now
+    }
+
+    /** The painted-frame velocity of `name` (px/s per field; 0 without two frames). */
+    function paintedVelocity(name: string): Box {
+        const a = framePrev.get(name)
+        const b = frameNow.get(name)
+        const dt = (frameNowAt - framePrevAt) / 1000
+        if (!a || !b || !(dt > 0)) return { x: 0, y: 0, w: 0, h: 0 }
+        return {
+            x: (b.x - a.x) / dt,
+            y: (b.y - a.y) / dt,
+            w: (b.w - a.w) / dt,
+            h: (b.h - a.h) / dt,
+        }
+    }
+
+    const speed = (v: Box) =>
+        Math.max(Math.abs(v.x), Math.abs(v.y), Math.abs(v.w), Math.abs(v.h))
+
+    /**
+     * The drawn velocity of `name` at the last painted frame, or null when the
+     * oracle does not know its motion. Where it holds a segment that every
+     * painted frame since its plan has matched (I2 deletes one that misses),
+     * its analytic derivative (an undrawn one: its planned velocity); a
+     * rider's is its residual's plus its parent's drawn origin velocity ḣ
+     * (§5.10); a held origin is still between moves; a node with no segment
+     * that no unplanned track may move (not busy) is at rest. A node whose
+     * track the oracle did not plan (a contract miss, a policy change, a
+     * layoutKey change) is unknown. `ANI_SEQUENCE_FD=1` replaces every known
+     * velocity by the painted-frame finite difference (the measurement behind
+     * this rule, cp2_fix_J001_fd.log).
+     */
+    function drawnVelocity(name: string): Box | null {
+        const zero = { x: 0, y: 0, w: 0, h: 0 }
+        const known = ((): Box | null => {
+            const rider = riders.get(name)
+            if (rider) {
+                const r = rider.seg
+                    ? rider.seg.started
+                        ? running(rider.seg, lastFrame)
+                            ? velocityAt(rider.seg, lastFrame)
+                            : zero
+                        : (rider.seg.spec.velocity ?? zero)
+                    : zero
+                const hv = drawnOriginVelocity(rider.parent)
+                if (!hv) return null
+                return { x: r.x + hv.x, y: r.y + hv.y, w: r.w, h: r.h }
+            }
+            const seg = segments.get(name)
+            if (seg)
+                return seg.started
+                    ? running(seg, lastFrame)
+                        ? velocityAt(seg, lastFrame)
+                        : zero
+                    : (seg.spec.velocity ?? zero)
+            const d = drives.get(name)
+            if (d?.expect === 'held' && world.ps.get(name)?.hold === 'held') {
+                // the held origin stays between moves; a size continuation
+                // under it is not the oracle's to know
+                if (mc.now <= (busyUntil.get(name) ?? 0)) return null
+                return zero
+            }
+            if (mc.now <= (busyUntil.get(name) ?? 0)) return null
+            return zero
+        })()
+        if (FD_ONLY && known) return paintedVelocity(name)
+        return known
+    }
+
+    function drawnOriginVelocity(
+        name: string
+    ): { x: number; y: number } | null {
+        const v = drawnVelocity(name)
+        return v ? { x: v.x + 0.5 * v.w, y: v.y + 0.5 * v.h } : null
+    }
+
+    /**
+     * Whether `name`'s landing still runs (its riders ride h): released, not
+     * landed at once, and its origin track not settled (or, with no oracle
+     * segment, its last painted origin still away from its A).
+     */
+    function landingLive(name: string): boolean {
+        const d = drives.get(name)
+        if (!d || d.expect !== 'terminal' || d.landedAtOnce) return false
+        const seg = segments.get(name)
+        if (seg) return !seg.started || running(seg, lastFrame)
+        const it = items.get(name)
+        const last = lastPainted.get(name)
+        if (!it || !last) return false
+        return (
+            Math.max(
+                Math.abs(centre(last).x - centre(it.layout).x),
+                Math.abs(centre(last).y - centre(it.layout).y)
+            ) > 1e-3
+        )
+    }
+
+    /**
+     * Plans `rider`'s residual under its held or landing `parent` (§5.10): from
+     * `(drawn − h(t_k), v − ḣ(t_k))` toward its A, h and ḣ from the parent's
+     * painted origin and its painted-frame velocity (its rest origin is fixed
+     * between flushes). At a take, a rider with no track (at rest at its A) gets
+     * none: its residual is A. A moving rider continues the last painted
+     * frame's time (§4.5); one at rest starts at the flush.
+     */
+    function planResidual(
+        rider: Item,
+        parent: Item,
+        drawn: Box,
+        parentDrawn: Box,
+        at: 'take' | 'flush',
+        // the drawn velocities just before the event (a take forgets the
+        // subtree's segments, so it measures them first)
+        v: Box | null = drawnVelocity(rider.name),
+        hv: { x: number; y: number } | null = drawnOriginVelocity(parent.name)
+    ): void {
+        // a rider or parent whose motion the oracle does not know: no residual
+        if (!v || !hv) {
+            riders.delete(rider.name)
+            return
+        }
+        const hx = centre(parentDrawn).x - centre(parent.layout).x
+        const hy = centre(parentDrawn).y - centre(parent.layout).y
+        const start = {
+            x: drawn.x - hx,
+            y: drawn.y - hy,
+            w: drawn.w,
+            h: drawn.h,
+        }
+        const rv = { x: v.x - hv.x, y: v.y - hv.y, w: v.w, h: v.h }
+        segments.delete(rider.name)
+        for (let i = checks.length - 1; i >= 0; i--)
+            if (checks[i]!.name === rider.name) checks.splice(i, 1)
+        // at rest at its A: the painted box agrees to the jsdom model's float
+        // noise (1e-4 px) and nothing moves it
+        const prior = riders.get(rider.name)?.seg
+        if (at === 'flush' && prior && !prior.started) {
+            // no frame has drawn the residual: the re-plan keeps its start
+            // state and its time origin (§4.5, two flushes in one frame)
+            riders.set(rider.name, {
+                parent: parent.name,
+                seg: segment(
+                    motion,
+                    start,
+                    rider.layout,
+                    prior.spec.velocity,
+                    prior.t0,
+                    prior.cap
+                ),
+                target: rider.layout,
+                label: `${at} ${parent.name}: rider ${rider.name} residual (undrawn)`,
+            })
+            return
+        }
+        const atRest = diff(drawn, rider.layout) < 1e-4 && speed(v) < 1e-3
+        if (at === 'take' && atRest) {
+            riders.set(rider.name, {
+                parent: parent.name,
+                seg: null,
+                target: rider.layout,
+                label: `take ${parent.name}: rider ${rider.name} at A`,
+            })
+            return
+        }
+        const moving = speed(rv) > 1e-6
+        if (!moving && diff(start, rider.layout) < 1e-6) {
+            riders.set(rider.name, {
+                parent: parent.name,
+                seg: null,
+                target: rider.layout,
+                label: `${at} ${parent.name}: rider ${rider.name} at A`,
+            })
+            return
+        }
+        riders.set(rider.name, {
+            parent: parent.name,
+            seg: segment(
+                motion,
+                start,
+                rider.layout,
+                moving ? rv : null,
+                moving ? lastFrame : mc.now,
+                !moving
+            ),
+            target: rider.layout,
+            label: `${at} ${parent.name}: rider ${rider.name} residual`,
+        })
     }
 
     // ── ops ──────────────────────────────────────────────────────────────
@@ -798,6 +1044,7 @@ export async function runSequence(
     /** A policy or mode change: no participant's motion is known until it rests again. */
     function disturb(): void {
         segments.clear()
+        riders.clear()
         checks.length = 0
         for (const it of items.values()) busyUntil.set(it.name, mc.now + 2000)
     }
@@ -806,6 +1053,7 @@ export async function runSequence(
     function forget(name: string): void {
         busyUntil.set(name, Math.max(busyUntil.get(name) ?? 0, mc.now + 2000))
         segments.delete(name)
+        riders.delete(name)
         for (let i = checks.length - 1; i >= 0; i--)
             if (checks[i]!.name === name) checks.splice(i, 1)
         for (const child of items.values())
@@ -820,6 +1068,67 @@ export async function runSequence(
     const bareStale = new Set<string>()
     /** Frames drawn since each take (a painted hold, §4.5). */
     const takenAt = new Map<string, number>()
+
+    /**
+     * The events a flush must report (I7), from its movers. Under the scaled
+     * root a mover snaps `'unsupported'` with one `unsupported-geometry`, and
+     * the element's first such snap prints one ANI_DEV_LAYOUT_UNSUPPORTED
+     * (§4.2, §7.5); under the kill switch a mover reports `runtime-disabled`
+     * once (§7.2). A measured node whose drawn box changed between the capture
+     * and the flush is a mover: every node when the root's scale toggled in
+     * between, else a node whose layout moved. A node whose `layoutKey`
+     * changed is a fresh baseline and plans nothing (§4.7). Whether another
+     * node plans a track (a nested node, a pair, a node a degradation meets) is
+     * the planner's to decide: it may report, at most once.
+     */
+    function predictFlushEvents(before: Map<string, Box> | null): void {
+        const connected = [...items.values()].filter((it) => it.el.isConnected)
+        const scaled = world.scaled || scaledAtCapture
+        const toggled = world.scaled !== scaledAtCapture
+        const snap = world.mode === 'snap'
+        const code = scaled ? 'unsupported-geometry' : 'runtime-disabled'
+        if (!scaled && !snap) return
+        let fresh = 0
+        let maybe = 0
+        for (const it of connected) {
+            const p = world.ps.get(it.name)
+            const old = before?.get(it.name)
+            const measured =
+                p !== undefined &&
+                !p.departing &&
+                old !== undefined &&
+                !keyed.has(it.name)
+            const moved = measured && (toggled || diff(old, it.layout) > 0.5)
+            const definite =
+                moved &&
+                it.spec.parent === null &&
+                // one cause decides the code; both are the planner's precedence
+                scaled !== snap &&
+                !world.reduced &&
+                !world.hidden
+            const possible =
+                !keyed.has(it.name) &&
+                (!measured || toggled || diff(old!, it.layout) > 1e-6)
+            if (definite) ledger.diagnostic(code, it.name)
+            else if (possible || snap) ledger.maybeDiagnostic(code, it.name)
+            else continue
+            if (!scaled || warnedUnsupported.has(it.name)) continue
+            if (definite && !maybeWarnedUnsupported.has(it.name)) {
+                fresh += 1
+                warnedUnsupported.add(it.name)
+            } else {
+                maybe += 1
+                maybeWarnedUnsupported.add(it.name)
+            }
+        }
+        if (scaled)
+            ledger.warning('ANI_DEV_LAYOUT_UNSUPPORTED', fresh, fresh + maybe)
+        // under the kill switch with the scaled root, which of the two reasons
+        // a mover reports is the planner's precedence: either, at most once
+        if (scaled && snap)
+            for (const it of connected)
+                ledger.maybeDiagnostic('runtime-disabled', it.name)
+    }
 
     async function exec(op: Op): Promise<void> {
         const [name, target, arg] = op
@@ -838,6 +1147,7 @@ export async function runSequence(
                             platform.painted(it.el, root)
                         )
                 group.capture()
+                scaledAtCapture = world.scaled
                 commitBefore = new Map(
                     [...items].map(([n, it]) => [n, it.layout])
                 )
@@ -845,6 +1155,7 @@ export async function runSequence(
                 return
             case 'flush': {
                 relayout()
+                predictFlushEvents(commitBefore)
                 const before = commitBefore
                 commitBefore = null
                 const paintedNow = capturePainted ?? new Map<string, Box>()
@@ -980,7 +1291,8 @@ export async function runSequence(
                     running(own, lastFrame) &&
                     handle.state === 'held'
                 ) {
-                    const bv = velocityAt(own, lastFrame)
+                    const bv =
+                        drawnVelocity(it.name) ?? velocityAt(own, lastFrame)
                     const want = { x: bv.x + 0.5 * bv.w, y: bv.y + 0.5 * bv.h }
                     const e = Math.max(
                         Math.abs(handle.velocity.x - want.x),
@@ -996,6 +1308,24 @@ export async function runSequence(
                 // a take ends the node's oracle segments, but its size channels
                 // run on only if a track was running (busy from its re-plan):
                 // a node taken at rest is drawn at its presented size (I8)
+                // §5.10 at take: the riders' drawn velocities and ḣ(t_take⁻),
+                // measured before the take forgets the subtree's segments
+                const takeAnimate =
+                    world.mode === 'animate' && !world.reduced && !world.hidden
+                const riderPlans = takeAnimate
+                    ? [...items.values()]
+                          .filter((child) => {
+                              if (child.spec.parent !== it.name) return false
+                              const cp = world.ps.get(child.name)
+                              return cp?.connected === true && !cp.departing
+                          })
+                          .map((child) => ({
+                              child,
+                              drawn: platform.painted(child.el, root),
+                              v: drawnVelocity(child.name),
+                          }))
+                    : []
+                const hvTake = drawnOriginVelocity(it.name)
                 const busyBefore = new Map(busyUntil)
                 forget(it.name)
                 // forget marked the node and its subtree busy: restore them
@@ -1018,19 +1348,22 @@ export async function runSequence(
                     releasedMoving: false,
                     landedAtOnce: false,
                 })
-                if (world.mode === 'snap') {
-                    allowed.runtime = true
-                    await platform.settle()
-                    const events = diagnostics.filter(
-                        (e) => e.code === 'runtime-disabled'
-                    )
-                    if (events.length === 0)
-                        fail(
-                            'I7',
-                            it.name,
-                            'take under snap emitted no runtime-disabled'
+                // a take under the kill switch reports its element (§5.10)
+                if (world.mode === 'snap')
+                    ledger.diagnostic('runtime-disabled', it.name)
+                // §5.10 at take: each rider's running track becomes a residual
+                // from (drawn − h(t_take), drawn velocity − ḣ(t_take⁻))
+                if (handle.state === 'held')
+                    for (const plan of riderPlans)
+                        planResidual(
+                            plan.child,
+                            it,
+                            plan.drawn,
+                            box,
+                            'take',
+                            plan.v,
+                            hvTake
                         )
-                }
                 return
             }
             case 'move': {
@@ -1068,7 +1401,15 @@ export async function runSequence(
                     !world.reduced &&
                     !world.hidden
                 ) {
-                    const from = lastPainted.get(it.name)
+                    // no frame has drawn the node yet: the hold's origin is
+                    // the take point plus the offset (a pose written since,
+                    // a resize in place, was never on screen: §5.10)
+                    const from = lastPainted.get(it.name) ?? {
+                        x: d.origin.x + d.offset.x - it.layout.w / 2,
+                        y: d.origin.y + d.offset.y - it.layout.h / 2,
+                        w: it.layout.w,
+                        h: it.layout.h,
+                    }
                     // a painted hold continues its last frame's time; an
                     // unpainted one starts from rest at the release (§4.5)
                     const painted = frames > (takenAt.get(it.name) ?? frames)
@@ -1130,6 +1471,7 @@ export async function runSequence(
                     for (const q of items.values()) {
                         if (q !== it && q.spec.parent !== it.name) continue
                         segments.delete(q.name)
+                        riders.delete(q.name)
                         for (let i = checks.length - 1; i >= 0; i--)
                             if (checks[i]!.name === q.name) checks.splice(i, 1)
                         lastPainted.set(q.name, platform.painted(q.el, root))
@@ -1163,6 +1505,16 @@ export async function runSequence(
                     segments: new Map(segments),
                     // before departs() marks the departing subtree busy
                     busy: new Map(busyUntil),
+                    // §4.5: a handoff from a moving node carries its drawn
+                    // velocity; measured before departs() forgets the subtree
+                    velocity: new Map(
+                        [...items.values()]
+                            .filter(
+                                (q) => q === it || q.spec.parent === it.name
+                            )
+                            .map((q) => [q.name, drawnVelocity(q.name)])
+                    ),
+                    frames,
                 }
                 // a hold that is live in this task ends invalidated (§5.8/§5.10);
                 // a landing that may have settled ends in any terminal state
@@ -1231,7 +1583,23 @@ export async function runSequence(
                 disturb()
                 layoutRuntime.setMode(world.mode)
                 if (world.mode === 'snap') {
-                    allowed.runtime = true
+                    // setMode('snap') reports every live mover once (§7.2): a
+                    // live hold is one, and so is a node on a running oracle
+                    // segment (its track is live); another track or a fade
+                    // may have ended
+                    const live = new Set(
+                        [...drives.values()]
+                            .filter((d) => d.expect === 'held')
+                            .map((d) => d.name)
+                    )
+                    for (const [name, seg] of segments)
+                        if (running(seg, mc.now)) live.add(name)
+                    for (const it of items.values()) {
+                        if (!it.el.isConnected) continue
+                        if (live.has(it.name))
+                            ledger.diagnostic('runtime-disabled', it.name)
+                        else ledger.maybeDiagnostic('runtime-disabled', it.name)
+                    }
                     for (const d of drives.values()) {
                         if (d.expect === 'held') d.expect = 'invalidated'
                     }
@@ -1256,7 +1624,6 @@ export async function runSequence(
             case 'scale':
                 disturb()
                 scaled = world.scaled
-                allowed.geometry = true
                 root.style.scale = scaled ? '0.8' : ''
                 // the held read's support check fails under the unowned map (§5.10)
                 for (const d of drives.values())
@@ -1304,6 +1671,9 @@ export async function runSequence(
         released: Drive | null
         segments: Map<string, Segment>
         busy: Map<string, number>
+        velocity: Map<string, Box | null>
+        /** The frame count at the handoff (a frame since makes its velocity stale). */
+        frames: number
     } | null = null
 
     /** After a flush: the oracle segments of the participants it re-planned (I2). */
@@ -1328,13 +1698,6 @@ export async function runSequence(
             const o = before?.get(it.name)
             if (!o || diff(o, it.layout) > 1e-9) {
                 busyUntil.set(it.name, mc.now + busy)
-                // a held or landing node's re-layout re-plans its riders'
-                // residuals (§5.10): they move relative to it for a while
-                const q = world.ps.get(it.name)
-                if (q && (q.hold === 'held' || q.hold === 'landing'))
-                    for (const child of items.values())
-                        if (child.spec.parent === it.name)
-                            busyUntil.set(child.name, mc.now + busy)
                 // a re-plan replaces the node's segment: its old checks end
                 for (let i = checks.length - 1; i >= 0; i--)
                     if (checks[i]!.name === it.name) checks.splice(i, 1)
@@ -1361,49 +1724,19 @@ export async function runSequence(
                     from.released && from.released.name === root2
                         ? from.released
                         : null
-                // a nested departing node is drawn through its parent's track:
-                // its drawn velocity is known only when that parent was released
-                if (departing.spec.parent !== null && !rel) continue
-                // the departing node's drawn velocity: a rider's is its
-                // residual's plus the landing parent's (§5.10 `ḣ`)
-                let v: Box | null = null
-                const own = from.segments.get(departing.name)
-                if (rel) {
-                    const parentSeg = from.segments.get(root2)
-                    if (!parentSeg) continue
-                    // a hold that caught a running size track keeps it through
-                    // the landing (§5.10): the release segment's size rate is
-                    // not the oracle's to know
-                    if (mc.now <= (from.busy.get(root2) ?? 0)) continue
-                    const pv = velocityAt(parentSeg, lastFrame)
-                    const ov =
-                        departing.name === root2 || !own
-                            ? { x: 0, y: 0, w: 0, h: 0 }
-                            : velocityAt(own, lastFrame)
-                    if (departing.name !== root2 && own) continue
-                    // a rider whose own residual may still run (a re-plan
-                    // under the hold the oracle did not follow): its own
-                    // velocity is unknown
-                    if (
-                        departing.name !== root2 &&
-                        mc.now <= (from.busy.get(departing.name) ?? 0)
-                    )
-                        continue
-                    v = {
-                        x: pv.x + ov.x,
-                        y: pv.y + ov.y,
-                        w: departing.name === root2 ? pv.w : 0,
-                        h: departing.name === root2 ? pv.h : 0,
-                    }
-                } else if (world.ps.get(root2)!.hold === 'invalidated') {
+                // a hold that caught a running size track keeps it through
+                // the landing (§5.10): the size rate is not the oracle's to know
+                if (rel && mc.now <= (from.busy.get(root2) ?? 0)) continue
+                if (!rel && world.ps.get(root2)!.hold === 'invalidated')
                     continue
-                } else if (own && running(own, lastFrame)) {
-                    if (!own.started) continue
-                    v = velocityAt(own, lastFrame)
-                } else if (mc.now <= (from.busy.get(departing.name) ?? 0)) {
-                    // it may still move on a track the oracle did not plan
-                    continue
-                } else v = null
+                // the departing node's drawn velocity at the handoff (§4.5):
+                // its verified segment's, a rider's residual plus ḣ (§5.10),
+                // or at rest; unknown when the oracle did not plan its track
+                // or a frame has drawn since the handoff
+                if (from.frames !== frames) continue
+                const dv = from.velocity.get(departing.name)
+                if (!dv) continue
+                const v: Box | null = speed(dv) > 1e-6 ? dv : null
                 const moving = v !== null
                 const seg = segment(
                     motion,
@@ -1424,38 +1757,144 @@ export async function runSequence(
                 continue
             }
             if (!old || !B) continue
-            if (p.hold !== 'none' && p.hold !== 'landing') continue
+            // a held node keeps its held point; the hold takes the new layout
+            if (p.hold === 'held' || p.hold === 'invalidated') continue
+            // §5.10: a flush while the parent is held or landing re-plans a
+            // rider's residual from its measured (B − h(t_k), v − ḣ(t_k)) when
+            // its A moved, and keeps it otherwise (§5.7 on the residual)
+            const parentItem = it.spec.parent ? items.get(it.spec.parent) : null
+            const pq = parentItem ? world.ps.get(parentItem.name) : undefined
+            const riding =
+                pq !== undefined &&
+                (pq.hold === 'held' ||
+                    (pq.hold === 'landing' && landingLive(pq.spec.name)))
+            // a landing that has ended leaves ordinary nested participants
+            if (!riding) riders.delete(it.name)
+            if (parentItem && riding) {
+                if (diff(old, it.layout) > 1e-9 && !rekeyed.has(it.name)) {
+                    const pB =
+                        paintedNow.get(parentItem.name) ??
+                        lastPainted.get(parentItem.name)
+                    if (pB) planResidual(it, parentItem, B, pB, 'flush')
+                }
+                continue
+            }
             if (heldAncestor(world, p)) continue
-            if (it.spec.parent !== null) continue
             if (diff(old, it.layout) < 1e-9) continue
-            if (p.hold === 'landing' || rekeyed.has(it.name)) {
-                // a retargeted landing ('interrupted'); a new identity snaps (§4.7)
+            if (rekeyed.has(it.name)) {
+                // a new identity snaps (§4.7)
                 forget(it.name)
                 // a snap is presented at the flush, though no frame has drawn since
-                if (rekeyed.has(it.name)) lastPainted.set(it.name, it.layout)
+                lastPainted.set(it.name, it.layout)
+                continue
+            }
+            if (p.hold === 'landing' && landingLive(it.name)) {
+                // the landing is an origin track: it is kept (§5.7) while the
+                // origin of its target is unchanged; a size-only change
+                // retargets the size channels, which keep their own track
+                const was = centre(old)
+                const now = centre(it.layout)
+                if (
+                    Math.max(Math.abs(was.x - now.x), Math.abs(was.y - now.y)) <
+                    LANDING_ORIGIN_TOL
+                )
+                    continue
+                // §5.10 'interrupted': a later flush retargeted the landing; it
+                // keeps its time origin and re-plans from the presented box
+                // with its drawn (painted-frame) velocity. The landing is an
+                // origin track: the size channels keep their own (release)
+                const seg0 = segments.get(it.name)
+                if (seg0 && !seg0.started) {
+                    // no frame has drawn the landing: it keeps its B, its
+                    // velocity and its origin (§4.5, two flushes in one frame)
+                    const L = it.layout
+                    const b0 = seg0.spec.before
+                    const o0 = centre(b0)
+                    const seg = segment(
+                        motion,
+                        {
+                            x: o0.x - L.w / 2,
+                            y: o0.y - L.h / 2,
+                            w: L.w,
+                            h: L.h,
+                        },
+                        L,
+                        seg0.spec.velocity,
+                        seg0.t0,
+                        seg0.cap
+                    )
+                    segments.set(it.name, seg)
+                    checks.push({
+                        name: it.name,
+                        seg,
+                        from: mc.now,
+                        frames: 0,
+                        label: `landing retarget ${it.name} (unpainted)`,
+                        originOnly: true,
+                    })
+                    continue
+                }
+                const ov = drawnOriginVelocity(it.name)
+                if (!ov) {
+                    // a landing the oracle lost track of: no prediction
+                    forget(it.name)
+                    continue
+                }
+                const moving =
+                    Math.abs(ov.x) + Math.abs(ov.y) > 1e-6 ||
+                    (seg0 !== undefined && running(seg0, lastFrame))
+                // an origin track: the box at A's size about the presented origin
+                const o = centre(lastPainted.get(it.name) ?? B)
+                const L = it.layout
+                const seg = segment(
+                    motion,
+                    { x: o.x - L.w / 2, y: o.y - L.h / 2, w: L.w, h: L.h },
+                    L,
+                    moving ? { x: ov.x, y: ov.y, w: 0, h: 0 } : null,
+                    moving ? lastFrame : mc.now,
+                    !moving
+                )
+                segments.set(it.name, seg)
+                checks.push({
+                    name: it.name,
+                    seg,
+                    from: mc.now,
+                    frames: 0,
+                    label: `landing retarget ${it.name}`,
+                    originOnly: true,
+                })
                 continue
             }
             const seg0 = segments.get(it.name)
-            // a track the oracle did not plan (a retained handoff, a re-plan it
-            // skipped) may still run: no prediction
-            if (!seg0 && mc.now <= (prevBusy.get(it.name) ?? 0)) continue
-            // a running track re-plans from the last painted frame's state
-            // and continues its time; a node at rest starts at the flush (§4.5)
-            const moving = seg0 !== undefined && running(seg0, lastFrame)
-            if (moving && !seg0.started) {
+            let seg: Segment
+            if (seg0 && !seg0.started) {
+                // two flushes in one frame: the re-planned track was never
+                // drawn, so its presented start is not painted state (§4.5)
                 forget(it.name)
                 continue
+            } else {
+                // a running track re-plans from the last painted frame's state
+                // with its drawn velocity and continues its time; a node at
+                // rest starts at the flush (§4.5). A track the oracle did not
+                // plan (a retained handoff, a contract miss) is known by its
+                // painted frames
+                // a track the oracle did not plan (a retained handoff, a
+                // contract miss, a policy re-plan) may still run: no prediction
+                if (!seg0 && mc.now <= (prevBusy.get(it.name) ?? 0)) continue
+                const v =
+                    seg0 && running(seg0, lastFrame)
+                        ? drawnVelocity(it.name)
+                        : null
+                const moving = v !== null && speed(v) > 1e-3
+                seg = segment(
+                    motion,
+                    moving ? (lastPainted.get(it.name) ?? B) : B,
+                    it.layout,
+                    moving ? v : null,
+                    moving ? lastFrame : mc.now,
+                    !moving
+                )
             }
-            const v = moving ? velocityAt(seg0, lastFrame) : null
-            const start = moving ? (lastPainted.get(it.name) ?? B) : B
-            const seg = segment(
-                motion,
-                start,
-                it.layout,
-                v,
-                moving ? lastFrame : mc.now,
-                !moving
-            )
             segments.set(it.name, seg)
             checks.push({
                 name: it.name,
@@ -1491,13 +1930,6 @@ export async function runSequence(
             }
             await platform.settle()
             drainEvents(`op ${i} ${JSON.stringify(op)}`)
-            if (
-                !isFrame &&
-                op[0] !== 'capture' &&
-                op[0] !== 'kill' &&
-                world.mode === 'animate'
-            )
-                allowed.runtime = world.mode !== 'animate'
         }
         // settle: run to idle (removing exited presences in a commit)
         at = ops.length

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
+import { PACKAGES } from './artifacts/lib.ts'
 
 interface Manifest {
     name: string
@@ -80,3 +81,50 @@ for (const exactOptionalPropertyTypes of [false, true]) {
         )
     })
 }
+
+// The packed-artifact gate (3.D): the tarballs, not src, are what is tested as
+// published. This contract links the release to the CI job that runs it.
+test('the packed-artifact gate runs in CI and covers every published package', async () => {
+    const root = new URL('../../', import.meta.url)
+    const workflow = await readFile(
+        new URL('.github/workflows/test.yml', root),
+        'utf8'
+    )
+    const job = /\n {2}artifacts:\n([\s\S]*?)(?=\n {2}[a-z][\w-]*:\n|$)/.exec(
+        workflow
+    )?.[1]
+    assert.ok(job, 'test.yml has no `artifacts` job')
+    assert.match(job, /pnpm test:artifacts\b(?!-)/)
+    assert.match(job, /pnpm test:artifacts-browser/)
+    assert.match(job, /ANI_ARTIFACT_NODE_OLD/)
+    const scripts = (
+        JSON.parse(await readFile(new URL('package.json', root), 'utf8')) as {
+            scripts: Record<string, string>
+        }
+    ).scripts
+    assert.match(
+        scripts['test:artifacts'] ?? '',
+        /tests\/release\/artifacts\.test\.ts/
+    )
+    assert.match(
+        scripts['test:artifacts-browser'] ?? '',
+        /tests\/release\/artifacts_browser\.test\.ts/
+    )
+    // every non-private package under packages/ is packed and checked
+    const { readdir } = await import('node:fs/promises')
+    const published: string[] = []
+    for (const dir of await readdir(new URL('packages/', root))) {
+        try {
+            const manifest = JSON.parse(
+                await readFile(
+                    new URL(`packages/${dir}/package.json`, root),
+                    'utf8'
+                )
+            ) as { private?: boolean }
+            if (manifest.private !== true) published.push(dir)
+        } catch {
+            // not a package directory
+        }
+    }
+    assert.deepEqual(PACKAGES.map((pkg) => pkg.dir).sort(), published.sort())
+})

@@ -7,24 +7,70 @@ import { type BuildOptions, build, type Plugin, transform } from 'esbuild'
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url))
 
 // The packages are always bundled from source, so no build step is needed.
-const ALIAS: Record<string, string> = {
-    '@freestylejs/ani-core/testing': join(
-        REPO_ROOT,
-        'packages/core/src/testing/index.ts'
-    ),
-    '@freestylejs/ani-core': join(REPO_ROOT, 'packages/core/src/index.ts'),
-    '@freestylejs/ani-layout': join(REPO_ROOT, 'packages/layout/src/index.ts'),
-    '@freestylejs/ani-react': join(REPO_ROOT, 'packages/react/src/index.ts'),
-    '@freestylejs/ani-react/layout': join(
-        REPO_ROOT,
-        'packages/react/src/layout/index.ts'
-    ),
-    '@freestylejs/ani-vue': join(REPO_ROOT, 'packages/vue/src/index.ts'),
-    '@freestylejs/ani-solid': join(REPO_ROOT, 'packages/solid/src/index.ts'),
-    '@freestylejs/ani-svelte': join(REPO_ROOT, 'packages/svelte/src/index.ts'),
+// `root` is the repository whose sources are bundled (bench/perf builds a
+// merge-base checkout's packages with the head's page module).
+function aliases(root: string): Record<string, string> {
+    return {
+        '@freestylejs/ani-core/testing': join(
+            root,
+            'packages/core/src/testing/index.ts'
+        ),
+        '@freestylejs/ani-core': join(root, 'packages/core/src/index.ts'),
+        '@freestylejs/ani-layout': join(root, 'packages/layout/src/index.ts'),
+        '@freestylejs/ani-react': join(root, 'packages/react/src/index.ts'),
+        '@freestylejs/ani-react/layout': join(
+            root,
+            'packages/react/src/layout/index.ts'
+        ),
+        '@freestylejs/ani-vue': join(root, 'packages/vue/src/index.ts'),
+        '@freestylejs/ani-solid': join(root, 'packages/solid/src/index.ts'),
+        '@freestylejs/ani-svelte': join(root, 'packages/svelte/src/index.ts'),
+    }
 }
 
 export type BrowserBuildMode = 'development' | 'production'
+
+/**
+ * Packed-artifact mode (production-grade task 3.D): when `ANI_PACKED_CONSUMER`
+ * names a consumer project that has the packed tarballs installed, every
+ * `@freestylejs/ani-*` import resolves through that project's `node_modules`
+ * and the packages' `exports`, so a page runs the published files and not
+ * `src`. React and the other framework peers always come from the repository,
+ * so a page loads exactly one copy of each.
+ */
+export function packedConsumer(): string | null {
+    return process.env.ANI_PACKED_CONSUMER ?? null
+}
+
+export function packedPlugin(consumer: string): Plugin {
+    return {
+        name: 'packed-artifacts',
+        setup(builder) {
+            builder.onResolve(
+                { filter: /^@freestylejs\/ani-[a-z]+(\/.*)?$/ },
+                (args) => {
+                    if (args.pluginData === 'packed') return undefined
+                    return builder.resolve(args.path, {
+                        resolveDir: consumer,
+                        kind: args.kind,
+                        pluginData: 'packed',
+                    })
+                }
+            )
+            builder.onResolve(
+                { filter: /^(react|react-dom|vue|solid-js|svelte)(\/.*)?$/ },
+                (args) => {
+                    if (args.pluginData === 'repo') return undefined
+                    return builder.resolve(args.path, {
+                        resolveDir: REPO_ROOT,
+                        kind: args.kind,
+                        pluginData: 'repo',
+                    })
+                }
+            )
+        },
+    }
+}
 
 function defines(mode: BrowserBuildMode): Record<string, string> {
     return {
@@ -45,6 +91,8 @@ export interface BrowserVariant {
     readonly react18?: boolean
     readonly compiler?: boolean
     readonly mode?: BrowserBuildMode
+    /** Repository root of the bundled `packages/*\/src` (default: this checkout). */
+    readonly root?: string
 }
 
 const REACT_18_ALIAS: Record<string, string> = {
@@ -93,18 +141,23 @@ async function bundle(
     options: BuildOptions,
     variant: BrowserVariant = {}
 ): Promise<string> {
+    const consumer = packedConsumer()
+    const sources = consumer ? {} : aliases(variant.root ?? REPO_ROOT)
     const result = await build({
         bundle: true,
         write: false,
         format: 'esm',
-        alias: variant.react18 ? { ...ALIAS, ...REACT_18_ALIAS } : ALIAS,
+        alias: variant.react18 ? { ...sources, ...REACT_18_ALIAS } : sources,
         define: defines(variant.mode ?? 'development'),
         // the iOS bed gate injects the lab's stylesheet as text
         loader: { '.css': 'text' },
         logLevel: 'silent',
-        plugins: variant.compiler
-            ? [reactCompiler(variant.react18 === true)]
-            : [],
+        plugins: [
+            ...(consumer ? [packedPlugin(consumer)] : []),
+            ...(variant.compiler
+                ? [reactCompiler(variant.react18 === true)]
+                : []),
+        ],
         ...options,
     })
     if (result.warnings.length > 0) {

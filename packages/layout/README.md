@@ -63,7 +63,8 @@ const run = await group.flush() // read the boxes after it and start the run
 - `stats` counts `captures`; the layout reads `rects`, `offsets` (layout-size pairs), computed
   `styles` and `layoutOffsets` (held rebase/support), with `reads` their sum; the scroll-anchoring
   `probes`; the `parents` (`offsetParent` reads of the viewport-fixed test); running `tracks`; live
-  `holds`. `stats` counts production reads only: the development checks read outside it.
+  `holds`; and `lastMovers`, the visible movers the last flush planned (its headroom against
+  `maxNodes`). `stats` counts production reads only: the development checks read outside it.
 - `disposed` is `true` once `dispose()` ran.
 
 ## Options
@@ -99,7 +100,7 @@ Layers merge by kind, outermost first: a layer that names `type: 'spring'`, `tim
 | `motion` | — | Defaults for every participant's `motion`. |
 | `reducedMotion` | `'jump'` | `'jump'`, `'ignore'` or `{ maxDuration }` in seconds. |
 | `threshold` | `1` | Pixels a box must move to animate. |
-| `maxNodes` | `300` | Visible moving elements per flush, a budget rather than a measured limit. Above it, the whole change jumps (`'capped'`); nothing animates partially. |
+| `maxNodes` | `300` | Visible moving elements per flush, a budget rather than a measured limit. Above it, the whole change jumps (`'capped'`); nothing animates partially. At 80 % of it, development builds warn (`ANI_DEV_LAYOUT_MOVER_HEADROOM`). |
 | `maxParticipants` | `2000` | Connected participants. Above it, `capture()` and `flush()` read nothing and the whole change jumps (`'capped'`). |
 | `retain` | `1` | Seconds a removed `layoutId` element's box stays available for a handoff. |
 | `onSnap` | — | `(element, reason) => void`, called for every element that jumped. Each call is isolated: a throwing callback never changes the engine's state. |
@@ -377,7 +378,7 @@ stop()
   and rethrown asynchronously in development; it cannot change the engine's state.
 - Each event is version 1 and carries `code`, a stable `scope` id, `run`, `engine`, `action`,
   `element` and `reason` where they apply, and `metrics` (`participants`, `rectReads`,
-  `styleReads` and `springSettleMs`). A capture
+  `styleReads`, `springSettleMs`, and `movers`/`maxNodes`, the flush's mover headroom). A capture
   begun inside a clock frame prints `ANI_DEV_LAYOUT_IN_FRAME_CAPTURE` at capture; the flush that
   consumes the aged capture emits one `capture-aged` event per reported node (or one element-less
   event when none is reported).
