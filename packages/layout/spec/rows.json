@@ -3401,10 +3401,10 @@
         "rows": [
             {
                 "vitest": "tests/release/artifacts.test.ts",
-                "name": "F-09: the 'use client' directive heads the React layout entry in every build"
+                "name": "F-09: the 'use client' directive heads the React hook entries (layout, gesture) in every build"
             }
         ],
-        "note": "packed-artifact gate (3.D, node:test): the directive heads dist/layout.{js,cjs} and dist/dev/layout.{js,cjs} of the installed tarball",
+        "note": "packed-artifact gate (3.D, node:test): the directive heads dist/layout.{js,cjs} and dist/dev/layout.{js,cjs} of the installed tarball (the same test asserts it on the /gesture entry, 4.A)",
         "fit": "direct",
         "mutation": ".trace/ani_production_grade/p3d_artifact_mutants.log:3"
     },
@@ -4010,9 +4010,23 @@
     {
         "id": "§8-03",
         "section": "8",
-        "quote": "`@freestylejs/ani-gesture` (and any gesture implementing the port) must offer keyboard operation through the",
-        "rows": [],
-        "note": "finding F-13"
+        "quote": "A dragged control must stay keyboard-operable through the same port (take, stepwise move, cancel, release);",
+        "rows": [
+            {
+                "vitest": "packages/gesture/src/__tests__/session.test.ts",
+                "name": "keydown reaches onKey with the live frame, or null when idle; a key can cancel"
+            },
+            {
+                "vitest": "packages/web/src/components/ios/__tests__/controls.test.tsx",
+                "name": "swipe keyboard reveals an action, activates once and cancels without activation"
+            },
+            {
+                "vitest": "packages/web/src/components/ios/__tests__/controls.test.tsx",
+                "name": "brightness keyboard input is semantic, bounded and leaves no clock subscription on unmount"
+            }
+        ],
+        "note": "the session's key hook (package) and two beds that drive the port from keys (component pattern); finding F-13 resolved by 4.A",
+        "fit": "direct"
     },
     {
         "id": "§9.1-01",
@@ -4471,6 +4485,21 @@
             }
         ],
         "fit": "direct"
+    },
+    {
+        "id": "§9.5-02",
+        "section": "9.5",
+        "quote": "At the end points (the last departure, and `dispose()` or the root unmounting) DOM nodes and the page's listeners return exactly",
+        "rows": [
+            {
+                "browser": "layout_soak:ENGINE"
+            },
+            {
+                "browser": "layout_soak:REACT"
+            }
+        ],
+        "fit": "direct",
+        "mutation": ".trace/ani_production_grade/p3f_terminal_mutants.log:8"
     },
     {
         "id": "§10-01",

@@ -133,7 +133,7 @@
         "detail": "§8: @freestylejs/ani-gesture does not exist in the workspace; the keyboard-operation requirement of the gesture port cannot be tested.",
         "owner": "4.A (H-high)",
         "rules": ["§8-03"],
-        "status": "open",
-        "ruling": "2026-11-14: the gesture keyboard requirement is tested with @freestylejs/ani-gesture (P4 4.A)."
+        "status": "resolved",
+        "ruling": "2026-11-14: the gesture keyboard requirement is tested with @freestylejs/ani-gesture (P4 4.A). Resolved at CP4: the package ships the session's onKey hook (ee2f15c); §8 restates keyboard operation as a component pattern on the same port, with the hook supplied by the session; §8-03 is mapped."
     }
 ]

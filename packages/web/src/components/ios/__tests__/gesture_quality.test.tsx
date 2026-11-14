@@ -1,25 +1,14 @@
 // @vitest-environment jsdom
 import { follow } from '@freestylejs/ani-core'
-import {
-    act,
-    type ReactNode,
-    type PointerEvent as ReactPointerEvent,
-    useLayoutEffect,
-    useState,
-} from 'react'
+import { act, type ReactNode, useLayoutEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../core/src/testing/index'
-import {
-    exposureNotch,
-    recordSample,
-    sampleVelocity,
-} from '../interaction_math'
+import { exposureNotch } from '../interaction_math'
 import { IosExposureSlider } from '../ios_exposure_slider'
 import { IosSlider } from '../ios_slider'
 import { IosSwipeActions } from '../ios_swipe_actions'
-import { usePointerDrag } from '../use_pointer_drag'
 
 let host: HTMLDivElement
 let root: Root
@@ -150,18 +139,6 @@ const level = () =>
     Number.parseFloat(
         q('[data-ios-slider]').style.getPropertyValue('--ani-level')
     ) / 100
-
-it('equal-timestamp position updates replace the last sample without inventing elapsed time', () => {
-    const samples: Array<{ x: number; y: number; time: number }> = []
-    recordSample(samples, { x: 0, y: 0, time: 100 })
-    recordSample(samples, { x: 5, y: 0, time: 110 })
-    recordSample(samples, { x: 8, y: 0, time: 110 })
-    expect(samples).toHaveLength(2)
-    expect(samples.at(-1)!.x).toBe(8)
-    expect(sampleVelocity(samples).x).toBe(800)
-    recordSample(samples, { x: 999, y: 0, time: 109 })
-    expect(samples.at(-1)!.x).toBe(8)
-})
 
 it('Exposure includes a final-up position even when timestamps have the same resolution bucket', async () => {
     const mc = createManualClock()
@@ -716,62 +693,6 @@ it('disabled is authoritative in pointerup before passive cancellation effects r
     await render(<Owner disabled={true} />)
     expect(commit).not.toHaveBeenCalled()
     expect(slider.hasPointerCapture(1)).toBe(false)
-})
-
-it.each([
-    'start',
-    'move',
-] as const)('an original %s callback error survives a throwing cancellation callback', async (stage) => {
-    const original = new Error('original gesture callback failure')
-    const cleanup = new Error('secondary cancellation failure')
-    const current: { drag: ReturnType<typeof usePointerDrag> | null } = {
-        drag: null,
-    }
-    function View() {
-        current.drag = usePointerDrag({
-            onStart() {
-                if (stage === 'start') throw original
-            },
-            onMove() {
-                throw original
-            },
-            onEnd() {
-                // This case ends only through its failing start/move callback.
-            },
-            onCancel() {
-                throw cleanup
-            },
-        })
-        return <div data-drag-test="" />
-    }
-    await render(<View />)
-    const element = q('[data-drag-test]')
-    const event = (type: string) => {
-        const nativeEvent = pointerEvent(type, 0, 0, 100)
-        return {
-            currentTarget: element,
-            nativeEvent,
-            pointerId: 1,
-            pointerType: 'mouse',
-            button: 0,
-            isPrimary: true,
-            clientX: 0,
-            clientY: 0,
-            timeStamp: 100,
-            preventDefault() {
-                // Direct handler invocation has no browser default action.
-            },
-        } as ReactPointerEvent<HTMLElement>
-    }
-    const drag = current.drag!
-    if (stage === 'move') drag.onPointerDown(event('pointerdown'))
-    expect(() =>
-        stage === 'start'
-            ? drag.onPointerDown(event('pointerdown'))
-            : drag.onPointerMove(event('pointermove'))
-    ).toThrow(original)
-    expect(drag.active()).toBe(false)
-    expect(element.hasPointerCapture(1)).toBe(false)
 })
 
 it('recatching in the release batch invalidates the old pending release', async () => {

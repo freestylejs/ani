@@ -1,23 +1,9 @@
-/** Pure product interaction policy. No DOM, clock or replacement animation engine. */
+/**
+ * The iOS beds' product interaction policy. No DOM, clock or replacement
+ * animation engine. The generic gesture math is `@freestylejs/ani-gesture`.
+ */
+import { finiteClamp, rubberBand } from '@freestylejs/ani-gesture'
 import type { LayoutMotion } from '@freestylejs/ani-layout'
-
-export function finiteClamp(value: number, min: number, max: number): number {
-    if (![value, min, max].every(Number.isFinite) || min > max) {
-        throw new RangeError(
-            'Expected a finite value and ordered finite bounds.'
-        )
-    }
-    return Math.max(min, Math.min(max, value))
-}
-
-export function rubberBand(distance: number, limit: number): number {
-    if (!Number.isFinite(distance) || !Number.isFinite(limit) || limit <= 0) {
-        throw new RangeError(
-            'Elastic distance must be finite and its limit positive.'
-        )
-    }
-    return (limit * distance) / (limit + Math.abs(distance))
-}
 
 export function sliderPose(raw: number, height: number, maxPull = 20) {
     if (!Number.isFinite(height) || height <= 0)
@@ -26,53 +12,6 @@ export function sliderPose(raw: number, height: number, maxPull = 20) {
     const pull = rubberBand((value - raw) * height, maxPull)
     const amount = Math.abs(pull) / maxPull
     return { value, pull, sx: 1 - 0.08 * amount, sy: 1 + 0.08 * amount }
-}
-
-export interface PointerSample {
-    readonly x: number
-    readonly y: number
-    readonly time: number
-}
-
-const SAMPLE_WINDOW_MS = 80
-const MIN_SAMPLE_SPAN_MS = 8
-const MAX_SAMPLES = 32
-
-/** Bound memory and reject non-monotone/coalesced duplicates, using event time only. */
-export function recordSample(
-    samples: PointerSample[],
-    sample: PointerSample
-): void {
-    if (![sample.x, sample.y, sample.time].every(Number.isFinite)) return
-    const last = samples.at(-1)
-    if (last && sample.time < last.time) return
-    // Coalesced / final-up events may share a timer-resolution bucket. Keep
-    // the latest position without manufacturing a zero-duration velocity.
-    if (last && sample.time === last.time) samples[samples.length - 1] = sample
-    else samples.push(sample)
-    while (
-        samples.length > 1 &&
-        samples[0]!.time < sample.time - SAMPLE_WINDOW_MS
-    )
-        samples.shift()
-    if (samples.length > MAX_SAMPLES)
-        samples.splice(0, samples.length - MAX_SAMPLES)
-}
-
-export function sampleVelocity(samples: readonly PointerSample[]): {
-    x: number
-    y: number
-} {
-    const last = samples.at(-1)
-    const first =
-        last &&
-        samples.find((sample) => {
-            const span = last.time - sample.time
-            return span >= MIN_SAMPLE_SPAN_MS && span <= SAMPLE_WINDOW_MS
-        })
-    if (!first || !last) return { x: 0, y: 0 }
-    const seconds = (last.time - first.time) / 1000
-    return { x: (last.x - first.x) / seconds, y: (last.y - first.y) / seconds }
 }
 
 /** Product snap policy, not a recovered private Motion implementation. */
@@ -186,4 +125,136 @@ export function layoutSpring(
         duration: (2 * Math.PI) / omega,
         bounce: zeta <= 1 ? 1 - zeta : 1 / zeta - 1,
     }
+}
+
+/**
+ * The Messages bed's touch-and-hold policy (product policy, not a platform
+ * constant): a press that stays within `slopPx` for `delayMs` opens the menu;
+ * moving past the slop first makes it a drag of something else.
+ */
+export const LONG_PRESS = { delayMs: 450, slopPx: 8 } as const
+
+export type LongPressState = 'pending' | 'ready' | 'cancelled'
+
+export function longPress(
+    elapsedMs: number,
+    distance: number,
+    policy: { readonly delayMs: number; readonly slopPx: number } = LONG_PRESS
+): LongPressState {
+    if (
+        ![elapsedMs, distance, policy.delayMs, policy.slopPx].every(
+            Number.isFinite
+        )
+    ) {
+        throw new RangeError('Long press needs finite time and distance.')
+    }
+    if (
+        elapsedMs < 0 ||
+        distance < 0 ||
+        policy.delayMs <= 0 ||
+        policy.slopPx < 0
+    ) {
+        throw new RangeError(
+            'Long press time, distance and policy must not be negative.'
+        )
+    }
+    if (distance > policy.slopPx) return 'cancelled'
+    return elapsedMs >= policy.delayMs ? 'ready' : 'pending'
+}
+
+export interface MenuRect {
+    readonly x: number
+    readonly y: number
+    readonly w: number
+    readonly h: number
+}
+
+/** The index of the item whose rect holds the point, or -1 (a drag across a menu). */
+export function menuItemAt(
+    rects: readonly MenuRect[],
+    x: number,
+    y: number
+): number {
+    if (![x, y].every(Number.isFinite)) {
+        throw new RangeError('A menu hit test needs a finite point.')
+    }
+    return rects.findIndex(
+        (r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
+    )
+}
+
+export type MenuKey =
+    | 'ArrowDown'
+    | 'ArrowUp'
+    | 'ArrowRight'
+    | 'ArrowLeft'
+    | 'Home'
+    | 'End'
+
+/**
+ * The item a menu key moves to. `from` is the current index or -1 for none:
+ * Down/Right from none reaches the first item, Up/Left from none the last;
+ * stepping past either end wraps.
+ */
+export function menuStep(from: number, count: number, key: MenuKey): number {
+    if (
+        !Number.isInteger(from) ||
+        !Number.isInteger(count) ||
+        count <= 0 ||
+        from < -1 ||
+        from >= count
+    ) {
+        throw new RangeError(
+            'A menu step needs an index within a non-empty menu.'
+        )
+    }
+    if (key === 'Home') return 0
+    if (key === 'End') return count - 1
+    const forward = key === 'ArrowDown' || key === 'ArrowRight'
+    if (from === -1) return forward ? 0 : count - 1
+    return (from + (forward ? 1 : count - 1)) % count
+}
+
+/**
+ * Where the lifted bubble and its two attachments sit in the stage: the bubble
+ * keeps its place unless the reaction bar above and the action menu below
+ * would leave the stage, in which case the whole group slides to fit. All
+ * numbers are stage pixels; `top`s are the boxes' top edges.
+ */
+export function menuPlacement(
+    bubble: MenuRect,
+    stage: { readonly w: number; readonly h: number },
+    barH: number,
+    menuH: number,
+    gap = 8,
+    margin = 12
+): { readonly top: number; readonly barTop: number; readonly menuTop: number } {
+    const finite = [
+        bubble.x,
+        bubble.y,
+        bubble.w,
+        bubble.h,
+        stage.w,
+        stage.h,
+        barH,
+        menuH,
+        gap,
+        margin,
+    ]
+    if (
+        !finite.every(Number.isFinite) ||
+        bubble.h <= 0 ||
+        stage.h <= 0 ||
+        barH < 0 ||
+        menuH < 0
+    ) {
+        throw new RangeError('Invalid menu placement bounds.')
+    }
+    const above = barH + gap
+    const below = gap + menuH
+    const min = margin + above
+    const max = stage.h - margin - below - bubble.h
+    // a stage too short for the group keeps the bar on screen first
+    const top = max < min ? min : Math.min(Math.max(bubble.y, min), max)
+    return { top, barTop: top - above, menuTop: top + bubble.h + gap }
 }

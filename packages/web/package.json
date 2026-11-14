@@ -12,6 +12,7 @@
     },
     "dependencies": {
         "@freestylejs/ani-core": "workspace:^",
+        "@freestylejs/ani-gesture": "workspace:^",
         "@freestylejs/ani-layout": "workspace:^",
         "@freestylejs/ani-react": "workspace:^",
         "@radix-ui/react-slot": "^1.2.4",

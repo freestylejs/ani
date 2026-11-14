@@ -10,6 +10,7 @@ import {
     IosExposureSlider,
     IosMailInbox,
     IosMapsSheet,
+    IosMessagesMenu,
     IosNotificationsStack,
     IosPhotos,
     IosPointer,
@@ -99,6 +100,15 @@ export const IOS_EXAMPLES = [
         light: false,
         version: null,
         hint: 'Open a photo. Drag it down to dismiss — it shrinks under your finger and flies back with your release velocity. Release early or flick up to keep it.',
+    },
+    {
+        id: 'messages',
+        name: 'Messages',
+        subtitle: 'Touch and hold for more.',
+        mode: 'Shared layout · gesture',
+        light: true,
+        version: null,
+        hint: 'Touch and hold a bubble (or press the context-menu key, or Shift+F10). It lifts above a blurred backdrop with reactions and actions. Keep dragging to highlight an item and release on it to choose; release elsewhere, tap the backdrop or press Escape to dismiss.',
     },
     {
         id: 'maps',
@@ -227,6 +237,14 @@ export function IosLab({
         ),
         'animate-view-app-store': () => <IosViewAppStore clock={clock} />,
         photos: () => <IosPhotos clock={clock} />,
+        messages: () => (
+            <IosMessagesMenu
+                clock={clock}
+                onChoose={(choice) =>
+                    setFeedback(`${choice.id} · ${choice.messageId}`)
+                }
+            />
+        ),
         mail: () => <IosMailInbox clock={clock} />,
         'dynamic-island': () => (
             <IosDynamicIsland

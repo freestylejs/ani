@@ -49,8 +49,12 @@ function qualification(dir: string) {
             'chromium',
             '--build',
             'production',
+            // the cheap qualification cases: the full 30-trial beds run in
+            // `pnpm qualification:proxies` (tests/browser/qualification_report.ts)
             '--case',
-            'qualification:*',
+            'qualification:PRODUCT_SCENE_COVERAGE_OBSERVATION',
+            '--case',
+            'qualification:RAF_CADENCE_PROXY',
         ],
         { env: { ...process.env, ANI_PACKED_CONSUMER: dir } }
     )
@@ -94,12 +98,12 @@ test('the qualification page bundle takes every Ani import from the installed ta
     assert.deepEqual(fromSource, [], 'a package was bundled from src')
 })
 
-test('qualification:* passes in production in Chromium against the packed bundle', () => {
+test('the qualification cases pass in production in Chromium against the packed bundle', () => {
     const result = qualification(consumer)
     const output = `${result.stdout}${result.stderr}`
     assert.equal(result.status, 0, output.slice(-1500))
     assert.match(output, /artifact=packed tarballs installed in /)
-    assert.match(output, /3 passed, 0 failed/)
+    assert.match(output, /2 passed, 0 failed/)
 })
 
 test('mutant: a broken packed ani-react/layout fails the qualification', () => {

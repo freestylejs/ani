@@ -205,23 +205,37 @@ test('duplicate and out-of-order ids fail', () => {
     )
 })
 
-test('an empty rule is allowed only when a finding lists it', () => {
+/**
+ * A copy whose first finding's first rule is emptied: the controls build the
+ * empty rule they need instead of relying on one in the checked-in spec.
+ */
+function withEmptyListedRule(): {
+    input: Inputs
+    finding: Finding
+    rule: Rule
+} {
     const input = copy()
-    const finding = input.findings[0]
+    const finding = input.findings.find((f) => (f.rules ?? []).length > 0)
     assert.ok(finding)
-    const listed = finding.rules?.[0]
-    assert.ok(listed)
-    const rule = input.rules.find((candidate) => candidate.id === listed)
+    const rule = input.rules.find((r) => r.id === finding.rules![0])
     assert.ok(rule)
+    rule.rows = []
+    rule.note = `finding ${finding.id}`
+    finding.status = 'open'
+    return { input, finding, rule }
+}
+
+test('an empty rule is allowed only when a finding lists it', () => {
+    const { input, rule } = withEmptyListedRule()
+    // listed by an open finding: excused
+    assert.deepEqual(failuresFor(checkSpec(input), rule.id), [])
     // the finding stops listing the rule: the empty rule is no longer excused
-    const emptied = input.rules.find((candidate) => candidate.rows.length === 0)
-    assert.ok(emptied)
     for (const each of input.findings) {
-        each.rules = (each.rules ?? []).filter((id) => id !== emptied.id)
+        each.rules = (each.rules ?? []).filter((id) => id !== rule.id)
     }
     const failures = checkSpec(input)
     assert.ok(
-        failuresFor(failures, emptied.id).some((line) =>
+        failuresFor(failures, rule.id).some((line) =>
             /no finding lists this rule/.test(line)
         ),
         failures.join('\n')
@@ -252,17 +266,9 @@ test('a finding without a dated ruling fails', () => {
 })
 
 test('a resolved finding whose rule has no rows fails', () => {
-    const input = copy()
-    const open = input.findings.find((f) =>
-        (f.rules ?? []).some(
-            (id) => input.rules.find((r) => r.id === id)?.rows.length === 0
-        )
-    )!
-    open.status = 'resolved'
-    const empty = open.rules!.find(
-        (id) => input.rules.find((r) => r.id === id)?.rows.length === 0
-    )!
-    const failures = failuresFor(checkSpec(input), empty)
+    const { input, finding, rule } = withEmptyListedRule()
+    finding.status = 'resolved'
+    const failures = failuresFor(checkSpec(input), rule.id)
     assert.ok(
         failures.some((line) => line.includes('is resolved but')),
         failures.join('\n')

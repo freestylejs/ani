@@ -1,8 +1,10 @@
 'use client'
 
 import { ani, physics, timing } from '@freestylejs/ani-core'
+import { finiteClamp, rubberBand } from '@freestylejs/ani-gesture'
 import type { LayoutDriveHandle, LayoutMotion } from '@freestylejs/ani-layout'
 import { useFollow } from '@freestylejs/ani-react'
+import { usePointerDrag } from '@freestylejs/ani-react/gesture'
 import {
     AnimatePresence,
     LayoutGroup,
@@ -20,9 +22,7 @@ import {
     useState,
 } from 'react'
 import { Glyph, IosDevice } from './device'
-import { finiteClamp, rubberBand } from './interaction_math'
 import { BASE_CSS, type IosMotionProps, useCommitEffect } from './shared'
-import { usePointerDrag } from './use_pointer_drag'
 
 export interface IosPhoto {
     readonly id: string

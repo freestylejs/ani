@@ -923,10 +923,12 @@ mid-drag (§12) and is not provided.
 
 **Responsibilities.** The gesture side, `@freestylejs/ani-gesture` (a framework-agnostic pointer
 session and a numbers-only velocity estimator; the React hook is `@freestylejs/ani-react/gesture`),
-owns pointer capture, `pointerId`, `touch-action`, velocity estimation, conversion to view-space CSS
-px, keyboard operation and announcements, and maps `pointercancel`/`lostpointercapture` to
-`cancel()`. An application may implement the same port with its own pointer code. Layout owns every
-style it writes.
+owns pointer capture, `pointerId`, axis intent and slop, velocity estimation, and cancel reasons
+(`pointercancel`/`lostpointercapture`, window blur, unmount), and offers a keyboard hook on the same
+control. The component owns `touch-action` on the dragged element, the conversion to view-space CSS
+px, key bindings and announcements, and maps the gesture's callbacks to the port (`take`, `move`,
+`release`, `cancel()`). An application may implement the same port with its own pointer code. Layout
+owns every style it writes.
 
 **State machine.**
 
@@ -1434,9 +1436,11 @@ they observe and read nothing and production read counts stay exact.
   `ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER` once per follower. Because the crossfade is
   skipped, layout does not take `inert` ownership of that follower; focus stays until the author
   moves it. The author moves focus.
-- **Gestures.** `@freestylejs/ani-gesture` (and any gesture implementing the port) must offer
-  keyboard operation through the same port (take, stepwise move, cancel, release), with
-  announcements as component patterns. The held phase is direct manipulation (§5.10).
+- **Gestures.** A dragged control must stay keyboard-operable through the same port (take, stepwise
+  move, cancel, release); key bindings and announcements are component patterns.
+  `@freestylejs/ani-gesture`'s session hands each `keydown` on the control to `onKey` with the live
+  gesture's frame (or `null`), so a key can act on or `cancel()` a drag in progress. The held phase
+  is direct manipulation (§5.10).
 - **Reduced motion:** §9.4.
 
 ## 9. Safety
@@ -1527,7 +1531,11 @@ A `layoutId` lead that leaves keeps its last presented box, velocity, radius and
 departure, and a mid-run `dispose()`. `REACT` runs 900 StrictMode commits through the adapter, then
 the last item leaving and the root unmounting. Both assert zero detached participant elements at
 each point (heap snapshot), unchanged DOM node and listener counts across the churn, and a heap
-plateau. A mutant of each release step fails it.
+plateau. At the end points (the last departure, and `dispose()` or the root unmounting) DOM nodes
+and the page's listeners return exactly, and the heap within 512 KiB, to warmed baselines: the
+scope empty and alive (development builds keep one per-scope scratch element until `dispose()`),
+and no scope at all. A mutant of each release step fails it, and so does a retention of heap, a
+node or a listener at either end point.
 
 ## 10. WAAPI engine (`engine: 'waapi'`)
 

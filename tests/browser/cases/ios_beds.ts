@@ -23,6 +23,7 @@ import { IosDynamicIsland } from '../../../packages/web/src/components/ios/ios_d
 import { IosExposureSlider } from '../../../packages/web/src/components/ios/ios_exposure_slider'
 import { IosMailInbox } from '../../../packages/web/src/components/ios/ios_mail_inbox'
 import { IosMapsSheet } from '../../../packages/web/src/components/ios/ios_maps_sheet'
+import { IosMessagesMenu } from '../../../packages/web/src/components/ios/ios_messages_menu'
 import { IosNotificationsStack } from '../../../packages/web/src/components/ios/ios_notifications_stack'
 import {
     IosPhotos,
@@ -519,6 +520,89 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             return expectAnimated(widths, 'crop width')
         },
     },
+    messages: {
+        root: '[data-ios-messages]',
+        probe: 'real mouse: press and hold a bubble, drag onto Copy, release; then ContextMenu on a bubble, ArrowDown, Escape',
+        assertion:
+            'after the hold the sheet, the lifted copy and the backdrop mount and the backdrop opacity runs 0 → 1 on the manual clock; the dragged-over item is highlighted; release on Copy chooses it and the sheet leaves; the keyboard path opens with focus on the first item and Escape returns focus to the bubble',
+        render: (clock) => h(IosMessagesMenu, { clock, onChoose: noop }),
+        async run(scene, mc) {
+            const bubble = q(scene, '[data-message-bubble="m3"]')
+            const b = rect(bubble)
+            await window.aniPointerInput('move', b.x + b.w / 2, b.y + b.h / 2)
+            await window.aniPointerInput('down')
+            // the long press is a real timer (bed policy: 450 ms)
+            await new Promise((done) => setTimeout(done, 560))
+            await microtasks()
+            const sheet = q(scene, '[data-messages-sheet="m3"]')
+            q(sheet, '[data-message-lifted="m3"]')
+            const backdrop = q(sheet, '.ani-msg-backdrop')
+            const opacity = await sample(
+                mc,
+                40,
+                () =>
+                    Number.parseFloat(getComputedStyle(backdrop).opacity) * 100
+            )
+            const faded = expectAnimated(opacity, 'backdrop opacity %')
+            const love = rect(q(sheet, '[data-menu-item="reaction:love"]'))
+            await window.aniPointerInput(
+                'move',
+                love.x + love.w / 2,
+                love.y + love.h / 2
+            )
+            await macrotask()
+            if (
+                !q(sheet, '[data-menu-item="reaction:love"]').hasAttribute(
+                    'data-highlighted'
+                )
+            )
+                throw new Error('the dragged-over reaction is not highlighted')
+            const copy = rect(q(sheet, '[data-menu-item="action:copy"]'))
+            await window.aniPointerInput(
+                'move',
+                copy.x + copy.w / 2,
+                copy.y + copy.h / 2
+            )
+            await macrotask()
+            if (
+                !q(sheet, '[data-menu-item="action:copy"]').hasAttribute(
+                    'data-highlighted'
+                )
+            )
+                throw new Error('the dragged-over action is not highlighted')
+            await window.aniPointerInput('up')
+            await microtasks()
+            const status = q(scene, '[role="status"]')
+            expectState(status.textContent, 'Copy chosen', 'status')
+            await sample(mc, 40, () => 0)
+            if (scene.querySelector('[data-messages-sheet]'))
+                throw new Error('the sheet is still mounted after the choice')
+            // keyboard path: the bed moves focus, Escape returns it
+            const second = q(scene, '[data-message-bubble="m2"]')
+            await act(() => key(second, 'ContextMenu'))
+            const first = q(scene, '[data-menu-item="reaction:love"]')
+            if (document.activeElement !== first)
+                throw new Error('focus did not move to the first menu item')
+            await act(() => key(first, 'ArrowDown'))
+            if (
+                document.activeElement !==
+                q(scene, '[data-menu-item="reaction:like"]')
+            )
+                throw new Error('ArrowDown did not move focus')
+            await act(() =>
+                key(document.activeElement as HTMLElement, 'Escape')
+            )
+            await sample(mc, 40, () => 0)
+            if (scene.querySelector('[data-messages-sheet]'))
+                throw new Error('Escape did not dismiss the sheet')
+            if (
+                document.activeElement !==
+                q(scene, '[data-message-bubble="m2"]')
+            )
+                throw new Error('focus did not return to the bubble')
+            return `${faded}; reaction + action highlight; Copy chosen; keyboard open/ArrowDown/Escape`
+        },
+    },
     maps: {
         root: '[data-ios-maps]',
         probe: 'keyboard ArrowUp on the sheet grabber ([data-sheet-grabber])',
@@ -752,6 +836,7 @@ const BEDS = {
     Swipe: 'swipe-actions',
     ViewAppStore: 'animate-view-app-store',
     Photos: 'photos',
+    Messages: 'messages',
     Maps: 'maps',
     Mail: 'mail',
     DynamicIsland: 'dynamic-island',
@@ -766,6 +851,7 @@ export const Exposure = () => bed(BEDS.Exposure)
 export const Swipe = () => bed(BEDS.Swipe)
 export const ViewAppStore = () => bed(BEDS.ViewAppStore)
 export const Photos = () => bed(BEDS.Photos)
+export const Messages = () => bed(BEDS.Messages)
 export const Maps = () => bed(BEDS.Maps)
 export const Mail = () => bed(BEDS.Mail)
 export const DynamicIsland = () => bed(BEDS.DynamicIsland)

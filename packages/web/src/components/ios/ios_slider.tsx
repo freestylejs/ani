@@ -1,8 +1,10 @@
 'use client'
 
+import { finiteClamp } from '@freestylejs/ani-gesture'
 import { useFollow } from '@freestylejs/ani-react'
+import { usePointerDrag } from '@freestylejs/ani-react/gesture'
 import { type KeyboardEvent, useCallback, useRef } from 'react'
-import { finiteClamp, sliderPose } from './interaction_math'
+import { sliderPose } from './interaction_math'
 import {
     BASE_CSS,
     type NumericControlProps,
@@ -10,7 +12,6 @@ import {
     useCommitEffect,
     useNumericControl,
 } from './shared'
-import { usePointerDrag } from './use_pointer_drag'
 
 const CSS = `${BASE_CSS}
 .ani-ios-slider{width:100px;height:225px;border-radius:40px;background:#242d29;position:relative;touch-action:none;user-select:none;cursor:ns-resize;outline:none;will-change:transform}

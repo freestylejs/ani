@@ -21,8 +21,25 @@ jobs:
       # 100 is the calibrated size and also the default; the nightly job uses 500
       ANI_PROPERTY_RUNS: 100
     steps:
+      # full history: the size ratchet reads bench/size/budget.json at the base commit
       - uses: actions/checkout@v4
         name: Checkout
+        with:
+          fetch-depth: 0
+
+      # The accepted size budgets are the ones the change started from (decision O4,
+      # bench/size/README.md): a pull request's merge base, or a push's previous tip.
+      # A base that cannot be read fails the size gate; it is never skipped.
+      - name: Size baseline
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="$(git merge-base "origin/${{ github.base_ref }}" HEAD)"
+          elif [ -n "${{ github.event.before }}" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
+            base="${{ github.event.before }}"
+          else
+            base="$(git merge-base origin/main HEAD || git rev-parse HEAD~1)"
+          fi
+          echo "ANI_SIZE_BASE=$base" >> "$GITHUB_ENV"
 
       - uses: pnpm/action-setup@v4
         name: Setup PNPM

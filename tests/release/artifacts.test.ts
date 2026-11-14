@@ -104,7 +104,7 @@ for (const node of NODES) {
     }
 }
 
-test("F-09: the 'use client' directive heads the React layout entry in every build", () => {
+test("F-09: the 'use client' directive heads the React hook entries (layout, gesture) in every build", () => {
     assert.deepEqual(checkUseClient(consumer), [])
 })
 

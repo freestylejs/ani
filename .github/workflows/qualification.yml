@@ -1,0 +1,54 @@
+name: Qualification proxies
+
+# Production proxies of the native-quality claims (4.C): wall-clock numbers
+# from the production build of the packed artifact, in Chromium and WebKit, at
+# the browser's own rAF and at a simulated 120 Hz. Advisory (G4): the job fails
+# only on a failed case or an invalid record (fewer than 30 samples, a missing
+# label, not packed), never on a wall-clock value. Device qualification stays
+# BLOCK (packages/layout/NATIVE_QUALITY.md). Contract:
+# tests/release/contract.test.ts pins this workflow.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '43 4 * * *'
+
+jobs:
+  proxies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        name: Checkout
+
+      - uses: pnpm/action-setup@v4
+        name: Setup PNPM
+        with:
+          # version comes from the `packageManager` field
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        name: Setup Node.js
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      - name: Install Chromium and WebKit
+        run: pnpm exec playwright install --with-deps chromium webkit
+
+      - name: Production proxy report (packed artifact, native and simulated 120 Hz)
+        run: pnpm qualification:proxies
+
+      - uses: actions/upload-artifact@v4
+        name: Upload the proxy report
+        if: always()
+        with:
+          name: qualification-proxies
+          path: |
+            bench/qualification/results/latest.md
+            bench/qualification/results/*.json

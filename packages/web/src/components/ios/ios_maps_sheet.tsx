@@ -1,12 +1,14 @@
 'use client'
 
 import { physics } from '@freestylejs/ani-core'
+import { rubberBand } from '@freestylejs/ani-gesture'
 import type {
     LayoutDriveHandle,
     LayoutDriveResult,
     LayoutMotion,
 } from '@freestylejs/ani-layout'
 import { useFollow } from '@freestylejs/ani-react'
+import { usePointerDrag } from '@freestylejs/ani-react/gesture'
 import {
     LayoutGroup,
     useLayout,
@@ -24,9 +26,7 @@ import {
     useState,
 } from 'react'
 import { Glyph, type GlyphName, IosDevice } from './device'
-import { rubberBand } from './interaction_math'
 import { BASE_CSS, type IosMotionProps, useCommitEffect } from './shared'
-import { usePointerDrag } from './use_pointer_drag'
 
 export type MapsDetent = 'collapsed' | 'medium' | 'large'
 type PlaceDetent = 'hidden' | 'medium' | 'large'
