@@ -139,6 +139,11 @@ interface Drive {
     deadline: number
     /** The frame count at the release (a landing released in this task is live). */
     releasedFrame: number
+    /**
+     * The release had somewhere to go: an origin away from A's or a velocity.
+     * A zero-distance, zero-velocity release or cancel lands at once.
+     */
+    releasedMoving: boolean
 }
 
 interface Check {
@@ -542,6 +547,7 @@ export async function runSequence(
             const p = world.ps.get(drive.name)!
             if (p.hold !== 'held' || drive.expect !== 'held' || !animate)
                 continue
+            if (bareStale.has(drive.name)) continue
             const item = items.get(drive.name)!
             const box = painted.get(drive.name)
             if (!box) continue
@@ -803,6 +809,10 @@ export async function runSequence(
 
     /** Participants whose `layoutKey` changed since the last flush. */
     const keyed = new Set<string>()
+    /** Participants whose c.bare has warned (§7.5 warns once per element). */
+    const bareWarned = new Set<string>()
+    /** Moving participants changed by c.bare since the last flush (I8 waived). */
+    const bareStale = new Set<string>()
     /** Frames drawn since each take (a painted hold, §4.5). */
     const takenAt = new Map<string, number>()
 
@@ -847,9 +857,10 @@ export async function runSequence(
                     )
                 await platform.settle()
                 planAfterFlush(before, paintedNow)
+                bareStale.clear()
                 // the kill switch snaps at the flush: what is presented is the
                 // new layout, though no frame has drawn since
-                if (world.mode === 'snap')
+                if (world.mode === 'snap' || world.reduced)
                     for (const it of items.values())
                         lastPainted.set(it.name, it.layout)
                 for (const d of drives.values())
@@ -858,6 +869,46 @@ export async function runSequence(
                             d.deadline,
                             landingDeadline(d.name, { x: 0, y: 0 })
                         )
+                return
+            }
+            case 'c.bare': {
+                // R-D: an uncaptured width change (a contract miss): the §7.5
+                // check reports it once per participant, and nothing else
+                const it = item(target)
+                it.w =
+                    it.w === it.spec.w
+                        ? Math.round(it.spec.w * 0.75)
+                        : it.spec.w
+                // a contract miss on a moving node leaves its track aimed at
+                // the old A until the next flush: no hold geometry is owed
+                // for it until then (I8)
+                if (mc.now <= (busyUntil.get(it.name) ?? 0))
+                    bareStale.add(it.name)
+                relayout()
+                forget(it.name)
+                // the DOM change is presented at once, no frame needed
+                lastPainted.set(it.name, it.layout)
+                const want = bareWarned.has(it.name) ? 0 : 1
+                bareWarned.add(it.name)
+                await platform.settle()
+                let count = 0
+                for (const message of platform.messages()) {
+                    log.push(`warn ${message.slice(0, 60)}`)
+                    if (message.includes('ANI_DEV_LAYOUT_UNCAPTURED'))
+                        count += 1
+                    else
+                        fail(
+                            'I7',
+                            '-',
+                            `c.bare: warning ${message.slice(0, 160)}`
+                        )
+                }
+                if (count !== want)
+                    fail(
+                        'I7',
+                        it.name,
+                        `c.bare: ${count} ANI_DEV_LAYOUT_UNCAPTURED, the model predicts ${want}`
+                    )
                 return
             }
             case 'c.style': {
@@ -913,12 +964,39 @@ export async function runSequence(
                 const it = item(target)
                 const box = platform.painted(it.el, root)
                 const handle = group.take(it.el)
+                // I8 (§5.10): the handle's velocity is the drawn origin's, the
+                // box rate with the size rate at the origin fraction (50 %)
+                const own = segments.get(it.name)
+                if (
+                    world.mode === 'animate' &&
+                    !world.reduced &&
+                    !world.hidden &&
+                    own?.started &&
+                    running(own, lastFrame) &&
+                    handle.state === 'held'
+                ) {
+                    const bv = velocityAt(own, lastFrame)
+                    const want = { x: bv.x + 0.5 * bv.w, y: bv.y + 0.5 * bv.h }
+                    const e = Math.max(
+                        Math.abs(handle.velocity.x - want.x),
+                        Math.abs(handle.velocity.y - want.y)
+                    )
+                    if (!(e <= 2 + 0.03 * Math.hypot(want.x, want.y)))
+                        fail(
+                            'I8',
+                            it.name,
+                            `take velocity (${handle.velocity.x.toFixed(1)}, ${handle.velocity.y.toFixed(1)}) ≠ drawn origin velocity (${want.x.toFixed(1)}, ${want.y.toFixed(1)}) px/s`
+                        )
+                }
                 // a take ends the node's oracle segments, but its size channels
                 // run on only if a track was running (busy from its re-plan):
                 // a node taken at rest is drawn at its presented size (I8)
-                const busyBefore = busyUntil.get(it.name) ?? 0
+                const busyBefore = new Map(busyUntil)
                 forget(it.name)
-                busyUntil.set(it.name, busyBefore)
+                // forget marked the node and its subtree busy: restore them
+                for (const [n, until] of busyUntil)
+                    if (until !== busyBefore.get(n))
+                        busyUntil.set(n, busyBefore.get(n) ?? 0)
                 takenAt.set(it.name, frames)
                 const moving =
                     Math.abs(handle.velocity.x) + Math.abs(handle.velocity.y) >
@@ -932,6 +1010,7 @@ export async function runSequence(
                     expect: world.mode === 'snap' ? 'invalidated' : 'held',
                     deadline: Number.POSITIVE_INFINITY,
                     releasedFrame: -1,
+                    releasedMoving: false,
                 })
                 if (world.mode === 'snap') {
                     allowed.runtime = true
@@ -965,6 +1044,14 @@ export async function runSequence(
                 d.expect = 'terminal'
                 d.deadline = landingDeadline(target!, v)
                 d.releasedFrame = frames
+                {
+                    const a = centre(item(target).layout)
+                    const away = Math.max(
+                        Math.abs(d.origin.x + d.offset.x - a.x),
+                        Math.abs(d.origin.y + d.offset.y - a.y)
+                    )
+                    d.releasedMoving = away > 0.5 || Math.hypot(v.x, v.y) > 0
+                }
                 const it = item(target)
                 if (
                     world.mode === 'animate' &&
@@ -1023,6 +1110,8 @@ export async function runSequence(
                     released:
                         releasing && wasHold === 'landing' ? releasing : null,
                     segments: new Map(segments),
+                    // before departs() marks the departing subtree busy
+                    busy: new Map(busyUntil),
                 }
                 // a hold that is live in this task ends invalidated (§5.8/§5.10);
                 // a landing that may have settled ends in any terminal state
@@ -1030,7 +1119,10 @@ export async function runSequence(
                     releasing !== undefined &&
                     (wasHold === 'held' ||
                         (wasHold === 'landing' &&
-                            releasing.releasedFrame === frames))
+                            releasing.releasedFrame === frames &&
+                            releasing.releasedMoving &&
+                            // a reduced-motion change re-plans a landing as a jump
+                            !world.reduced))
                 departs(it.name, live)
                 if (world.mode === 'snap') {
                     snapDeparted.add(it.name)
@@ -1157,6 +1249,7 @@ export async function runSequence(
         name: string
         released: Drive | null
         segments: Map<string, Segment>
+        busy: Map<string, number>
     } | null = null
 
     /** After a flush: the oracle segments of the participants it re-planned (I2). */
@@ -1181,6 +1274,13 @@ export async function runSequence(
             const o = before?.get(it.name)
             if (!o || diff(o, it.layout) > 1e-9) {
                 busyUntil.set(it.name, mc.now + busy)
+                // a held or landing node's re-layout re-plans its riders'
+                // residuals (§5.10): they move relative to it for a while
+                const q = world.ps.get(it.name)
+                if (q && (q.hold === 'held' || q.hold === 'landing'))
+                    for (const child of items.values())
+                        if (child.spec.parent === it.name)
+                            busyUntil.set(child.name, mc.now + busy)
                 // a re-plan replaces the node's segment: its old checks end
                 for (let i = checks.length - 1; i >= 0; i--)
                     if (checks[i]!.name === it.name) checks.splice(i, 1)
@@ -1217,12 +1317,24 @@ export async function runSequence(
                 if (rel) {
                     const parentSeg = from.segments.get(root2)
                     if (!parentSeg) continue
+                    // a hold that caught a running size track keeps it through
+                    // the landing (§5.10): the release segment's size rate is
+                    // not the oracle's to know
+                    if (mc.now <= (from.busy.get(root2) ?? 0)) continue
                     const pv = velocityAt(parentSeg, lastFrame)
                     const ov =
                         departing.name === root2 || !own
                             ? { x: 0, y: 0, w: 0, h: 0 }
                             : velocityAt(own, lastFrame)
                     if (departing.name !== root2 && own) continue
+                    // a rider whose own residual may still run (a re-plan
+                    // under the hold the oracle did not follow): its own
+                    // velocity is unknown
+                    if (
+                        departing.name !== root2 &&
+                        mc.now <= (from.busy.get(departing.name) ?? 0)
+                    )
+                        continue
                     v = {
                         x: pv.x + ov.x,
                         y: pv.y + ov.y,
@@ -1234,6 +1346,9 @@ export async function runSequence(
                 } else if (own && running(own, lastFrame)) {
                     if (!own.started) continue
                     v = velocityAt(own, lastFrame)
+                } else if (mc.now <= (from.busy.get(departing.name) ?? 0)) {
+                    // it may still move on a track the oracle did not plan
+                    continue
                 } else v = null
                 const moving = v !== null
                 const seg = segment(
@@ -1262,6 +1377,8 @@ export async function runSequence(
             if (p.hold === 'landing' || rekeyed.has(it.name)) {
                 // a retargeted landing ('interrupted'); a new identity snaps (§4.7)
                 forget(it.name)
+                // a snap is presented at the flush, though no frame has drawn since
+                if (rekeyed.has(it.name)) lastPainted.set(it.name, it.layout)
                 continue
             }
             const seg0 = segments.get(it.name)

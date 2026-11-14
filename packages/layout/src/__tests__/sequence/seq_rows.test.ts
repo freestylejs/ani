@@ -217,6 +217,17 @@ describe('engine findings fixed in P2 (2.A rows, feat/ani-pg-p2f)', () => {
             ['cancel', 'c'],
             ['c.style', 'b'],
         ]))
+    // a hold taken right after an author's uncaptured change leaves stats.holds (I6)
+    it('F17: a take after a c.bare of a running node, then a flush, ends with no hold counted', () =>
+        row('K1', [
+            ['capture'],
+            ['c.class', 'a'],
+            ['flush'],
+            ['c.bare', 'b'],
+            ['take', 'b'],
+            ['capture'],
+            ['flush'],
+        ]))
     // an ended presence exit still leaves until unmounted (§6)
     it("F2: a reduced-motion handoff flushed after the old lead's exit ended pairs it as the follower", () =>
         row('K3', [

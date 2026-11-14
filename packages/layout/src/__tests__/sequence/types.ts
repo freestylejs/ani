@@ -18,6 +18,7 @@ export type OpName =
     | 'c.resize'
     | 'c.move'
     | 'c.centred'
+    | 'c.bare'
     | 'capture'
     | 'flush'
     | 'f60'
