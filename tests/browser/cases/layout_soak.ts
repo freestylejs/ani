@@ -25,7 +25,7 @@ import type { DomCounters, RetainedReport } from '../memory_probe'
 import { expectEqual, host } from './assert'
 import { kib, settleMicrotasks, stage } from './layout_kit'
 
-export const chromiumOnly = ['ENGINE', 'REACT']
+export const chromiumOnly = ['ENGINE', 'REACT', 'KEY_RESTORE']
 export const knownFailures: Record<string, string> = {}
 
 const COLUMNS = 20
@@ -379,6 +379,89 @@ export async function ENGINE(): Promise<string> {
     } finally {
         ledger.close()
         group?.dispose()
+        root.remove()
+    }
+}
+
+const KEY_PREFIX = 'ksoak-'
+
+/**
+ * §9.5 Retention after an idle `layoutKey` restore (FINAL-J-001, 5.A R6): the
+ * key-restore bookkeeping owns no participant past its departure while the
+ * scope lives, its last departure, or dispose() of a group the application
+ * still holds; no frame follows the key change. Each end point runs with the
+ * key changed and, as the control, unchanged. The unit tier runs the same
+ * public operations with forced collection: tests/release/retention_key.test.ts.
+ */
+export async function KEY_RESTORE(): Promise<string> {
+    const root = stage()
+    const mc = createManualClock()
+    /** Groups and survivors the application keeps referencing. */
+    const held: unknown[] = []
+    let made = 0
+    const element = (): HTMLElement => {
+        const e = document.createElement('div')
+        e.id = `${KEY_PREFIX}${made++}`
+        e.style.cssText = `position: absolute; width: ${TILE}px; height: ${TILE}px; left: ${(made % COLUMNS) * PITCH}px; top: 0`
+        root.append(e)
+        return e
+    }
+    /**
+     * The end point's operations. They run in their own frame, so no local
+     * of this test still references the departed element when the heap is
+     * read (a suspended async frame would hold it).
+     */
+    const scenario = async (
+        point: 'departure' | 'last' | 'dispose',
+        changeKey: boolean
+    ): Promise<void> => {
+        const group = createLayoutGroup({
+            clock: mc.clock,
+            motion: { duration: 0.05, timing: timing.linear() },
+        })
+        held.push(group)
+        const leaving = element()
+        const remove = group.add(leaving, { layoutKey: 0 })
+        if (point === 'departure') {
+            // a survivor keeps the scope populated (and attached)
+            const survivor = element()
+            group.add(survivor, { layoutKey: 0 })
+            held.push(survivor)
+        }
+        group.capture()
+        await group.flush()
+        // idle: the key change, then no frame
+        group.set(leaving, { layoutKey: changeKey ? 1 : 0 })
+        if (point === 'dispose') group.dispose()
+        else {
+            group.capture()
+            remove()
+            void group.flush()
+        }
+        leaving.remove()
+    }
+    const run = async (
+        point: 'departure' | 'last' | 'dispose',
+        changeKey: boolean
+    ): Promise<void> => {
+        await scenario(point, changeKey)
+        await settleMicrotasks()
+        expectReleased(
+            `after ${point === 'departure' ? 'a departure with the scope live' : point === 'last' ? 'the last departure' : 'dispose() while the group is held'}, ${changeKey ? 'after an idle layoutKey change' : 'key unchanged (control)'}`,
+            await host.retained(`id="${KEY_PREFIX}`, 4)
+        )
+    }
+    try {
+        for (const point of ['departure', 'last', 'dispose'] as const) {
+            await run(point, false)
+            await run(point, true)
+        }
+        expectEqual(held.length > 0, true, 'the application holds its groups')
+        return `${made} elements: no departed participant alive after an idle layoutKey change and a departure with the scope live, the last departure, or dispose() of a held group; the unchanged-key controls too`
+    } finally {
+        for (const group of held)
+            if (group && typeof (group as LayoutGroup).dispose === 'function')
+                (group as LayoutGroup).dispose()
         root.remove()
     }
 }
