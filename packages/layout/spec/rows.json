@@ -896,6 +896,10 @@
             {
                 "vitest": "packages/layout/src/__tests__/time_origin.test.ts",
                 "name": "a retarget mid-flight continues from the last painted frame"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/time_origin.test.ts",
+                "name": "maxDuration re-plans a plain running track at the next flush from its presented box, carrying its velocity"
             }
         ],
         "fit": "direct"
@@ -931,8 +935,22 @@
         "id": "§4.5-05",
         "section": "4.5",
         "quote": "Fades, held size continuations and release origins take their pair's origin, so they stay in step; a",
-        "rows": [],
-        "note": "finding F-03"
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/time_origin.test.ts",
+                "name": "a crossfade's fades start with the lead's track: position, lead and follower opacity stay in step"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/time_origin.test.ts",
+                "name": "a take before any frame drew the commit keeps the size channel on its track's origin"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/time_origin.test.ts",
+                "name": "a size frozen at the take continues from the release in step with its origin, both from the last painted frame"
+            }
+        ],
+        "note": "finding F-03, resolved by 3.G",
+        "fit": "direct"
     },
     {
         "id": "§4.5-06",
@@ -1891,6 +1909,10 @@
         "quote": "`layoutId`, `layoutCrossfade` and `layoutDependency` act at the flush and never restart a track. A",
         "rows": [
             {
+                "vitest": "packages/layout/src/__tests__/time_origin.test.ts",
+                "name": "maxDuration re-plans a plain running track at the next flush from its presented box, carrying its velocity"
+            },
+            {
                 "vitest": "packages/react/src/layout/__tests__/layout.test.tsx",
                 "name": "passes layoutDependency through on every change"
             },
@@ -1902,8 +1924,8 @@
                 "browser": "regressions:Fuzz"
             }
         ],
-        "fit": "topic",
-        "note": "finding F-04"
+        "fit": "direct",
+        "note": "finding F-04, resolved by 3.G (the re-plan row); the other rows cover the identity options"
     },
     {
         "id": "§5.8-01",
@@ -2353,7 +2375,7 @@
             }
         ],
         "fit": "direct",
-        "note": "browser-only; the development warning ANI_DEV_DRIVE_FOLLOWER_TAKE is covered by F-04"
+        "note": "browser-only; the development warning ANI_DEV_DRIVE_FOLLOWER_TAKE is finding F-05 (§7.5-17)"
     },
     {
         "id": "§5.10-12",
@@ -4295,6 +4317,10 @@
         "section": "9.4",
         "quote": "A held phase is never affected. A mode toggled during a run applies at the next flush to running tracks:",
         "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/time_origin.test.ts",
+                "name": "maxDuration re-plans a plain running track at the next flush from its presented box, carrying its velocity"
+            },
             {
                 "browser": "layout_drive:L_DRIVE_5"
             },

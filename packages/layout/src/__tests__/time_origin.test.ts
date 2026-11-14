@@ -8,6 +8,7 @@ import {
 } from '../../../core/src/testing/index'
 import type { Box } from '../geometry'
 import type { LayoutMotion } from '../motion'
+import { linkPresence } from '../presence_link'
 import { createLayoutGroup } from '../scope'
 import type { LayoutGroup } from '../types'
 import { springOracle } from './oracle'
@@ -380,6 +381,248 @@ describe('R1 dt-invariance oracle (§4.5, §5.10)', () => {
             expect(trace.samples[0]!.x).toBeGreaterThan(0)
             trace.assert()
             s.group.dispose()
+        }
+    })
+})
+
+/** §5.8 crossfade opacities at the lead's progress `p` (a new handoff: from_L = 0, from_F = 1). */
+function leadOpacity(p: number): number {
+    const x = Math.min(1, p / 0.5)
+    return Math.sqrt(1 - (1 - x) ** 2)
+}
+
+function followerOpacity(p: number): number {
+    return 1 - Math.min(1, Math.max(0, (p - 0.5) / 0.45))
+}
+
+function opacityOf(e: HTMLElement): number {
+    return e.style.opacity === '' ? 1 : Number(e.style.opacity)
+}
+
+/** A running clock whose last frame was `gap` ms ago: the next commit lands between frames. */
+function runningClock(gap: number): { mc: ManualClock; previous: number } {
+    const mc = createManualClock()
+    mc.clock.subscribe({
+        update() {
+            // keeps the loop running across the commit
+        },
+    })
+    mc.frame(1000 / 60)
+    const previous = mc.now
+    mc.advance(gap)
+    return { mc, previous }
+}
+
+const OPACITY_TOL = 1e-3
+
+describe('§4.5 a pair runs on one time origin', () => {
+    it("a crossfade's fades start with the lead's track: position, lead and follower opacity stay in step", () => {
+        for (const schedule of SCHEDULES) {
+            const mc = createManualClock()
+            const group = createLayoutGroup({ clock: mc.clock, motion: linear })
+            const card = element({ x: 0, y: 100, w: 80, h: 80 })
+            const other = element({ x: 0, y: 300, w: 80, h: 80 })
+            let exiting = false
+            const link = {
+                get exiting() {
+                    return exiting
+                },
+                opacity: false as const,
+                hold() {
+                    // presence's release is not under test
+                },
+            }
+            group.add(card, { layoutId: 'pair', radius: false })
+            group.add(other)
+            linkPresence(card, link)
+            group.capture()
+            void group.flush()
+            // another track keeps the scope running, so the frame's dt is not
+            // the time since the handoff: only the shared origin keeps the
+            // fades on the lead's clock
+            group.capture()
+            model.place(other, { x: 200, y: 300, w: 80, h: 80 })
+            void group.flush()
+            const start = mc.now
+            const driver = new FrameDriver(mc, schedule, start)
+            driver.until(start + COMMON)
+            mc.advance(3)
+
+            exiting = true
+            group.capture()
+            const sheet = element({ x: 300, y: 100, w: 80, h: 80 })
+            group.add(sheet, { layoutId: 'pair', radius: false })
+            const origin = mc.now
+            void group.flush()
+
+            const label = `crossfade ${schedule.name}`
+            let frames = 0
+            while (driver.upcoming - origin <= 280) {
+                const t = driver.frame()
+                const p = Math.min(1, (t - origin) / 1000 / 0.3)
+                frames += 1
+                expect(
+                    Math.abs(model.rect(sheet).x - 300 * p),
+                    `${label}: lead x at t = ${(t - origin).toFixed(3)} ms`
+                ).toBeLessThanOrEqual(TOL)
+                expect(
+                    Math.abs(opacityOf(sheet) - leadOpacity(p)),
+                    `${label}: lead opacity at p = ${p.toFixed(4)}`
+                ).toBeLessThanOrEqual(OPACITY_TOL)
+                expect(
+                    Math.abs(opacityOf(card) - followerOpacity(p)),
+                    `${label}: follower opacity at p = ${p.toFixed(4)}`
+                ).toBeLessThanOrEqual(OPACITY_TOL)
+            }
+            expect(frames).toBeGreaterThan(5)
+            group.dispose()
+        }
+    })
+
+    it("a take before any frame drew the commit keeps the size channel on its track's origin", () => {
+        for (const schedule of SCHEDULES) {
+            const { mc, previous } = runningClock(5)
+            const group = createLayoutGroup({ clock: mc.clock, motion: linear })
+            const el = element({ x: 0, y: 100, w: 80, h: 80 })
+            group.add(el)
+            group.capture()
+            void group.flush()
+            group.capture()
+            model.place(el, { x: 300, y: 100, w: 160, h: 160 })
+            const origin = mc.now
+            void group.flush()
+            // the take lands 4 ms after the commit, before any frame drew it
+            mc.advance(4)
+            const handle = group.take(el)
+            const driver = new FrameDriver(mc, schedule, previous)
+            const trace = new Trace(`held size ${schedule.name}`)
+            while (driver.upcoming - origin <= 280) {
+                const t = driver.frame()
+                const tau = Math.min(1, (t - origin) / 1000 / 0.3)
+                trace.record(t, model.rect(el).w, 80 + 80 * tau)
+            }
+            trace.assert()
+            void handle.cancel()
+            group.dispose()
+        }
+    })
+
+    it('a size frozen at the take continues from the release in step with its origin, both from the last painted frame', () => {
+        for (const schedule of SCHEDULES) {
+            const mc = createManualClock()
+            const group = createLayoutGroup({ clock: mc.clock, motion: linear })
+            const parent = element({ x: 0, y: 100, w: 400, h: 400 })
+            const child = element({ x: 20, y: 120, w: 80, h: 80 })
+            parent.append(child)
+            group.add(parent)
+            group.add(child)
+            group.capture()
+            void group.flush()
+            group.capture()
+            // the child grows and moves: its origin channel (the rect model's
+            // transform-origin is 0 0, the left edge) and its size both run
+            model.place(child, { x: 60, y: 120, w: 160, h: 160 })
+            const start = mc.now
+            void group.flush()
+            const driver = new FrameDriver(mc, schedule, start)
+            driver.until(start + COMMON / 2)
+            // a commit that leaves the child's track untouched keeps it as a
+            // pose timeline under its parent (§5.7 path 1): the take freezes
+            // its presented size (§5.10), so the release plans a continuation
+            group.capture()
+            void group.flush()
+            driver.until(start + COMMON)
+            mc.advance(3)
+            const handle = group.take(child)
+            const b = model.rect(child)
+            expect(b.w).toBeGreaterThan(90)
+            expect(b.w).toBeLessThan(150)
+            driver.frame()
+            const painted = driver.frame()
+            expect(Math.abs(model.rect(child).w - b.w)).toBeLessThanOrEqual(TOL)
+            // the finger lets go between frames
+            mc.advance(3)
+            void handle.release()
+            // §5.2: a release is a moving start, k = v·D + (B − A)·e′(0), so with
+            // v = 0 the origin leaves at rest, c(τ) = A + (B − A)(1 − τ) +
+            // (B − A)τ(1 − τ)²; the size continues from rest, B + (A − B)τ. Both
+            // count τ from the last painted frame (§4.5), not from the release
+            const bx = b.x
+            const ax = 60
+            expect(bx).toBeGreaterThan(25)
+            expect(bx).toBeLessThan(55)
+            const origin = (tau: number) =>
+                ax + (bx - ax) * (1 - tau) + (bx - ax) * tau * (1 - tau) ** 2
+            const label = `frozen size release ${schedule.name}`
+            let frames = 0
+            while (driver.upcoming - painted <= 280) {
+                const t = driver.frame()
+                const tau = Math.min(1, (t - painted) / 1000 / 0.3)
+                const r = model.rect(child)
+                frames += 1
+                expect(
+                    Math.abs(r.x - origin(tau)),
+                    `${label}: origin at t = ${(t - painted).toFixed(3)} ms`
+                ).toBeLessThanOrEqual(TOL)
+                expect(
+                    Math.abs(r.w - (b.w + (160 - b.w) * tau)),
+                    `${label}: size at t = ${(t - painted).toFixed(3)} ms`
+                ).toBeLessThanOrEqual(TOL)
+            }
+            expect(frames).toBeGreaterThan(5)
+            group.dispose()
+        }
+    })
+})
+
+describe('§5.7, §9.4 a reduced-motion toggle re-plans a running track', () => {
+    it('maxDuration re-plans a plain running track at the next flush from its presented box, carrying its velocity', () => {
+        const slow: LayoutMotion = { duration: 0.6, timing: timing.linear() }
+        for (const schedule of SCHEDULES) {
+            const mc = createManualClock()
+            const group = createLayoutGroup({
+                clock: mc.clock,
+                motion: slow,
+                reducedMotion: { maxDuration: 0.2 },
+            })
+            const el = element(box(0))
+            group.add(el)
+            group.capture()
+            void group.flush()
+            group.capture()
+            model.place(el, box(300))
+            const origin = mc.now
+            void group.flush()
+            const driver = new FrameDriver(mc, schedule, origin)
+            driver.until(origin + COMMON)
+            const painted = mc.now
+            const b = model.rect(el).x
+            const v = 300 / 0.6
+            expect(b).toBeCloseTo((v * (painted - origin)) / 1000, 4)
+            // the mode turns on between frames; the next flush (nothing else
+            // changed) re-plans the track: same presented box, no jump
+            mc.setReducedMotion(true)
+            mc.advance(3)
+            group.capture()
+            void group.flush()
+            expect(model.rect(el).x).toBeCloseTo(b, 6)
+            // §5.2 with the clamped duration D' = 0.2 s: c(τ) = A + (B − A)(1 − τ)
+            // + kτ(1 − τ)², k = v·D' + (B − A), τ from the last painted frame (§4.5)
+            const d = 0.2
+            const k = v * d + (b - 300)
+            const trace = new Trace(`reduced re-plan ${schedule.name}`)
+            while (driver.upcoming - painted <= 260) {
+                const t = driver.frame()
+                const tau = Math.min(1, (t - painted) / 1000 / d)
+                trace.record(
+                    t,
+                    model.rect(el).x,
+                    300 + (b - 300) * (1 - tau) + k * tau * (1 - tau) ** 2
+                )
+            }
+            trace.assert()
+            expect(model.rect(el).x).toBe(300)
+            group.dispose()
         }
     })
 })
