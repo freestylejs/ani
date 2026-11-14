@@ -1,0 +1,10 @@
+$ vitest run packages/react/src/__tests__/recipes   (React 19)
+ Test Files  4 passed (4)
+      Tests  13 passed (13)
+$ vitest run --config packages/react/vitest.react18.config.mts packages/react/src/__tests__/recipes   (React 18.3)
+ Test Files  4 passed (4)
+      Tests  13 passed (13)
+$ tsc --noEmit -p packages/react
+exit 0
+$ biome check --diagnostic-level=error (changed files)
+Checked 54 files in 62ms. No fixes applied.

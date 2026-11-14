@@ -1,0 +1,12 @@
+# L1 (re-anchored for the P3 tree, CP2-J-004): the held re-layout branch that takes the presented size into the hold (H13-02R) adopts only the geometry; same semantic edit as mutants/L1.patch, whose anchor no longer exists after the CP2 fixes
+--- a/packages/layout/src/scope.ts
++++ b/packages/layout/src/scope.ts
+@@ -2615,7 +2615,7 @@
+                 }
+                 // H13-02R: adopt the new A too, not only the presented size;
+                 // a release must land at the re-laid-out box and restore it
+-                adoptPresented(p, hold, rect, measured)
++                adoptHeldGeometry(p, heldTakeGeometry(p, rect, measured))
+                 const [layoutLeft, layoutTop] = readLayoutOffset(p.element)
+                 dx = layoutLeft - hold.layoutLeft
+                 dy = layoutTop - hold.layoutTop

@@ -1,0 +1,20 @@
+$ node --test tests/browser/qualification_report.test.ts tests/browser/bundle.test.ts
+ℹ tests 9
+ℹ pass 9
+ℹ fail 0
+$ node --test tests/release/native_quality.test.ts tests/release/contract.test.ts tests/release/dev_sentinel.test.ts
+ℹ tests 22
+ℹ pass 22
+ℹ fail 0
+$ node --test tests/release/artifacts_browser.test.ts
+✔ the qualification page bundle takes every Ani import from the installed tarballs (107.686375ms)
+✔ the qualification cases pass in production in Chromium against the packed bundle (3965.14025ms)
+✔ mutant: a broken packed ani-react/layout fails the qualification (9684.214667ms)
+ℹ tests 3
+ℹ pass 3
+ℹ fail 0
+$ tier0 production chromium (unchanged)
+    30 items reordered: 2 layouts, 2 style recalculations (budget 2 each)
+
+5 passed, 0 failed, 0 known failures, 0 skipped (1.9 s)
+$ tsc tests/browser

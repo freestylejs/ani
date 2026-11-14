@@ -189,3 +189,34 @@
   (catalogue, F-05/F-12 resolved), d41c85e (sentinel + size ratchet); full vitest 197/2292, node tests 22/22;
   H-mid on 3.D. p3b (H-high, new worktree from p3 c5d357d): 3.A-FF done (local Firefox BLOCK), 3.E curve done
   (bench/perf, envelope test 5/5, mutants M-E1..3), now 3.B.
+
+- CP2 (2026-11-14): f099b5b F14 open-capture refinement (browser L_DRIVE_ORDER C+W); p2f browsers at f099b5b
+  C 314/314, W 312 + 2 skips. **6d0b0ae** merges p2f into feat/ani-production-grade (tree == f099b5b); every
+  cp2 gate exit 0 (vitest 195/2270, react18 14/152, property500 44, sequence 37, spec 277/271, typecheck, biome 54
+  files, node tests 8/8, browsers); cp2_judgment self PASS; records 19934b4. Tribunal running from worktree cp2
+  (detached 19934b4) → cp2_trial_result.md.
+- P3 line feat/ani-pg-p3: 450711c CP2 merged in; 9f8ca2d p3g merged with 3.G-R (row re-expressed on the frozen-size
+  route; mutants p3g_r_mutants.log; the release continuation branch is reachable and stays); a397f40 p3c merged
+  (3.C, 3.D; vitest 198/2308, spec 278/277, sentinel, size within budget); 265a3a8 p3b's committed part merged
+  (3.A-FF, 3.E; package.json/bundle.ts conflicts joined). Open in P3: 3.B (H-high, p3b). P4: H-mid on 4.C (p4c).
+- 3.D committed on p3c: fedfbfa (engines >=18, svelte note, changeset), c780bcf (packed-artifact gate).
+
+- 2026-11-14 (P4 + CP2 folds):
+  - **4.C committed** on p4c: ecf191b (device record DQ-1..3 BLOCK + native_quality guard), ab353a2 (six-bed
+    proxies, `--frame-rate`, `qualification:proxies`, nightly workflow). Six-bed proxy run exit 0 (4 combinations,
+    8/8 each); `p4c_proxy_report.md/.json` refreshed.
+  - **CP2-J-004 evidence**: `cp2_fix_J004.log`: L1–L3 × Chromium/WebKit all KILLED by generated `layout_seq` rows,
+    restored trees 29/29, sha1 identical (fold proof updated).
+  - **4.B committed** on p4b: aad51e9 (recipes A4/A5/A8/A10, 13 tests on React 19 and 18.3, drift 20/20).
+  - **4.A committed** on p4a: ee2f15c (package), 76c9cc1 (React `/gesture`), 600a513 (web beds migrated, copies
+    deleted), 0023d6a (browser trace replay G1–G8, GT1–GT7), 485ea1a (packed gate + size ratchet). Evidence:
+    gesture+react 95 tests; full vitest 2367/2367; React 18.3 163/163; beds+gesture C 40/40, W 33/33 (+7 skips);
+    packed gate 27/27; size 5/5; mutants `p4a_mutants.log` (4/4 unit, 3/4 browser: coalesced is a measured limit).
+  - **CP3 fold F-COV1** (found by running coverage, which no CP gate did): `react/src/ani/**` 91.37 % < 92 % on the
+    P3 line. H-mid's Activity rows found a real defect (useFollow/useAniStates unbound after a long hide with a
+    render in between). Fixed: 7c9e9ac (+ test), 0c2daa1 (curve.json writer formats), changeset; cherry-picked onto
+    feat/ani-pg-p3 as ed4c587, b61c544, 5ae9ea8; b526f04 sorts scope.ts imports (CP2 changed-file lint missed it).
+    **Gate change for CP3:** `cp_gates.sh` must run `vitest --coverage` (floors) and biome on all of `packages`.
+  - **OBS-1** (open): `seq_react.test.tsx` K5 (both tests) failed once inside a loaded combined run (84 s, load ~37);
+    not reproduced in 5 runs incl. 4 concurrent. No record was kept; gate runs now set `ANI_SEQUENCE_GATE_OUT`.
+  - p4d (H-mid, 4.D) = p4a + p4c merged (clean; tsc, node tests 16/16, gesture 16/16).

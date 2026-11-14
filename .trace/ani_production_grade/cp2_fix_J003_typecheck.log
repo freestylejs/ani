@@ -1,0 +1,176 @@
+== HEAD 19934b4b59cdda0582e7d840978c0029023e4792 (CP2 freeze 19934b4; implementation tree == 6d0b0ae)
+== web inputs (J-008): cd packages/web && npx fumadocs-mdx && npx next typegen
+Generating route types...
+[MDX] generated files in 50.21287499999994ms
+✓ Types generated successfully
+== command: TURBO_FORCE=true pnpm ts:typecheck   (no turbo cache: every task executes)
+
+> @freestylejs/ani-monorepo@1.0.0 ts:typecheck /Users/june/Documents/project/freestylejs/ani
+> turbo run ts:typecheck && tsc -p tests/browser/tsconfig.json --noEmit && tsc -p bench/layout/tsconfig.json --noEmit
+
+• turbo 2.8.21
+
+   • Packages in scope: @freestylejs/ani-codemod, @freestylejs/ani-core, @freestylejs/ani-layout, @freestylejs/ani-react, @freestylejs/ani-solid, @freestylejs/ani-svelte, @freestylejs/ani-vue, @freestylejs/ani-web
+   • Running ts:typecheck in 8 packages
+   • Remote caching disabled
+
+@freestylejs/ani-codemod:ts:typecheck: cache bypass, force executing 63ad31c0ab429a83
+@freestylejs/ani-core:ts:typecheck: cache bypass, force executing 8ae2f50d1d522d0e
+@freestylejs/ani-core:build: cache bypass, force executing 53a68ae8cf08bf7c
+@freestylejs/ani-codemod:ts:typecheck: 
+@freestylejs/ani-codemod:ts:typecheck: > @freestylejs/ani-codemod@1.0.0 ts:typecheck /Users/june/Documents/project/freestylejs/ani/packages/codemod
+@freestylejs/ani-codemod:ts:typecheck: > tsc --noEmit --skipLibCheck
+@freestylejs/ani-codemod:ts:typecheck: 
+@freestylejs/ani-core:ts:typecheck: 
+@freestylejs/ani-core:ts:typecheck: > @freestylejs/ani-core@2.0.0 ts:typecheck /Users/june/Documents/project/freestylejs/ani/packages/core
+@freestylejs/ani-core:ts:typecheck: > tsc --noEmit --skipLibCheck
+@freestylejs/ani-core:ts:typecheck: 
+@freestylejs/ani-core:build: 
+@freestylejs/ani-core:build: > @freestylejs/ani-core@2.0.0 build /Users/june/Documents/project/freestylejs/ani/packages/core
+@freestylejs/ani-core:build: > tsup
+@freestylejs/ani-core:build: 
+@freestylejs/ani-core:build: CLI Building entry: {"index":"src/index.ts","values":"src/values/index.ts","testing":"src/testing/index.ts"}
+@freestylejs/ani-core:build: CLI Using tsconfig: tsconfig.json
+@freestylejs/ani-core:build: CLI Building entry: {"index":"src/index.ts","values":"src/values/index.ts","testing":"src/testing/index.ts"}
+@freestylejs/ani-core:build: CLI Using tsconfig: tsconfig.json
+@freestylejs/ani-core:build: CLI tsup v8.5.1
+@freestylejs/ani-core:build: CLI Using tsup config: /Users/june/Documents/project/freestylejs/ani/packages/core/tsup.config.ts
+@freestylejs/ani-core:build: CLI tsup v8.5.1
+@freestylejs/ani-core:build: CLI Using tsup config: /Users/june/Documents/project/freestylejs/ani/packages/core/tsup.config.ts
+@freestylejs/ani-core:build: CLI Target: esnext
+@freestylejs/ani-core:build: CLI Target: esnext
+@freestylejs/ani-core:build: CJS Build start
+@freestylejs/ani-core:build: ESM Build start
+@freestylejs/ani-core:build: CLI Cleaning output folder
+@freestylejs/ani-core:build: CJS Build start
+@freestylejs/ani-core:build: ESM Build start
+@freestylejs/ani-core:build: ESM dist/dev/values.js         19.31 KB
+@freestylejs/ani-core:build: ESM dist/dev/chunk-PECWITS6.js 19.81 KB
+@freestylejs/ani-core:build: ESM dist/dev/chunk-P2FU4QNN.js 1.32 KB
+@freestylejs/ani-core:build: ESM dist/dev/index.js          183.46 KB
+@freestylejs/ani-core:build: ESM dist/dev/testing.js        2.06 KB
+@freestylejs/ani-core:build: ESM ⚡️ Build success in 435ms
+@freestylejs/ani-core:build: CJS dist/dev/index.cjs          191.38 KB
+@freestylejs/ani-core:build: CJS dist/dev/testing.cjs        2.39 KB
+@freestylejs/ani-core:build: CJS dist/dev/values.cjs         19.99 KB
+@freestylejs/ani-core:build: CJS dist/dev/chunk-VPGKEZ47.cjs 21.12 KB
+@freestylejs/ani-core:build: CJS dist/dev/chunk-JVQO6ZSU.cjs 1.48 KB
+@freestylejs/ani-core:build: CJS ⚡️ Build success in 435ms
+@freestylejs/ani-core:build: CJS dist/testing.cjs        2.39 KB
+@freestylejs/ani-core:build: CJS dist/values.cjs         20.00 KB
+@freestylejs/ani-core:build: CJS dist/chunk-72VHWX7P.cjs 21.13 KB
+@freestylejs/ani-core:build: CJS dist/chunk-AWRCUQIZ.cjs 1.48 KB
+@freestylejs/ani-core:build: CJS dist/index.cjs          190.53 KB
+@freestylejs/ani-core:build: CJS ⚡️ Build success in 431ms
+@freestylejs/ani-core:build: ESM dist/values.js         19.32 KB
+@freestylejs/ani-core:build: ESM dist/chunk-L4YAR5CK.js 19.82 KB
+@freestylejs/ani-core:build: ESM dist/chunk-DITCSDB5.js 1.33 KB
+@freestylejs/ani-core:build: ESM dist/testing.js        2.06 KB
+@freestylejs/ani-core:build: ESM dist/index.js          182.72 KB
+@freestylejs/ani-core:build: ESM ⚡️ Build success in 431ms
+@freestylejs/ani-core:build: DTS Build start
+@freestylejs/ani-core:build: DTS ⚡️ Build success in 2721ms
+@freestylejs/ani-core:build: DTS dist/index.d.cts          53.27 KB
+@freestylejs/ani-core:build: DTS dist/values.d.cts         3.22 KB
+@freestylejs/ani-core:build: DTS dist/testing.d.cts        1.91 KB
+@freestylejs/ani-core:build: DTS dist/clock-CGV_gM3Z.d.cts 7.43 KB
+@freestylejs/ani-core:build: DTS dist/index.d.ts           53.27 KB
+@freestylejs/ani-core:build: DTS dist/values.d.ts          3.22 KB
+@freestylejs/ani-core:build: DTS dist/testing.d.ts         1.91 KB
+@freestylejs/ani-core:build: DTS dist/clock-CGV_gM3Z.d.ts  7.43 KB
+@freestylejs/ani-layout:build: cache bypass, force executing 130518cb200824b6
+@freestylejs/ani-layout:ts:typecheck: cache bypass, force executing 7d41af4afeb14f1a
+@freestylejs/ani-solid:ts:typecheck: cache bypass, force executing 9820f01b18cc5441
+@freestylejs/ani-svelte:ts:typecheck: cache bypass, force executing b615da09efd24b32
+@freestylejs/ani-vue:ts:typecheck: cache bypass, force executing 776a3988f8f797c8
+@freestylejs/ani-layout:build: 
+@freestylejs/ani-layout:build: > @freestylejs/ani-layout@0.2.0 build /Users/june/Documents/project/freestylejs/ani/packages/layout
+@freestylejs/ani-layout:build: > tsup
+@freestylejs/ani-layout:build: 
+@freestylejs/ani-solid:ts:typecheck: 
+@freestylejs/ani-solid:ts:typecheck: > @freestylejs/ani-solid@2.0.0 ts:typecheck /Users/june/Documents/project/freestylejs/ani/packages/solid
+@freestylejs/ani-solid:ts:typecheck: > tsc --noEmit --skipLibCheck
+@freestylejs/ani-solid:ts:typecheck: 
+@freestylejs/ani-layout:ts:typecheck: 
+@freestylejs/ani-layout:ts:typecheck: > @freestylejs/ani-layout@0.2.0 ts:typecheck /Users/june/Documents/project/freestylejs/ani/packages/layout
+@freestylejs/ani-layout:ts:typecheck: > tsc --noEmit --skipLibCheck
+@freestylejs/ani-layout:ts:typecheck: 
+@freestylejs/ani-vue:ts:typecheck: 
+@freestylejs/ani-vue:ts:typecheck: > @freestylejs/ani-vue@2.0.0 ts:typecheck /Users/june/Documents/project/freestylejs/ani/packages/vue
+@freestylejs/ani-vue:ts:typecheck: > tsc --noEmit --skipLibCheck
+@freestylejs/ani-vue:ts:typecheck: 
+@freestylejs/ani-svelte:ts:typecheck: 
+@freestylejs/ani-svelte:ts:typecheck: > @freestylejs/ani-svelte@2.0.0 ts:typecheck /Users/june/Documents/project/freestylejs/ani/packages/svelte
+@freestylejs/ani-svelte:ts:typecheck: > tsc --noEmit --skipLibCheck
+@freestylejs/ani-svelte:ts:typecheck: 
+@freestylejs/ani-layout:build: CLI Building entry: {"index":"src/index.ts"}
+@freestylejs/ani-layout:build: CLI Using tsconfig: tsconfig.json
+@freestylejs/ani-layout:build: CLI tsup v8.5.1
+@freestylejs/ani-layout:build: CLI Using tsup config: /Users/june/Documents/project/freestylejs/ani/packages/layout/tsup.config.ts
+@freestylejs/ani-layout:build: CLI Target: esnext
+@freestylejs/ani-layout:build: CLI Cleaning output folder
+@freestylejs/ani-layout:build: CJS Build start
+@freestylejs/ani-layout:build: ESM Build start
+@freestylejs/ani-layout:build: CJS dist/index.cjs 306.74 KB
+@freestylejs/ani-layout:build: CJS ⚡️ Build success in 102ms
+@freestylejs/ani-layout:build: ESM dist/index.js 304.75 KB
+@freestylejs/ani-layout:build: ESM ⚡️ Build success in 103ms
+@freestylejs/ani-layout:build: DTS Build start
+@freestylejs/ani-layout:build: DTS ⚡️ Build success in 3263ms
+@freestylejs/ani-layout:build: DTS dist/index.d.cts 16.95 KB
+@freestylejs/ani-layout:build: DTS dist/index.d.ts  16.95 KB
+@freestylejs/ani-react:build: cache bypass, force executing 1ca8f671fea39d9e
+@freestylejs/ani-react:build: 
+@freestylejs/ani-react:build: > @freestylejs/ani-react@2.0.0 build /Users/june/Documents/project/freestylejs/ani/packages/react
+@freestylejs/ani-react:build: > tsup
+@freestylejs/ani-react:build: 
+@freestylejs/ani-react:build: CLI Building entry: {"index":"src/index.ts"}
+@freestylejs/ani-react:build: CLI Using tsconfig: tsconfig.json
+@freestylejs/ani-react:build: CLI Building entry: {"layout":"src/layout/index.ts"}
+@freestylejs/ani-react:build: CLI Using tsconfig: tsconfig.json
+@freestylejs/ani-react:build: CLI tsup v8.5.1
+@freestylejs/ani-react:build: CLI Using tsup config: /Users/june/Documents/project/freestylejs/ani/packages/react/tsup.config.ts
+@freestylejs/ani-react:build: CLI tsup v8.5.1
+@freestylejs/ani-react:build: CLI Using tsup config: /Users/june/Documents/project/freestylejs/ani/packages/react/tsup.config.ts
+@freestylejs/ani-react:build: CLI Target: esnext
+@freestylejs/ani-react:build: CJS Build start
+@freestylejs/ani-react:build: ESM Build start
+@freestylejs/ani-react:build: CLI Target: esnext
+@freestylejs/ani-react:build: CJS Build start
+@freestylejs/ani-react:build: ESM Build start
+@freestylejs/ani-react:build: ESM dist/index.js 6.20 KB
+@freestylejs/ani-react:build: ESM ⚡️ Build success in 72ms
+@freestylejs/ani-react:build: CJS dist/index.cjs 7.56 KB
+@freestylejs/ani-react:build: CJS ⚡️ Build success in 72ms
+@freestylejs/ani-react:build: ESM dist/layout.js 34.40 KB
+@freestylejs/ani-react:build: ESM ⚡️ Build success in 70ms
+@freestylejs/ani-react:build: CJS dist/layout.cjs 36.90 KB
+@freestylejs/ani-react:build: CJS ⚡️ Build success in 70ms
+@freestylejs/ani-react:build: DTS Build start
+@freestylejs/ani-react:ts:typecheck: cache bypass, force executing b09632fc1dd82a22
+@freestylejs/ani-react:build: DTS Build start
+@freestylejs/ani-react:ts:typecheck: 
+@freestylejs/ani-react:ts:typecheck: > @freestylejs/ani-react@2.0.0 ts:typecheck /Users/june/Documents/project/freestylejs/ani/packages/react
+@freestylejs/ani-react:ts:typecheck: > tsc --noEmit --skipLibCheck
+@freestylejs/ani-react:ts:typecheck: 
+@freestylejs/ani-react:build: DTS ⚡️ Build success in 2048ms
+@freestylejs/ani-react:build: DTS dist/index.d.cts 4.96 KB
+@freestylejs/ani-react:build: DTS dist/index.d.ts  4.96 KB
+@freestylejs/ani-react:build: DTS ⚡️ Build success in 2357ms
+@freestylejs/ani-react:build: DTS dist/layout.d.cts 5.15 KB
+@freestylejs/ani-react:build: DTS dist/layout.d.ts  5.15 KB
+@freestylejs/ani-web:ts:typecheck: cache bypass, force executing c35d4c8168e8b0b3
+@freestylejs/ani-web:ts:typecheck: 
+@freestylejs/ani-web:ts:typecheck: > @freestylejs/ani-web@0.3.1 ts:typecheck /Users/june/Documents/project/freestylejs/ani/packages/web
+@freestylejs/ani-web:ts:typecheck: > next typegen && tsc --noEmit --skipLibCheck
+@freestylejs/ani-web:ts:typecheck: 
+@freestylejs/ani-web:ts:typecheck: [baseline-browser-mapping] The data in this module is over two months old.  To ensure accurate Baseline data, please update: `npm i baseline-browser-mapping@latest -D`
+@freestylejs/ani-web:ts:typecheck: Generating route types...
+@freestylejs/ani-web:ts:typecheck: [MDX] generated files in 54.42337500000008ms
+@freestylejs/ani-web:ts:typecheck: ✓ Types generated successfully
+
+ Tasks:    11 successful, 11 total
+Cached:    0 cached, 11 total
+  Time:    18.522s 
+
+== exit=0

@@ -120,3 +120,38 @@ its rationale. A later decision may only supersede an earlier one by a dated ent
   `svelte/store` is ESM-only), documented in its README and modelled in the gate; codemod ESM-only attw exception
   confirmed (scoped); the dev pair exists only for core/layout/react; F-09 asserts `'use client'` on the React layout
   entry only (§7.3); changeset `packages-node-engines.md` (patch, all seven).
+- **4.B A3 ruling (director, early P4).** The A3 warning already exists: the planner's `presence-opacity` degradation
+  (the layout core) warns `ANI_DEV_LAYOUT_PRESENCE_OPACITY` through the coded channel (P0 6930115), at the flush that
+  plans the handoff, for a presence opacity on either the new lead or the departing node (plan.ts §5.8 crossfade
+  rule), including a reversal. strategy/api.md's "silently" was stale. Subject: the participant, not the scope: D2
+  keys every warning by the subject a fix names, and a per-scope key would hide a second offending element; p4_plan
+  §4.B's "once per scope" is superseded by D2. Evidence: the 3.C catalogue row (code, participant subject, once per
+  key); mutant "warning removed" fails it (p4b, scope.ts restored by shasum); production silence by the 3.C sentinel;
+  errors.mdx and guides/layout.mdx already say "animate opacity on a child". A3 closes with no code change.
+- **4.A rulings (director, 2026-11-14).**
+  - *Shape.* `@freestylejs/ani-gesture` is an event-driven controller (`createPointerGesture(handlers)`: `down`,
+    `move`, `up`, `pointerCancel`, `lostCapture`, `cancel(reason?)`, `update`, `connect(window)`, `active`) plus
+    `createPointerSession(element, handlers)` binding an element's native events (+ `onKey(event, frame|null)` as the
+    keyboard hook: pass-through, no implicit key behaviour), and the pure velocity contract
+    (`createVelocityEstimator`, `recordSample`, `sampleVelocity`, window 80 ms, minimum span 8 ms, 32 samples, event
+    `timeStamp` domain, final-up and coalesced sampling) and math (`finiteClamp`, `rubberBand`). No dependency on
+    core or layout (R7). The web hook's behaviour moved unchanged into the controller (the React hook is a thin
+    adapter; its bindings are now stable across renders).
+  - *Version.* The package ships at **0.1.0** in its manifest (O5) with an initial CHANGELOG; no changeset bumps it
+    (`changeset publish` publishes an unpublished manifest version; a minor changeset from 0.0.0 would leave the
+    tree at 0.0.0, which fails ani-react's optional peer `^0.1.0` in the packed consumer: the 3.D gate caught it).
+    The ani-react changeset is minor (new `/gesture` entry).
+  - *Entries.* No development build for gesture (O4 keeps the pair to core/layout/react). `'use client'` heads every
+    React hook entry (`/layout`, `/gesture`): F-09's check and name widened; the mutant still strips layout only.
+  - *Tests that moved.* The pure-math and velocity tests moved to `packages/gesture`; the hook-level test (original
+    callback error survives a throwing cancellation) moved to `packages/react/src/gesture`. The bed-level tests in
+    `gesture_quality.test.tsx` stay in web: they test the beds (now built on the package), and a package cannot
+    import web's beds.
+  - *Browser evidence.* `gesture:G1–G7` replay the reference traces through Playwright's mouse (Chromium, WebKit):
+    the gate is the release velocity = the contract on the events the browser delivered (1e-6 px/s), capture held
+    and released; the paced replay's distance from the trace law is reported, never gated (load). `gesture:GT1–GT7`
+    (Chromium, DevTools `Input.dispatchMouseEvent` with each step's `timestamp`) replay the traces with their own
+    event times: release velocity = the closed form within 1 % + 1 px/s (observed: exact to 0.1 px/s). `G8`:
+    `cancel()` mid-drag releases capture while the button is down (release at pointerup is implicit in browsers).
+  - *Measured limit.* Scripted input delivers one event per step (no coalesced samples), so the coalesced path is
+    proven by the unit tier only (mutant M-A2 killed in unit, survives in the browser tier: `p4a_mutants.log`).
