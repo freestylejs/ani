@@ -146,8 +146,14 @@ describe('physics settleTime: error classes', () => {
     // a number where an object belongs is a wrong type, not a value out of range
     it.each([
         ['physics.spring(5)', () => physics.spring(5 as never)],
-        ['physics.springConstants(5)', () => physics.springConstants(5 as never)],
-        ['physics.settleTime(5, 1, 0)', () => physics.settleTime(5 as never, 1, 0)],
+        [
+            'physics.springConstants(5)',
+            () => physics.springConstants(5 as never),
+        ],
+        [
+            'physics.settleTime(5, 1, 0)',
+            () => physics.settleTime(5 as never, 1, 0),
+        ],
     ])('%s is a TypeError, not a RangeError (ANI_INVALID_CONFIG)', (_, run) => {
         let caught: unknown
         try {
@@ -161,7 +167,9 @@ describe('physics settleTime: error classes', () => {
     })
 
     it('a non-finite number in the right place stays a RangeError', () => {
-        expect(() => physics.spring({ duration: Number.NaN })).toThrow(RangeError)
+        expect(() => physics.spring({ duration: Number.NaN })).toThrow(
+            RangeError
+        )
         expect(() => s.settleTime(Number.NaN, 0)).toThrow(RangeError)
     })
 
