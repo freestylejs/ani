@@ -3401,10 +3401,10 @@
         "rows": [
             {
                 "vitest": "tests/release/artifacts.test.ts",
-                "name": "F-09: the 'use client' directive heads the React layout entry in every build"
+                "name": "F-09: the 'use client' directive heads the React hook entries (layout, gesture) in every build"
             }
         ],
-        "note": "packed-artifact gate (3.D, node:test): the directive heads dist/layout.{js,cjs} and dist/dev/layout.{js,cjs} of the installed tarball",
+        "note": "packed-artifact gate (3.D, node:test): the directive heads dist/layout.{js,cjs} and dist/dev/layout.{js,cjs} of the installed tarball (the same test asserts it on the /gesture entry, 4.A)",
         "fit": "direct",
         "mutation": ".trace/ani_production_grade/p3d_artifact_mutants.log:3"
     },
