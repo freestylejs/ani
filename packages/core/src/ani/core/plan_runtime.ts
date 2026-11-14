@@ -592,7 +592,7 @@ export class PlanRuntime {
     /**
      * Evaluates every lane at `time` (seconds from timeline start).
      * Any `time` is valid (seek in both directions is deterministic).
-     * @param dt Frame delta handed to legacy (non-stateful) timings.
+     * @param dt Frame delta handed to each stepped timing as `TimingFunctionContext.dt`.
      */
     public evaluate(time: number, dt: number): void {
         this.run(time, dt, false)
