@@ -12,6 +12,7 @@
             "!**/*.d.ts",
             "!**/*.config.*",
             "!bench/layout/results/**",
+            "!bench/qualification/results/**",
             "!bench/layout/iteration-*/**"
         ]
     }
