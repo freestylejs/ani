@@ -49,6 +49,7 @@ import {
 } from './dom'
 import { carriesDrawnVelocity, originVelocity } from './drawn_velocity'
 import { DriveOutcome } from './drive_outcome'
+import { enclosingFades, type FadeNode } from './fade_nesting'
 import { layoutFault } from './fault'
 import {
     hasDOM,
@@ -2456,6 +2457,53 @@ export function createLayoutGroup(
         }
     }
 
+    /**
+     * §5.8 Nested pairs: a pair that starts inside a fading pair (its lead in
+     * that pair's lead, its followers in that pair's followers) takes the
+     * enclosing pair's fade clock, so the multiplied layers keep coverage 1.
+     */
+    function alignNestedFades(
+        list: readonly Participant[],
+        parents: readonly number[],
+        index: ReadonlyMap<Participant, number>,
+        actions: readonly {
+            readonly kind: string
+            readonly fadeLead?: boolean
+        }[]
+    ): void {
+        let nested = false
+        const nodes: FadeNode[] = list.map((p, i) => {
+            const fade = p.drive?.fade
+            const role = fade && !fadeEnded(fade) ? fade.role : null
+            const action = actions[i]!
+            const fresh =
+                role === 'lead' &&
+                action.kind === 'track' &&
+                action.fadeLead === true
+            if (fresh && parents[i]! >= 0) nested = true
+            const lead = p.drive?.kind === 'follow' ? p.drive.lead : null
+            return {
+                parent: parents[i]!,
+                role,
+                leadOf: lead ? (index.get(lead) ?? -1) : -1,
+                fresh,
+            }
+        })
+        if (!nested) return
+        enclosingFades(nodes).forEach((clock, i) => {
+            if (clock < 0) return
+            const d = list[i]!.drive
+            const from = list[clock]!.drive?.fade
+            if (!d?.fade || !from) return
+            d.fade = {
+                ...d.fade,
+                elapsed: from.elapsed,
+                origin: from.origin,
+                law: from.law,
+            }
+        })
+    }
+
     /** The capture read phase's rect read for one held element (§5.10, §4.5). */
     function readHolds(): void {
         if (disposed || !hasDOM()) return
@@ -2556,14 +2604,15 @@ export function createLayoutGroup(
                 hold.layoutTop = layoutTop
             } else if (!hold.size.track) {
                 // one hold size tolerance: a sub-threshold presented size is
-                // snapped into the state so release can finish
+                // snapped into the state (A stays the target, so a size
+                // frozen at the take keeps its continuation for the release)
                 hold.size.adoptPresented(rect.w, rect.h)
-                hold.size.retarget(rect.w, rect.h)
-                const g = p.geometry
+                // a re-layout in place within that tolerance: the rect's size
+                // moved since the frame drew it. A size frozen away from A is
+                // drawn as the last frame drew it and costs no further read
                 if (
-                    g &&
-                    (Math.abs(g.a.w - rect.w) > 0.01 ||
-                        Math.abs(g.a.h - rect.h) > 0.01)
+                    Math.abs(rect.w - last.w) > 0.01 ||
+                    Math.abs(rect.h - last.h) > 0.01
                 ) {
                     const measured = heldRectSupported(p, rect)
                     if (measured !== null) {
@@ -3469,12 +3518,38 @@ export function createLayoutGroup(
             stats.rects += 1
             presented = rect
             const last = hold.lastDrawn
+            // the element's own re-layout (its integer offset, its size) is
+            // not camera motion, so the offsets are read when the rect moved
+            let dx = 0
+            let dy = 0
+            if (
+                last !== null &&
+                (Math.abs(rect.x - last.x) > 0.01 ||
+                    Math.abs(rect.y - last.y) > 0.01 ||
+                    Math.abs(rect.w - last.w) > 0.01 ||
+                    Math.abs(rect.h - last.h) > 0.01)
+            ) {
+                const [layoutLeft, layoutTop] = readLayoutOffset(p.element)
+                dx = layoutLeft - hold.layoutLeft
+                dy = layoutTop - hold.layoutTop
+                hold.layoutLeft = layoutLeft
+                hold.layoutTop = layoutTop
+            }
             const sizeMoved = last !== null && !hold.size.near(rect.w, rect.h)
+            // a re-layout that moves the box at its size (as the held read
+            // takes it): the release lands at the new A. Under an open
+            // capture that re-layout is the commit's, which the flush adopts
+            // and retargets the landing to (§5.10 "Commit before release")
+            const layoutMoved = capture === null && (dx !== 0 || dy !== 0)
             const layoutDelta = Math.max(
                 Math.abs(rect.w - g.a.w),
                 Math.abs(rect.h - g.a.h)
             )
-            if (sizeMoved || (!hold.size.track && layoutDelta > 0.01)) {
+            if (
+                sizeMoved ||
+                layoutMoved ||
+                (!hold.size.track && layoutDelta > 0.01)
+            ) {
                 const measured = heldRectSupported(p, rect)
                 if (measured === null) {
                     markInvalidated(hold)
@@ -3496,23 +3571,7 @@ export function createLayoutGroup(
                 g = adoptPresented(p, hold, rect, measured)
             }
             if (last) {
-                // camera motion since the last write; the element's own
-                // re-layout (its integer offset, its size) is not camera
-                // motion, so the offsets are read when the rect moved
-                let dx = 0
-                let dy = 0
-                if (
-                    Math.abs(rect.x - last.x) > 0.01 ||
-                    Math.abs(rect.y - last.y) > 0.01 ||
-                    Math.abs(rect.w - last.w) > 0.01 ||
-                    Math.abs(rect.h - last.h) > 0.01
-                ) {
-                    const [layoutLeft, layoutTop] = readLayoutOffset(p.element)
-                    dx = layoutLeft - hold.layoutLeft
-                    dy = layoutTop - hold.layoutTop
-                    hold.layoutLeft = layoutLeft
-                    hold.layoutTop = layoutTop
-                }
+                // camera motion since the last write
                 const shift = heldCameraShift(p, rect, last, dx, dy, was, g)
                 hold.shiftX = shift.x
                 hold.shiftY = shift.y
@@ -7651,6 +7710,7 @@ export function createLayoutGroup(
                 }
             }
         })
+        alignNestedFades(list, parents, index, actions)
 
         // the frame: every driven node and its participant ancestors; a
         // follower's lead stays in the frame even after it settles, so the

@@ -141,6 +141,58 @@ describe('held rebase and release origin (§5.10)', () => {
         group.dispose()
     })
 
+    it('a re-layout at its own size in the task of the release lands from the presented origin (F14)', async () => {
+        const mc = createManualClock()
+        const group = createLayoutGroup({ clock: mc.clock, motion })
+        const el = element({ x: 0, y: 100, w: 100, h: 40 })
+        group.add(el)
+        group.capture()
+        await group.flush()
+        const handle = group.take(el)
+        handle.move({ x: 0, y: 0 })
+        mc.frame(16)
+        expect(y(el)).toBeCloseTo(100, 6)
+        // the held row re-lays out 60 px lower at the same size, and the
+        // finger lets go in that task: the release's last read takes in the
+        // new A, and the landing starts where the last frame painted it
+        model.place(el, { x: 0, y: 160, w: 100, h: 40 })
+        handle.cancel()
+        mc.frame(16)
+        const first = y(el)
+        expect(first).toBeGreaterThan(100 - 1e-6)
+        expect(first).toBeLessThan(110)
+        mc.frames(60)
+        expect(y(el)).toBeCloseTo(160, 6)
+        expect(handle.state).toBe('cancelled')
+        group.dispose()
+    })
+
+    it('under an open capture the same re-layout is left to the flush, which retargets the landing (F14, §5.10)', async () => {
+        const mc = createManualClock()
+        const group = createLayoutGroup({ clock: mc.clock, motion })
+        const el = element({ x: 0, y: 100, w: 100, h: 40 })
+        group.add(el)
+        group.capture()
+        await group.flush()
+        const handle = group.take(el)
+        handle.move({ x: 0, y: 20 })
+        mc.frame(16)
+        expect(y(el)).toBeCloseTo(120, 6)
+        // a commit in progress: captured, mutated, released, then flushed
+        group.capture()
+        model.place(el, { x: 0, y: 160, w: 100, h: 40 })
+        const done = handle.cancel()
+        void group.flush()
+        await expect(done).resolves.toBe('interrupted')
+        // the retargeted landing starts where the held frame painted it
+        mc.frame(16)
+        expect(y(el)).toBeGreaterThan(120 - 1e-6)
+        expect(y(el)).toBeLessThan(130)
+        mc.frames(60)
+        expect(y(el)).toBeCloseTo(160, 6)
+        group.dispose()
+    })
+
     it('H18-F: the held frame after a flush-covered reorder reads one rect and no support pair/style', async () => {
         const mc = createManualClock()
         const group = createLayoutGroup({ clock: mc.clock, motion })
@@ -168,6 +220,56 @@ describe('held rebase and release origin (§5.10)', () => {
         expect(group.stats.layoutOffsets).toBe(layoutOffsetsAtFrame)
         handle.cancel()
         mc.frames(60)
+        group.dispose()
+    })
+})
+
+describe('a size frozen at the take (§5.10)', () => {
+    it('a nested node taken during its kept pose timeline holds its presented size at one rect a frame, then the release continues it to A', () => {
+        const mc = createManualClock()
+        const group = createLayoutGroup({ clock: mc.clock, motion })
+        const parent = element({ x: 0, y: 100, w: 400, h: 400 })
+        const child = element({ x: 20, y: 120, w: 80, h: 80 }, parent)
+        group.add(parent)
+        group.add(child)
+        group.capture()
+        void group.flush()
+        group.capture()
+        model.place(child, { x: 20, y: 120, w: 160, h: 160 })
+        void group.flush()
+        mc.frames(3, 1000 / 60)
+        // a commit that leaves the child's track untouched keeps it as a pose
+        // timeline under its parent (§5.7 path 1): it has no single size channel
+        group.capture()
+        void group.flush()
+        mc.frames(3, 1000 / 60)
+        const taken = model.rect(child).w
+        expect(taken).toBeGreaterThan(90)
+        expect(taken).toBeLessThan(150)
+        const handle = group.take(child)
+        for (let k = 0; k < 3; k++) {
+            model.reset()
+            mc.frame(1000 / 60)
+            // the presented size is frozen: no jump to A, and no support read
+            expect(Math.abs(model.rect(child).w - taken)).toBeLessThanOrEqual(
+                0.05
+            )
+            expect(model.reads.rects).toBe(1)
+            expect(model.reads.offsets).toBe(0)
+            expect(model.reads.styles).toBe(0)
+        }
+        void handle.release()
+        // §4.5: the hold was drawn by a frame, so the continuation counts its
+        // time from that frame, from rest (linear: B + (A − B)·τ)
+        for (let k = 1; k <= 30; k++) {
+            mc.frame(1000 / 60)
+            const tau = Math.min(1, k / 60 / motion.duration)
+            expect(
+                Math.abs(model.rect(child).w - (taken + (160 - taken) * tau)),
+                `landing frame ${k}`
+            ).toBeLessThanOrEqual(0.05)
+        }
+        expect(model.rect(child).w).toBeCloseTo(160, 5)
         group.dispose()
     })
 })

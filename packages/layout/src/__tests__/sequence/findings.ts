@@ -4,7 +4,7 @@
  * recognized precisely, so the generated tiers stay a gate for everything
  * else, and each keeps an `it.fails` row in `seq_rows.test.ts` that turns red
  * the day the engine is fixed; its row then moves to the regression rows and
- * its entry leaves this list (F1–F12 did).
+ * its entry leaves this list (F1–F12, F14, F16 and F17 did; F13 and F18 were harness defects).
  */
 import type { ContextId, Op, Violation } from './types'
 

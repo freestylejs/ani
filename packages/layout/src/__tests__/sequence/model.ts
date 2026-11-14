@@ -37,6 +37,8 @@ export interface PModel {
     /** Mounted by the open commit: it has no presented box yet (§4.4). */
     fresh: boolean
     layoutKey: number
+    /** A hold has covered it (its own or an ancestor's): §7.5's wasHeld (R-D). */
+    covered: boolean
 }
 
 export interface World {
@@ -50,6 +52,8 @@ export interface World {
     strict: boolean
     /** A scale toggle the engine has not observed yet (no flush or frame since). */
     scaleUnseen: boolean
+    /** The kill switch ran since the last flush: the §7.5 check has no baselines (R-D). */
+    unbaselined: boolean
     /** Names created so far (handoff, mount, enter). */
     serial: number
 }
@@ -112,6 +116,7 @@ export const ALPHABET: Readonly<Record<ContextId, readonly OpName[]>> = {
         'c.resize',
         'c.move',
         'c.centred',
+        'c.bare',
         'capture',
         'f60',
         'f120',
@@ -132,6 +137,7 @@ export const ALPHABET: Readonly<Record<ContextId, readonly OpName[]>> = {
         'c.resize',
         'c.move',
         'c.centred',
+        'c.bare',
         'capture',
         'f60',
         'f120',
@@ -228,6 +234,7 @@ export function createWorld(ctx: ContextId): World {
             moves: 0,
             layoutKey: 0,
             fresh: false,
+            covered: false,
         })
     return {
         ctx,
@@ -239,6 +246,7 @@ export function createWorld(ctx: ContextId): World {
         scaled: false,
         strict: false,
         scaleUnseen: false,
+        unbaselined: false,
         serial: 0,
     }
 }
@@ -306,6 +314,24 @@ export function targets(world: World, op: OpName): string[] {
     const ps = live(world)
     const top = ps.filter((p) => p.spec.parent === null)
     switch (op) {
+        case 'c.bare':
+            // R-D: an author's uncaptured width change of a resting, unheld
+            // leaf, outside any capture, under the live runtime: the §7.5
+            // check must report it (exactly once per participant)
+            // the kill switch drops the check's baselines until a flush
+            if (world.mode !== 'animate' || world.capture || world.unbaselined)
+                return []
+            return ps
+                .filter(
+                    (p) =>
+                        // never covered by a hold: §7.5 re-baselines a
+                        // covered participant silently at its first
+                        // measurement after the hold ends
+                        !p.covered &&
+                        !heldRelative(world, p) &&
+                        childrenOf(world, p.spec.name).length === 0
+                )
+                .map((p) => p.spec.name)
         case 'c.style':
             return ps.map((p) => p.spec.name)
         case 'key':
@@ -394,6 +420,7 @@ export function step(world: World, op: Op): boolean {
         case 'flush':
             if (!world.capture) return false
             world.capture = false
+            world.unbaselined = false
             world.scaleUnseen = false
             for (const q of world.ps.values()) q.fresh = false
             return true
@@ -405,6 +432,9 @@ export function step(world: World, op: Op): boolean {
             // a new take catches a landing (the old handle is invalidated)
             p!.hold = 'held'
             p!.moves = 0
+            p!.covered = true
+            for (const q of world.ps.values())
+                if (ancestors(world, q).includes(p!)) q.covered = true
             return true
         case 'move':
             p!.moves += 1
@@ -476,6 +506,7 @@ export function step(world: World, op: Op): boolean {
             if (p!.hold !== 'none') p!.hold = 'invalidated'
             return true
         case 'kill':
+            world.unbaselined = true
             world.mode = world.mode === 'snap' ? 'animate' : 'snap'
             if (world.mode === 'snap')
                 for (const q of world.ps.values())
@@ -516,6 +547,7 @@ function add(world: World, spec: PSpec): void {
         moves: 0,
         layoutKey: 0,
         fresh: true,
+        covered: false,
     })
 }
 

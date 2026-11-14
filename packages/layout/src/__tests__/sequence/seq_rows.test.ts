@@ -153,6 +153,15 @@ describe('engine findings fixed in P2 (2.A rows, feat/ani-pg-p2f)', () => {
             ['release', 'a', 0],
             ['f60'],
         ]))
+    it('F14: two resizes in place that keep the size but move the layout, then a cancel, land from the held point', () =>
+        row('K1', [
+            ['f60'],
+            ['take', 'a'],
+            ['c.resize', 'a'],
+            ['c.centred', 'a'],
+            ['cancel', 'a'],
+            ['f60'],
+        ]))
     it("F9: an unpainted move and an empty flush do not move the landing's start", () =>
         row('K1', [
             ['f60'],
@@ -217,6 +226,29 @@ describe('engine findings fixed in P2 (2.A rows, feat/ani-pg-p2f)', () => {
             ['cancel', 'c'],
             ['c.style', 'b'],
         ]))
+    // a hold taken right after an author's uncaptured change leaves stats.holds (I6)
+    it('F17: a take after a c.bare of a running node, then a flush, ends with no hold counted', () =>
+        row('K1', [
+            ['capture'],
+            ['c.class', 'a'],
+            ['flush'],
+            ['c.bare', 'b'],
+            ['take', 'b'],
+            ['capture'],
+            ['flush'],
+        ]))
+    // a nested pair takes its enclosing pair's fade clock (§5.8)
+    it('F16: a handoff whose nested rider re-plans keeps pair coverage through a long first frame', () =>
+        row('K3', [
+            ['capture'],
+            ['c.centred', 'L0p'],
+            ['flush'],
+            ['f60'],
+            ['capture'],
+            ['handoff', 'L0'],
+            ['flush'],
+            ['jank'],
+        ]))
     // an ended presence exit still leaves until unmounted (§6)
     it("F2: a reduced-motion handoff flushed after the old lead's exit ended pairs it as the follower", () =>
         row('K3', [
@@ -262,6 +294,18 @@ describe('sequence regression rows', () => {
             ['f60'],
             ['f60'],
             ['f60'],
+        ]))
+    // F18 (a harness defect): a cancel with nothing to land ends at once
+    // and restores in its task, so the handoff takes the restored box as B
+    it('SEQ-F18: a resize in place, a cancel that lands at once, then a handoff takes the node at rest', () =>
+        row('K3', [
+            ['take', 'L0'],
+            ['f60'],
+            ['c.resize', 'L0'],
+            ['cancel', 'L0'],
+            ['capture'],
+            ['handoff', 'L0'],
+            ['flush'],
         ]))
 })
 

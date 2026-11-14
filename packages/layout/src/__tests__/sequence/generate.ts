@@ -76,6 +76,33 @@ function instantiate(
         for (const op of prefix) step(probe, op)
         options = targets(probe, name)
     }
+    // R-D: c.bare meets the §7.5 check's hold bookkeeping. Under a live
+    // hold, the held node first resizes in place (the gesture style of the
+    // L5 corpus row); with no hold, a whole hold with that resize runs and
+    // lands first (the held-only batch, then the hold's end).
+    if (name === 'c.bare') {
+        const held = [...world.ps.values()].find((p) => p.hold === 'held')
+        const d = DEFAULTS[ctx].drive
+        const gesture: Op[] = held
+            ? [['c.resize', held.spec.name]]
+            : targets(world, 'take').includes(d)
+              ? [
+                    ['take', d],
+                    ['c.resize', d],
+                    ['f60'],
+                    ['release', d, 0],
+                    ['f60'],
+                ]
+              : []
+        const probe = cloneWorld(world)
+        for (const op of gesture) step(probe, op)
+        const bare = targets(probe, 'c.bare')
+        if (bare.length === 0) return []
+        const target = bare.includes(DEFAULTS[ctx].commit)
+            ? DEFAULTS[ctx].commit
+            : bare[0]!
+        return [...gesture, ['c.bare', target]]
+    }
     if (options.length === 0 && name === 'mount') {
         const lead = targets(world, 'unmount')
         if (lead[0]) prefix.push(['unmount', lead[0]])
@@ -152,6 +179,7 @@ const CLASSES: readonly [number, readonly OpName[]][] = [
             'c.resize',
             'c.move',
             'c.centred',
+            'c.bare',
             'enter',
             'exit',
             'mount',
