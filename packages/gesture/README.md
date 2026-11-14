@@ -18,7 +18,10 @@ npm install @freestylejs/ani-gesture
 import { createLayoutGroup } from '@freestylejs/ani-layout'
 import { createPointerSession } from '@freestylejs/ani-gesture'
 
-const group = createLayoutGroup(list)
+const card = document.querySelector<HTMLElement>('#card')!
+
+const group = createLayoutGroup()
+const remove = group.add(card, { layout: true }) // a drive takes registered participants only
 let drive: ReturnType<typeof group.take> | null = null
 
 const session = createPointerSession(card, {
@@ -26,6 +29,7 @@ const session = createPointerSession(card, {
         drive = group.take(card)
     },
     onMove(frame) {
+        // client px; convert here if an ancestor of the card is scaled (view-space CSS px)
         drive?.move({ x: frame.dx, y: frame.dy })
     },
     onEnd(frame) {
@@ -38,8 +42,9 @@ const session = createPointerSession(card, {
     },
 })
 
-// later
+// teardown: the session first (a live gesture is cancelled with 'unmount'), then the participant
 session.destroy()
+remove()
 ```
 
 Set `touch-action` on the element yourself (for example `touch-action: pan-y` for a horizontal
