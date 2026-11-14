@@ -1,4 +1,4 @@
-import { type Clock, createAniError, DEV } from '@freestylejs/ani-core'
+import { type Clock, createAniError } from '@freestylejs/ani-core'
 import {
     createLayoutGroup,
     type LayoutDriveHandle,
@@ -14,6 +14,7 @@ import {
 } from '@freestylejs/ani-layout'
 import { createContext, type Ref, type RefCallback } from 'react'
 import { flushSync } from 'react-dom'
+import { DEV } from './env'
 import { FlushSchedule } from './flush_schedule'
 
 const NO_CHANGE: LayoutReport = { status: 'no-change', snapped: [] }

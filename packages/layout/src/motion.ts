@@ -5,13 +5,13 @@
 import {
     BezierTimingFunction,
     createAniError,
-    DEV,
     LinearTimingFunction,
     type ReducedMotionPolicy,
     SpringTimingFunction,
     type TimingFunction,
     timing,
 } from '@freestylejs/ani-core'
+import { DEV } from './env'
 
 /**
  * A layout motion layer: a timing curve or a physical spring (§5.1). A layer
@@ -135,7 +135,9 @@ export function assertKeys(
         if (!allowed.includes(key)) {
             throw invalidOptions(
                 'type',
-                `${label} has an unknown option "${key}"; allowed: ${allowed.join(', ')}.`
+                DEV
+                    ? `${label} has an unknown option "${key}"; allowed: ${allowed.join(', ')}.`
+                    : ''
             )
         }
     }
@@ -148,7 +150,9 @@ function assertSeconds(value: unknown, name: string): void {
     ) {
         throw invalidOptions(
             'range',
-            `motion.${name} must be a finite number of seconds >= 0, received ${String(value)}.`
+            DEV
+                ? `motion.${name} must be a finite number of seconds >= 0, received ${String(value)}.`
+                : ''
         )
     }
 }
@@ -161,7 +165,7 @@ export function validateMotion(value: unknown, label = 'motion'): void {
     if (!isPlainObject(value)) {
         throw invalidOptions(
             'type',
-            `${label} must be an object, received ${String(value)}.`
+            DEV ? `${label} must be an object, received ${String(value)}.` : ''
         )
     }
     assertKeys(value, MOTION_KEYS, label)
@@ -169,14 +173,18 @@ export function validateMotion(value: unknown, label = 'motion'): void {
     if (type !== undefined && type !== 'timing' && type !== 'spring') {
         throw invalidOptions(
             'type',
-            `${label}.type must be 'timing' or 'spring', received ${String(type)}.`
+            DEV
+                ? `${label}.type must be 'timing' or 'spring', received ${String(type)}.`
+                : ''
         )
     }
     assertSeconds(value.duration, 'duration')
     if (type === 'spring' && value.duration === 0) {
         throw invalidOptions(
             'range',
-            'a spring motion needs a duration > 0 seconds; a timing motion jumps with duration 0.'
+            DEV
+                ? 'a spring motion needs a duration > 0 seconds; a timing motion jumps with duration 0.'
+                : ''
         )
     }
     assertSeconds(value.delay, 'delay')
@@ -184,14 +192,18 @@ export function validateMotion(value: unknown, label = 'motion'): void {
         if (type !== 'spring') {
             throw invalidOptions(
                 'type',
-                `${label}.bounce needs type: 'spring'; a timing motion has no bounce.`
+                DEV
+                    ? `${label}.bounce needs type: 'spring'; a timing motion has no bounce.`
+                    : ''
             )
         }
         const b = value.bounce
         if (typeof b !== 'number' || !Number.isFinite(b) || b <= -1 || b >= 1) {
             throw invalidOptions(
                 'range',
-                `${label}.bounce must be a finite number strictly inside (-1, 1), received ${String(b)}.`
+                DEV
+                    ? `${label}.bounce must be a finite number strictly inside (-1, 1), received ${String(b)}.`
+                    : ''
             )
         }
     }
@@ -200,7 +212,9 @@ export function validateMotion(value: unknown, label = 'motion'): void {
     if (type === 'spring') {
         throw invalidOptions(
             'type',
-            `${label}.timing cannot be combined with type: 'spring'; a spring is set by duration and bounce.`
+            DEV
+                ? `${label}.timing cannot be combined with type: 'spring'; a spring is set by duration and bounce.`
+                : ''
         )
     }
     if (
@@ -210,19 +224,25 @@ export function validateMotion(value: unknown, label = 'motion'): void {
     ) {
         throw invalidOptions(
             'type',
-            `${label}.timing must be a core timing function, received ${String(fn)}.`
+            DEV
+                ? `${label}.timing must be a core timing function, received ${String(fn)}.`
+                : ''
         )
     }
     if ((fn as TimingFunction).stateful === true) {
         throw invalidOptions(
             'type',
-            `${label}.timing must be stateless; a stateful timing such as timing.dynamicSpring cannot be evaluated at an arbitrary time. Use type: 'spring'.`
+            DEV
+                ? `${label}.timing must be stateless; a stateful timing such as timing.dynamicSpring cannot be evaluated at an arbitrary time. Use type: 'spring'.`
+                : ''
         )
     }
     if (!Number.isFinite(curveOf(fn as TimingFunction).slope0)) {
         throw invalidOptions(
             'range',
-            `${label}.timing must start with a finite slope so a moving node keeps its velocity; a bezier with x1 = 0 and y1 ≠ 0 starts vertically.`
+            DEV
+                ? `${label}.timing must start with a finite slope so a moving node keeps its velocity; a bezier with x1 = 0 and y1 ≠ 0 starts vertically.`
+                : ''
         )
     }
 }
@@ -240,13 +260,17 @@ export function validateMotionLayers(
     if (merged.type === 'spring' && merged.duration === 0) {
         throw invalidOptions(
             'range',
-            'a spring motion needs a duration > 0 seconds; a timing motion jumps with duration 0.'
+            DEV
+                ? 'a spring motion needs a duration > 0 seconds; a timing motion jumps with duration 0.'
+                : ''
         )
     }
     if (engine === 'waapi' && merged.type === 'spring') {
         throw invalidOptions(
             'type',
-            "the 'waapi' engine realizes timing curves only; a spring motion needs the 'raf' engine."
+            DEV
+                ? "the 'waapi' engine realizes timing curves only; a spring motion needs the 'raf' engine."
+                : ''
         )
     }
 }
@@ -267,7 +291,9 @@ export function validateLayoutOptions(value: unknown): void {
     if (!isPlainObject(value)) {
         throw invalidOptions(
             'type',
-            `layout options must be an object, received ${String(value)}.`
+            DEV
+                ? `layout options must be an object, received ${String(value)}.`
+                : ''
         )
     }
     assertKeys(value, OPTION_KEYS, 'layout options')
@@ -280,14 +306,18 @@ export function validateLayoutOptions(value: unknown): void {
     ) {
         throw invalidOptions(
             'type',
-            `layout must be true, 'position' or 'size', received ${String(mode)}.`
+            DEV
+                ? `layout must be true, 'position' or 'size', received ${String(mode)}.`
+                : ''
         )
     }
     const id = value.layoutId
     if (id !== undefined && (typeof id !== 'string' || id.length === 0)) {
         throw invalidOptions(
             'type',
-            `layoutId must be a non-empty string, received ${String(id)}.`
+            DEV
+                ? `layoutId must be a non-empty string, received ${String(id)}.`
+                : ''
         )
     }
     const anchor = value.layoutAnchor
@@ -295,7 +325,9 @@ export function validateLayoutOptions(value: unknown): void {
         if (!isPlainObject(anchor)) {
             throw invalidOptions(
                 'type',
-                `layoutAnchor must be an object { x, y }, received ${String(anchor)}.`
+                DEV
+                    ? `layoutAnchor must be an object { x, y }, received ${String(anchor)}.`
+                    : ''
             )
         }
         assertKeys(anchor, ['x', 'y'], 'layoutAnchor')
@@ -304,7 +336,9 @@ export function validateLayoutOptions(value: unknown): void {
             if (typeof n !== 'number' || !(n >= 0 && n <= 1)) {
                 throw invalidOptions(
                     'range',
-                    `layoutAnchor.${axis} must be a number from 0 to 1, received ${String(n)}.`
+                    DEV
+                        ? `layoutAnchor.${axis} must be a number from 0 to 1, received ${String(n)}.`
+                        : ''
                 )
             }
         }
@@ -314,7 +348,7 @@ export function validateLayoutOptions(value: unknown): void {
         if (v !== undefined && typeof v !== 'boolean') {
             throw invalidOptions(
                 'type',
-                `${flag} must be a boolean, received ${String(v)}.`
+                DEV ? `${flag} must be a boolean, received ${String(v)}.` : ''
             )
         }
     }
@@ -340,7 +374,9 @@ export function validateReducedMotion(
     }
     throw invalidOptions(
         'type',
-        `reducedMotion must be 'jump', 'ignore' or { maxDuration: number ${allowZero ? '>=' : '>'} 0 }, received ${String(policy)}.`
+        DEV
+            ? `reducedMotion must be 'jump', 'ignore' or { maxDuration: number ${allowZero ? '>=' : '>'} 0 }, received ${String(policy)}.`
+            : ''
     )
 }
 

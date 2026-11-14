@@ -4,6 +4,9 @@
     "version": "1.0.0",
     "description": "Migrates code from ANI 1.x to ANI 2.",
     "license": "MIT",
+    "engines": {
+        "node": ">=18"
+    },
     "type": "module",
     "keywords": ["animation", "codemod", "migration"],
     "sideEffects": false,

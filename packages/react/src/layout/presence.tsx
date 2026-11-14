@@ -1,6 +1,5 @@
 import {
     createStyleSheet,
-    DEV,
     devKey,
     devWarn,
     type GroupableRecord,
@@ -36,6 +35,7 @@ import {
     PresenceContext,
     type PresenceContextValue,
 } from './context'
+import { DEV } from './env'
 
 export interface AnimatePresenceProps {
     children?: ReactNode
@@ -245,7 +245,9 @@ export function AnimatePresence(props: AnimatePresenceProps): ReactNode {
                     // once per (AnimatePresence, departing key)
                     devWarn(
                         'ANI_DEV_PRESENCE_NO_REGISTRANT',
-                        `AnimatePresence has no usePresence registrant for "${String(entry.key)}"; releasing it now.`,
+                        DEV
+                            ? `AnimatePresence has no usePresence registrant for "${String(entry.key)}"; releasing it now.`
+                            : '',
                         devKey(
                             registrants,
                             `ANI_DEV_PRESENCE_NO_REGISTRANT:${String(entry.key)}`
