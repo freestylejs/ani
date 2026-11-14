@@ -4487,6 +4487,21 @@
         "fit": "direct"
     },
     {
+        "id": "§9.5-02",
+        "section": "9.5",
+        "quote": "At the end points (the last departure, and `dispose()` or the root unmounting) DOM nodes and the page's listeners return exactly",
+        "rows": [
+            {
+                "browser": "layout_soak:ENGINE"
+            },
+            {
+                "browser": "layout_soak:REACT"
+            }
+        ],
+        "fit": "direct",
+        "mutation": ".trace/ani_production_grade/p3f_terminal_mutants.log:8"
+    },
+    {
         "id": "§10-01",
         "section": "10",
         "quote": "An explicit group option, for flat moves that must stay smooth while the main thread is blocked. Same plan,",

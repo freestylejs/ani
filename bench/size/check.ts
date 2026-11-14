@@ -1,14 +1,22 @@
 // The size gate: real-consumer bundles of the five O4 entries, minified with
 // the production condition, against budget.json (measured + 3 %, ratchet-only).
 //
-//   node bench/size/check.ts            gate: exit 1 when an entry exceeds its budget
+//   node bench/size/check.ts            gate: exit 1 when an entry exceeds its budget, or a budget
+//                                       was raised over the merge base's without approval (baseline.ts)
 //   node bench/size/check.ts --update   lower budgets (never raises; see budget.ts)
 //
 // ANI_SIZE_INJECT=<percent> appends an incompressible payload of that gzip
 // size to every entry (the mutant of the gate).
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type Budget, ceilBudget, entryFor, evaluate } from './budget.ts'
+import { readBaseline, runGit } from './baseline.ts'
+import {
+    type Budget,
+    ceilBudget,
+    entryFor,
+    evaluate,
+    ratchetProblems,
+} from './budget.ts'
 import { measure, REPO_ROOT, SCENARIOS, type Size } from './measure.ts'
 
 const BUDGET_FILE = join(REPO_ROOT, 'bench/size/budget.json')
@@ -66,6 +74,20 @@ export async function main(argv: string[]): Promise<number> {
         return `${v.ok ? 'ok  ' : 'FAIL'} ${v.name.padEnd(18)} gzip ${String(v.gzip).padStart(6)} / ${String(v.budgetGzip).padStart(6)}  brotli ${String(v.brotli).padStart(6)} / ${String(v.budgetBrotli).padStart(6)}  (${delta >= 0 ? '+' : ''}${delta.toFixed(1)} % vs measured)${v.reason ? `  ${v.reason}` : ''}`
     })
     process.stdout.write(`${rows.join('\n')}\n`)
+    const baseline = readBaseline(process.env, runGit)
+    process.stdout.write(`${baseline.notice}\n`)
+    const problems = baseline.error
+        ? [baseline.error]
+        : ratchetProblems(
+              budget,
+              (path) => {
+                  const full = join(REPO_ROOT, path)
+                  return existsSync(full) ? readFileSync(full, 'utf8') : null
+              },
+              baseline.budget
+          )
+    for (const problem of problems)
+        process.stdout.write(`FAIL ratchet ${problem}\n`)
     if (update) {
         const next: Budget = { ...budget }
         for (const scenario of SCENARIOS) {
@@ -86,9 +108,8 @@ export async function main(argv: string[]): Promise<number> {
         }
         writeFileSync(BUDGET_FILE, `${JSON.stringify(next, null, 4)}\n`)
         void ceilBudget
-        return verdicts.every((v) => v.ok) ? 0 : 1
     }
-    return verdicts.every((v) => v.ok) ? 0 : 1
+    return verdicts.every((v) => v.ok) && problems.length === 0 ? 0 : 1
 }
 
 if (process.argv[1] === new URL(import.meta.url).pathname) {

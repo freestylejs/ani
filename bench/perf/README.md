@@ -220,26 +220,32 @@ Each clause is proven by a mutant that the tests kill:
 `.trace/ani_production_grade/p3b_ab_rule_mutants.log`.
 
 **Proof and limits.** The logs are in `.trace/ani_production_grade/`.
-- **Negative control** (`p3b_ab_inject_1p3_r2.log`): `inject.ts --factor 1.3`
+- **Negative control** (`p3b_ab_inject_1p3_r3.log`): `inject.ts --factor 1.3`
   slows the core clock's frame tick and the layout scope's `capture()` and
-  `flush()`. It fails the gate: in one full run, 13 of the 15 scenarios failed.
-  The other two (`insert-100`, `held-10`) had medians of 1.22 and 1.12, but
-  their lower bounds of 1.04 and 0.95 kept them from failing. Both failed when
-  repeated. With five pairs, one noisy pair can widen the interval past
-  1.05, so a single scenario can miss a 1.3× slowdown. The job as a whole
-  still fails.
-- **Unchanged head** (`p3b_ab_unchanged.log`, `p3b_ab_unchanged_r2.log`):
-  six consecutive CI-shaped runs all passed, with no failing and no advisory
-  scenarios (33–36 min each, host load 21–76). The largest Chromium ratio was
-  1.044, and no lower bound went above 1.02. Runs 1–5 used a base copy made
-  before the tsconfig fix below; run 6 used a fixed copy.
+  `flush()`. It fails the gate: all 15 scenarios failed, with frame ratios of
+  1.22–1.31 and frame lower bounds of at least 1.147. An earlier run
+  (`p3b_ab_inject_1p3_r2.log`) failed 13 of 15. The other two, `insert-100`
+  and `held-10`, had lower bounds of 1.04 and 0.95 and failed when repeated.
+  With five pairs, one noisy pair can widen the interval past 1.05, so a
+  single scenario can miss a 1.3× slowdown. The job as a whole still fails.
+- **Unchanged head** (`p3b_ab_unchanged_ci_r{3..7}.log`): five consecutive
+  CI-shaped runs passed, with no failing and no advisory scenarios. In each
+  run the base was a `git worktree add --detach` checkout of the head commit,
+  as in the `perf-ab` job. Each run took 32–44 min, at host load 7–57. The
+  largest Chromium lower bound was 1.004. The largest median was 1.206
+  (`reverse-30` frames in r5), but its interval was [0.726, 1.363]: one noisy
+  pair, far from the 1.05 bound. Earlier unchanged runs used a copied base and
+  do not count (`p3b_ab_unchanged.log`, `p3b_ab_unchanged_r2.log`).
 - **`presence-100` commits are not covered.** Its frames run on the core
-  clock, and the injected slowdown shows there (frame ratio 1.28). Its commits
-  run React and the presence hooks, never the clock tick or a scope
+  clock, and the injected slowdown shows there (frame ratio 1.26 in r3). Its
+  commits run React and the presence hooks, never the clock tick or a scope
   capture/flush, so the injection leaves them at a ratio of about 1.0. A
   regression in that commit path is measured but has no negative control.
-- **The copies need the tsconfigs.** `inject.ts` copies the root and package
-  `tsconfig.json` files with the sources. Without them, esbuild resolves
+- **The copies carry the build files.** `inject.ts` copies the root and
+  package `package.json` and `tsconfig.json` files along with the sources, so a
+  `--factor 1` copy bundles byte for byte like a worktree checkout of the same
+  commit (`p3b_inject_fix.log`). Without the tsconfigs, esbuild resolves
   core's `~/*` imports through `bench/perf/tsconfig.json` to this checkout's
   core. The bundle then holds two cores, and `ani()` runs on the un-slowed
-  one. The CI base is a full `git worktree`, so it has its own tsconfigs.
+  one. Without the package.json files, `sideEffects` is lost and unused
+  modules stay in the bundle.
