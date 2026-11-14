@@ -88,8 +88,9 @@ What can be measured without a device is measured as a production proxy: `pnpm b
 the `qualification:*` cases in the production build against that packed artifact, in Chromium and
 WebKit, once at the browser's own `requestAnimationFrame` and once with the runner's simulated
 120 Hz (`--frame-rate 120`, a timer-driven replacement of `requestAnimationFrame`, labelled
-"simulated" in every report). Nine beds (switch, folder, card, iOS app folder, the swipe row, the
-showcase drag list on the layout drive, the iOS App Store, and the Messages context menu), 30
+"simulated" in every report). Eight beds over nine cases (`switch` has two cases, cadence and
+event; then `folder`, `card`, `ios-app-folder`, `swipe-actions`, `drag-reorder` (the showcase drag
+list on the layout drive), `app-store` and `messages-menu`); the gate counts beds, not cases. 30
 trials each: event to first DOM write, release to first moving frame, and the observed frame
 intervals, with p50 and p95. The release metric's authoritative source is the drag list (`take`,
 `move`, `release`); the swipe row is a core `follow` row and is labelled so. The Messages row

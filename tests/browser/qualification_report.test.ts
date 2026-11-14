@@ -19,6 +19,23 @@ const metric = (samples: number): Metric => ({
     max: 3,
 })
 
+/**
+ * The real shape of a run: nine cases over eight distinct beds, because the
+ * switch bed has two cases (`RAF_CADENCE_PROXY` and `EVENT_DOM_RESPONSE_PROXY`).
+ * `beds` is the number of distinct beds, `duplicates` the extra cases of the
+ * switch bed (cases = beds + duplicates). The gate counts beds, never cases.
+ */
+const BEDS = [
+    'switch',
+    'drag-reorder',
+    'folder',
+    'card',
+    'ios-app-folder',
+    'swipe-actions',
+    'app-store',
+    'messages-menu',
+] as const
+
 function output(
     options: {
         rate?: 'native' | number
@@ -27,18 +44,24 @@ function output(
         frame?: string
         status?: string
         beds?: number
+        duplicates?: number
         drive?: boolean
     } = {}
 ): string {
     const rate = options.rate ?? 'native'
+    const beds = options.beds ?? BEDS.length
+    const ids = [
+        ...BEDS.slice(0, beds),
+        ...Array.from({ length: options.duplicates ?? 1 }, () => BEDS[0]),
+    ]
     const lines = [
         `qualification provenance; revision=abc123; artifact=${options.artifact ?? 'packed tarballs installed in /tmp/consumer'}; mode=production; frame_rate=${options.frame ?? (rate === 'native' ? 'native browser rAF' : `simulated ${rate} Hz (timer-driven rAF replacement, not display presentation)`)}; browser=chromium 140; os=darwin arm64; load1=1`,
     ]
-    for (let i = 0; i < (options.beds ?? 9); i++) {
-        // the last bed is the layout-drive drag, the release metric's source
-        const drive = i === (options.beds ?? 9) - 1 && options.drive !== false
+    ids.forEach((id, i) => {
+        // `drag-reorder` is the layout-drive drag, the release metric's source
+        const drive = id === 'drag-reorder' && options.drive !== false
         const data = {
-            bed: drive ? 'drag-reorder' : `bed${i}`,
+            bed: id === 'drag-reorder' && !drive ? 'drag-reorder-x' : id,
             scene: 's',
             tier: 'production-proxy',
             refresh: rate === 'native' ? 'native' : `simulated-${rate}`,
@@ -51,19 +74,20 @@ function output(
             },
         }
         lines.push(
-            `${options.status ?? 'PASS'} qualification:BED_${i} (100 ms)`,
-            `    bed=bed${i}; tier=x; json=${JSON.stringify(data)}`
+            `${options.status ?? 'PASS'} qualification:CASE_${i} (100 ms)`,
+            `    bed=${data.bed}; tier=x; json=${JSON.stringify(data)}`
         )
-    }
+    })
     lines.push(
-        `${options.beds ?? 9} passed, 0 failed, 0 known failures, 0 skipped (1.0 s)`
+        `${ids.length} passed, 0 failed, 0 known failures, 0 skipped (1.0 s)`
     )
     return lines.join('\n')
 }
 
-test('a report of nine beds with 30 samples, packed, with the layout-drive release metric, passes', () => {
+test('a report of nine cases over eight beds, 30 samples, packed, with the layout-drive release metric, passes', () => {
     const run = parseRun(output(), 'chromium', 'native')
     assert.equal(run.cases.length, 9)
+    assert.equal(new Set(run.cases.map((c) => c.data?.bed)).size, 8)
     assert.deepEqual(validate(run), [])
     assert.deepEqual(
         validate(parseRun(output({ rate: 120 }), 'chromium', 120)),
@@ -115,7 +139,22 @@ test('negative control: a source-bundle run, a failed case and too few beds fail
         validate(parseRun(output({ beds: 4 }), 'chromium', 'native')).join(
             '\n'
         ),
-        /4 beds measured, need 9/
+        /4 beds measured, need 8/
+    )
+})
+
+test('negative control: seven distinct beds fail, even when nine cases ran (cases are not beds)', () => {
+    const seven = validate(parseRun(output({ beds: 7 }), 'chromium', 'native'))
+    assert.match(seven.join('\n'), /7 beds measured, need 8/)
+    const nineCases = parseRun(
+        output({ beds: 7, duplicates: 2 }),
+        'chromium',
+        'native'
+    )
+    assert.equal(nineCases.cases.length, 9)
+    assert.match(
+        validate(nineCases).join('\n'),
+        /7 beds measured, need 8 \(switch, drag-reorder, folder, card, ios-app-folder, swipe-actions, app-store\)/
     )
 })
 
@@ -140,5 +179,5 @@ test('the markdown names the tier, the simulated refresh and the device BLOCK', 
     assert.match(markdown, /Device qualification is BLOCK/)
     assert.match(markdown, /an upper bound, at most one frame late/)
     assert.match(markdown, /swipe-actions` is a core `follow` row/)
-    assert.match(markdown, /\| bed0 \| event_to_first_dom_write_ms \| 30 \|/)
+    assert.match(markdown, /\| switch \| event_to_first_dom_write_ms \| 30 \|/)
 })

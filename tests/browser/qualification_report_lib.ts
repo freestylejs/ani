@@ -103,7 +103,7 @@ export function parseRun(
 }
 
 /** What a report must satisfy to count as evidence; empty when it does. */
-export function validate(run: Run, minBeds = 9): string[] {
+export function validate(run: Run, minBeds = 8): string[] {
     const problems: string[] = []
     const where = `${run.browser} ${run.rate === 'native' ? 'native' : `simulated ${run.rate} Hz`}`
     if (run.cases.length === 0)
