@@ -48,8 +48,8 @@ import {
 } from './dom'
 import { carriesDrawnVelocity, originVelocity } from './drawn_velocity'
 import { DriveOutcome } from './drive_outcome'
-import { enclosingFades, type FadeNode } from './fade_nesting'
 import { DEV } from './env'
+import { enclosingFades, type FadeNode } from './fade_nesting'
 import { layoutFault } from './fault'
 import {
     hasDOM,
