@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import { readBaseline, runGit } from './baseline.ts'
 import { type Budget, entryFor, evaluate, ratchetProblems } from './budget.ts'
 import { injected } from './check.ts'
 import { measure, REPO_ROOT, SCENARIOS, type Size } from './measure.ts'
@@ -50,8 +51,11 @@ test('every entry fits its gzip and brotli budget', async () => {
     )
 })
 
-test('the budgets are measured + 3 %, or an approved raise (ratchet)', () => {
-    assert.deepEqual(ratchetProblems(budget, read), [])
+test('the budgets are measured + 3 % and no higher than the merge base accepted, or an approved raise (ratchet)', (t) => {
+    const baseline = readBaseline(process.env, runGit)
+    t.diagnostic(baseline.notice)
+    assert.equal(baseline.error, undefined, baseline.error)
+    assert.deepEqual(ratchetProblems(budget, read, baseline.budget), [])
 })
 
 test('a budget raised by hand without an approving changeset line fails the ratchet', () => {

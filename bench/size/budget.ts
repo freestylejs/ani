@@ -1,7 +1,7 @@
 // Size budgets (decision O4): budget = measured + 3 %, ratchet-only. A budget
-// may fall freely (`--update` lowers it); it rises only through an
-// owner-approved changeset line that names the entry and the reason, cited in
-// `approvedBy`.
+// may fall freely (`--update` lowers it); it rises, over the budget the change
+// started from (the merge base's `budget.json`), only through an owner-approved
+// changeset line that names the entry and the reason, cited in `approvedBy`.
 import type { Size } from './measure.ts'
 
 export const HEADROOM = 1.03
@@ -81,39 +81,71 @@ export function evaluate(
     })
 }
 
-/** The ratchet's consistency: a budget is measured + 3 %, or an approved raise. */
+/**
+ * The ratchet, against the budget the change started from (`baseline`: the
+ * committed `budget.json` at the merge base, read at the edge by `baseline.ts`).
+ *
+ * 1. Consistency: a budget is measured + 3 %, or an approved raise.
+ * 2. Ratchet: a gzip or brotli budget above the baseline's needs the same
+ *    approval, however `measured` was changed with it (measured is a note, the
+ *    baseline is the authority). Unchanged and lowered budgets pass; an entry
+ *    the baseline lacks is new and passes at measured + 3 %. With no baseline
+ *    (null) every entry is new: only the consistency rule applies.
+ *
+ * An approval is a changeset (`approvedBy`) with a `size budget: <entry> ...` line.
+ */
 export function ratchetProblems(
     budget: Budget,
-    exists: (path: string) => string | null
+    exists: (path: string) => string | null,
+    baseline: Budget | null = null
 ): string[] {
     const problems: string[] = []
+    const approved = (name: string, entry: BudgetEntry): boolean => {
+        const text = entry.approvedBy ? exists(entry.approvedBy) : null
+        return (
+            text !== null &&
+            new RegExp(`size budget:.*\\b${name}\\b`, 'i').test(text)
+        )
+    }
+    const needs = (name: string): string =>
+        `needs an approving changeset line "size budget: ${name} ..." (approvedBy)`
     for (const [name, entry] of Object.entries(budget)) {
         const expected = {
             gzip: ceilBudget(entry.measured.gzip),
             brotli: ceilBudget(entry.measured.brotli),
         }
-        if (
+        const consistent =
             entry.budget.gzip === expected.gzip &&
             entry.budget.brotli === expected.brotli
-        ) {
-            continue
+        if (!consistent) {
+            if (
+                entry.budget.gzip < expected.gzip ||
+                entry.budget.brotli < expected.brotli
+            ) {
+                problems.push(
+                    `${name}: a budget below measured + 3 % is not a ratchet step`
+                )
+                continue
+            }
+            if (!approved(name, entry)) {
+                problems.push(
+                    `${name}: budget above measured + 3 % ${needs(name)}`
+                )
+                continue
+            }
         }
-        if (
-            entry.budget.gzip < expected.gzip ||
-            entry.budget.brotli < expected.brotli
-        ) {
-            problems.push(
-                `${name}: a budget below measured + 3 % is not a ratchet step`
+        const before = baseline?.[name]
+        if (!before) continue
+        const raised: string[] = []
+        if (entry.budget.gzip > before.budget.gzip)
+            raised.push(`gzip ${before.budget.gzip} -> ${entry.budget.gzip}`)
+        if (entry.budget.brotli > before.budget.brotli)
+            raised.push(
+                `brotli ${before.budget.brotli} -> ${entry.budget.brotli}`
             )
-            continue
-        }
-        const text = entry.approvedBy ? exists(entry.approvedBy) : null
-        if (
-            text === null ||
-            !new RegExp(`size budget:.*\\b${name}\\b`, 'i').test(text)
-        ) {
+        if (raised.length > 0 && !approved(name, entry)) {
             problems.push(
-                `${name}: budget above measured + 3 % needs an approving changeset line "size budget: ${name} ..." (approvedBy)`
+                `${name}: budget raised over the accepted baseline (${raised.join(', ')}) ${needs(name)}`
             )
         }
     }
