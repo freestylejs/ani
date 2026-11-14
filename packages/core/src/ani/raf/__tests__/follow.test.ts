@@ -11,7 +11,8 @@ describe('follow()', () => {
         expect(() =>
             follow([1] as unknown as { y: number }, { clock })
         ).toThrow(TypeError)
-        expect(() => follow({ y: Number.NaN }, { clock })).toThrow(TypeError)
+        expect(() => follow({ y: Number.NaN }, { clock })).toThrow(RangeError)
+        expect(() => follow({ y: '1' as never }, { clock })).toThrow(TypeError)
         expect(clock.size).toBe(0)
     })
 

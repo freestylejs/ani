@@ -1,6 +1,5 @@
-import { createAniError } from '~/error'
+import { numericError } from '~/error/numeric'
 import { TimingFunction, type TimingFunctionContext } from './function'
-
 import type { SpringTimingFunctionOpt } from './spring'
 
 declare const __ANI_DEV__: boolean
@@ -53,14 +52,23 @@ export class DynamicSpringTimingFunction extends TimingFunction {
 
     public constructor(public readonly opt: SpringTimingFunctionOpt) {
         super()
-        const { m, k, c } = opt
-        if (!(m > 0) || !(k > 0) || !(c >= 0)) {
-            throw createAniError(
-                RangeError,
+        const { m, k, c } = opt as { m: unknown; k: unknown; c: unknown }
+        if (
+            typeof m !== 'number' ||
+            typeof k !== 'number' ||
+            typeof c !== 'number' ||
+            !(m > 0) ||
+            !(k > 0) ||
+            !(c >= 0)
+        ) {
+            throw numericError(
                 'ANI_INVALID_NODE',
                 __ANI_DEV__
                     ? `[DynamicSpringTimingFunction] requires m > 0, k > 0 and c >= 0, received m=${m}, k=${k}, c=${c}.`
-                    : ''
+                    : '',
+                m,
+                k,
+                c
             )
         }
         // RK4 stays accurate while omega * substep is well below ~1.

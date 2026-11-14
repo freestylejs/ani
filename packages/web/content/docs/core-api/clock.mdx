@@ -133,7 +133,7 @@ The gap between two frames is turned into animation time with one rule:
 -   **Pure wall clock:** `lagThreshold: Infinity` applies every gap in full, exactly like WAAPI. This is safe: dynamic springs integrate in fixed substeps and stop once settled, and whole `repeat` iterations are skipped, so even an hour-long gap costs well under a millisecond.
 -   **Hard cap:** `maxDeltaTime` (unlimited by default) caps every delta. A finite value dilates animation time whenever a frame is slower; only set it deliberately.
 -   The first update of a timeline that joined a running loop follows the same rule, measured from its `play()`.
--   Invalid values (zero, negative, `NaN`) throw a `RangeError`.
+-   Invalid numbers (zero, negative, `NaN`) throw a `RangeError`, a value that is not a number (also a numeric string) a `TypeError`.
 -   Non-objects and unknown keys passed to `configure` or `createClock` throw `ANI_INVALID_OPTIONS` synchronously.
 
 ### API Reference
@@ -146,7 +146,7 @@ Returns an independent `Clock` (`AnimationClockInterface` plus the members in th
 | :--- | :--- | :--- | :--- |
 | `lagThreshold` | `number` | `0.5` | Gaps up to this many seconds apply in full; longer gaps count as one ordinary frame. `Infinity` = pure wall clock. |
 | `maxDeltaTime` | `number` | `Infinity` | Hard cap on one frame's `dt` in seconds. A finite value dilates time on slow frames. |
-| `timeScale` | `number` | `1` | Multiplier of every delta. Finite and `>= 0`; `0` freezes animation time. Invalid values throw a `RangeError`. |
+| `timeScale` | `number` | `1` | Multiplier of every delta. Finite and `>= 0`; `0` freezes animation time. Invalid numbers throw a `RangeError`, a value that is not a number (also a numeric string) a `TypeError`. |
 | `visibility` | `boolean \| VisibilitySource` | `true` | A frame gap during which the page became hidden is a suspension whatever its length. `true` uses `globalThis.document`, an object injects a `VisibilitySource`, `false` disables detection (no listener). |
 | `requestFrame` | `(cb) => number` | `requestAnimationFrame` | Frame source. Resolved lazily at the first subscribe. |
 | `cancelFrame` | `(id) => void` | `cancelAnimationFrame` | Cancels a requested frame. |
@@ -164,9 +164,9 @@ Returns an independent `Clock` (`AnimationClockInterface` plus the members in th
 | `clock.subscribe(animatable)` / `clock.unsubscribe(animatable)` | Used by timelines. An `Animatable` is `{ read?(), update(dt), commit?() }`. |
 | `clock.read(fn)` | Runs `fn` once in the read phase of the next frame, before any subscriber's `read` / `update`. |
 | `clock.now()` | The clock's current time in ms, in the domain of its frame timestamps (the injected `now` for `createClock`, the manual time for `createManualClock`). |
-| `clock.startDelta(origin)` | The first-update delta of a motion whose start state was true at `origin` (ms, from `now()`): the time since `origin`, at most one ordinary frame, lag-smoothed, `maxDeltaTime`-capped and time-scaled like `dt`. Inside a frame it measures to that frame's timestamp; outside a frame, to `now()`. A non-finite `origin` throws a `TypeError` (`ANI_INVALID_OPTIONS`). |
+| `clock.startDelta(origin)` | The first-update delta of a motion whose start state was true at `origin` (ms, from `now()`): the time since `origin`, at most one ordinary frame, lag-smoothed, `maxDeltaTime`-capped and time-scaled like `dt`. Inside a frame it measures to that frame's timestamp; outside a frame, to `now()`. A non-finite `origin` throws a `RangeError`, one that is not a number a `TypeError` (`ANI_INVALID_OPTIONS`). |
 | `clock.inFrame` | Read-only: `true` while the clock runs a frame (its read callbacks, read, update and commit phases), `false` otherwise. |
-| `clock.timeScale` | Get / set the delta multiplier. Throws `RangeError` for values that are not finite or are negative. |
+| `clock.timeScale` | Get / set the delta multiplier. Throws `RangeError` for numbers that are not finite or are negative, `TypeError` for a value that is not a number. |
 | `clock.reducedMotion` | Read-only boolean: the current effective reduced-motion preference. |
 | `clock.paused` | `true` after `pause()` until `resume()` or `dispose()`. |
 | `clock.pause()` / `clock.resume()` | Stop the loop keeping subscribers / restart it without applying the paused gap. Idempotent. |

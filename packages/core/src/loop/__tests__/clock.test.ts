@@ -121,6 +121,17 @@ describe('defaultClock', () => {
         )
     })
 
+    it('[configure] rejects a coercible string timeScale with a TypeError and changes nothing', () => {
+        expect(() => createClock({ timeScale: '1' as never })).toThrow(
+            TypeError
+        )
+        const clock = createClock({ timeScale: 2 })
+        expect(() => {
+            clock.timeScale = '1' as never
+        }).toThrow(TypeError)
+        expect(clock.timeScale).toBe(2)
+    })
+
     it('[configure] validates options loudly and atomically', () => {
         const loose = (fn: unknown) => fn as (arg: unknown) => unknown
         for (const arg of [0.05, 'bad', true, [], null, undefined]) {
@@ -468,12 +479,13 @@ describe('createClock', () => {
             expect(clock.startDelta(origin)).toBeCloseTo(1 / 60)
         })
 
-        it('rejects a non-finite origin with a TypeError', () => {
+        it('rejects a non-finite origin with a RangeError, a non-number with a TypeError', () => {
             const { clock } = make()
-            expect(() => clock.startDelta(Number.NaN)).toThrow(TypeError)
+            expect(() => clock.startDelta(Number.NaN)).toThrow(RangeError)
             expect(() => clock.startDelta(Number.POSITIVE_INFINITY)).toThrow(
-                TypeError
+                RangeError
             )
+            expect(() => clock.startDelta('1' as never)).toThrow(TypeError)
         })
     })
 

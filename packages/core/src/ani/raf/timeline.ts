@@ -11,6 +11,7 @@ import { compilePlan, PlanRuntime } from '~/ani/core/plan_runtime'
 import { resolveGroup } from '~/ani/core/resolver'
 import { devKey, devWarn } from '~/dev'
 import { createAniError } from '~/error'
+import { numericError } from '~/error/numeric'
 import {
     type Animatable,
     type AnimationClockInterface,
@@ -141,13 +142,13 @@ function clamp01(value: number): number {
     return value < 0 ? 0 : value > 1 ? 1 : value
 }
 
-function badProgressError(value: unknown): RangeError {
-    return createAniError(
-        RangeError,
+function badProgressError(value: unknown): TypeError | RangeError {
+    return numericError(
         'ANI_INVALID_CONFIG',
         __ANI_DEV__
             ? `[Timeline] \`drive\` progress must be a finite number, received ${String(value)}.`
-            : ''
+            : '',
+        value
     )
 }
 
@@ -673,12 +674,12 @@ export class RafAniTimeline<G extends Groupable>
             const value = source[keys ? keys[i]! : i]
             if (value === undefined) continue
             if (!isFiniteNumber(value)) {
-                throw createAniError(
-                    TypeError,
+                throw numericError(
                     'ANI_INVALID_CONFIG',
                     __ANI_DEV__
                         ? `[Timeline] \`velocity\` ${keys ? `"${keys[i]}"` : `[${i}]`} must be a finite number, received ${value}.`
-                        : ''
+                        : '',
+                    value
                 )
             }
             seed[i] = value
@@ -726,23 +727,23 @@ export class RafAniTimeline<G extends Groupable>
         for (let i = 0; i < values.length; i++) {
             if (!isFiniteNumber(values[i])) {
                 const name = keyMap ? [...keyMap.keys()][i] : `[${i}]`
-                throw createAniError(
-                    TypeError,
+                throw numericError(
                     'ANI_INVALID_CONFIG',
                     __ANI_DEV__
                         ? `[Timeline] \`from\` ${keyMap ? `"${name}"` : name} must be a finite number, received ${values[i]}.`
-                        : ''
+                        : '',
+                    values[i]
                 )
             }
         }
         const delay = config.delay ?? 0
         if (!Number.isFinite(delay) || delay < 0) {
-            throw createAniError(
-                RangeError,
+            throw numericError(
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__
                     ? `[Timeline] \`delay\` must be a finite number >= 0 (seconds), received ${delay}.`
-                    : ''
+                    : '',
+                delay
             )
         }
 
@@ -1156,12 +1157,12 @@ export class RafAniTimeline<G extends Groupable>
         const runtime = this._runtime
         if (!runtime) return
         if (typeof targetTime !== 'number' || Number.isNaN(targetTime)) {
-            throw createAniError(
-                RangeError,
+            throw numericError(
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__
                     ? `[Timeline] seek time must be a number, received ${targetTime}.`
-                    : ''
+                    : '',
+                targetTime
             )
         }
         if (targetTime === Infinity && !Number.isFinite(this.duration)) {

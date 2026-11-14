@@ -785,3 +785,74 @@ describe('rafTimeline: invalid play() config (ANI_INVALID_CONFIG)', () => {
         expect(clock.size).toBe(0)
     })
 })
+
+// API.md "Errors": a wrong type is a `TypeError`, a value out of range a
+// `RangeError`; `ANI_INVALID_CONFIG` covers a wrong `play` config (`keyframes`,
+// `durations`) and the seek time; invalid input throws synchronously and
+// changes nothing.
+describe('rafTimeline: error classes and play overrides', () => {
+    const lin = timing.linear()
+    function thrown(run: () => unknown): [string, string | undefined] | null {
+        try {
+            run()
+        } catch (error) {
+            return [
+                (error as Error).constructor.name,
+                (error as { code?: string }).code,
+            ]
+        }
+        return null
+    }
+
+    const make = () =>
+        rafTimeline(ani({ to: { x: 1 }, duration: 1, timing: lin }), {
+            clock: new ManualClock(),
+        })
+
+    it('rejects a string seek time with a TypeError and changes nothing', () => {
+        const t = make()
+        t.play({ from: { x: 0 } })
+        const before = t.value
+        expect(thrown(() => t.seek('1' as never))).toEqual([
+            'TypeError',
+            'ANI_INVALID_CONFIG',
+        ])
+        expect(t.status).toBe('PLAYING')
+        expect(t.value).toEqual(before)
+    })
+
+    it.each([
+        ['durations: [-1]', { durations: [-1] }, 'RangeError'],
+        ['durations: [NaN]', { durations: [Number.NaN] }, 'RangeError'],
+        ['durations: ["1"]', { durations: ['1'] }, 'TypeError'],
+        ['durations: [1, 1] (length)', { durations: [1, 1] }, 'RangeError'],
+        ['durations: 1 (not an array)', { durations: 1 }, 'TypeError'],
+        [
+            'keyframes: [{ x: NaN }]',
+            { keyframes: [{ x: Number.NaN }] },
+            'RangeError',
+        ],
+        ['keyframes: [{ x: "1" }]', { keyframes: [{ x: '1' }] }, 'TypeError'],
+        ['keyframes: [5]', { keyframes: [5] }, 'TypeError'],
+        ['keyframes: [] (length)', { keyframes: [] }, 'RangeError'],
+    ])('rejects play({ %s }) as ANI_INVALID_CONFIG and changes nothing', (_, override, kind) => {
+        const t = make()
+        expect(
+            thrown(() => t.play({ from: { x: 0 }, ...(override as object) }))
+        ).toEqual([kind, 'ANI_INVALID_CONFIG'])
+        expect(t.status).toBe('IDLE')
+        expect(t.value).toBeNull()
+    })
+
+    it('still accepts valid overrides and "keep"', () => {
+        const t = make()
+        expect(() =>
+            t.play({
+                from: { x: 0 },
+                keyframes: [{ x: 2 }],
+                durations: ['keep'],
+            })
+        ).not.toThrow()
+        expect(t.status).toBe('PLAYING')
+    })
+})

@@ -33,5 +33,9 @@ describe('SpringTimingFunction', () => {
         expect(() => timing.spring({ m: 0, k: 1, c: 1 })).toThrow(RangeError)
         expect(() => timing.spring({ m: 1, k: 0, c: 1 })).toThrow(RangeError)
         expect(() => timing.spring({ m: 1, k: 1, c: -1 })).toThrow(RangeError)
+        // a coercible string is a wrong type, not a number
+        expect(() => timing.spring({ m: '1' as never, k: 1, c: 1 })).toThrow(
+            TypeError
+        )
     })
 })

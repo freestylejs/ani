@@ -119,3 +119,31 @@ describe('physics.springConstants', () => {
         )
     })
 })
+
+// API.md "Errors": a wrong type is a `TypeError`, a value out of range a
+// `RangeError`.
+describe('physics settleTime: error classes', () => {
+    const s = physics.spring({ duration: 0.5, bounce: 0 })
+
+    it('rejects a tolerance that is not an object with a TypeError', () => {
+        expect(() => s.settleTime(1, 0, 5 as never)).toThrow(TypeError)
+    })
+
+    it('rejects a string tolerance member with a TypeError', () => {
+        expect(() => s.settleTime(1, 0, { position: '0.1' } as never)).toThrow(
+            TypeError
+        )
+    })
+
+    it('rejects an out-of-range tolerance with a RangeError', () => {
+        expect(() => s.settleTime(1, 0, { position: 0 })).toThrow(RangeError)
+    })
+
+    it('rejects a non-Spring with a TypeError', () => {
+        expect(() => physics.settleTime({} as never, 1, 0)).toThrow(TypeError)
+    })
+
+    it('rejects a string initial state with a TypeError', () => {
+        expect(() => s.settleTime('1' as never, 0)).toThrow(TypeError)
+    })
+})

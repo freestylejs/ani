@@ -2,7 +2,8 @@
  * The physical spring of perceptual duration and bounce (Apple's model: mass
  * 1, stiffness `(2π/D)²`). Pure closed forms: stateless, no clock, no DOM.
  */
-import { createAniError } from '../error/ani_error'
+import { createAniError } from '../error'
+import { numericError } from '../error/numeric'
 
 declare const __ANI_DEV__: boolean
 
@@ -51,23 +52,26 @@ export interface Spring {
 const SERIES = 1e-3
 const MAX_SETTLE = 1e4
 
-function invalid(message: string): Error {
-    return createAniError(
-        RangeError,
+/** A rejected input: `TypeError` for a wrong type, `RangeError` for a bad number (`numericError`). */
+function invalid(message: string, ...subjects: readonly unknown[]): Error {
+    return numericError(
         'ANI_INVALID_CONFIG',
-        __ANI_DEV__ ? `[ani] ${message}` : ''
+        __ANI_DEV__ ? `[ani] ${message}` : '',
+        ...subjects
     )
 }
 
 function assertInitialState(x0: number, v0: number): void {
     if (typeof x0 !== 'number' || !Number.isFinite(x0)) {
         throw invalid(
-            `spring initial displacement x0 must be finite, received ${String(x0)}.`
+            `spring initial displacement x0 must be finite, received ${String(x0)}.`,
+            x0
         )
     }
     if (typeof v0 !== 'number' || !Number.isFinite(v0)) {
         throw invalid(
-            `spring initial velocity v0 must be finite, received ${String(v0)}.`
+            `spring initial velocity v0 must be finite, received ${String(v0)}.`,
+            v0
         )
     }
 }
@@ -75,7 +79,8 @@ function assertInitialState(x0: number, v0: number): void {
 function assertEvalArgs(t: number, x0: number, v0: number): void {
     if (typeof t !== 'number' || !Number.isFinite(t)) {
         throw invalid(
-            `spring time must be a finite number of seconds, received ${String(t)}.`
+            `spring time must be a finite number of seconds, received ${String(t)}.`,
+            t
         )
     }
     assertInitialState(x0, v0)
@@ -200,8 +205,13 @@ class PhysicalSpring implements Spring {
             tolerance !== undefined &&
             (typeof tolerance !== 'object' || tolerance === null)
         ) {
-            throw invalid(
-                `settle tolerance must be an object, received ${String(tolerance)}.`
+            // a container that is not an object is a wrong type, whatever it is
+            throw createAniError(
+                TypeError,
+                'ANI_INVALID_CONFIG',
+                __ANI_DEV__
+                    ? `[ani] settle tolerance must be an object, received ${String(tolerance)}.`
+                    : ''
             )
         }
         const ex = tolerance?.position ?? 0.1
@@ -214,7 +224,11 @@ class PhysicalSpring implements Spring {
             !Number.isFinite(ev) ||
             !(ev > 0)
         ) {
-            throw invalid('settle tolerances must be finite numbers > 0.')
+            throw invalid(
+                'settle tolerances must be finite numbers > 0.',
+                ex,
+                ev
+            )
         }
         const alpha = this.alpha
         const g2 = this.g2
@@ -337,7 +351,8 @@ function lastExit(
 export function spring(options: SpringOptions): Spring {
     if (typeof options !== 'object' || options === null) {
         throw invalid(
-            `spring options must be an object, received ${String(options)}.`
+            `spring options must be an object, received ${String(options)}.`,
+            options
         )
     }
     const duration = options.duration
@@ -348,7 +363,8 @@ export function spring(options: SpringOptions): Spring {
         duration <= 0
     ) {
         throw invalid(
-            `spring duration must be a finite number of seconds > 0, received ${String(duration)}.`
+            `spring duration must be a finite number of seconds > 0, received ${String(duration)}.`,
+            duration
         )
     }
     if (
@@ -358,7 +374,8 @@ export function spring(options: SpringOptions): Spring {
         bounce >= 1
     ) {
         throw invalid(
-            `spring bounce must be a finite number strictly inside (-1, 1), received ${String(bounce)}.`
+            `spring bounce must be a finite number strictly inside (-1, 1), received ${String(bounce)}.`,
+            bounce
         )
     }
     return new PhysicalSpring(duration, bounce)
@@ -389,7 +406,8 @@ export function springConstants(
     const physical = source instanceof PhysicalSpring ? source : spring(source)
     if (typeof mass !== 'number' || !Number.isFinite(mass) || mass <= 0) {
         throw invalid(
-            `springConstants mass must be a finite number > 0, received ${String(mass)}.`
+            `springConstants mass must be a finite number > 0, received ${String(mass)}.`,
+            mass
         )
     }
     const { omega, zeta } = physical
@@ -409,7 +427,8 @@ export function settleTime(
         typeof s.settleTime !== 'function'
     ) {
         throw invalid(
-            `settleTime requires a Spring from physics.spring(), received ${String(s)}.`
+            `settleTime requires a Spring from physics.spring(), received ${String(s)}.`,
+            s
         )
     }
     return s.settleTime(x0, v0, tolerance)
@@ -423,7 +442,8 @@ export function settleTime(
 export function perceptual(t: number, duration: number): number {
     if (typeof t !== 'number' || !Number.isFinite(t)) {
         throw invalid(
-            `perceptual time must be a finite number of seconds, received ${String(t)}.`
+            `perceptual time must be a finite number of seconds, received ${String(t)}.`,
+            t
         )
     }
     if (
@@ -432,7 +452,8 @@ export function perceptual(t: number, duration: number): number {
         duration <= 0
     ) {
         throw invalid(
-            `perceptual duration must be a finite number of seconds > 0, received ${String(duration)}.`
+            `perceptual duration must be a finite number of seconds > 0, received ${String(duration)}.`,
+            duration
         )
     }
     if (t <= 0) return 0
@@ -453,7 +474,8 @@ const PERCEPTUAL_END = 1 - (1 + 2 * Math.PI) * Math.exp(-2 * Math.PI)
 export function decay(velocity: number, rate = 0.998): number {
     if (typeof velocity !== 'number' || !Number.isFinite(velocity)) {
         throw invalid(
-            `decay velocity must be finite, received ${String(velocity)}.`
+            `decay velocity must be finite, received ${String(velocity)}.`,
+            velocity
         )
     }
     if (
@@ -462,7 +484,8 @@ export function decay(velocity: number, rate = 0.998): number {
         !(rate > 0 && rate < 1)
     ) {
         throw invalid(
-            `decay rate must be strictly inside (0, 1), received ${String(rate)}.`
+            `decay rate must be strictly inside (0, 1), received ${String(rate)}.`,
+            rate
         )
     }
     return ((velocity / 1000) * rate) / (1 - rate)

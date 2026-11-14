@@ -125,7 +125,7 @@ const cases: Array<[string, string, Kind, () => unknown]> = [
     [
         'bindAt index',
         'ANI_INVALID_OPTIONS',
-        TypeError,
+        RangeError,
         () =>
             a
                 .rafGroup(n(), { clock: clock() })
@@ -134,7 +134,7 @@ const cases: Array<[string, string, Kind, () => unknown]> = [
     [
         'follow initial',
         'ANI_INVALID_OPTIONS',
-        TypeError,
+        RangeError,
         () => a.follow({ x: Number.NaN }),
     ],
     [

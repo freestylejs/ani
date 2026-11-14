@@ -870,7 +870,7 @@ describe('R2: rafGroup', () => {
                     from: { translateX: Number.NaN, opacity: 0 },
                     count: 3,
                 },
-                error: TypeError,
+                error: RangeError,
             },
             {
                 name: 'non-finite from value for one index only',
@@ -881,7 +881,7 @@ describe('R2: rafGroup', () => {
                     }),
                     count: 3,
                 },
-                error: TypeError,
+                error: RangeError,
             },
             {
                 name: 'missing from',

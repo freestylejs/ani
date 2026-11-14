@@ -1,6 +1,7 @@
 import { prefersReducedMotion, type RunResult } from '~/ani/core'
 import { devKey, devWarn } from '~/dev'
 import { createAniError } from '~/error'
+import { numericError } from '~/error/numeric'
 import {
     type Animatable,
     type AnimationClockInterface,
@@ -221,12 +222,12 @@ class FollowerImpl<G extends Record<string, number>>
             }
             const value = (initial as Record<string, unknown>)[key]
             if (typeof value !== 'number' || !Number.isFinite(value)) {
-                throw createAniError(
-                    TypeError,
+                throw numericError(
                     'ANI_INVALID_OPTIONS',
                     __ANI_DEV__
                         ? `[follow] \`initial\` "${key}" must be a finite number, received ${String(value)}.`
-                        : ''
+                        : '',
+                    value
                 )
             }
             start[key] = value
@@ -542,12 +543,12 @@ class FollowerImpl<G extends Record<string, number>>
             }
             const entry = record[key]
             if (typeof entry !== 'number' || !Number.isFinite(entry)) {
-                throw createAniError(
-                    TypeError,
+                throw numericError(
                     'ANI_INVALID_CONFIG',
                     __ANI_DEV__
                         ? `[follow] \`${method}()\` ${what} "${key}" must be a finite number, received ${String(entry)}.`
-                        : ''
+                        : '',
+                    entry
                 )
             }
             changes[key] = entry

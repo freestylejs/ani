@@ -114,6 +114,10 @@ describe('DynamicSpringTimingFunction', () => {
         expect(() => timing.dynamicSpring({ m: 1, k: 1, c: -1 })).toThrow(
             RangeError
         )
+        // a coercible string is a wrong type, not a number
+        expect(() =>
+            timing.dynamicSpring({ m: '1' as never, k: 1, c: 1 })
+        ).toThrow(TypeError)
     })
 })
 

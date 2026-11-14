@@ -1,5 +1,7 @@
 import { createAniError } from '~/error'
+import { numericError } from '~/error/numeric'
 import { type AnimationNode, SegmentNode, type SegmentNodeProps } from '~/nodes'
+import { badTargetMember } from '~/nodes/segment'
 import { type BuiltPlan, buildPlan, unstableLoops } from '../plan_builder'
 import { loopEnds, type PlanLoop, planStateOf } from '../plan_state'
 import type { ExecutionPlan, ExecutionSegment, Groupable } from './core_types'
@@ -57,12 +59,12 @@ export function resolveReducedMotionPolicy(
             !Number.isFinite(maxDuration) ||
             maxDuration <= 0
         ) {
-            throw createAniError(
-                RangeError,
+            throw numericError(
                 'ANI_INVALID_OPTIONS',
                 __ANI_DEV__
                     ? `[Timeline] \`reducedMotion.maxDuration\` must be a finite number > 0 (seconds), received ${String(maxDuration)}.`
-                    : ''
+                    : '',
+                maxDuration
             )
         }
         return { maxDuration }
@@ -201,9 +203,30 @@ export abstract class TimelineBase<G extends Groupable> {
         }
 
         const { slotCount } = this._base
+        // Validated at the config boundary (E1 (3)): a bad entry is a `play()`
+        // config fault (`ANI_INVALID_CONFIG`), never a node fault, and no node
+        // is built before every entry passed.
+        if (keyframes !== undefined && !Array.isArray(keyframes)) {
+            throw createAniError(
+                TypeError,
+                'ANI_INVALID_CONFIG',
+                __ANI_DEV__
+                    ? `[Timeline] \`keyframes\` must be an array, received ${typeof keyframes}.`
+                    : ''
+            )
+        }
+        if (durations !== undefined && !Array.isArray(durations)) {
+            throw createAniError(
+                TypeError,
+                'ANI_INVALID_CONFIG',
+                __ANI_DEV__
+                    ? `[Timeline] \`durations\` must be an array, received ${typeof durations}.`
+                    : ''
+            )
+        }
         if (keyframes && keyframes.length !== slotCount) {
             throw createAniError(
-                Error,
+                RangeError,
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__
                     ? `[Timeline] Keyframe mismatch: Expected ${slotCount}, received ${keyframes.length}.`
@@ -212,13 +235,51 @@ export abstract class TimelineBase<G extends Groupable> {
         }
         if (durations && durations.length !== slotCount) {
             throw createAniError(
-                Error,
+                RangeError,
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__
                     ? `[Timeline] Duration mismatch: Expected ${slotCount}, received ${durations.length}.`
                     : ''
             )
         }
+        keyframes?.forEach((entry: unknown, index) => {
+            if (entry === 'keep') return
+            if (typeof entry !== 'object' || entry === null) {
+                throw createAniError(
+                    TypeError,
+                    'ANI_INVALID_CONFIG',
+                    __ANI_DEV__
+                        ? `[Timeline] \`keyframes[${index}]\` must be 'keep' or an array or a record of finite numbers, received ${entry === null ? 'null' : typeof entry}.`
+                        : ''
+                )
+            }
+            const bad = badTargetMember(entry)
+            if (bad !== null) {
+                throw numericError(
+                    'ANI_INVALID_CONFIG',
+                    __ANI_DEV__
+                        ? `[Timeline] \`keyframes[${index}]\` must hold finite numbers, received ${String(bad.value)}.`
+                        : '',
+                    bad.value
+                )
+            }
+        })
+        durations?.forEach((entry: unknown, index) => {
+            if (entry === 'keep') return
+            if (
+                typeof entry !== 'number' ||
+                !Number.isFinite(entry) ||
+                entry < 0
+            ) {
+                throw numericError(
+                    'ANI_INVALID_CONFIG',
+                    __ANI_DEV__
+                        ? `[Timeline] \`durations[${index}]\` must be 'keep' or a finite number >= 0 (seconds), received ${String(entry)}.`
+                        : '',
+                    entry
+                )
+            }
+        })
 
         // A loop whose iterations no longer repeat each other (a duration
         // that runs past the iteration, or a target that adds a property

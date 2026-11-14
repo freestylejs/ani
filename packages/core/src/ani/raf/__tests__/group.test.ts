@@ -412,53 +412,62 @@ describe('rafGroup', () => {
             string,
             () => ReturnType<typeof rafGroup<never>>,
             unknown,
+            ErrorConstructor,
         ][] = [
-            ['a config that is not an object', record, null],
+            ['a config that is not an object', record, null, TypeError],
             [
                 'a from() that returns a non-object for a later target',
                 record,
                 { from: (i: number) => (i === 0 ? { x: 0 } : 5), count: 2 },
+                TypeError,
             ],
             [
                 'a from() whose later array has another length',
                 array,
                 { from: (i: number) => (i === 0 ? [0] : [0, 0]), count: 2 },
+                TypeError,
             ],
             [
                 'a non-finite from value',
                 array,
                 { from: [Number.NaN], count: 1 },
+                RangeError,
             ],
             [
                 'a velocity that is not an array or record',
                 record,
                 { from: { x: 0 }, count: 1, velocity: 5 },
+                TypeError,
             ],
             [
                 'a record velocity for an array from',
                 array,
                 { from: [0], count: 1, velocity: { x: 1 } },
+                TypeError,
             ],
             [
                 'a non-finite record velocity',
                 record,
                 { from: { x: 0 }, count: 1, velocity: { x: Number.NaN } },
+                RangeError,
             ],
             [
                 'a non-finite array velocity',
                 array,
                 { from: [0], count: 1, velocity: [Number.NaN] },
+                RangeError,
             ],
             [
                 'a __proto__ property name',
                 record,
                 { from: JSON.parse('{"__proto__": 0, "x": 0}'), count: 1 },
+                TypeError,
             ],
         ]
 
         it.each(
             cases
-        )('rejects %s with a TypeError and changes nothing', (_, make, config) => {
+        )('rejects %s (a wrong type is a TypeError, a non-finite number a RangeError) and changes nothing', (_, make, config, Kind) => {
             const group = make()
             let error: unknown
             try {
@@ -466,7 +475,7 @@ describe('rafGroup', () => {
             } catch (caught) {
                 error = caught
             }
-            expect(error).toBeInstanceOf(TypeError)
+            expect(error).toBeInstanceOf(Kind)
             expect((error as { code?: string }).code).toBe('ANI_INVALID_CONFIG')
             expect(group.status).toBe('IDLE')
             expect(group.valueAt(0)).toBeNull()
@@ -488,5 +497,50 @@ describe('rafGroup', () => {
             expect(group.valueAt(0)!.x).toBeCloseTo(25, 9)
             expect(group.status).toBe('PLAYING')
         })
+    })
+})
+
+// API.md "Errors": a wrong type is a `TypeError`; invalid input throws
+// synchronously and changes nothing.
+describe('rafGroup: a wrong-typed argument is a TypeError', () => {
+    const make = () => {
+        const group = rafGroup(
+            ani({ to: { x: 1 }, duration: 1, timing: timing.linear() }),
+            { clock: new ManualClock() }
+        )
+        group.play({ from: { x: 0 }, count: 1 })
+        return group
+    }
+
+    it('rejects a string seek time and changes nothing', () => {
+        const group = make()
+        const before = group.valueAt(0)
+        let error: unknown
+        try {
+            group.seek('1' as never)
+        } catch (caught) {
+            error = caught
+        }
+        expect(error).toBeInstanceOf(TypeError)
+        expect((error as { code?: string }).code).toBe('ANI_INVALID_CONFIG')
+        expect(group.status).toBe('PLAYING')
+        expect(group.valueAt(0)).toEqual(before)
+    })
+
+    it('routes play() overrides through the same ANI_INVALID_CONFIG check', () => {
+        const group = rafGroup(
+            ani({ to: { x: 1 }, duration: 1, timing: timing.linear() }),
+            { clock: new ManualClock() }
+        )
+        let error: unknown
+        try {
+            group.play({ from: { x: 0 }, count: 1, durations: [-1] })
+        } catch (caught) {
+            error = caught
+        }
+        expect(error).toBeInstanceOf(RangeError)
+        expect((error as { code?: string }).code).toBe('ANI_INVALID_CONFIG')
+        expect(group.status).toBe('IDLE')
+        expect(group.count).toBe(0)
     })
 })

@@ -17,6 +17,7 @@ import { compilePlan, PlanRuntime } from '~/ani/core/plan_runtime'
 import { reportAsync } from '~/ani/raf/shared'
 import type { TimelineStatus } from '~/ani/raf/timeline'
 import { createAniError } from '~/error'
+import { numericError } from '~/error/numeric'
 import { defaultClock } from '~/loop'
 import { type AnimationNode, LoopNode } from '~/nodes'
 import type { Resolver } from '~/style'
@@ -158,12 +159,12 @@ function validateFrom(from: unknown, name: string): Record<string, number> {
     for (const key of Object.keys(record)) {
         const value = record[key]
         if (typeof value !== 'number' || !Number.isFinite(value)) {
-            throw createAniError(
-                TypeError,
+            throw numericError(
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__
                     ? `[Timeline] \`${name}\` "${key}" must be a finite number, received ${String(value)}.`
-                    : ''
+                    : '',
+                value
             )
         }
     }
@@ -180,12 +181,12 @@ function resolveOffsets(
         typeof stagger !== 'function' &&
         (typeof stagger !== 'number' || !Number.isFinite(stagger))
     ) {
-        throw createAniError(
-            RangeError,
+        throw numericError(
             'ANI_INVALID_CONFIG',
             __ANI_DEV__
                 ? `[Timeline] \`stagger\` must be a finite number >= 0 (seconds) or a function, received ${String(stagger)}.`
-                : ''
+                : '',
+            stagger
         )
     }
     for (let i = 0; i < count; i++) {
@@ -196,12 +197,12 @@ function resolveOffsets(
             !Number.isFinite(offset) ||
             offset < 0
         ) {
-            throw createAniError(
-                RangeError,
+            throw numericError(
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__
                     ? `[Timeline] \`stagger\` offset of target #${i} must be a finite number >= 0 (seconds), received ${String(offset)}.`
-                    : ''
+                    : '',
+                offset
             )
         }
         offsets[i] = offset
@@ -515,12 +516,12 @@ export class WebAniTimeline<G extends Groupable>
         }
         const delay = config.delay ?? 0
         if (typeof delay !== 'number' || !Number.isFinite(delay) || delay < 0) {
-            throw createAniError(
-                RangeError,
+            throw numericError(
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__
                     ? `[Timeline] \`delay\` must be a finite number >= 0 (seconds), received ${String(delay)}.`
-                    : ''
+                    : '',
+                delay
             )
         }
         const offsets = resolveOffsets(config.stagger, count)
@@ -761,12 +762,12 @@ export class WebAniTimeline<G extends Groupable>
         const run = this._run
         if (!run) return
         if (typeof targetTime !== 'number' || Number.isNaN(targetTime)) {
-            throw createAniError(
-                RangeError,
+            throw numericError(
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__
                     ? `[Timeline] seek time must be a number, received ${targetTime}.`
-                    : ''
+                    : '',
+                targetTime
             )
         }
         // a tree with an endless loop has no end to clamp to (a finite tree

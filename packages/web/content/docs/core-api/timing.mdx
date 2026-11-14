@@ -40,7 +40,7 @@ The library provides several ready-to-use timing functions accessible via `a.tim
 
 Spring options are `m` (mass), `k` (stiffness), `c` (damping) and an optional `tolerance`.
 
--   `m > 0`, `k > 0` and `c >= 0` are required. Invalid values throw a `RangeError` when the function is created.
+-   `m > 0`, `k > 0` and `c >= 0` are required. Invalid numbers throw a `RangeError` when the function is created, a value that is not a number (also a numeric string) a `TypeError`.
 -   The option object you pass is never modified. `c = 0` (undamped) is supported and finite.
 
 ---

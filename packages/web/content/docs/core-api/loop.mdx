@@ -57,7 +57,7 @@ const easedLoop = a.loop(pulse, 3, { timing: a.timing.ease() });
 
 #### Validation
 
-`loopCount` must be an integer `>= 0` or `Infinity`. Anything else (`-1`, `1.5`, `NaN`, `'3'`) throws a `RangeError`.
+`loopCount` must be an integer `>= 0` or `Infinity`. Another number (`-1`, `1.5`, `NaN`) throws a `RangeError`; a value that is not a number (`'3'`, `undefined`) throws a `TypeError`.
 
 #### The count does not cost anything
 

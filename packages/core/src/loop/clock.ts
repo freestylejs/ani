@@ -1,4 +1,5 @@
 import { AniError, createAniError } from '../error/ani_error'
+import { numericError } from '../error/numeric'
 
 declare const __ANI_DEV__: boolean
 
@@ -250,12 +251,12 @@ interface FrameSource {
 
 function assertPositive(name: string, value: unknown): number {
     if (typeof value !== 'number' || Number.isNaN(value) || value <= 0) {
-        throw createAniError(
-            RangeError,
+        throw numericError(
             'ANI_INVALID_OPTIONS',
             __ANI_DEV__
                 ? `[Clock] ${name} must be a positive number (Infinity allowed), received ${value}.`
-                : ''
+                : '',
+            value
         )
     }
     return value
@@ -263,12 +264,12 @@ function assertPositive(name: string, value: unknown): number {
 
 function assertTimeScale(value: unknown): number {
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-        throw createAniError(
-            RangeError,
+        throw numericError(
             'ANI_INVALID_OPTIONS',
             __ANI_DEV__
                 ? `[Clock] timeScale must be a finite number >= 0, received ${String(value)}.`
-                : ''
+                : '',
+            value
         )
     }
     return value
@@ -735,12 +736,12 @@ class AnimationClock implements Clock {
 
     public startDelta(origin: number): number {
         if (!Number.isFinite(origin)) {
-            throw createAniError(
-                TypeError,
+            throw numericError(
                 'ANI_INVALID_OPTIONS',
                 __ANI_DEV__
                     ? `[Clock] startDelta(origin) takes a finite time in the clock's now() domain, received ${String(origin)}.`
-                    : ''
+                    : '',
+                origin
             )
         }
         const ticking = this.ticking

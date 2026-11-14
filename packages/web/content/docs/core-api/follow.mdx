@@ -69,7 +69,7 @@ element.addEventListener("pointerup", () => {
 
 ### Usage & Concepts
 
--   Keys are fixed by `initial`. `set` and `jump` take a partial record and merge it into the current target / value. An unknown key, a non-finite number or a non-record throws a `TypeError` synchronously and changes nothing.
+-   Keys are fixed by `initial`. `set` and `jump` take a partial record and merge it into the current target / value. An unknown key or a non-record throws a `TypeError`, a non-finite number a `RangeError`, synchronously and changing nothing.
 -   `set(partial)`: `target` changes **immediately**, then the value springs toward it. The current velocity carries over; `options.velocity` replaces it for the given keys.
 -   **Time origin.** A follower knows when its value became true (construction, each `jump()`, each frame that moves it). A `set()` from idle with a non-zero `velocity` continues that motion from then: its first frame advances by the time since, at most one ordinary frame. A drag fed by `jump()` and released with `set(target, { velocity })` neither stalls nor lags, and matches a layout drive released on the same spring. Without velocity, a `set()` from idle starts at the `set()` instant. A `set()` while `PLAYING` continues the running motion.
 -   `spring` from layout's vocabulary: `a.physics.springConstants({ duration, bounce })` returns the `{ m, k, c }` of the same physical spring.

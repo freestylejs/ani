@@ -1,4 +1,4 @@
-import { createAniError } from '~/error'
+import { numericError } from '~/error/numeric'
 import { TimingFunction, type TimingFunctionContext } from './function'
 
 declare const __ANI_DEV__: boolean
@@ -27,13 +27,23 @@ export class SpringTimingFunction extends TimingFunction {
 
     public constructor(opt: SpringTimingFunctionOpt) {
         super()
-        if (!(opt.m > 0) || !(opt.k > 0) || !(opt.c >= 0)) {
-            throw createAniError(
-                RangeError,
+        const { m, k, c } = opt as { m: unknown; k: unknown; c: unknown }
+        if (
+            typeof m !== 'number' ||
+            typeof k !== 'number' ||
+            typeof c !== 'number' ||
+            !(m > 0) ||
+            !(k > 0) ||
+            !(c >= 0)
+        ) {
+            throw numericError(
                 'ANI_INVALID_NODE',
                 __ANI_DEV__
                     ? `[SpringTimingFunction] requires m > 0, k > 0 and c >= 0, received m=${opt.m}, k=${opt.k}, c=${opt.c}.`
-                    : ''
+                    : '',
+                opt.m,
+                opt.k,
+                opt.c
             )
         }
         const DEFAULT_TOLERANCE = 1e-3 as const

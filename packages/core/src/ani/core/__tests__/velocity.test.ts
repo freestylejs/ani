@@ -138,7 +138,7 @@ describe('velocity seeding', () => {
         const line = rafTimeline(springNode(), { clock: new ManualClock() })
         expect(() =>
             line.play({ from: { x: 0 }, velocity: { x: Number.NaN } })
-        ).toThrow(TypeError)
+        ).toThrow(RangeError)
     })
 
     it('retargeting a playing spring is velocity continuous', () => {

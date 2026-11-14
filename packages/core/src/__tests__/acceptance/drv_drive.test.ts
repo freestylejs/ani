@@ -691,7 +691,7 @@ describe('DRV: timeline.drive(progress, config)', () => {
             driver(timeline).drive(() => 0.5, {
                 from: { x: Number.NaN },
             })
-        ).toThrow(TypeError)
+        ).toThrow(RangeError)
 
         expect(timeline.config).toBe(config)
         expect(notifications).toHaveLength(seen)
@@ -741,7 +741,7 @@ describe('DRV: timeline.drive(progress, config)', () => {
 
         expect(() =>
             driver(timeline).drive(() => 0.9, { from: { x: Number.NaN } })
-        ).toThrow(TypeError)
+        ).toThrow(RangeError)
         expect(() =>
             driver(timeline).drive(5 as unknown as () => number, {
                 from: FROM,

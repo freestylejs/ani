@@ -82,6 +82,8 @@ describe('node options-object form unit tests', () => {
                 parallel([leaf()], { invalid: 'opt' } as never)
             ).toThrow(/invalid/)
             expect(() => loop(leaf(), 2, { bad: true } as never)).toThrow(/bad/)
+            // a coercible string count is a wrong type
+            expect(() => loop(leaf(), '2' as never)).toThrow(TypeError)
         })
 
         it('throws TypeError naming the options form for a positional timing', () => {
@@ -122,11 +124,15 @@ describe('node options-object form unit tests', () => {
             expect(st.offset).toBe(0.2)
         })
 
-        it('throws RangeError for missing or invalid offset in options', () => {
+        it('throws TypeError for a missing or non-number offset, RangeError for an out-of-range one', () => {
             expect(() => stagger([leaf()], { offset: {} as never })).toThrow(
-                RangeError
+                TypeError
             )
-            expect(() => stagger([leaf()], {} as never)).toThrow(RangeError)
+            expect(() => stagger([leaf()], {} as never)).toThrow(TypeError)
+            // a coercible string is a wrong type, not a number
+            expect(() => stagger([leaf()], { offset: '0.1' as never })).toThrow(
+                TypeError
+            )
             expect(() => stagger([leaf()], { offset: -0.5 })).toThrow(
                 RangeError
             )

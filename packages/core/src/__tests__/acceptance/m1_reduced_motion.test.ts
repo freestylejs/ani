@@ -210,7 +210,7 @@ describe('M1: reduced motion (RAF policy)', () => {
 
         expect(() =>
             t.play({ from: { translateX: Number.NaN, opacity: 0 } })
-        ).toThrow(TypeError)
+        ).toThrow(RangeError)
         expect(t.status).toBe('IDLE')
         expect(t.value).toBeNull()
     })
