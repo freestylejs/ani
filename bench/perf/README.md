@@ -155,7 +155,8 @@ share the same conditions.
 
 Mutants are in `.trace/ani_production_grade/p3b_scale_mutants.log`. This is a
 budget on a desktop proxy, not a device claim. The default stays a budget
-(decision O6) until throttled-device data exists (P4).
+(decision O6) until device data exists; the device record
+(`packages/layout/NATIVE_QUALITY.md`, DQ-1 to DQ-3) is BLOCK (decision O8).
 
 ## Tier-1 A/B gate (3.B)
 

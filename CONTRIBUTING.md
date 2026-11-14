@@ -22,6 +22,7 @@ This repository is structured as follows:
 packages
 ├── codemod
 ├── core
+├── gesture
 ├── layout
 ├── react
 ├── solid
@@ -34,6 +35,7 @@ packages
 | --- | --- |
 | `packages/codemod` | Migrates code from ANI 1.x to ANI 2. |
 | `packages/core` | The core animation engine. |
+| `packages/gesture` | Pointer-gesture ownership and the release-velocity contract. |
 | `packages/layout` | Declarative layout animation and presence. |
 | `packages/react` | `React` hooks and components for the animation engine. |
 | `packages/solid` | `SolidJS` utilities for the animation engine. |
@@ -117,9 +119,10 @@ pnpm --filter=@freestylejs/ani-web exec next dev --webpack
 `.github/workflows/test.yml` is the gate. To reproduce it locally:
 
 - Use Node 24 and the pnpm version in the `packageManager` field of `package.json`.
-- `pnpm test:ci` runs the `test` job: `pnpm check` (biome), `pnpm ts:typecheck`, `pnpm build`, `pnpm test:coverage` (vitest with coverage thresholds), `pnpm test:bench-layout`, `pnpm test:browser-harness` and `pnpm test:release`.
-- The `browser` job needs Playwright browsers (`pnpm exec playwright install --with-deps chromium webkit`) and a real environment, not a sandbox: `pnpm test:browser --browser chromium --coverage`, `pnpm test:browser --browser webkit`, the production proxies (`pnpm test:browser --browser <chromium|webkit> --build production --case 'qualification:*'`), `pnpm test:bench` and `pnpm bench:browser --smoke`.
+- `pnpm test:ci` runs the `test` job's gate: `pnpm check` (biome and `scripts/spec_check.ts`), `pnpm test:spec`, `pnpm test:source-link`, `pnpm ts:typecheck`, `pnpm build`, `pnpm test:coverage` (vitest with coverage thresholds), `pnpm test:bench-layout`, `pnpm test:browser-harness`, `pnpm test:release` and `pnpm test:size`. The job then runs `pnpm test:react18` and a soak smoke.
+- The `browser` job needs Playwright browsers (`pnpm exec playwright install --with-deps chromium webkit`) and a real environment, not a sandbox: `pnpm test:browser --browser chromium --coverage`, `pnpm test:browser --browser webkit`, the production proxies (`pnpm test:browser --browser <chromium|webkit> --build production --case 'qualification:*'`), the Tier-0 production work gates (`--build production --case 'tier0:*'`, both browsers), `pnpm test:bench` and `pnpm bench:browser --smoke`.
 - The `artifacts` job tests the published files, not `src`: `pnpm build`, then `pnpm test:artifacts` (`pnpm pack` every package, install the tarballs into a temporary consumer, import and require every `exports` entry, server-render a React layout scope, bundle with esbuild in production, publint and attw, the `'use client'` directive) under Node 24 and the `engines.node` floor of the packages (CI passes that Node's binary in `ANI_ARTIFACT_NODE_OLD`; locally the nvm install of the floor's major is used), and `pnpm test:artifacts-browser` (the `qualification:*` production proxies in Chromium against the packed bundle). The tests build their consumer under the system temp directory, never in the repository.
+- Further jobs of `test.yml` run on pull requests or on a schedule: `perf-ab` (the Tier-1 relative A/B gate, `bench/perf/README.md`), `property-nightly` (500 cases per property and the 10,000-seed sequence tier), and `firefox-nightly` (the Firefox scroll-anchoring rows). `qualification.yml` runs the packed-artifact production proxies nightly and on dispatch (advisory); `pnpm qualification:proxies` reproduces it.
 - Property tests generate `ANI_PROPERTY_RUNS` cases (default 100, which is also what the `test` job runs; the nightly `property-nightly` job runs 500).
 - Run biome through the local binary: `node_modules/.bin/biome check --write <files>`.
 

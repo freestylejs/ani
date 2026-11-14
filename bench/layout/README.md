@@ -389,7 +389,7 @@ policy runs are scored separately with the same gates.
 
 ## Negative controls
 
-The self-tests in all ten files run by `test:bench-layout` feed deliberately
+The self-tests in all eleven files run by `test:bench-layout` feed deliberately
 broken traces and assert each gate fails. The certification input consumes the
 result of the whole suite, not only oracle/scoring:
 
@@ -699,6 +699,11 @@ one; `tsc` and `test:bench-layout` are clean.
 
 ### P5c evidence and clarifications (iteration 9, H18 base)
 
+*Historical (2026-10).* The report files this section names (`iteration-*/report.json`) were run
+artifacts and were removed from the tree in commit 3978a27; the values below are what those runs
+recorded, not a current result, and support no present claim (01_decisions Q-E). Re-run the bench at a
+commit for evidence (ARCHITECTURE §11.5).
+
 The 2026-10-29 clarifications resolve the release/status rows:
 
 - **S-REORDER G7 is pass**, not BLOCK: each reorder targets a different
@@ -767,7 +772,12 @@ the same plan/oracle/gates as the primary scene:
   deciding failures/BLOCKs are cost rows (G8–G12, including the 1 ms G12
   timer) is a D12 advisory, exactly like the scene/cost rows.
 
-### H19 measured outcome (`iteration-10/report.json`, five runs)
+### H19 measured outcome (historical; recorded in `iteration-10/report.json`, five runs)
+
+*Historical (2026-10).* The report files this section names (`iteration-*/report.json`) were run
+artifacts and were removed from the tree in commit 3978a27; the values below are what those runs
+recorded, not a current result, and support no present claim (01_decisions Q-E). Re-run the bench at a
+commit for evidence (ARCHITECTURE §11.5).
 
 - **DPR 1/2/3.** All 8 DPR support variants pass in both engines. Worst G1
   edge at the fractional boxes: S-CARD 0.0013 px at DPR 1/3 (frame 102,
@@ -827,23 +837,20 @@ the same plan/oracle/gates as the primary scene:
 | `variants.ts`, `variants.test.ts` | H19 DPR/reduced-motion variant plans and the §9.4 clamp |
 | `bundle.ts` | esbuild page bundle and viewable HTML |
 | `page/` | page-side recorder and the P2/P3/P4 scene pages; `page/scenes/` holds S-CARD, S-SEG, S-PHOTO, S-STACK, S-ACC, S-INSERT, S-ISLAND, S-DELETE, S-REORDER, S-SHEET, S-BULK and the kit |
-| `ITERATIONS.md` | iteration 0/1/2/3 evidence and root-cause hypotheses |
-| `iteration-0/` | historical iteration-0 reports (old base) |
-| `iteration-1/` | fixed-H11b iteration-1 reports |
-| `iteration-2/` | P3-final iteration-2 reports |
-| `iteration-3/` | H15 P5b iteration-1 report |
-| `iteration-4/` | H15 fix-round report |
-| `iteration-5/` | N15 fix report |
-| `iteration-6/` | H16 P5c full §11.6 set, drive scenes and G12 |
-| `iteration-9/` | H17 D10/G12 merge with H18/H16; full 11-scene + cost reports |
+| `ITERATIONS.md` | the historical iteration log: failing metrics and root-cause hypotheses (its report files are no longer in the tree) |
 
 ## Iteration 10 — H17 D10/G12 merge on the H18/H16 base
+
+*Historical (2026-10).* The report files this section names (`iteration-*/report.json`) were run
+artifacts and were removed from the tree in commit 3978a27; the values below are what those runs
+recorded, not a current result, and support no present claim (01_decisions Q-E). Re-run the bench at a
+commit for evidence (ARCHITECTURE §11.5).
 
 `helper/h17` was merged onto H18/H16 `3c24925` at `b7ead0f`. The H17 D10
 relative sustained gate and D11 baseline-subtracted held gate are now the
 harness gates; H18 engine A–F, the H15/H16 scene set and the H16 assertion
-fix are preserved. The final combined report is `iteration-9/report.json` with
-`sourceRevision` `77cc8f9`; the old per-engine files are not certification
+fix are preserved. The final combined report was `iteration-9/report.json` (a run artifact, no longer in
+the tree) with `sourceRevision` `77cc8f9`; the old per-engine files are not certification
 inputs.
 
 Chromium, five runs, all 11 scenes and cost:
