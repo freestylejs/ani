@@ -1,0 +1,879 @@
+{
+ "schema": "ani-perf-scale/v1",
+ "generated": "2026-11-14T02:42:58.225Z",
+ "advisory": "Wall-clock columns are advisory (G4; host load recorded). Chromium thread time decides the envelope.",
+ "viewport": {
+  "width": 2560,
+  "height": 1440
+ },
+ "durationS": 2.5,
+ "defaults": {
+  "maxNodes": 300,
+  "maxParticipants": 2000
+ },
+ "budget": {
+  "throttle": 4,
+  "frameMs": 8,
+  "commitMs": 50
+ },
+ "envelope": {
+  "frameN": 1000,
+  "commitN": 600
+ },
+ "environments": [
+  {
+   "browser": "chromium 140.0.7339.16",
+   "os": "darwin arm64",
+   "load1": 28.39111328125
+  },
+  {
+   "browser": "webkit 26.0",
+   "os": "darwin arm64",
+   "load1": 37.27880859375
+  }
+ ],
+ "load1": [
+  28.6865234375,
+  51.5888671875
+ ],
+ "rows": [
+  {
+   "engine": "chromium",
+   "n": 100,
+   "variant": "default",
+   "maxNodes": 300,
+   "maxParticipants": 2000,
+   "tile": 40,
+   "pitch": 180,
+   "status": "ended",
+   "capStatus": "animates",
+   "lastMovers": 100,
+   "snapped": 0,
+   "reads": {
+    "rects": 200,
+    "offsets": 200,
+    "styles": 100,
+    "total": 500
+   },
+   "diagnostics": {},
+   "warnings": null,
+   "frames": 151,
+   "frameThreadP50": 0.232,
+   "frameThreadP95": 0.559,
+   "frameWallP95": 0.5,
+   "commitThreadMs": 2.288,
+   "commitWallMs": 2.2000000001862645,
+   "runs": 3
+  },
+  {
+   "engine": "chromium",
+   "n": 240,
+   "variant": "default",
+   "maxNodes": 300,
+   "maxParticipants": 2000,
+   "tile": 40,
+   "pitch": 120,
+   "status": "ended",
+   "capStatus": "animates",
+   "lastMovers": 240,
+   "snapped": 0,
+   "reads": {
+    "rects": 480,
+    "offsets": 480,
+    "styles": 240,
+    "total": 1200
+   },
+   "diagnostics": {},
+   "warnings": [
+    "ANI_DEV_LAYOUT_MOVER_HEADROOM"
+   ],
+   "frames": 151,
+   "frameThreadP50": 0.361,
+   "frameThreadP95": 0.546,
+   "frameWallP95": 0.5,
+   "commitThreadMs": 5.317,
+   "commitWallMs": 5.5,
+   "runs": 3
+  },
+  {
+   "engine": "chromium",
+   "n": 300,
+   "variant": "default",
+   "maxNodes": 300,
+   "maxParticipants": 2000,
+   "tile": 40,
+   "pitch": 106,
+   "status": "ended",
+   "capStatus": "animates",
+   "lastMovers": 300,
+   "snapped": 0,
+   "reads": {
+    "rects": 600,
+    "offsets": 600,
+    "styles": 300,
+    "total": 1500
+   },
+   "diagnostics": {},
+   "warnings": [
+    "ANI_DEV_LAYOUT_MOVER_HEADROOM"
+   ],
+   "frames": 151,
+   "frameThreadP50": 0.427,
+   "frameThreadP95": 0.648,
+   "frameWallP95": 0.599999999627471,
+   "commitThreadMs": 4.908,
+   "commitWallMs": 5.400000000372529,
+   "runs": 3
+  },
+  {
+   "engine": "chromium",
+   "n": 301,
+   "variant": "default",
+   "maxNodes": 300,
+   "maxParticipants": 2000,
+   "tile": 40,
+   "pitch": 106,
+   "status": "capped",
+   "capStatus": "mover-cap",
+   "lastMovers": 301,
+   "snapped": 301,
+   "reads": {
+    "rects": 602,
+    "offsets": 602,
+    "styles": 0,
+    "total": 1204
+   },
+   "diagnostics": {
+    "mover-cap": {
+     "count": 1,
+     "action": "snap",
+     "reason": null,
+     "movers": 301,
+     "maxNodes": 300,
+     "participants": 301
+    }
+   },
+   "warnings": [
+    "ANI_DEV_LAYOUT_MOVER_CAP"
+   ],
+   "frames": 0,
+   "frameThreadP50": null,
+   "frameThreadP95": null,
+   "frameWallP95": null,
+   "commitThreadMs": 3.262,
+   "commitWallMs": 2.5,
+   "runs": 3
+  },
+  {
+   "engine": "chromium",
+   "n": 301,
+   "variant": "raised",
+   "maxNodes": 301,
+   "maxParticipants": 2000,
+   "tile": 40,
+   "pitch": 106,
+   "status": "ended",
+   "capStatus": "animates",
+   "lastMovers": 301,
+   "snapped": 0,
+   "reads": {
+    "rects": 602,
+    "offsets": 602,
+    "styles": 301,
+    "total": 1505
+   },
+   "diagnostics": {},
+   "warnings": null,
+   "frames": 151,
+   "frameThreadP50": 0.456,
+   "frameThreadP95": 0.69,
+   "frameWallP95": 0.7000000001862645,
+   "commitThreadMs": 5.405,
+   "commitWallMs": 5.7000000001862645,
+   "runs": 3
+  },
+  {
+   "engine": "chromium",
+   "n": 600,
+   "variant": "default",
+   "maxNodes": 300,
+   "maxParticipants": 2000,
+   "tile": 40,
+   "pitch": 75,
+   "status": "capped",
+   "capStatus": "mover-cap",
+   "lastMovers": 600,
+   "snapped": 600,
+   "reads": {
+    "rects": 1200,
+    "offsets": 1200,
+    "styles": 0,
+    "total": 2400
+   },
+   "diagnostics": {
+    "mover-cap": {
+     "count": 1,
+     "action": "snap",
+     "reason": null,
+     "movers": 600,
+     "maxNodes": 300,
+     "participants": 600
+    }
+   },
+   "warnings": null,
+   "frames": 0,
+   "frameThreadP50": null,
+   "frameThreadP95": null,
+   "frameWallP95": null,
+   "commitThreadMs": 5,
+   "commitWallMs": 4.2999999998137355,
+   "runs": 3
+  },
+  {
+   "engine": "chromium",
+   "n": 600,
+   "variant": "raised",
+   "maxNodes": 600,
+   "maxParticipants": 2000,
+   "tile": 40,
+   "pitch": 75,
+   "status": "ended",
+   "capStatus": "animates",
+   "lastMovers": 600,
+   "snapped": 0,
+   "reads": {
+    "rects": 1200,
+    "offsets": 1200,
+    "styles": 600,
+    "total": 3000
+   },
+   "diagnostics": {},
+   "warnings": null,
+   "frames": 151,
+   "frameThreadP50": 0.767,
+   "frameThreadP95": 1.04,
+   "frameWallP95": 1,
+   "commitThreadMs": 9.185,
+   "commitWallMs": 9.299999999813735,
+   "runs": 3
+  },
+  {
+   "engine": "chromium",
+   "n": 1000,
+   "variant": "default",
+   "maxNodes": 300,
+   "maxParticipants": 2000,
+   "tile": 40,
+   "pitch": 60,
+   "status": "capped",
+   "capStatus": "mover-cap",
+   "lastMovers": 1000,
+   "snapped": 1000,
+   "reads": {
+    "rects": 2000,
+    "offsets": 2000,
+    "styles": 0,
+    "total": 4000
+   },
+   "diagnostics": {
+    "mover-cap": {
+     "count": 1,
+     "action": "snap",
+     "reason": null,
+     "movers": 1000,
+     "maxNodes": 300,
+     "participants": 1000
+    }
+   },
+   "warnings": null,
+   "frames": 0,
+   "frameThreadP50": null,
+   "frameThreadP95": null,
+   "frameWallP95": null,
+   "commitThreadMs": 6.496,
+   "commitWallMs": 5.400000000372529,
+   "runs": 3
+  },
+  {
+   "engine": "chromium",
+   "n": 1000,
+   "variant": "raised",
+   "maxNodes": 1000,
+   "maxParticipants": 2000,
+   "tile": 40,
+   "pitch": 60,
+   "status": "ended",
+   "capStatus": "animates",
+   "lastMovers": 1000,
+   "snapped": 0,
+   "reads": {
+    "rects": 2000,
+    "offsets": 2000,
+    "styles": 1000,
+    "total": 5000
+   },
+   "diagnostics": {},
+   "warnings": null,
+   "frames": 151,
+   "frameThreadP50": 1.067,
+   "frameThreadP95": 1.798,
+   "frameWallP95": 1.7999999998137355,
+   "commitThreadMs": 13.571,
+   "commitWallMs": 13.599999999627471,
+   "runs": 3
+  },
+  {
+   "engine": "chromium",
+   "n": 2000,
+   "variant": "default",
+   "maxNodes": 300,
+   "maxParticipants": 2000,
+   "tile": 34,
+   "pitch": 42,
+   "status": "capped",
+   "capStatus": "mover-cap",
+   "lastMovers": 2000,
+   "snapped": 2000,
+   "reads": {
+    "rects": 4000,
+    "offsets": 4000,
+    "styles": 0,
+    "total": 8000
+   },
+   "diagnostics": {
+    "mover-cap": {
+     "count": 1,
+     "action": "snap",
+     "reason": null,
+     "movers": 2000,
+     "maxNodes": 300,
+     "participants": 2000
+    }
+   },
+   "warnings": [
+    "ANI_DEV_LAYOUT_MOVER_CAP"
+   ],
+   "frames": 0,
+   "frameThreadP50": null,
+   "frameThreadP95": null,
+   "frameWallP95": null,
+   "commitThreadMs": 13.812,
+   "commitWallMs": 12.599999999627471,
+   "runs": 3
+  },
+  {
+   "engine": "chromium",
+   "n": 2000,
+   "variant": "raised",
+   "maxNodes": 2000,
+   "maxParticipants": 2000,
+   "tile": 34,
+   "pitch": 42,
+   "status": "ended",
+   "capStatus": "animates",
+   "lastMovers": 2000,
+   "snapped": 0,
+   "reads": {
+    "rects": 4000,
+    "offsets": 4000,
+    "styles": 2000,
+    "total": 10000
+   },
+   "diagnostics": {},
+   "warnings": null,
+   "frames": 151,
+   "frameThreadP50": 2.082,
+   "frameThreadP95": 3.093,
+   "frameWallP95": 3,
+   "commitThreadMs": 25.769,
+   "commitWallMs": 26.200000000186265,
+   "runs": 3
+  },
+  {
+   "engine": "chromium",
+   "n": 2001,
+   "variant": "default",
+   "maxNodes": 300,
+   "maxParticipants": 2000,
+   "tile": 34,
+   "pitch": 42,
+   "status": "capped",
+   "capStatus": "participant-cap",
+   "lastMovers": 0,
+   "snapped": 2001,
+   "reads": {
+    "rects": 0,
+    "offsets": 0,
+    "styles": 0,
+    "total": 0
+   },
+   "diagnostics": {
+    "participant-cap": {
+     "count": 1,
+     "action": "snap",
+     "reason": null,
+     "movers": 0,
+     "maxNodes": 300,
+     "participants": 2001
+    }
+   },
+   "warnings": [
+    "ANI_DEV_LAYOUT_PARTICIPANT_CAP"
+   ],
+   "frames": 0,
+   "frameThreadP50": null,
+   "frameThreadP95": null,
+   "frameWallP95": null,
+   "commitThreadMs": 3.356,
+   "commitWallMs": 1.8999999994412065,
+   "runs": 3
+  },
+  {
+   "engine": "chromium",
+   "n": 2001,
+   "variant": "raised",
+   "maxNodes": 2001,
+   "maxParticipants": 2001,
+   "tile": 34,
+   "pitch": 42,
+   "status": "ended",
+   "capStatus": "animates",
+   "lastMovers": 2001,
+   "snapped": 0,
+   "reads": {
+    "rects": 4002,
+    "offsets": 4002,
+    "styles": 2001,
+    "total": 10005
+   },
+   "diagnostics": {},
+   "warnings": null,
+   "frames": 152,
+   "frameThreadP50": 1.969,
+   "frameThreadP95": 2.716,
+   "frameWallP95": 2.7000000001862645,
+   "commitThreadMs": 25.111,
+   "commitWallMs": 26.5,
+   "runs": 3
+  },
+  {
+   "engine": "webkit",
+   "n": 100,
+   "variant": "default",
+   "maxNodes": 300,
+   "maxParticipants": 2000,
+   "tile": 40,
+   "pitch": 180,
+   "status": "ended",
+   "capStatus": "animates",
+   "lastMovers": 100,
+   "snapped": 0,
+   "reads": {
+    "rects": 200,
+    "offsets": 200,
+    "styles": 200,
+    "total": 600
+   },
+   "diagnostics": {},
+   "warnings": null,
+   "frames": 151,
+   "frameThreadP50": null,
+   "frameThreadP95": null,
+   "frameWallP95": 1,
+   "commitThreadMs": null,
+   "commitWallMs": 4,
+   "runs": 3
+  },
+  {
+   "engine": "webkit",
+   "n": 240,
+   "variant": "default",
+   "maxNodes": 300,
+   "maxParticipants": 2000,
+   "tile": 40,
+   "pitch": 120,
+   "status": "ended",
+   "capStatus": "animates",
+   "lastMovers": 240,
+   "snapped": 0,
+   "reads": {
+    "rects": 480,
+    "offsets": 480,
+    "styles": 480,
+    "total": 1440
+   },
+   "diagnostics": {},
+   "warnings": [
+    "ANI_DEV_LAYOUT_MOVER_HEADROOM"
+   ],
+   "frames": 152,
+   "frameThreadP50": null,
+   "frameThreadP95": null,
+   "frameWallP95": 1.0000000000002274,
+   "commitThreadMs": null,
+   "commitWallMs": 5.000000000000057,
+   "runs": 3
+  },
+  {
+   "engine": "webkit",
+   "n": 300,
+   "variant": "default",
+   "maxNodes": 300,
+   "maxParticipants": 2000,
+   "tile": 40,
+   "pitch": 106,
+   "status": "ended",
+   "capStatus": "animates",
+   "lastMovers": 300,
+   "snapped": 0,
+   "reads": {
+    "rects": 600,
+    "offsets": 600,
+    "styles": 600,
+    "total": 1800
+   },
+   "diagnostics": {},
+   "warnings": [
+    "ANI_DEV_LAYOUT_MOVER_HEADROOM"
+   ],
+   "frames": 151,
+   "frameThreadP50": null,
+   "frameThreadP95": null,
+   "frameWallP95": 1.0000000000002274,
+   "commitThreadMs": null,
+   "commitWallMs": 7,
+   "runs": 3
+  },
+  {
+   "engine": "webkit",
+   "n": 301,
+   "variant": "default",
+   "maxNodes": 300,
+   "maxParticipants": 2000,
+   "tile": 40,
+   "pitch": 106,
+   "status": "capped",
+   "capStatus": "mover-cap",
+   "lastMovers": 301,
+   "snapped": 301,
+   "reads": {
+    "rects": 602,
+    "offsets": 602,
+    "styles": 0,
+    "total": 1204
+   },
+   "diagnostics": {
+    "mover-cap": {
+     "count": 1,
+     "action": "snap",
+     "reason": null,
+     "movers": 301,
+     "maxNodes": 300,
+     "participants": 301
+    }
+   },
+   "warnings": [
+    "ANI_DEV_LAYOUT_MOVER_CAP"
+   ],
+   "frames": 0,
+   "frameThreadP50": null,
+   "frameThreadP95": null,
+   "frameWallP95": null,
+   "commitThreadMs": null,
+   "commitWallMs": 2,
+   "runs": 3
+  },
+  {
+   "engine": "webkit",
+   "n": 301,
+   "variant": "raised",
+   "maxNodes": 301,
+   "maxParticipants": 2000,
+   "tile": 40,
+   "pitch": 106,
+   "status": "ended",
+   "capStatus": "animates",
+   "lastMovers": 301,
+   "snapped": 0,
+   "reads": {
+    "rects": 602,
+    "offsets": 602,
+    "styles": 602,
+    "total": 1806
+   },
+   "diagnostics": {},
+   "warnings": null,
+   "frames": 151,
+   "frameThreadP50": null,
+   "frameThreadP95": null,
+   "frameWallP95": 1.0000000000002274,
+   "commitThreadMs": null,
+   "commitWallMs": 6,
+   "runs": 3
+  },
+  {
+   "engine": "webkit",
+   "n": 600,
+   "variant": "default",
+   "maxNodes": 300,
+   "maxParticipants": 2000,
+   "tile": 40,
+   "pitch": 75,
+   "status": "capped",
+   "capStatus": "mover-cap",
+   "lastMovers": 600,
+   "snapped": 600,
+   "reads": {
+    "rects": 1200,
+    "offsets": 1200,
+    "styles": 0,
+    "total": 2400
+   },
+   "diagnostics": {
+    "mover-cap": {
+     "count": 1,
+     "action": "snap",
+     "reason": null,
+     "movers": 600,
+     "maxNodes": 300,
+     "participants": 600
+    }
+   },
+   "warnings": null,
+   "frames": 0,
+   "frameThreadP50": null,
+   "frameThreadP95": null,
+   "frameWallP95": null,
+   "commitThreadMs": null,
+   "commitWallMs": 5,
+   "runs": 3
+  },
+  {
+   "engine": "webkit",
+   "n": 600,
+   "variant": "raised",
+   "maxNodes": 600,
+   "maxParticipants": 2000,
+   "tile": 40,
+   "pitch": 75,
+   "status": "ended",
+   "capStatus": "animates",
+   "lastMovers": 600,
+   "snapped": 0,
+   "reads": {
+    "rects": 1200,
+    "offsets": 1200,
+    "styles": 1200,
+    "total": 3600
+   },
+   "diagnostics": {},
+   "warnings": null,
+   "frames": 152,
+   "frameThreadP50": null,
+   "frameThreadP95": null,
+   "frameWallP95": 2,
+   "commitThreadMs": null,
+   "commitWallMs": 9.999999999999943,
+   "runs": 3
+  },
+  {
+   "engine": "webkit",
+   "n": 1000,
+   "variant": "default",
+   "maxNodes": 300,
+   "maxParticipants": 2000,
+   "tile": 40,
+   "pitch": 60,
+   "status": "capped",
+   "capStatus": "mover-cap",
+   "lastMovers": 1000,
+   "snapped": 1000,
+   "reads": {
+    "rects": 2000,
+    "offsets": 2000,
+    "styles": 0,
+    "total": 4000
+   },
+   "diagnostics": {
+    "mover-cap": {
+     "count": 1,
+     "action": "snap",
+     "reason": null,
+     "movers": 1000,
+     "maxNodes": 300,
+     "participants": 1000
+    }
+   },
+   "warnings": null,
+   "frames": 0,
+   "frameThreadP50": null,
+   "frameThreadP95": null,
+   "frameWallP95": null,
+   "commitThreadMs": null,
+   "commitWallMs": 6.999999999999972,
+   "runs": 3
+  },
+  {
+   "engine": "webkit",
+   "n": 1000,
+   "variant": "raised",
+   "maxNodes": 1000,
+   "maxParticipants": 2000,
+   "tile": 40,
+   "pitch": 60,
+   "status": "ended",
+   "capStatus": "animates",
+   "lastMovers": 1000,
+   "snapped": 0,
+   "reads": {
+    "rects": 2000,
+    "offsets": 2000,
+    "styles": 2000,
+    "total": 6000
+   },
+   "diagnostics": {},
+   "warnings": null,
+   "frames": 150,
+   "frameThreadP50": null,
+   "frameThreadP95": null,
+   "frameWallP95": 2.0000000000004547,
+   "commitThreadMs": null,
+   "commitWallMs": 26,
+   "runs": 3
+  },
+  {
+   "engine": "webkit",
+   "n": 2000,
+   "variant": "default",
+   "maxNodes": 300,
+   "maxParticipants": 2000,
+   "tile": 34,
+   "pitch": 42,
+   "status": "capped",
+   "capStatus": "mover-cap",
+   "lastMovers": 2000,
+   "snapped": 2000,
+   "reads": {
+    "rects": 4000,
+    "offsets": 4000,
+    "styles": 0,
+    "total": 8000
+   },
+   "diagnostics": {
+    "mover-cap": {
+     "count": 1,
+     "action": "snap",
+     "reason": null,
+     "movers": 2000,
+     "maxNodes": 300,
+     "participants": 2000
+    }
+   },
+   "warnings": [
+    "ANI_DEV_LAYOUT_MOVER_CAP"
+   ],
+   "frames": 0,
+   "frameThreadP50": null,
+   "frameThreadP95": null,
+   "frameWallP95": null,
+   "commitThreadMs": null,
+   "commitWallMs": 26,
+   "runs": 3
+  },
+  {
+   "engine": "webkit",
+   "n": 2000,
+   "variant": "raised",
+   "maxNodes": 2000,
+   "maxParticipants": 2000,
+   "tile": 34,
+   "pitch": 42,
+   "status": "ended",
+   "capStatus": "animates",
+   "lastMovers": 2000,
+   "snapped": 0,
+   "reads": {
+    "rects": 4000,
+    "offsets": 4000,
+    "styles": 4000,
+    "total": 12000
+   },
+   "diagnostics": {},
+   "warnings": null,
+   "frames": 107,
+   "frameThreadP50": null,
+   "frameThreadP95": null,
+   "frameWallP95": 5,
+   "commitThreadMs": null,
+   "commitWallMs": 32,
+   "runs": 3
+  },
+  {
+   "engine": "webkit",
+   "n": 2001,
+   "variant": "default",
+   "maxNodes": 300,
+   "maxParticipants": 2000,
+   "tile": 34,
+   "pitch": 42,
+   "status": "capped",
+   "capStatus": "participant-cap",
+   "lastMovers": 0,
+   "snapped": 2001,
+   "reads": {
+    "rects": 0,
+    "offsets": 0,
+    "styles": 0,
+    "total": 0
+   },
+   "diagnostics": {
+    "participant-cap": {
+     "count": 1,
+     "action": "snap",
+     "reason": null,
+     "movers": 0,
+     "maxNodes": 300,
+     "participants": 2001
+    }
+   },
+   "warnings": [
+    "ANI_DEV_LAYOUT_PARTICIPANT_CAP"
+   ],
+   "frames": 0,
+   "frameThreadP50": null,
+   "frameThreadP95": null,
+   "frameWallP95": null,
+   "commitThreadMs": null,
+   "commitWallMs": 2,
+   "runs": 3
+  },
+  {
+   "engine": "webkit",
+   "n": 2001,
+   "variant": "raised",
+   "maxNodes": 2001,
+   "maxParticipants": 2001,
+   "tile": 34,
+   "pitch": 42,
+   "status": "ended",
+   "capStatus": "animates",
+   "lastMovers": 2001,
+   "snapped": 0,
+   "reads": {
+    "rects": 4002,
+    "offsets": 4002,
+    "styles": 4002,
+    "total": 12006
+   },
+   "diagnostics": {},
+   "warnings": null,
+   "frames": 107,
+   "frameThreadP50": null,
+   "frameThreadP95": null,
+   "frameWallP95": 5,
+   "commitThreadMs": null,
+   "commitWallMs": 32,
+   "runs": 3
+  }
+ ]
+}

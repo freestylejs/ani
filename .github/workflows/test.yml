@@ -44,6 +44,13 @@ jobs:
       - name: Verify
         run: pnpm test:ci
 
+      # bench/perf: the decision rules (scale envelope, A/B gate) and the published
+      # scale curve, which must keep the default maxNodes within its throttled budget
+      - name: Layout perf bench rules
+        run: |
+          pnpm exec tsc -p bench/perf/tsconfig.json --noEmit
+          node --test bench/perf/*.test.ts
+
       # react >= 18 is a supported peer: the react package's tests on 18.3.1 too
       - name: React 18.3
         run: pnpm test:react18

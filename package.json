@@ -22,7 +22,7 @@
         "test:release": "node --test tests/release/contract.test.ts",
         "test:bench": "node --test bench/browser/budget.test.ts",
         "test:ci": "pnpm check && pnpm test:spec && pnpm test:source-link && pnpm ts:typecheck && pnpm build && pnpm test:coverage && pnpm test:bench-layout && pnpm test:browser-harness && pnpm test:release",
-        "ts:typecheck": "turbo run ts:typecheck && tsc -p tests/browser/tsconfig.json --noEmit && tsc -p bench/layout/tsconfig.json --noEmit",
+        "ts:typecheck": "turbo run ts:typecheck && tsc -p tests/browser/tsconfig.json --noEmit && tsc -p bench/layout/tsconfig.json --noEmit && tsc -p bench/perf/tsconfig.json --noEmit",
         "ts:perf": "rimraf ts-perf && tsc --noEmit --generateTrace ts-perf",
         "lint": "biome lint --write",
         "format": "biome format --write",
