@@ -890,7 +890,7 @@ interface LayoutDrive { take(element: HTMLElement): LayoutDriveHandle }
 
 | Result | When |
 |---|---|
-| `'ended'` | The landing track settled at the element's layout, or landed at once (reduced motion `'jump'`, a reduced no-fit, an explicit zero-duration jump). |
+| `'ended'` | The landing track settled at the element's layout, or landed at once (reduced motion `'jump'`, a reduced no-fit, an explicit zero-duration jump, or nothing to land: a zero velocity with the presented origin and size at A's within the hold tolerances and no descendant residual running, which restores the element in the `release()` task). |
 | `'interrupted'` | A later flush retargeted the landing, or a new `take()` caught it. |
 | `'invalidated'` | The hold ended without landing (an invalidating event of the table below: unsupported geometry, the kill switch, removal or unmount, `finish`, a handoff that made it a follower, a cap or an abort); the element is at its layout. |
 | `'disposed'` | The scope was disposed. |

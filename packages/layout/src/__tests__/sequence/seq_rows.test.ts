@@ -283,6 +283,18 @@ describe('sequence regression rows', () => {
             ['f60'],
             ['f60'],
         ]))
+    // F18 (a harness defect): a cancel with nothing to land ends at once
+    // and restores in its task, so the handoff takes the restored box as B
+    it('SEQ-F18: a resize in place, a cancel that lands at once, then a handoff takes the node at rest', () =>
+        row('K3', [
+            ['take', 'L0'],
+            ['f60'],
+            ['c.resize', 'L0'],
+            ['cancel', 'L0'],
+            ['capture'],
+            ['handoff', 'L0'],
+            ['flush'],
+        ]))
 })
 
 describe('oracle independence', () => {

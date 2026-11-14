@@ -4,7 +4,7 @@
  * recognized precisely, so the generated tiers stay a gate for everything
  * else, and each keeps an `it.fails` row in `seq_rows.test.ts` that turns red
  * the day the engine is fixed; its row then moves to the regression rows and
- * its entry leaves this list (F1–F12, F14 and F17 did; F13 was a harness defect).
+ * its entry leaves this list (F1–F12, F14 and F17 did; F13 and F18 were harness defects).
  */
 import type { ContextId, Op, Violation } from './types'
 
@@ -21,43 +21,6 @@ export interface Finding {
 }
 
 export const FINDINGS: readonly Finding[] = [
-    {
-        id: 'F18',
-        summary:
-            "a held lead's own resize in place, then cancel (or release) and a handoff before the next flush: the engine takes the handoff's B from the new layout box, not the last painted box (§4.5). With no frame between, L1p starts 29 px right of where L0p was last painted and L1 58 px narrower than L0's painted box; with one frame of the landing between (seed 2146), the engine paints the same frame and misses the landing's painted box by 1.2–3.9 px. The engine's output does not change with the frame, so B ignores what was painted. Same numbers on 2cc1395 and on p2f 8b69c5d",
-        ctx: 'K3',
-        ops: [
-            ['take', 'L0'],
-            ['f60'],
-            ['c.resize', 'L0'],
-            ['cancel', 'L0'],
-            ['capture'],
-            ['handoff', 'L0'],
-            ['flush'],
-        ],
-        invariant: 'I2',
-        matches(ops, v) {
-            if (v.invariant !== 'I2' || !v.detail.startsWith('handoff '))
-                return false
-            // before the handoff, back to the last flush or take: a release or cancel after an own resize
-            for (let i = 0; i < ops.length && i <= v.at; i++) {
-                if (ops[i]![0] !== 'handoff') continue
-                let released = false
-                for (let j = i - 1; j >= 0; j--) {
-                    const op = ops[j]!
-                    if (op[0] === 'flush' || op[0] === 'take') break
-                    if (op[0] === 'release' || op[0] === 'cancel')
-                        released = true
-                    if (
-                        released &&
-                        (op[0] === 'c.resize' || op[0] === 'c.centred')
-                    )
-                        return true
-                }
-            }
-            return false
-        },
-    },
     {
         id: 'F16',
         summary:

@@ -144,6 +144,11 @@ interface Drive {
      * A zero-distance, zero-velocity release or cancel lands at once.
      */
     releasedMoving: boolean
+    /**
+     * The completion resolved `'ended'` in the release's own task: there was
+     * nothing to land, and the node is at rest from that task on (§5.10).
+     */
+    landedAtOnce: boolean
 }
 
 interface Check {
@@ -1011,6 +1016,7 @@ export async function runSequence(
                     deadline: Number.POSITIVE_INFINITY,
                     releasedFrame: -1,
                     releasedMoving: false,
+                    landedAtOnce: false,
                 })
                 if (world.mode === 'snap') {
                     allowed.runtime = true
@@ -1039,8 +1045,12 @@ export async function runSequence(
                 const d = drives.get(target!)!
                 const v =
                     name === 'cancel' ? { x: 0, y: 0 } : RELEASE_V[arg ?? 0]!
-                if (name === 'cancel') d.handle.cancel()
-                else d.handle.release(v)
+                let ended = false
+                void (
+                    name === 'cancel' ? d.handle.cancel() : d.handle.release(v)
+                ).then((result) => {
+                    ended = result === 'ended'
+                })
                 d.expect = 'terminal'
                 d.deadline = landingDeadline(target!, v)
                 d.releasedFrame = frames
@@ -1089,6 +1099,42 @@ export async function runSequence(
                     state !== (name === 'cancel' ? 'cancelled' : 'released')
                 )
                     fail('I6', it.name, `${name}: handle ${state}`)
+                d.landedAtOnce = ended
+                if (
+                    ended &&
+                    world.mode === 'animate' &&
+                    !world.reduced &&
+                    !world.hidden
+                ) {
+                    // nothing to land: a zero velocity with the presented
+                    // origin already at A's (§5.10). The node rests at its
+                    // layout from this task, restored here: that is what the
+                    // next paint shows, for it and its riders
+                    const from = lastPainted.get(it.name)
+                    const a = centre(it.layout)
+                    if (from) {
+                        const o = centre(from)
+                        const e = Math.max(
+                            Math.abs(o.x - a.x),
+                            Math.abs(o.y - a.y)
+                        )
+                        if (Math.hypot(v.x, v.y) > 0 || e > ORIGIN_TOL)
+                            fail(
+                                'I2',
+                                it.name,
+                                `${name}(${v.x},${v.y}) landed at once ${e.toFixed(3)} px from the painted origin`
+                            )
+                    }
+                    // (no residual runs either: the oracle knows the
+                    // subtree is at rest, so it is not marked busy)
+                    for (const q of items.values()) {
+                        if (q !== it && q.spec.parent !== it.name) continue
+                        segments.delete(q.name)
+                        for (let i = checks.length - 1; i >= 0; i--)
+                            if (checks[i]!.name === q.name) checks.splice(i, 1)
+                        lastPainted.set(q.name, platform.painted(q.el, root))
+                    }
+                }
                 return
             }
             case 'exit': {
@@ -1107,8 +1153,13 @@ export async function runSequence(
                 const releasing = drives.get(it.name)
                 handoffFrom = {
                     name: it.name,
+                    // a landing that ended at once left a node at rest
                     released:
-                        releasing && wasHold === 'landing' ? releasing : null,
+                        releasing &&
+                        wasHold === 'landing' &&
+                        !releasing.landedAtOnce
+                            ? releasing
+                            : null,
                     segments: new Map(segments),
                     // before departs() marks the departing subtree busy
                     busy: new Map(busyUntil),
