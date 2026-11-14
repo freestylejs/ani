@@ -16,6 +16,7 @@ import {
 } from '@freestylejs/ani-layout'
 import { createManualClock } from '../../../../core/src/testing/index'
 import { settleOracle } from '../oracle'
+import { EventLedger } from './events'
 import {
     createWorld,
     heldAncestor,
@@ -443,53 +444,50 @@ export async function runSequence(
     }
 
     // ── observation ──────────────────────────────────────────────────────
-    const allowed = { runtime: false, geometry: false }
+    /** I7: the events each op must produce, predicted from the model (design note §4). */
+    const ledger = new EventLedger()
+    /** The scene root was scaled when the open capture read it. */
+    let scaledAtCapture = false
+    /** Participants whose ANI_DEV_LAYOUT_UNSUPPORTED printed (once per element), or may have. */
+    const warnedUnsupported = new Set<string>()
+    const maybeWarnedUnsupported = new Set<string>()
 
     function drainEvents(context: string): void {
         const messages = platform.messages()
-        for (const message of messages) {
-            log.push(`warn ${message.slice(0, 60)}`)
-            if (
-                allowed.geometry &&
-                (message.includes('ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM') ||
-                    message.includes('ANI_DEV_LAYOUT_UNSUPPORTED'))
-            )
-                continue
-            fail('I7', '-', `${context}: warning ${message.slice(0, 160)}`)
-        }
-        const events = diagnostics.splice(0)
-        for (const event of events) {
+        for (const message of messages) log.push(`warn ${message.slice(0, 60)}`)
+        const observed: { code: string; subject: string }[] = []
+        for (const event of diagnostics.splice(0)) {
             const subject = event.element?.getAttribute('data-seq') ?? '-'
             log.push(`diag ${event.code} ${subject}`)
-            if (event.code === 'runtime-disabled' && allowed.runtime) continue
-            if (event.code === 'unsupported-geometry' && allowed.geometry)
-                continue
             if (
                 event.code === 'capture-less-flush' ||
                 event.code === 'capture-aged'
             )
                 fail('I4', subject, `${context}: ${event.code}`)
-            fail(
-                'I7',
-                subject,
-                `${context}: diagnostic ${event.code}${
-                    event.error
-                        ? ` (${String(event.error).slice(0, 200)} ${String(
-                              (event.error as Error)?.stack ?? ''
-                          )
-                              .split('\n')
-                              .filter(
-                                  (l) =>
-                                      l.includes('scope.ts') ||
-                                      l.includes('solve') ||
-                                      l.includes('plan')
-                              )
-                              .slice(0, 6)
-                              .join(' | ')})`
-                        : ''
-                }`
-            )
+            if (event.error) {
+                // an abort: never predicted, reported with its stack
+                fail(
+                    'I7',
+                    subject,
+                    `${context}: diagnostic ${event.code} (${String(event.error).slice(0, 200)} ${String(
+                        (event.error as Error)?.stack ?? ''
+                    )
+                        .split('\n')
+                        .filter(
+                            (l) =>
+                                l.includes('scope.ts') ||
+                                l.includes('solve') ||
+                                l.includes('plan')
+                        )
+                        .slice(0, 6)
+                        .join(' | ')})`
+                )
+                continue
+            }
+            observed.push({ code: event.code, subject })
         }
+        for (const failure of ledger.settle(messages, observed))
+            fail('I7', failure.subject, `${context}: ${failure.detail}`)
     }
 
     function styleMap(el: HTMLElement): Map<string, string> {
@@ -821,6 +819,67 @@ export async function runSequence(
     /** Frames drawn since each take (a painted hold, §4.5). */
     const takenAt = new Map<string, number>()
 
+    /**
+     * The events a flush must report (I7), from its movers. Under the scaled
+     * root a mover snaps `'unsupported'` with one `unsupported-geometry`, and
+     * the element's first such snap prints one ANI_DEV_LAYOUT_UNSUPPORTED
+     * (§4.2, §7.5); under the kill switch a mover reports `runtime-disabled`
+     * once (§7.2). A measured node whose drawn box changed between the capture
+     * and the flush is a mover: every node when the root's scale toggled in
+     * between, else a node whose layout moved. A node whose `layoutKey`
+     * changed is a fresh baseline and plans nothing (§4.7). Whether another
+     * node plans a track (a nested node, a pair, a node a degradation meets) is
+     * the planner's to decide: it may report, at most once.
+     */
+    function predictFlushEvents(before: Map<string, Box> | null): void {
+        const connected = [...items.values()].filter((it) => it.el.isConnected)
+        const scaled = world.scaled || scaledAtCapture
+        const toggled = world.scaled !== scaledAtCapture
+        const snap = world.mode === 'snap'
+        const code = scaled ? 'unsupported-geometry' : 'runtime-disabled'
+        if (!scaled && !snap) return
+        let fresh = 0
+        let maybe = 0
+        for (const it of connected) {
+            const p = world.ps.get(it.name)
+            const old = before?.get(it.name)
+            const measured =
+                p !== undefined &&
+                !p.departing &&
+                old !== undefined &&
+                !keyed.has(it.name)
+            const moved = measured && (toggled || diff(old, it.layout) > 0.5)
+            const definite =
+                moved &&
+                it.spec.parent === null &&
+                // one cause decides the code; both are the planner's precedence
+                scaled !== snap &&
+                !world.reduced &&
+                !world.hidden
+            const possible =
+                !keyed.has(it.name) &&
+                (!measured || toggled || diff(old!, it.layout) > 1e-6)
+            if (definite) ledger.diagnostic(code, it.name)
+            else if (possible || snap) ledger.maybeDiagnostic(code, it.name)
+            else continue
+            if (!scaled || warnedUnsupported.has(it.name)) continue
+            if (definite && !maybeWarnedUnsupported.has(it.name)) {
+                fresh += 1
+                warnedUnsupported.add(it.name)
+            } else {
+                maybe += 1
+                maybeWarnedUnsupported.add(it.name)
+            }
+        }
+        if (scaled)
+            ledger.warning('ANI_DEV_LAYOUT_UNSUPPORTED', fresh, fresh + maybe)
+        // under the kill switch with the scaled root, which of the two reasons
+        // a mover reports is the planner's precedence: either, at most once
+        if (scaled && snap)
+            for (const it of connected)
+                ledger.maybeDiagnostic('runtime-disabled', it.name)
+    }
+
     async function exec(op: Op): Promise<void> {
         const [name, target, arg] = op
         const p: PModel | undefined = target ? world.ps.get(target) : undefined
@@ -838,6 +897,7 @@ export async function runSequence(
                             platform.painted(it.el, root)
                         )
                 group.capture()
+                scaledAtCapture = world.scaled
                 commitBefore = new Map(
                     [...items].map(([n, it]) => [n, it.layout])
                 )
@@ -845,6 +905,7 @@ export async function runSequence(
                 return
             case 'flush': {
                 relayout()
+                predictFlushEvents(commitBefore)
                 const before = commitBefore
                 commitBefore = null
                 const paintedNow = capturePainted ?? new Map<string, Box>()
@@ -1018,19 +1079,9 @@ export async function runSequence(
                     releasedMoving: false,
                     landedAtOnce: false,
                 })
-                if (world.mode === 'snap') {
-                    allowed.runtime = true
-                    await platform.settle()
-                    const events = diagnostics.filter(
-                        (e) => e.code === 'runtime-disabled'
-                    )
-                    if (events.length === 0)
-                        fail(
-                            'I7',
-                            it.name,
-                            'take under snap emitted no runtime-disabled'
-                        )
-                }
+                // a take under the kill switch reports its element (§5.10)
+                if (world.mode === 'snap')
+                    ledger.diagnostic('runtime-disabled', it.name)
                 return
             }
             case 'move': {
@@ -1231,7 +1282,23 @@ export async function runSequence(
                 disturb()
                 layoutRuntime.setMode(world.mode)
                 if (world.mode === 'snap') {
-                    allowed.runtime = true
+                    // setMode('snap') reports every live mover once (§7.2): a
+                    // live hold is one, and so is a node on a running oracle
+                    // segment (its track is live); another track or a fade
+                    // may have ended
+                    const live = new Set(
+                        [...drives.values()]
+                            .filter((d) => d.expect === 'held')
+                            .map((d) => d.name)
+                    )
+                    for (const [name, seg] of segments)
+                        if (running(seg, mc.now)) live.add(name)
+                    for (const it of items.values()) {
+                        if (!it.el.isConnected) continue
+                        if (live.has(it.name))
+                            ledger.diagnostic('runtime-disabled', it.name)
+                        else ledger.maybeDiagnostic('runtime-disabled', it.name)
+                    }
                     for (const d of drives.values()) {
                         if (d.expect === 'held') d.expect = 'invalidated'
                     }
@@ -1256,7 +1323,6 @@ export async function runSequence(
             case 'scale':
                 disturb()
                 scaled = world.scaled
-                allowed.geometry = true
                 root.style.scale = scaled ? '0.8' : ''
                 // the held read's support check fails under the unowned map (§5.10)
                 for (const d of drives.values())
@@ -1491,13 +1557,6 @@ export async function runSequence(
             }
             await platform.settle()
             drainEvents(`op ${i} ${JSON.stringify(op)}`)
-            if (
-                !isFrame &&
-                op[0] !== 'capture' &&
-                op[0] !== 'kill' &&
-                world.mode === 'animate'
-            )
-                allowed.runtime = world.mode !== 'animate'
         }
         // settle: run to idle (removing exited presences in a commit)
         at = ops.length

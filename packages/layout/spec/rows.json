@@ -2994,7 +2994,7 @@
     {
         "id": "§7.2-03",
         "section": "7.2",
-        "quote": "| `unsupported-geometry` | The support check failed (§4.2) | `snap` |",
+        "quote": "| `unsupported-geometry` | The support check failed (§4.2); one event per participant it snaps | `snap` |",
         "rows": [
             {
                 "vitest": "packages/layout/src/__tests__/flush_view.test.ts",
@@ -3058,7 +3058,7 @@
     {
         "id": "§7.2-08",
         "section": "7.2",
-        "quote": "| `runtime-disabled` | A flush's movers or a `take` met mode `'snap'` | `snap` |",
+        "quote": "| `runtime-disabled` | A flush's movers or a `take` met mode `'snap'`: one event per mover (and per live mover at `setMode('snap')`), or the taken element | `snap` |",
         "rows": [
             {
                 "vitest": "packages/layout/src/__tests__/runtime.test.ts",
