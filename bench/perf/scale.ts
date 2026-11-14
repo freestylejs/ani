@@ -11,6 +11,7 @@
 //
 //   node bench/perf/scale.ts [--engine chromium|webkit]… [--runs 3] [--n 300]…
 //                            [--out bench/perf/curve.json]
+import { spawnSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { loadavg } from 'node:os'
 import { join } from 'node:path'
@@ -283,7 +284,19 @@ async function main(): Promise<void> {
         load1: load,
         rows,
     }
-    writeFileSync(args.out, `${JSON.stringify(report, null, 1)}\n`)
+    writeFileSync(args.out, `${JSON.stringify(report, null, 4)}\n`)
+    // curve.json is a checked-in record that `biome check` covers: write it in
+    // the repository's formatting, as bench/size and bench/browser records are
+    const formatted = spawnSync(
+        join(REPO_ROOT, 'node_modules/.bin/biome'),
+        ['format', '--write', args.out],
+        { encoding: 'utf8' }
+    )
+    if (formatted.status !== 0) {
+        process.stderr.write(
+            `warning: ${args.out} is not biome-formatted (${formatted.stderr.trim() || 'biome did not run'})\n`
+        )
+    }
     process.stdout.write(
         `envelope (Chromium thread time × ${THROTTLED_BUDGET.throttle}): frames within ${THROTTLED_BUDGET.frameMs} ms up to N = ${envelope.frameN ?? 'none'}, commit within ${THROTTLED_BUDGET.commitMs} ms up to N = ${envelope.commitN ?? 'none'}\nwrote ${args.out}\n`
     )
