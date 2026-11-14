@@ -1,10 +1,8 @@
 import type {
     AnimePrimitive,
-    ExecutionPlan,
     Groupable,
     GroupableRecord,
 } from '~/ani/core/interface/core_types'
-import { evaluatePlanAt } from './plan_runtime'
 
 export function resolveGroup(group: Groupable): {
     keyMap: Map<string, number> | null
@@ -32,24 +30,4 @@ export function resolveStateToGroup(
         group[key] = state[index]!
     }
     return group
-}
-
-/**
- * Resolves the state of `plan` at `targetTime` (one-shot, uncached runtime).
- * The live engine keeps a `PlanRuntime` instead; this is for ad-hoc sampling.
- */
-export function resolvePlanState(
-    plan: ExecutionPlan<any>,
-    initialValues: AnimePrimitive,
-    keyMap: Map<string, number> | null,
-    targetTime: number,
-    dt: number = 0
-): number[] {
-    return evaluatePlanAt(
-        plan,
-        initialValues,
-        keyMap ? [...keyMap.keys()] : null,
-        targetTime,
-        dt
-    )
 }
