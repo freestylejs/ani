@@ -55,10 +55,24 @@ function disposeSlot<T extends { dispose(): void }>(slot: OwnedSlot<T>): void {
  *   microtask, disposes the object. A reveal then re-creates it from the
  *   factory (correct, not identity-preserving).
  */
+export interface Owned<T> {
+    /** This render's object. */
+    readonly value: T
+    /**
+     * This render's slot. A ref callback created in this render tests
+     * `slot.disposed` for its own object: on a reveal React attaches refs
+     * before this hook's layout effect publishes `committed`, so the
+     * committed slot can still be the disposed one.
+     */
+    readonly slot: OwnedSlot<T>
+    /** The committed slot, for event handlers that must reach the live object. */
+    readonly committed: RefObject<OwnedSlot<T>>
+}
+
 export function useOwned<T extends { dispose(): void }>(
     factory: () => T,
     deps: DependencyList
-): readonly [T, RefObject<OwnedSlot<T>>] {
+): Owned<T> {
     const create = (): OwnedSlot<T> => ({
         value: factory(),
         deps: [...deps],
@@ -104,5 +118,5 @@ export function useOwned<T extends { dispose(): void }>(
         }
     }, [slot])
 
-    return [slot.value, committed] as const
+    return { value: slot.value, slot, committed }
 }

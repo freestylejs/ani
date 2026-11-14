@@ -39,7 +39,7 @@ export function useAniStates<const S extends AnimationStateShape>(
     machine: StateController<S>
 } {
     const first = useRef(config)
-    const [machine, slot] = useOwned(() => {
+    const { value: machine, slot, committed } = useOwned(() => {
         const { resolver: _resolver, ...props } = first.current
         return createStates<S>(props as StateProps<S>)
     }, [])
@@ -53,7 +53,9 @@ export function useAniStates<const S extends AnimationStateShape>(
     const ref = useMemo(
         () =>
             createElementRef((element) => {
-                if (slot.current.disposed) return () => undefined
+                // this render's machine, disposed by a hide that outlasted
+                // the microtask: the reveal's re-created one binds instead
+                if (slot.disposed) return () => undefined
                 return machine.bind(element, bindOptions(resolver.current))
             }),
         [machine, resolver, slot]
@@ -68,8 +70,8 @@ export function useAniStates<const S extends AnimationStateShape>(
     // Reads the live machine, which StrictMode may have re-created.
     const transitionTo: StateController<S>['transitionTo'] = useCallback(
         (newState, timelineConfig) =>
-            slot.current.value.transitionTo(newState, timelineConfig),
-        [slot]
+            committed.current.value.transitionTo(newState, timelineConfig),
+        [committed]
     )
 
     return { ref, style, state, transitionTo, machine }
