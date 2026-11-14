@@ -1171,6 +1171,9 @@ export async function runSequence(
                 if (d && wasHold === 'held') d.expect = 'invalidated'
                 forget(it.name)
                 keyed.add(it.name)
+                // the change restores owned styles in this task (§4.7): what the
+                // next paint shows is the restored box, not the last frame's
+                lastPainted.set(it.name, platform.painted(it.el, root))
                 return
             }
             case 'kill': {
