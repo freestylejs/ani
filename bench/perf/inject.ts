@@ -53,22 +53,27 @@ function __aniSlow<T>(work: () => T): T {
 export function injectSlowdown(out: string, factor: number): void {
     if (!(factor >= 1)) throw new Error('inject: --factor must be ≥ 1')
     if (existsSync(out)) rmSync(out, { recursive: true })
-    // The tsconfigs come along: esbuild resolves each package's `~/*` path
-    // alias through the nearest tsconfig.json, and without the copy's own it
-    // would find bench/perf/tsconfig.json, which maps `~/*` to this
-    // checkout's core, and bundle a second, un-slowed core beside the copy.
-    cpSync(join(REPO_ROOT, 'tsconfig.json'), join(out, 'tsconfig.json'))
+    // Every file esbuild reads while bundling comes along with the sources, so
+    // a --factor 1 copy bundles byte for byte like a checkout of the same
+    // commit: each package's tsconfig.json resolves its `~/*` path alias
+    // (without it esbuild finds bench/perf/tsconfig.json, which maps `~/*` to
+    // this checkout's core, and bundles a second, un-slowed core), and each
+    // package.json carries `sideEffects`, without which unused modules stay in
+    // the bundle.
+    const BUILD_FILES = ['package.json', 'tsconfig.json']
+    const copyFiles = (from: string, to: string): void => {
+        for (const file of BUILD_FILES)
+            if (existsSync(join(from, file)))
+                cpSync(join(from, file), join(to, file))
+    }
+    copyFiles(REPO_ROOT, out)
     for (const name of readdirSync(join(REPO_ROOT, 'packages'))) {
         const pkg = join(REPO_ROOT, 'packages', name)
         if (!existsSync(join(pkg, 'src'))) continue
         cpSync(join(pkg, 'src'), join(out, 'packages', name, 'src'), {
             recursive: true,
         })
-        if (existsSync(join(pkg, 'tsconfig.json')))
-            cpSync(
-                join(pkg, 'tsconfig.json'),
-                join(out, 'packages', name, 'tsconfig.json')
-            )
+        copyFiles(pkg, join(out, 'packages', name))
     }
     // --factor 1: a plain copy, the stand-in for a merge-base checkout
     if (factor === 1) return
