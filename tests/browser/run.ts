@@ -52,6 +52,7 @@ const MODULES = [
     'acceptance',
     'showcase',
     'qualification',
+    'gesture',
     'ios_quality',
     'regressions',
     'waapi',
@@ -319,6 +320,43 @@ async function openPage(
             else if (kind === 'down') await page.mouse.down()
             else if (kind === 'up') await page.mouse.up()
             else throw new Error('Invalid native pointer test command')
+        }
+    )
+    // A pointer trace with its own event times (Chromium, DevTools
+    // protocol): each step is dispatched with `timestamp` = `base` + its time,
+    // so the page's events carry the trace's spacing whatever the load.
+    // `base` is a wall-clock time in seconds (Date.now() / 1000 in the page).
+    await page.exposeFunction(
+        'aniPointerTrace',
+        async (
+            steps: {
+                type: 'down' | 'move' | 'up'
+                x: number
+                y: number
+                t: number
+            }[],
+            base: number
+        ) => {
+            const client = await session()
+            let pressed = false
+            for (const step of steps) {
+                if (step.type === 'down') pressed = true
+                if (step.type === 'up') pressed = false
+                await client.send('Input.dispatchMouseEvent', {
+                    type:
+                        step.type === 'down'
+                            ? 'mousePressed'
+                            : step.type === 'up'
+                              ? 'mouseReleased'
+                              : 'mouseMoved',
+                    x: step.x,
+                    y: step.y,
+                    button: step.type === 'move' && !pressed ? 'none' : 'left',
+                    buttons: pressed ? 1 : 0,
+                    clickCount: step.type === 'move' ? 0 : 1,
+                    timestamp: base + step.t / 1000,
+                })
+            }
         }
     )
     await page.exposeFunction('aniLayoutCount', async () => {
