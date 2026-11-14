@@ -511,17 +511,25 @@ export interface FrameJumpInput {
 }
 
 /**
- * §5.7: the node's measured jump in its participant parent's drawn frame:
- * `J` less what the parent's drawn map (its rest box onto its rect, per axis)
- * moved the captured box by between the capture and this flush. A parent
- * whose own layout changed under a pose with a scale moves its origin, so its
- * last written pose draws the node elsewhere although nothing of the node
- * changed; that is the parent's re-plan, not the node's jump (5.A R9).
- * Null when a map is degenerate.
+ * §5.7: the node's measured jump in its participant parent's drawn frame,
+ * for the one case where that frame, not the node, moved: the parent's rest
+ * box kept its position and only its size changed, so under a pose with a
+ * scale its origin moved and its last written pose draws the node elsewhere
+ * although nothing of the node changed (5.A R9). The jump compares the node's
+ * offset from the parent's drawn corner, in the parent's drawn units, at
+ * capture and at this flush (each frame against itself). A parent whose box
+ * moved is the commit's own change: no frame jump (null), so the measured `J`
+ * decides (§5.7 path 3, J-032). Null too when a map is degenerate.
  */
 export function frameJump(input: FrameJumpInput): Edges | null {
     const { raw, captured, parentRaw, parentCaptured, parentNow, parentThen } =
         input
+    if (
+        Math.abs(parentNow.x - parentThen.x) >= UNCHANGED_PX ||
+        Math.abs(parentNow.y - parentThen.y) >= UNCHANGED_PX
+    ) {
+        return null
+    }
     const kx0 = parentCaptured.w / parentThen.w
     const ky0 = parentCaptured.h / parentThen.h
     const kx1 = parentRaw.w / parentNow.w
@@ -534,11 +542,13 @@ export function frameJump(input: FrameJumpInput): Edges | null {
     ) {
         return null
     }
-    const ux = parentThen.x + (captured.x - parentCaptured.x) / kx0
-    const uy = parentThen.y + (captured.y - parentCaptured.y) / ky0
     return {
-        x: raw.x - (parentRaw.x + kx1 * (ux - parentNow.x)),
-        y: raw.y - (parentRaw.y + ky1 * (uy - parentNow.y)),
+        x:
+            raw.x -
+            (parentRaw.x + (kx1 * (captured.x - parentCaptured.x)) / kx0),
+        y:
+            raw.y -
+            (parentRaw.y + (ky1 * (captured.y - parentCaptured.y)) / ky0),
         w: raw.w - (captured.w * kx1) / kx0,
         h: raw.h - (captured.h * ky1) / ky0,
     }

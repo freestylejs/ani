@@ -145,3 +145,52 @@ describe('H18-B on every axis: a kept nested track under a re-planned parent (5.
     it('R9-K: left-aligned and centred children keep their own view-space track at their own view size (absolute, origin 50% 50% (the sequence tier))', () =>
         keepsOwnTrack(SEQUENCE))
 })
+
+/**
+ * The counter-case (browser case layout:J32B, CP8 J-032, §5.7 path 3): the
+ * parent's own box moves (an unpresented commit move, under a layer changed
+ * since its track was planned), and the child's CSS offset in it changes so
+ * that the child's A in its own flush's space stays. J = D − B is the
+ * parent's 100 px move: a real jump of the child, so it retargets from
+ * exactly what the user saw. The parent's drawn frame must not explain it.
+ */
+describe('a parent move is not explained by the parent’s drawn frame (5.A R9 regression, J32B)', () => {
+    it('J32B-R: the child of a parent moved under a changed layer starts where the user saw it (path 3)', async () => {
+        model.precision({ transform: 'matrix' })
+        const mc = createManualClock()
+        const group = createLayoutGroup({
+            clock: mc.clock,
+            motion: { duration: 1, timing: timing.linear() },
+        })
+        const parent = document.createElement('div')
+        document.body.append(parent)
+        parent.style.transform = 'matrix(0.8, 0, 0, 1, 0, 0)'
+        model.place(parent, { x: 0, y: 0, w: 200, h: 40 })
+        const child = document.createElement('div')
+        parent.append(child)
+        model.place(child, { x: 0, y: 0, w: 40, h: 40 })
+        group.add(parent)
+        group.add(child)
+        group.capture()
+        // parent left 200, child left 100 (under scaleX 0.8: drawn at 280)
+        model.place(parent, { x: 200, y: 0, w: 200, h: 40 })
+        model.place(child, { x: 300, y: 0, w: 40, h: 40 })
+        void group.flush()
+        mc.frame(16)
+        mc.frame(200 - 16)
+        await nextTask()
+        parent.style.transform = 'none'
+        const seen = model.rect(child)
+        expect(Math.abs(seen.x - 60)).toBeLessThanOrEqual(0.01)
+        group.capture()
+        // parent left 300, child left -25: the child's A stays (275 at scale 1)
+        model.place(parent, { x: 300, y: 0, w: 200, h: 40 })
+        model.place(child, { x: 275, y: 0, w: 40, h: 40 })
+        void group.flush()
+        expect(off(model.rect(child), seen)).toBeLessThanOrEqual(0.5)
+        // and it moves on continuously from there
+        mc.frame(16)
+        expect(Math.abs(model.rect(child).x - seen.x)).toBeLessThan(10)
+        group.dispose()
+    })
+})
