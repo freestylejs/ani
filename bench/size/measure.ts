@@ -22,7 +22,7 @@ export interface SizeScenario {
 const use = (names: string, from: string): string =>
     `import { ${names} } from '${from}'\nglobalThis.__size_bench__ = [${names}]\n`
 
-/** The five real-consumer entries of decision O4. */
+/** The real-consumer entries of decision O4, and the gesture entries (4.A). */
 export const SCENARIOS: readonly SizeScenario[] = [
     {
         name: 'core-raf-minimal',
@@ -52,6 +52,20 @@ export const SCENARIOS: readonly SizeScenario[] = [
         entry: use('useAni, useTimeline', '@freestylejs/ani-react'),
     },
     {
+        name: 'gesture',
+        description:
+            'createPointerSession, createVelocityEstimator from ani-gesture',
+        entry: use(
+            'createPointerSession, createVelocityEstimator',
+            '@freestylejs/ani-gesture'
+        ),
+    },
+    {
+        name: 'react-gesture',
+        description: 'usePointerDrag from @freestylejs/ani-react/gesture',
+        entry: use('usePointerDrag', '@freestylejs/ani-react/gesture'),
+    },
+    {
         name: 'everything',
         description: 'import * from ani-core, ani-layout and ani-react/layout',
         entry: [
@@ -76,7 +90,7 @@ export interface MeasureOptions {
 }
 
 /**
- * `@freestylejs/ani-react` and its `/layout` entry resolve to the built
+ * `@freestylejs/ani-react` and its `/layout` and `/gesture` entries resolve to the built
  * files of this checkout (a package cannot resolve itself from its own
  * folder everywhere); core and layout resolve through their `exports`.
  */
@@ -91,6 +105,12 @@ function ownDist(): Plugin {
                 { filter: /^@freestylejs\/ani-react\/layout$/ },
                 () => ({
                     path: join(REPO_ROOT, 'packages/react/dist/layout.js'),
+                })
+            )
+            builder.onResolve(
+                { filter: /^@freestylejs\/ani-react\/gesture$/ },
+                () => ({
+                    path: join(REPO_ROOT, 'packages/react/dist/gesture.js'),
                 })
             )
         },

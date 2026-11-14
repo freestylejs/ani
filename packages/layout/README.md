@@ -472,7 +472,10 @@ This package claims only what its current gates prove: the deterministic browser
 `ARCHITECTURE.md` §11 in Chromium and WebKit, and the unit suites. It makes no native-device
 claim. Real-device presentation or physical-input evidence is BLOCK until it is measured, never
 inferred from desktop WebKit, unit counts or DOM/rAF measurements, and the device qualification
-record is BLOCK today. A mismatched source fingerprint, skipped required scene, missing metric or
+record is BLOCK today: see the [device qualification record](NATIVE_QUALITY.md#device-qualification-record)
+(iPhone ProMotion, 60 Hz iPhone, 240 fps camera), every row BLOCK with the missing instrument
+named. Production proxies (`pnpm qualification:proxies`) are wall-clock evidence of a lower tier
+and fill none of its rows. A mismatched source fingerprint, skipped required scene, missing metric or
 weakened tolerance cannot earn a PASS.
 
 Cost evidence is a wall-clock tier and advises: Chromium decides G9/G11/G12 on the pinned

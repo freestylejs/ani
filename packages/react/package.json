@@ -70,11 +70,15 @@
         "@freestylejs/ani-core": "workspace:^"
     },
     "peerDependencies": {
+        "@freestylejs/ani-gesture": "^0.1.0",
         "@freestylejs/ani-layout": "^0.2.0",
         "react": ">=18.0.0",
         "react-dom": ">=18.0.0"
     },
     "peerDependenciesMeta": {
+        "@freestylejs/ani-gesture": {
+            "optional": true
+        },
         "@freestylejs/ani-layout": {
             "optional": true
         },
@@ -83,6 +87,7 @@
         }
     },
     "devDependencies": {
+        "@freestylejs/ani-gesture": "workspace:^",
         "@freestylejs/ani-layout": "workspace:^",
         "@types/react": "^19.2.2",
         "react": "^19.2.1",

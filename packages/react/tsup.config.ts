@@ -3,6 +3,7 @@ import { defineConfig } from 'tsup'
 const entries = [
     { index: 'src/index.ts' },
     { layout: 'src/layout/index.ts' },
+    { gesture: 'src/gesture/index.ts' },
 ]
 
 // production (`dist`) folds `__ANI_DEV__` to false and drops every development
@@ -20,7 +21,7 @@ export default defineConfig((options) =>
             return {
                 entry,
                 watch: options.watch
-                    ? [name === 'layout' ? 'src/layout/**/*' : 'src/**/*']
+                    ? [name === 'index' ? 'src/**/*' : `src/${name}/**/*`]
                     : false,
                 clean: false,
                 dts: mode.types,
@@ -31,7 +32,8 @@ export default defineConfig((options) =>
                 define: { __ANI_DEV__: mode.dev },
                 // production folds `DEV` and drops the dead development text
                 minifySyntax: mode.dev === 'false',
-                ...(name === 'layout' && {
+                // the hook entries are client modules (React Server Components)
+                ...(name !== 'index' && {
                     banner: { js: "'use client';" },
                 }),
             }

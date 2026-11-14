@@ -1,6 +1,8 @@
 'use client'
 
+import { finiteClamp } from '@freestylejs/ani-gesture'
 import { useFollow } from '@freestylejs/ani-react'
+import { usePointerDrag } from '@freestylejs/ani-react/gesture'
 import {
     type CSSProperties,
     type KeyboardEvent,
@@ -12,7 +14,6 @@ import {
     exposureBrightness,
     exposureDrag,
     exposureNotch,
-    finiteClamp,
 } from './interaction_math'
 import {
     BASE_CSS,
@@ -20,7 +21,6 @@ import {
     useCommitEffect,
     useNumericControl,
 } from './shared'
-import { usePointerDrag } from './use_pointer_drag'
 
 export interface IosExposureSliderProps extends NumericControlProps {
     readonly imageSrc?: string | undefined

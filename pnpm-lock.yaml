@@ -110,6 +110,8 @@ importers:
 
   packages/core: {}
 
+  packages/gesture: {}
+
   packages/layout:
     devDependencies:
       '@freestylejs/ani-core':
@@ -122,6 +124,9 @@ importers:
         specifier: workspace:^
         version: link:../core
     devDependencies:
+      '@freestylejs/ani-gesture':
+        specifier: workspace:^
+        version: link:../gesture
       '@freestylejs/ani-layout':
         specifier: workspace:^
         version: link:../layout
@@ -170,6 +175,9 @@ importers:
       '@freestylejs/ani-core':
         specifier: workspace:^
         version: link:../core
+      '@freestylejs/ani-gesture':
+        specifier: workspace:^
+        version: link:../gesture
       '@freestylejs/ani-layout':
         specifier: workspace:^
         version: link:../layout
