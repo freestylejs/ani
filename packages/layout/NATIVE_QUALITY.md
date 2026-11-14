@@ -63,6 +63,39 @@ on an iPhone. Browser rAF/DOM observations are useful proxies and must stay labe
 The tentative input target is p95 within two observed refresh intervals, only when the
 measurement can actually establish input-to-visible response; it is not an Apple web standard.
 
+## Device qualification record
+
+Decision O8: no iPhone, ProMotion display or 240 fps camera is available to this program, so
+every row of the device record is **BLOCK** and names the instrument that is missing. A row may
+read PASS only with a device record that carries the identity fields below (iOS and Safari build,
+device model, DPR, refresh mode, Low Power Mode, thermal state, the page build or revision, and
+the method with its limits). Desktop Chromium and Playwright WebKit, simulated refresh rates and
+the production proxies below are not device evidence and cannot turn a row to PASS.
+
+| Row | Device and instrument | Measurement the row needs | Status | Missing instrument |
+|---|---|---|---|---|
+| DQ-1 | iPhone with ProMotion (120 Hz), iOS Safari, Web Inspector attached | Actual `requestAnimationFrame` cadence (whether Safari delivers 120 Hz, and with Low Power Mode on and off), per-frame script cost, `event.timeStamp` to first DOM mutation, layout/paint/JS Timelines on the beds | BLOCK | A ProMotion iPhone that can load the lab page over the LAN, and a Mac with Safari Web Inspector attached to it |
+| DQ-2 | 60 Hz iPhone, iOS Safari, Web Inspector attached | The same measurements at 60 Hz, Low Power Mode on and off (30 Hz, frame deltas up to 33 ms against the clock's lag smoothing) | BLOCK | A 60 Hz iPhone |
+| DQ-3 | 240 fps external camera filming finger and screen | Input-to-photon latency and the release-frame stall (frames of no motion after lift), tolerance of plus or minus 4 ms, scored per bed | BLOCK | A 240 fps camera and a rig that films the finger and the screen together |
+
+A claim of native-grade presentation, input-to-photon latency or 120 Hz behaviour has no
+evidence until its row is filed; until then it is a drift finding, not a result.
+
+### Production proxies (4.C)
+
+What can be measured without a device is measured as a production proxy: `pnpm build` then
+`pnpm qualification:proxies` packs and installs the tarballs into a temporary consumer and runs
+the `qualification:*` cases in the production build against that packed artifact, in Chromium and
+WebKit, once at the browser's own `requestAnimationFrame` and once with the runner's simulated
+120 Hz (`--frame-rate 120`, a timer-driven replacement of `requestAnimationFrame`, labelled
+"simulated" in every report). Six beds (switch, folder, card, iOS app folder, the swipe row, and
+the showcase drag list on the layout drive), 30 trials each: event to first DOM write, release to
+first moving frame, and the observed frame intervals, with p50 and p95. The release metric's
+authoritative source is the drag list (`take`, `move`, `release`); the swipe row is a core `follow`
+row and is labelled so. The report is `bench/qualification/results/latest.md`.
+These are wall-clock numbers: advisory (G4), never a gate, and the tentative two-interval input
+target is reported beside them only as information. They do not fill DQ-1 to DQ-3.
+
 ## Required interaction matrix
 
 Switch/tabs: rest start, repeated reversal and unequal distances. Create/folder/card: nested

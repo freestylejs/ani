@@ -128,3 +128,27 @@ test('the packed-artifact gate runs in CI and covers every published package', a
     }
     assert.deepEqual(PACKAGES.map((pkg) => pkg.dir).sort(), published.sort())
 })
+
+// The production proxy report (4.C) runs on demand and nightly, advisory (G4):
+// pinned here so the workflow cannot be dropped silently.
+test('the qualification proxy workflow runs on dispatch and nightly and uploads latest.md', async () => {
+    const root = new URL('../../', import.meta.url)
+    const workflow = await readFile(
+        new URL('.github/workflows/qualification.yml', root),
+        'utf8'
+    )
+    assert.match(workflow, /\n {2}workflow_dispatch:/)
+    assert.match(workflow, /\n {2}schedule:\n {4}- cron:/)
+    assert.match(workflow, /run: pnpm qualification:proxies\b/)
+    assert.match(workflow, /actions\/upload-artifact@v4/)
+    assert.match(workflow, /bench\/qualification\/results\/latest\.md/)
+    const scripts = (
+        JSON.parse(await readFile(new URL('package.json', root), 'utf8')) as {
+            scripts: Record<string, string>
+        }
+    ).scripts
+    assert.match(
+        scripts['qualification:proxies'] ?? '',
+        /tests\/browser\/qualification_report\.ts/
+    )
+})

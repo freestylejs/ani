@@ -88,6 +88,7 @@ Options:
   --case <glob>   run matching cases only, repeatable (e.g. "react:*", "core:C1")
   --browser <name> chromium | firefox | webkit (default: chromium)
   --build <mode>  development | production (default: development)
+  --frame-rate <hz> simulated display refresh: replaces requestAnimationFrame by a timer-driven pseudo-vsync (labelled simulated)
   --headed        show the browser window
   --coverage      report the layout engine's coverage; a full run gates it (Chromium)
   --list          print the case ids and exit
@@ -131,6 +132,8 @@ interface CaseModule {
     productionOnly: string[]
     /** Cases that measure time: never instrumented for coverage. */
     timed: string[]
+    /** A case's own time limit (ms) where the default is too short (the proxies' 30 trials). */
+    caseTimeouts: Record<string, number>
 }
 
 interface Pattern {
@@ -148,6 +151,12 @@ interface Options {
     headed: boolean
     list: boolean
     coverage: boolean
+    /**
+     * Simulated display refresh (Hz): the page's requestAnimationFrame is
+     * replaced by a timer-driven pseudo-vsync (labelled "simulated" in every
+     * qualification record; it is not display presentation).
+     */
+    frameRate: number | null
 }
 
 interface Outcome {
@@ -194,6 +203,7 @@ function parseOptions(argv: readonly string[]): Options {
     let headed = false
     let list = false
     let coverage = false
+    let frameRate: number | null = null
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]
         switch (arg) {
@@ -233,6 +243,17 @@ function parseOptions(argv: readonly string[]): Options {
                 i += 1
                 break
             }
+            case '--frame-rate': {
+                const value = Number(argv[i + 1])
+                if (!Number.isFinite(value) || value < 24 || value > 480) {
+                    throw new UsageError(
+                        '--frame-rate must be a refresh rate in Hz between 24 and 480'
+                    )
+                }
+                frameRate = value
+                i += 1
+                break
+            }
             case '--headed':
                 headed = true
                 break
@@ -252,7 +273,16 @@ function parseOptions(argv: readonly string[]): Options {
     if (coverage && browser !== 'chromium') {
         throw new UsageError('--coverage needs --browser chromium')
     }
-    return { patterns, filters, browser, build, headed, list, coverage }
+    return {
+        patterns,
+        filters,
+        browser,
+        build,
+        headed,
+        list,
+        coverage,
+        frameRate,
+    }
 }
 
 function pageHtml(markup: string): string {
@@ -275,6 +305,55 @@ import('/cases.js').then(
 </html>`
 }
 
+/**
+ * Replaces the page's requestAnimationFrame with a timer-driven pseudo-vsync at
+ * `hz` (runs before any page script). Callbacks run on a grid of `1000 / hz`
+ * ms in `performance.now()` time, one batch per tick, like a display that
+ * refreshes at `hz`; there is no compositor, no paint and no real vsync, so
+ * this proves cadence arithmetic and script cost, not presentation.
+ */
+function simulateFrameRate(hz: number): void {
+    const interval = 1000 / hz
+    let pending = new Map<number, FrameRequestCallback>()
+    let next = 1
+    let timer = 0
+    const schedule = (): void => {
+        if (timer !== 0) return
+        timer = window.setTimeout(
+            tick,
+            interval - (performance.now() % interval)
+        )
+    }
+    const tick = (): void => {
+        timer = 0
+        const now = performance.now()
+        const due = pending
+        pending = new Map()
+        for (const callback of due.values()) {
+            try {
+                callback(now)
+            } catch (error) {
+                window.setTimeout(() => {
+                    throw error
+                })
+            }
+        }
+        if (pending.size > 0) schedule()
+    }
+    window.requestAnimationFrame = (callback) => {
+        const id = next++
+        pending.set(id, callback)
+        schedule()
+        return id
+    }
+    window.cancelAnimationFrame = (id) => {
+        pending.delete(id)
+    }
+    ;(window as unknown as { __aniSimulatedHz: number }).__aniSimulatedHz = hz
+}
+
+let simulatedHz: number | null = null
+
 /** Opens `module` in a fresh page; everything is served from memory. */
 async function openPage(
     context: BrowserContext,
@@ -283,6 +362,8 @@ async function openPage(
     problems: string[]
 ): Promise<{ page: Page; session: () => Promise<CDPSession> }> {
     const page = await context.newPage()
+    if (simulatedHz !== null)
+        await page.addInitScript(simulateFrameRate, simulatedHz)
     page.on('console', (message) => {
         const type = message.type()
         if (type === 'error' || type === 'warning') {
@@ -448,6 +529,7 @@ async function inspect(
         chromiumOnly: [],
         productionOnly: [],
         timed: [],
+        caseTimeouts: {},
     }
     const context = await browser.newContext()
     try {
@@ -471,6 +553,10 @@ async function inspect(
                 chromiumOnly: (cases.chromiumOnly ?? []) as string[],
                 productionOnly: (cases.productionOnly ?? []) as string[],
                 timed: (cases.timed ?? []) as string[],
+                caseTimeouts: (cases.caseTimeouts ?? {}) as Record<
+                    string,
+                    number
+                >,
             }
         })
         if (problems.length > 0) {
@@ -634,7 +720,7 @@ async function runCase(
                     }
                 }
             }, name),
-            CASE_TIMEOUT_MS
+            module.caseTimeouts[name] ?? CASE_TIMEOUT_MS
         )
         if (result.ok) detail = result.detail
         else failures.push(result.message)
@@ -705,7 +791,8 @@ async function findCases(name: ModuleName): Promise<string[]> {
             key !== 'knownFailures' &&
             key !== 'chromiumOnly' &&
             key !== 'productionOnly' &&
-            key !== 'timed'
+            key !== 'timed' &&
+            key !== 'caseTimeouts'
     )
 }
 
@@ -715,6 +802,7 @@ async function main(): Promise<number> {
     // SSR modules are bundled in this Node process; keep their compile-time
     // NODE_ENV / __ANI_DEV__ defines aligned with the selected browser build.
     process.env.NODE_ENV = options.build
+    simulatedHz = options.frameRate
     const wanted = (moduleName: string, caseName: string) =>
         options.patterns.length === 0 ||
         options.patterns.some(
@@ -773,6 +861,9 @@ async function main(): Promise<number> {
                     ? `artifact=packed tarballs installed in ${process.env.ANI_PACKED_CONSUMER}`
                     : 'artifact=tests/browser source bundle',
                 `mode=${options.build}`,
+                options.frameRate === null
+                    ? 'frame_rate=native browser rAF'
+                    : `frame_rate=simulated ${options.frameRate} Hz (timer-driven rAF replacement, not display presentation)`,
                 `browser=${options.browser} ${browser.version()}`,
                 `os=${platform()} ${arch()}`,
                 `load1=${Number.isFinite(load1) ? load1 : 'unavailable'}`,
