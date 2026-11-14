@@ -236,8 +236,12 @@ describe('vue useFollow', () => {
 
     it('A10: invalid input fails loudly and synchronously', () => {
         const m = clockOf()
+        // errors.mdx: a non-finite number is out of range, a string a wrong type
         expect(() =>
             useFollow({ opacity: Number.NaN }, { clock: m.clock })
+        ).toThrow(RangeError)
+        expect(() =>
+            useFollow({ opacity: '1' as never }, { clock: m.clock })
         ).toThrow(TypeError)
     })
 })

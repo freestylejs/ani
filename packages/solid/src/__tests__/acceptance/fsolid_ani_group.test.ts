@@ -268,18 +268,26 @@ describe('FSOLID: createAniGroup', () => {
         expect(opacities(els)).toEqual(before)
     })
 
-    it('A7: an invalid index throws a TypeError while the component is set up', () => {
+    it('A7: an invalid index throws while the component is set up (RangeError for a number out of range, TypeError for a non-number, as core bindAt)', () => {
         const m = makeClock()
         const group = rafGroup(node(), { clock: m.clock })
         const [el] = makeEls(1)
-        for (const index of [-1, 1.5, Number.NaN]) {
+        const cases: [unknown, ErrorConstructor][] = [
+            [-1, RangeError],
+            [1.5, RangeError],
+            [Number.NaN, RangeError],
+            ['0', TypeError],
+        ]
+        for (const [index, Kind] of cases) {
             let dispose: () => void = () => undefined
             expect(() =>
                 createRoot((d) => {
                     dispose = d
-                    createAniGroup(group).ref(index)(el as HTMLElement)
+                    createAniGroup(group).ref(index as number)(
+                        el as HTMLElement
+                    )
                 })
-            ).toThrow(TypeError)
+            ).toThrow(Kind)
             dispose()
         }
     })

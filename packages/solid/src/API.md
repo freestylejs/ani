@@ -57,7 +57,7 @@ function createAniGroup<G>(
 ): { ref: (index: number) => (element: HTMLElement) => void; style: Accessor<JSX.CSSProperties | undefined> }
 ```
 
-`ref(index)(element)` calls `group.bindAt(index, element, { resolver })`. An invalid index throws a `TypeError`. An accessor change rebinds every element.
+`ref(index)(element)` calls `group.bindAt(index, element, { resolver })`. An invalid index throws a `RangeError` for a number that is not a non-negative integer and a `TypeError` for a value that is not a number. An accessor change rebinds every element.
 
 ---
 

@@ -234,4 +234,4 @@ const { ref, style, follower } = useFollow({ translateX: 0 });
 
 -   Owns the follower and disposes it with the component scope. Outside a scope, call `follower.dispose()`.
 -   `style` is `createStyleSheet(initial, resolver)`. `follower.jump(value)` writes the element synchronously.
--   An invalid initial value (for example `NaN`) throws a `TypeError` synchronously.
+-   An invalid initial value throws synchronously: a non-finite number (for example `NaN`) a `RangeError`, a value of the wrong type a `TypeError`.

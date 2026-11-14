@@ -38,7 +38,7 @@ const List = (props: { items: string[] }) => {
 
 ### Usage & Concepts
 
--   **One ref per index.** `ref(index)` returns the element ref of target `index`. Refs may be given in any order and for a subset of the indices. An invalid index (negative, fractional, `NaN`) throws a `TypeError` when the ref is attached.
+-   **One ref per index.** `ref(index)` returns the element ref of target `index`. Refs may be given in any order and for a subset of the indices. An invalid index throws when the ref is attached: a `RangeError` for a negative, fractional or `NaN` number, a `TypeError` for a value that is not a number.
 -   **Late refs** are written with their target's value at once.
 -   **Swaps.** `group` may be an accessor; when it changes, every element is rebound to the new group.
 -   **Cleanup.** Each binding is released with `onCleanup` of the owner that called the ref.
