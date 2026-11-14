@@ -110,6 +110,8 @@ importers:
 
   packages/core: {}
 
+  packages/gesture: {}
+
   packages/layout:
     devDependencies:
       '@freestylejs/ani-core':

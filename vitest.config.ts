@@ -52,6 +52,7 @@ export default defineConfig({
                 functions: 90,
                 lines: 92,
                 'core/src/**': packageFloor,
+                'gesture/src/**': packageFloor,
                 'react/src/**': {
                     statements: 85,
                     branches: 70,
@@ -86,6 +87,12 @@ export default defineConfig({
             ),
             '@freestylejs/ani-layout': fileURLToPath(
                 new URL('./packages/layout/src/index.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-gesture': fileURLToPath(
+                new URL('./packages/gesture/src/index.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-react/gesture': fileURLToPath(
+                new URL('./packages/react/src/gesture/index.ts', import.meta.url)
             ),
             react: fileURLToPath(new URL('./node_modules/react', import.meta.url)),
             'react/jsx-runtime': fileURLToPath(
