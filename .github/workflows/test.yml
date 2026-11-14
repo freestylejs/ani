@@ -117,6 +117,53 @@ jobs:
           name: browser-bench-smoke
           path: bench/browser/results/ci-smoke.json
 
+  # Tier 1 (3.B): relative timing. The merge-base and the head sources run
+  # interleaved in fresh browser processes; Chromium decides on CPU thread time
+  # (fail iff the median paired ratio > 1.15 and its bootstrap 95 % lower bound
+  # > 1.05), WebKit is reported. A scenario whose calibration varies by > 10 %
+  # is advisory and retried; load never fails it (G4). bench/perf/README.md.
+  perf-ab:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        name: Checkout
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+        name: Setup PNPM
+        with:
+          # version comes from the `packageManager` field
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        name: Setup Node.js
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium and WebKit
+        run: pnpm exec playwright install --with-deps chromium webkit
+
+      # the merge-base sources, beside the head's (bench/perf/.trees is gitignored)
+      - name: Merge-base checkout
+        run: git worktree add --detach bench/perf/.trees/base "$(git merge-base "origin/${{ github.base_ref }}" HEAD)"
+
+      - name: Tier-1 A/B gate (Chromium decides, WebKit reported)
+        run: node bench/perf/ab.ts --base bench/perf/.trees/base --out bench/perf/results/ab.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-ab
+          path: bench/perf/results/ab.json
+          if-no-files-found: ignore
+
   # Seeded, counted, wall-clock free: 500 generated cases per property. A failure
   # prints its seed (`seed=<n> ...`), which replays it; see
   # packages/core/src/__tests__/property/helpers.ts.

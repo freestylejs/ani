@@ -30,6 +30,7 @@ step, no server, no port.
 node bench/perf/scale.ts                       # Chromium and WebKit, 3 fresh processes per row
 node bench/perf/scale.ts --engine chromium --runs 1 --n 301
 node --test bench/perf/envelope.test.ts        # the budget rule and the published curve
+node_modules/.bin/biome format --write bench/perf/curve.json   # after a run: the repository's JSON format
 ```
 
 **Scene.** The viewport is 2560 × 1440 at DPR 1. N absolutely positioned tiles
@@ -61,45 +62,45 @@ every run, or the bench throws.
   of the same row (N = 240, 300, 301, 2 000, 2 001).
 
 Measured 2026-11-14: Chromium 140.0.7339.16 and WebKit 26.0 under Playwright
-1.55, macOS 27.2 arm64, host load 28.7 → 51.6. These numbers are a desktop
+1.55, macOS 27.2 arm64, host load 50.1 → 54.4. These numbers are a desktop
 proxy, not a device measurement.
 
 ### Chromium
 
 | N | variant | tile | status | movers | reads | diagnostics | dev warning | frames | frame p95 (thread) | frame p95 (wall) | commit (thread) | commit (wall) |
 |---:|---|---:|---|---:|---:|---|---|---:|---:|---:|---:|---:|
-| 100 | default | 40 | animates | 100 | 500 | — | | 151 | 0.56 ms | 0.50 ms | 2.29 ms | 2.20 ms |
-| 240 | default | 40 | animates | 240 | 1 200 | — | `MOVER_HEADROOM` | 151 | 0.55 ms | 0.50 ms | 5.32 ms | 5.50 ms |
-| 300 | default | 40 | animates | 300 | 1 500 | — | `MOVER_HEADROOM` | 151 | 0.65 ms | 0.60 ms | 4.91 ms | 5.40 ms |
-| **301** | default | 40 | **capped** (whole flush snaps) | 301 | 1 204 | `mover-cap` (movers 301, maxNodes 300) | `MOVER_CAP` | 0 | — | — | 3.26 ms | 2.50 ms |
-| 301 | raised | 40 | animates | 301 | 1 505 | — | | 151 | 0.69 ms | 0.70 ms | 5.41 ms | 5.70 ms |
-| 600 | default | 40 | capped | 600 | 2 400 | `mover-cap` | | 0 | — | — | 5.00 ms | 4.30 ms |
-| 600 | raised | 40 | animates | 600 | 3 000 | — | | 151 | 1.04 ms | 1.00 ms | 9.19 ms | 9.30 ms |
-| 1 000 | default | 40 | capped | 1 000 | 4 000 | `mover-cap` | | 0 | — | — | 6.50 ms | 5.40 ms |
-| 1 000 | raised | 40 | animates | 1 000 | 5 000 | — | | 151 | 1.80 ms | 1.80 ms | 13.57 ms | 13.60 ms |
-| 2 000 | default | 34 | capped | 2 000 | 8 000 (4N) | `mover-cap` | `MOVER_CAP` | 0 | — | — | 13.81 ms | 12.60 ms |
-| 2 000 | raised | 34 | animates | 2 000 | 10 000 | — | | 151 | 3.09 ms | 3.00 ms | 25.77 ms | 26.20 ms |
-| **2 001** | default | 34 | **capped** (reads nothing) | 0 | 0 | `participant-cap` | `PARTICIPANT_CAP` | 0 | — | — | 3.36 ms | 1.90 ms |
-| 2 001 | raised | 34 | animates | 2 001 | 10 005 | — | | 152 | 2.72 ms | 2.70 ms | 25.11 ms | 26.50 ms |
+| 100 | default | 40 | animates | 100 | 500 | — |  | 151 | 0.33 ms | 0.27 ms | 2.02 ms | 1.98 ms |
+| 240 | default | 40 | animates | 240 | 1 200 | — | `MOVER_HEADROOM` | 151 | 0.55 ms | 0.47 ms | 3.93 ms | 3.93 ms |
+| 300 | default | 40 | animates | 300 | 1 500 | — | `MOVER_HEADROOM` | 151 | 0.68 ms | 0.62 ms | 5.17 ms | 5.22 ms |
+| **301** | default | 40 | **capped** (whole flush snaps) | 301 | 1 204 | `mover-cap` (movers 301, maxNodes 300) | `MOVER_CAP` | 0 | — | — | 3.22 ms | 2.61 ms |
+| 301 | raised | 40 | animates | 301 | 1 505 | — |  | 151 | 0.69 ms | 0.64 ms | 5.02 ms | 5.20 ms |
+| 600 | default | 40 | capped | 600 | 2 400 | `mover-cap` |  | 0 | — | — | 4.89 ms | 4.22 ms |
+| 600 | raised | 40 | animates | 600 | 3 000 | — |  | 151 | 2.15 ms | 2.10 ms | 9.31 ms | 9.36 ms |
+| 1 000 | default | 40 | capped | 1 000 | 4 000 | `mover-cap` |  | 0 | — | — | 7.41 ms | 6.63 ms |
+| 1 000 | raised | 40 | animates | 1 000 | 5 000 | — |  | 151 | 3.79 ms | 3.69 ms | 15.07 ms | 15.27 ms |
+| 2 000 | default | 34 | capped | 2 000 | 8 000 (4N) | `mover-cap` | `MOVER_CAP` | 0 | — | — | 18.41 ms | 17.52 ms |
+| 2 000 | raised | 34 | animates | 2 000 | 10 000 | — |  | 151 | 6.19 ms | 6.13 ms | 25.91 ms | 26.08 ms |
+| **2 001** | default | 34 | **capped** (reads nothing) | 0 | 0 | `participant-cap` | `PARTICIPANT_CAP` | 0 | — | — | 3.55 ms | 1.82 ms |
+| 2 001 | raised | 34 | animates | 2 001 | 10 005 | — |  | 151 | 6.05 ms | 5.99 ms | 27.68 ms | 28.04 ms |
 
 ### WebKit (wall clock only, advisory)
 
 | N | variant | status | movers | reads | dev warning | frames | frame p95 (wall) | commit (wall) |
 |---:|---|---|---:|---:|---|---:|---:|---:|
-| 100 | default | animates | 100 | 600 | | 151 | 1 ms | 4 ms |
-| 240 | default | animates | 240 | 1 440 | `MOVER_HEADROOM` | 152 | 1 ms | 5 ms |
-| 300 | default | animates | 300 | 1 800 | `MOVER_HEADROOM` | 151 | 1 ms | 7 ms |
-| **301** | default | **capped** | 301 | 1 204 | `MOVER_CAP` | 0 | — | 2 ms |
-| 301 | raised | animates | 301 | 1 806 | | 151 | 1 ms | 6 ms |
-| 600 | raised | animates | 600 | 3 600 | | 152 | 2 ms | 10 ms |
-| 1 000 | raised | animates | 1 000 | 6 000 | | 150 | 2 ms | 26 ms |
-| 2 000 | default | capped | 2 000 | 8 000 | `MOVER_CAP` | 0 | — | 26 ms |
-| 2 000 | raised | animates | 2 000 | 12 000 | | 107 | 5 ms | 32 ms |
-| **2 001** | default | **capped** (reads nothing) | 0 | 0 | `PARTICIPANT_CAP` | 0 | — | 2 ms |
-| 2 001 | raised | animates | 2 001 | 12 006 | | 107 | 5 ms | 32 ms |
+| 100 | default | animates | 100 | 600 |  | 151 | 1 ms | 5 ms |
+| 240 | default | animates | 240 | 1 440 | `MOVER_HEADROOM` | 151 | 1 ms | 6 ms |
+| 300 | default | animates | 300 | 1 800 | `MOVER_HEADROOM` | 151 | 1 ms | 8 ms |
+| **301** | default | **capped** (whole flush snaps) | 301 | 1 204 | `MOVER_CAP` | 0 | — | 4 ms |
+| 301 | raised | animates | 301 | 1 806 |  | 152 | 1 ms | 5 ms |
+| 600 | raised | animates | 600 | 3 600 |  | 147 | 3 ms | 12 ms |
+| 1 000 | raised | animates | 1 000 | 6 000 |  | 144 | 3 ms | 23 ms |
+| 2 000 | default | capped | 2 000 | 8 000 | `MOVER_CAP` | 0 | — | 43 ms |
+| 2 000 | raised | animates | 2 000 | 12 000 |  | 110 | 5 ms | 32 ms |
+| **2 001** | default | **capped** (reads nothing) | 0 | 0 | `PARTICIPANT_CAP` | 0 | — | 3 ms |
+| 2 001 | raised | animates | 2 001 | 12 006 |  | 110 | 6 ms | 33 ms |
 
 WebKit reads two computed values per active pose (Typed OM, `snapsReferenceBox`),
-so its animating rows read 6N, not 5N. At 2 000 movers it draws about 107 of
+so its animating rows read 6N, not 5N. At 2 000 movers it draws about 110 of
 the 151 frames on this host.
 
 ### What the curve says
@@ -115,9 +116,9 @@ the 151 frames on this host.
   still reads 4N, the capture and the flush, exactly as tier0 `N2000` gates.
   At 2 001 the capture and the flush read nothing, and the flush snaps with
   `participant-cap`.
-- **Reads, not frames, are the scale limit.** Frame cost grows slowly: 3 ms
-  thread p95 at 2 000 movers. Commit cost grows with the 4N layout reads and
-  the browser's layout of N boxes: 26 ms at 2 000. The engine keeps no
+- **Reads, not frames, are the scale limit.** Frame cost stays a few
+  milliseconds: 6.2 ms thread p95 at 2 000 movers. Commit cost grows with the
+  4N layout reads and the browser's layout of N boxes: 26 ms at 2 000. The engine keeps no
   geometry cache (NATIVE_QUALITY), so the lever is **scope partitioning**: one
   `LayoutGroup` per independent region. Each scope then reads, plans and caps
   only its own participants.
@@ -132,8 +133,18 @@ throttling convention), applied to the measured desktop thread time:
 - **Commit:** 50 ms, half the 100 ms input-response budget.
 
 The envelope is the largest N up to which every animating Chromium row fits.
-**Frames fit up to N = 1 000, commits up to N = 600.** The default
-`maxNodes` = 300 is inside both, at about half the commit envelope.
+**Frames fit up to N = 301, commits up to N = 600.** The default
+`maxNodes` = 300 is inside both.
+
+**Thread time varies between runs on this host.** The previous run, 25 minutes
+earlier at load 28.7 → 51.6, measured the raised rows at about half these
+frame costs: 1.04, 1.80 and 3.09 ms at 600, 1 000 and 2 000. The frame
+envelope reached N = 1 000 in that run; the commit envelope (600) and the
+rows at or below 301 matched. CPU thread time is not inflated by preemption,
+but on this Apple Silicon host it still depends on which core type ran the
+thread and on contention, so the curve is advisory evidence. The deciding
+use of thread time is relative, in the A/B gate below, where both sides
+share the same conditions.
 
 `envelope.test.ts` fails in any of these cases:
 - the default in `packages/layout/src/scope.ts` leaves the envelope;
@@ -145,3 +156,89 @@ The envelope is the largest N up to which every animating Chromium row fits.
 Mutants are in `.trace/ani_production_grade/p3b_scale_mutants.log`. This is a
 budget on a desktop proxy, not a device claim. The default stays a budget
 (decision O6) until throttled-device data exists (P4).
+
+## Tier-1 A/B gate (3.B)
+
+```sh
+# CI (.github/workflows/test.yml, job perf-ab): the merge-base checked out beside the head
+git worktree add --detach bench/perf/.trees/base "$(git merge-base origin/main HEAD)"
+node bench/perf/ab.ts --base bench/perf/.trees/base            # exit 1 iff a Chromium scenario fails
+
+node bench/perf/ab.ts --base <dir> --engine chromium --scenario 'reverse-*' --processes 5
+node --test bench/perf/decide.test.ts                          # the decision rule
+node bench/perf/inject.ts --factor 1.3                         # the negative control's head (.trees/slow)
+node bench/perf/inject.ts --factor 1 --out bench/perf/.trees/copy   # an unchanged copy (a merge-base stand-in)
+```
+
+**Sides.** A is the merge-base. B is the head. The page module (`ab_page.ts`)
+is the head's for both sides; it is bundled against each side's
+`packages/*/src` with production defines through `bundleForBrowser`. That build
+includes React, so the adapter is the code path an app ships.
+
+**Shape.** Each scenario runs in each engine as follows:
+1. One discarded warm-up process.
+2. Five fresh browser processes per side, interleaved A, B, A, B, and so on.
+3. In every process, the scenario runs until it has drawn at least 200 engine
+   frames. Scenarios that commit also need at least 20 commits.
+4. Each process runs a fixed calibration spin (4 M LCG steps, about 20 ms)
+   before the scenario and again after it.
+
+Every commit and every spin is its own `setTimeout` task, so the trace reads
+its CPU thread time.
+
+**Scenarios** (1280 × 800 viewport, `{ duration: 0.2, linear }`):
+- **List operations:** `reverse`, `remove-first`, `insert` and `reorder`, each
+  at visible N = 30, 100 and 300, on a CSS grid of tiles that are all
+  participants. N stays steady between commits: after a remove the bench
+  appends a new last tile, and after an insert it removes the last tile. Both
+  happen outside any capture.
+- **`held-10`:** ten tiles of a 100-tile grid are taken and moved every frame
+  for 60 frames, then released with velocity.
+- **`presence-100`:** React `AnimatePresence` mounts and unmounts 100
+  `usePresence` children (opacity enter and exit).
+- **`react-list-100`:** a React `LayoutGroup` list of 100 `useLayout` tiles,
+  reversed by `setState` under `flushSync`.
+
+**Statistic.** Two metrics are computed: frames, and commits wherever the
+scenario commits.
+1. Each process yields one number per metric: the median of its samples.
+   Chromium samples are CPU thread time (`tdur`). WebKit samples are the mean
+   wall time, because its clock ticks in 1 ms.
+2. The ratio is the median of the five paired ratios B_i / A_i.
+3. A seeded percentile bootstrap (10 000 resamples) gives its 95 % interval.
+
+**Decision.** A scenario fails iff, for one of its metrics, the ratio is
+greater than 1.15 **and** the lower bound is greater than 1.05.
+- An attempt whose calibration spins have a coefficient of variation above
+  10 % is advisory. It is retried up to three times; if every attempt stays
+  advisory, the scenario is advisory and does not fail (G4).
+- **Chromium decides.** WebKit is printed as `REPORTED` and never fails the job.
+
+The rule is pure (`decide.ts`) and is pinned by `node --test` (`decide.test.ts`).
+Each clause is proven by a mutant that the tests kill:
+`.trace/ani_production_grade/p3b_ab_rule_mutants.log`.
+
+**Proof and limits.** The logs are in `.trace/ani_production_grade/`.
+- **Negative control** (`p3b_ab_inject_1p3_r2.log`): `inject.ts --factor 1.3`
+  slows the core clock's frame tick and the layout scope's `capture()` and
+  `flush()`. It fails the gate: in one full run, 13 of the 15 scenarios failed.
+  The other two (`insert-100`, `held-10`) had medians of 1.22 and 1.12, but
+  their lower bounds of 1.04 and 0.95 kept them from failing. Both failed when
+  repeated. With five pairs, one noisy pair can widen the interval past
+  1.05, so a single scenario can miss a 1.3× slowdown. The job as a whole
+  still fails.
+- **Unchanged head** (`p3b_ab_unchanged.log`, `p3b_ab_unchanged_r2.log`):
+  six consecutive CI-shaped runs all passed, with no failing and no advisory
+  scenarios (33–36 min each, host load 21–76). The largest Chromium ratio was
+  1.044, and no lower bound went above 1.02. Runs 1–5 used a base copy made
+  before the tsconfig fix below; run 6 used a fixed copy.
+- **`presence-100` commits are not covered.** Its frames run on the core
+  clock, and the injected slowdown shows there (frame ratio 1.28). Its commits
+  run React and the presence hooks, never the clock tick or a scope
+  capture/flush, so the injection leaves them at a ratio of about 1.0. A
+  regression in that commit path is measured but has no negative control.
+- **The copies need the tsconfigs.** `inject.ts` copies the root and package
+  `tsconfig.json` files with the sources. Without them, esbuild resolves
+  core's `~/*` imports through `bench/perf/tsconfig.json` to this checkout's
+  core. The bundle then holds two cores, and `ani()` runs on the un-slowed
+  one. The CI base is a full `git worktree`, so it has its own tsconfigs.

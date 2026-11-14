@@ -104,7 +104,9 @@ export async function openPage(
     browser: Browser,
     engine: EngineName,
     code: string,
-    viewport: { width: number; height: number }
+    viewport: { width: number; height: number },
+    /** The global the page module defines once it has loaded. */
+    ready: '__perf' | '__ab' = '__perf'
 ): Promise<PerfPageHandle> {
     const context = await browser.newContext({ viewport })
     const page = await context.newPage()
@@ -127,9 +129,13 @@ export async function openPage(
     await page.goto(PAGE_URL)
     await page.addScriptTag({ content: FRAME_RECORDER })
     await page.addScriptTag({ type: 'module', content: code })
-    await page.waitForFunction(() => '__perf' in window, null, {
-        timeout: 60_000,
-    })
+    await page
+        .waitForFunction((name) => name in window, ready, { timeout: 60_000 })
+        .catch((error: unknown) => {
+            throw new Error(
+                `page module did not load${errors.length > 0 ? `: ${errors.join('; ')}` : ''} (${String(error)})`
+            )
+        })
     if (errors.length > 0) throw new Error(`page error: ${errors.join('; ')}`)
     const cdp = engine === 'chromium' ? await context.newCDPSession(page) : null
     return {
