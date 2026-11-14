@@ -163,3 +163,70 @@ its rationale. A later decision may only supersede an earlier one by a dated ent
   (−129.5, −38.4); a landing retarget 1.485 px off). The analytic value is anchored to evidence because it is used
   only while the paint has matched the segment at every frame; a mismatch fails I2/I8 first. Tolerances unchanged.
   ARCHITECTURE §11.3 I8 states the rule (5936e16).
+- **5.B drift rulings (director, 2026-11-14; p5b_drift_matrix.md).**
+  - P5B-01 (S1, 4.D defect), P5B-02, P5B-03: folded into CP4 (4770989, 02df68a, a465849; cp4_judgment DV-16/17).
+  - P5B-04: O4 already decides it and covers every product-wide tagline, the site's included. Remove "Tiny" from root
+    `package.json` and the three web sites (keep "Powerful Declarative Animation Library"); no README carries a gated
+    number, so no package keeps it.
+  - P5B-13: the iOS README table and the route metadata list all 13 examples of `IOS_EXAMPLES` (count derived, not
+    hard-coded where avoidable); dangling `.trace` pointers removed.
+  - P5B-14: version-neutral wording, not deciding REL-1: the READMEs state the published pair as published and say
+    unreleased changes ship in the next release (no "next minor", no predicted version). REL-1 stays the owner's.
+  - P5B-15: §11.6 keeps its scene list; the phase labels are marked as the v4 plan's (2026-10), and its closing
+    condition says the pinned environment is unavailable (§11.5, O8 BLOCK) instead of "P5 closes".
+  - P5B-16: `packages/core/TODO.md` is deleted in 5.C (nothing references it; issues belong in the tracker).
+  - P5B-05..P5B-12: code is authority; doc edits as the matrix recommends (P5B-07 workflow comment included; P5B-09
+    per Q-E: label the iteration sections historical and drop rows for removed files).
+- **4.C rulings (director, 2026-11-14; recorded here for CP4).** (1) "Release to first moving frame" is the layout
+  drive's metric, so it is measured on a layout take/move/release drag: DragReorder is a bed and the authoritative
+  source of that metric; swipe-actions stays, labelled as a core `follow` row (the report now counts eight beds over
+  nine cases, P5B-01). (2) First moving frame is an upper bound, reported beside `release_to_first_dom_write`.
+  (3) The WebKit input timestamp source is named in the report header. (4) Input is scripted, labelled as such.
+  (5) A `workflow_dispatch` + nightly job runs `pnpm qualification:proxies` and uploads `latest.md`; it fails only
+  on an invalid record or a failed case, never on a wall-clock value (G4). (6) No changeset.
+- **4.D rulings (director).** The Messages context menu opens on a 450 ms long-press with an 8 px slop (iOS
+  behaviour; a move beyond the slop cancels), through `@freestylejs/ani-gesture`. Folder and App Store do not drag,
+  so no drag is added to them.
+- **Gesture responsibility (director; ARCHITECTURE §5.10/§8, 02df68a).** The package owns pointer capture, the
+  pointer id, axis intent and slop, velocity, cancel reasons and the keyboard hook `onKey`; the component owns
+  `touch-action`, view-space px conversion, key bindings, announcements and the mapping to
+  `take/move/release/cancel()`. Escape is not implicit in `onKey`.
+- **CP3-J-001 fold design (size ratchet).** Budgets are compared with `bench/size/budget.json` at a base ref
+  (`ANI_SIZE_BASE`: CI sets the PR merge base or a push's `github.event.before`; in CI a missing base is an error;
+  locally the default is the merge base with origin/main, else HEAD). Raising a gzip or brotli budget needs a
+  changeset line `size budget: <entry>` (O4); unchanged, lowered and new entries pass. "Skip with a notice" when the
+  base is missing is ruled out.
+- **CP3-J-004 fold design (soak end points).** Each row has two baselines: after the last departure, the same scope
+  emptied after its own warm-up (a live scope keeps bounded per-scope state, e.g. the development check's scratch
+  element, `dev/uncaptured.ts`); after dispose / unmount, no scope, after a throwaway scope's full life warms modules,
+  JIT and the probe. DOM nodes and page listeners must match exactly; heap within `TERMINAL_HEAP = 512 KiB`.
+  A reading is the lowest of 3 collected readings, re-read up to 4 rounds (Blink frees nodes on its own schedule).
+  Listeners are counted by a page-world ledger: the CDP `jsEventListeners` counter includes the runner's isolated
+  world (moved by +1 with zero net page listeners), so it is ruled out as the gate. Single-read exact counts and
+  ArrayBuffer heap mutants (off-heap) are ruled out.
+- **3.B-4 counting (DV-12, DV-18).** Only CI-shaped A/B runs count (base = `git worktree add --detach` of the merge
+  base); copied-base runs do not. DV-18: `bench/perf/inject.ts` copied no package.json (lost `sideEffects`), fixed
+  29462d5.
+- **E1 errors contract in core (director, 5.C; H-high findings F1/F2, `p5c_findings/`).** Doc is authority: API.md
+  "Errors" and errors.mdx publish "a wrong type is a `TypeError`, a value out of range a `RangeError`, so
+  `instanceof` checks keep working"; no ruling backs the code. Core's numeric guards threw `RangeError` for any
+  rejected value (`seek('1')`, `spring.settleTime(1, 0, 5)`, string offsets/delays/counts), and coercing guards
+  accepted wrong types outright (`!(m > 0)` passes `'1'`; bezier `x >= 0` passes `'0.5'`). Rulings:
+  (1) one rule, one place: `core/src/error/numeric.ts` `numericError(code, message, ...subjects)` (internal) gives
+  `TypeError` when a rejected subject is not a number and `RangeError` when every subject is a number (NaN, an
+  infinity, out of range); every core numeric guard uses it and checks `typeof` explicitly (no coercion).
+  (2) A container check classifies its offending member (segment `to`: not an object, or a member that is not a
+  number → `TypeError`; a non-finite member → `RangeError`). Non-numeric range/state faults stay `RangeError`
+  (unknown state, endless/unreachable trees, zero targets, `finish()`/`seek(Infinity)` on an endless run).
+  (3) F2: `play()` overrides are validated at the config boundary before any node is built, so a bad
+  `keyframes`/`durations` entry throws `ANI_INVALID_CONFIG` (API.md table), never `ANI_INVALID_NODE`.
+  (4) The override length mismatches throw `RangeError` (plain `Error` is outside the contract).
+  (5) API.md:276 (follower `set`: "a non-finite number ... throws `TypeError`") contradicted the general rule; the
+  general rule wins and the line is corrected. (6) `ani-gesture` keeps its own documented `RangeError` for
+  non-finite input (no core dependency; its README states it). (7) A core patch changeset records it.
+  (8) Extension (after H-high's audit, `p5c_e1.log`): errors.mdx states the rule for every ani error, so layout
+  (`motion.ts` assertSeconds/bounce/layoutAnchor/validateReducedMotion, `scope.ts` threshold/maxNodes/
+  maxParticipants/retain/validateVector) and vue (`use_ani_group.ts` refAt index) follow it too. Each package keeps
+  its own rule helper at its boundary (layout beside `invalidOptions`); core's `numericError` stays internal (no
+  public API growth). Element-state faults (zero-size rect, non-positive scale) stay as they are. Patch changesets
+  for layout and vue.

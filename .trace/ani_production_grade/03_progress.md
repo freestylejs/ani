@@ -220,3 +220,35 @@
   - **OBS-1** (open): `seq_react.test.tsx` K5 (both tests) failed once inside a loaded combined run (84 s, load ~37);
     not reproduced in 5 runs incl. 4 concurrent. No record was kept; gate runs now set `ANI_SEQUENCE_GATE_OUT`.
   - p4d (H-mid, 4.D) = p4a + p4c merged (clean; tsc, node tests 16/16, gesture 16/16).
+
+- 2026-11-14 (CP3 freeze, CP4 integration):
+  - CP3 gates at p3 b019cc5 all exit 0 (vitest+coverage 200/2318, react18 155, property500 44, sequence 43, spec 16,
+    node 56, typecheck, biome 639 files, tree); browsers dev C 317/0, W 312/0; production tier0 C 5/W 3(+2 CDP skips),
+    qualification C 3/W 3. **CP3 commit a0f8b51** (merge of feat/ani-pg-p3). cp3_judgment.md filled except 3.B-4.
+  - 3.B-4: H-high running 4 CI-shaped unchanged A/B runs (real `git worktree add --detach` base) on p3 →
+    p3b_ab_unchanged_ci_r{3..6}.log. CHIEF JUSTICE CP3 starts when they finish (prompt cp3_tribunal_prompt.md).
+  - CP4 line feat/ani-pg-cp4 (worktree cp4): 1915c07 p4b merged, 8b96132 p4d merged (biome ignore union), aeb0532
+    spec mapping fix (DV-15). CP4 non-browser gates exit 0 (vitest 210/2410, react18 176, node 63 incl. gesture
+    packed/publint/attw/size/sentinel). CP4 browser suites deferred until the A/B runs end (load).
+  - P5 opened early: p5_plan.md; H-mid on 5.B drift analysis (read-only) in cp4.
+  - CP4 folds from 5.B on feat/ani-pg-cp4: 4770989 (P5B-01 proxy gate 8 beds), 02df68a (ARCH gesture
+    responsibilities, §8-03 mapped, F-13 resolved, spec controls self-contained), a465849 (P5B-02 doc sites).
+  - P5 line feat/ani-pg-p5 (worktree p5, from a465849): 75ce8ad, ce6a027 (5.C removals), 84af95b..818a208 (5.B
+    P5B-04..15). 5.B rulings in 01_decisions. p5c_rubric.md drafted; p5c_changesets.log (REL-1 previews).
+  - Waiting: A/B r3..r6 (H-high). Then: fill 3.B-4, commit CP3 records, CP3 tribunal; CP4 browser suites + proxy
+    report refresh (8-bed gate) → CP4 freeze → CP4 tribunal; 5.A full suites on p5.
+
+- 2026-11-14 (CP3 tribunal, folds, CP4 freeze):
+  - CP3 frozen as 2099786 (merge p3 incl. 29462d5 DV-18) + records 61e6800. **CP3 tribunal: TRIBUNAL FAIL**
+    (cp3_trial_result.md): J-001 S1 size ratchet rebaseline, J-002 S2 full typecheck, J-003 S2 Firefox evidence,
+    J-004 S1 soak end points. Folds on feat/ani-pg-cp4: 7e59506 (J-001), ff94dae + 3e6685f (J-004), J-002 by
+    evidence (cp3_fix_J002_typecheck.log), J-003 BLOCK by environment. Proof: cp3_fold_proof.md.
+  - CP4 gates re-run at 3e6685f all exit 0: vitest+coverage 210/2410, react18 176, property500 44, sequence 43, node
+    63, node_bench 28, spec 278, typecheck + full uncached 13/13, biome 668, tree; browsers dev C 342/0, W 330/0;
+    production tier0 C 5/W 3, qualification C 10/W 10; proxies report (cp4_r1, 8ac9e3b) exit 0. cp4_judgment.md
+    self PASS with CP3-J-003 BLOCK carried. **CP4 commit 80e2bb4** (tree = 3e6685f outside .trace).
+  - P4/fold rulings recorded in 01_decisions (4.C, 4.D, gesture responsibility, CP3-J-001/J-004 fold designs, 3.B-4).
+  - P5 (feat/ani-pg-p5): 65bfce9 class-A removals; 1a1898a / a9093fb class-B spec tests (H-high core, H-mid
+    layout/react/gesture; 377 tests, spec 279). H-high findings F1/F2 upheld → **E1 errors contract** (01_decisions):
+    core applied (uncommitted, 1235 core tests); E1 (8) layout + vue in progress (H-high).
+  - Next: CP4 tribunal (cp4_tribunal_prompt.md) on a detached worktree at the records commit; E1 commit; 5.A.

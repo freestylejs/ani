@@ -1,0 +1,128 @@
+{
+ "schema": "ani-perf-ab/v1",
+ "generated": "2026-11-14T06:48:42.828Z",
+ "base": "/Users/june/Documents/project/freestylejs/ani-wt/p3b/bench/perf/.trees/copy",
+ "head": "/Users/june/Documents/project/freestylejs/ani-wt/p3b/bench/perf/.trees/slow",
+ "rule": {
+  "failRatio": 1.15,
+  "failLower": 1.05,
+  "confidence": 0.95,
+  "resamples": 10000,
+  "calibrationCv": 0.1,
+  "retries": 3
+ },
+ "processes": 5,
+ "minFrames": 200,
+ "minCommits": 20,
+ "environments": [
+  {
+   "browser": "chromium 140.0.7339.16",
+   "os": "darwin arm64",
+   "load1": 17.96533203125
+  }
+ ],
+ "minutes": 1.17385,
+ "verdict": "fail",
+ "records": [
+  {
+   "engine": "chromium",
+   "scenario": "insert-100",
+   "verdict": "fail",
+   "deciding": true,
+   "decidedBy": 0,
+   "attempts": [
+    {
+     "calibration": [
+      161.314,
+      162.484,
+      161.241,
+      163.604,
+      162.652,
+      162.952,
+      160.71,
+      162.582,
+      162.42,
+      163.304,
+      161.248,
+      163.506,
+      163.167,
+      163.645,
+      161.293,
+      162.787,
+      160.554,
+      163.449,
+      161.311,
+      163.607
+     ],
+     "calibrationCv": 0.006350122215652469,
+     "decisions": [
+      {
+       "ratio": 1.248299319727891,
+       "lower": 1.2292358803986712,
+       "upper": 1.3284671532846715,
+       "fail": true
+      },
+      {
+       "ratio": 1.2594099694811802,
+       "lower": 1.2291463810451153,
+       "upper": 1.3079549334243767,
+       "fail": true
+      }
+     ],
+     "metrics": [
+      {
+       "metric": "frame",
+       "a": [
+        0.285,
+        0.274,
+        0.294,
+        0.295,
+        0.301
+       ],
+       "b": [
+        0.353,
+        0.364,
+        0.367,
+        0.38,
+        0.37
+       ],
+       "decision": {
+        "ratio": 1.248299319727891,
+        "lower": 1.2292358803986712,
+        "upper": 1.3284671532846715,
+        "fail": true
+       }
+      },
+      {
+       "metric": "commit",
+       "a": [
+        1.4165,
+        1.4745,
+        1.4775,
+        1.4645000000000001,
+        1.5405
+       ],
+       "b": [
+        1.8330000000000002,
+        1.857,
+        1.851,
+        1.9155,
+        1.8935
+       ],
+       "decision": {
+        "ratio": 1.2594099694811802,
+        "lower": 1.2291463810451153,
+        "upper": 1.3079549334243767,
+        "fail": true
+       }
+      }
+     ],
+     "load1": [
+      17.96533203125,
+      35.51416015625
+     ]
+    }
+   ]
+  }
+ ]
+}

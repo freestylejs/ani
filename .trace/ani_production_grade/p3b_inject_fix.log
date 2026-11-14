@@ -1,0 +1,14 @@
+# p3b inject fix: inject.ts now copies the root and every packages/<name> package.json and tsconfig.json with the sources (package.json carries sideEffects; without it esbuild kept 3 unused modules in the copy's bundle)
+# worktree = git worktree add --detach bench/perf/.trees/base HEAD (b019cc55295e70d71aa4f1bd1903c418eb8268d6); copy = injectSlowdown(bench/perf/.trees/copy_cmp, 1); head = the checkout (ani-wt/p3, uncommitted inject.ts edit only). ab_page.ts bundled with production defines; normalization strips the bench/perf/.trees/{base,copy_cmp}/ prefix from esbuild's path comments.
+# node bench/perf/.trees/cmp_bundle.ts 2026-11-14T10:08:07Z
+worktree bytes 1052682 normalized bytes 1051325 normalized sha256 511c2cd18d04d193 modules 72 (ani 59)
+copy     bytes 1052918 normalized bytes 1051325 normalized sha256 511c2cd18d04d193 modules 72 (ani 59)
+head     bytes 1051325 normalized bytes 1051325 normalized sha256 511c2cd18d04d193 modules 72 (ani 59)
+copy === worktree (normalized): true
+head === worktree (normalized): true
+exit 0
+
+# before the fix (same commit, inject.ts copying src + tsconfigs only, measured 2026-11-14 ~07:3xZ during 3.B-4): copy normalized sha256 9188f2b4b12be86f, modules 75 (ani 62); extra: packages/core/src/ani/raf/group.ts, packages/core/src/ani/waapi/compiler/keyframe_compiler.ts, packages/react/src/layout/use_drive.ts
+# node bench/perf/.trees/cmp_slow.ts 2026-11-14T10:08:18Z
+slow (--factor 1.3): modules 72, ani modules 59, outside the copy 0, __aniSlow definitions 2
+exit 0

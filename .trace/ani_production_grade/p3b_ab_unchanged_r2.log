@@ -1,0 +1,35 @@
+# 3.B unchanged head, confirmation after the inject.ts tsconfig fix: runs 1-5 (p3b_ab_unchanged.log) had a base copy whose core '~/*' imports resolved to the checkout's core (two cores, two clocks in the base bundle only); this run's base copy bundles one core like the head. All 15 scenarios, Chromium decides + WebKit reported, 5 pairs + 1 warm-up.
+# node bench/perf/ab.ts --base bench/perf/.trees/copy --out bench/perf/results/ab_unchanged_r2.json 2026-11-14T06:49:57Z load1={ 37.19 26.31 25.57 }
+chromium reverse-30: PASS — frame ratio 0.989 [0.966, 1.035]; commit ratio 1.016 [0.951, 1.061]; calibration CV 1.2 %; attempts 1
+chromium remove-first-30: PASS — frame ratio 1.034 [1.017, 1.063]; commit ratio 1.008 [0.941, 1.038]; calibration CV 2.0 %; attempts 1
+chromium insert-30: PASS — frame ratio 0.984 [0.973, 1.022]; commit ratio 1.003 [0.954, 1.045]; calibration CV 2.2 %; attempts 1
+chromium reorder-30: PASS — frame ratio 0.979 [0.952, 1.043]; commit ratio 1.014 [0.937, 1.100]; calibration CV 1.0 %; attempts 1
+chromium reverse-100: PASS — frame ratio 1.007 [0.971, 1.010]; commit ratio 0.995 [0.970, 1.049]; calibration CV 2.8 %; attempts 1
+chromium remove-first-100: PASS — frame ratio 0.990 [0.958, 1.033]; commit ratio 0.967 [0.898, 1.044]; calibration CV 2.0 %; attempts 1
+chromium insert-100: PASS — frame ratio 0.993 [0.972, 1.010]; commit ratio 0.993 [0.974, 1.175]; calibration CV 2.1 %; attempts 1
+chromium reorder-100: PASS — frame ratio 0.948 [0.908, 1.000]; commit ratio 0.985 [0.958, 1.006]; calibration CV 2.6 %; attempts 1
+chromium reverse-300: PASS — frame ratio 1.000 [0.961, 1.045]; commit ratio 1.034 [0.996, 1.061]; calibration CV 3.4 %; attempts 1
+chromium remove-first-300: PASS — frame ratio 1.022 [0.969, 1.090]; commit ratio 1.014 [0.981, 1.043]; calibration CV 2.1 %; attempts 1
+chromium insert-300: PASS — frame ratio 1.007 [0.977, 1.038]; commit ratio 0.999 [0.964, 1.045]; calibration CV 3.0 %; attempts 1
+chromium reorder-300: PASS — frame ratio 1.006 [0.892, 1.030]; commit ratio 0.981 [0.857, 1.007]; calibration CV 2.2 %; attempts 1
+chromium held-10: PASS — frame ratio 1.000 [0.994, 1.018]; calibration CV 3.0 %; attempts 1
+chromium presence-100: PASS — frame ratio 1.009 [0.978, 1.043]; commit ratio 0.968 [0.941, 1.067]; calibration CV 2.8 %; attempts 1
+chromium react-list-100: PASS — frame ratio 0.981 [0.940, 1.010]; commit ratio 1.001 [0.972, 1.113]; calibration CV 2.7 %; attempts 1
+webkit reverse-30: REPORTED (rule: pass) — frame ratio 1.019 [0.843, 1.130]; commit ratio 0.897 [0.812, 1.120]; calibration CV 2.8 %; attempts 1
+webkit remove-first-30: REPORTED (rule: pass) — frame ratio 1.014 [0.849, 1.276]; commit ratio 1.000 [0.926, 1.136]; calibration CV 2.4 %; attempts 1
+webkit insert-30: REPORTED (rule: pass) — frame ratio 1.077 [1.020, 1.112]; commit ratio 0.943 [0.818, 1.333]; calibration CV 2.6 %; attempts 1
+webkit reorder-30: REPORTED (rule: pass) — frame ratio 0.930 [0.710, 1.395]; commit ratio 1.091 [0.710, 1.300]; calibration CV 2.9 %; attempts 1
+webkit reverse-100: REPORTED (rule: pass) — frame ratio 0.969 [0.861, 1.330]; commit ratio 0.982 [0.932, 1.216]; calibration CV 3.3 %; attempts 1
+webkit remove-first-100: REPORTED (rule: pass) — frame ratio 0.935 [0.908, 1.086]; commit ratio 1.079 [0.951, 1.171]; calibration CV 2.4 %; attempts 1
+webkit insert-100: REPORTED (rule: pass) — frame ratio 0.990 [0.907, 1.131]; commit ratio 1.075 [0.980, 1.250]; calibration CV 2.8 %; attempts 1
+webkit reorder-100: REPORTED (rule: pass) — frame ratio 1.086 [0.810, 1.443]; commit ratio 1.037 [0.789, 1.161]; calibration CV 3.6 %; attempts 1
+webkit reverse-300: REPORTED (rule: pass) — frame ratio 1.058 [0.899, 1.110]; commit ratio 0.980 [0.860, 1.106]; calibration CV 2.9 %; attempts 1
+webkit remove-first-300: REPORTED (rule: pass) — frame ratio 1.000 [0.891, 1.104]; commit ratio 1.000 [0.840, 1.070]; calibration CV 4.3 %; attempts 1
+webkit insert-300: REPORTED (rule: pass) — frame ratio 1.083 [1.020, 1.194]; commit ratio 0.990 [0.929, 1.149]; calibration CV 2.8 %; attempts 1
+webkit reorder-300: REPORTED (rule: pass) — frame ratio 0.998 [0.902, 1.016]; commit ratio 1.083 [0.869, 1.273]; calibration CV 5.1 %; attempts 1
+webkit held-10: REPORTED (rule: pass) — frame ratio 1.121 [0.797, 1.184]; calibration CV 2.3 %; attempts 1
+webkit presence-100: REPORTED (rule: pass) — frame ratio 1.004 [0.767, 1.097]; commit ratio 1.049 [0.943, 1.150]; calibration CV 4.8 %; attempts 1
+webkit react-list-100: REPORTED (rule: pass) — frame ratio 0.959 [0.909, 1.082]; commit ratio 1.000 [0.886, 1.079]; calibration CV 3.8 %; attempts 1
+A/B PASS: 30 scenario runs, 0 failing (Chromium), 0 advisory, 36.4 min; wrote /Users/june/Documents/project/freestylejs/ani-wt/p3b/bench/perf/results/ab_unchanged_r2.json
+exit 0
+# end 2026-11-14T07:26:24Z load1={ 71.35 76.24 67.17 }

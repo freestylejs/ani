@@ -1,0 +1,31 @@
+# 3.B negative control, re-run after the inject.ts tsconfig fix (the first run's trees bundled a second, un-slowed core through bench/perf/tsconfig.json's '~/*' path; ani() in presence-100 ran on it). head = bench/perf/.trees/slow (--factor 1.3), base = bench/perf/.trees/copy (--factor 1), both regenerated with the fixed inject.ts
+# node bench/perf/ab.ts --base bench/perf/.trees/copy --head bench/perf/.trees/slow --engine chromium --out bench/perf/results/ab_inject_1p3_r2.json 2026-11-14T06:30:25Z load1={ 37.88 36.56 32.46 }
+chromium reverse-30: FAIL — frame ratio 1.259 [1.249, 1.351] over; commit ratio 1.261 [1.254, 1.295] over; calibration CV 3.0 %; attempts 1
+chromium remove-first-30: FAIL — frame ratio 1.276 [1.226, 1.287] over; commit ratio 1.301 [1.247, 1.334] over; calibration CV 0.6 %; attempts 1
+chromium insert-30: FAIL — frame ratio 1.262 [1.245, 1.281] over; commit ratio 1.277 [1.230, 1.296] over; calibration CV 1.7 %; attempts 1
+chromium reorder-30: FAIL — frame ratio 1.236 [1.203, 1.338] over; commit ratio 1.291 [1.188, 1.408] over; calibration CV 1.9 %; attempts 1
+chromium reverse-100: FAIL — frame ratio 1.315 [1.256, 1.390] over; commit ratio 1.290 [1.197, 1.433] over; calibration CV 2.2 %; attempts 1
+chromium remove-first-100: FAIL — frame ratio 1.370 [1.226, 1.412] over; commit ratio 1.253 [1.192, 1.353] over; calibration CV 0.9 %; attempts 1
+chromium insert-100: PASS — frame ratio 1.220 [1.042, 1.336]; commit ratio 1.175 [0.974, 1.268]; calibration CV 1.3 %; attempts 1
+chromium reorder-100: FAIL — frame ratio 1.062 [1.039, 1.278]; commit ratio 1.316 [1.147, 1.446] over; calibration CV 2.6 %; attempts 1
+chromium reverse-300: FAIL — frame ratio 1.380 [1.187, 1.498] over; commit ratio 1.396 [1.080, 1.844] over; calibration CV 3.0 %; attempts 1
+chromium remove-first-300: FAIL — frame ratio 1.322 [1.186, 1.351] over; commit ratio 1.302 [1.274, 1.357] over; calibration CV 1.0 %; attempts 1
+chromium insert-300: FAIL — frame ratio 1.280 [1.192, 1.300] over; commit ratio 1.282 [1.249, 1.383] over; calibration CV 3.9 %; attempts 1
+chromium reorder-300: FAIL — frame ratio 1.243 [1.161, 1.319] over; commit ratio 1.282 [1.258, 1.324] over; calibration CV 1.5 %; attempts 1
+chromium held-10: PASS — frame ratio 1.120 [0.946, 1.382]; calibration CV 1.1 %; attempts 1
+chromium presence-100: FAIL — frame ratio 1.276 [1.218, 1.342] over; commit ratio 0.987 [0.952, 1.036]; calibration CV 1.9 %; attempts 1
+chromium react-list-100: FAIL — frame ratio 1.279 [1.194, 1.453] over; commit ratio 1.245 [1.179, 1.511] over; calibration CV 1.4 %; attempts 1
+A/B FAIL: 15 scenario runs, 13 failing (Chromium), 0 advisory, 16.8 min; wrote /Users/june/Documents/project/freestylejs/ani-wt/p3b/bench/perf/results/ab_inject_1p3_r2.json
+exit 1
+# end 2026-11-14T06:47:14Z load1={ 17.11 17.14 22.77 }
+
+# repeat of the two scenarios that passed above (insert-100, held-10: medians over 1.15 but bootstrap lower bound under 1.05), same trees
+# node bench/perf/ab.ts --base bench/perf/.trees/copy --head bench/perf/.trees/slow --engine chromium --scenario insert-100 --out bench/perf/results/ab_inject_1p3_r2_insert-100.json 2026-11-14T06:47:31Z load1={ 17.97 17.30 22.69 }
+chromium insert-100: FAIL — frame ratio 1.248 [1.229, 1.328] over; commit ratio 1.259 [1.229, 1.308] over; calibration CV 0.6 %; attempts 1
+A/B FAIL: 1 scenario runs, 1 failing (Chromium), 0 advisory, 1.2 min; wrote /Users/june/Documents/project/freestylejs/ani-wt/p3b/bench/perf/results/ab_inject_1p3_r2_insert-100.json
+exit 1
+# node bench/perf/ab.ts --base bench/perf/.trees/copy --head bench/perf/.trees/slow --engine chromium --scenario held-10 --out bench/perf/results/ab_inject_1p3_r2_held-10.json 2026-11-14T06:48:42Z load1={ 35.51 23.05 24.45 }
+chromium held-10: FAIL — frame ratio 1.237 [1.208, 1.270] over; calibration CV 1.1 %; attempts 1
+A/B FAIL: 1 scenario runs, 1 failing (Chromium), 0 advisory, 0.8 min; wrote /Users/june/Documents/project/freestylejs/ani-wt/p3b/bench/perf/results/ab_inject_1p3_r2_held-10.json
+exit 1
+# end 2026-11-14T06:49:34Z
