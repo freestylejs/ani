@@ -1290,9 +1290,9 @@ describe('documented adapter surface (README "LayoutGroup", "useLayout", "useLay
             await act(async () => {
                 control!.finish()
             })
-            expect(fake?.calls.filter((call) => call === 'finish')).toHaveLength(
-                1
-            )
+            expect(
+                fake?.calls.filter((call) => call === 'finish')
+            ).toHaveLength(1)
         } finally {
             await view.unmount()
         }
@@ -1326,9 +1326,8 @@ describe('documented adapter surface (README "LayoutGroup", "useLayout", "useLay
             </LayoutGroup>
         )
         try {
-            const element = view.container.querySelector<HTMLElement>(
-                '[data-id="lonely"]'
-            )!
+            const element =
+                view.container.querySelector<HTMLElement>('[data-id="lonely"]')!
             let code: unknown
             try {
                 drive!.take(element)

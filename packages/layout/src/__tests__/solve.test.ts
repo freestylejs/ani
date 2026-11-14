@@ -1760,16 +1760,7 @@ describe('solve: reduced-motion spring with an anchor offset velocity (§9.4, §
             { type: 'spring', duration: 0.5, bounce: 0 },
         ])
         const motion = { ...base, maxDuration: max } as typeof base
-        return createTrack(
-            box,
-            box,
-            null,
-            0,
-            0,
-            true,
-            motion,
-            anchorWith(vx)
-        )
+        return createTrack(box, box, null, 0, 0, true, motion, anchorWith(vx))
     }
 
     it('carries the anchor velocity when a grid factor fits with it, and the settle is within maxDuration', () => {

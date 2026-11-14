@@ -444,7 +444,11 @@ describe('viewTransition failure and validation paths (ARCHITECTURE §2.3, READM
     it('a startViewTransition that throws (Chromium: InvalidStateError on a hidden document) still runs update exactly once, restores the names, and rethrows that error', async () => {
         const element = document.createElement('div')
         document.body.append(element)
-        element.style.setProperty('view-transition-name', 'original', 'important')
+        element.style.setProperty(
+            'view-transition-name',
+            'original',
+            'important'
+        )
         const unbind = shareElement(element, 'hero')
         const hidden = new DOMException('document hidden', 'InvalidStateError')
         start.mockImplementation(() => {
@@ -454,9 +458,9 @@ describe('viewTransition failure and validation paths (ARCHITECTURE §2.3, READM
         const update = vi.fn(() => {
             during = element.style.getPropertyValue('view-transition-name')
         })
-        await expect(
-            viewTransition(update, { share: ['hero'] })
-        ).rejects.toBe(hidden)
+        await expect(viewTransition(update, { share: ['hero'] })).rejects.toBe(
+            hidden
+        )
         expect(update).toHaveBeenCalledTimes(1)
         expect(during).toMatch(/^ani-hero/)
         expect(element.style.getPropertyValue('view-transition-name')).toBe(
