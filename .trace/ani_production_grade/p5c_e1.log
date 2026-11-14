@@ -1,0 +1,172 @@
+# P5 5.C task E1 — errors contract in core (worktree ../ani-wt/p5, HEAD a9093fb, uncommitted)
+## changed files
+ M packages/core/src/API.md
+ M packages/core/src/__tests__/acceptance/clk_clock_controls.test.ts
+ M packages/core/src/__tests__/acceptance/drv_drive.test.ts
+ M packages/core/src/__tests__/acceptance/fol_follow.test.ts
+ M packages/core/src/__tests__/acceptance/gba_bind_at.test.ts
+ M packages/core/src/__tests__/acceptance/m1_reduced_motion.test.ts
+ M packages/core/src/__tests__/acceptance/m6_loops.test.ts
+ M packages/core/src/__tests__/acceptance/mig1_raf_v2_surface.test.ts
+ M packages/core/src/__tests__/acceptance/node_options.test.ts
+ M packages/core/src/__tests__/acceptance/r2_group.test.ts
+ M packages/core/src/__tests__/acceptance/xerr_codes.test.ts
+ M packages/core/src/ani/core/__tests__/timeline_lifecycle.test.ts
+ M packages/core/src/ani/core/__tests__/velocity.test.ts
+ M packages/core/src/ani/core/interface/timeline_interface.ts
+ M packages/core/src/ani/core/plan_runtime.ts
+ M packages/core/src/ani/raf/__tests__/follow.test.ts
+ M packages/core/src/ani/raf/__tests__/group.test.ts
+ M packages/core/src/ani/raf/__tests__/states_v2.test.ts
+ M packages/core/src/ani/raf/__tests__/timeline.test.ts
+ M packages/core/src/ani/raf/__tests__/timeline_drive.test.ts
+ M packages/core/src/ani/raf/follow.ts
+ M packages/core/src/ani/raf/group.ts
+ M packages/core/src/ani/raf/timeline.ts
+ M packages/core/src/ani/waapi/__tests__/timeline.test.ts
+ M packages/core/src/ani/waapi/timeline.ts
+ M packages/core/src/loop/__tests__/clock.test.ts
+ M packages/core/src/loop/clock.ts
+ M packages/core/src/nodes/__tests__/options.test.ts
+ M packages/core/src/nodes/loop.ts
+ M packages/core/src/nodes/segment.ts
+ M packages/core/src/nodes/stagger.ts
+ M packages/core/src/physics/__tests__/spring_constants.test.ts
+ M packages/core/src/physics/spring.ts
+ M packages/core/src/timing/__tests__/bezier.test.ts
+ M packages/core/src/timing/__tests__/dynamic_spring.test.ts
+ M packages/core/src/timing/__tests__/spring.test.ts
+ M packages/core/src/timing/bezier.ts
+ M packages/core/src/timing/dynamic_spring.ts
+ M packages/core/src/timing/spring.ts
+ M packages/web/content/docs/errors.mdx
+?? .changeset/core-error-classes.md
+?? node_modules
+?? packages/core/src/error/numeric.test.ts
+?? packages/core/src/error/numeric.ts
+
+## stale tests updated (file under packages/core/src, line at edit time: old -> new)
+- __tests__/acceptance/clk_clock_controls.test.ts:127  timeScale setter '2': RangeError -> TypeError (numbers stay RangeError)
+- __tests__/acceptance/clk_clock_controls.test.ts:142  createClock timeScale '2': RangeError -> TypeError
+- __tests__/acceptance/drv_drive.test.ts:690  drive from {x: NaN}: TypeError -> RangeError
+- __tests__/acceptance/drv_drive.test.ts:742  drive from {x: NaN} on a running drive: TypeError -> RangeError
+- __tests__/acceptance/fol_follow.test.ts:278  set/jump table: NaN and Infinity TypeError -> RangeError (other rows stay TypeError)
+- __tests__/acceptance/fol_follow.test.ts:295  set row class from the table
+- __tests__/acceptance/fol_follow.test.ts:309  jump row class from the table
+- __tests__/acceptance/fol_follow.test.ts:321  set {y: NaN} on a running motion: TypeError -> RangeError
+- __tests__/acceptance/fol_follow.test.ts:336  set velocity {y: NaN}: TypeError -> RangeError
+- __tests__/acceptance/gba_bind_at.test.ts:83  bindAt index -1 / 1.5 / NaN: TypeError -> RangeError; added '0' -> TypeError
+- __tests__/acceptance/m1_reduced_motion.test.ts:212  from translateX NaN: TypeError -> RangeError
+- __tests__/acceptance/m6_loops.test.ts:445  loop count '3' / undefined / null: RangeError -> TypeError (numbers stay RangeError)
+- __tests__/acceptance/mig1_raf_v2_surface.test.ts:324  play from {x: NaN} on a running timeline: TypeError -> RangeError
+- __tests__/acceptance/mig1_raf_v2_surface.test.ts:342  play from {x: NaN} on an idle timeline: TypeError -> RangeError
+- __tests__/acceptance/node_options.test.ts:48  stagger offset {}: RangeError -> TypeError
+- __tests__/acceptance/r2_group.test.ts:868  group from translateX NaN: TypeError -> RangeError
+- __tests__/acceptance/r2_group.test.ts:879  group from NaN for index 1: TypeError -> RangeError
+- __tests__/acceptance/xerr_codes.test.ts:126  bindAt(-1): TypeError -> RangeError
+- __tests__/acceptance/xerr_codes.test.ts:135  follow({x: NaN}): TypeError -> RangeError
+- loop/__tests__/clock.test.ts:471  startDelta NaN / Infinity: TypeError -> RangeError; added '1' -> TypeError
+- nodes/__tests__/options.test.ts:125  stagger offset {} and missing offset: RangeError -> TypeError
+- ani/core/__tests__/timeline_lifecycle.test.ts:195  from {x: NaN} and to {x: Infinity}: TypeError -> RangeError; added to {x: '1'} -> TypeError
+- ani/core/__tests__/timeline_lifecycle.test.ts:222  rejected play from {x: NaN}: TypeError -> RangeError
+- ani/core/__tests__/velocity.test.ts:140  velocity {x: NaN}: TypeError -> RangeError
+- ani/raf/__tests__/follow.test.ts:14  follow initial {y: NaN}: TypeError -> RangeError; added {y: '1'} -> TypeError
+- ani/raf/__tests__/states_v2.test.ts:68  transitionTo from {x: NaN}: TypeError -> RangeError
+- ani/raf/__tests__/timeline_drive.test.ts:14  velocity {x: NaN}: TypeError -> RangeError (5 and [] stay TypeError)
+- ani/raf/__tests__/group.test.ts:411  (this session's own test, 1a1898a) non-finite from / record velocity / array velocity: TypeError -> RangeError
+- ani/waapi/__tests__/timeline.test.ts:332  (this session's own test, 1a1898a) waapi from {opacity: NaN}: TypeError -> RangeError
+
+## tests added
+- ani/raf/__tests__/timeline.test.ts 'rafTimeline: error classes and play overrides': seek('1') TypeError + unchanged; play durations [-1]/[NaN]/['1']/[1,1]/1, keyframes [{x:NaN}]/[{x:'1'}]/[5]/[] -> ANI_INVALID_CONFIG with class, status IDLE, value null; valid overrides + 'keep' still play (moved F1/F2)
+- ani/raf/__tests__/group.test.ts 'rafGroup: a wrong-typed argument is a TypeError': seek('1') TypeError + unchanged; play durations [-1] RangeError ANI_INVALID_CONFIG, IDLE, count 0 (moved F1/F2 group route)
+- ani/waapi/__tests__/timeline.test.ts: seek('1') TypeError; durations [NaN] RangeError ANI_INVALID_CONFIG, IDLE, no Animation created
+- physics/__tests__/spring_constants.test.ts 'physics settleTime: error classes': tolerance 5 TypeError, {position:'0.1'} TypeError, {position:0} RangeError, settleTime({}) TypeError, x0 '1' TypeError (moved F1)
+- timing/__tests__/bezier.test.ts p2.x '0.5' TypeError; spring.test.ts m '1' TypeError; dynamic_spring.test.ts m '1' TypeError
+- nodes/__tests__/options.test.ts loop(leaf, '2') TypeError; stagger offset '0.1' TypeError
+- loop/__tests__/clock.test.ts createClock timeScale '1' TypeError; setter '1' TypeError and timeScale stays 2
+
+## verification
+- full: npx vitest run packages/core --coverage -> Test Files 93 passed (93); Tests 1235 passed (1235); exit 1 only from non-core floors:
+       4 "gesture/src/**"
+       4 "layout/src/**"
+       4 "react/src/**"
+       4 "react/src/ani/**"
+       4 "react/src/layout/**"
+       4 "solid/src/**"
+       4 "svelte/src/**"
+       4 "vue/src/**"
+       4 global
+  core/src rows:
+     core/src          |   95.89 |       90 |   88.88 |   98.36 |                   
+     core/src/ani/core |    98.4 |    87.97 |      96 |   98.99 |                   
+     core/src/ani/raf  |   97.36 |    87.27 |   98.74 |   98.48 |                   
+     core/src/binding  |     100 |      100 |     100 |     100 |                   
+     core/src/error    |     100 |    81.81 |     100 |     100 |                   
+     core/src/loop     |   97.18 |     93.2 |   97.82 |   97.32 |                   
+     core/src/nodes    |   99.62 |     89.5 |     100 |     100 |                   
+     core/src/physics  |   96.66 |    95.48 |     100 |   99.36 |                   
+     core/src/style    |   97.41 |    86.81 |     100 |   98.56 |                   
+     core/src/timing   |   97.34 |    85.96 |   93.33 |   97.14 |                   
+     core/src/values   |   94.69 |    79.92 |     100 |    97.6 |                   
+- core tsc --noEmit --skipLibCheck -p packages/core: exit 0
+- biome check --write on the 40 changed .ts files: no fixes, no errors (infos only, pre-existing)
+- node scripts/spec_check.ts: spec_check: 279 rules, 279 mapped, 0 finding-only, 13 findings, 25 ms, exit 0
+
+## notes
+- error/numeric.ts (coordinator's file): only the return type changed to `(TypeError | RangeError) & { code: AniErrorCode; docs: string }` so numeric.test.ts typechecks (`.code` on the result); the rule is unchanged.
+- physics/spring.ts settleTime: a tolerance that is not an object throws createAniError(TypeError) directly (container rule (2)); numericError(5) would have classed the number 5 as a RangeError.
+- plan_runtime.ts ~371 (segment `to` non-finite, TypeError) converted to numericError(tos[j]) for consistency; unreachable through the public API (segment and the keyframes override validate first). plan_runtime 305 and timing_compiler 31 left as instructed.
+- remaining core RangeErrors checked, all non-numeric/state faults or already type-checked numbers: waapi play endless (UNREACHABLE) / no targets / seek Infinity on endless / finish on endless; group count required / seek Infinity on endless; raf drive endless; seek Infinity on endless; states unknown state; sequence/footprint unreachable; plan_builder endlessError; override length mismatches (RangeError per (4)).
+- docs: API.md :60-63 delay, :276 follow, :489 ani duration/to, :556 delay, :767 stagger offset, :832 loopCount, :853 keyframes/durations override validation (new sentence), :943 dynamicSpring, :1136 timeScale, :1140 lag/maxDeltaTime, :1156 startDelta, :1158 configure, :1159 timeScale row, :1223 maxDuration, :1291 rule (numeric string = wrong type; non-finite = out of range). errors.mdx line 8 same clarification; its examples were already consistent.
+- changeset: .changeset/core-error-classes.md ("@freestylejs/ani-core": patch).
+
+## step 6 audit (no edits): binding packages
+- vue/src/ani/use_ani_group.ts:48-55 refAt(index): TypeError (ANI_INVALID_OPTIONS) also for numbers out of range (-1, 1.5, NaN, > MAX_INDEX); core bindAt now RangeError for those.
+- layout/src/motion.ts:146-152 assertSeconds (duration, delay): RangeError also when the value is not a number (e.g. '1').
+- layout/src/motion.ts:201-203 bounce: RangeError also for a non-number.
+- layout/src/motion.ts:336-338 layoutAnchor.x/y: RangeError also for a non-number.
+- layout/src/motion.ts:358-380 validateReducedMotion: TypeError for every failure, including an out-of-range number maxDuration (0, -1, NaN, Infinity).
+- layout/src/scope.ts:917-921 threshold, :931-935 maxNodes, :945-949 maxParticipants, :957-961 retain: RangeError also for a non-number.
+- layout/src/scope.ts:3526-3539 validateVector (drive vectors): RangeError also for a missing/non-object vector or non-number x/y.
+- not numeric arguments (element/state faults), listed only for completeness: layout scope.ts:3082 zero-size rect and :3121 non-positive own scale throw TypeError.
+- react/solid/svelte src: no createAniError site rejects a number (react layout/take and svelte useTimeline TypeErrors are non-numeric and correct).
+
+# E1 (8) extension: layout + vue (same worktree, uncommitted)
+## source
+- packages/layout/src/motion.ts:121-138 new `invalidNumber(message, ...subjects)` beside invalidOptions (TypeError if any subject is not a number, else RangeError; ANI_INVALID_OPTIONS; doc cites errors.mdx and core numericError). Applied: assertSeconds :170, bounce :221, layoutAnchor x/y :356, validateReducedMotion :384-400 (non-plain-object or unknown policy -> invalidOptions('type'); plain object with bad/missing maxDuration -> invalidNumber(max)).
+- packages/layout/src/scope.ts: import :100; threshold :921, maxNodes :935, maxParticipants :949, retain :961 -> invalidNumber(value); validateVector :3529-3546 (non-object/null/missing -> invalidOptions('type'); x/y -> invalidNumber(x, y)). Element-state faults :3082/:3121 unchanged.
+- packages/vue/src/ani/use_ani_group.ts:48-63 refAt: explicit typeof; number out of range (-1, 1.5, NaN, > MAX_INDEX) -> RangeError, non-number -> TypeError.
+- FIX to E1 core: packages/core/src/loop/clock.ts:1 import changed `~/error/numeric` -> `../error/numeric`. clock.ts is compiled by layout/react tsc through relative test imports, where `~` maps to their own src; the `~` import broke `tsc` for layout and react (TS2307). clock.ts used relative imports before E1; core tsc did not catch it.
+
+## stale tests (old -> new)
+- packages/vue/src/__tests__/use_ani_group.test.ts:10-23 ref(-1)/ref(1.5)/ref(NaN)/ref(2**32): TypeError -> RangeError; added ref('0'), ref(undefined) -> TypeError.
+- packages/vue/src/__tests__/acceptance/fvue_use_follow.test.ts:241 useFollow({opacity: NaN}): TypeError -> RangeError (consequence of E1 core follow; missed by the core-only E1 run); added {opacity:'1'} -> TypeError.
+- packages/solid/src/__tests__/acceptance/fsolid_ani_group.test.ts:271 A7 index -1/1.5/NaN: TypeError -> RangeError (E1 core bindAt via solid ref); added '0' -> TypeError; title updated.
+- packages/solid/src/__tests__/acceptance/fsolid_follow.test.ts:269 A8 title drops "a TypeError" (the old assertions match messages only, unchanged); added NaN -> RangeError, '1' -> TypeError.
+- no layout assertion was stale (layout tests check `code` only).
+
+## tests added (one TypeError + one RangeError case per site)
+- packages/layout/src/__tests__/motion.test.ts:131 'motion: numeric options follow the error-class rule': duration -1/NaN R, '1' T; delay Infinity R, '0.1' T; bounce 1/NaN R, '0.2' T; anchor x 1.2 / y NaN R, x '0.5' / missing y T; reducedMotion maxDuration 0/-1/Infinity R, '0.2'/missing T, policy 'skip'/5 T; allowZero keeps 0.
+- packages/layout/src/__tests__/caps.test.ts:451 threshold/maxNodes/maxParticipants/retain: two out-of-range numbers R, '1' and null T, all ANI_INVALID_OPTIONS.
+- packages/layout/src/__tests__/drive.test.ts:286-325 move NaN / release Infinity now asserted RangeError; move {x:'1'}, move(null), release(5) TypeError; handle stays 'held'.
+
+## docs
+- web/content/docs: core-api/clock.mdx :136 :149 :167 :169, core-api/follow.mdx :72, core-api/timing.mdx :43, core-api/stagger.mdx :43, core-api/loop.mdx :60 (`'3'` was listed as RangeError), guides/reduced-motion.mdx :69, vue/use-follow.md :36, vue/use-ani-group.md :41, solid/create-ani-group.mdx :41 (E1 core residue in the site mirrors + vue/solid).
+- packages/vue/src/API.md :237, packages/solid/src/API.md :60.
+- layout README:111 / guides/layout.mdx:892 already say "TypeError or RangeError"; rows.json / ARCHITECTURE.md hold no class statement; no spec-referenced test name changed.
+- changesets: .changeset/layout-error-classes.md ("@freestylejs/ani-layout": patch), .changeset/vue-error-classes.md ("@freestylejs/ani-vue": patch). Solid has no source change (its index behaviour follows core bindAt, covered by the core changeset).
+
+## verification
+- npx vitest run packages/layout packages/react packages/vue --coverage: Test Files 80 passed (80); Tests 919 passed (919). No layout/vue floor error; exit 1 only from floors of packages not in the run: core/src/** gesture/src/** solid/src/** svelte/src/** global.
+     layout/src        |   95.58 |     89.3 |   97.14 |   97.15 |                   
+     layout/src/dev    |   97.92 |    87.36 |   97.72 |   99.16 |                   
+     vue/src/ani       |     100 |    95.74 |     100 |     100 |                   
+- pnpm test:react18: exit 0, Test Files 20 passed | 1 skipped (21); Tests 181 passed | 4 skipped (185)
+- tsc --noEmit: layout 0, react 0, vue 0 (also --skipLibCheck: core, solid, svelte 0)
+- biome check on the 11 changed .ts files: no fixes, no errors
+- node scripts/spec_check.ts: spec_check: 279 rules, 279 mapped, 0 finding-only, 13 findings, 25 ms, exit 0
+- full root npx vitest run --coverage: exit 0, all floors met; Test Files 211 passed (211); Tests 2537 passed (2537)
+    All files          |   96.92 |    88.91 |    98.3 |   98.05 |                   
+     core/src          |   97.26 |     92.5 |     100 |     100 |                   
+     gesture/src       |     100 |      100 |     100 |     100 |                   
+     layout/src        |   95.58 |     89.3 |   97.14 |   97.15 |                   

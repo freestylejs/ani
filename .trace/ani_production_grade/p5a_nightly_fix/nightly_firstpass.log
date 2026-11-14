@@ -1,0 +1,185 @@
+npm warn Unknown project config "shamefully-hoist". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "strict-peer-dependencies". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "auto-install-peers". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "ignore-workspace-root-check". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "link-workspace-packages". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "prefer-workspace-packages". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v4.1.2 /Users/june/Documents/project/freestylejs/ani-wt/p5n/packages
+
+stdout | layout/src/__tests__/sequence/seq_k2.test.ts > sequence K2 > K2: seeded sequences keep I1–I9 (ANI_SEQUENCE_SEEDS)
+[sequence] K2 seeds: 2500 cases, 14 failing, known findings [], 33576 ms
+
+ ❯ layout/src/__tests__/sequence/seq_k2.test.ts (2 tests | 1 failed) 36639ms
+     × K2: seeded sequences keep I1–I9 (ANI_SEQUENCE_SEEDS) 33666ms
+stdout | layout/src/__tests__/sequence/seq_k3.test.ts > sequence K3 > K3: seeded sequences keep I1–I9 (ANI_SEQUENCE_SEEDS)
+[sequence] K3 seeds: 2500 cases, 8 failing, known findings [], 38888 ms
+
+ ❯ layout/src/__tests__/sequence/seq_k3.test.ts (2 tests | 1 failed) 42919ms
+     × K3: seeded sequences keep I1–I9 (ANI_SEQUENCE_SEEDS) 38960ms
+stdout | react/src/layout/__tests__/seq_react.test.tsx > sequence K5 (React) > K5: seeded sequences keep I2–I9 (ANI_SEQUENCE_SEEDS)
+[sequence] K5 seeds: 2500 cases, 1 failing, known findings [], 43120 ms
+
+ ❯ react/src/layout/__tests__/seq_react.test.tsx (2 tests | 1 failed) 48256ms
+     × K5: seeded sequences keep I2–I9 (ANI_SEQUENCE_SEEDS) 43216ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_k2.test.ts > sequence K2 > K2: seeded sequences keep I1–I9 (ANI_SEQUENCE_SEEDS)
+AssertionError: it("SEQ-K2:seed=405: I8 r1", () => row("K2", [["take","P"],["capture"],["c.centred","r1"],["flush"],["f60"],["f60"],["capture"],["flush"],["f60"],["f60"],["f60"]]))
+// flush P: rider r1 residual: rider off residual + h by 1.225 px (got 33.62,48.43 112.41×43.16 want 32.39,48.48 112.88×42.97, h 14.00,8.00)
+// replay: ANI_SEQUENCE_SEED=405 npx vitest run packages/layout/src/__tests__/sequence
+
+it("SEQ-K2:seed=489: I2 r1", () => row("K2", [["capture"],["c.resize","r1"],["flush"],["take","P"],["f60"],["release","P",0],["capture"],["flush"]]))
+// flush P: rider r1 residual (undrawn): rider off residual + h by 0.640 px (got 8.89,-4.44 104.19×40.00 want 8.89,-4.44 104.83×40.00, h 8.89,-4.44)
+// replay: ANI_SEQUENCE_SEED=489 npx vitest run packages/layout/src/__tests__/sequence
+
+K2:seed=2405: I8 r1 @12: flush P: rider r1 residual: rider off residual + h by 0.605 px (got 34.44,0.00 106.67×45.56 want 33.84,0.00 106.90×45.46, h 0.00,0.00)
+
+K2:seed=3177: I2 r1 @15: flush P: rider r1 residual: rider off residual + h by 1.177 px (got 0.42,0.00 120.00×40.00 want 1.60,0.00 120.00×40.00, h 32.03,0.00)
+
+K2:seed=3389: I8 r1 @17: flush P: rider r1 residual: rider off residual + h by 1.769 px (got 65.25,-4.00 112.51×50.90 want 63.48,-4.00 110.99×50.40, h 7.00,-4.00)
+
+it("SEQ-K2:seed=4849: I8 r2", () => row("K2", [["take","P"],["capture"],["c.centred","r2"],["flush"],["f60"],["f60"],["capture"],["flush"],["f60"],["f60"],["f60"]]))
+// flush P: rider r2 residual: rider off residual + h by 1.192 px (got 37.78,50.00 90.13×52.44 want 38.97,50.00 90.71×52.21, h 0.00,0.00)
+// replay: ANI_SEQUENCE_SEED=4849 npx vitest run packages/layout/src/__tests__/sequence
+
+K2:seed=4873: I2 r1 @28: flush P: rider r1 residual: rider off residual + h by 2.036 px (got 192.38,29.65 72.00×60.00 want 194.42,29.65 71.21×60.33, h 68.38,29.65)
+
+K2:seed=5445: I2 r1 @23: flush P: rider r1 residual: rider off residual + h by 39.939 px (got -0.86,0.00 110.83×40.00 want 39.08,0.00 110.89×40.00, h -0.86,0.00)
+
+K2:seed=6037: I2 r1 @19: take P: rider r1 residual: rider off residual + h by 0.628 px (got 0.00,12.96 120.00×40.00 want 0.00,13.59 120.00×40.00, h 0.00,0.00)
+
+K2:seed=6369: I8 r1 @12: held origin off by 100.000 px
+
+K2:seed=7437: I2 r1 @32: flush P: rider r1 residual: rider off residual + h by 0.512 px (got 0.76,-0.44 105.00×40.00 want 0.76,-0.44 105.51×40.00, h 0.76,-0.44)
+
+K2:seed=8681: I2 r1 @16: flush P: rider r1 residual: rider off residual + h by 14.978 px (got 7.27,-16.58 120.00×40.00 want 7.27,-1.60 120.00×40.00, h -238.06,-25.75)
+
+K2:seed=8721: I2 r1 @25: flush P: rider r1 residual: rider off residual + h by 0.676 px (got 113.77,0.00 75.96×58.35 want 114.45,-0.00 75.70×58.46, h 0.00,0.00)
+
+K2:seed=9937: I8 r2 @16: take P: rider r2 residual: rider off residual + h by 0.628 px (got 81.34,50.00 111.04×43.73 want 80.72,50.00 110.74×43.86, h 0.00,0.00): expected [ …(14) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "it(\"SEQ-K2:seed=405: I8 r1\", () => row(\"K2\", [[\"take\",\"P\"],[\"capture\"],[\"c.centred\",\"r1\"],[\"flush\"],[\"f60\"],[\"f60\"],[\"capture\"],[\"flush\"],[\"f60\"],[\"f60\"],[\"f60\"]]))
++ // flush P: rider r1 residual: rider off residual + h by 1.225 px (got 33.62,48.43 112.41×43.16 want 32.39,48.48 112.88×42.97, h 14.00,8.00)
++ // replay: ANI_SEQUENCE_SEED=405 npx vitest run packages/layout/src/__tests__/sequence",
++   "it(\"SEQ-K2:seed=489: I2 r1\", () => row(\"K2\", [[\"capture\"],[\"c.resize\",\"r1\"],[\"flush\"],[\"take\",\"P\"],[\"f60\"],[\"release\",\"P\",0],[\"capture\"],[\"flush\"]]))
++ // flush P: rider r1 residual (undrawn): rider off residual + h by 0.640 px (got 8.89,-4.44 104.19×40.00 want 8.89,-4.44 104.83×40.00, h 8.89,-4.44)
++ // replay: ANI_SEQUENCE_SEED=489 npx vitest run packages/layout/src/__tests__/sequence",
++   "K2:seed=2405: I8 r1 @12: flush P: rider r1 residual: rider off residual + h by 0.605 px (got 34.44,0.00 106.67×45.56 want 33.84,0.00 106.90×45.46, h 0.00,0.00)",
++   "K2:seed=3177: I2 r1 @15: flush P: rider r1 residual: rider off residual + h by 1.177 px (got 0.42,0.00 120.00×40.00 want 1.60,0.00 120.00×40.00, h 32.03,0.00)",
++   "K2:seed=3389: I8 r1 @17: flush P: rider r1 residual: rider off residual + h by 1.769 px (got 65.25,-4.00 112.51×50.90 want 63.48,-4.00 110.99×50.40, h 7.00,-4.00)",
++   "it(\"SEQ-K2:seed=4849: I8 r2\", () => row(\"K2\", [[\"take\",\"P\"],[\"capture\"],[\"c.centred\",\"r2\"],[\"flush\"],[\"f60\"],[\"f60\"],[\"capture\"],[\"flush\"],[\"f60\"],[\"f60\"],[\"f60\"]]))
++ // flush P: rider r2 residual: rider off residual + h by 1.192 px (got 37.78,50.00 90.13×52.44 want 38.97,50.00 90.71×52.21, h 0.00,0.00)
++ // replay: ANI_SEQUENCE_SEED=4849 npx vitest run packages/layout/src/__tests__/sequence",
++   "K2:seed=4873: I2 r1 @28: flush P: rider r1 residual: rider off residual + h by 2.036 px (got 192.38,29.65 72.00×60.00 want 194.42,29.65 71.21×60.33, h 68.38,29.65)",
++   "K2:seed=5445: I2 r1 @23: flush P: rider r1 residual: rider off residual + h by 39.939 px (got -0.86,0.00 110.83×40.00 want 39.08,0.00 110.89×40.00, h -0.86,0.00)",
++   "K2:seed=6037: I2 r1 @19: take P: rider r1 residual: rider off residual + h by 0.628 px (got 0.00,12.96 120.00×40.00 want 0.00,13.59 120.00×40.00, h 0.00,0.00)",
++   "K2:seed=6369: I8 r1 @12: held origin off by 100.000 px",
++   "K2:seed=7437: I2 r1 @32: flush P: rider r1 residual: rider off residual + h by 0.512 px (got 0.76,-0.44 105.00×40.00 want 0.76,-0.44 105.51×40.00, h 0.76,-0.44)",
++   "K2:seed=8681: I2 r1 @16: flush P: rider r1 residual: rider off residual + h by 14.978 px (got 7.27,-16.58 120.00×40.00 want 7.27,-1.60 120.00×40.00, h -238.06,-25.75)",
++   "K2:seed=8721: I2 r1 @25: flush P: rider r1 residual: rider off residual + h by 0.676 px (got 113.77,0.00 75.96×58.35 want 114.45,-0.00 75.70×58.46, h 0.00,0.00)",
++   "K2:seed=9937: I8 r2 @16: take P: rider r2 residual: rider off residual + h by 0.628 px (got 81.34,50.00 111.04×43.73 want 80.72,50.00 110.74×43.86, h 0.00,0.00)",
++ ]
+
+ ❯ layout/src/__tests__/sequence/suite.ts:159:45
+    157|                 `[sequence] ${ctx} seeds: ${cases.length} cases, ${fai…
+    158|             )
+    159|             expect(rows, rows.join('\n\n')).toEqual([])
+       |                                             ^
+    160|         },
+    161|         SEQUENCE_TIMEOUT_MS
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_k3.test.ts > sequence K3 > K3: seeded sequences keep I1–I9 (ANI_SEQUENCE_SEEDS)
+AssertionError: it("SEQ-K3:seed=1206: I8 L0p", () => row("K3", [["take","L0"],["release","L0",1],["capture"],["c.centred","L0"],["flush"],["f60"],["take","L0"],["f60"]]))
+// take L0: rider L0p residual: rider off residual + h by 1.949 px (got 277.22,-2.25 200.00×120.00 want 279.17,-2.66 200.00×120.00, h 322.49,-11.69)
+// replay: ANI_SEQUENCE_SEED=1206 npx vitest run packages/layout/src/__tests__/sequence
+
+it("SEQ-K3:seed=2146: I2 L1", () => row("K3", [["take","L0"],["c.centred","L0"],["f60"],["c.resize","L0"],["cancel","L0"],["f60"],["capture"],["handoff","L0"],["flush"]]))
+// handoff L0→L1 v=(-1060,13): frame 1 off the oracle by 3.898 px (got 268.84,-2.17 236.54×157.69 want 266.89,-2.17 240.44×157.69)
+// replay: ANI_SEQUENCE_SEED=2146 npx vitest run packages/layout/src/__tests__/sequence
+
+K3:seed=2874: I8 L0p @16: take L0: rider L0p residual: rider off residual + h by 3.248 px (got 284.18,-0.44 195.45×121.14 want 286.62,-0.44 192.20×121.95, h 0.77,-0.44)
+
+K3:seed=3014: I8 L0p @19: take L0: rider L0p residual: rider off residual + h by 2.980 px (got 325.19,0.00 139.74×135.06 want 327.43,0.00 136.76×135.81, h 0.00,0.00)
+
+K3:seed=4202: I8 L0p @17: take L0: rider L0p residual: rider off residual + h by 0.743 px (got 280.00,0.00 152.64×120.00 want 280.00,0.00 151.89×120.00, h 0.00,0.00)
+
+K3:seed=7202: I8 L0p @17: take L0: rider L0p residual: rider off residual + h by 2.095 px (got 304.25,-6.73 200.00×120.00 want 306.35,-7.17 200.00×120.00, h 318.54,-9.71)
+
+K3:seed=7734: I8 L0p @18: take L0: rider L0p residual: rider off residual + h by 3.464 px (got 258.09,-1.12 200.00×120.00 want 261.56,-1.84 200.00×120.00, h 296.04,-9.03)
+
+it("SEQ-K3:seed=8742: I2 L0p", () => row("K3", [["take","L0"],["release","L0",2],["capture"],["c.centred","L0"],["flush"],["f60"],["capture"],["c.resize","L0"],["flush"]]))
+// flush L0: rider L0p residual: rider off residual + h by 21.026 px (got -4.42,0.13 200.00×120.00 want 16.61,0.13 200.00×120.00, h -1.62,-0.46)
+// replay: ANI_SEQUENCE_SEED=8742 npx vitest run packages/layout/src/__tests__/sequence: expected [ …(8) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "it(\"SEQ-K3:seed=1206: I8 L0p\", () => row(\"K3\", [[\"take\",\"L0\"],[\"release\",\"L0\",1],[\"capture\"],[\"c.centred\",\"L0\"],[\"flush\"],[\"f60\"],[\"take\",\"L0\"],[\"f60\"]]))
++ // take L0: rider L0p residual: rider off residual + h by 1.949 px (got 277.22,-2.25 200.00×120.00 want 279.17,-2.66 200.00×120.00, h 322.49,-11.69)
++ // replay: ANI_SEQUENCE_SEED=1206 npx vitest run packages/layout/src/__tests__/sequence",
++   "it(\"SEQ-K3:seed=2146: I2 L1\", () => row(\"K3\", [[\"take\",\"L0\"],[\"c.centred\",\"L0\"],[\"f60\"],[\"c.resize\",\"L0\"],[\"cancel\",\"L0\"],[\"f60\"],[\"capture\"],[\"handoff\",\"L0\"],[\"flush\"]]))
++ // handoff L0→L1 v=(-1060,13): frame 1 off the oracle by 3.898 px (got 268.84,-2.17 236.54×157.69 want 266.89,-2.17 240.44×157.69)
++ // replay: ANI_SEQUENCE_SEED=2146 npx vitest run packages/layout/src/__tests__/sequence",
++   "K3:seed=2874: I8 L0p @16: take L0: rider L0p residual: rider off residual + h by 3.248 px (got 284.18,-0.44 195.45×121.14 want 286.62,-0.44 192.20×121.95, h 0.77,-0.44)",
++   "K3:seed=3014: I8 L0p @19: take L0: rider L0p residual: rider off residual + h by 2.980 px (got 325.19,0.00 139.74×135.06 want 327.43,0.00 136.76×135.81, h 0.00,0.00)",
++   "K3:seed=4202: I8 L0p @17: take L0: rider L0p residual: rider off residual + h by 0.743 px (got 280.00,0.00 152.64×120.00 want 280.00,0.00 151.89×120.00, h 0.00,0.00)",
++   "K3:seed=7202: I8 L0p @17: take L0: rider L0p residual: rider off residual + h by 2.095 px (got 304.25,-6.73 200.00×120.00 want 306.35,-7.17 200.00×120.00, h 318.54,-9.71)",
++   "K3:seed=7734: I8 L0p @18: take L0: rider L0p residual: rider off residual + h by 3.464 px (got 258.09,-1.12 200.00×120.00 want 261.56,-1.84 200.00×120.00, h 296.04,-9.03)",
++   "it(\"SEQ-K3:seed=8742: I2 L0p\", () => row(\"K3\", [[\"take\",\"L0\"],[\"release\",\"L0\",2],[\"capture\"],[\"c.centred\",\"L0\"],[\"flush\"],[\"f60\"],[\"capture\"],[\"c.resize\",\"L0\"],[\"flush\"]]))
++ // flush L0: rider L0p residual: rider off residual + h by 21.026 px (got -4.42,0.13 200.00×120.00 want 16.61,0.13 200.00×120.00, h -1.62,-0.46)
++ // replay: ANI_SEQUENCE_SEED=8742 npx vitest run packages/layout/src/__tests__/sequence",
++ ]
+
+ ❯ layout/src/__tests__/sequence/suite.ts:159:45
+    157|                 `[sequence] ${ctx} seeds: ${cases.length} cases, ${fai…
+    158|             )
+    159|             expect(rows, rows.join('\n\n')).toEqual([])
+       |                                             ^
+    160|         },
+    161|         SEQUENCE_TIMEOUT_MS
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  react/src/layout/__tests__/seq_react.test.tsx > sequence K5 (React) > K5: seeded sequences keep I2–I9 (ANI_SEQUENCE_SEEDS)
+AssertionError: it("SEQ-K5:seed=3168: I8 a", () => row("K5", [["capture"],["c.move","a"],["c.resize","a"],["flush"],["f60"],["jank"],["capture"],["c.class","b"],["flush"],["f60"],["f60"],["take","a"],["f60"],["jank"]]))
+// held size 194.5996×40 ≠ presented 200×40
+// replay: ANI_SEQUENCE_SEED=3168 npx vitest run packages/layout/src/__tests__/sequence: expected [ Array(1) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "it(\"SEQ-K5:seed=3168: I8 a\", () => row(\"K5\", [[\"capture\"],[\"c.move\",\"a\"],[\"c.resize\",\"a\"],[\"flush\"],[\"f60\"],[\"jank\"],[\"capture\"],[\"c.class\",\"b\"],[\"flush\"],[\"f60\"],[\"f60\"],[\"take\",\"a\"],[\"f60\"],[\"jank\"]]))
++ // held size 194.5996×40 ≠ presented 200×40
++ // replay: ANI_SEQUENCE_SEED=3168 npx vitest run packages/layout/src/__tests__/sequence",
++ ]
+
+ ❯ react/src/layout/__tests__/seq_react.test.tsx:786:45
+    784|                 `[sequence] K5 seeds: ${cases.length} cases, ${failure…
+    785|             )
+    786|             expect(rows, rows.join('\n\n')).toEqual([])
+       |                                             ^
+    787|         },
+    788|         SEQUENCE_TIMEOUT_MS
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  3 failed | 4 passed (7)
+      Tests  3 failed | 67 passed (70)
+   Start at  22:57:12
+   Duration  49.52s (transform 2.40s, setup 0ms, import 3.14s, tests 196.35s, environment 2.99s)
+

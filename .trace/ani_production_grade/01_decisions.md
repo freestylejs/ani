@@ -230,3 +230,91 @@ its rationale. A later decision may only supersede an earlier one by a dated ent
   its own rule helper at its boundary (layout beside `invalidOptions`); core's `numericError` stays internal (no
   public API growth). Element-state faults (zero-size rect, non-positive scale) stay as they are. Patch changesets
   for layout and vue.
+- **E1R rulings (director; H-mid's E1 re-check `p5b_e1_recheck.md`).** E1R-01/02/03/06/07: doc edits. E1R-04: a
+  number where an object belongs (`physics.spring(5)`, `springConstants(5)`, `settleTime(5, …)`) is a wrong type →
+  `TypeError`. E1R-05: a count that differs (keyframes/durations length vs slots, a group `from` length vs the target
+  count) is `RangeError`; a structure that differs (array vs record, a different key set, lanes differing between
+  segments) is `TypeError`; API.md "Errors" states it.
+- **CP4 tribunal (cp4_trial_result.md): TRIBUNAL FAIL** — CP4-J-001 S1 (gesture README quick start: invalid factory
+  call, unregistered take), CP3-J-003 S2 BLOCK carried. CP4-J-001 fixed on p5 638f609 (README + a test that executes
+  the README block; proof `cp4_fix_J001.log`); judged with the final checkpoint (00_plan §4 step 7).
+- **5.A nightly sequence (p5a_gate_sequence_nightly.log).** `ANI_SEQUENCE_SEEDS=10000` (the nightly budget, never run
+  before; earlier maximum 1000) fails 41 cases K1–K5 (I8 riders under a held parent, I2 release/cancel/landing frames,
+  I6 stats.holds accounting), identical on the pre-E1 CP4 head: pre-existing. Diagnosis (engine vs oracle) by H-high
+  in worktree p5n → p5a_nightly_diagnosis.md; director rules before any fix.
+- **GT timed-replay ruling (director; supersedes the "closed form 1 % + 1 px/s" bound of 4.A rulings).** The
+  velocity window is a cut; a trace sample on its boundary (GT3, GT5) flips with the browser's 0.1 ms timestamp
+  coarsening, so a closed-form velocity bound is not load- or stamp-independent (G4). The timed replay asserts
+  faithful delivery (count, position ≤ 0.01 px, time ≤ 0.2 ms) plus velocity = the contract on the delivered events;
+  the closed form on exact traces is the unit tests'. f826dce, `p5a_gt_flake.log`.
+- **5.A nightly rulings (director; H-high's p5a_nightly_diagnosis.md, spec lines verified).** Authority inside
+  ARCHITECTURE: the normative sections (§4/§5) govern; §11.3 describes the oracle and is amended to agree.
+  - R1 engine: "size channels keep their track" (§5.10 l.937) means a track aimed at the hold's size target; a take
+    or release whose continuation ends elsewhere re-plans it from the current size and rate (no reads). §11.3's
+    `c.bare` text matches the generator (a moving leaf allowed; R-D "non-held participant").
+  - R2, R4, R5 oracle: the release starts from the last painted origin, an undrawn one from the take box (§5.10
+    release row, l.975); a reduced 'jump' landing records the restored box as presented (F18 family); a reduced
+    flush leaves held nodes and their riders at the held point (l.952, l.1014).
+  - R3 oracle + §11.3 I8 wording: at a flush while held or landing every riding descendant re-plans from
+    (B − h, v − ḣ) (§5.10 l.994), not only one whose A moved.
+  - R6 engine: H is fixed on screen (l.961); a take baselines from its own read when the node has no current
+    analytic box or a key restore touched it or an ancestor; a key restore resets live holds' last drawn box in its
+    subtree.
+  - R7 engine: a kept pose timeline at take continues its size from the presented size and the timeline's size rate
+    toward A (no code-only freeze; I8 "presented size when no size track runs").
+  - R8 engine: a flush retargeting an undrawn landing re-plans from the landing's own start box and incoming
+    velocity (§4.5 l.491, l.975, §11.3 I8).
+  - R9 engine is the contract: §5.7 path 1 — a kept track writes its local poses; its drawn box follows the
+    re-planned ancestor's map. The oracle composes kept local poses through a re-planned ancestor; §11.3 states it.
+  - R10 engine is the contract (measured truth, §4.5): once a cancel/release read adopts a held in-place resize's
+    CSS size, the oracle records that size as presented (as for `c.bare`).
+  - R11, R12: engine trace first; fix if the engine departs from §5.10 l.961-965 / §4.5 l.491; report before any
+    change if the trace says the oracle is wrong.
+  - Every minimal row becomes a permanent named regression row of the PR tier; rows.json maps the §11.3 edits.
+- **5.A nightly fix rulings (director, after review of p5n).** (1) R9: the generated oracle does not predict a running
+  nested node with an unchanged A under a re-planning ancestor until its next plan (`keptUnderReplan`), on the
+  condition that a deterministic unit test pins the engine there (drawn origin = the parent's drawn map applied to
+  the child's kept local pose, own view size kept; left-aligned and centred children; mutant-proven). (2) R1/R7: a
+  re-aimed size continuation runs the replaced motion's remaining time when more than one frame is left, else the
+  motion's own duration (never a snap). (3) K5 3168 is a React-harness defect (a node a sibling's commit re-plans was
+  not marked busy), not R7; harness fixed, row N-K5.
+
+### 5.A nightly fix rulings — R9 re-ruled (2026-11-14, supersedes item (1) of "5.A nightly fix rulings")
+- The "composed through the parent's drawn map" rule is withdrawn: it contradicts the pinned contract H18-B
+  (ARCHITECTURE §3.2 "Projection draws the track's box V(t) exactly", §5.5 "nesting never distorts it",
+  invariant 5; `kept_track.test.ts` 'H18-B'; rows.json). H-high's measurement (p5a_nightly_fix.log
+  "Follow-up: R9 condition") showed the engine does not compose.
+- Contract: a running nested node whose A did not move, under a participant ancestor re-planned in the flush,
+  keeps its own view-space track V(t) on every axis at its own view size, whatever its CSS positioning.
+- Plain-div children comply (≤ 1e-4 px). Absolutely positioned children follow the parent's re-planned x path
+  (left child 1.92 px off its own track): an engine defect (axis-dependent), to be root-caused and fixed.
+- Oracle: with the engine fixed, `keptUnderReplan` predicts the node's own track instead of a non-prediction
+  window, unless a residual case is shown to be outside H18-B's reach (then ruled separately).
+- Proof: a deterministic unit test (K2 geometry, left and centred, plain and `position:absolute`), child vs its
+  own-track control ≤ 0.02 px every frame, size = own view size; a mutant (H18-B branch disabled) must fail it;
+  then the nightly 10000 budget at 0 failing.
+- Outcome (H-high, p5a_nightly_fix.log "R9 re-ruled"): the trigger is the parent's transform-origin, not CSS
+  positioning. A parent whose layout grows under a scaled pose moves a centred origin, so its last written pose
+  draws the child elsewhere at the flush (J ≥ 0.01 px) and the keep test re-planned the child before the H18-B
+  branch. Fix: `measure.ts` `frameJump` judges J in the parent's drawn frame from rects already read (no read
+  added; Tier-0 counts identical). `keptUnderReplan` removed: the oracle predicts the own track; nightly 0.
+  Committed 52c3cb8 (engine, spec, rows, changeset `layout-nightly-sequence-fixes`), 4e2acc5 (oracle), merged
+  into feat/ani-pg-p5 at 6a5fa09.
+- Rect model origin default: `rect_model.ts` documents `transform-origin` default `0 0` (CSS: `50% 50%`); 19 test
+  files depend on it. Kept as documented; origin-sensitive rows set the origin explicitly (`kept_compose.test.ts`
+  runs `0 0` and `50% 50%`). Recorded as a residual test-fidelity risk in final_judgment.md.
+
+### 5.A run 2 regressions (2026-11-15)
+- Run 2 at 6a5fa09 (`p5a_r2/`): `layout:J32B` (C+W) and WebKit `layout_seq:SEQ_SEEDS_091` failed; both passed in run 1.
+  Lesson: an engine change in layout runs the full `layout:*`, `layout_seq:*`, `layout_drive:*` browser suites
+  C+W before it is committed, not only the touched module.
+- J32B (engine, J-032 §5.7 path 3): 52c3cb8's `frameJump` credited a parent translation to its drawn frame. Ruling:
+  the parent-frame jump applies only when the parent's rest box kept its position within 0.01 px and changed size
+  (the R9 trigger); any other parent change leaves the measured J to paths 1–3. A centred parent whose width change
+  moves its box takes path 3 (continuous in position and velocity, invariant 5's exception), accepted. Row J32B-R
+  (§5.7-17) with the rect model's opt-in matrix transform. 7bfe3e9.
+- K2 seed 97 WebKit (oracle): the R3 oracle change planned a rider by a 1e-6 px rule; the engine's §5.7 rule is
+  `threshold`. Oracle predicts a sub-threshold rider with no running residual at A; §11.3 I8. No vitest row (jsdom
+  geometry gives 0 distance); the browser seed batch is the row. 97b04e0. Merged into feat/ani-pg-p5 at 4ca9052.
+- ani-web `pnpm build` in a worktree fails (Turbopack: `node_modules` symlink out of the filesystem root):
+  environment of linked worktrees, not a gate (5.A builds the eight library packages; web is typechecked).

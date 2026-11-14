@@ -1,0 +1,203 @@
+== npx vitest run packages/core --coverage  (p5 65bfce9 + uncommitted test edits) 2026-11-14T12:26:37Z load1={ 5.18 10.36 13.23 }
+npm warn Unknown project config "shamefully-hoist". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "strict-peer-dependencies". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "auto-install-peers". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "ignore-workspace-root-check". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "link-workspace-packages". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "prefer-workspace-packages". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v4.1.2 /Users/june/Documents/project/freestylejs/ani-wt/p5/packages
+      Coverage enabled with v8
+
+[property] loop_equivalence: seeds 0xa47001 + 0..N, cases 300 / 150 / 50 (ANI_PROPERTY_RUNS=100)
+[property] compile_purity: seeds 0xa45001 + 0..N, cases 200 (ANI_PROPERTY_RUNS=100)
+[property] engine_agreement: seeds 0xa44001 + 0..N, cases 100 (ANI_PROPERTY_RUNS=100)
+[property] physics: seeds 0x5a1e01 + 0..N, cases 4000 / 60 / 400 / 600 (ANI_PROPERTY_RUNS=100)
+[property] frame_rate_independence: seeds 0xa42001 + 0..N, cases 200 (ANI_PROPERTY_RUNS=100)
+[property] seek_determinism: seeds 0xa41001 + 0..N, cases 200 (ANI_PROPERTY_RUNS=100)
+[property] interruption_continuity: seeds 0xa46001 + 0..N, cases 200 (ANI_PROPERTY_RUNS=100)
+[property] boundaries: seeds 0xa43001 + 0..N, cases 200 (ANI_PROPERTY_RUNS=100)
+
+ Test Files  92 passed (92)
+      Tests  1203 passed (1203)
+   Start at  21:26:37
+   Duration  8.25s (transform 3.50s, setup 0ms, import 9.13s, tests 25.88s, environment 4.10s)
+
+ % Coverage report from v8
+-------------------|---------|----------|---------|---------|-------------------
+File               | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s 
+-------------------|---------|----------|---------|---------|-------------------
+All files          |   49.67 |    43.53 |    38.6 |   50.42 |                   
+ codemod/src       |       0 |        0 |       0 |       0 |                   
+  cli.ts           |       0 |      100 |       0 |       0 | 4-6               
+  edits.ts         |       0 |        0 |       0 |       0 | 13-55             
+  run.ts           |       0 |        0 |       0 |       0 | 10-57             
+  script.ts        |       0 |        0 |       0 |       0 | 24-829            
+  transform.ts     |       0 |        0 |       0 |       0 | 25-209            
+  walk.ts          |       0 |        0 |       0 |       0 | 5-39              
+ core/src          |   95.89 |       90 |   88.88 |   98.36 |                   
+  dev.ts           |   95.71 |     92.1 |   88.88 |   98.27 | 159               
+  env.ts           |     100 |       50 |     100 |     100 | 5                 
+ core/src/ani/core |    98.4 |    87.97 |      96 |   98.99 |                   
+  plan_builder.ts  |     100 |     84.9 |     100 |     100 | ...26,260-261,284 
+  plan_runtime.ts  |   97.73 |    87.96 |    90.9 |   98.57 | ...91,304,372,656 
+  plan_state.ts    |     100 |       95 |     100 |     100 | 103               
+  resolver.ts      |     100 |      100 |     100 |     100 |                   
+ ...core/interface |     100 |    91.04 |     100 |     100 |                   
+  ..._interface.ts |     100 |    91.04 |     100 |     100 | ...08,217,237-258 
+ core/src/ani/raf  |   97.36 |    87.27 |   98.74 |   98.48 |                   
+  follow.ts        |   98.44 |    89.11 |   96.55 |   98.85 | 264-265           
+  group.ts         |   95.31 |    85.81 |   98.18 |   97.05 | ...1111,1490,1501 
+  shared.ts        |     100 |      100 |     100 |     100 |                   
+  states.ts        |   98.43 |     87.5 |     100 |   99.13 | 428               
+  timeline.ts      |   99.42 |    88.25 |     100 |     100 | ...1171,1212,1251 
+ .../src/ani/waapi |    98.9 |     90.3 |     100 |     100 |                   
+  timeline.ts      |    98.9 |     90.3 |     100 |     100 | ...62,767,779,805 
+ ...waapi/compiler |   98.43 |     93.9 |     100 |   98.23 |                   
+  ...e_compiler.ts |   99.15 |    96.96 |     100 |   99.02 | 120               
+  ...g_compiler.ts |      90 |    81.25 |     100 |      90 | 30                
+ core/src/binding  |     100 |      100 |     100 |     100 |                   
+  controller.ts    |     100 |      100 |     100 |     100 |                   
+ core/src/error    |     100 |    77.77 |     100 |     100 |                   
+  ani_error.ts     |     100 |    77.77 |     100 |     100 | 100-128           
+ core/src/loop     |   97.18 |     93.2 |   97.82 |   97.32 |                   
+  clock.ts         |   97.18 |     93.2 |   97.82 |   97.32 | ...80-783,798,807 
+ core/src/nodes    |   99.62 |     90.3 |     100 |     100 |                   
+  base.ts          |     100 |       88 |     100 |     100 | 45,72,82          
+  composition.ts   |     100 |      100 |     100 |     100 |                   
+  delay.ts         |     100 |    81.25 |     100 |     100 | 35,45,55          
+  footprint.ts     |   98.36 |    88.09 |     100 |     100 | 33,61,127,133     
+  loop.ts          |     100 |    96.15 |     100 |     100 | 53                
+  parallel.ts      |     100 |      100 |     100 |     100 |                   
+  segment.ts       |     100 |    90.62 |     100 |     100 | 44,63,110         
+  sequence.ts      |     100 |    83.33 |     100 |     100 | 44                
+  stagger.ts       |     100 |    86.36 |     100 |     100 | 40,50,61          
+ core/src/physics  |   95.55 |    94.77 |     100 |   98.08 |                   
+  spring.ts        |   95.55 |    94.77 |     100 |   98.08 | 203,330,411       
+ core/src/style    |   97.41 |    86.81 |     100 |   98.56 |                   
+  create_sheet.ts  |   95.23 |    91.66 |     100 |   98.33 | 132               
+  writer.ts        |   98.91 |    83.63 |     100 |   98.73 | 159               
+ core/src/timing   |   97.29 |     84.9 |   93.33 |   97.09 |                   
+  bezier.ts        |   98.73 |    95.65 |     100 |   98.48 | 148               
+  ...mic_spring.ts |     100 |    93.33 |     100 |     100 | 61-92             
+  function.ts      |      20 |        0 |       0 |      20 | 81-88             
+  linear.ts        |     100 |       50 |     100 |     100 | 9                 
+  spring.ts        |     100 |    80.95 |     100 |     100 | 34,77,100-116     
+ ...src/utils/time |     100 |      100 |     100 |     100 |                   
+  is_end.ts        |     100 |      100 |     100 |     100 |                   
+ core/src/values   |   94.69 |    79.92 |     100 |    97.6 |                   
+  codec.ts         |     100 |       75 |     100 |     100 | 48                
+  color.ts         |    92.5 |    82.19 |     100 |   96.55 | ...22,340,357,375 
+  length.ts        |     100 |    77.27 |     100 |     100 | 45,56,64-75       
+  record.ts        |     100 |    85.71 |     100 |     100 | 26,38             
+  template.ts      |     100 |    64.28 |     100 |     100 | 32-44,52,60,78-81 
+ gesture/src       |       0 |        0 |       0 |       0 |                   
+  gesture.ts       |       0 |        0 |       0 |       0 | 99-377            
+  math.ts          |       0 |        0 |       0 |       0 | 12-42             
+  session.ts       |       0 |        0 |       0 |       0 | 37-133            
+  velocity.ts      |       0 |        0 |       0 |       0 | 33-121            
+ layout/src        |       0 |        0 |       0 |       0 |                   
+  ...n_velocity.ts |       0 |        0 |       0 |       0 | 21-48             
+  drive_outcome.ts |       0 |        0 |       0 |       0 | 12-48             
+  easing.ts        |       0 |        0 |       0 |       0 | 4-24              
+  env.ts           |       0 |        0 |     100 |       0 | 14                
+  fade_nesting.ts  |       0 |        0 |       0 |       0 | 31-68             
+  fault.ts         |       0 |        0 |       0 |       0 | 18-40             
+  feature.ts       |       0 |        0 |       0 |       0 | 4-132             
+  geometry.ts      |       0 |        0 |       0 |       0 | 36-216            
+  held_size.ts     |       0 |        0 |       0 |       0 | 13-153            
+  measure.ts       |       0 |        0 |       0 |       0 | 75-587            
+  motion.ts        |       0 |        0 |       0 |       0 | 109-639           
+  plan.ts          |       0 |        0 |       0 |       0 | 39-923            
+  presence.ts      |       0 |        0 |       0 |       0 | 19-221            
+  presence_link.ts |       0 |        0 |       0 |       0 | 18-62             
+  ...ence_state.ts |       0 |        0 |       0 |       0 | 4-84              
+  runtime.ts       |       0 |        0 |       0 |       0 | 28-233            
+  solve.ts         |       0 |        0 |       0 |       0 | 99-1252           
+  ...transition.ts |       0 |        0 |       0 |       0 | 35-474            
+ layout/src/dev    |       0 |        0 |       0 |       0 |                   
+  geometry.ts      |       0 |        0 |       0 |       0 | 13-129            
+  io.ts            |       0 |        0 |       0 |       0 | 40-124            
+  uncaptured.ts    |       0 |        0 |       0 |       0 | 13-323            
+ react/src/ani     |       0 |        0 |       0 |       0 |                   
+  bind_ref.ts      |       0 |        0 |       0 |       0 | 12-45             
+  owned.ts         |       0 |        0 |       0 |       0 | 12-121            
+  use_ani.ts       |       0 |        0 |       0 |       0 | 21-44             
+  use_ani_group.ts |       0 |        0 |       0 |       0 | 33-51             
+  use_ani_ref.ts   |       0 |        0 |       0 |       0 | 37-49             
+  ...ani_states.ts |       0 |        0 |       0 |       0 | 41-81             
+  use_follow.ts    |       0 |        0 |       0 |       0 | 36-55             
+  use_timeline.ts  |       0 |        0 |       0 |       0 | 21                
+ react/src/gesture |       0 |        0 |       0 |       0 |                   
+  ...inter_drag.ts |       0 |        0 |       0 |       0 | 26-71             
+ react/src/layout  |       0 |        0 |       0 |       0 |                   
+  context.ts       |       0 |        0 |       0 |       0 | 20-436            
+  env.ts           |       0 |        0 |     100 |       0 | 14                
+  ...h_schedule.ts |       0 |        0 |       0 |       0 | 34-129            
+  layout_group.tsx |       0 |        0 |       0 |       0 | 54-185            
+  presence.tsx     |       0 |        0 |       0 |       0 | 54-738            
+  use_drive.ts     |       0 |        0 |       0 |       0 | 20-42             
+  use_layout.ts    |       0 |        0 |       0 |       0 | 29-175            
+ solid/src/ani     |       0 |        0 |       0 |       0 |                   
+  bind_element.ts  |       0 |        0 |       0 |       0 | 19-70             
+  create_ani.ts    |       0 |        0 |       0 |       0 | 24-41             
+  ..._ani_group.ts |       0 |        0 |       0 |       0 | 31-45             
+  ...te_ani_ref.ts |       0 |        0 |       0 |       0 | 31-45             
+  ...ani_states.ts |       0 |      100 |       0 |       0 | 29-47             
+  create_follow.ts |       0 |        0 |       0 |       0 | 30-37             
+  ...e_timeline.ts |       0 |      100 |       0 |       0 | 12-14             
+ svelte/src/ani    |       0 |        0 |       0 |       0 |                   
+  shared.ts        |       0 |        0 |       0 |       0 | 7-36              
+  use_ani.ts       |       0 |        0 |       0 |       0 | 18-40             
+  use_ani_group.ts |       0 |        0 |       0 |       0 | 35-70             
+  use_ani_ref.ts   |       0 |        0 |       0 |       0 | 35-61             
+  ...ani_states.ts |       0 |      100 |       0 |       0 | 31-44             
+  use_follow.ts    |       0 |        0 |       0 |       0 | 34-42             
+  use_timeline.ts  |       0 |        0 |       0 |       0 | 14-38             
+ vue/src/ani       |       0 |        0 |       0 |       0 |                   
+  element.ts       |       0 |        0 |       0 |       0 | 17-86             
+  use_ani.ts       |       0 |        0 |       0 |       0 | 27-51             
+  use_ani_group.ts |       0 |        0 |       0 |       0 | 28-84             
+  use_ani_ref.ts   |       0 |        0 |       0 |       0 | 50-59             
+  ...ani_states.ts |       0 |        0 |       0 |       0 | 38-58             
+  use_follow.ts    |       0 |        0 |       0 |       0 | 36-50             
+  use_timeline.ts  |       0 |        0 |       0 |       0 | 12-16             
+-------------------|---------|----------|---------|---------|-------------------
+ERROR: Coverage for lines (50.42%) does not meet global threshold (92%)
+ERROR: Coverage for functions (38.6%) does not meet global threshold (90%)
+ERROR: Coverage for statements (49.67%) does not meet global threshold (92%)
+ERROR: Coverage for branches (43.53%) does not meet global threshold (85%)
+ERROR: Coverage for lines (0%) does not meet "gesture/src/**" threshold (92%)
+ERROR: Coverage for functions (0%) does not meet "gesture/src/**" threshold (90%)
+ERROR: Coverage for statements (0%) does not meet "gesture/src/**" threshold (92%)
+ERROR: Coverage for branches (0%) does not meet "gesture/src/**" threshold (85%)
+ERROR: Coverage for lines (0%) does not meet "react/src/**" threshold (89%)
+ERROR: Coverage for functions (0%) does not meet "react/src/**" threshold (85%)
+ERROR: Coverage for statements (0%) does not meet "react/src/**" threshold (85%)
+ERROR: Coverage for branches (0%) does not meet "react/src/**" threshold (70%)
+ERROR: Coverage for lines (0%) does not meet "react/src/ani/**" threshold (92%)
+ERROR: Coverage for functions (0%) does not meet "react/src/ani/**" threshold (90%)
+ERROR: Coverage for statements (0%) does not meet "react/src/ani/**" threshold (92%)
+ERROR: Coverage for branches (0%) does not meet "react/src/ani/**" threshold (85%)
+ERROR: Coverage for lines (0%) does not meet "react/src/layout/**" threshold (89%)
+ERROR: Coverage for functions (0%) does not meet "react/src/layout/**" threshold (85%)
+ERROR: Coverage for statements (0%) does not meet "react/src/layout/**" threshold (85%)
+ERROR: Coverage for branches (0%) does not meet "react/src/layout/**" threshold (70%)
+ERROR: Coverage for lines (0%) does not meet "layout/src/**" threshold (90%)
+ERROR: Coverage for functions (0%) does not meet "layout/src/**" threshold (90%)
+ERROR: Coverage for statements (0%) does not meet "layout/src/**" threshold (85%)
+ERROR: Coverage for branches (0%) does not meet "layout/src/**" threshold (78%)
+ERROR: Coverage for lines (0%) does not meet "vue/src/**" threshold (92%)
+ERROR: Coverage for functions (0%) does not meet "vue/src/**" threshold (90%)
+ERROR: Coverage for statements (0%) does not meet "vue/src/**" threshold (92%)
+ERROR: Coverage for branches (0%) does not meet "vue/src/**" threshold (85%)
+ERROR: Coverage for lines (0%) does not meet "solid/src/**" threshold (92%)
+ERROR: Coverage for functions (0%) does not meet "solid/src/**" threshold (90%)
+ERROR: Coverage for statements (0%) does not meet "solid/src/**" threshold (92%)
+ERROR: Coverage for branches (0%) does not meet "solid/src/**" threshold (85%)
+ERROR: Coverage for lines (0%) does not meet "svelte/src/**" threshold (92%)
+ERROR: Coverage for functions (0%) does not meet "svelte/src/**" threshold (90%)
+ERROR: Coverage for statements (0%) does not meet "svelte/src/**" threshold (92%)
+ERROR: Coverage for branches (0%) does not meet "svelte/src/**" threshold (85%)
+exit=1

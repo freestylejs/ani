@@ -1,0 +1,1316 @@
+npm warn Unknown project config "shamefully-hoist". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "strict-peer-dependencies". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "auto-install-peers". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "ignore-workspace-root-check". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "link-workspace-packages". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "prefer-workspace-packages". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v4.1.2 /Users/june/Documents/project/freestylejs/ani-wt/p5n/packages
+
+ ❯ layout/src/__tests__/sequence/seq_rows.test.ts (54 tests | 27 failed | 27 skipped) 385ms
+     × N-R1: an uncaptured resize of a moving leaf, then a take, lands and leaves no hold (K1 1820) 91ms
+     × N-R1: the same under a parent (K2 7677) 43ms
+     × N-R1: the same, cancelled in the take task (K2 8557) 40ms
+     × N-R2: take, move and release before any frame start from the take point (K1 2768) 5ms
+     × N-R2: the same after a flush that moved nothing on screen (K1 4228) 10ms
+     × N-R2: the same for a rider (K2 8125) 5ms
+     × N-R3: a held parent's own commit keeps its riders on its drawn edge (K2 1589) 12ms
+     × N-R3: the same, cancelled in the flush task (K2 3053) 8ms
+     × N-R3: an empty flush while the held parent's size runs (K2 5309) 11ms
+     × N-R3: a landing parent's resize re-plans its riders (K2 1725) 6ms
+     × N-R4: a reduced cancel lands at once, then a new take and release land at once (K3 7366) 4ms
+     × N-R5: a reduced flush while held, then a release from the held point (K4 7039) 4ms
+     × N-R6: a rider's key change, then its take under a scaled parent (K2 4181) 10ms
+     × N-R6: the parent's key change, then a rider's take (K2 3545) 5ms
+     × N-R6: a rider's take, then the parent's key change (K2 9445) 5ms
+     × N-R6: the same after a centred parent re-layout (K2 9701) 9ms
+     × N-R6: a moving rider's key change, then its take (K2 8509) 9ms
+     × N-R7: a take of a node on a kept timeline continues its size (K2 3849) 8ms
+     × N-R8: an empty flush while held, then an undrawn landing retargeted (K2 2049) 7ms
+     × N-R8: a held centred resize, a cancel, then a parent commit (K2 4617) 11ms
+     × N-R8: a moved hold, a commit, a cancel, then a second commit (K2 3189) 8ms
+     × N-R9: a nested node's kept track under its parent's re-plan, through a long frame (K2 2673) 11ms
+     × N-R10: a held resize in place, a cancel, then a handoff from the adopted size (K3 2146) 33ms
+     × N-R11: a held resize in place under a scaling parent, then a flush (K2 5113) 13ms
+     × N-R12: a rider's undrawn residual re-planned after its parent landed at once (K2 1265) 6ms
+     × N-R12: a rider's undrawn residual re-planned while its parent is held (K2 5421) 6ms
+     × N-R12: an empty flush over a landing parent's riders (K2 3177) 6ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 27 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R1: an uncaptured resize of a moving leaf, then a take, lands and leaves no hold (K1 1820)
+AssertionError: expected [ …(214) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: 1 hold(s) left at idle",
++   "I5 c @5: idle style \"position: absolute; box-sizing: border-box; transform-origin: 50% 50%; left: 0px; top: 50px; width: 150px; height: 40px; translate: 0px 0px !important; scale: 1.333333 1 !important;\" ≠ authored \"position: absolute; box-sizing: border-box; transform-origin: 50% 50%; left: 0px; top: 50px; width: 150px; height: 40px;\"",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R1: the same under a parent (K2 7677)
+AssertionError: expected [ …(214) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: stats.holds 1 > live and landing holds 0",
++   "I6 - @5: 1 hold(s) left at idle",
++   "I5 r2 @5: idle style \"position: absolute; box-sizing: border-box; transform-origin: 50% 50%; left: 115px; top: 50px; width: 90px; height: 40px; translate: 0px 0px !important; scale: 1.333333 1 !important;\" ≠ authored \"position: absolute; box-sizing: border-box; transform-origin: 50% 50%; left: 115px; top: 50px; width: 90px; height: 40px;\"",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R1: the same, cancelled in the take task (K2 8557)
+AssertionError: expected [ …(217) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I2 s @6: cancel(0,0): frame 1 off the oracle by 29.820 px (got -0.15,170.18 200.00×40.00 want 0.00,200.00 150.00×40.00)",
++   "I2 s @6: cancel(0,0): frame 2 off the oracle by 29.300 px (got -0.58,170.70 200.00×40.00 want 0.00,200.00 150.00×40.00)",
++   "I2 s @6: cancel(0,0): frame 3 off the oracle by 28.472 px (got -1.27,171.53 200.00×40.00 want 0.00,200.00 150.00×40.00)",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: stats.holds 1 > live and landing holds 0",
++   "I6 - @6: 1 hold(s) left at idle",
++   "I5 s @6: idle style \"position: absolute; box-sizing: border-box; transform-origin: 50% 50%; left: 0px; top: 200px; width: 150px; height: 40px; translate: 0px 0px !important; scale: 1.333333 1 !important;\" ≠ authored \"position: absolute; box-sizing: border-box; transform-origin: 50% 50%; left: 0px; top: 200px; width: 150px; height: 40px;\"",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R2: take, move and release before any frame start from the take point (K1 2768)
+AssertionError: expected [ …(3) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I2 b @3: release(2000,1000): frame 1 off the oracle by 6.958 px (got 329.73,64.87 200.00×40.00 want 336.69,60.89 200.00×40.00)",
++   "I2 b @3: release(2000,1000): frame 2 off the oracle by 6.837 px (got 352.67,76.34 200.00×40.00 want 359.51,72.43 200.00×40.00)",
++   "I2 b @3: release(2000,1000): frame 3 off the oracle by 6.644 px (got 369.44,84.72 200.00×40.00 want 376.09,80.93 200.00×40.00)",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R2: the same after a flush that moved nothing on screen (K1 4228)
+AssertionError: expected [ …(3) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I2 b @6: release(0,0): frame 1 off the oracle by 6.958 px (got 300.00,50.18 200.00×40.00 want 306.96,46.20 200.00×40.00)",
++   "I2 b @6: release(0,0): frame 2 off the oracle by 6.837 px (got 300.00,50.70 200.00×40.00 want 306.84,46.79 200.00×40.00)",
++   "I2 b @6: release(0,0): frame 3 off the oracle by 6.644 px (got 300.00,51.53 200.00×40.00 want 306.64,47.73 200.00×40.00)",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R2: the same for a rider (K2 8125)
+AssertionError: expected [ …(3) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I2 r1 @3: release(2000,1000): frame 1 off the oracle by 6.958 px (got 29.73,14.87 120.00×40.00 want 36.69,10.89 120.00×40.00)",
++   "I2 r1 @3: release(2000,1000): frame 2 off the oracle by 6.837 px (got 52.67,26.34 120.00×40.00 want 59.51,22.43 120.00×40.00)",
++   "I2 r1 @3: release(2000,1000): frame 3 off the oracle by 6.644 px (got 69.44,34.72 120.00×40.00 want 76.09,30.93 120.00×40.00)",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R3: a held parent's own commit keeps its riders on its drawn edge (K2 1589)
+AssertionError: expected [ …(2) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I8 r1 @4: take P: rider r1 at A: rider off residual + h by 14.167 px (got 0.00,-0.83 120.00×40.00 want 0.00,-15.00 120.00×40.00, h 0.00,-15.00)",
++   "I8 r2 @4: take P: rider r2 at A: rider off residual + h by 14.167 px (got 100.00,49.17 120.00×40.00 want 100.00,35.00 120.00×40.00, h 0.00,-15.00)",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R3: the same, cancelled in the flush task (K2 3053)
+AssertionError: expected [ …(34) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 14.167 px (got 0.00,-0.74 120.00×40.00 want 0.00,-14.91 120.00×40.00, h 0.00,-14.91)",
++   "I2 r2 @5: take P: rider r2 at A: rider off residual + h by 14.167 px (got 100.00,49.26 120.00×40.00 want 100.00,35.09 120.00×40.00, h 0.00,-14.91)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 13.333 px (got 0.00,-1.32 120.00×40.00 want 0.00,-14.65 120.00×40.00, h 0.00,-14.65)",
++   "I2 r2 @5: take P: rider r2 at A: rider off residual + h by 13.333 px (got 100.00,48.68 120.00×40.00 want 100.00,35.35 120.00×40.00, h 0.00,-14.65)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 12.500 px (got 0.00,-1.74 120.00×40.00 want 0.00,-14.24 120.00×40.00, h 0.00,-14.24)",
++   "I2 r2 @5: take P: rider r2 at A: rider off residual + h by 12.500 px (got 100.00,48.26 120.00×40.00 want 100.00,35.76 120.00×40.00, h 0.00,-14.24)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 11.667 px (got 0.00,-2.02 120.00×40.00 want 0.00,-13.68 120.00×40.00, h 0.00,-13.68)",
++   "I2 r2 @5: take P: rider r2 at A: rider off residual + h by 11.667 px (got 100.00,47.98 120.00×40.00 want 100.00,36.32 120.00×40.00, h 0.00,-13.68)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 10.833 px (got 0.00,-2.17 120.00×40.00 want 0.00,-13.01 120.00×40.00, h 0.00,-13.01)",
++   "I2 r2 @5: take P: rider r2 at A: rider off residual + h by 10.833 px (got 100.00,47.83 120.00×40.00 want 100.00,36.99 120.00×40.00, h 0.00,-13.01)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 10.000 px (got 0.00,-2.22 120.00×40.00 want 0.00,-12.22 120.00×40.00, h 0.00,-12.22)",
++   "I2 r2 @5: take P: rider r2 at A: rider off residual + h by 10.000 px (got 100.00,47.78 120.00×40.00 want 100.00,37.78 120.00×40.00, h 0.00,-12.22)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 9.167 px (got 0.00,-2.18 120.00×40.00 want 0.00,-11.35 120.00×40.00, h 0.00,-11.35)",
++   "I2 r2 @5: take P: rider r2 at A: rider off residual + h by 9.167 px (got 100.00,47.82 120.00×40.00 want 100.00,38.65 120.00×40.00, h 0.00,-11.35)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 8.333 px (got 0.00,-2.06 120.00×40.00 want 0.00,-10.39 120.00×40.00, h 0.00,-10.39)",
++   "I2 r2 @5: take P: rider r2 at A: rider off residual + h by 8.333 px (got 100.00,47.94 120.00×40.00 want 100.00,39.61 120.00×40.00, h 0.00,-10.39)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 7.500 px (got 0.00,-1.88 120.00×40.00 want 0.00,-9.37 120.00×40.00, h 0.00,-9.37)",
++   "I2 r2 @5: take P: rider r2 at A: rider off residual + h by 7.500 px (got 100.00,48.13 120.00×40.00 want 100.00,40.63 120.00×40.00, h 0.00,-9.37)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 6.667 px (got 0.00,-1.65 120.00×40.00 want 0.00,-8.31 120.00×40.00, h 0.00,-8.31)",
++   "I2 r2 @5: take P: rider r2 at A: rider off residual + h by 6.667 px (got 100.00,48.35 120.00×40.00 want 100.00,41.69 120.00×40.00, h 0.00,-8.31)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 5.833 px (got 0.00,-1.39 120.00×40.00 want 0.00,-7.22 120.00×40.00, h 0.00,-7.22)",
++   "I2 r2 @5: take P: rider r2 at A: rider off residual + h by 5.833 px (got 100.00,48.61 120.00×40.00 want 100.00,42.78 120.00×40.00, h 0.00,-7.22)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 5.000 px (got 0.00,-1.11 120.00×40.00 want 0.00,-6.11 120.00×40.00, h 0.00,-6.11)",
++   "I2 r2 @5: take P: rider r2 at A: rider off residual + h by 5.000 px (got 100.00,48.89 120.00×40.00 want 100.00,43.89 120.00×40.00, h 0.00,-6.11)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 4.167 px (got 0.00,-0.84 120.00×40.00 want 0.00,-5.00 120.00×40.00, h 0.00,-5.00)",
++   "I2 r2 @5: take P: rider r2 at A: rider off residual + h by 4.167 px (got 100.00,49.16 120.00×40.00 want 100.00,45.00 120.00×40.00, h 0.00,-5.00)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 3.333 px (got 0.00,-0.58 120.00×40.00 want 0.00,-3.91 120.00×40.00, h 0.00,-3.91)",
++   "I2 r2 @5: take P: rider r2 at A: rider off residual + h by 3.333 px (got 100.00,49.42 120.00×40.00 want 100.00,46.09 120.00×40.00, h 0.00,-3.91)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 2.500 px (got 0.00,-0.35 120.00×40.00 want 0.00,-2.85 120.00×40.00, h 0.00,-2.85)",
++   "I2 r2 @5: take P: rider r2 at A: rider off residual + h by 2.500 px (got 100.00,49.65 120.00×40.00 want 100.00,47.15 120.00×40.00, h 0.00,-2.85)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 1.667 px (got 0.00,-0.16 120.00×40.00 want 0.00,-1.83 120.00×40.00, h 0.00,-1.83)",
++   "I2 r2 @5: take P: rider r2 at A: rider off residual + h by 1.667 px (got 100.00,49.84 120.00×40.00 want 100.00,48.17 120.00×40.00, h 0.00,-1.83)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 0.833 px (got 0.00,-0.04 120.00×40.00 want 0.00,-0.88 120.00×40.00, h 0.00,-0.88)",
++   "I2 r2 @5: take P: rider r2 at A: rider off residual + h by 0.833 px (got 100.00,49.96 120.00×40.00 want 100.00,49.12 120.00×40.00, h 0.00,-0.88)",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R3: an empty flush while the held parent's size runs (K2 5309)
+AssertionError: expected [ …(2) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I8 r1 @6: take P: rider r1 at A: rider off residual + h by 15.049 px (got 0.00,0.05 120.00×40.00 want 0.00,-15.00 120.00×40.00, h 0.00,-15.00)",
++   "I8 r2 @6: take P: rider r2 at A: rider off residual + h by 15.049 px (got 100.00,50.05 120.00×40.00 want 100.00,35.00 120.00×40.00, h 0.00,-15.00)",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R3: a landing parent's resize re-plans its riders (K2 1725)
+AssertionError: expected [ …(17) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 37.778 px (got 4.96,-1.49 120.00×40.00 want 42.73,-1.49 120.00×40.00, h 42.73,-1.49)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 35.556 px (got 8.78,-2.63 120.00×40.00 want 44.33,-2.63 120.00×40.00, h 44.33,-2.63)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 33.333 px (got 11.57,-3.47 120.00×40.00 want 44.91,-3.47 120.00×40.00, h 44.91,-3.47)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 31.111 px (got 13.44,-4.03 120.00×40.00 want 44.55,-4.03 120.00×40.00, h 44.55,-4.03)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 28.889 px (got 14.49,-4.35 120.00×40.00 want 43.38,-4.35 120.00×40.00, h 43.38,-4.35)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 26.667 px (got 14.81,-4.44 120.00×40.00 want 41.48,-4.44 120.00×40.00, h 41.48,-4.44)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 24.444 px (got 14.52,-4.36 120.00×40.00 want 38.97,-4.36 120.00×40.00, h 38.97,-4.36)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 22.222 px (got 13.72,-4.12 120.00×40.00 want 35.94,-4.12 120.00×40.00, h 35.94,-4.12)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 20.000 px (got 12.50,-3.75 120.00×40.00 want 32.50,-3.75 120.00×40.00, h 32.50,-3.75)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 17.778 px (got 10.97,-3.29 120.00×40.00 want 28.75,-3.29 120.00×40.00, h 28.75,-3.29)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 15.556 px (got 9.24,-2.77 120.00×40.00 want 24.80,-2.77 120.00×40.00, h 24.80,-2.77)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 13.333 px (got 7.41,-2.22 120.00×40.00 want 20.74,-2.22 120.00×40.00, h 20.74,-2.22)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 11.111 px (got 5.57,-1.67 120.00×40.00 want 16.68,-1.67 120.00×40.00, h 16.68,-1.67)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 8.889 px (got 3.84,-1.15 120.00×40.00 want 12.73,-1.15 120.00×40.00, h 12.73,-1.15)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 6.667 px (got 2.31,-0.69 120.00×40.00 want 8.98,-0.69 120.00×40.00, h 8.98,-0.69)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 4.444 px (got 1.10,-0.33 120.00×40.00 want 5.54,-0.33 120.00×40.00, h 5.54,-0.33)",
++   "I2 r1 @5: take P: rider r1 at A: rider off residual + h by 2.222 px (got 0.29,-0.09 120.00×40.00 want 2.51,-0.09 120.00×40.00, h 2.51,-0.09)",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R4: a reduced cancel lands at once, then a new take and release land at once (K3 7366)
+AssertionError: expected [ Array(1) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I2 s @7: release(0,0) landed at once 300.000 px from the painted origin",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R5: a reduced flush while held, then a release from the held point (K4 7039)
+AssertionError: expected [ …(3) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I2 x0 @7: release(0,0): frame 1 off the oracle by 49.570 px (got 0.00,49.57 120.00×40.00 want 0.00,0.00 120.00×40.00)",
++   "I2 x0 @7: release(0,0): frame 2 off the oracle by 48.341 px (got 0.00,48.34 120.00×40.00 want 0.00,0.00 120.00×40.00)",
++   "I2 x0 @7: release(0,0): frame 3 off the oracle by 46.400 px (got 0.00,46.40 120.00×40.00 want 0.00,0.00 120.00×40.00)",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R6: a rider's key change, then its take under a scaled parent (K2 4181)
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R6: the parent's key change, then a rider's take (K2 3545)
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R6: a rider's take, then the parent's key change (K2 9445)
+AssertionError: expected [ Array(1) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I8 r2 @5: held origin off by 20.000 px",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R6: the same after a centred parent re-layout (K2 9701)
+AssertionError: expected [ Array(1) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I8 r2 @5: held origin off by 280.000 px",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R6: a moving rider's key change, then its take (K2 8509)
+AssertionError: expected [ Array(1) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I8 r1 @5: held origin off by 50.000 px",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R7: a take of a node on a kept timeline continues its size (K2 3849)
+AssertionError: expected [ Array(1) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I8 r2 @11: held size 78.93×57.11 ≠ presented 72×60",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[16/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R8: an empty flush while held, then an undrawn landing retargeted (K2 2049)
+AssertionError: expected [ …(3) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I2 s @9: landing retarget s (unpainted): frame 1 off the oracle by 6.958 px (got 9.93,163.52 200.00×40.00 want 2.97,167.49 200.00×40.00)",
++   "I2 s @9: landing retarget s (unpainted): frame 2 off the oracle by 6.837 px (got 12.10,159.50 200.00×40.00 want 5.27,163.40 200.00×40.00)",
++   "I2 s @9: landing retarget s (unpainted): frame 3 off the oracle by 6.644 px (got 13.59,154.07 200.00×40.00 want 6.94,157.87 200.00×40.00)",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[17/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R8: a held centred resize, a cancel, then a parent commit (K2 4617)
+AssertionError: expected [ …(3) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I2 r1 @6: landing retarget r1 (unpainted): frame 1 off the oracle by 99.400 px (got 125.44,-0.00 72.00×40.00 want 26.04,0.00 72.00×40.00)",
++   "I2 r1 @6: landing retarget r1 (unpainted): frame 2 off the oracle by 97.668 px (got 129.60,-0.00 72.00×40.00 want 31.93,0.00 72.00×40.00)",
++   "I2 r1 @6: landing retarget r1 (unpainted): frame 3 off the oracle by 94.907 px (got 136.22,0.00 72.00×40.00 want 41.31,0.00 72.00×40.00)",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[18/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R8: a moved hold, a commit, a cancel, then a second commit (K2 3189)
+AssertionError: expected [ …(3) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I2 r1 @13: landing retarget r1 (unpainted): frame 1 off the oracle by 6.958 px (got 10.22,-4.73 114.67×42.22 want 24.60,-9.64 72.00×60.00)",
++   "I2 r1 @13: landing retarget r1 (unpainted): frame 2 off the oracle by 6.837 px (got 13.17,-4.17 112.00×43.33 want 26.33,-8.60 72.00×60.00)",
++   "I2 r1 @13: landing retarget r1 (unpainted): frame 3 off the oracle by 6.644 px (got 17.07,-2.96 109.33×44.44 want 29.09,-6.94 72.00×60.00)",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[19/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R9: a nested node's kept track under its parent's re-plan, through a long frame (K2 2673)
+AssertionError: expected [ …(4) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I2 r2 @7: re-plan r2: frame 2 off the oracle by 3.413 px (got 205.92,50.00 120.00×40.00 want 209.33,50.00 120.00×40.00)",
++   "I2 r1 @7: re-plan r1: frame 2 off the oracle by 4.324 px (got 134.17,0.00 120.00×40.00 want 138.49,0.00 120.00×40.00)",
++   "I2 r2 @8: re-plan r2: frame 3 off the oracle by 4.274 px (got 218.39,50.00 120.00×40.00 want 222.67,50.00 120.00×40.00)",
++   "I2 r1 @8: re-plan r1: frame 3 off the oracle by 5.413 px (got 149.96,-0.00 120.00×40.00 want 155.38,0.00 120.00×40.00)",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[20/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R10: a held resize in place, a cancel, then a handoff from the adopted size (K3 2146)
+AssertionError: expected [ …(3) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I2 L1 @8: handoff L0→L1 v=(0,0): frame 1 off the oracle by 93.232 px (got 328.35,1.44 236.54×157.69 want 328.35,1.44 143.31×157.69)",
++   "I2 L1 @8: handoff L0→L1 v=(0,0): frame 2 off the oracle by 86.645 px (got 329.17,4.87 228.31×152.20 want 329.17,4.87 141.66×152.20)",
++   "I2 L1 @8: handoff L0→L1 v=(0,0): frame 3 off the oracle by 78.147 px (got 330.23,9.30 217.68×145.12 want 330.23,9.30 139.54×145.12)",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[21/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R11: a held resize in place under a scaling parent, then a flush (K2 5113)
+AssertionError: expected [ Array(1) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I8 r2 @7: held size 72.00×34.04 ≠ presented 72×40",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[22/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R12: a rider's undrawn residual re-planned after its parent landed at once (K2 1265)
+AssertionError: expected [ …(15) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I2 r2 @8: flush P: rider r2 residual (undrawn): rider off residual + h by 1.487 px (got 100.09,50.00 119.82×41.67 want 100.83,50.00 118.33×41.67, h 0.00,0.00)",
++   "I2 r2 @8: flush P: rider r2 residual (undrawn): rider off residual + h by 2.634 px (got 100.35,50.00 119.30×43.33 want 101.67,50.00 116.67×43.33, h 0.00,0.00)",
++   "I2 r2 @8: flush P: rider r2 residual (undrawn): rider off residual + h by 3.472 px (got 100.76,50.00 118.47×45.00 want 102.50,50.00 115.00×45.00, h 0.00,0.00)",
++   "I2 r2 @8: flush P: rider r2 residual (undrawn): rider off residual + h by 4.033 px (got 101.32,50.00 117.37×46.67 want 103.33,50.00 113.33×46.67, h 0.00,0.00)",
++   "I2 r2 @8: flush P: rider r2 residual (undrawn): rider off residual + h by 4.347 px (got 101.99,50.00 116.01×48.33 want 104.17,50.00 111.67×48.33, h 0.00,0.00)",
++   "I2 r2 @8: flush P: rider r2 residual (undrawn): rider off residual + h by 4.444 px (got 102.78,50.00 114.44×50.00 want 105.00,50.00 110.00×50.00, h 0.00,0.00)",
++   "I2 r2 @8: flush P: rider r2 residual (undrawn): rider off residual + h by 4.357 px (got 103.65,50.00 112.69×51.67 want 105.83,50.00 108.33×51.67, h 0.00,0.00)",
++   "I2 r2 @8: flush P: rider r2 residual (undrawn): rider off residual + h by 4.115 px (got 104.61,50.00 110.78×53.33 want 106.67,50.00 106.67×53.33, h 0.00,0.00)",
++   "I2 r2 @8: flush P: rider r2 residual (undrawn): rider off residual + h by 3.750 px (got 105.63,50.00 108.75×55.00 want 107.50,50.00 105.00×55.00, h 0.00,0.00)",
++   "I2 r2 @8: flush P: rider r2 residual (undrawn): rider off residual + h by 3.292 px (got 106.69,50.00 106.63×56.67 want 108.33,50.00 103.33×56.67, h 0.00,0.00)",
++   "I2 r2 @8: flush P: rider r2 residual (undrawn): rider off residual + h by 2.773 px (got 107.78,50.00 104.44×58.33 want 109.17,50.00 101.67×58.33, h 0.00,0.00)",
++   "I2 r2 @8: flush P: rider r2 residual (undrawn): rider off residual + h by 2.222 px (got 108.89,50.00 102.22×60.00 want 110.00,50.00 100.00×60.00, h 0.00,0.00)",
++   "I2 r2 @8: flush P: rider r2 residual (undrawn): rider off residual + h by 1.672 px (got 110.00,50.00 100.01×61.67 want 110.83,50.00 98.33×61.67, h 0.00,0.00)",
++   "I2 r2 @8: flush P: rider r2 residual (undrawn): rider off residual + h by 1.152 px (got 111.09,50.00 97.82×63.33 want 111.67,50.00 96.67×63.33, h 0.00,0.00)",
++   "I2 r2 @8: flush P: rider r2 residual (undrawn): rider off residual + h by 0.694 px (got 112.15,50.00 95.69×65.00 want 112.50,50.00 95.00×65.00, h 0.00,0.00)",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[23/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R12: a rider's undrawn residual re-planned while its parent is held (K2 5421)
+AssertionError: expected [ Array(1) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I8 r1 @8: flush P: rider r1 residual (undrawn): rider off residual + h by 1.487 px (got 7.00,-1.22 120.00×40.18 want 7.00,-1.22 120.00×41.67, h 7.00,-4.00)",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[24/27]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_rows.test.ts > 5.A nightly rows > N-R12: an empty flush over a landing parent's riders (K2 3177)
+AssertionError: expected [ …(17) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "I2 r1 @7: take P: rider r1 at A: rider off residual + h by 39.264 px (got 0.50,0.00 120.00×40.00 want 39.76,0.00 120.00×40.00, h 39.76,0.00)",
++   "I2 r1 @7: take P: rider r1 at A: rider off residual + h by 38.189 px (got 0.88,0.00 120.00×40.00 want 39.07,0.00 120.00×40.00, h 39.07,0.00)",
++   "I2 r1 @7: take P: rider r1 at A: rider off residual + h by 36.806 px (got 1.16,0.00 120.00×40.00 want 37.96,0.00 120.00×40.00, h 37.96,0.00)",
++   "I2 r1 @7: take P: rider r1 at A: rider off residual + h by 35.144 px (got 1.34,0.00 120.00×40.00 want 36.49,0.00 120.00×40.00, h 36.49,0.00)",
++   "I2 r1 @7: take P: rider r1 at A: rider off residual + h by 33.236 px (got 1.45,0.00 120.00×40.00 want 34.68,0.00 120.00×40.00, h 34.68,0.00)",
++   "I2 r1 @7: take P: rider r1 at A: rider off residual + h by 31.111 px (got 1.48,0.00 120.00×40.00 want 32.59,0.00 120.00×40.00, h 32.59,0.00)",
++   "I2 r1 @7: take P: rider r1 at A: rider off residual + h by 28.801 px (got 1.45,0.00 120.00×40.00 want 30.25,0.00 120.00×40.00, h 30.25,0.00)",
++   "I2 r1 @7: take P: rider r1 at A: rider off residual + h by 26.337 px (got 1.37,0.00 120.00×40.00 want 27.71,0.00 120.00×40.00, h 27.71,0.00)",
++   "I2 r1 @7: take P: rider r1 at A: rider off residual + h by 23.750 px (got 1.25,0.00 120.00×40.00 want 25.00,0.00 120.00×40.00, h 25.00,0.00)",
++   "I2 r1 @7: take P: rider r1 at A: rider off residual + h by 21.070 px (got 1.10,0.00 120.00×40.00 want 22.17,0.00 120.00×40.00, h 22.17,0.00)",
++   "I2 r1 @7: take P: rider r1 at A: rider off residual + h by 18.328 px (got 0.92,0.00 120.00×40.00 want 19.25,0.00 120.00×40.00, h 19.25,0.00)",
++   "I2 r1 @7: take P: rider r1 at A: rider off residual + h by 15.556 px (got 0.74,0.00 120.00×40.00 want 16.30,0.00 120.00×40.00, h 16.30,0.00)",
++   "I2 r1 @7: take P: rider r1 at A: rider off residual + h by 12.783 px (got 0.56,0.00 120.00×40.00 want 13.34,0.00 120.00×40.00, h 13.34,0.00)",
++   "I2 r1 @7: take P: rider r1 at A: rider off residual + h by 10.041 px (got 0.38,0.00 120.00×40.00 want 10.43,0.00 120.00×40.00, h 10.43,0.00)",
++   "I2 r1 @7: take P: rider r1 at A: rider off residual + h by 7.361 px (got 0.23,0.00 120.00×40.00 want 7.59,0.00 120.00×40.00, h 7.59,0.00)",
++   "I2 r1 @7: take P: rider r1 at A: rider off residual + h by 4.774 px (got 0.11,0.00 120.00×40.00 want 4.88,0.00 120.00×40.00, h 4.88,0.00)",
++   "I2 r1 @7: take P: rider r1 at A: rider off residual + h by 2.310 px (got 0.03,0.00 120.00×40.00 want 2.34,0.00 120.00×40.00, h 2.34,0.00)",
++ ]
+
+ ❯ row layout/src/__tests__/sequence/seq_rows.test.ts:34:11
+     32|                 (v) => `${v.invariant} ${v.subject} @${v.at}: ${v.deta…
+     33|             )
+     34|         ).toEqual([])
+       |           ^
+     35|     } finally {
+     36|         platform.dispose()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[25/27]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  27 failed | 27 skipped (54)
+   Start at  22:34:18
+   Duration  1.23s (transform 366ms, setup 0ms, import 435ms, tests 385ms, environment 308ms)
+

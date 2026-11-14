@@ -1,0 +1,30 @@
+== biome (touched ts)
+Checked 1 file in 22ms. No fixes applied.
+== spec_check
+spec_check: 278 rules, 278 mapped, 0 finding-only, 13 findings, 90 ms
+== node --test spec_check.test.ts
+ℹ tests 16
+ℹ pass 16
+ℹ fail 0
+== node --test release native_quality+contract
+ℹ tests 10
+ℹ pass 10
+ℹ fail 0
+== mdx compile (fumadocs-mdx + next typegen + web tsc)
+[MDX] generated files in 7.416582999999946ms
+[MDX] generated files in 23.30479200000002ms
+✓ Types generated successfully
+web tsc exit 0
+== react tsc (comment-only change)
+react tsc exit 0
+== residual claims
+packages/react/README.md:165:                // touch-action, key bindings and announcements;
+packages/layout/README.md:249:  keyboard hook. Your component owns `touch-action`, the conversion to view-space CSS px, key
+packages/web/content/docs/guides/layout.mdx:689:`@freestylejs/ani-react/gesture`) or to your own pointer code. Your component owns `touch-action`,
+packages/web/content/docs/guides/layout.mdx:899:    (`@freestylejs/ani-gesture` or your own pointer code); `touch-action`, key bindings and announcements
+packages/react/src/layout/use_drive.ts:15: * component owns `touch-action`, key bindings and announcements, and hands
+packages/layout/src/types.ts:26: * View-space CSS px (per second for a velocity). The gesture layer declares a
+packages/layout/src/types.ts:65:/** The layout side of direct manipulation. Precise gesture mechanics are the gesture layer's. */
+packages/layout/ARCHITECTURE.md:928:control. The component owns `touch-action` on the dragged element, the conversion to view-space CSS
+packages/layout/NATIVE_QUALITY.md:19:sampling, cancellation and a keyboard hook (`onKey`); the component owns `touch-action`, key
+(end)

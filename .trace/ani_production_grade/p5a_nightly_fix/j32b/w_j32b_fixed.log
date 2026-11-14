@@ -1,0 +1,4 @@
+PASS layout:J32B (237 ms)
+    parent retargeted after scaleX 0.8 → 1 moves the child's CSS box: the measured jump retargets the child from (60.0, w 40) at 300 px/s; 63 frames: child within 0.0000 px, parent within 0.0000 px; no-op flush kept both; identity settle
+
+1 passed, 0 failed, 0 known failures, 0 skipped (0.6 s)

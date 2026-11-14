@@ -252,3 +252,27 @@
     layout/react/gesture; 377 tests, spec 279). H-high findings F1/F2 upheld → **E1 errors contract** (01_decisions):
     core applied (uncommitted, 1235 core tests); E1 (8) layout + vue in progress (H-high).
   - Next: CP4 tribunal (cp4_tribunal_prompt.md) on a detached worktree at the records commit; E1 commit; 5.A.
+  - E1 committed on p5: 5944853 (test format), 9b44188 core, c195e77 layout, 098d7b6 vue/solid (+3 patch
+    changesets); root vitest+coverage 211/2537 all floors, react18 181, tsc, biome 669, size/release 73/73.
+    0fe83ae merges the program line (CP4 + records) into p5 (no non-.trace change). CP4 tribunal running
+    (codex, worktree cp3 at ac1b6c5). 5.A full suites running on p5 (p5a_gate_*.log). H-mid: E1 drift re-check
+    (read-only) → p5b_e1_recheck.md. Worktrees cp2, cp2fix, p3b, p4a, p4b, p4d removed (clean, merged).
+  - CP4 tribunal FAIL: CP4-J-001 (gesture README) fixed 638f609 (cp4_fix_J001.log); CP3-J-003 Firefox BLOCK carried.
+  - 5.A run 1 (p5a_r1/, at 0fe83ae): all green except the nightly sequence (41 cases K1–K5, pre-existing) and
+    Chromium gesture:GT3/GT5 (flaky; test defect: window-boundary sample vs 0.1 ms coarsening; fixed f826dce).
+    E1R (H-mid re-check, 7 rows) committed 541c9ea.
+  - Nightly diagnosis (H-high, p5a_nightly_diagnosis.md): 12 root causes — engine R1 R6 R7 R8 (+R11 R12 probable),
+    oracle R2 R3 R4 R5, rulings R9 R10 (engine is the contract). Rulings in 01_decisions; H-high implementing in p5n.
+  - final_tribunal_prompt.md drafted ({RECORDS}/{FINAL} filled at the freeze). Next: merge p5n → p5, 5.A run 2,
+    rubric, final_judgment.md, FINAL freeze, CHIEF JUSTICE.
+  - Nightly fixes committed on p5n: 4e2acc5 (oracle), 52c3cb8 (engine + spec + rows + changeset); R9 re-ruled to
+    H18-B on every axis (frameJump); merged 6a5fa09. 5.A run 2 (p5a_r2/): biome (d812869), web typecheck not
+    reproduced, J32B C+W + WebKit seed 97 regressions → 7bfe3e9 / 97b04e0, merged 4ca9052. 5.B delta (§11):
+    D11-01/02 S3 → 8d1b71d.
+  - **5.A run 3 at 4ca9052: every gate exit 0** (vitest 213/2589 all floors, react18 185, property500 44, sequence
+    PR 76 + nightly 10000 76/0, browsers C 342/0 W 330/0, prod tier0 C 5 W 3 (reads = CP4), qualification C 10 W 10,
+    node 63, bench 28, typecheck full 13/13, biome 671, spec 279/279, tree). p5c_rubric.md filled (all PASS),
+    p5c_changesets.log (26; status core minor, layout/react major, rest patch), final_judgment.md (self PASS;
+    CP3-J-003 BLOCK by environment; O8 BLOCK; REL-1 owner).
+  - Final state: open items O8 device qualification (BLOCK), REL-1 versions (owner), CP3-J-003 Firefox (BLOCK,
+    environment). Nothing pushed or published. Next: FINAL commit (merge p5), records commit, CHIEF JUSTICE.

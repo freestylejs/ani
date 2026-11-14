@@ -1,0 +1,28 @@
+== spec: node scripts/spec_check.ts && node --test scripts/spec_check.test.ts
+== HEAD 0fe83ae
+spec_check: 279 rules, 279 mapped, 0 finding-only, 13 findings, 25 ms
+✔ positive control: the checked-in spec is consistent (24.973541ms)
+✔ the inventory is not trivial (2.158334ms)
+✔ a deleted mapping fails, naming the rule (19.611666ms)
+✔ a missing rows entry fails (20.476041ms)
+✔ a deleted rule leaves its normative unit uncovered (20.252917ms)
+✔ a drifted quote fails, naming the rule (21.500916ms)
+✔ a renamed test title fails, naming the rule (19.904208ms)
+✔ a missing vitest file fails, naming the rule (19.374084ms)
+✔ a missing browser case fails, naming the rule (19.857625ms)
+✔ a browser case that never existed fails (19.915792ms)
+✔ a re-exported browser case is found through the re-export (0.519375ms)
+✔ duplicate and out-of-order ids fail (36.968541ms)
+✔ an empty rule is allowed only when a finding lists it (38.831333ms)
+✔ a quote shorter than 40 characters fails (18.599583ms)
+✔ a finding without a dated ruling fails (19.0335ms)
+✔ a resolved finding whose rule has no rows fails (19.457375ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 404.295125
+== exit=0

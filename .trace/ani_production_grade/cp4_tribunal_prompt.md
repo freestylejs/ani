@@ -32,9 +32,9 @@ sandbox's temp directory. Your final message IS the tribunal report (it is saved
   `scripts/spec_check.ts`.
 
 ## Execution evidence
-- Commits: this worktree is detached at {RECORDS}, the CP4 trace-records commit on top of the CP4 commit {CP4} (the
+- Commits: this worktree is detached at ac1b6c5, the CP4 trace-records commit on top of the CP4 commit 80e2bb4 (the
   merge of `feat/ani-pg-cp4` onto the CP3 line; CP3 commit 2099786, its records 61e6800). List the CP4 line with
-  `git log --oneline 61e6800..{CP4}^2` and inspect with `git show` / `git diff 2099786 {CP4}`. The line: merges of
+  `git log --oneline 61e6800..80e2bb4^2` and inspect with `git show` / `git diff 2099786 80e2bb4`. The line: merges of
   p4b (4.B) and p4d (4.A, 4.C, 4.D), aeb0532 (F-09 spec mapping), 4770989 (proxy report bed count, DV-16),
   02df68a / a465849 (gesture responsibility docs, DV-17), 8ac9e3b (merge of the p3 fold DV-18: injected A/B trees
   carry their package.json), 7e59506 (CP3-J-001 fold), ff94dae (CP3-J-004 fold), 3e6685f (ARCHITECTURE §9.5 +

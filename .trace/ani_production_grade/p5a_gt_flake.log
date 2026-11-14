@@ -1,0 +1,15 @@
+# 5.A gesture:GT3 / GT5 intermittent failure (p5a_gate_browser_chromium.log: 340/2) — diagnosis and fix
+Reruns at 638f609 (load ~10): 3 runs → GT3 failed 1, GT5 failed 1 (one in three).
+Probe (temporary SEEN dump, restored by sha abb17d0c...): failing runs delivered every trace event at its position:
+  accelerate-into-lift: 21/21 events, times 0, 9.9, 19.9, ..., 119.9, ..., 200 → v = 3295.29 (closed form 3200)
+  reversal-before-lift: 26/26 events, ... 119.9 ... 200 → v = -332.87 (closed form -500)
+Root cause: the 80 ms window boundary (lift at 200 → cut at 120) coincides with a trace sample; 0.1 ms timestamp
+coarsening moves it in or out of the window (a discontinuous membership, a whole sample's change), while the release
+velocity still equals the contract on the delivered events (that check passed in every run). The ruled 1 % + 1 px/s
+bound assumed a smooth effect. Test defect, not a package defect.
+Fix f826dce: timed replay asserts faithful delivery (count; positions ≤ 0.01 px; times ≤ 0.2 ms = two coarsened
+stamps) + velocity = contract on delivered events (unchanged). The closed form on exact traces stays the unit tests'.
+Stability: `--case 'gesture:GT*'` 6 runs × 7 cases: 42/42 passed.
+Controls (restored, sha fbcd87a3... OK):
+  mutant D (event 5 not dispatched): "15 events delivered for a trace of 16" (and every GT case fails)
+  mutant T (event 5 +1 ms):          "event 5 delivered at (550, 600) +81.00 ms, trace (550, 600) +80 ms"

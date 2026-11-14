@@ -1,0 +1,3 @@
+== tree: git status --short | grep -v "^?? node_modules$" | grep -v "^?? .trace/" | grep -v "^ M .trace/" | grep -v "next-env.d.ts"; true
+== HEAD 6a5fa09
+== exit=0

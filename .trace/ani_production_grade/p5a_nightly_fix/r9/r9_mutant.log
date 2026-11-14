@@ -1,0 +1,48 @@
+mutant sha fe2ea63822cc3826220f51153e8fcb50d1f9f9bb
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v4.1.2 /Users/june/Documents/project/freestylejs/ani-wt/p5n/packages
+
+ ❯ layout/src/__tests__/kept_compose.test.ts (4 tests | 4 failed) 195ms
+     × R9-K: left-aligned and centred children keep their own view-space track at their own view size (unpositioned, origin 0 0) 137ms
+     × R9-K: left-aligned and centred children keep their own view-space track at their own view size (unpositioned, origin 50% 50%) 26ms
+     × R9-K: left-aligned and centred children keep their own view-space track at their own view size (absolute, origin 0 0) 16ms
+     × R9-K: left-aligned and centred children keep their own view-space track at their own view size (absolute, origin 50% 50% (the sequence tier)) 15ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  layout/src/__tests__/kept_compose.test.ts > H18-B on every axis: a kept nested track under a re-planned parent (5.A R9) > R9-K: left-aligned and centred children keep their own view-space track at their own view size (unpositioned, origin 0 0)
+ FAIL  layout/src/__tests__/kept_compose.test.ts > H18-B on every axis: a kept nested track under a re-planned parent (5.A R9) > R9-K: left-aligned and centred children keep their own view-space track at their own view size (absolute, origin 0 0)
+AssertionError: expected 4.323555999999996 to be less than or equal to 0.02
+ ❯ layout/src/__tests__/kept_compose.test.ts:131:37
+    129|         const c = control[f]!
+    130|         parentMoved = Math.max(parentMoved, off(a.parent, c.parent))
+    131|         expect(off(a.left, c.left)).toBeLessThanOrEqual(TOL)
+       |                                     ^
+    132|         expect(off(a.centred, c.centred)).toBeLessThanOrEqual(TOL)
+    133|     })
+ ❯ keepsOwnTrack layout/src/__tests__/kept_compose.test.ts:128:12
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯
+
+ FAIL  layout/src/__tests__/kept_compose.test.ts > H18-B on every axis: a kept nested track under a re-planned parent (5.A R9) > R9-K: left-aligned and centred children keep their own view-space track at their own view size (unpositioned, origin 50% 50%)
+ FAIL  layout/src/__tests__/kept_compose.test.ts > H18-B on every axis: a kept nested track under a re-planned parent (5.A R9) > R9-K: left-aligned and centred children keep their own view-space track at their own view size (absolute, origin 50% 50% (the sequence tier))
+AssertionError: expected 4.323605199122085 to be less than or equal to 0.02
+ ❯ layout/src/__tests__/kept_compose.test.ts:131:37
+    129|         const c = control[f]!
+    130|         parentMoved = Math.max(parentMoved, off(a.parent, c.parent))
+    131|         expect(off(a.left, c.left)).toBeLessThanOrEqual(TOL)
+       |                                     ^
+    132|         expect(off(a.centred, c.centred)).toBeLessThanOrEqual(TOL)
+    133|     })
+ ❯ keepsOwnTrack layout/src/__tests__/kept_compose.test.ts:128:12
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  4 failed (4)
+   Start at  23:37:36
+   Duration  962ms (transform 320ms, setup 0ms, import 382ms, tests 195ms, environment 303ms)
+
+restored sha ac5dfe05289536f68c1d3d3f0686cb48e964319e (expected ac5dfe05289536f68c1d3d3f0686cb48e964319e)

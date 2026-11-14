@@ -1,0 +1,29 @@
+== node --test tests/browser/qualification_report.test.ts tests/browser/bundle.test.ts
+✔ production browser source build folds production defines (35.928458ms)
+✔ development browser source build keeps development defines (9.892041ms)
+✔ production Node source build folds the same production defines (8.628125ms)
+✔ browser runner accepts an explicit production source build mode (1314.492291ms)
+✔ a report of nine cases over eight beds, 30 samples, packed, with the layout-drive release metric, passes (1.378792ms)
+✔ negative control: 29 samples fail (0.176875ms)
+✔ negative control: a simulated run that does not say simulated fails, in the provenance and in a case (1.50475ms)
+✔ negative control: a source-bundle run, a failed case and too few beds fail (1.831125ms)
+✔ negative control: seven distinct beds fail, even when nine cases ran (cases are not beds) (0.627292ms)
+✔ negative control: no release metric from the layout-drive bed fails (1.057791ms)
+✔ the markdown names the tier, the simulated refresh and the device BLOCK (1.255541ms)
+ℹ tests 11
+ℹ pass 11
+ℹ fail 0
+== node --test tests/release/native_quality.test.ts tests/release/contract.test.ts
+ℹ tests 10
+ℹ pass 10
+ℹ fail 0
+== biome (touched TS)
+Checked 2 files in 9ms. No fixes applied.
+== tsc -p tests/browser
+exit 0
+== grep for other nine/9-bed claims
+tests/browser/qualification_report.test.ts:23: * The real shape of a run: nine cases over eight distinct beds, because the
+tests/browser/qualification_report.test.ts:87:test('a report of nine cases over eight beds, 30 samples, packed, with the layout-drive release metric, passes', () => {
+tests/browser/qualification_report.test.ts:146:test('negative control: seven distinct beds fail, even when nine cases ran (cases are not beds)', () => {
+packages/layout/NATIVE_QUALITY.md:91:"simulated" in every report). Eight beds over nine cases (`switch` has two cases, cadence and event; then `folder`, `card`,
+(end grep)

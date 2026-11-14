@@ -1,0 +1,26 @@
+PASS layout_drive:L_DRIVE_1 (97 ms)
+    held origin exact, worst 0.0000 px; reorder keeps the offset, worst 0.0000 px; release path on the oracle, worst 0.0000 px; snap-back from {"x":140,"y":150,"w":80,"h":80}; release velocity 1000 on the oracle, worst 0.0000 px
+PASS layout_drive:L_DRIVE_2 (101 ms)
+    caught at 0.032s: v = 566.7 px/s (oracle 566.7); size kept its track while held, worst 0.0001 px; release kept the size continuation, worst 0.0001 px
+PASS layout_drive:L_DRIVE_3 (117 ms)
+    scroll H error ≤ 0.0000 px; scale 1→2 H error ≤ 0.0001 px; sticky H error ≤ 0.0000 px; sticky ancestor H error ≤ 0.0000 px
+PASS layout_drive:L_DRIVE_4 (99 ms)
+    unmount invalidated and stopped the read; drive-hold kill switch invalidated synchronously; released landing kill switch invalidated; cancelled landing kill switch invalidated
+PASS layout_drive:L_DRIVE_5 (115 ms)
+    jump: held {"x":70,"y":20,"w":80,"h":80} then landed at once; policy toggled while held; hold stayed at {"x":40,"y":10,"w":80,"h":80}; maxDuration 0.1 s landed on the clamped oracle, worst 0.0000 px; ignore played the full 0.6 s, worst 0.0000 px; nonzero no-layout-change release sprang back; effective jump policy applied at release; reduced no-fit mapped to released + jump; spring refusal emitted spring-timeout and snapped; jump flush settled the descendant residual at A; capture-less jump settled the descendant residual; landing policy change finished at A
+PASS layout_drive:L_DRIVE_6 (118 ms)
+    held residuals ride h, worst 0.0000 px; release residuals ride h, worst 0.0001 px; velocity residual+ḣ, worst 0.00 px/s
+PASS layout_drive:L_DRIVE_EDGES (117 ms)
+    take preconditions and non-finite input; descendant animated-owned probe; released abort invalidated the handle; cancelled abort invalidated the handle; retake write fault aborted cleanly; fault-related listener cleanup; refused size track snapped and kept the hold; animated-owned take/hold refusal
+PASS layout_drive:L_DRIVE_FIX (116 ms)
+    cancel child offset ≤ 0.0000 px; size 0.4 px tolerated and settled; size 0.5 px tolerated and settled; size 1.5 px tolerated and settled; landing + size flush kept the origin and finished; re-take from {"x":64.23551940917969,"y":19.937278747558594,"w":80,"h":80} at {"x":64.23551940917969,"y":19.937278747558594,"w":80,"h":80}; failed re-takes leave the old landing intact; supported 6 px held re-layout kept the hold; take-read size re-layout landed on A; parented take-read size re-layout landed on A; pure position re-layout landed on the new A; mover cap counted the hold + rider and snapped; kept-timeline child relative 26.40 -> 29.51; static child take carried ancestor velocity; trackless static child take: v -250.0, -250.0 px/s (ancestor origin -250.0, -250.0); reflowing child width take: v -250.0 px/s (oracle −250); driven width take: v -500.0, 300.0 px/s; refused residual re-plan jumped to A; take before a flush used take reads; anchored child relative 34.28..80.00; moving-parent take: v 400.0 px/s, residual position 0.0000 px, velocity 0.0 px/s; cross-scope nested hold is an explicit limitation
+PASS layout_drive:L_DRIVE_GESTURE (116 ms)
+    G1 size ≤ 0.013 px, origin ≤ 0.797 px; G2 lead v=(101, 1338) px/s for (150, 1400); G3 v crop 1452 bitmap 1452 px/s, top gap ≤ 0.000 px
+PASS layout_drive:L_DRIVE_ORDER (99 ms)
+    open capture: one warning, interrupted, lands at new A; commit first: no warning, ended, oracle worst 0.0000 px
+PASS layout_drive:L_DRIVE_RELEASE_STEP (102 ms)
+    60 Hz: v -400.0 px/s, step -6.6667 px, v·dt -6.6667 px; 120 Hz: v -400.0 px/s, step -3.3333 px, v·dt -3.3333 px
+PASS layout_drive:X_ENGINE (116 ms)
+    16 ms frames, mid-interval: worst 0.0755 px; 16 ms frames, frame-aligned: worst 0.0755 px; 8 ms frames, mid-interval: worst 0.0834 px; 8 ms frames, frame-aligned: worst 0.0834 px
+
+12 passed, 0 failed, 0 known failures, 0 skipped (1.4 s)
