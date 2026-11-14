@@ -215,7 +215,7 @@ The vanilla migration table is in the layout README.
 
 The adapter claims what its current gates prove: the React layout rows of the browser suite in
 Chromium and WebKit (React 18.3 and 19) and the unit suites. It makes no native-device claim; the
-device qualification record is BLOCK until real-device evidence exists. The layout README carries
+device qualification record (`packages/layout/NATIVE_QUALITY.md`, "Device qualification record": iPhone ProMotion, 60 Hz iPhone, 240 fps camera) is BLOCK until real-device evidence exists. The layout README carries
 the evidence contract and the bench commands.
 
 ## Documentation
