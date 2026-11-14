@@ -30,8 +30,8 @@ directory. Your final message IS the tribunal report (it is saved verbatim by th
   `scripts/spec_check.ts`.
 
 ## Execution evidence
-- Commits: this worktree is detached at the CP3 commit 2099786, the merge of `feat/ani-pg-p3` onto the CP2
-  freeze line (CP2 commit 6d0b0ae; commits after it on the first parent touch only `.trace/`). List the P3 work with
+- Commits: this worktree is detached at 61e6800, the CP3 trace-records commit on top of the CP3 commit 2099786 (the merge of `feat/ani-pg-p3` onto the CP2
+  freeze line (CP2 commit 6d0b0ae; commits after it on the first parent touch only `.trace/`)). List the P3 work with
   `git log --oneline 6d0b0ae..2099786^2` and inspect with `git show` / `git diff 6d0b0ae 2099786`. The line's
   merges: p3g (3.G/3.G-R, director-found pinning of §4.5/§5.7 rows), p3c (3.C, 3.D), p3b (3.A-FF, 3.E curve, 3.B),
   cp2fix (CP2-J-001, J-002); director commits for F-COV1 (a real React `useOwned` reveal bug found by the coverage

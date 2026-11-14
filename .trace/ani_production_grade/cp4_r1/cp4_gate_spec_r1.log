@@ -1,0 +1,5 @@
+== spec: node scripts/spec_check.ts && node --test scripts/spec_check.test.ts
+== HEAD 8b96132
+§7.3-11: title not found in tests/release/artifacts.test.ts: "F-09: the 'use client' directive heads the React layout entry in every build"
+spec_check: 278 rules, 277 mapped, 1 finding-only, 13 findings, 97 ms; 1 failure(s)
+== exit=1

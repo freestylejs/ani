@@ -1,0 +1,22 @@
+# CP3-J-003 re-attempt, 2026-11-14, host macOS 27.2, Playwright firefox-1490 (only Firefox on the host: no /Applications Firefox)
+# all probes run with the Claude sandbox disabled (dangerouslyDisableSandbox), from ../ani-wt/p3
+
+## probe 1: firefox.launch({ timeout: 60000 }), bare page
+browserType.launch: Timeout 60000ms exceeded.
+  - <launching> .../firefox-1490/firefox/Nightly.app/Contents/MacOS/firefox -no-remote -headless -profile ... -juggler-pipe -silent
+  - <launched> pid=56059
+  - [err] *** You are running in headless mode.
+  - [err] sandbox_extension_issue_file_to_process failed for .../Nightly.app/Contents/MacOS/plugin-container.app: 1 (Operation not permitted)
+  - [out] Crash Annotation GraphicsCriticalError: |[0][GFX1-]: RenderCompositorSWGL failed mapping default framebuffer, no dt
+exit 1
+
+## probe 2: env MOZ_DISABLE_{CONTENT,GMP,RDD,SOCKET_PROCESS,UTILITY,GPU}_SANDBOX=1, MOZ_WEBRENDER=0;
+##          prefs security.sandbox.content.level=0, layers.acceleration.disabled, gfx.webrender.software,
+##          browser.tabs.remote.autostart=false, fission.autostart=false; timeout 45000
+browserType.launch: Timeout 45000ms exceeded.
+  - <launched> pid=58070
+exit 1
+
+# verdict: BLOCK (environment). The launch is refused below the Claude sandbox (the macOS sandbox extension call
+# fails for the host process). Evidence venue: the nightly firefox-nightly job (01_decisions 3.A-FF) on a capable
+# host, or the owner's own terminal.

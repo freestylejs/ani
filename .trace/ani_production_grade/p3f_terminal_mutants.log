@@ -1,0 +1,53 @@
+# CP3-J-004 terminal-baseline mutants: tests/browser/cases/layout_soak.ts (Chromium), scope.ts sha1 f410b8d8364b03eead9fb6c9e50aec2975945990
+
+## control (unmutated): exit 0
+PASS layout_soak:ENGINE (3270 ms)
+PASS layout_soak:REACT (3600 ms)
+2 passed, 0 failed, 0 known failures, 0 skipped (7.1 s)
+
+## mutant MT-HEAP-EMPTY: the scope keeps about 1 MiB of JS objects each time its last participant leaves: exit 1 (KILLED); restored sha1 identical
+FAIL layout_soak:ENGINE (5412 ms)
+    heap after the last participant left is +3277.8 KiB over the warmed baseline 11076.1 KiB (bound 512.0 KiB)
+FAIL layout_soak:REACT (5483 ms)
+    heap after the last item left is +3369.2 KiB over the warmed baseline 12427.2 KiB (bound 512.0 KiB)
+0 passed, 2 failed, 0 known failures, 0 skipped (11.1 s)
+
+## mutant MT-HEAP-DISPOSE: dispose() keeps about 1 MiB of JS objects: exit 1 (KILLED); restored sha1 identical
+FAIL layout_soak:ENGINE (3955 ms)
+    heap after dispose() is +1635.5 KiB over the warmed baseline 4931.8 KiB (bound 512.0 KiB)
+FAIL layout_soak:REACT (4566 ms)
+    heap after the root unmounted is +1457.1 KiB over the warmed baseline 5815.2 KiB (bound 512.0 KiB)
+0 passed, 2 failed, 0 known failures, 0 skipped (8.7 s)
+
+## mutant MT-NODE-DISPOSE: dispose() keeps a detached element: exit 1 (KILLED); restored sha1 identical
+FAIL layout_soak:ENGINE (3410 ms)
+    DOM nodes after dispose(): expected 24, received 25
+FAIL layout_soak:REACT (3884 ms)
+    DOM nodes after the root unmounted: expected 24, received 25
+0 passed, 2 failed, 0 known failures, 0 skipped (7.5 s)
+
+## mutant MT-LISTENER-DISPOSE: dispose() leaves a document listener: exit 1 (KILLED); restored sha1 identical
+FAIL layout_soak:ENGINE (3404 ms)
+    DOM nodes after dispose(): expected 23, received 24; event listeners after dispose(): expected 1, received 2
+FAIL layout_soak:REACT (3899 ms)
+    DOM nodes after the root unmounted: expected 24, received 25; event listeners after the root unmounted: expected 139, received 140
+0 passed, 2 failed, 0 known failures, 0 skipped (7.5 s)
+
+## mutant MT-NODE-EMPTY: the scope keeps a detached element each time its last participant leaves: exit 1 (KILLED); restored sha1 identical
+FAIL layout_soak:ENGINE (3258 ms)
+    DOM nodes after the last participant left: expected 29, received 31
+FAIL layout_soak:REACT (4083 ms)
+    DOM nodes after the last item left: expected 30, received 32
+0 passed, 2 failed, 0 known failures, 0 skipped (7.5 s)
+
+## mutant MT-LISTENER-EMPTY: the scope adds a document listener each time its last participant leaves: exit 1 (KILLED); restored sha1 identical
+FAIL layout_soak:ENGINE (3269 ms)
+    event listeners after the last participant left: expected 5, received 7
+FAIL layout_soak:REACT (3916 ms)
+    event listeners after the last item left: expected 143, received 145
+0 passed, 2 failed, 0 known failures, 0 skipped (7.4 s)
+
+## control after restore: exit 0
+PASS layout_soak:ENGINE (3244 ms)
+PASS layout_soak:REACT (3818 ms)
+2 passed, 0 failed, 0 known failures, 0 skipped (7.3 s)

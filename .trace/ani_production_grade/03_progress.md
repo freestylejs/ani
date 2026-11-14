@@ -237,3 +237,18 @@
     P5B-04..15). 5.B rulings in 01_decisions. p5c_rubric.md drafted; p5c_changesets.log (REL-1 previews).
   - Waiting: A/B r3..r6 (H-high). Then: fill 3.B-4, commit CP3 records, CP3 tribunal; CP4 browser suites + proxy
     report refresh (8-bed gate) → CP4 freeze → CP4 tribunal; 5.A full suites on p5.
+
+- 2026-11-14 (CP3 tribunal, folds, CP4 freeze):
+  - CP3 frozen as 2099786 (merge p3 incl. 29462d5 DV-18) + records 61e6800. **CP3 tribunal: TRIBUNAL FAIL**
+    (cp3_trial_result.md): J-001 S1 size ratchet rebaseline, J-002 S2 full typecheck, J-003 S2 Firefox evidence,
+    J-004 S1 soak end points. Folds on feat/ani-pg-cp4: 7e59506 (J-001), ff94dae + 3e6685f (J-004), J-002 by
+    evidence (cp3_fix_J002_typecheck.log), J-003 BLOCK by environment. Proof: cp3_fold_proof.md.
+  - CP4 gates re-run at 3e6685f all exit 0: vitest+coverage 210/2410, react18 176, property500 44, sequence 43, node
+    63, node_bench 28, spec 278, typecheck + full uncached 13/13, biome 668, tree; browsers dev C 342/0, W 330/0;
+    production tier0 C 5/W 3, qualification C 10/W 10; proxies report (cp4_r1, 8ac9e3b) exit 0. cp4_judgment.md
+    self PASS with CP3-J-003 BLOCK carried. **CP4 commit 80e2bb4** (tree = 3e6685f outside .trace).
+  - P4/fold rulings recorded in 01_decisions (4.C, 4.D, gesture responsibility, CP3-J-001/J-004 fold designs, 3.B-4).
+  - P5 (feat/ani-pg-p5): 65bfce9 class-A removals; 1a1898a / a9093fb class-B spec tests (H-high core, H-mid
+    layout/react/gesture; 377 tests, spec 279). H-high findings F1/F2 upheld → **E1 errors contract** (01_decisions):
+    core applied (uncommitted, 1235 core tests); E1 (8) layout + vue in progress (H-high).
+  - Next: CP4 tribunal (cp4_tribunal_prompt.md) on a detached worktree at the records commit; E1 commit; 5.A.
