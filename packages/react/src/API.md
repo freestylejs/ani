@@ -153,9 +153,11 @@ The layout entry is optional (peer `@freestylejs/ani-layout`). Its contract is `
 | `useLayoutGroup()` | `{ update(fn), finish() }`: `update` runs `capture()` → `flushSync(fn)` → `flush()` for an imperative change. |
 | `useLayoutTrigger()` | Makes the calling component's commits animate the scope without rendering a participant: it captures in render and flushes from a layout effect. Use it in a state owner that renders no participant, group or `AnimatePresence`. |
 | `useLayoutDrive()` | A dispatcher: `take(element)` routes to the scope that owns the element. `release()`/`cancel()` return `Promise<'ended' \| 'interrupted' \| 'invalidated' \| 'disposed'>`. |
-| `<AnimatePresence initial? mode? custom? onExitComplete?>` | Keeps departing children mounted until their exit finishes. `mode` is `'sync'`, `'popLayout'` or `'wait'`. `custom` is data passed to every child's `usePresence().custom`, including a departing child whose props are frozen (use it for an exit direction that depends on the change that removed the child). |
+| `<AnimatePresence initial? mode? custom? onExitComplete?>` | Keeps departing children mounted until their exit finishes. `mode` is `'sync'`, `'popLayout'` or `'wait'`. `custom` is data passed to every child's `usePresence().custom`, including a departing child whose props are frozen (use it for an exit direction that depends on the change that removed the child). It is data, not an exit-variant resolver: it is never called and names no variant, and the exit motion stays the one the child mounted with. |
 | `usePresence(motion, options?)` | `{ ref, style, isPresent, custom }` for one element's enter and exit. |
 | `usePresenceControl(options?)` | `{ isPresent, safeToRemove }` for a hand-written exit. |
+
+**Recipes.** The layout guide carries tested recipes for resizing cards (a `layout: true` surface, text as `layout: 'position'` participants, presence on an inner layer), the focus rule (`focus-in-follower`), `AnimatePresence` `custom`, and mount-then-raise (two flushes or a presence `enter`; there is no `layoutEnter`).
 
 **Trigger contract.** A commit animates when it renders the group, an `AnimatePresence`, any participant of the scope, or a component calling `useLayoutTrigger()`. A layout change that no capture covered is reported in development by `ANI_DEV_LAYOUT_UNCAPTURED` (a participant's layout box moved by 1 px or more); its remedy is `useLayoutTrigger()` in the component that owns the state, a `LayoutGroup` inside it, or `useLayoutGroup().update(fn)`.
 

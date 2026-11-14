@@ -265,12 +265,65 @@ export function Cards({ cards }: { cards: CardData[] }) {
 -   `layout: 'position'` keeps the title's text at its final size instead of stretching it.
 -   Presence releases an exit after at most its exit duration plus one second (the `maxExitMs` watchdog). Keep the layout motion shorter than that, or raise `maxExitMs`.
 
+### Resizing cards
+
+{/* Tested example: packages/react/src/__tests__/recipes/resizing_cards.test.tsx */}
+
+A size animation scales the element, and everything inside it that is not a participant scales with it (see [Modes](#modes)). A card that grows around text therefore uses the counter-scale pattern: the surface is `layout: true`, and each piece of size-invariant content (text, an icon, a button) is its own `layout: 'position'` participant. Layout then draws the piece at its own layout size on every frame, under the card's changing scale, so glyphs are never stretched. Ani does not register descendants for you: a participant is an explicit, countable read.
+
+```tsx
+import { LayoutGroup, useLayout } from '@freestylejs/ani-react/layout'
+import type { ReactNode } from 'react'
+
+function Card({ children }: { children: ReactNode }) {
+    const ref = useLayout<HTMLDivElement>({ layout: true, radius: true })
+    return <div ref={ref}>{children}</div>
+}
+
+function Piece({ children }: { children: ReactNode }) {
+    const ref = useLayout<HTMLParagraphElement>({ layout: 'position' })
+    return <p ref={ref}>{children}</p>
+}
+
+// <LayoutGroup><Card><Piece>Title</Piece></Card></LayoutGroup>
+```
+
+Text that is not a participant takes the card's scale for the length of the run; that is the distortion the pattern removes.
+
+-   **Presence goes on an inner layer.** A presence that animates `opacity` on a `layoutId` participant takes the pair's opacity away from layout: the handoff has no crossfade, and development builds warn [`ANI_DEV_LAYOUT_PRESENCE_OPACITY`](/en/docs/errors#ani_dev_layout_presence_opacity), once per element. Put the presence on a child layer of the participant (`<div ref={presence.ref}>` inside the participant) and the warning does not appear. The Island's `Piece` is exactly this: a `layout: 'position'` participant with the press and presence effects on inner layers that contain no participant.
+-   **Read cost.** Every participant costs one rect and one layout-size read in a commit's capture, and again in its flush. A card with one text participant reads four rects and four layout sizes per commit; the cost is linear in the number of participants, and `maxParticipants` bounds it. Mark the content that must keep its size, not every element.
+
 ### Accessibility
 
 -   **Ownership.** Layout never changes DOM order, never moves focus, and never owns `tabindex`, roles or ARIA. A keyed reorder and a re-render while an element moves keep the same element and `document.activeElement`. Give focusable content its own accessible markup; layout only animates boxes.
 -   **Crossfade followers.** An exiting crossfade follower is `inert` from the first fade frame, so the pair does not expose a duplicate interactive or accessible target while it crossfades. If focus is inside a live follower (for example after you removed its `inert`), the pair is ended at once: both opacities return, the presence hold releases, the follower exits under presence alone, and `focus-in-follower` is emitted. A follower that has already finished its fade is settled the same way, so it cannot remain an invisible interactive element. The authored `inert` attribute (present or absent, and its value) is saved and restored byte for byte on reversal, unmount, abort and dispose.
 -   **Focus inside the follower.** When focus is inside the exiting follower (in the flat tree, through open and closed shadow roots), the crossfade is skipped for that pair: the lead appears at its final layout, the follower exits under presence alone, and `focus-in-follower` is emitted with action `'none'` (with the development warning `ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER`). This also applies to a focus that arrives during a live fade or to a held follower: the pair is ended and both opacities return. Layout does not set `inert` in this case, because that would take focus away. Move focus to the new surface yourself, as part of the interaction that opened or closed it.
 -   **Reduced motion.** The accessibility rules are unchanged; [reduced motion](#reduced-motion) only shortens or removes the motion.
+
+{/* Tested example: packages/react/src/__tests__/recipes/focus_rule.test.tsx */}
+
+The rule has one remedy, and it is yours: move focus in the same commit that changes the layout, so that it is already in the new surface when the change is flushed. A layout effect of the new surface does it, and the crossfade then runs with no diagnostic. Left alone, focus stays in the departing element, the pair is skipped, and the `focus-in-follower` diagnostic (see [Runtime and diagnostics](#runtime-and-diagnostics)) and [`ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER`](/en/docs/errors#ani_dev_layout_focus_in_follower) report it.
+
+```tsx
+import { useLayoutEffect, useRef } from 'react'
+import { useLayout } from '@freestylejs/ani-react/layout'
+
+function Detail({ takeFocus }: { takeFocus: boolean }) {
+    const ref = useLayout<HTMLDivElement>({ layoutId: 'hero', radius: false })
+    const close = useRef<HTMLButtonElement>(null)
+    // the commit that opens the detail: layout reads focus when it flushes
+    useLayoutEffect(() => {
+        if (takeFocus) close.current?.focus()
+    }, [takeFocus])
+    return (
+        <div ref={ref}>
+            <button type="button" ref={close}>
+                Close
+            </button>
+        </div>
+    )
+}
+```
 
 For keyboard and screen-reader behavior of a shared open/close, keep the trigger and the close control in the rest of your markup, and move focus when the surface opens or closes. The layout engine's part is to keep the duplicate target out of the tab order and to leave focus where it was.
 
@@ -392,6 +445,36 @@ A capture is historical evidence for one commit, not a promise to interpolate ev
 
 Image decode, font swap and external resize can change intrinsic geometry without a participant, `LayoutGroup` or presence owner rendering in the changing commit. Reserve the geometry when possible (explicit dimensions or `aspect-ratio` for media), or wrap the stateful size change in an explicit layout transaction. A `ResizeObserver` notification is not a historical before-picture, so observing a size change after it happened cannot reconstruct B truthfully.
 
+#### Mount, then raise
+
+{/* Tested example: packages/react/src/__tests__/recipes/mount_then_raise.test.tsx */}
+
+A participant that mounts already in its final place appears there: it has no before-box, so there is nothing to animate from (nothing is reported; see [Shared elements](#shared-elements) for a handoff, which has one). There is no `layoutEnter` option, by decision: an entrance is either two layout runs or a presence enter.
+
+-   **Two flushes.** Mount the participant at rest, then raise it in a later commit. The second commit moves a box that was captured, so it animates like any other change.
+-   **`useLayoutTrigger`.** When the state that raises it lives in a component that renders no participant, call [`useLayoutTrigger()`](#when-a-change-animates) there, or the raising commit has no capture and does not animate.
+-   **A presence `enter`.** When the entrance needs no layout run, give the element a presence with `initial` and `enter`: it starts from the `initial` pose on its first render and animates to rest, and layout is not involved.
+
+```tsx
+import { LayoutGroup, useLayout } from '@freestylejs/ani-react/layout'
+
+function Sheet({ raised }: { raised: boolean }) {
+    const ref = useLayout<HTMLDivElement>({ layout: 'position' })
+    return <div ref={ref} className={raised ? 'sheet sheet-raised' : 'sheet'} />
+}
+
+function Screen({ raised }: { raised: boolean }) {
+    return (
+        <LayoutGroup>
+            <Sheet raised={raised} />
+        </LayoutGroup>
+    )
+}
+
+// first commit: <Screen raised={false} /> (the sheet appears at rest)
+// a later commit: <Screen raised={true} /> (the sheet animates up)
+```
+
 ### Presence
 
 `AnimatePresence` keeps a removed child mounted while it exits. It renders no DOM and never clones its children; each child that should animate calls `usePresence` with its motion.
@@ -404,6 +487,45 @@ Image decode, font swap and external resize can change intrinsic geometry withou
 | `onExitComplete` | — | `(key) => void` when a child's exit has finished and it is removed. |
 
 `usePresence(motion, options?)` returns `{ ref, style, isPresent, custom }`. The motion has `present` (the resting values), a required `exit` node, and an optional `enter` node and `initial` values. Spread `style` after your own styles: it carries `initial` from the first render (also on the server) until the enter has finished, and the position of an exiting child under `popLayout`. `isPresent` is available for your own inert/disabled states; layout owns `inert` itself on an exiting crossfade follower (see [Accessibility](#accessibility)). For an exit you run yourself, `usePresenceControl()` returns `{ isPresent, safeToRemove }`; it gets no `popLayout` style and takes no part in a crossfade.
+
+**`custom`: data, not a resolver.** `AnimatePresence`'s `custom` is any value, handed unchanged to every child as `usePresence().custom`; it is never called and never names a variant. It exists for one case: a departing child's own props are frozen at the render that removed it, so an exit that depends on a prop changed in that same render (a carousel's direction, the way a page was left) cannot read the prop. The child reads `custom` instead, which `AnimatePresence` keeps current for children that are leaving. The exit motion itself is fixed when the child mounts, so `custom` decides what the child renders during its exit, for example a CSS variable on an inner layer, not how the presence animation runs.
+
+{/* Tested example: packages/react/src/__tests__/recipes/presence_custom.test.tsx */}
+
+```tsx
+import * as a from '@freestylejs/ani-core'
+import { AnimatePresence, usePresence } from '@freestylejs/ani-react/layout'
+import type { CSSProperties } from 'react'
+
+const fade = {
+    present: { opacity: 1 },
+    exit: a.ani({ to: { opacity: 0 }, duration: 0.2 }),
+}
+
+function Slide({ id }: { id: string }) {
+    const presence = usePresence(fade)
+    // `custom` is the direction of the change that removed this slide; an
+    // inner layer reads it (the presence owns the outer element's styles)
+    const exitX = presence.isPresent ? '0px' : presence.custom === 'next' ? '-40px' : '40px'
+    return (
+        <li ref={presence.ref} style={presence.style}>
+            <div className="slide" style={{ '--exit-x': exitX } as CSSProperties}>
+                {id}
+            </div>
+        </li>
+    )
+}
+
+function Slides({ ids, direction }: { ids: string[]; direction: 'next' | 'previous' }) {
+    return (
+        <AnimatePresence custom={direction}>
+            {ids.map((id) => (
+                <Slide key={id} id={id} />
+            ))}
+        </AnimatePresence>
+    )
+}
+```
 
 **`popLayout`.** In the render where a child stops being present, its box is measured relative to its containing block: the nearest ancestor that contains absolutely positioned elements (a positioned, transformed, filtered or contained ancestor), or the initial containing block. The commit lifts it to `position: absolute` at that box, before the flush, so the siblings are measured without it. No wrapper is required; a `position: relative` list keeps an exiting child inside the list's own scrolling and clipping.
 
