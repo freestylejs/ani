@@ -1,0 +1,14 @@
+== node tests/browser/run.ts --browser chromium --build production --case 'tier0:*'  HEAD b019cc5
+PASS tier0:ALLOC_300 (750 ms)
+    commit 1640.1 KiB (budget 1765.0 KiB), frame 289.7 KiB (budget 316.0 KiB); frame top: queuePose cases.js:18418 8028.1 KiB, invert cases.js:15670 4969.3 KiB, next :0 4803.6 KiB, mapBox cases.js:15676 3353.6 KiB
+PASS tier0:N2000 (196 ms)
+    2000 participants, 2000 movers (> maxNodes 300: snapped); capture 2000 rects, 2000 offset pairs, 0 computed, 0 other, 0 writes (0 changed); flush 2000 rects, 2000 offset pairs, 0 computed, 0 other, 0 writes (0 changed); 24 steady frames: 0 reads, 0 writes, all changing
+PASS tier0:N30 (199 ms)
+    30 participants, 30 movers; capture 30 rects, 30 offset pairs, 0 computed, 0 other, 0 writes (0 changed); flush 30 rects, 30 offset pairs, 30 computed, 0 other, 60 writes (60 changed); 24 steady frames: 0 reads, 570 writes, all changing
+PASS tier0:N300 (200 ms)
+    300 participants, 300 movers; capture 300 rects, 300 offset pairs, 0 computed, 0 other, 0 writes (0 changed); flush 300 rects, 300 offset pairs, 300 computed, 0 other, 600 writes (600 changed); 24 steady frames: 0 reads, 5700 writes, all changing
+PASS tier0:REACT_COMMIT (217 ms)
+    30 items reordered: 2 layouts, 2 style recalculations (budget 2 each)
+
+5 passed, 0 failed, 0 known failures, 0 skipped (1.8 s)
+== exit=0

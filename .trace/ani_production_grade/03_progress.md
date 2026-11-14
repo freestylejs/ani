@@ -220,3 +220,20 @@
   - **OBS-1** (open): `seq_react.test.tsx` K5 (both tests) failed once inside a loaded combined run (84 s, load ~37);
     not reproduced in 5 runs incl. 4 concurrent. No record was kept; gate runs now set `ANI_SEQUENCE_GATE_OUT`.
   - p4d (H-mid, 4.D) = p4a + p4c merged (clean; tsc, node tests 16/16, gesture 16/16).
+
+- 2026-11-14 (CP3 freeze, CP4 integration):
+  - CP3 gates at p3 b019cc5 all exit 0 (vitest+coverage 200/2318, react18 155, property500 44, sequence 43, spec 16,
+    node 56, typecheck, biome 639 files, tree); browsers dev C 317/0, W 312/0; production tier0 C 5/W 3(+2 CDP skips),
+    qualification C 3/W 3. **CP3 commit a0f8b51** (merge of feat/ani-pg-p3). cp3_judgment.md filled except 3.B-4.
+  - 3.B-4: H-high running 4 CI-shaped unchanged A/B runs (real `git worktree add --detach` base) on p3 →
+    p3b_ab_unchanged_ci_r{3..6}.log. CHIEF JUSTICE CP3 starts when they finish (prompt cp3_tribunal_prompt.md).
+  - CP4 line feat/ani-pg-cp4 (worktree cp4): 1915c07 p4b merged, 8b96132 p4d merged (biome ignore union), aeb0532
+    spec mapping fix (DV-15). CP4 non-browser gates exit 0 (vitest 210/2410, react18 176, node 63 incl. gesture
+    packed/publint/attw/size/sentinel). CP4 browser suites deferred until the A/B runs end (load).
+  - P5 opened early: p5_plan.md; H-mid on 5.B drift analysis (read-only) in cp4.
+  - CP4 folds from 5.B on feat/ani-pg-cp4: 4770989 (P5B-01 proxy gate 8 beds), 02df68a (ARCH gesture
+    responsibilities, §8-03 mapped, F-13 resolved, spec controls self-contained), a465849 (P5B-02 doc sites).
+  - P5 line feat/ani-pg-p5 (worktree p5, from a465849): 75ce8ad, ce6a027 (5.C removals), 84af95b..818a208 (5.B
+    P5B-04..15). 5.B rulings in 01_decisions. p5c_rubric.md drafted; p5c_changesets.log (REL-1 previews).
+  - Waiting: A/B r3..r6 (H-high). Then: fill 3.B-4, commit CP3 records, CP3 tribunal; CP4 browser suites + proxy
+    report refresh (8-bed gate) → CP4 freeze → CP4 tribunal; 5.A full suites on p5.

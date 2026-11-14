@@ -1,0 +1,99 @@
+{
+ "schema": "ani-perf-ab/v1",
+ "generated": "2026-11-14T06:49:34.472Z",
+ "base": "/Users/june/Documents/project/freestylejs/ani-wt/p3b/bench/perf/.trees/copy",
+ "head": "/Users/june/Documents/project/freestylejs/ani-wt/p3b/bench/perf/.trees/slow",
+ "rule": {
+  "failRatio": 1.15,
+  "failLower": 1.05,
+  "confidence": 0.95,
+  "resamples": 10000,
+  "calibrationCv": 0.1,
+  "retries": 3
+ },
+ "processes": 5,
+ "minFrames": 200,
+ "minCommits": 20,
+ "environments": [
+  {
+   "browser": "chromium 140.0.7339.16",
+   "os": "darwin arm64",
+   "load1": 35.51416015625
+  }
+ ],
+ "minutes": 0.8351,
+ "verdict": "fail",
+ "records": [
+  {
+   "engine": "chromium",
+   "scenario": "held-10",
+   "verdict": "fail",
+   "deciding": true,
+   "decidedBy": 0,
+   "attempts": [
+    {
+     "calibration": [
+      165.947,
+      162.72,
+      165.871,
+      162.54,
+      165.855,
+      168.67,
+      168.808,
+      165.849,
+      165.235,
+      163.158,
+      164.82,
+      162.885,
+      164.957,
+      162.782,
+      166.331,
+      162.437,
+      165.348,
+      163.267,
+      165.068,
+      162.609
+     ],
+     "calibrationCv": 0.01145321566154892,
+     "decisions": [
+      {
+       "ratio": 1.2366863905325443,
+       "lower": 1.2083333333333333,
+       "upper": 1.2699386503067485,
+       "fail": true
+      }
+     ],
+     "metrics": [
+      {
+       "metric": "frame",
+       "a": [
+        0.167,
+        0.168,
+        0.173,
+        0.169,
+        0.163
+       ],
+       "b": [
+        0.207,
+        0.203,
+        0.213,
+        0.209,
+        0.207
+       ],
+       "decision": {
+        "ratio": 1.2366863905325443,
+        "lower": 1.2083333333333333,
+        "upper": 1.2699386503067485,
+        "fail": true
+       }
+      }
+     ],
+     "load1": [
+      35.51416015625,
+      37.90966796875
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -163,3 +163,17 @@ its rationale. A later decision may only supersede an earlier one by a dated ent
   (−129.5, −38.4); a landing retarget 1.485 px off). The analytic value is anchored to evidence because it is used
   only while the paint has matched the segment at every frame; a mismatch fails I2/I8 first. Tolerances unchanged.
   ARCHITECTURE §11.3 I8 states the rule (5936e16).
+- **5.B drift rulings (director, 2026-11-14; p5b_drift_matrix.md).**
+  - P5B-01 (S1, 4.D defect), P5B-02, P5B-03: folded into CP4 (4770989, 02df68a, a465849; cp4_judgment DV-16/17).
+  - P5B-04: O4 already decides it and covers every product-wide tagline, the site's included. Remove "Tiny" from root
+    `package.json` and the three web sites (keep "Powerful Declarative Animation Library"); no README carries a gated
+    number, so no package keeps it.
+  - P5B-13: the iOS README table and the route metadata list all 13 examples of `IOS_EXAMPLES` (count derived, not
+    hard-coded where avoidable); dangling `.trace` pointers removed.
+  - P5B-14: version-neutral wording, not deciding REL-1: the READMEs state the published pair as published and say
+    unreleased changes ship in the next release (no "next minor", no predicted version). REL-1 stays the owner's.
+  - P5B-15: §11.6 keeps its scene list; the phase labels are marked as the v4 plan's (2026-10), and its closing
+    condition says the pinned environment is unavailable (§11.5, O8 BLOCK) instead of "P5 closes".
+  - P5B-16: `packages/core/TODO.md` is deleted in 5.C (nothing references it; issues belong in the tracker).
+  - P5B-05..P5B-12: code is authority; doc edits as the matrix recommends (P5B-07 workflow comment included; P5B-09
+    per Q-E: label the iteration sections historical and drop rows for removed files).
