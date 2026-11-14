@@ -205,7 +205,7 @@ Stop using the object after disposing it, or remove the call. Production builds 
 
 ## ANI_DEV_LAYOUT_DUPLICATE_ID
 
-**Development builds only.** Two mounted, non-exiting participants of one group share a `layoutId`. The newest one leads and the other animates on its own, so there is no handoff between them. Give each live element its own id, or unmount the old one first. Printed once per group and id.
+**Development builds only.** Two mounted, non-exiting participants of one group share a `layoutId` (an element stays exiting from its presence `exit()` until it re-enters or unmounts, also after the exit ended). The newest one leads and the other animates on its own, so there is no handoff between them. Give each live element its own id, or unmount the old one first. Printed once per group and id.
 
 ## ANI_DEV_LAYOUT_PRESENCE_OPACITY
 

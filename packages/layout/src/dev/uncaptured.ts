@@ -149,16 +149,20 @@ export class UncapturedChangeCheck {
 
     private evaluate(records: readonly MutationRecord[]): void {
         const held = this.view.heldElements()
+        // A hold owns its subtree's re-layout and its records are never
+        // measured, but they change the boxes the baselines hold. Whatever
+        // else this batch contains (a held-only batch has nothing to
+        // evaluate), every participant a hold covers is re-baselined
+        // silently at its first measurement after the hold ends.
+        const covered = this.heldParticipants(held)
+        for (const element of covered) this.wasHeld.add(element)
         const verdict = this.classify(records, held)
         if (verdict.authored.size === 0 && verdict.owned.size === 0) return
         const memo = new Map<Element, readonly [number, number]>()
         for (const { element } of this.view.participants()) {
             const authored = this.under(verdict.authored, element)
             if (!authored && !this.under(verdict.owned, element)) continue
-            if (held.some((h) => containsFlat(h, element))) {
-                this.wasHeld.add(element)
-                continue
-            }
+            if (covered.has(element)) continue
             const now = this.measure(element, memo)
             const before = this.baselines.get(element)
             this.baselines.set(element, now)
@@ -186,6 +190,16 @@ export class UncapturedChangeCheck {
                 `A layout participant (${describe(element)}) moved ${dx}, ${dy} px and resized ${dw} × ${dh} px after a DOM change that no capture covered, so it jumped instead of animating. React: call useLayoutTrigger() in the component that owns the state, render a LayoutGroup inside it, or wrap the change in useLayoutGroup().update(fn). Vanilla: call group.capture() before the change, or use group.update(fn).`
             )
         }
+    }
+
+    /** The participants a live hold covers: held elements and their subtrees. */
+    private heldParticipants(held: readonly HTMLElement[]): Set<HTMLElement> {
+        const covered = new Set<HTMLElement>()
+        if (held.length === 0) return covered
+        for (const { element } of this.view.participants()) {
+            if (held.some((h) => containsFlat(h, element))) covered.add(element)
+        }
+        return covered
     }
 
     /** The observed parents whose subtrees changed, by author or by Ani only. */

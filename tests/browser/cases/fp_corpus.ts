@@ -216,6 +216,60 @@ export async function L5GestureStyleOnHeldElement(): Promise<string> {
 }
 
 /**
+ * CP1-J-001: a hold whose mutation batches hold only its own records (no
+ * sibling change to evaluate) still re-baselines its participant. After the
+ * hold ends, a paint-only change measures the box the hold made and warns
+ * nothing; a genuine uncaptured change after that warns exactly once.
+ */
+export async function HeldOnlyBatchThenPaint(): Promise<string> {
+    const untall = tallRule()
+    const logs = captureLogs()
+    const mc = createManualClock()
+    const host = document.createElement('div')
+    document.body.append(host)
+    const group = createLayoutGroup({ clock: mc.clock })
+    try {
+        const list = document.createElement('ul')
+        const a = document.createElement('li')
+        a.dataset.id = 'a'
+        a.style.height = '40px'
+        list.append(a)
+        host.append(list)
+        group.add(a)
+        await group.update(() => undefined)
+        await settle(mc)
+        expectLogs(logs.logged, [], 'first flush')
+        const handle = group.take(a)
+        if (handle.state !== 'held')
+            throw new Error(`take(): state ${handle.state}`)
+        // the gesture resizes the held element: its batch is held-only
+        a.style.width = '50%'
+        await settle(mc, 1)
+        expectLogs(logs.logged, [], 'held resize')
+        void handle.release()
+        await settle(mc, 90)
+        expectLogs(logs.logged, [], 'release and landing')
+        // paint only: a is measured; the box the hold made is its baseline
+        a.style.color = 'rgb(200, 0, 0)'
+        await settle(mc)
+        expectLogs(logs.logged, [], 'paint-only change after the hold')
+        // positive control: a genuine uncaptured change warns, once
+        a.classList.add(TALL)
+        await settle(mc)
+        expectLogs(logs.logged, [uncaptured('li')], 'genuine miss (control)')
+        a.classList.remove(TALL)
+        await settle(mc)
+        expectLogs(logs.logged, [], 'second miss (deduplicated)')
+        return 'held-only batches: no warning after the hold; the genuine miss warned once'
+    } finally {
+        group.dispose()
+        host.remove()
+        logs.restore()
+        untall()
+    }
+}
+
+/**
  * L7: paint-only frames a presence, follower or timeline writes on an inner
  * layer (filter, box-shadow, color, backdrop-filter) move no layout box.
  */

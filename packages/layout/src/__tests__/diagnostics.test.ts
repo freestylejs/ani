@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
 import { layoutRuntime } from '../runtime'
 import { createLayoutGroup } from '../scope'
-import type { LayoutDiagnostic, LayoutDiagnosticCode } from '../types'
+import type { LayoutDiagnostic } from '../types'
 import { createRectModel, type RectModel } from './rect_model'
 
 const motion = { duration: 0.2, timing: timing.linear() }
@@ -207,10 +207,5 @@ describe('§7.2 diagnostics payloads', () => {
         expect(event!.metrics.springSettleMs).toBeCloseTo(expected, 9)
         stop()
         group.dispose()
-    })
-
-    it('keeps focus-in-follower in the code type without emitting it (P3b)', () => {
-        const code: LayoutDiagnosticCode = 'focus-in-follower'
-        expect(code).toBe('focus-in-follower')
     })
 })

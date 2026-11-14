@@ -43,6 +43,7 @@ const MODULES = [
     'layout_meas',
     'layout_ops',
     'layout_drive',
+    'layout_s4',
     'react_layout',
     'acceptance',
     'showcase',
@@ -52,6 +53,8 @@ const MODULES = [
     'waapi',
     'ios_beds',
     'fp_corpus',
+    'layout_seq',
+    'layout_seq_r18',
     'react_layout_r18',
     'acceptance_r18',
     'acceptance_rc',
@@ -63,6 +66,7 @@ const MODULES = [
  */
 const VARIANTS: Partial<Record<(typeof MODULES)[number], BrowserVariant>> = {
     react_layout_r18: { react18: true },
+    layout_seq_r18: { react18: true },
     acceptance_r18: { react18: true },
     acceptance_rc: { compiler: true },
     acceptance_r18c: { react18: true, compiler: true },
@@ -92,6 +96,8 @@ type ModuleName = (typeof MODULES)[number]
 
 interface PageOptions {
     viewport?: { width: number; height: number }
+    /** The page's device pixel ratio (viewport emulation; not with `classicScrollbars`). */
+    deviceScaleFactor?: number
     reducedMotion?: 'reduce' | 'no-preference'
     ssr?: boolean
     /**
@@ -512,9 +518,14 @@ async function runCase(
         context = await (own?.browser ?? shared).newContext(
             own
                 ? { viewport: null }
-                : options.viewport
-                  ? { viewport: options.viewport }
-                  : {}
+                : {
+                      ...(options.viewport
+                          ? { viewport: options.viewport }
+                          : {}),
+                      ...(options.deviceScaleFactor
+                          ? { deviceScaleFactor: options.deviceScaleFactor }
+                          : {}),
+                  }
         )
         const markup = options.ssr
             ? await renderToMarkup(module.name as 'react' | 'vue')

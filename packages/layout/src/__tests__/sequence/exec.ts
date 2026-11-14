@@ -1,0 +1,1607 @@
+/**
+ * The vanilla executor (design note §2): runs one op sequence of contexts
+ * K1–K4 against a real `createLayoutGroup` on the manual clock, observes every
+ * frame, and checks the invariants (design note §4). Platform-neutral: jsdom
+ * supplies a rect model, the browser real layout (`Platform`).
+ */
+import { ani, timing } from '@freestylejs/ani-core'
+import {
+    createLayoutGroup,
+    createPresence,
+    type LayoutDiagnostic,
+    type LayoutDriveHandle,
+    type LayoutGroup,
+    layoutRuntime,
+    type PresenceHandle,
+} from '@freestylejs/ani-layout'
+import { createManualClock } from '../../../../core/src/testing/index'
+import { settleOracle } from '../oracle'
+import {
+    createWorld,
+    heldAncestor,
+    type PModel,
+    type PSpec,
+    step,
+    type World,
+} from './model'
+import {
+    firstFrame,
+    type MotionSpec,
+    ORDINARY_LIMIT_MS,
+    predict,
+    running,
+    type Segment,
+    segment,
+    velocityAt,
+} from './oracle_seq'
+import {
+    type Box,
+    FRAME_MS,
+    FRAME_OPS,
+    type Op,
+    RELEASE_V,
+    type SequenceResult,
+    type Violation,
+} from './types'
+
+/** What a platform supplies: geometry, opacity, message capture, settling. */
+export interface Platform {
+    readonly kind: 'jsdom' | 'browser'
+    readonly host: HTMLElement
+    /** jsdom: puts the layout box into the rect model; browser: nothing. */
+    place(element: HTMLElement, box: Box): void
+    /** The painted box in the scene root's frame. */
+    painted(element: HTMLElement, root: HTMLElement): Box
+    /** The product of the opacities up to the scene root. */
+    alpha(element: HTMLElement, root: HTMLElement): number
+    /** Console warnings and errors since the last call. */
+    messages(): string[]
+    /** Lets microtasks (mutation records, promise reactions) run. */
+    settle(): Promise<void>
+    /** jsdom only (I7b): dev-check measurements outside a flush's read phase. */
+    readonly dev?: { evaluations: number }
+    /** jsdom only (I4, §4.3): whether a flush read layout after its first write. */
+    readonly flushOrder?: {
+        begin(elements: HTMLElement[]): void
+        end(): boolean
+    }
+}
+
+export interface RunOptions {
+    /** Stop at the first violation (the shrinker's predicate). */
+    readonly firstOnly?: boolean
+    /** Frames the settle phase may run. */
+    readonly settleFrames?: number
+}
+
+const TOL = 0.5
+
+const ORIGIN_TOL = 1
+const I2_FRAMES = 3
+
+export const MOTION: Readonly<Record<'K1' | 'K2' | 'K3' | 'K4', MotionSpec>> = {
+    K1: { type: 'timing', duration: 0.3, timing: timing.linear() },
+    K2: { type: 'timing', duration: 0.3, timing: timing.linear() },
+    K3: { type: 'spring', duration: 0.4, bounce: 0 },
+    K4: { type: 'timing', duration: 0.25, timing: timing.linear() },
+}
+
+/** ARCHITECTURE §7.5's paint-only longhands (a test-side copy for I7b). */
+const PAINT = new Set([
+    'transform',
+    'translate',
+    'scale',
+    'rotate',
+    'opacity',
+    'filter',
+    'backdrop-filter',
+    'box-shadow',
+    'color',
+    'visibility',
+    'z-index',
+    'will-change',
+    'overflow-anchor',
+    'view-transition-name',
+    'clip-path',
+])
+const isPaint = (longhand: string) =>
+    PAINT.has(longhand) ||
+    longhand.startsWith('border-') ||
+    longhand.startsWith('background-') ||
+    longhand.startsWith('-webkit-')
+
+interface Item {
+    readonly name: string
+    readonly spec: PSpec
+    readonly el: HTMLElement
+    /** The author's declarations alone, on a detached element (I5). */
+    readonly shadow: HTMLElement
+    w: number
+    h: number
+    centred: boolean
+    tall: boolean
+    filter: number
+    remove: (() => void) | null
+    presence: PresenceHandle | null
+    exited: boolean
+    /** The view-space layout box the executor last placed. */
+    layout: Box
+}
+
+interface Drive {
+    readonly name: string
+    readonly handle: LayoutDriveHandle
+    readonly origin: { x: number; y: number }
+    offset: { x: number; y: number }
+    /** `held` | `terminal` (any terminal state) | `invalidated` (exactly). */
+    expect: 'held' | 'terminal' | 'invalidated'
+    /** Clock ms by which a landing must have ended. */
+    deadline: number
+    /** The frame count at the release (a landing released in this task is live). */
+    releasedFrame: number
+    /**
+     * The release had somewhere to go: an origin away from A's or a velocity.
+     * A zero-distance, zero-velocity release or cancel lands at once.
+     */
+    releasedMoving: boolean
+    /**
+     * The completion resolved `'ended'` in the release's own task: there was
+     * nothing to land, and the node is at rest from that task on (§5.10).
+     */
+    landedAtOnce: boolean
+}
+
+interface Check {
+    readonly name: string
+    readonly seg: Segment
+    readonly from: number
+    frames: number
+    readonly label: string
+    /** Origin only: the size channels keep their own track (§5.10 release). */
+    readonly originOnly?: boolean
+}
+
+const fmt = (v: number) => (v === 0 ? '0' : `${v}px`)
+
+/**
+ * A presence handle's own animated declarations: presence never restores the
+ * values it animates (the element is the caller's), so I5 judges the layout
+ * engine's restore with them set aside.
+ */
+const PRESENCE_LONGHANDS = new Set(['opacity', 'outline-offset'])
+
+/** `cssText` without the presence-animated longhands (I5). */
+function authoredText(el: HTMLElement): string {
+    const s = el.style
+    const parts: string[] = []
+    for (let i = 0; i < s.length; i++) {
+        const name = s.item(i)
+        if (PRESENCE_LONGHANDS.has(name)) continue
+        const priority = s.getPropertyPriority(name)
+        parts.push(
+            `${name}: ${s.getPropertyValue(name)}${priority ? ` !${priority}` : ''};`
+        )
+    }
+    return parts.join(' ')
+}
+
+const LIFT = {
+    lift: (value: number) => ({ key: 'outline-offset', value: `${value}px` }),
+}
+
+function hash(text: string): string {
+    let h = 0x811c9dc5
+    for (let i = 0; i < text.length; i++) {
+        h ^= text.charCodeAt(i)
+        h = Math.imul(h, 0x01000193)
+    }
+    return (h >>> 0).toString(16)
+}
+
+/** One detached document per page for the authored-style shadows (I5). */
+const shadowDocs = new WeakMap<Document, Document>()
+
+const r6 = (v: number) => Math.round(v * 1e6) / 1e6
+const centre = (b: Box) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 })
+const diff = (a: Box, b: Box) =>
+    Math.max(
+        Math.abs(a.x - b.x),
+        Math.abs(a.y - b.y),
+        Math.abs(a.w - b.w),
+        Math.abs(a.h - b.h)
+    )
+
+export async function runSequence(
+    ctx: 'K1' | 'K2' | 'K3' | 'K4',
+    ops: readonly Op[],
+    platform: Platform,
+    options: RunOptions = {}
+): Promise<SequenceResult> {
+    const violations: Violation[] = []
+    const log: string[] = []
+    const motion = MOTION[ctx]
+    const world: World = createWorld(ctx)
+    const mc = createManualClock()
+    const root = platform.host.ownerDocument.createElement('div')
+    root.setAttribute('data-seq-root', ctx)
+    root.style.cssText =
+        'position: relative; width: 800px; height: 600px; overflow: hidden'
+    platform.host.append(root)
+    platform.place(root, { x: 0, y: 0, w: 800, h: 600 })
+    shadowDocs.set(
+        platform.host.ownerDocument,
+        shadowDocs.get(platform.host.ownerDocument) ??
+            platform.host.ownerDocument.implementation.createHTMLDocument('')
+    )
+    const shadowDoc = shadowDocs.get(platform.host.ownerDocument)!
+    const group: LayoutGroup = createLayoutGroup({
+        clock: mc.clock,
+        motion:
+            motion.type === 'spring'
+                ? {
+                      type: 'spring',
+                      duration: motion.duration,
+                      bounce: motion.bounce,
+                  }
+                : {
+                      type: 'timing',
+                      duration: motion.duration,
+                      timing: motion.timing,
+                  },
+    })
+    const diagnostics: LayoutDiagnostic[] = []
+    const stopDiagnostics = layoutRuntime.onDiagnostic((event) => {
+        diagnostics.push(event)
+    })
+    platform.messages()
+    const items = new Map<string, Item>()
+    /** Children order per container ('' = the scene root). */
+    const order = new Map<string, string[]>()
+    const drives = new Map<string, Drive>()
+    const segments = new Map<string, Segment>()
+    const checks: Check[] = []
+    let at = -1
+    let lastFrame = mc.now
+    let ordinaryMs = 1000 / 60
+    let resumed = false
+    let frames = 0
+    let scaled = false
+    let stop = false
+    /** Last painted box per participant (the previous frame's observation). */
+    const lastPainted = new Map<string, Box>()
+
+    const fail = (invariant: string, subject: string, detail: string) => {
+        violations.push({ invariant, subject, at, detail })
+        if (options.firstOnly) stop = true
+    }
+
+    // ── scene ────────────────────────────────────────────────────────────
+    const presenceMotion =
+        ctx === 'K3'
+            ? {
+                  // the crossfade owns opacity and layout owns translate:
+                  // a paint-only key keeps the presence off both (G2)
+                  present: { lift: 0 },
+                  exit: ani({
+                      to: { lift: 1 },
+                      duration: 0.01,
+                      timing: timing.linear(),
+                  }),
+              }
+            : {
+                  present: { opacity: 1 },
+                  initial: { opacity: 0 },
+                  enter: ani({
+                      to: { opacity: 1 },
+                      duration: 0.2,
+                      timing: timing.linear(),
+                  }),
+                  exit: ani({
+                      to: { opacity: 0 },
+                      duration: 0.2,
+                      timing: timing.linear(),
+                  }),
+              }
+
+    const containerOf = (item: Item): HTMLElement =>
+        item.spec.parent ? items.get(item.spec.parent)!.el : root
+
+    function computeLayout(): Map<string, Box> {
+        const out = new Map<string, Box>()
+        const visit = (
+            container: string,
+            origin: { x: number; y: number },
+            cw: number
+        ) => {
+            let y = 0
+            for (const name of order.get(container) ?? []) {
+                const item = items.get(name)
+                const p = world.ps.get(name)
+                if (!item || !p?.connected) continue
+                if (p.departing) {
+                    out.set(name, item.layout)
+                    visitChildren(item, item.layout)
+                    continue
+                }
+                const h = item.tall ? item.h + 30 : item.h
+                const x = item.centred ? (cw - item.w) / 2 : 0
+                const box = { x: origin.x + x, y: origin.y + y, w: item.w, h }
+                out.set(name, box)
+                y += h + 10
+                visitChildren(item, box)
+            }
+        }
+        const visitChildren = (item: Item, box: Box) => {
+            if (order.has(item.name))
+                visit(item.name, { x: box.x, y: box.y }, item.w)
+        }
+        visit('', { x: 0, y: 0 }, 800)
+        return out
+    }
+
+    function styleText(item: Item, box: Box, parent: Box | null): string {
+        const lx = box.x - (parent?.x ?? 0)
+        const ly = box.y - (parent?.y ?? 0)
+        return `position:absolute;box-sizing:border-box;transform-origin:50% 50%;left:${fmt(lx)};top:${fmt(ly)};width:${box.w}px;height:${box.h}px`
+    }
+
+    /** Writes the layout as authored styles (inside a commit) and places it. */
+    function relayout(): void {
+        const boxes = computeLayout()
+        for (const [name, box] of boxes) {
+            const item = items.get(name)!
+            const parent = item.spec.parent
+                ? (boxes.get(item.spec.parent) ?? null)
+                : null
+            const lx = `${box.x - (parent?.x ?? 0)}px`
+            const ly = `${box.y - (parent?.y ?? 0)}px`
+            for (const target of [item.el, item.shadow]) {
+                if (target.style.left !== lx) target.style.left = lx
+                if (target.style.top !== ly) target.style.top = ly
+                if (target.style.width !== `${box.w}px`)
+                    target.style.width = `${box.w}px`
+                if (target.style.height !== `${box.h}px`)
+                    target.style.height = `${box.h}px`
+            }
+            item.layout = box
+            platform.place(item.el, box)
+        }
+    }
+
+    function create(spec: PSpec, initial: Box, parentBox: Box | null): Item {
+        const el = root.ownerDocument.createElement('div')
+        el.setAttribute('data-seq', spec.name)
+        // server-serialized form (no spaces, unitless zero): an owned write
+        // re-serializes it (L4)
+        const text = styleText({ spec } as Item, initial, parentBox)
+        el.setAttribute('style', text)
+        const shadow = shadowDoc.createElement('div')
+        shadow.setAttribute('style', text)
+        const item: Item = {
+            name: spec.name,
+            spec,
+            el,
+            shadow,
+            w: spec.w,
+            h: spec.h,
+            centred: spec.centred ?? false,
+            tall: false,
+            filter: 0,
+            remove: null,
+            presence: null,
+            exited: false,
+            layout: initial,
+        }
+        items.set(spec.name, item)
+        const key = spec.parent ?? ''
+        if (!order.has(key)) order.set(key, [])
+        order.get(key)!.push(spec.name)
+        return item
+    }
+
+    function register(item: Item): void {
+        const options = item.spec.layoutId
+            ? { layoutId: item.spec.layoutId, radius: false }
+            : { radius: false }
+        item.remove = group.add(item.el, options)
+        if (item.spec.presence) {
+            item.presence = createPresence(item.el, presenceMotion as never, {
+                clock: mc.clock,
+                maxExitMs: 1e9,
+                resolver: LIFT as never,
+            })
+        }
+    }
+
+    /** Mounts `specs` (a commit): elements, styles, placement, registration. */
+    function mount(specs: readonly PSpec[]): Item[] {
+        const made: Item[] = []
+        for (const spec of specs) {
+            const item = create(
+                spec,
+                { x: 0, y: 0, w: spec.w, h: spec.h },
+                null
+            )
+            made.push(item)
+        }
+        const boxes = computeLayout()
+        for (const item of made) {
+            const box = boxes.get(item.name)!
+            const parentBox = item.spec.parent
+                ? boxes.get(item.spec.parent)!
+                : null
+            const text = styleText(item, box, parentBox)
+            item.el.setAttribute('style', text)
+            item.shadow.setAttribute('style', text)
+            item.layout = box
+            const container = containerOf(item)
+            container.append(item.el)
+            platform.place(item.el, box)
+        }
+        for (const item of made) register(item)
+        return made
+    }
+
+    // ── observation ──────────────────────────────────────────────────────
+    const allowed = { runtime: false, geometry: false }
+
+    function drainEvents(context: string): void {
+        const messages = platform.messages()
+        for (const message of messages) {
+            log.push(`warn ${message.slice(0, 60)}`)
+            if (
+                allowed.geometry &&
+                (message.includes('ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM') ||
+                    message.includes('ANI_DEV_LAYOUT_UNSUPPORTED'))
+            )
+                continue
+            fail('I7', '-', `${context}: warning ${message.slice(0, 160)}`)
+        }
+        const events = diagnostics.splice(0)
+        for (const event of events) {
+            const subject = event.element?.getAttribute('data-seq') ?? '-'
+            log.push(`diag ${event.code} ${subject}`)
+            if (event.code === 'runtime-disabled' && allowed.runtime) continue
+            if (event.code === 'unsupported-geometry' && allowed.geometry)
+                continue
+            if (
+                event.code === 'capture-less-flush' ||
+                event.code === 'capture-aged'
+            )
+                fail('I4', subject, `${context}: ${event.code}`)
+            fail(
+                'I7',
+                subject,
+                `${context}: diagnostic ${event.code}${
+                    event.error
+                        ? ` (${String(event.error).slice(0, 200)} ${String(
+                              (event.error as Error)?.stack ?? ''
+                          )
+                              .split('\n')
+                              .filter(
+                                  (l) =>
+                                      l.includes('scope.ts') ||
+                                      l.includes('solve') ||
+                                      l.includes('plan')
+                              )
+                              .slice(0, 6)
+                              .join(' | ')})`
+                        : ''
+                }`
+            )
+        }
+    }
+
+    function styleMap(el: HTMLElement): Map<string, string> {
+        const out = new Map<string, string>()
+        const s = el.style
+        for (let i = 0; i < s.length; i++) {
+            const name = s.item(i)
+            out.set(
+                name,
+                `${s.getPropertyValue(name)}!${s.getPropertyPriority(name)}`
+            )
+        }
+        return out
+    }
+
+    function snapshotStyles(): Map<string, Map<string, string>> {
+        const out = new Map<string, Map<string, string>>()
+        for (const item of items.values()) out.set(item.name, styleMap(item.el))
+        return out
+    }
+
+    /** Whether Ani changed a layout-affecting longhand between two snapshots. */
+    function nonPaintChanged(
+        before: Map<string, Map<string, string>>,
+        after: Map<string, Map<string, string>>
+    ): boolean {
+        for (const [name, now] of after) {
+            const was = before.get(name) ?? new Map()
+            for (const [k, v] of now)
+                if (was.get(k) !== v && !isPaint(k)) return true
+            for (const k of was.keys())
+                if (!now.has(k) && !isPaint(k)) return true
+        }
+        return false
+    }
+
+    const visible = (item: Item) =>
+        item.el.isConnected && platform.alpha(item.el, root) > 0.001
+
+    function observeFrame(): void {
+        frames += 1
+        const now = mc.now
+        const painted = new Map<string, Box>()
+        for (const item of items.values())
+            if (item.el.isConnected)
+                painted.set(item.name, platform.painted(item.el, root))
+        const line: string[] = [`f ${r6(now)}`]
+        for (const [name, box] of painted)
+            line.push(
+                `${name}:${r6(box.x)},${r6(box.y)},${r6(box.w)},${r6(box.h)},${r6(platform.alpha(items.get(name)!.el, root))}`
+            )
+        line.push(`holds ${group.stats.holds} tracks ${group.stats.tracks}`)
+        log.push(line.join(' '))
+        const animate =
+            world.mode === 'animate' && !world.reduced && !world.hidden
+
+        // I8: a held node is drawn at take + offset, at its presented size;
+        // a resting rider keeps its layout offset from its held parent
+        for (const drive of drives.values()) {
+            const p = world.ps.get(drive.name)!
+            if (p.hold !== 'held' || drive.expect !== 'held' || !animate)
+                continue
+            if (bareStale.has(drive.name)) continue
+            const item = items.get(drive.name)!
+            const box = painted.get(drive.name)
+            if (!box) continue
+            const o = centre(box)
+            const want = {
+                x: drive.origin.x + drive.offset.x,
+                y: drive.origin.y + drive.offset.y,
+            }
+            const e = Math.max(Math.abs(o.x - want.x), Math.abs(o.y - want.y))
+            if (!(e <= ORIGIN_TOL))
+                fail('I8', drive.name, `held origin off by ${e.toFixed(3)} px`)
+            // size channels keep a running track through the take (§5.10)
+            const se =
+                now <= (busyUntil.get(drive.name) ?? 0)
+                    ? 0
+                    : Math.max(
+                          Math.abs(box.w - item.layout.w),
+                          Math.abs(box.h - item.layout.h)
+                      )
+            if (!(se <= TOL))
+                fail(
+                    'I8',
+                    drive.name,
+                    `held size ${box.w.toFixed(2)}×${box.h.toFixed(2)} ≠ presented ${item.layout.w}×${item.layout.h}`
+                )
+            for (const child of items.values()) {
+                if (child.spec.parent !== drive.name) continue
+                const cp = world.ps.get(child.name)
+                if (
+                    !cp?.connected ||
+                    cp.departing ||
+                    now <= (busyUntil.get(child.name) ?? 0)
+                )
+                    continue
+                const cb = painted.get(child.name)
+                if (!cb) continue
+                const rel = {
+                    x: centre(cb).x - o.x,
+                    y: centre(cb).y - o.y,
+                }
+                const lay = {
+                    x: centre(child.layout).x - centre(item.layout).x,
+                    y: centre(child.layout).y - centre(item.layout).y,
+                }
+                const re = Math.max(
+                    Math.abs(rel.x - lay.x),
+                    Math.abs(rel.y - lay.y)
+                )
+                if (!(re <= ORIGIN_TOL))
+                    fail(
+                        'I8',
+                        child.name,
+                        `rider off its held parent by ${re.toFixed(3)} px`
+                    )
+            }
+        }
+
+        // I2: the first frames after a re-plan follow the oracle
+        for (const seg of segments.values()) firstFrame(seg, now, ordinaryMs)
+        for (const check of checks) firstFrame(check.seg, now, ordinaryMs)
+        // the oracle keeps a segment only while it matches the drawn boxes:
+        // its velocity seeds a later re-plan only when it is still true
+        for (const [name, seg] of [...segments]) {
+            const box = painted.get(name)
+            const want = box ? predict(seg, now) : null
+            if (
+                !box ||
+                !want ||
+                !animate ||
+                Math.max(
+                    Math.abs(centre(box).x - centre(want).x),
+                    Math.abs(centre(box).y - centre(want).y)
+                ) > TOL
+            )
+                segments.delete(name)
+        }
+        for (let i = checks.length - 1; i >= 0; i--) {
+            const check = checks[i]!
+            const box = painted.get(check.name)
+            if (!box || !animate) {
+                checks.splice(i, 1)
+                continue
+            }
+            const want = predict(check.seg, now)
+            const e = check.originOnly
+                ? Math.max(
+                      Math.abs(centre(box).x - centre(want).x),
+                      Math.abs(centre(box).y - centre(want).y)
+                  )
+                : diff(box, want)
+            if (!(e <= TOL))
+                fail(
+                    'I2',
+                    check.name,
+                    `${check.label}: frame ${check.frames + 1} off the oracle by ${e.toFixed(3)} px (got ${box.x.toFixed(2)},${box.y.toFixed(2)} ${box.w.toFixed(2)}×${box.h.toFixed(2)} want ${want.x.toFixed(2)},${want.y.toFixed(2)} ${want.w.toFixed(2)}×${want.h.toFixed(2)})`
+                )
+            check.frames += 1
+            if (check.frames >= I2_FRAMES) checks.splice(i, 1)
+        }
+
+        // I1 and I3 per layoutId
+        const ids = new Set<string>()
+        for (const item of items.values())
+            if (item.spec.layoutId) ids.add(item.spec.layoutId)
+        for (const id of ids) {
+            const members = [...items.values()].filter(
+                (item) => item.spec.layoutId === id && item.el.isConnected
+            )
+            const leads = members.filter(
+                (item) => !world.ps.get(item.name)!.departing
+            )
+            const shown = leads.filter(visible)
+            if (shown.length > 1)
+                fail(
+                    'I3',
+                    id,
+                    `${shown.length} visible non-followers: ${shown.map((i) => i.name).join(',')}`
+                )
+            const lead = leads[0]
+            if (!lead || !animate) continue
+            const lb = painted.get(lead.name)
+            if (!lb) continue
+            for (const follower of members) {
+                if (follower === lead || !visible(follower)) continue
+                if (!world.ps.get(follower.name)!.departing) continue
+                // a handoff flushed under the kill switch snaps and pairs nothing
+                if (snapDeparted.has(follower.name)) continue
+                const fb = painted.get(follower.name)!
+                const aL = platform.alpha(lead.el, root)
+                const aF = platform.alpha(follower.el, root)
+                const offset = diff(fb, lb)
+                if (!(offset <= TOL))
+                    fail(
+                        'I1',
+                        follower.name,
+                        `follower drawn ${offset.toFixed(2)} px off its lead ${lead.name}`
+                    )
+                const coverage = 1 - (1 - aL) * (1 - aF)
+                if (!(coverage >= 0.99))
+                    fail(
+                        'I1',
+                        lead.name,
+                        `shared-pair coverage ${coverage.toFixed(3)}`
+                    )
+            }
+        }
+
+        // I6: hold states and the hold count
+        let bound = 0
+        for (const drive of drives.values()) {
+            const state = drive.handle.state
+            if (drive.expect === 'held') {
+                bound += 1
+                if (state !== 'held')
+                    fail('I6', drive.name, `handle ${state}, model held`)
+            } else if (drive.expect === 'invalidated') {
+                if (state !== 'invalidated')
+                    fail('I6', drive.name, `handle ${state}, model invalidated`)
+            } else {
+                if (state === 'held')
+                    fail(
+                        'I6',
+                        drive.name,
+                        'handle still held after its terminal op'
+                    )
+                if (now <= drive.deadline) bound += 1
+            }
+        }
+        if (group.stats.holds > bound)
+            fail(
+                'I6',
+                '-',
+                `stats.holds ${group.stats.holds} > live and landing holds ${bound}`
+            )
+        for (const [name, box] of painted) lastPainted.set(name, box)
+    }
+
+    // ── ops ──────────────────────────────────────────────────────────────
+    function item(name: string | undefined): Item {
+        const it = name ? items.get(name) : undefined
+        if (!it) throw new Error(`no item ${name}`)
+        return it
+    }
+
+    /** Snapshot of layout boxes before a commit (for I2 re-plans). */
+    let commitBefore: Map<string, Box> | null = null
+    let capturePainted: Map<string, Box> | null = null
+    /** Clock ms until which a participant's own track may run (I8 riders). */
+    const busyUntil = new Map<string, number>()
+
+    function landingDeadline(
+        name: string,
+        v: { x: number; y: number }
+    ): number {
+        const it = items.get(name)!
+        const from = lastPainted.get(name) ?? it.layout
+        const dist = Math.max(
+            Math.abs(centre(from).x - centre(it.layout).x),
+            Math.abs(centre(from).y - centre(it.layout).y),
+            Math.abs(from.w - it.layout.w),
+            Math.abs(from.h - it.layout.h)
+        )
+        const speed = Math.max(Math.abs(v.x), Math.abs(v.y))
+        const seconds =
+            motion.type === 'spring'
+                ? settleOracle(
+                      motion.duration,
+                      motion.bounce,
+                      dist + 1,
+                      speed,
+                      0.01,
+                      0.1
+                  )
+                : motion.duration
+        return mc.now + seconds * 1000 * 1.25 + 100
+    }
+
+    function removeExited(): void {
+        for (const it of [...items.values()]) {
+            if (!it.exited || !it.el.isConnected) continue
+            it.remove?.()
+            it.presence?.dispose()
+            it.el.remove()
+            for (const child of items.values())
+                if (child.spec.parent === it.name) {
+                    child.remove?.()
+                    world.ps.get(child.name)!.connected = false
+                }
+            world.ps.get(it.name)!.connected = false
+        }
+    }
+
+    /** A departing node: a handoff ends its hold `invalidated` (§5.8/§5.10); a plain exit ends it. */
+    /** Old leads handed off under the kill switch: they leave unpaired. */
+    const snapDeparted = new Set<string>()
+
+    function departs(name: string, strict: boolean): void {
+        const d = drives.get(name)
+        if (d) d.expect = strict ? 'invalidated' : 'terminal'
+        forget(name)
+    }
+
+    /** A policy or mode change: no participant's motion is known until it rests again. */
+    function disturb(): void {
+        segments.clear()
+        checks.length = 0
+        for (const it of items.values()) busyUntil.set(it.name, mc.now + 2000)
+    }
+
+    /** Drops the oracle's segments and pending checks of `name` and its subtree. */
+    function forget(name: string): void {
+        busyUntil.set(name, Math.max(busyUntil.get(name) ?? 0, mc.now + 2000))
+        segments.delete(name)
+        for (let i = checks.length - 1; i >= 0; i--)
+            if (checks[i]!.name === name) checks.splice(i, 1)
+        for (const child of items.values())
+            if (child.spec.parent === name) forget(child.name)
+    }
+
+    /** Participants whose `layoutKey` changed since the last flush. */
+    const keyed = new Set<string>()
+    /** Participants whose c.bare has warned (§7.5 warns once per element). */
+    const bareWarned = new Set<string>()
+    /** Moving participants changed by c.bare since the last flush (I8 waived). */
+    const bareStale = new Set<string>()
+    /** Frames drawn since each take (a painted hold, §4.5). */
+    const takenAt = new Map<string, number>()
+
+    async function exec(op: Op): Promise<void> {
+        const [name, target, arg] = op
+        const p: PModel | undefined = target ? world.ps.get(target) : undefined
+        const wasHold = p?.hold
+        if (!step(world, op))
+            throw new Error(`disabled op ${JSON.stringify(op)}`)
+        log.push(`op ${JSON.stringify(op)}`)
+        switch (name) {
+            case 'capture':
+                capturePainted = new Map()
+                for (const it of items.values())
+                    if (it.el.isConnected)
+                        capturePainted.set(
+                            it.name,
+                            platform.painted(it.el, root)
+                        )
+                group.capture()
+                commitBefore = new Map(
+                    [...items].map(([n, it]) => [n, it.layout])
+                )
+                removeExited()
+                return
+            case 'flush': {
+                relayout()
+                const before = commitBefore
+                commitBefore = null
+                const paintedNow = capturePainted ?? new Map<string, Box>()
+                capturePainted = null
+                platform.flushOrder?.begin([
+                    root,
+                    ...[...items.values()].map((it) => it.el),
+                ])
+                void group.flush()
+                if (platform.flushOrder?.end())
+                    fail(
+                        'I4',
+                        '-',
+                        'the flush read layout after its first write (§4.3)'
+                    )
+                await platform.settle()
+                planAfterFlush(before, paintedNow)
+                bareStale.clear()
+                // the kill switch snaps at the flush: what is presented is the
+                // new layout, though no frame has drawn since
+                if (world.mode === 'snap' || world.reduced)
+                    for (const it of items.values())
+                        lastPainted.set(it.name, it.layout)
+                for (const d of drives.values())
+                    if (d.expect === 'terminal')
+                        d.deadline = Math.max(
+                            d.deadline,
+                            landingDeadline(d.name, { x: 0, y: 0 })
+                        )
+                return
+            }
+            case 'c.bare': {
+                // R-D: an uncaptured width change (a contract miss): the §7.5
+                // check reports it once per participant, and nothing else
+                const it = item(target)
+                it.w =
+                    it.w === it.spec.w
+                        ? Math.round(it.spec.w * 0.75)
+                        : it.spec.w
+                // a contract miss on a moving node leaves its track aimed at
+                // the old A until the next flush: no hold geometry is owed
+                // for it until then (I8)
+                if (mc.now <= (busyUntil.get(it.name) ?? 0))
+                    bareStale.add(it.name)
+                relayout()
+                forget(it.name)
+                // the DOM change is presented at once, no frame needed
+                lastPainted.set(it.name, it.layout)
+                const want = bareWarned.has(it.name) ? 0 : 1
+                bareWarned.add(it.name)
+                await platform.settle()
+                let count = 0
+                for (const message of platform.messages()) {
+                    log.push(`warn ${message.slice(0, 60)}`)
+                    if (message.includes('ANI_DEV_LAYOUT_UNCAPTURED'))
+                        count += 1
+                    else
+                        fail(
+                            'I7',
+                            '-',
+                            `c.bare: warning ${message.slice(0, 160)}`
+                        )
+                }
+                if (count !== want)
+                    fail(
+                        'I7',
+                        it.name,
+                        `c.bare: ${count} ANI_DEV_LAYOUT_UNCAPTURED, the model predicts ${want}`
+                    )
+                return
+            }
+            case 'c.style': {
+                const it = item(target)
+                it.filter = (it.filter + 1) % 3
+                const value = it.filter === 0 ? '' : `blur(${it.filter}px)`
+                it.el.style.filter = value
+                it.shadow.style.filter = value
+                return
+            }
+            case 'c.class': {
+                const it = item(target)
+                it.tall = !it.tall
+                it.el.classList.toggle('seq-tall', it.tall)
+                it.shadow.classList.toggle('seq-tall', it.tall)
+                return
+            }
+            case 'c.resize': {
+                const it = item(target)
+                it.w =
+                    it.w === it.spec.w
+                        ? Math.round(it.spec.w * 0.75)
+                        : it.spec.w
+                if (wasHold === 'held') {
+                    // a bare in-place resize of a held node: the hold reads it (§5.10)
+                    relayout()
+                }
+                return
+            }
+            case 'c.centred': {
+                const it = item(target)
+                it.centred = !it.centred
+                it.w =
+                    it.w === it.spec.w ? Math.round(it.spec.w * 0.6) : it.spec.w
+                if (wasHold === 'held') {
+                    // a held node's own centred resize, read into the hold
+                    // every frame (§5.10, L-DRIVE-GESTURE): no height change,
+                    // so no other participant moves
+                    relayout()
+                    return
+                }
+                it.h = it.h === it.spec.h ? it.spec.h + 20 : it.spec.h
+                return
+            }
+            case 'c.move': {
+                const it = item(target)
+                const list = order.get(it.spec.parent ?? '')!
+                list.splice(list.indexOf(it.name), 1)
+                list.push(it.name)
+                return
+            }
+            case 'take': {
+                const it = item(target)
+                const box = platform.painted(it.el, root)
+                const handle = group.take(it.el)
+                // I8 (§5.10): the handle's velocity is the drawn origin's, the
+                // box rate with the size rate at the origin fraction (50 %)
+                const own = segments.get(it.name)
+                if (
+                    world.mode === 'animate' &&
+                    !world.reduced &&
+                    !world.hidden &&
+                    own?.started &&
+                    running(own, lastFrame) &&
+                    handle.state === 'held'
+                ) {
+                    const bv = velocityAt(own, lastFrame)
+                    const want = { x: bv.x + 0.5 * bv.w, y: bv.y + 0.5 * bv.h }
+                    const e = Math.max(
+                        Math.abs(handle.velocity.x - want.x),
+                        Math.abs(handle.velocity.y - want.y)
+                    )
+                    if (!(e <= 2 + 0.03 * Math.hypot(want.x, want.y)))
+                        fail(
+                            'I8',
+                            it.name,
+                            `take velocity (${handle.velocity.x.toFixed(1)}, ${handle.velocity.y.toFixed(1)}) ≠ drawn origin velocity (${want.x.toFixed(1)}, ${want.y.toFixed(1)}) px/s`
+                        )
+                }
+                // a take ends the node's oracle segments, but its size channels
+                // run on only if a track was running (busy from its re-plan):
+                // a node taken at rest is drawn at its presented size (I8)
+                const busyBefore = new Map(busyUntil)
+                forget(it.name)
+                // forget marked the node and its subtree busy: restore them
+                for (const [n, until] of busyUntil)
+                    if (until !== busyBefore.get(n))
+                        busyUntil.set(n, busyBefore.get(n) ?? 0)
+                takenAt.set(it.name, frames)
+                const moving =
+                    Math.abs(handle.velocity.x) + Math.abs(handle.velocity.y) >
+                    1e-6
+                if (moving) takenAt.set(it.name, frames - 1)
+                drives.set(it.name, {
+                    name: it.name,
+                    handle,
+                    origin: centre(box),
+                    offset: { x: 0, y: 0 },
+                    expect: world.mode === 'snap' ? 'invalidated' : 'held',
+                    deadline: Number.POSITIVE_INFINITY,
+                    releasedFrame: -1,
+                    releasedMoving: false,
+                    landedAtOnce: false,
+                })
+                if (world.mode === 'snap') {
+                    allowed.runtime = true
+                    await platform.settle()
+                    const events = diagnostics.filter(
+                        (e) => e.code === 'runtime-disabled'
+                    )
+                    if (events.length === 0)
+                        fail(
+                            'I7',
+                            it.name,
+                            'take under snap emitted no runtime-disabled'
+                        )
+                }
+                return
+            }
+            case 'move': {
+                const d = drives.get(target!)!
+                const k = world.ps.get(target!)!.moves
+                d.offset = { x: 7 * k, y: 4 * k * (k % 2 === 0 ? 1 : -1) }
+                d.handle.move(d.offset)
+                return
+            }
+            case 'release':
+            case 'cancel': {
+                const d = drives.get(target!)!
+                const v =
+                    name === 'cancel' ? { x: 0, y: 0 } : RELEASE_V[arg ?? 0]!
+                let ended = false
+                void (
+                    name === 'cancel' ? d.handle.cancel() : d.handle.release(v)
+                ).then((result) => {
+                    ended = result === 'ended'
+                })
+                d.expect = 'terminal'
+                d.deadline = landingDeadline(target!, v)
+                d.releasedFrame = frames
+                {
+                    const a = centre(item(target).layout)
+                    const away = Math.max(
+                        Math.abs(d.origin.x + d.offset.x - a.x),
+                        Math.abs(d.origin.y + d.offset.y - a.y)
+                    )
+                    d.releasedMoving = away > 0.5 || Math.hypot(v.x, v.y) > 0
+                }
+                const it = item(target)
+                if (
+                    world.mode === 'animate' &&
+                    !world.reduced &&
+                    !world.hidden
+                ) {
+                    const from = lastPainted.get(it.name)
+                    // a painted hold continues its last frame's time; an
+                    // unpainted one starts from rest at the release (§4.5)
+                    const painted = frames > (takenAt.get(it.name) ?? frames)
+                    if (from) {
+                        const seg = segment(
+                            motion,
+                            from,
+                            it.layout,
+                            { x: v.x, y: v.y, w: 0, h: 0 },
+                            painted ? lastFrame : mc.now,
+                            !painted
+                        )
+                        segments.set(it.name, seg)
+                        checks.push({
+                            name: it.name,
+                            seg,
+                            from: mc.now,
+                            frames: 0,
+                            label: `${name}(${v.x},${v.y})`,
+                            originOnly: true,
+                        })
+                    }
+                }
+                await platform.settle()
+                const state = d.handle.state
+                if (
+                    world.mode === 'animate' &&
+                    state !== (name === 'cancel' ? 'cancelled' : 'released')
+                )
+                    fail('I6', it.name, `${name}: handle ${state}`)
+                d.landedAtOnce = ended
+                if (
+                    ended &&
+                    world.mode === 'animate' &&
+                    !world.reduced &&
+                    !world.hidden
+                ) {
+                    // nothing to land: a zero velocity with the presented
+                    // origin already at A's (§5.10). The node rests at its
+                    // layout from this task, restored here: that is what the
+                    // next paint shows, for it and its riders
+                    const from = lastPainted.get(it.name)
+                    const a = centre(it.layout)
+                    if (from) {
+                        const o = centre(from)
+                        const e = Math.max(
+                            Math.abs(o.x - a.x),
+                            Math.abs(o.y - a.y)
+                        )
+                        if (Math.hypot(v.x, v.y) > 0 || e > ORIGIN_TOL)
+                            fail(
+                                'I2',
+                                it.name,
+                                `${name}(${v.x},${v.y}) landed at once ${e.toFixed(3)} px from the painted origin`
+                            )
+                    }
+                    // (no residual runs either: the oracle knows the
+                    // subtree is at rest, so it is not marked busy)
+                    for (const q of items.values()) {
+                        if (q !== it && q.spec.parent !== it.name) continue
+                        segments.delete(q.name)
+                        for (let i = checks.length - 1; i >= 0; i--)
+                            if (checks[i]!.name === q.name) checks.splice(i, 1)
+                        lastPainted.set(q.name, platform.painted(q.el, root))
+                    }
+                }
+                return
+            }
+            case 'exit': {
+                const it = item(target)
+                departs(it.name, false)
+                for (const child of items.values())
+                    if (child.spec.parent === it.name)
+                        departs(child.name, false)
+                void it.presence!.exit().then((result) => {
+                    if (result === 'exited') it.exited = true
+                })
+                return
+            }
+            case 'handoff': {
+                const it = item(target)
+                const releasing = drives.get(it.name)
+                handoffFrom = {
+                    name: it.name,
+                    // a landing that ended at once left a node at rest
+                    released:
+                        releasing &&
+                        wasHold === 'landing' &&
+                        !releasing.landedAtOnce
+                            ? releasing
+                            : null,
+                    segments: new Map(segments),
+                    // before departs() marks the departing subtree busy
+                    busy: new Map(busyUntil),
+                }
+                // a hold that is live in this task ends invalidated (§5.8/§5.10);
+                // a landing that may have settled ends in any terminal state
+                const live =
+                    releasing !== undefined &&
+                    (wasHold === 'held' ||
+                        (wasHold === 'landing' &&
+                            releasing.releasedFrame === frames &&
+                            releasing.releasedMoving &&
+                            // a reduced-motion change re-plans a landing as a jump
+                            !world.reduced))
+                departs(it.name, live)
+                if (world.mode === 'snap') {
+                    snapDeparted.add(it.name)
+                    for (const child of items.values())
+                        if (child.spec.parent === it.name)
+                            snapDeparted.add(child.name)
+                }
+                void it.presence!.exit().then((result) => {
+                    if (result === 'exited') it.exited = true
+                })
+                const n = `L${world.serial}`
+                mount([world.ps.get(n)!.spec, world.ps.get(`${n}p`)!.spec])
+                return
+            }
+            case 'mount': {
+                const n = `x${world.serial}`
+                mount([world.ps.get(n)!.spec])
+                return
+            }
+            case 'enter': {
+                const n = `e${world.serial}`
+                const [made] = mount([world.ps.get(n)!.spec])
+                void made!.presence!.enter()
+                return
+            }
+            case 'unmount': {
+                const it = item(target)
+                const d = drives.get(it.name)
+                if (d) d.expect = 'invalidated'
+                it.remove?.()
+                it.el.remove()
+                forget(it.name)
+                return
+            }
+            case 'key': {
+                const it = item(target)
+                const options = it.spec.layoutId
+                    ? {
+                          layoutId: it.spec.layoutId,
+                          radius: false,
+                          layoutKey: p!.layoutKey,
+                      }
+                    : { radius: false, layoutKey: p!.layoutKey }
+                group.set(it.el, options)
+                const d = drives.get(it.name)
+                if (d && wasHold === 'held') d.expect = 'invalidated'
+                forget(it.name)
+                keyed.add(it.name)
+                // the change restores owned styles in this task (§4.7): what the
+                // next paint shows is the restored box, not the last frame's
+                lastPainted.set(it.name, platform.painted(it.el, root))
+                return
+            }
+            case 'kill': {
+                disturb()
+                layoutRuntime.setMode(world.mode)
+                if (world.mode === 'snap') {
+                    allowed.runtime = true
+                    for (const d of drives.values()) {
+                        if (d.expect === 'held') d.expect = 'invalidated'
+                    }
+                    segments.clear()
+                    checks.length = 0
+                }
+                return
+            }
+            case 'reduced':
+                disturb()
+                mc.setReducedMotion(world.reduced)
+                segments.clear()
+                checks.length = 0
+                return
+            case 'hidden':
+                disturb()
+                mc.setHidden(world.hidden)
+                if (!world.hidden) resumed = true
+                segments.clear()
+                checks.length = 0
+                return
+            case 'scale':
+                disturb()
+                scaled = world.scaled
+                allowed.geometry = true
+                root.style.scale = scaled ? '0.8' : ''
+                // the held read's support check fails under the unowned map (§5.10)
+                for (const d of drives.values())
+                    if (d.expect === 'held') d.expect = 'terminal'
+                segments.clear()
+                checks.length = 0
+                return
+            case 'f60':
+            case 'f120':
+            case 'jank': {
+                const before = platform.dev ? snapshotStyles() : null
+                const evaluations = platform.dev?.evaluations ?? 0
+                // the clock's ordinary frame: the latest gap of at most 50 ms
+                // of a frame it ran (an idle clock runs none; the first frame
+                // after a hidden period is a suspension, not a gap)
+                const ticks = mc.pending > 0 && !world.hidden && !resumed
+                resumed = false
+                mc.frame(FRAME_MS[name])
+                if (ticks && FRAME_MS[name] <= ORDINARY_LIMIT_MS)
+                    ordinaryMs = FRAME_MS[name]
+                await platform.settle()
+                if (platform.dev && before) {
+                    const measured = platform.dev.evaluations - evaluations
+                    if (
+                        measured > 0 &&
+                        !nonPaintChanged(before, snapshotStyles())
+                    )
+                        fail(
+                            'I7b',
+                            '-',
+                            `${measured} dev measurement(s) for an Ani paint-only frame`
+                        )
+                }
+                observeFrame()
+                lastFrame = mc.now
+                return
+            }
+            default:
+                return
+        }
+    }
+
+    let handoffFrom: {
+        name: string
+        released: Drive | null
+        segments: Map<string, Segment>
+        busy: Map<string, number>
+    } | null = null
+
+    /** After a flush: the oracle segments of the participants it re-planned (I2). */
+    function planAfterFlush(
+        before: Map<string, Box> | null,
+        paintedNow: Map<string, Box>
+    ): void {
+        const animate =
+            world.mode === 'animate' && !world.reduced && !world.hidden
+        const from = handoffFrom
+        handoffFrom = null
+        const rekeyed = new Set(keyed)
+        keyed.clear()
+        if (!animate || scaled) {
+            segments.clear()
+            return
+        }
+        const busy =
+            (motion.type === 'spring' ? 1.5 : motion.duration) * 1000 + 100
+        const prevBusy = new Map(busyUntil)
+        for (const it of items.values()) {
+            const o = before?.get(it.name)
+            if (!o || diff(o, it.layout) > 1e-9) {
+                busyUntil.set(it.name, mc.now + busy)
+                // a held or landing node's re-layout re-plans its riders'
+                // residuals (§5.10): they move relative to it for a while
+                const q = world.ps.get(it.name)
+                if (q && (q.hold === 'held' || q.hold === 'landing'))
+                    for (const child of items.values())
+                        if (child.spec.parent === it.name)
+                            busyUntil.set(child.name, mc.now + busy)
+                // a re-plan replaces the node's segment: its old checks end
+                for (let i = checks.length - 1; i >= 0; i--)
+                    if (checks[i]!.name === it.name) checks.splice(i, 1)
+            }
+        }
+        for (const it of items.values()) {
+            const p = world.ps.get(it.name)!
+            if (!p.connected || p.departing) continue
+            const old = before?.get(it.name)
+            const B = paintedNow.get(it.name)
+            // a handoff's new lead (and its nested shared rider)
+            if (from && it.spec.layoutId && !old) {
+                const departing = [...items.values()].find(
+                    (d) =>
+                        d.spec.layoutId === it.spec.layoutId &&
+                        world.ps.get(d.name)!.departing &&
+                        d.el.isConnected
+                )
+                if (!departing) continue
+                const dB = lastPainted.get(departing.name)
+                if (!dB) continue
+                const root2 = departing.spec.parent ?? departing.name
+                const rel =
+                    from.released && from.released.name === root2
+                        ? from.released
+                        : null
+                // a nested departing node is drawn through its parent's track:
+                // its drawn velocity is known only when that parent was released
+                if (departing.spec.parent !== null && !rel) continue
+                // the departing node's drawn velocity: a rider's is its
+                // residual's plus the landing parent's (§5.10 `ḣ`)
+                let v: Box | null = null
+                const own = from.segments.get(departing.name)
+                if (rel) {
+                    const parentSeg = from.segments.get(root2)
+                    if (!parentSeg) continue
+                    // a hold that caught a running size track keeps it through
+                    // the landing (§5.10): the release segment's size rate is
+                    // not the oracle's to know
+                    if (mc.now <= (from.busy.get(root2) ?? 0)) continue
+                    const pv = velocityAt(parentSeg, lastFrame)
+                    const ov =
+                        departing.name === root2 || !own
+                            ? { x: 0, y: 0, w: 0, h: 0 }
+                            : velocityAt(own, lastFrame)
+                    if (departing.name !== root2 && own) continue
+                    // a rider whose own residual may still run (a re-plan
+                    // under the hold the oracle did not follow): its own
+                    // velocity is unknown
+                    if (
+                        departing.name !== root2 &&
+                        mc.now <= (from.busy.get(departing.name) ?? 0)
+                    )
+                        continue
+                    v = {
+                        x: pv.x + ov.x,
+                        y: pv.y + ov.y,
+                        w: departing.name === root2 ? pv.w : 0,
+                        h: departing.name === root2 ? pv.h : 0,
+                    }
+                } else if (world.ps.get(root2)!.hold === 'invalidated') {
+                    continue
+                } else if (own && running(own, lastFrame)) {
+                    if (!own.started) continue
+                    v = velocityAt(own, lastFrame)
+                } else if (mc.now <= (from.busy.get(departing.name) ?? 0)) {
+                    // it may still move on a track the oracle did not plan
+                    continue
+                } else v = null
+                const moving = v !== null
+                const seg = segment(
+                    motion,
+                    dB,
+                    it.layout,
+                    v,
+                    moving ? lastFrame : mc.now,
+                    !moving
+                )
+                segments.set(it.name, seg)
+                checks.push({
+                    name: it.name,
+                    seg,
+                    from: mc.now,
+                    frames: 0,
+                    label: `handoff ${departing.name}→${it.name} v=(${(v?.x ?? 0).toFixed(0)},${(v?.y ?? 0).toFixed(0)})`,
+                })
+                continue
+            }
+            if (!old || !B) continue
+            if (p.hold !== 'none' && p.hold !== 'landing') continue
+            if (heldAncestor(world, p)) continue
+            if (it.spec.parent !== null) continue
+            if (diff(old, it.layout) < 1e-9) continue
+            if (p.hold === 'landing' || rekeyed.has(it.name)) {
+                // a retargeted landing ('interrupted'); a new identity snaps (§4.7)
+                forget(it.name)
+                // a snap is presented at the flush, though no frame has drawn since
+                if (rekeyed.has(it.name)) lastPainted.set(it.name, it.layout)
+                continue
+            }
+            const seg0 = segments.get(it.name)
+            // a track the oracle did not plan (a retained handoff, a re-plan it
+            // skipped) may still run: no prediction
+            if (!seg0 && mc.now <= (prevBusy.get(it.name) ?? 0)) continue
+            // a running track re-plans from the last painted frame's state
+            // and continues its time; a node at rest starts at the flush (§4.5)
+            const moving = seg0 !== undefined && running(seg0, lastFrame)
+            if (moving && !seg0.started) {
+                forget(it.name)
+                continue
+            }
+            const v = moving ? velocityAt(seg0, lastFrame) : null
+            const start = moving ? (lastPainted.get(it.name) ?? B) : B
+            const seg = segment(
+                motion,
+                start,
+                it.layout,
+                v,
+                moving ? lastFrame : mc.now,
+                !moving
+            )
+            segments.set(it.name, seg)
+            checks.push({
+                name: it.name,
+                seg,
+                from: mc.now,
+                frames: 0,
+                label: `re-plan ${it.name}`,
+            })
+        }
+    }
+
+    // ── run ──────────────────────────────────────────────────────────────
+    try {
+        mount(world.ps.size ? [...world.ps.values()].map((p) => p.spec) : [])
+        group.capture()
+        relayout()
+        void group.flush()
+        await platform.settle()
+        drainEvents('scaffold')
+        for (let i = 0; i < ops.length && !stop; i++) {
+            at = i
+            const op = ops[i]!
+            const isFrame = FRAME_OPS.has(op[0])
+            try {
+                await exec(op)
+            } catch (error) {
+                fail(
+                    'I7',
+                    op[1] ?? '-',
+                    `op ${JSON.stringify(op)} threw: ${String(error).slice(0, 160)}`
+                )
+                break
+            }
+            await platform.settle()
+            drainEvents(`op ${i} ${JSON.stringify(op)}`)
+            if (
+                !isFrame &&
+                op[0] !== 'capture' &&
+                op[0] !== 'kill' &&
+                world.mode === 'animate'
+            )
+                allowed.runtime = world.mode !== 'animate'
+        }
+        // settle: run to idle (removing exited presences in a commit)
+        at = ops.length
+        if (world.capture) await exec(['flush'])
+        const limit = options.settleFrames ?? 240
+        // a live hold at the end of a sequence is the author's: end it
+        for (const d of drives.values())
+            if (d.expect === 'held' && d.handle.state === 'held') {
+                d.handle.cancel()
+                d.expect = 'terminal'
+                d.deadline = landingDeadline(d.name, { x: 0, y: 0 })
+                forget(d.name)
+            }
+        for (let k = 0; k < limit && !stop; k++) {
+            const exiting = [...items.values()].some(
+                (it) =>
+                    it.presence &&
+                    world.ps.get(it.name)!.departing &&
+                    it.el.isConnected
+            )
+            if (
+                exiting &&
+                [...items.values()].some((it) => it.exited && it.el.isConnected)
+            ) {
+                await exec(['capture'])
+                await exec(['flush'])
+            }
+            const busy =
+                group.stats.tracks > 0 ||
+                group.stats.holds > 0 ||
+                [...items.values()].some(
+                    (it) =>
+                        it.presence &&
+                        world.ps.get(it.name)!.departing &&
+                        it.el.isConnected
+                )
+            if (!busy) break
+            await exec(['f60'])
+            await platform.settle()
+            drainEvents('settle')
+        }
+        // I6 at idle
+        if (!stop) {
+            for (const d of drives.values())
+                if (
+                    d.handle.state === 'held' &&
+                    world.ps.get(d.name)!.hold === 'held'
+                ) {
+                    // a live hold at the end of a sequence is the author's: release it
+                    d.handle.cancel()
+                    d.expect = 'terminal'
+                    d.deadline = landingDeadline(d.name, { x: 0, y: 0 })
+                }
+            for (let k = 0; k < limit && group.stats.holds > 0; k++) {
+                mc.frame(FRAME_MS.f60)
+                await platform.settle()
+            }
+            if (group.stats.holds !== 0)
+                fail('I6', '-', `${group.stats.holds} hold(s) left at idle`)
+            for (const d of drives.values())
+                if (d.handle.state === 'held')
+                    fail('I6', d.name, 'handle held at idle')
+            drainEvents('idle')
+        }
+        // I5 at idle (only nodes at rest: no track and no hold)
+        if (!stop && group.stats.tracks === 0) {
+            for (const it of items.values()) {
+                if (!it.el.isConnected || world.ps.get(it.name)!.departing)
+                    continue
+                if (authoredText(it.el) !== authoredText(it.shadow))
+                    fail(
+                        'I5',
+                        it.name,
+                        `idle style "${it.el.style.cssText}" ≠ authored "${it.shadow.style.cssText}"`
+                    )
+            }
+        }
+        // dispose, then I5 again (styles and inert restore)
+        const connected = [...items.values()].filter((it) => it.el.isConnected)
+        group.dispose()
+        for (const it of items.values()) it.presence?.dispose()
+        await platform.settle()
+        drainEvents('dispose')
+        if (!stop)
+            for (const it of connected) {
+                if (world.ps.get(it.name)!.departing) continue
+                if (authoredText(it.el) !== authoredText(it.shadow))
+                    fail(
+                        'I5',
+                        it.name,
+                        `disposed style "${it.el.style.cssText}" ≠ authored "${it.shadow.style.cssText}"`
+                    )
+                if (it.el.hasAttribute('inert'))
+                    fail('I5', it.name, 'inert left after dispose')
+            }
+    } finally {
+        try {
+            group.dispose()
+        } catch {
+            // already disposed
+        }
+        stopDiagnostics()
+        layoutRuntime.setMode('animate')
+        root.remove()
+    }
+    return { violations, hash: hash(log.join('\n')), frames }
+}

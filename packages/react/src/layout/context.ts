@@ -14,6 +14,7 @@ import {
 } from '@freestylejs/ani-layout'
 import { createContext, type Ref, type RefCallback } from 'react'
 import { flushSync } from 'react-dom'
+import { FlushSchedule } from './flush_schedule'
 
 const NO_CHANGE: LayoutReport = { status: 'no-change', snapped: [] }
 
@@ -126,42 +127,21 @@ export function createLayoutScope(
     let options = initial
     let group: LayoutGroup | null = null
     const members = new Map<HTMLElement, Member>()
-    let queued = false
-    /** A run queued for a scope that has since been re-created is ignored. */
-    let generation = 0
-    /** A render touched after the commit's last layout effect (K14). */
-    let touched = false
-    /** The first commit captures the whole mount once every ref is attached. */
-    let initialCapture = false
-    /** That capture is queued and not taken yet. */
-    let initialPending = false
 
     const live = (): LayoutGroup => {
         group ??= createLayoutGroup(options)
         return group
     }
 
-    const run = (at: number): void => {
-        if (at !== generation || !queued) return
-        queued = false
-        const current = group
-        if (!current) return
-        // A run can be queued before the mount's first `add` (an
-        // AnimatePresence inside or before the first participant commits the
-        // scope first): the mount's capture must still precede its flush.
-        if (initialCapture || initialPending) {
-            initialCapture = false
-            initialPending = false
-            current.capture()
-        }
-        void current.flush()
-        // a render that started in the commit's task reused the capture this
-        // flush consumed: its before-boxes are the after-boxes just read
-        if (touched) {
-            touched = false
-            current.capture()
-        }
-    }
+    const schedule = new FlushSchedule({
+        get group() {
+            return group
+        },
+        get capturable() {
+            return members.size > 0 || group !== null
+        },
+        live,
+    })
 
     const emptied = (): void => {
         if (!onEmpty) return
@@ -177,36 +157,11 @@ export function createLayoutScope(
         },
         touch() {
             if (!hasDOM()) return
-            touched = true
-            // a first render that knows no participant must not create the
-            // scope's empty capture; the first ref's commit captures B = A
-            if (members.size === 0 && group === null) return
-            // a render after the commit's layout effects, before its flush:
-            // the open capture holds that commit's before-boxes. Capturing
-            // now would refresh it (a time-sliced render took it in an
-            // earlier task) with the after-boxes; the flush's hand-off
-            // captures for this render instead (K14)
-            if (queued) return
-            live().capture()
+            schedule.touch()
         },
 
         commit() {
-            if (initialCapture) {
-                // the first commit's refs are attached by now; capture in a
-                // microtask before the flush microtask, after the whole mount
-                initialCapture = false
-                initialPending = true
-                queueMicrotask(() => {
-                    if (!initialPending) return
-                    initialPending = false
-                    group?.capture()
-                })
-            }
-            touched = false
-            if (queued) return
-            queued = true
-            const at = generation
-            queueMicrotask(() => run(at))
+            schedule.commit()
         },
 
         add(element, participant) {
@@ -220,9 +175,9 @@ export function createLayoutScope(
                     group?.set(element, participant)
                 }
             } else {
-                // a group this registration creates captures once, in the
-                // commit's first layout effect, after every ref of the mount is
-                // attached: its first flush has B = A for every participant
+                // a group this registration creates owes one capture, taken
+                // before its first flush, after every ref of the mount is
+                // attached: that flush has B = A for every participant
                 const created = group === null
                 const current = live()
                 member = {
@@ -230,7 +185,7 @@ export function createLayoutScope(
                     remove: current.add(element, participant),
                     leaving: false,
                 }
-                if (created) initialCapture = true
+                if (created) schedule.owe()
                 members.set(element, member)
                 owners.set(element, scope)
             }
@@ -264,13 +219,9 @@ export function createLayoutScope(
                 fn()
                 return Promise.resolve(NO_CHANGE)
             }
-            // an earlier commit's pending flush keeps its own capture
-            run(generation)
-            const report = live().update(() => flushSync(fn))
-            // the commit inside `fn` was flushed by `update` itself
-            queued = false
-            touched = false
-            return report
+            // an earlier commit's pending flush runs first with its own
+            // capture; the commit inside `fn` is flushed by `update` itself
+            return schedule.update(() => flushSync(fn))
         },
 
         finish() {
@@ -294,22 +245,20 @@ export function createLayoutScope(
         recreate(next) {
             options = next
             if (!group) return
-            // a flush queued for the old scope is ignored; the new scope's
-            // first commit queues its own flush
-            generation += 1
-            queued = false
-            touched = false
             group.dispose()
             group = createLayoutGroup(options)
             for (const [element, member] of members) {
                 member.remove = group.add(element, member.options)
             }
+            // a flush queued for the old group is void; the new group holds
+            // the re-added registrations and owes their capture (B = A) to
+            // the flush the next commit queues: the commit that changed the
+            // options does not animate its own layout change
+            schedule.reset(members.size > 0)
         },
 
         dispose() {
-            generation += 1
-            queued = false
-            touched = false
+            schedule.reset(false)
             group?.dispose()
             group = null
             for (const element of members.keys()) {

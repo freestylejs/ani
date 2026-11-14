@@ -1885,11 +1885,13 @@ export async function J26(): Promise<string> {
             'x at 0.2 s'
         )
         expectEqual(changed.clock.size, 1, 'running')
-        // the re-created scope's first flush has no capture, and the mover,
-        // registered since its last flush and drawn mid-run until now, is
-        // reported 'stale' (§4.4)
+        // the old scope's run ends at the layout box; the re-created scope
+        // holds the re-added registrations and owes their capture, taken
+        // before its first flush (B = A, §7.3): nothing animates and nothing
+        // warns. The capture-less first flush this replaced printed a
+        // remedy no React user could follow (D10).
         const warnings: string[] = []
-        // biome-ignore lint/suspicious/noConsole: the row asserts the warning
+        // biome-ignore lint/suspicious/noConsole: the row asserts no warning
         const warn = console.warn
         console.warn = (...args: unknown[]) => {
             warnings.push(String(args[0]))
@@ -1900,12 +1902,9 @@ export async function J26(): Promise<string> {
             console.warn = warn
         }
         expectEqual(
-            warnings.length === 1 &&
-                warnings[0]!.includes(
-                    'no valid measurement of what was presented'
-                ),
-            true,
-            `re-created: one capture-less warning (${warnings.join(' | ')})`
+            warnings.length,
+            0,
+            `re-created: no warning (${warnings.join(' | ')})`
         )
         const x = pageBox(byId(view.host, 'mover')).x - before.x
         expectClose(x, 200, TOL, 're-created: the layout box')

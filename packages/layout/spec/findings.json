@@ -1,0 +1,139 @@
+[
+    {
+        "id": "F-01",
+        "kind": "looser-tolerance",
+        "detail": "§5.2: c'(0) = v \"exactly\" (and §4.2: the pose velocity is \"analytic and exact\"). solve.test.ts (the c(0) = B, c(1) = A, c'(0) = v rows, around line 511) compares the drawn velocity at t = 0 with v within 1e-3 px/s and its finite-difference check within 0.5 px/s, while the same rows hold boxes to 1e-9; spec: exact, test: 1e-3 (finite difference 0.5). The seeds are exact only in the L-SPRING-1 rows (browser, oracle TOL 1e-9).",
+        "owner": "director",
+        "rules": ["§4.2-25", "§5.2-02"],
+        "status": "resolved",
+        "ruling": "2026-11-14: test, not engine. The analytic velocity at t = 0 holds to TOL (1e-9) for linear, easeOut and spring; solve.test.ts now asserts TOL, and the finite difference stays as a sign and size check of the derivative."
+    },
+    {
+        "id": "F-02",
+        "kind": "missing-implementation",
+        "detail": "§11.3 claims the fuzz generates drive operations (take, move, release, cancel) \"in every context of the alphabet\"; tests/browser/cases/layout_ops.ts FUZZ and the property harness have no drive operations. §4.3 and §9.2 rows that cite FUZZ for read-before-write and one-writer therefore do not cover holds.",
+        "owner": "2.A (H-high)",
+        "rules": ["§4.3-01"],
+        "status": "resolved",
+        "ruling": "2026-11-14: the §11.3 split (ruling R-C) moves drive operations into the 2.A sequence alphabet; at the CP2 merge §4.3-01 maps to the sequence rows and §11.3 states the split. Resolved 2026-11-14 (CP2 merge of 2.A): §11.3 states the split; §4.3-01 maps to the sequence tier's pair and seeded rows (sequence/suite.ts), whose I4 holds on every PR sequence, drive operations included."
+    },
+    {
+        "id": "F-03",
+        "kind": "missing-test",
+        "detail": "§4.5: \"Fades, held size continuations and release origins take their pair's origin, so they stay in step; a crossfade's timeline starts with its lead's.\" No test asserts that a fade, a held size continuation or a release origin shares its pair's time origin (time_origin.test.ts covers tracks only).",
+        "owner": "director, P3 fold 3.G",
+        "rules": ["§4.5-05"],
+        "status": "open",
+        "ruling": "2026-11-14: a row asserting that fades, held size continuations and release origins take their pair's origin (§4.5) is added in P3 (fold 3.G, spec-gap rows)."
+    },
+    {
+        "id": "F-04",
+        "kind": "missing-test",
+        "detail": "§5.7: a reduced-motion mode that changed since a track was planned re-plans it at the next flush from its presented box, carrying velocity; WAAPI supplies no v. No row asserts the re-plan of a plain running track: P2ReducedMidCrossfade covers crossfades, L_DRIVE_5 holds, and regressions:Fuzz toggles the policy mid-run but checks only discipline and restoration.",
+        "owner": "director, P3 fold 3.G",
+        "rules": ["§5.7-19", "§5.10-11"],
+        "status": "open",
+        "ruling": "2026-11-14: a row pinning the §5.7 re-plan of a plain running track after a reduced-motion toggle (clamped from its presented box, velocity carried under raf) is added in P3 (fold 3.G)."
+    },
+    {
+        "id": "F-05",
+        "kind": "missing-test",
+        "detail": "§7.5: no test asserts the ANI_DEV_* code string, the once-per-(code, subject) key or the subject for 16 of the 20 implemented development warnings (ANI_DEV_LAYOUT_UNCAPTURED, _ANCESTOR_TRANSFORM, _FIXED_DESCENDANT and ANI_DEV_DRIVE_RELEASE_ORDER are the only codes named in a test). The rows pin the condition and that a warning is printed, not the contract the table states.",
+        "owner": "3.C (H-mid)",
+        "rules": [
+            "§5.10-20",
+            "§7.5-01",
+            "§7.5-02",
+            "§7.5-06",
+            "§7.5-07",
+            "§7.5-08",
+            "§7.5-09",
+            "§7.5-10",
+            "§7.5-12",
+            "§7.5-13",
+            "§7.5-14",
+            "§7.5-15",
+            "§7.5-16",
+            "§7.5-17",
+            "§7.5-18",
+            "§7.5-19",
+            "§7.5-22",
+            "§7.5-23",
+            "§7.5-24"
+        ],
+        "status": "open",
+        "ruling": "2026-11-14: a development-warning catalogue test triggers every ANI_DEV_* code once and asserts its code, subject and once-per-(code, subject) key; it doubles as 3.C's registry of development-only strings for the production sentinel."
+    },
+    {
+        "id": "F-06",
+        "kind": "missing-test",
+        "detail": "§7.1: \"A throwing mutate in update() discards the capture and rethrows\". transaction.test.ts and layout.test.tsx have no case for a throwing mutate callback; the invalid-options half of the sentence is covered.",
+        "owner": "director",
+        "rules": ["§7.1-03"],
+        "status": "resolved",
+        "ruling": "2026-11-14: capture.test.ts 'update (§7.1)': a control row (update captures before the mutation) and the throw row (rethrows; the next flush is capture-less, 'stale'); a mutant that keeps the capture fails it in 24 ms."
+    },
+    {
+        "id": "F-07",
+        "kind": "contradiction",
+        "detail": "diagnostics.test.ts \"keeps focus-in-follower in the code type without emitting it (P3b)\" pins that focus-in-follower is never emitted, while the §7.2 table and §8 say it is emitted when a crossfade is skipped for focus, and accessibility.test.ts asserts the emission (event.code === 'focus-in-follower'). The diagnostics test is stale and pins the opposite of the spec.",
+        "owner": "director",
+        "rules": ["§7.2-09"],
+        "status": "resolved",
+        "ruling": "2026-11-14: the diagnostics test only asserted that a string equals itself and its title was stale (P3b predates the §8 rule); removed. Emission is pinned by accessibility.test.ts §8 rows, which §7.2-09 maps."
+    },
+    {
+        "id": "F-08",
+        "kind": "missing-test",
+        "detail": "§11.2 row L-OPS-2b (browser case L_OPS_2B): injected user-callback exceptions (onSnap, diagnostic listener) with byte-identical styles in a real browser. tests/browser/cases/layout_ops.ts has no L_OPS_2B export; the isolation sentences (§7.2, §9.1, §9.2) are covered in jsdom only.",
+        "owner": "director",
+        "rules": ["§7.2-16", "§7.2-17", "§9.1-17", "§9.2-02"],
+        "status": "resolved",
+        "ruling": "2026-11-14: documentation drift. The callback exceptions (L-OPS-2b) run inside case L_OPS_2 after the engine faults; ARCHITECTURE §11.2 now names it, and the four rules map to layout_ops:L_OPS_2."
+    },
+    {
+        "id": "F-09",
+        "kind": "missing-test",
+        "detail": "§7.3: \"The entry carries the 'use client' directive in both its ESM and CJS builds (a release assertion)\". packages/react/tsup.config.ts adds the banner, but tests/release/contract.test.ts has no assertion on the built ESM and CJS entries.",
+        "owner": "3.D (H-mid)",
+        "rules": ["§7.3-11"],
+        "status": "open",
+        "ruling": "2026-11-14: the packed-artifact gate asserts the 'use client' directive at the head of every React entry in both the ESM and CJS builds."
+    },
+    {
+        "id": "F-10",
+        "kind": "missing-test",
+        "detail": "§7.4: \"The pure modules and physics import nothing from the DOM or the clock\". No import-graph check or test enforces it (no dependency-cruiser rule or lint boundary for pure modules).",
+        "owner": "director",
+        "rules": ["§7.4-02"],
+        "status": "resolved",
+        "ruling": "2026-11-14: module_boundaries.test.ts: each §7.4 pure module (held_size and drawn_velocity added to the table) imports only pure modules, type-only ./types and listed clock-free core names, and names no DOM or clock global; negative controls included."
+    },
+    {
+        "id": "F-11",
+        "kind": "missing-implementation",
+        "detail": "§7.5/§9.1: ANI_DEV_LAYOUT_MOVER_HEADROOM, stats.lastMovers and the 80 % headroom warning are specified as \"planned (task 3.E), not emitted yet\"; nothing implements or tests them.",
+        "owner": "3.E (director)",
+        "rules": ["§7.5-11", "§9.1-04"],
+        "status": "open",
+        "ruling": "2026-11-14: implemented on feat/ani-pg-p3e (2b8562b: stats.lastMovers, metrics movers/maxNodes, ANI_DEV_LAYOUT_MOVER_HEADROOM, caps.test rows); the rules map to those rows at the P3 merge."
+    },
+    {
+        "id": "F-12",
+        "kind": "missing-test",
+        "detail": "§7.5: ANI_DEV_PRESENCE_NO_REGISTRANT (a React AnimatePresence child left with no usePresence registrant) has no test in packages/react.",
+        "owner": "3.C (H-mid)",
+        "rules": ["§7.5-21"],
+        "status": "open",
+        "ruling": "2026-11-14: covered by F-05's catalogue (ANI_DEV_PRESENCE_NO_REGISTRANT in packages/react)."
+    },
+    {
+        "id": "F-13",
+        "kind": "missing-implementation",
+        "detail": "§8: @freestylejs/ani-gesture does not exist in the workspace; the keyboard-operation requirement of the gesture port cannot be tested.",
+        "owner": "4.A (H-high)",
+        "rules": ["§8-03"],
+        "status": "open",
+        "ruling": "2026-11-14: the gesture keyboard requirement is tested with @freestylejs/ani-gesture (P4 4.A)."
+    }
+]

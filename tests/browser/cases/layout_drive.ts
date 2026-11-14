@@ -18,6 +18,7 @@ import {
     type OBox,
     type OTrackSpec,
 } from '../../../packages/layout/src/__tests__/oracle'
+import { HOLD_OFFSET_QUANTUM } from '../../../packages/layout/src/dom'
 import {
     clearLayoutFaults,
     injectLayoutFault,
@@ -3828,12 +3829,13 @@ export async function L_DRIVE_GESTURE(): Promise<string> {
             )
             // a layout move is told from a screen shift by the integer
             // offsetLeft/offsetTop (H18-C): a fractional re-layout of a held
-            // node is drawn within 1 px of H (bounded, not accumulated)
+            // node is drawn within HOLD_OFFSET_QUANTUM of H (bounded, not
+            // accumulated; §5.10, O7)
             expectClose(
                 worstOrigin,
                 0,
-                1,
-                'held origin stays within 1 px of take + offset'
+                HOLD_OFFSET_QUANTUM,
+                'held origin stays within HOLD_OFFSET_QUANTUM of take + offset'
             )
             expectEqual(
                 handle.state,
@@ -4326,6 +4328,68 @@ export async function L_DRIVE_ORDER(): Promise<string> {
         h.dispose()
         logs.restore()
     }
+}
+
+/* ──────────────────────── L-DRIVE release step ─────────────────────── */
+
+/**
+ * P1 1.A-3: the first frame after a velocity release advances `v·dt`
+ * (± 0.1 px) at 60 and 120 Hz. The scene is velocity-matched so that `v·dt`
+ * is the exact expectation, not a first-order one: under linear timing the
+ * release track is `c(τ) = B + (A − B)τ + kτ(1 − τ)²` with
+ * `k = v·D − (A − B)` (the independent oracle's form), so `v = (A − B)/D`
+ * makes `k = 0` and the path linear; one frame of `dt` moves it `v·dt`. A
+ * first update of 0 (the retired rule) would leave it at the held box. The
+ * nonlinear spring rows (time_origin, X-ENGINE) keep the physical law.
+ */
+export async function L_DRIVE_RELEASE_STEP(): Promise<string> {
+    const details: string[] = []
+    const D = 0.3
+    for (const hz of [60, 120]) {
+        const frameMs = 1000 / hz
+        const dt = frameMs / 1000
+        const h = harness({ motion: { duration: D, timing: linear } })
+        try {
+            const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
+            h.add(a, { radius: false })
+            h.group.capture()
+            await h.group.flush()
+            const rootBox = pageBox(h.root)
+            const layoutX = rootBox.x + a.offsetLeft
+            const handle = h.group.take(a)
+            handle.move({ x: 120, y: 0 })
+            // a painted hold: its release continues this frame's time (§4.5)
+            h.mc.frame(frameMs)
+            await settleMicrotasks()
+            const held = pageBox(a)
+            expectClose(held.x - layoutX, 120, 0.01, `${hz} Hz: held offset`)
+            const v = (layoutX - held.x) / D
+            void handle.release({ x: v, y: 0 })
+            h.mc.frame(frameMs)
+            await settleMicrotasks()
+            const step = pageBox(a).x - held.x
+            expectClose(
+                step,
+                v * dt,
+                0.1,
+                `${hz} Hz: first frame advances v·dt`
+            )
+            details.push(
+                `${hz} Hz: v ${v.toFixed(1)} px/s, step ${step.toFixed(4)} px, v·dt ${(v * dt).toFixed(4)} px`
+            )
+            await frames(
+                h.mc,
+                120,
+                () => undefined,
+                () => h.group.stats.holds === 0,
+                frameMs
+            )
+            expectClose(pageBox(a).x, layoutX, TOL, `${hz} Hz: lands at A`)
+        } finally {
+            h.dispose()
+        }
+    }
+    return details.join('; ')
 }
 
 /**

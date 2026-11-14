@@ -820,6 +820,14 @@ the same keep test applies (§10).
   `out(p) = clamp((p − 0.5) / 0.45, 0, 1)`. The lead draws `L = from_L + (1 − from_L)·in(p)` and the
   follower draws `F = from_F·(1 − out(p))`. A new handoff starts with `from_L = 0` and `from_F = 1`,
   so an opaque new pair has source-over coverage `1 − (1 − L)(1 − F) = 1` at every frame.
+- **Nested pairs.** Opacities multiply down the tree, so a pair whose lead is inside another
+  pair's lead and whose followers are inside that pair's followers is drawn at `L_inner·L_outer`
+  over `F_inner·F_outer`. A pair that starts while such an enclosing pair fades takes the
+  enclosing pair's fade clock (its lead's law, time origin and elapsed time) instead of its own
+  lead's: both `in` phases then complete before either `out` phase begins, and the pair's coverage
+  stays 1 whatever the first frame's length (a nested lead moving at the flush would otherwise
+  advance its fade by that frame's `dt` while the enclosing pair starts from rest, §4.5). Its own
+  `from` values are kept; a fade already running is never re-timed.
 - **Inert follower.** The exiting follower is set `inert` from the crossfade's first frame and
   restored byte-identically if it re-enters (reversal) or when presence unmounts it (§6, §8).
 - **Reversal.** When the new lead is the follower of the running crossfade (a menu reopened while it
@@ -890,7 +898,7 @@ interface LayoutDrive { take(element: HTMLElement): LayoutDriveHandle }
 
 | Result | When |
 |---|---|
-| `'ended'` | The landing track settled at the element's layout, or landed at once (reduced motion `'jump'`, a reduced no-fit, an explicit zero-duration jump). |
+| `'ended'` | The landing track settled at the element's layout, or landed at once (reduced motion `'jump'`, a reduced no-fit, an explicit zero-duration jump, or nothing to land: a zero velocity with the presented origin and size at A's within the hold tolerances and no descendant residual running, which restores the element in the `release()` task). |
 | `'interrupted'` | A later flush retargeted the landing, or a new `take()` caught it. |
 | `'invalidated'` | The hold ended without landing (an invalidating event of the table below: unsupported geometry, the kill switch, removal or unmount, `finish`, a handoff that made it a follower, a cap or an abort); the element is at its layout. |
 | `'disposed'` | The scope was disposed. |
@@ -960,6 +968,9 @@ style it writes.
   is a re-layout, which re-runs the held support check (its computed-style reads counted in
   `stats.styles`) and takes the new layout box and presented size into the hold. A presented size
   differing from the hold's size by more than 0.5 px is taken in as a resize in place.
+  `release()` and `cancel()` take the same read once before they plan the landing, so its B is the
+  origin of the last painted frame moved by camera motion only: a pose written since without a
+  frame (a flush, a resize in place in the same task) was never on screen (§4.5).
 - **Descendants ride one common displacement.** The held node owns one **inherited displacement**
   `h(t) = drawn origin(t) − rest origin(t)` (its origin as drawn minus the origin of its current A,
   both in current view space). `h` is a single function: the held point while held, and the held
@@ -989,7 +1000,13 @@ style it writes.
     layout offsets, so a fractional re-layout of a held node is read as camera motion up to the
     offsets' rounding. After any re-layout while held, the drawn origin is within 1 CSS px of `H`
     on each axis. The error is a one-off per re-layout and does not accumulate across frames or
-    re-layouts. Row L-DRIVE-GESTURE asserts this named bound.
+    re-layouts. Rows L-DRIVE-GESTURE and S4 assert this named bound (`dom.ts`); measured at DPR 1, 2
+    and 3 in Chromium and WebKit, the drawn error is at most 0.27 px. A parent-relative rect read
+    (the element's rect less its written pose and its `offsetParent`'s rect) is exact in a flat
+    parent, but it reads a scroll of any container between the element and its `offsetParent` as
+    layout (the S4 row measures the whole scroll misread), so making it camera-correct needs a read
+    of every such container per held re-layout; the integer offsets are scroll-independent and stay
+    (O7, 2.E).
 
 **Release and reduced motion.** The held phase is direct manipulation: `move` stays 1:1 under every
 reduced-motion policy, and a policy change while held never ends the hold. The policy applies at
@@ -1016,7 +1033,10 @@ position-only track is an `Element.animate()` effect on `translate` (§10).
 
 Presence and layout meet only inside the package: `createPresence` registers its element, its
 exiting phase, whether its record names `opacity`, and a release hold (`presence_link.ts`).
-Adapters see none of it.
+Adapters see none of it. The element is exiting from `exit()` until `enter()` or its unmount: an
+exit that ended (`'exited'`, `'timeout'`) while the element is still mounted is still leaving, so a
+flush that pairs it after a reduced-motion exit already ended makes it the pair's follower (§5.8),
+never a second live node with its id.
 
 **popLayout.** In the render where a child stops being present, `usePresence` measures its CSS box
 relative to its real containing block (the nearest ancestor that establishes one for absolute
@@ -1210,7 +1230,22 @@ usePresenceControl(options?): { isPresent, safeToRemove }
   `maxNodes`, `maxParticipants`, `retain`, `onSnap`, `engine`) are read from the outermost group
   only, and a nested group that sets one warns `ANI_DEV_LAYOUT_NESTED_GROUP_OPTION` (once per
   nested group). A change of a scope option
-  recreates the scope (compared by value; `onSnap` is always the latest prop).
+  recreates the scope (compared by value; `onSnap` is always the latest prop): the old scope's
+  runs end at their layout, and the new scope's first flush has B = A, so that commit's own layout
+  change does not animate and nothing warns.
+- **Capture/flush ordering.** Each scope runs one phase machine (`flush_schedule.ts`): `idle`;
+  `mount-pending` (a core group was created holding registrations, at a mount or by a re-creation
+  that re-adds its participants; its capture is owed); `flush-queued` (a commit's layout effects
+  queued the scope's one flush for a microtask); `flushing`. A render captures the before-boxes,
+  except after a commit's layout effects and before its flush, where the open capture holds that
+  commit's before-boxes and the render's capture is taken right after that flush (K14). The rule,
+  at the one place a flush runs: **a flush never runs without the capture it owes**. A created
+  group's capture is taken immediately before its first flush, whatever queued that flush (an
+  `AnimatePresence` or a `useLayoutTrigger()` that commits before the first participant registers
+  included), after every ref of the commit is attached, so that flush has B = A for every
+  participant. `useLayoutGroup().update(fn)` runs a queued flush first, then captures, commits and
+  flushes by itself; nothing queued or owed survives it. A render that React abandons after a
+  commit's layout effects still leaves the capture it was owed open until the next flush.
 - A participant's `motion` is merged over its groups' `motion` by the kind-level rule of §5.1 (the
   same function as the vanilla scope).
 - **`useLayoutDrive()`** always returns a dispatcher. `take(el)` routes to the live scope that
@@ -1263,7 +1298,10 @@ usePresenceControl(options?): { isPresent, safeToRemove }
 | Shell | `realize/waapi.ts` | The WAAPI engine's animations, sampled easing and its validation (§10). |
 | Pure | `measure.ts` | The support check, presented-layout-box recovery, the kept-track re-expression path and stale-flush reporting (§4.2, §4.4, §5.7). |
 | Shell | `presence_link.ts` | Package-internal presence registry (§6). |
+| Pure | `held_size.ts` | `HeldSize`: a held node's size channels (the presented size it adopts, its settle, snap and continuation along the release, §5.10) and `adoptPresented`, the one adoption of a presented box. |
+| Pure | `drawn_velocity.ts` | `originVelocity` (a drawn box velocity at an origin fraction) and `carriesDrawnVelocity` (which nodes carry their drawn velocity into their next track: the rule of §4.2 Velocity, §5.8 and §5.10). |
 | Pure | `drive_outcome.ts` | `DriveOutcome`: the resolve-once completion of one drive hold (§5.10). Every terminal site of the hold settles it, the first settle wins, and the promise is created by the first `release()`/`cancel()` (or terminal call). |
+| Pure | `fade_nesting.ts` | `enclosingFades`: the enclosing fade clock of each nested crossfade pair (§5.8 Nested pairs). |
 | Shell | `fault.ts` | The internal fault-injection seam of the transactional boundary (§9.2); inert in production, not exported. |
 | Shell (dev) | `dev/index.ts`, `dev/uncaptured.ts`, `dev/geometry.ts`, `dev/io.ts` | The development checks of §7.5: `UncapturedChangeCheck` (`uncaptured.ts`: observer, coverage, ledger subtraction, measured boxes), `GeometryChecks` (`geometry.ts`: ancestor transform, fixed descendant), their injected DOM access (`io.ts`) and `createLayoutDevChecks` (`index.ts`). The scope constructs them only when `DEV` and calls them from its capture and flush read phases. |
 | Kept | `presence.ts`, `presence_state.ts`, `view_transition.ts`, `feature.ts`, `easing.ts` | Presence, View Transitions. |
@@ -1566,17 +1604,19 @@ once, failing-first, when the row lands.
 | L-SPRING-3 merge, validation, WAAPI rejection, settle cap | Union semantics; throws before any state change |
 | L-SPRING-4 reduced motion `{ maxDuration }` | Grid search property over the domain; never exceeds `maxDuration` |
 | L-DRIVE-1 take, move, reorder, release; snap-back; cancel | Pointer offset constant under reorder (≤ 0.5 px); `c′(0) = v` exactly; the first release update advances by the time since its origin (the painted frame's `dt`); the release of a hold that is not painted (taken at rest, released before any frame drew it) advances by `startDelta` from the release instant; a hold taken from a node presented moving is painted at its take (§4.5) |
+| L-DRIVE-RELEASE-STEP a velocity-matched release (`v = (A − B)/D`, linear timing) at 60 and 120 Hz | The first frame after the release advances `v·dt` (± 0.1 px; `k = 0` makes the path linear, so `v·dt` is exact); a first update of 0 fails it |
 | L-DRIVE-2 catch a moving card | Analytic velocity; no jump; size keeps its track |
 | L-DRIVE-6 descendants: parent spring 0.5 s with a child timing 0.1 s, a `layout: 'size'` child, a child already moving at take; take, move, release | Every descendant drawn at residual + `h` (≤ 0.5 px every frame); child-to-parent geometry follows the residual only; release velocity counted once (descendant velocity = residual + `ḣ`) |
 | L-DRIVE-3 scroll while held, under a parent scaling 1 → 2 | Held element under `H` ≤ 0.5 px every frame |
 | L-DRIVE-4 state machine: stale calls, non-finite input, two scopes, ancestor holds, unmount, StrictMode replay, dispose mid-hold, re-take during a landing, take of an exiting follower | Per §5.10; the completion promise resolves `'ended'`, `'interrupted'`, `'invalidated'` or `'disposed'` exactly as §5.10 states, the same promise on a repeated call, never rejects |
 | L-DRIVE-GESTURE a held element re-laid out every frame (size and fractional position) by the gesture | Held size follows the re-layout every frame; drawn origin within `HOLD_OFFSET_QUANTUM` (1 px) of `H` (§5.10); the hold stays `held`; lands on the restored layout box |
+| S4 a held element re-laid out by 0.37 px steps in a fractional parent, and an inner scroller (not its `offsetParent`) scrolled under a hold, at DPR 1, 2 and 3 | Drawn origin within `HOLD_OFFSET_QUANTUM` of `H` under the re-layouts; the inner scroll is a camera move (drawn origin at `H` within 0.01 px); reports the integer read's error and the parent-relative candidate's exactness and scroll misread |
 | L-DRIVE-ORDER release with an open, unflushed capture; `update(commit)` then `release(v)` | `ANI_DEV_DRIVE_RELEASE_ORDER` once per handle in the first; no warning and a landing at the new A in the second |
 | L-DRIVE-5 reduced motion on at take, toggled while held, three policies at release | Per §5.10 and §9.4 |
 | X-ENGINE one gesture through a layout drive and a core `follow` on the same spring (`physics.springConstants`): moves before each frame, release mid-interval and just before a frame, 60/120 Hz (`layout_drive:X_ENGINE`) | Layout offset and follower value agree ≤ 0.5 px on every held and released frame (the follower continues from its value's time origin, core D9); no warnings |
 | L-OPS-1 kill switch mid-run and mid-P3-hold (crossfade/presence hold), explicit and implicit scopes | Per §7.2; the drive-hold kill switch is L-DRIVE-4 in P4 |
 | L-OPS-2 injected engine exceptions (measure, write, `animate`) | `'failed'`; styles byte-identical; no listener or subscription left |
-| L-OPS-2b (case `L_OPS_2B`) injected user-callback exceptions (`onSnap`, diagnostic listener) | `callback-error`; engine state unchanged; styles byte-identical; asynchronous development rethrow |
+| L-OPS-2b (in case `L_OPS_2`, after the engine faults) injected user-callback exceptions (`onSnap`, diagnostic listener) | `callback-error`; engine state unchanged; styles byte-identical; asynchronous development rethrow |
 | L-KEY-1 recycled node with a `layoutKey` change under scroll | Fresh baseline, no interpolation |
 | L-DOC-1 cross-document `add`; adoption; React portal into an iframe | Throw; invalidation; per-document scope |
 | L-A11Y-1 reorder and hold with focus inside; crossfade follower | `activeElement` stable; follower `inert`; focus-in-follower rule |
@@ -1593,23 +1633,102 @@ track's velocity.
 
 ### 11.3 Fuzz and mutation
 
-**Model-based fuzzing.** A pure model of the scope's lifecycle generates seeded event sequences:
-capture, frame markers, flush, presented and unpresented scroll, browser layout change, detach and
-re-add, document change, `layoutKey` change, take, move, release, cancel, reduced-motion toggles,
-the kill switch, visibility changes and injected exceptions. Properties: no NaN; B equals the box
-of a capture read in the flush's rendering interval, or the node is reported snapped; no read after
-the first write in a batch; one writer per property; every listener, marker and subscription is
-released when idle; every presence and drive handle reaches a terminal state and every drive
-completion promise resolves; every report resolves; styles and `inert` restore byte-identically.
-The drive operations are generated in every context of the alphabet (all pairs of operations, plus
-a seeded nightly run with shrinking), so a hold meets every other event.
+**Seeded fuzz (`layout_ops:FUZZ`, browser).** A pure model of the scope's lifecycle generates
+seeded event sequences: capture, frame markers, flush, presented and unpresented scroll, browser
+layout change, detach and re-add, document change, `layoutKey` change, reduced-motion toggles, the
+kill switch, visibility changes and injected exceptions. Properties: no NaN; B equals the box of a
+capture read in the flush's rendering interval, or the node is reported snapped; no read after the
+first write in a batch; one writer per property; every listener, marker and subscription is
+released when idle; every presence handle reaches a terminal state; every report resolves; styles
+and `inert` restore byte-identically. The fuzz has no drive operations: holds are the sequence
+tier's (below).
+
+**The split (ruling R-C).** The seeded fuzz keeps the scope's lifecycle events (scroll, detach and
+re-add, document change, injected exceptions); the sequence tier owns the participant operations,
+the drive operations (`take`, `move`, `release`, `cancel`) among them, and the operations the fuzz
+never had (`strict`, `hidden`, `key` against holds and handoffs). A rule about a flush with a hold
+(§4.3's read-before-write, the one-writer rule of §9.2) is therefore pinned by the sequence rows
+(I4, I5, I7), not by FUZZ alone.
+
+**Model-based sequence testing (P2 2.A).** A reference model of the participant state product
+(registration, motion, hold, presence, identity, ancestry) decides which ops are enabled and repairs
+every generated sequence into a contract-obeying one (a capture before every layout commit, a flush
+before every frame; a held node's own resize stays bare, §5.10). The executors run on the manual
+clock against the real scope: jsdom with the rect model (logic, and a geometry pre-signal), and
+Chromium and WebKit on real layout (`layout_seq`, which certifies geometry).
+
+- *Op alphabet.* Commits `c.style` (paint-only, uncaptured), `c.class` (height), `c.resize`
+  (width in place), `c.move` (reorder), `c.centred` (move and resize); `c.bare` (ruling R-D: an
+  author's uncaptured width change of a resting, unheld leaf, a contract miss for which the model
+  predicts exactly one `ANI_DEV_LAYOUT_UNCAPTURED`, §7.5, the first time per participant);
+  `capture` (an empty commit); frames `f60`, `f120` and `jank` (one 120 ms frame); `take`, `move`, `release(v)` with
+  `v` ∈ {0, (200, −100), (2000, 1000)} px/s, `cancel`; `enter`, `exit` (presence); `mount`,
+  `unmount` (a `layoutId` node, a retained handoff); `handoff` (presence exit of the lead and a new
+  lead, with a nested shared rider, in one commit); `strict` (the next React mount under
+  StrictMode); `scale` (a non-participant ancestor's `scale`, an unsupported map with its documented
+  degradation); `reduced`, `kill`, `hidden` (clock visibility) and `key` (`layoutKey`). Presented
+  and unpresented scroll, document change, detach and re-add, and injected exceptions stay in the
+  seeded fuzz above.
+- *Contexts and pair matrix.* Every ordered pair (a, b) of a context's alphabet runs at two offsets,
+  b in the same task as a and b mid-track (seven 60 Hz frames later), each after the model's
+  minimal prefix for a, then to idle (`c.bare`'s prefix is a gesture: under a live hold the held
+  node first resizes in place; with none, a hold with that resize runs and lands first). K1 flat siblings, timing motion (19 symbols: all commits
+  with `c.bare`, `capture`, three frames, four drive ops, `scale`, `reduced`, `kill`, `hidden`,
+  `key`); K2 a parent with riders (17: K1 without `scale` and `hidden`); K3 a shared `layoutId` pair with a nested
+  shared rider, spring motion (15: `c.style`, `c.resize`, `c.centred`, `capture`, `f60`, `jank`, four
+  drive ops, `exit`, `handoff`, `reduced`, `kill`, `key`); K4 presence and a retained handoff (14:
+  `c.style`, `c.class`, `c.move`, `capture`, `f60`, `f120`, `take`, `release`, `enter`, `exit`,
+  `mount`, `unmount`, `reduced`, `kill`); K5 React 19 with an `AnimatePresence` before the first
+  participant (16: `c.style`, `c.class`, `c.resize`, `c.move`, `f60`, `jank`, `take`, `move`,
+  `release`, `enter`, `exit`, `mount`, `unmount`, `strict`, `reduced`, `kill`); K6 a React 18.3
+  tree hydrated from its server markup (7: `c.class`, `c.resize`, `f60`, `take`, `move`,
+  `release`, `kill`), in the browser only (`layout_seq_r18`: vitest cannot load React 18 beside
+  React 19). The browser tier runs the geometric pairs (commits that change layout, frames, drive
+  ops, `exit`, `handoff`; not `c.bare`, which adds no geometry) of K1–K3 at the mid-track offset.
+- *Seeded sequences.* Seed `s` runs vanilla context `s mod 4` (0 K1, 1 K2, 2 K3, 3 K4; the
+  browser tier runs the same seeds in the same contexts), and K5 runs the seeds with `s mod 4 = 0`;
+  8–30 ops drawn from the model's enabled set, each seed twice (I9). `ANI_SEQUENCE_SEEDS` is 200 on
+  PR and main and 10,000 in the nightly job (decision P-RUNS); `ANI_SEQUENCE_SEED=n` replays one
+  seed. Every run has zero retries: a flaky row is a harness defect. A failure is shrunk by delta debugging (same invariant, same participant) and printed as a
+  paste-ready `row(ctx, ops)`.
+- *Invariants.* I1 shared-pair coverage `1 − (1 − α_lead)(1 − α_follower)` ≥ 0.99 with the
+  follower drawn at its lead's box (0.5 px); I2 the three frames after a re-plan (a commit from rest
+  or from a running track, a release, a handoff) follow an independent piecewise oracle seeded only
+  by the painted box, the release velocity or its own still-matching segment, with the time origins
+  of §4.5 (a first update from rest capped at one ordinary frame, the clock's latest frame gap of
+  at most 50 ms), and an enter's first frame is its t = 0 through the presence resolver; I3 at most one
+  visible non-follower per `layoutId`; I4 no `capture-less-flush` or `capture-aged`, and (jsdom)
+  no flush reads layout (rect, offset or computed style) after its first write (§4.3); I5 at idle and
+  after dispose the CSSOM serialization of each element equals that of the author's declarations
+  alone (presence-animated declarations set aside); I6 handle states and `stats.holds` follow the
+  model (a hold handed off in its own task ends `invalidated` at that flush, a landing ends by its
+  oracle settle time); I7 the warnings and diagnostics are exactly those the model predicts (none,
+  one `ANI_DEV_LAYOUT_UNCAPTURED` for a participant's first `c.bare`, or the documented
+  degradations of `kill` and `scale`), and in jsdom I7b the uncaptured-change
+  check measures nothing for an Ani paint-only frame; I8 a held node is drawn at take point +
+  offset (1 px), at its presented size when no size track runs, a take of a node the oracle follows
+  returns its drawn origin velocity (the box rate plus the size rate at the origin fraction, §4.2,
+  §5.10; 2 px/s + 3 %), and a resting rider keeps its layout offset from its held parent; I9 a seed replays to the same observation log.
+- *Findings.* A disagreement the model holds against the engine is recorded with its minimized row
+  (`sequence/findings.ts`, one `it.fails` row each) and recognized precisely, so the tiers stay a
+  gate for everything else; a finding that aborts or desynchronizes the run explains what follows
+  it in that run. The list is the open set; a fixed finding's row becomes an ordinary regression row
+  in `seq_rows.test.ts` and its entry leaves the list. A hang cannot be observed in-process: a watchdog
+  thread (`watchdog.ts`) turns it into a printed `HANG` row that ends the run. The model keeps no
+  engine-defect guards: every contract-obeying sequence is enabled.
 
 **Mutation tests**, each of which must fail a named row: consume an aged capture; skip the frame
 marker; use the predicted box instead of the measured one; drop the layout-size check; ignore
 `scrollend`; skip cleanup on abort; a track's first update advances by 0 regardless of its origin
 (a release of a drawn hold, a from-rest track; L-DRIVE-1 and the frame-continuity rows);
-merge motion field by field. In addition, reverting any one of the fixes L1–L8 of the
-production-grade evaluation must fail at least one generated property of the fuzz.
+merge motion field by field. In addition, a semantic mutant of each of the fixes L1–L8 of the
+production-grade evaluation (for L4, L5 and L7, of the development check that replaced them) must
+fail at least one generated property of the sequence tier; a substitute for L4, L5 or L7 counts only
+if it first fails the false-positive corpus row of its original defect (ruling R-B). L4's warning
+now rests on the measured comparison alone, whose mutant is L7b: it fails the L4 corpus row and the
+tier, so L4 is killed through it. A classification-only L4 substitute (L4a) leaves that row green,
+so under R-B it is no substitute and no evidence either way. Script, patches
+and table: `.trace/ani_production_grade/p2a_mutation_gate.py`, `mutants/`, `p2a_mutation_gate.json`.
 
 ### 11.4 Spikes and their shipped fallbacks
 

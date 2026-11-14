@@ -20,9 +20,17 @@ class Probe {
     }
 }
 
+/**
+ * Records the instance each effect run sees: the commit decides (useOwned), so
+ * the committed identity is what is asserted, never a render candidate. Under
+ * StrictMode React 19 renders twice with the first render's state; React 18
+ * keeps the second render's, so render-time candidates differ by version.
+ */
 function Owner({ label, seen }: { label: string; seen: Probe[] }) {
     const probe = useTimeline(() => new Probe(label), [label])
-    seen.push(probe)
+    useEffect(() => {
+        seen.push(probe)
+    }, [probe, seen])
     return null
 }
 
@@ -47,10 +55,11 @@ describe('useOwned lifecycle (S2)', () => {
         let live: ReturnType<typeof useFollow<{ x: number }>>['follower']
         function C() {
             const { follower } = useFollow({ x: 0 }, { clock: mc.clock })
-            live = follower
-            seen.push(follower)
             useEffect(() => {
-                // the effect replays under StrictMode: both runs use the follower
+                // the effect replays under StrictMode: both runs use the
+                // committed follower (render candidates differ on React 18)
+                live = follower
+                seen.push(follower)
                 follower.jump({ x: 42 })
                 void follower.set({ x: 100 })
             }, [follower])
@@ -83,13 +92,18 @@ describe('useOwned lifecycle (S2)', () => {
                 <Owner label="a" seen={seen} />
             </StrictMode>
         )
-        // StrictMode double-invokes the state initializer: one candidate is
-        // discarded without ever being committed (factories are discard-safe)
+        // StrictMode double-invokes the state initializer (and React 18 keeps
+        // the second render's candidate): every discarded candidate is never
+        // committed and never disposed (factories are discard-safe)
         expect(new Set(seen).size).toBe(1)
         const committed = seen[0]!
+        const discarded = Probe.created.filter((p) => p !== committed)
         expect(committed.disposals).toBe(0)
         await view.unmount()
         expect(committed.disposals).toBe(1)
+        expect(discarded.map((p) => p.disposals)).toEqual(
+            discarded.map(() => 0)
+        )
     })
 
     it('an unmount disposes after one microtask, not synchronously', async () => {
