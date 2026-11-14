@@ -683,11 +683,12 @@ function Card() {
 }
 ```
 
-The example is only the wiring: pointer capture, `pointerId`, `touch-action`, velocity estimation,
-keyboard operation and announcements belong to the gesture, `@freestylejs/ani-gesture` (a
-framework-agnostic pointer session and a numbers-only velocity estimator; the React hook is
-`@freestylejs/ani-react/gesture`) or your own pointer code. Map `pointercancel` and
-`lostpointercapture` to `cancel()`.
+The example is only the wiring. Pointer capture, `pointerId`, velocity estimation and cancel reasons
+belong to the gesture, `@freestylejs/ani-gesture` (a framework-agnostic pointer session and a
+numbers-only velocity estimator, with a keyboard hook; the React hook is
+`@freestylejs/ani-react/gesture`) or to your own pointer code. Your component owns `touch-action`,
+key bindings and announcements, and maps the gesture's callbacks to `take`, `move`, `release` and
+`cancel()`; `pointercancel` and `lostpointercapture` must end in `cancel()`.
 
 -   **Completion.** `release()` and `cancel()` return a promise that resolves once and never
     rejects: `'ended'` when the landing settled at the layout (or landed at once under reduced
@@ -894,8 +895,9 @@ Invalid options (an unknown key, a negative duration, an anchor outside 0–1, a
 
 -   The default `'raf'` layout engine runs on the main thread, on Ani's clock, so it does not advance on screen while the main thread is blocked. The optional [WAAPI engine](#compositor-engine) is the gated compositor-smooth exception.
 -   The drive seam ([Direct manipulation](#direct-manipulation)) is layout's side only: pointer
-    capture, `pointerId`, `touch-action`, velocity estimation, keyboard operation and announcements
-    belong to the gesture (`@freestylejs/ani-gesture` or your own pointer code). A re-render during a track is not a drive hold.
+    capture, `pointerId`, velocity estimation and cancel reasons belong to the gesture
+    (`@freestylejs/ani-gesture` or your own pointer code); `touch-action`, key bindings and announcements
+    are your component's. A re-render during a track is not a drive hold.
 -   Capture reads the DOM during render. These are reads only, but when styles changed since the last layout they force one.
 -   A change that renders no participant, `LayoutGroup`, `AnimatePresence` or `useLayoutTrigger()` caller does not animate (see [When a change animates](#when-a-change-animates)).
 -   A held element re-laid out by a fraction of a pixel is drawn within 1 CSS px of its held point (integer layout offsets; once per re-layout, no accumulation).

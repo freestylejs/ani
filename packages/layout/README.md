@@ -244,9 +244,11 @@ changes is real CSS size, which the hold reads every frame.
   group's `h` (a documented one-owner limitation).
 - The gesture package `@freestylejs/ani-gesture` (a framework-agnostic pointer session and a
   numbers-only velocity estimator; the React hook is `@freestylejs/ani-react/gesture`), or your own
-  pointer code implementing the same port, owns pointer capture, `pointerId`, `touch-action`,
-  velocity estimation, keyboard operation and announcements; it maps `pointercancel` and
-  `lostpointercapture` to `cancel()`. Layout owns every style it writes. The drive is not available on the `'waapi'`
+  pointer code implementing the same port, owns pointer capture, `pointerId`, axis intent and slop,
+  velocity estimation, cancel reasons (`pointercancel`/`lostpointercapture`, blur, unmount) and a
+  keyboard hook. Your component owns `touch-action`, the conversion to view-space CSS px, key
+  bindings and announcements, and maps the gesture's callbacks to `take`, `move`, `release` and
+  `cancel()`. Layout owns every style it writes. The drive is not available on the `'waapi'`
   engine except for the kill-switch invalidated handle.
 
 In React, `useLayoutDrive()` returns a dispatcher for the same port; its `take(element)` routes to
@@ -347,9 +349,9 @@ print nothing, except that a reduced-motion release or residual that no path can
   Layout does not set `inert` in this case, because that would move focus; the author moves it.
 - Reduced motion only shortens or removes the motion; these rules do not change.
 - The drive seam is the direct-manipulation contract (see [Direct manipulation](#direct-manipulation)).
-  Pointer capture, `pointerId`, `touch-action`, velocity estimation, keyboard operation and
-  announcements belong to the gesture (`@freestylejs/ani-gesture`); layout owns the styles and the
-  hold state.
+  The gesture (`@freestylejs/ani-gesture`) owns pointer capture and the velocity contract and offers
+  a keyboard hook; key bindings and announcements are the component's; layout owns the styles and
+  the hold state.
 
 ## Runtime and diagnostics
 

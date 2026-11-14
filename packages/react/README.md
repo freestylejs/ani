@@ -160,9 +160,9 @@ function Card() {
             ref={ref}
             onPointerDown={(event) => {
                 const handle = drive.take(event.currentTarget)
-                // your pointer code owns pointer capture, pointerId,
-                // touch-action, velocity estimation, keyboard operation and
-                // announcements (usePointerDrag below owns the first four);
+                // your pointer code (usePointerDrag below) owns pointer
+                // capture, velocity and cancel reasons; your component owns
+                // touch-action, key bindings and announcements;
                 // layout owns the held styles
                 void handle.release({ x: 0, y: 0 }).then((result) => {
                     // 'ended' | 'interrupted' | 'invalidated' | 'disposed'
