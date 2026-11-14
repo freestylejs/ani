@@ -153,6 +153,15 @@ describe('engine findings fixed in P2 (2.A rows, feat/ani-pg-p2f)', () => {
             ['release', 'a', 0],
             ['f60'],
         ]))
+    it('F14: two resizes in place that keep the size but move the layout, then a cancel, land from the held point', () =>
+        row('K1', [
+            ['f60'],
+            ['take', 'a'],
+            ['c.resize', 'a'],
+            ['c.centred', 'a'],
+            ['cancel', 'a'],
+            ['f60'],
+        ]))
     it("F9: an unpainted move and an empty flush do not move the landing's start", () =>
         row('K1', [
             ['f60'],

@@ -2496,6 +2496,10 @@
         "rows": [
             {
                 "vitest": "packages/layout/src/__tests__/drive_held.test.ts",
+                "name": "a re-layout at its own size in the task of the release lands from the presented origin (F14)"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/drive_held.test.ts",
                 "name": "H18-C: a move after a reorder changes A is not offset by the layout delta"
             },
             {
@@ -2547,6 +2551,10 @@
         "section": "5.10",
         "quote": "**Held read cost.** One rect per held element per frame. When that rect moved by more than 0.01 px since the",
         "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/drive_held.test.ts",
+                "name": "a re-layout at its own size in the task of the release lands from the presented origin (F14)"
+            },
             {
                 "vitest": "packages/layout/src/__tests__/drive.test.ts",
                 "name": "a held read counts one rect per frame and stops after invalidation on removal"

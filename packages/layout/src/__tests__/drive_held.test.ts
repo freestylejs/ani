@@ -141,6 +141,32 @@ describe('held rebase and release origin (§5.10)', () => {
         group.dispose()
     })
 
+    it('a re-layout at its own size in the task of the release lands from the presented origin (F14)', async () => {
+        const mc = createManualClock()
+        const group = createLayoutGroup({ clock: mc.clock, motion })
+        const el = element({ x: 0, y: 100, w: 100, h: 40 })
+        group.add(el)
+        group.capture()
+        await group.flush()
+        const handle = group.take(el)
+        handle.move({ x: 0, y: 0 })
+        mc.frame(16)
+        expect(y(el)).toBeCloseTo(100, 6)
+        // the held row re-lays out 60 px lower at the same size, and the
+        // finger lets go in that task: the release's last read takes in the
+        // new A, and the landing starts where the last frame painted it
+        model.place(el, { x: 0, y: 160, w: 100, h: 40 })
+        handle.cancel()
+        mc.frame(16)
+        const first = y(el)
+        expect(first).toBeGreaterThan(100 - 1e-6)
+        expect(first).toBeLessThan(110)
+        mc.frames(60)
+        expect(y(el)).toBeCloseTo(160, 6)
+        expect(handle.state).toBe('cancelled')
+        group.dispose()
+    })
+
     it('H18-F: the held frame after a flush-covered reorder reads one rect and no support pair/style', async () => {
         const mc = createManualClock()
         const group = createLayoutGroup({ clock: mc.clock, motion })

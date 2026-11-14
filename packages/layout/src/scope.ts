@@ -3451,12 +3451,36 @@ export function createLayoutGroup(
             stats.rects += 1
             presented = rect
             const last = hold.lastDrawn
+            // the element's own re-layout (its integer offset, its size) is
+            // not camera motion, so the offsets are read when the rect moved
+            let dx = 0
+            let dy = 0
+            if (
+                last !== null &&
+                (Math.abs(rect.x - last.x) > 0.01 ||
+                    Math.abs(rect.y - last.y) > 0.01 ||
+                    Math.abs(rect.w - last.w) > 0.01 ||
+                    Math.abs(rect.h - last.h) > 0.01)
+            ) {
+                const [layoutLeft, layoutTop] = readLayoutOffset(p.element)
+                dx = layoutLeft - hold.layoutLeft
+                dy = layoutTop - hold.layoutTop
+                hold.layoutLeft = layoutLeft
+                hold.layoutTop = layoutTop
+            }
             const sizeMoved = last !== null && !hold.size.near(rect.w, rect.h)
+            // a re-layout that moves the box at its size (as the held read
+            // takes it): the release lands at the new A
+            const layoutMoved = dx !== 0 || dy !== 0
             const layoutDelta = Math.max(
                 Math.abs(rect.w - g.a.w),
                 Math.abs(rect.h - g.a.h)
             )
-            if (sizeMoved || (!hold.size.track && layoutDelta > 0.01)) {
+            if (
+                sizeMoved ||
+                layoutMoved ||
+                (!hold.size.track && layoutDelta > 0.01)
+            ) {
                 const measured = heldRectSupported(p, rect)
                 if (measured === null) {
                     markInvalidated(hold)
@@ -3478,23 +3502,7 @@ export function createLayoutGroup(
                 g = adoptPresented(p, hold, rect, measured)
             }
             if (last) {
-                // camera motion since the last write; the element's own
-                // re-layout (its integer offset, its size) is not camera
-                // motion, so the offsets are read when the rect moved
-                let dx = 0
-                let dy = 0
-                if (
-                    Math.abs(rect.x - last.x) > 0.01 ||
-                    Math.abs(rect.y - last.y) > 0.01 ||
-                    Math.abs(rect.w - last.w) > 0.01 ||
-                    Math.abs(rect.h - last.h) > 0.01
-                ) {
-                    const [layoutLeft, layoutTop] = readLayoutOffset(p.element)
-                    dx = layoutLeft - hold.layoutLeft
-                    dy = layoutTop - hold.layoutTop
-                    hold.layoutLeft = layoutLeft
-                    hold.layoutTop = layoutTop
-                }
+                // camera motion since the last write
                 const shift = heldCameraShift(p, rect, last, dx, dy, was, g)
                 hold.shiftX = shift.x
                 hold.shiftY = shift.y

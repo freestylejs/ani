@@ -9,6 +9,7 @@ Fixes for defects that the model-based sequence tests found in the layout engine
   - `move()` applies at the next frame even when `take()` of another element, or the element's own resize in place, happens in the same task.
   - A resize in place keeps the origin at the take point, including before a commit, when a later resize or re-layout follows it, and when the element was taken while a size re-plan was running.
 - A release or cancel starts its landing at the last painted origin. That holds in the same task as a resize in place, and after an unpainted `move()` and an empty flush.
+- A release or cancel in the same task as a re-layout that moves a held element at its own size lands at the new layout. It used to jump there at the next frame.
 - A rider released while its parent's re-plan runs keeps its size.
 - A hold that a `layoutKey` change invalidates is no longer counted after it ended.
 - A held element's resize in place followed by a release in the same task no longer causes a false `ANI_DEV_LAYOUT_UNCAPTURED` warning.

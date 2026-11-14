@@ -4,7 +4,7 @@
  * recognized precisely, so the generated tiers stay a gate for everything
  * else, and each keeps an `it.fails` row in `seq_rows.test.ts` that turns red
  * the day the engine is fixed; its row then moves to the regression rows and
- * its entry leaves this list (F1–F12 and F17 did; F13 was a harness defect).
+ * its entry leaves this list (F1–F12, F14 and F17 did; F13 was a harness defect).
  */
 import type { ContextId, Op, Violation } from './types'
 
@@ -19,10 +19,6 @@ export interface Finding {
     readonly poison?: boolean
     matches(ops: readonly Op[], v: Violation): boolean
 }
-
-const isFrame = (op: Op | undefined) =>
-    op !== undefined &&
-    (op[0] === 'f60' || op[0] === 'f120' || op[0] === 'jank')
 
 export const FINDINGS: readonly Finding[] = [
     {
@@ -60,42 +56,6 @@ export const FINDINGS: readonly Finding[] = [
                 }
             }
             return false
-        },
-    },
-    {
-        id: 'F14',
-        summary:
-            "a painted hold's two resizes in place in one task that leave its size as it was but move its layout (c.resize then c.centred), then cancel or release in that task: the next frame draws it at its new A, a 298 px jump, with no landing from the last painted box (§4.5, 2f78c38's rule for one resize holds)",
-        ctx: 'K1',
-        ops: [
-            ['f60'],
-            ['take', 'a'],
-            ['c.resize', 'a'],
-            ['c.centred', 'a'],
-            ['cancel', 'a'],
-            ['f60'],
-        ],
-        invariant: 'I2',
-        matches(ops, v) {
-            if (v.invariant !== 'I2' || !/^(release|cancel)\(/.test(v.detail))
-                return false
-            let end = -1
-            for (let i = Math.min(v.at, ops.length - 1); i >= 0; i--)
-                if (
-                    (ops[i]![0] === 'release' || ops[i]![0] === 'cancel') &&
-                    ops[i]![1] === v.subject
-                ) {
-                    end = i
-                    break
-                }
-            let changes = 0
-            for (let i = end - 1; i >= 0 && !isFrame(ops[i]); i--)
-                if (
-                    (ops[i]![0] === 'c.resize' || ops[i]![0] === 'c.centred') &&
-                    ops[i]![1] === v.subject
-                )
-                    changes += 1
-            return changes >= 2
         },
     },
     {
