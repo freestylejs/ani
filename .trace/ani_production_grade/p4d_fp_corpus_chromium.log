@@ -1,0 +1,30 @@
+PASS fp_corpus:FollowerSiblingWidth (756 ms)
+    chip 40 → 139 px by follower frames: no warning; control warned once
+PASS fp_corpus:HeldOnlyBatchThenPaint (737 ms)
+    held-only batches: no warning after the hold; the genuine miss warned once
+PASS fp_corpus:L4SsrStyleReserialization (295 ms)
+    "top:0;width:150%;height:40px" → "top: 0px; width: 150%; height: 40px; translate: 4px !important;": no warning; control warned once
+PASS fp_corpus:L5GestureStyleOnHeldElement (751 ms)
+    held style frames: no warning; control warned once
+PASS fp_corpus:L7PaintOnlyFrames (275 ms)
+    filter/box-shadow/color/backdrop-filter frames: no warning; control warned once per moved participant
+PASS fp_corpus:L8PresenceBeforeFirstParticipant (258 ms)
+    inside/before: no capture-less flush, no warning; control diagnosed
+PASS fp_corpus:MessagesHighlightIsPaintOnly (574 ms)
+    9-step highlight sweep: no warning; control warned once
+PASS fp_corpus:PresenceFilterOpacity (408 ms)
+    13 filter frames: no warning; control warned once per moved participant
+PASS fp_corpus:S3CustomPropertyFeedingPaint (249 ms)
+    --progress frames: no warning; control warned once per moved participant
+PASS fp_corpus:TickingTextInFixedBox (345 ms)
+    12 ticks: no warning; control warned once
+PASS fp_corpus:UncapturedClassReact (255 ms)
+    class change: warned once
+PASS fp_corpus:UncapturedClassVanilla (334 ms)
+    class change: one warning per moved participant, once
+PASS fp_corpus:UncapturedTextReact (299 ms)
+    text commit: warned once
+PASS fp_corpus:UncapturedTextVanilla (268 ms)
+    text change: warned once
+
+14 passed, 0 failed, 0 known failures, 0 skipped (6.2 s)

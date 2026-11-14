@@ -1,0 +1,7 @@
+# CP2-J-001 coverage of the extended oracle, PR budget (pairs + 200 seeds), jsdom: rider frames checked against residual + h (with a residual segment), landing retargets, nested re-plans and nested handoffs predicted (temporary counters, removed after this run) 2026-11-14T04:13:23Z
+K4 {"riderFrames":0,"residualFrames":0,"landingRetargets":5,"nestedReplans":0,"nestedHandoffs":0}
+K1 {"riderFrames":0,"residualFrames":0,"landingRetargets":8,"nestedReplans":0,"nestedHandoffs":0}
+K2 {"riderFrames":7144,"residualFrames":1776,"landingRetargets":4,"nestedReplans":402,"nestedHandoffs":0}
+K3 {"riderFrames":2838,"residualFrames":552,"landingRetargets":2,"nestedReplans":93,"nestedHandoffs":18}
+ Test Files  4 passed (4)
+      Tests  8 passed (8)

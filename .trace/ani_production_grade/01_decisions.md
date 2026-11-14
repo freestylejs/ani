@@ -155,3 +155,11 @@ its rationale. A later decision may only supersede an earlier one by a dated ent
     `cancel()` mid-drag releases capture while the button is down (release at pointerup is implicit in browsers).
   - *Measured limit.* Scripted input delivers one event per step (no coalesced samples), so the coalesced path is
     proven by the unit tier only (mutant M-A2 killed in unit, survives in the browser tier: `p4a_mutants.log`).
+- **CP2-J-001 velocity ruling (director, 2026-11-14).** The oracle's drawn velocity is the analytic derivative of
+  an oracle segment that every painted frame since its plan has matched (a rider: its residual's derivative plus
+  ḣ; a held element 0; unknown → the case stays busy), not the painted-frame finite difference the p2a design named.
+  Measured (`cp2_fix_J001_fd.log`, `ANI_SEQUENCE_FD=1`): the backward difference over one frame lags a spring at
+  high acceleration and fails 60 generated cases at the approved tolerances (a take (−229.4, −87.2) px/s vs FD
+  (−129.5, −38.4); a landing retarget 1.485 px off). The analytic value is anchored to evidence because it is used
+  only while the paint has matched the segment at every frame; a mismatch fails I2/I8 first. Tolerances unchanged.
+  ARCHITECTURE §11.3 I8 states the rule (5936e16).

@@ -1,0 +1,15 @@
+# CP2-J-001 negative controls, final harness: NEGCTL_OUT=<this log> npx vitest run packages/layout/src/__tests__/sequence/zz_negctl.test.ts (script .trace/ani_production_grade/cp2_fix_J001_negctl.test.ts, copied in for the run and removed) 2026-11-14T04:15:15Z
+case K2:take×c.class@mid: [["take","P"],["f60"],["f60"],["f60"],["f60"],["f60"],["f60"],["f60"],["capture"],["c.class","r1"],["flush"],["f60"],["f60"],["f60"]]
+  unperturbed: 0 violation(s)
+  r1 x +20 px while its size scale is not identity: 17 perturbed observations, 3 violation(s)
+    I8 r1 @11 flush P: rider r1 residual: rider off residual + h by 20.000 px (got 20.00,0.00 120.00×41.67 want 0.00,0.00 120.00×41.67, h 0.00,0.00)
+    I8 r1 @12 flush P: rider r1 residual: rider off residual + h by 20.000 px (got 20.00,-0.00 120.00×43.33 want 0.00,0.00 120.00×43.33, h 0.00,0.00)
+    I8 r1 @13 flush P: rider r1 residual: rider off residual + h by 20.000 px (got 20.00,0.00 120.00×45.00 want 0.00,0.00 120.00×45.00, h 0.00,0.00)
+case K1 landing retarget: [["take","b"],["release","b",2],["f60"],["f60"],["f60"],["f60"],["f60"],["f60"],["f60"],["capture"],["c.move","b"],["flush"],["f60"],["f60"],["f60"]]
+  unperturbed: 0 violation(s)
+  b x +2 px after the retargeting flush: 18 perturbed observations, 3 violation(s)
+    I2 b @12 landing retarget b: frame 1 off the oracle by 2.000 px (got 385.59,92.09 200.00×40.00 want 383.59,92.09 200.00×40.00)
+    I2 b @13 landing retarget b: frame 2 off the oracle by 2.000 px (got 381.74,91.04 200.00×40.00 want 379.74,91.04 200.00×40.00)
+    I2 b @14 landing retarget b: frame 3 off the oracle by 2.000 px (got 377.63,90.36 200.00×40.00 want 375.63,90.36 200.00×40.00)
+ Test Files  1 passed (1)
+      Tests  1 passed (1)

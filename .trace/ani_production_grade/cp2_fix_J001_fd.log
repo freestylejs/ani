@@ -1,0 +1,450 @@
+# CP2-J-001 item 5 measurement: ANI_SEQUENCE_FD=1 (every known drawn velocity from the painted-frame backward finite difference (x_k − x_{k−1})/dt instead of the verified segment's analytic derivative), PR budget, jsdom 2026-11-14T04:10:51Z
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v4.1.2 /Users/june/Documents/project/freestylejs/ani-wt/cp2fix/packages
+
+stdout | layout/src/__tests__/sequence/seq_k4.test.ts > sequence K4 > K4: every ordered pair of the alphabet, at each offset, keeps I1–I8
+[sequence] K4 pairs: 386 cases, 7 failing, known findings [], 15525 ms
+
+stdout | layout/src/__tests__/sequence/seq_k4.test.ts > sequence K4 > K4: seeded sequences keep I1–I9 (ANI_SEQUENCE_SEEDS)
+[sequence] K4 seeds: 50 cases, 3 failing, known findings [], 6121 ms
+
+ ❯ layout/src/__tests__/sequence/seq_k4.test.ts (2 tests | 2 failed) 21660ms
+     × K4: every ordered pair of the alphabet, at each offset, keeps I1–I8 15535ms
+     × K4: seeded sequences keep I1–I9 (ANI_SEQUENCE_SEEDS) 6124ms
+stdout | layout/src/__tests__/sequence/seq_k1.test.ts > sequence K1 > K1: every ordered pair of the alphabet, at each offset, keeps I1–I8
+[sequence] K1 pairs: 706 cases, 8 failing, known findings [], 20275 ms
+
+stdout | layout/src/__tests__/sequence/seq_k1.test.ts > sequence K1 > K1: seeded sequences keep I1–I9 (ANI_SEQUENCE_SEEDS)
+[sequence] K1 seeds: 50 cases, 2 failing, known findings [], 4300 ms
+
+ ❯ layout/src/__tests__/sequence/seq_k1.test.ts (2 tests | 2 failed) 24677ms
+     × K1: every ordered pair of the alphabet, at each offset, keeps I1–I8 20364ms
+     × K1: seeded sequences keep I1–I9 (ANI_SEQUENCE_SEEDS) 4311ms
+stdout | layout/src/__tests__/sequence/seq_k2.test.ts > sequence K2 > K2: every ordered pair of the alphabet, at each offset, keeps I1–I8
+[sequence] K2 pairs: 570 cases, 10 failing, known findings [], 20084 ms
+
+stdout | layout/src/__tests__/sequence/seq_k2.test.ts > sequence K2 > K2: seeded sequences keep I1–I9 (ANI_SEQUENCE_SEEDS)
+[sequence] K2 seeds: 50 cases, 2 failing, known findings [], 5265 ms
+
+ ❯ layout/src/__tests__/sequence/seq_k2.test.ts (2 tests | 2 failed) 25461ms
+     × K2: every ordered pair of the alphabet, at each offset, keeps I1–I8 20165ms
+     × K2: seeded sequences keep I1–I9 (ANI_SEQUENCE_SEEDS) 5295ms
+stdout | layout/src/__tests__/sequence/seq_k3.test.ts > sequence K3 > K3: every ordered pair of the alphabet, at each offset, keeps I1–I8
+[sequence] K3 pairs: 432 cases, 20 failing, known findings [], 30145 ms
+
+stdout | layout/src/__tests__/sequence/seq_k3.test.ts > sequence K3 > K3: seeded sequences keep I1–I9 (ANI_SEQUENCE_SEEDS)
+[sequence] K3 seeds: 50 cases, 8 failing, known findings [], 10141 ms
+
+ ❯ layout/src/__tests__/sequence/seq_k3.test.ts (2 tests | 2 failed) 40367ms
+     × K3: every ordered pair of the alphabet, at each offset, keeps I1–I8 30220ms
+     × K3: seeded sequences keep I1–I9 (ANI_SEQUENCE_SEEDS) 10146ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 8 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_k1.test.ts > sequence K1 > K1: every ordered pair of the alphabet, at each offset, keeps I1–I8
+AssertionError: it("SEQ-K1:release×c.class@mid: I2 b", () => row("K1", [["take","b"],["release","b",2],["f60"],["capture"],["c.class","b"],["flush"]]))
+// landing retarget b: frame 1 off the oracle by 1.485 px (got 388.47,88.26 200.00×41.67 want 389.95,74.82 200.00×70.00)
+// replay: npx vitest run packages/layout/src/__tests__/sequence -t 'K1:release×c.class@mid'
+
+K1:release×c.move@mid: I2 b @14: landing retarget b: frame 1 off the oracle by 1.485 px (got 388.47,89.31 200.00×40.00 want 389.95,90.03 200.00×40.00)
+
+K1:release×c.centred@mid: I2 b @14: landing retarget b: frame 1 off the oracle by 1.485 px (got 388.65,88.51 195.56×41.11 want 427.91,79.79 120.00×60.00)
+
+it("SEQ-K1:release×c.bare@mid: I8 b", () => row("K1", [["take","b"],["release","b",2],["f60"],["take","b"]]))
+// take velocity (-229.4, -87.2) ≠ drawn origin velocity (-129.5, -38.4) px/s
+// replay: npx vitest run packages/layout/src/__tests__/sequence -t 'K1:release×c.bare@mid'
+
+K1:release×take@mid: I8 b @11: take velocity (-229.4, -87.2) ≠ drawn origin velocity (-129.5, -38.4) px/s
+
+K1:release×move@mid: I8 b @11: take velocity (-229.4, -87.2) ≠ drawn origin velocity (-129.5, -38.4) px/s
+
+K1:release×release@mid: I8 b @11: take velocity (-229.4, -87.2) ≠ drawn origin velocity (-129.5, -38.4) px/s
+
+K1:release×cancel@mid: I8 b @11: take velocity (-229.4, -87.2) ≠ drawn origin velocity (-129.5, -38.4) px/s: expected [ …(8) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "it(\"SEQ-K1:release×c.class@mid: I2 b\", () => row(\"K1\", [[\"take\",\"b\"],[\"release\",\"b\",2],[\"f60\"],[\"capture\"],[\"c.class\",\"b\"],[\"flush\"]]))
++ // landing retarget b: frame 1 off the oracle by 1.485 px (got 388.47,88.26 200.00×41.67 want 389.95,74.82 200.00×70.00)
++ // replay: npx vitest run packages/layout/src/__tests__/sequence -t 'K1:release×c.class@mid'",
++   "K1:release×c.move@mid: I2 b @14: landing retarget b: frame 1 off the oracle by 1.485 px (got 388.47,89.31 200.00×40.00 want 389.95,90.03 200.00×40.00)",
++   "K1:release×c.centred@mid: I2 b @14: landing retarget b: frame 1 off the oracle by 1.485 px (got 388.65,88.51 195.56×41.11 want 427.91,79.79 120.00×60.00)",
++   "it(\"SEQ-K1:release×c.bare@mid: I8 b\", () => row(\"K1\", [[\"take\",\"b\"],[\"release\",\"b\",2],[\"f60\"],[\"take\",\"b\"]]))
++ // take velocity (-229.4, -87.2) ≠ drawn origin velocity (-129.5, -38.4) px/s
++ // replay: npx vitest run packages/layout/src/__tests__/sequence -t 'K1:release×c.bare@mid'",
++   "K1:release×take@mid: I8 b @11: take velocity (-229.4, -87.2) ≠ drawn origin velocity (-129.5, -38.4) px/s",
++   "K1:release×move@mid: I8 b @11: take velocity (-229.4, -87.2) ≠ drawn origin velocity (-129.5, -38.4) px/s",
++   "K1:release×release@mid: I8 b @11: take velocity (-229.4, -87.2) ≠ drawn origin velocity (-129.5, -38.4) px/s",
++   "K1:release×cancel@mid: I8 b @11: take velocity (-229.4, -87.2) ≠ drawn origin velocity (-129.5, -38.4) px/s",
++ ]
+
+ ❯ layout/src/__tests__/sequence/suite.ts:136:41
+    134|             `[sequence] ${ctx} pairs: ${cases.length} cases, ${failure…
+    135|         )
+    136|         expect(rows, rows.join('\n\n')).toEqual([])
+       |                                         ^
+    137|     })
+    138|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/8]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_k1.test.ts > sequence K1 > K1: seeded sequences keep I1–I9 (ANI_SEQUENCE_SEEDS)
+AssertionError: it("SEQ-K1:seed=176: I2 a", () => row("K1", [["capture"],["c.resize","a"],["flush"],["f60"],["capture"],["c.class","a"],["flush"]]))
+// re-plan a: frame 1 off the oracle by 1.487 px (got 0.00,-0.00 195.84×40.18 want 0.00,0.00 195.91×41.67)
+// replay: ANI_SEQUENCE_SEED=176 npx vitest run packages/layout/src/__tests__/sequence
+
+it("SEQ-K1:seed=196: I8 c", () => row("K1", [["capture"],["c.centred","a"],["flush"],["f60"],["take","c"]]))
+// take velocity (0.0, 66.7) ≠ drawn origin velocity (0.0, 0.0) px/s
+// replay: ANI_SEQUENCE_SEED=196 npx vitest run packages/layout/src/__tests__/sequence: expected [ …(2) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "it(\"SEQ-K1:seed=176: I2 a\", () => row(\"K1\", [[\"capture\"],[\"c.resize\",\"a\"],[\"flush\"],[\"f60\"],[\"capture\"],[\"c.class\",\"a\"],[\"flush\"]]))
++ // re-plan a: frame 1 off the oracle by 1.487 px (got 0.00,-0.00 195.84×40.18 want 0.00,0.00 195.91×41.67)
++ // replay: ANI_SEQUENCE_SEED=176 npx vitest run packages/layout/src/__tests__/sequence",
++   "it(\"SEQ-K1:seed=196: I8 c\", () => row(\"K1\", [[\"capture\"],[\"c.centred\",\"a\"],[\"flush\"],[\"f60\"],[\"take\",\"c\"]]))
++ // take velocity (0.0, 66.7) ≠ drawn origin velocity (0.0, 0.0) px/s
++ // replay: ANI_SEQUENCE_SEED=196 npx vitest run packages/layout/src/__tests__/sequence",
++ ]
+
+ ❯ layout/src/__tests__/sequence/suite.ts:152:41
+    150|             `[sequence] ${ctx} seeds: ${cases.length} cases, ${failure…
+    151|         )
+    152|         expect(rows, rows.join('\n\n')).toEqual([])
+       |                                         ^
+    153|     })
+    154| }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/8]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_k2.test.ts > sequence K2 > K2: every ordered pair of the alphabet, at each offset, keeps I1–I8
+AssertionError: it("SEQ-K2:c.bare×c.bare@now: I8 P", () => row("K2", [["capture"],["c.resize","P"],["flush"],["f60"],["take","P"]]))
+// take velocity (-28.4, 0.0) ≠ drawn origin velocity (-14.4, 0.0) px/s
+// replay: npx vitest run packages/layout/src/__tests__/sequence -t 'K2:c.bare×c.bare@now'
+
+K2:c.bare×take@now: I8 P @6: take velocity (-28.4, 0.0) ≠ drawn origin velocity (-14.4, 0.0) px/s
+
+K2:c.bare×move@now: I8 P @6: take velocity (-28.4, 0.0) ≠ drawn origin velocity (-14.4, 0.0) px/s
+
+K2:c.bare×release@now: I8 P @6: take velocity (-28.4, 0.0) ≠ drawn origin velocity (-14.4, 0.0) px/s
+
+K2:c.bare×cancel@now: I8 P @6: take velocity (-28.4, 0.0) ≠ drawn origin velocity (-14.4, 0.0) px/s
+
+K2:release×c.bare@mid: I8 P @11: take velocity (-229.4, -87.2) ≠ drawn origin velocity (-129.5, -38.4) px/s
+
+K2:release×take@mid: I8 P @11: take velocity (-229.4, -87.2) ≠ drawn origin velocity (-129.5, -38.4) px/s
+
+K2:release×move@mid: I8 P @11: take velocity (-229.4, -87.2) ≠ drawn origin velocity (-129.5, -38.4) px/s
+
+K2:release×release@mid: I8 P @11: take velocity (-229.4, -87.2) ≠ drawn origin velocity (-129.5, -38.4) px/s
+
+K2:release×cancel@mid: I8 P @11: take velocity (-229.4, -87.2) ≠ drawn origin velocity (-129.5, -38.4) px/s: expected [ …(10) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "it(\"SEQ-K2:c.bare×c.bare@now: I8 P\", () => row(\"K2\", [[\"capture\"],[\"c.resize\",\"P\"],[\"flush\"],[\"f60\"],[\"take\",\"P\"]]))
++ // take velocity (-28.4, 0.0) ≠ drawn origin velocity (-14.4, 0.0) px/s
++ // replay: npx vitest run packages/layout/src/__tests__/sequence -t 'K2:c.bare×c.bare@now'",
++   "K2:c.bare×take@now: I8 P @6: take velocity (-28.4, 0.0) ≠ drawn origin velocity (-14.4, 0.0) px/s",
++   "K2:c.bare×move@now: I8 P @6: take velocity (-28.4, 0.0) ≠ drawn origin velocity (-14.4, 0.0) px/s",
++   "K2:c.bare×release@now: I8 P @6: take velocity (-28.4, 0.0) ≠ drawn origin velocity (-14.4, 0.0) px/s",
++   "K2:c.bare×cancel@now: I8 P @6: take velocity (-28.4, 0.0) ≠ drawn origin velocity (-14.4, 0.0) px/s",
++   "K2:release×c.bare@mid: I8 P @11: take velocity (-229.4, -87.2) ≠ drawn origin velocity (-129.5, -38.4) px/s",
++   "K2:release×take@mid: I8 P @11: take velocity (-229.4, -87.2) ≠ drawn origin velocity (-129.5, -38.4) px/s",
++   "K2:release×move@mid: I8 P @11: take velocity (-229.4, -87.2) ≠ drawn origin velocity (-129.5, -38.4) px/s",
++   "K2:release×release@mid: I8 P @11: take velocity (-229.4, -87.2) ≠ drawn origin velocity (-129.5, -38.4) px/s",
++   "K2:release×cancel@mid: I8 P @11: take velocity (-229.4, -87.2) ≠ drawn origin velocity (-129.5, -38.4) px/s",
++ ]
+
+ ❯ layout/src/__tests__/sequence/suite.ts:136:41
+    134|             `[sequence] ${ctx} pairs: ${cases.length} cases, ${failure…
+    135|         )
+    136|         expect(rows, rows.join('\n\n')).toEqual([])
+       |                                         ^
+    137|     })
+    138|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/8]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_k2.test.ts > sequence K2 > K2: seeded sequences keep I1–I9 (ANI_SEQUENCE_SEEDS)
+AssertionError: it("SEQ-K2:seed=13: I8 r2", () => row("K2", [["capture"],["c.centred","P"],["flush"],["f60"],["jank"],["capture"],["c.move","r1"],["flush"],["f60"],["take","P"],["f60"]]))
+// take P: rider r2 residual: rider off residual + h by 0.850 px (got 214.16,33.60 120.00×40.00 want 215.01,33.99 120.00×40.00, h -124.00,-5.17)
+// replay: ANI_SEQUENCE_SEED=13 npx vitest run packages/layout/src/__tests__/sequence
+
+it("SEQ-K2:seed=101: I8 s", () => row("K2", [["capture"],["c.move","P"],["flush"],["f60"],["take","s"]]))
+// take velocity (370.4, -192.3) ≠ drawn origin velocity (286.4, -146.8) px/s
+// replay: ANI_SEQUENCE_SEED=101 npx vitest run packages/layout/src/__tests__/sequence: expected [ …(2) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "it(\"SEQ-K2:seed=13: I8 r2\", () => row(\"K2\", [[\"capture\"],[\"c.centred\",\"P\"],[\"flush\"],[\"f60\"],[\"jank\"],[\"capture\"],[\"c.move\",\"r1\"],[\"flush\"],[\"f60\"],[\"take\",\"P\"],[\"f60\"]]))
++ // take P: rider r2 residual: rider off residual + h by 0.850 px (got 214.16,33.60 120.00×40.00 want 215.01,33.99 120.00×40.00, h -124.00,-5.17)
++ // replay: ANI_SEQUENCE_SEED=13 npx vitest run packages/layout/src/__tests__/sequence",
++   "it(\"SEQ-K2:seed=101: I8 s\", () => row(\"K2\", [[\"capture\"],[\"c.move\",\"P\"],[\"flush\"],[\"f60\"],[\"take\",\"s\"]]))
++ // take velocity (370.4, -192.3) ≠ drawn origin velocity (286.4, -146.8) px/s
++ // replay: ANI_SEQUENCE_SEED=101 npx vitest run packages/layout/src/__tests__/sequence",
++ ]
+
+ ❯ layout/src/__tests__/sequence/suite.ts:152:41
+    150|             `[sequence] ${ctx} seeds: ${cases.length} cases, ${failure…
+    151|         )
+    152|         expect(rows, rows.join('\n\n')).toEqual([])
+       |                                         ^
+    153|     })
+    154| }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/8]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_k3.test.ts > sequence K3 > K3: every ordered pair of the alphabet, at each offset, keeps I1–I8
+AssertionError: it("SEQ-K3:c.centred×c.resize@mid: I2 L0", () => row("K3", [["capture"],["c.centred","L0"],["flush"],["f60"],["capture"],["c.resize","L0"],["flush"]]))
+// re-plan L0: frame 1 off the oracle by 0.958 px (got 106.70,0.00 183.35×172.38 want 105.74,0.00 183.02×172.45)
+// replay: npx vitest run packages/layout/src/__tests__/sequence -t 'K3:c.centred×c.resize@mid'
+
+it("SEQ-K3:c.centred×c.centred@mid: I2 L0p", () => row("K3", [["capture"],["c.centred","L0"],["flush"],["f60"],["capture"],["c.centred","L0"],["flush"]]))
+// re-plan L0p: frame 1 off the oracle by 0.958 px (got 114.77,0.00 200.00×120.00 want 113.81,0.00 200.00×120.00)
+// replay: npx vitest run packages/layout/src/__tests__/sequence -t 'K3:c.centred×c.centred@mid'
+
+it("SEQ-K3:c.centred×take@mid: I8 L0", () => row("K3", [["capture"],["c.centred","L0"],["flush"],["f60"],["take","L0"]]))
+// take velocity (-1510.7, 46.1) ≠ drawn origin velocity (-1598.2, 48.7) px/s
+// replay: npx vitest run packages/layout/src/__tests__/sequence -t 'K3:c.centred×take@mid'
+
+K3:c.centred×move@mid: I8 L0 @10: take velocity (-1510.7, 46.1) ≠ drawn origin velocity (-1598.2, 48.7) px/s
+
+K3:c.centred×release@mid: I8 L0 @10: take velocity (-1510.7, 46.1) ≠ drawn origin velocity (-1598.2, 48.7) px/s
+
+K3:c.centred×cancel@mid: I8 L0 @10: take velocity (-1510.7, 46.1) ≠ drawn origin velocity (-1598.2, 48.7) px/s
+
+it("SEQ-K3:c.centred×handoff@mid: I2 L1p", () => row("K3", [["capture"],["c.centred","L0"],["flush"],["f60"],["capture"],["handoff","L0"],["flush"]]))
+// handoff L0p→L1p v=(-1364,-0): frame 1 off the oracle by 0.958 px (got 116.50,1.44 197.12×118.27 want 115.54,1.44 197.12×118.27)
+// replay: npx vitest run packages/layout/src/__tests__/sequence -t 'K3:c.centred×handoff@mid'
+
+K3:release×handoff@now: I2 L1p @7: handoff L0p→L1p v=(0,0): frame 1 off the oracle by 25.656 px (got 314.18,10.38 197.12×118.27 want 288.53,-2.44 197.12×118.27)
+
+K3:exit×c.resize@mid: I2 s @13: re-plan s: frame 1 off the oracle by 0.582 px (got 0.00,64.78 198.56×40.00 want 0.00,64.20 198.56×40.00)
+
+K3:exit×c.centred@mid: I2 s @13: re-plan s: frame 1 off the oracle by 0.582 px (got 9.80,64.78 197.69×40.58 want 9.80,64.20 197.69×40.58)
+
+K3:exit×take@mid: I8 s @10: take velocity (0.0, -783.0) ≠ drawn origin velocity (0.0, -828.3) px/s
+
+K3:exit×move@mid: I8 s @10: take velocity (0.0, -783.0) ≠ drawn origin velocity (0.0, -828.3) px/s
+
+K3:exit×release@mid: I8 s @10: take velocity (0.0, -783.0) ≠ drawn origin velocity (0.0, -828.3) px/s
+
+K3:exit×cancel@mid: I8 s @10: take velocity (0.0, -783.0) ≠ drawn origin velocity (0.0, -828.3) px/s
+
+K3:handoff×c.resize@mid: I2 s @13: re-plan s: frame 1 off the oracle by 0.582 px (got 0.00,64.78 198.56×40.00 want 0.00,64.20 198.56×40.00)
+
+K3:handoff×c.centred@mid: I2 s @13: re-plan s: frame 1 off the oracle by 0.582 px (got 9.80,64.78 197.69×40.58 want 9.80,64.20 197.69×40.58)
+
+K3:handoff×take@mid: I8 s @10: take velocity (0.0, -783.0) ≠ drawn origin velocity (0.0, -828.3) px/s
+
+K3:handoff×move@mid: I8 s @10: take velocity (0.0, -783.0) ≠ drawn origin velocity (0.0, -828.3) px/s
+
+K3:handoff×release@mid: I8 s @10: take velocity (0.0, -783.0) ≠ drawn origin velocity (0.0, -828.3) px/s
+
+K3:handoff×cancel@mid: I8 s @10: take velocity (0.0, -783.0) ≠ drawn origin velocity (0.0, -828.3) px/s: expected [ …(20) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "it(\"SEQ-K3:c.centred×c.resize@mid: I2 L0\", () => row(\"K3\", [[\"capture\"],[\"c.centred\",\"L0\"],[\"flush\"],[\"f60\"],[\"capture\"],[\"c.resize\",\"L0\"],[\"flush\"]]))
++ // re-plan L0: frame 1 off the oracle by 0.958 px (got 106.70,0.00 183.35×172.38 want 105.74,0.00 183.02×172.45)
++ // replay: npx vitest run packages/layout/src/__tests__/sequence -t 'K3:c.centred×c.resize@mid'",
++   "it(\"SEQ-K3:c.centred×c.centred@mid: I2 L0p\", () => row(\"K3\", [[\"capture\"],[\"c.centred\",\"L0\"],[\"flush\"],[\"f60\"],[\"capture\"],[\"c.centred\",\"L0\"],[\"flush\"]]))
++ // re-plan L0p: frame 1 off the oracle by 0.958 px (got 114.77,0.00 200.00×120.00 want 113.81,0.00 200.00×120.00)
++ // replay: npx vitest run packages/layout/src/__tests__/sequence -t 'K3:c.centred×c.centred@mid'",
++   "it(\"SEQ-K3:c.centred×take@mid: I8 L0\", () => row(\"K3\", [[\"capture\"],[\"c.centred\",\"L0\"],[\"flush\"],[\"f60\"],[\"take\",\"L0\"]]))
++ // take velocity (-1510.7, 46.1) ≠ drawn origin velocity (-1598.2, 48.7) px/s
++ // replay: npx vitest run packages/layout/src/__tests__/sequence -t 'K3:c.centred×take@mid'",
++   "K3:c.centred×move@mid: I8 L0 @10: take velocity (-1510.7, 46.1) ≠ drawn origin velocity (-1598.2, 48.7) px/s",
++   "K3:c.centred×release@mid: I8 L0 @10: take velocity (-1510.7, 46.1) ≠ drawn origin velocity (-1598.2, 48.7) px/s",
++   "K3:c.centred×cancel@mid: I8 L0 @10: take velocity (-1510.7, 46.1) ≠ drawn origin velocity (-1598.2, 48.7) px/s",
++   "it(\"SEQ-K3:c.centred×handoff@mid: I2 L1p\", () => row(\"K3\", [[\"capture\"],[\"c.centred\",\"L0\"],[\"flush\"],[\"f60\"],[\"capture\"],[\"handoff\",\"L0\"],[\"flush\"]]))
++ // handoff L0p→L1p v=(-1364,-0): frame 1 off the oracle by 0.958 px (got 116.50,1.44 197.12×118.27 want 115.54,1.44 197.12×118.27)
++ // replay: npx vitest run packages/layout/src/__tests__/sequence -t 'K3:c.centred×handoff@mid'",
++   "K3:release×handoff@now: I2 L1p @7: handoff L0p→L1p v=(0,0): frame 1 off the oracle by 25.656 px (got 314.18,10.38 197.12×118.27 want 288.53,-2.44 197.12×118.27)",
++   "K3:exit×c.resize@mid: I2 s @13: re-plan s: frame 1 off the oracle by 0.582 px (got 0.00,64.78 198.56×40.00 want 0.00,64.20 198.56×40.00)",
++   "K3:exit×c.centred@mid: I2 s @13: re-plan s: frame 1 off the oracle by 0.582 px (got 9.80,64.78 197.69×40.58 want 9.80,64.20 197.69×40.58)",
++   "K3:exit×take@mid: I8 s @10: take velocity (0.0, -783.0) ≠ drawn origin velocity (0.0, -828.3) px/s",
++   "K3:exit×move@mid: I8 s @10: take velocity (0.0, -783.0) ≠ drawn origin velocity (0.0, -828.3) px/s",
++   "K3:exit×release@mid: I8 s @10: take velocity (0.0, -783.0) ≠ drawn origin velocity (0.0, -828.3) px/s",
++   "K3:exit×cancel@mid: I8 s @10: take velocity (0.0, -783.0) ≠ drawn origin velocity (0.0, -828.3) px/s",
++   "K3:handoff×c.resize@mid: I2 s @13: re-plan s: frame 1 off the oracle by 0.582 px (got 0.00,64.78 198.56×40.00 want 0.00,64.20 198.56×40.00)",
++   "K3:handoff×c.centred@mid: I2 s @13: re-plan s: frame 1 off the oracle by 0.582 px (got 9.80,64.78 197.69×40.58 want 9.80,64.20 197.69×40.58)",
++   "K3:handoff×take@mid: I8 s @10: take velocity (0.0, -783.0) ≠ drawn origin velocity (0.0, -828.3) px/s",
++   "K3:handoff×move@mid: I8 s @10: take velocity (0.0, -783.0) ≠ drawn origin velocity (0.0, -828.3) px/s",
++   "K3:handoff×release@mid: I8 s @10: take velocity (0.0, -783.0) ≠ drawn origin velocity (0.0, -828.3) px/s",
++   "K3:handoff×cancel@mid: I8 s @10: take velocity (0.0, -783.0) ≠ drawn origin velocity (0.0, -828.3) px/s",
++ ]
+
+ ❯ layout/src/__tests__/sequence/suite.ts:136:41
+    134|             `[sequence] ${ctx} pairs: ${cases.length} cases, ${failure…
+    135|         )
+    136|         expect(rows, rows.join('\n\n')).toEqual([])
+       |                                         ^
+    137|     })
+    138|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/8]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_k3.test.ts > sequence K3 > K3: seeded sequences keep I1–I9 (ANI_SEQUENCE_SEEDS)
+AssertionError: it("SEQ-K3:seed=10: I8 s", () => row("K3", [["capture"],["exit","L0"],["flush"],["f60"],["take","s"]]))
+// take velocity (0.0, -197.9) ≠ drawn origin velocity (0.0, -108.2) px/s
+// replay: ANI_SEQUENCE_SEED=10 npx vitest run packages/layout/src/__tests__/sequence
+
+it("SEQ-K3:seed=50: I2 L0p", () => row("K3", [["capture"],["c.resize","L0p"],["flush"],["f60"],["capture"],["c.resize","L0"],["flush"]]))
+// re-plan L0p: frame 1 off the oracle by 0.920 px (got 280.87,0.00 195.13×120.00 want 280.87,0.00 196.05×120.00)
+// replay: ANI_SEQUENCE_SEED=50 npx vitest run packages/layout/src/__tests__/sequence
+
+it("SEQ-K3:seed=110: I2 s", () => row("K3", [["capture"],["c.resize","s"],["flush"],["f60"],["capture"],["c.centred","L0"],["flush"]]))
+// re-plan s: frame 1 off the oracle by 2.030 px (got 0.00,170.58 195.13×40.00 want 0.00,170.58 197.16×40.00)
+// replay: ANI_SEQUENCE_SEED=110 npx vitest run packages/layout/src/__tests__/sequence
+
+it("SEQ-K3:seed=138: I2 L1p", () => row("K3", [["capture"],["c.centred","L0"],["flush"],["f60"],["capture"],["handoff","L0"],["flush"]]))
+// handoff L0p→L1p v=(-1391,0): frame 1 off the oracle by 5.616 px (got 80.95,1.44 197.12×118.27 want 75.33,1.44 197.12×118.27)
+// replay: ANI_SEQUENCE_SEED=138 npx vitest run packages/layout/src/__tests__/sequence
+
+K3:seed=162: I8 L0 @12: take velocity (-34.1, 19.5) ≠ drawn origin velocity (-28.8, 16.5) px/s
+
+K3:seed=178: I8 L0 @8: take velocity (564.4, 282.2) ≠ drawn origin velocity (830.2, 415.1) px/s
+
+K3:seed=182: I2 L0p @13: re-plan L0p: frame 1 off the oracle by 1.876 px (got 271.93,0.00 195.13×120.00 want 271.93,0.00 197.00×120.00)
+
+K3:seed=198: I8 s @22: take velocity (0.0, -872.0) ≠ drawn origin velocity (0.0, -910.1) px/s: expected [ …(8) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "it(\"SEQ-K3:seed=10: I8 s\", () => row(\"K3\", [[\"capture\"],[\"exit\",\"L0\"],[\"flush\"],[\"f60\"],[\"take\",\"s\"]]))
++ // take velocity (0.0, -197.9) ≠ drawn origin velocity (0.0, -108.2) px/s
++ // replay: ANI_SEQUENCE_SEED=10 npx vitest run packages/layout/src/__tests__/sequence",
++   "it(\"SEQ-K3:seed=50: I2 L0p\", () => row(\"K3\", [[\"capture\"],[\"c.resize\",\"L0p\"],[\"flush\"],[\"f60\"],[\"capture\"],[\"c.resize\",\"L0\"],[\"flush\"]]))
++ // re-plan L0p: frame 1 off the oracle by 0.920 px (got 280.87,0.00 195.13×120.00 want 280.87,0.00 196.05×120.00)
++ // replay: ANI_SEQUENCE_SEED=50 npx vitest run packages/layout/src/__tests__/sequence",
++   "it(\"SEQ-K3:seed=110: I2 s\", () => row(\"K3\", [[\"capture\"],[\"c.resize\",\"s\"],[\"flush\"],[\"f60\"],[\"capture\"],[\"c.centred\",\"L0\"],[\"flush\"]]))
++ // re-plan s: frame 1 off the oracle by 2.030 px (got 0.00,170.58 195.13×40.00 want 0.00,170.58 197.16×40.00)
++ // replay: ANI_SEQUENCE_SEED=110 npx vitest run packages/layout/src/__tests__/sequence",
++   "it(\"SEQ-K3:seed=138: I2 L1p\", () => row(\"K3\", [[\"capture\"],[\"c.centred\",\"L0\"],[\"flush\"],[\"f60\"],[\"capture\"],[\"handoff\",\"L0\"],[\"flush\"]]))
++ // handoff L0p→L1p v=(-1391,0): frame 1 off the oracle by 5.616 px (got 80.95,1.44 197.12×118.27 want 75.33,1.44 197.12×118.27)
++ // replay: ANI_SEQUENCE_SEED=138 npx vitest run packages/layout/src/__tests__/sequence",
++   "K3:seed=162: I8 L0 @12: take velocity (-34.1, 19.5) ≠ drawn origin velocity (-28.8, 16.5) px/s",
++   "K3:seed=178: I8 L0 @8: take velocity (564.4, 282.2) ≠ drawn origin velocity (830.2, 415.1) px/s",
++   "K3:seed=182: I2 L0p @13: re-plan L0p: frame 1 off the oracle by 1.876 px (got 271.93,0.00 195.13×120.00 want 271.93,0.00 197.00×120.00)",
++   "K3:seed=198: I8 s @22: take velocity (0.0, -872.0) ≠ drawn origin velocity (0.0, -910.1) px/s",
++ ]
+
+ ❯ layout/src/__tests__/sequence/suite.ts:152:41
+    150|             `[sequence] ${ctx} seeds: ${cases.length} cases, ${failure…
+    151|         )
+    152|         expect(rows, rows.join('\n\n')).toEqual([])
+       |                                         ^
+    153|     })
+    154| }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/8]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_k4.test.ts > sequence K4 > K4: every ordered pair of the alphabet, at each offset, keeps I1–I8
+AssertionError: it("SEQ-K4:release×c.class@mid: I2 b", () => row("K4", [["take","b"],["release","b",2],["f60"],["capture"],["c.class","a"],["flush"]]))
+// landing retarget b: frame 1 off the oracle by 1.309 px (got 63.73,127.70 200.00×40.00 want 65.04,128.34 200.00×40.00)
+// replay: npx vitest run packages/layout/src/__tests__/sequence -t 'K4:release×c.class@mid'
+
+K4:release×c.move@mid: I2 b @14: landing retarget b: frame 1 off the oracle by 1.309 px (got 63.73,127.01 200.00×40.00 want 65.04,127.65 200.00×40.00)
+
+it("SEQ-K4:release×take@mid: I8 b", () => row("K4", [["take","b"],["release","b",2],["f60"],["take","b"]]))
+// take velocity (-460.6, -193.9) ≠ drawn origin velocity (-370.5, -150.2) px/s
+// replay: npx vitest run packages/layout/src/__tests__/sequence -t 'K4:release×take@mid'
+
+K4:release×release@mid: I8 b @11: take velocity (-460.6, -193.9) ≠ drawn origin velocity (-370.5, -150.2) px/s
+
+K4:release×exit@mid: I2 b @14: landing retarget b: frame 1 off the oracle by 1.309 px (got 63.73,127.01 200.00×40.00 want 65.04,127.65 200.00×40.00)
+
+K4:release×mount@mid: I2 b @15: landing retarget b: frame 1 off the oracle by 1.309 px (got 63.73,127.01 200.00×40.00 want 65.04,127.65 200.00×40.00)
+
+K4:release×unmount@mid: I2 b @14: landing retarget b: frame 1 off the oracle by 1.309 px (got 63.73,127.01 200.00×40.00 want 65.04,127.65 200.00×40.00): expected [ …(7) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "it(\"SEQ-K4:release×c.class@mid: I2 b\", () => row(\"K4\", [[\"take\",\"b\"],[\"release\",\"b\",2],[\"f60\"],[\"capture\"],[\"c.class\",\"a\"],[\"flush\"]]))
++ // landing retarget b: frame 1 off the oracle by 1.309 px (got 63.73,127.70 200.00×40.00 want 65.04,128.34 200.00×40.00)
++ // replay: npx vitest run packages/layout/src/__tests__/sequence -t 'K4:release×c.class@mid'",
++   "K4:release×c.move@mid: I2 b @14: landing retarget b: frame 1 off the oracle by 1.309 px (got 63.73,127.01 200.00×40.00 want 65.04,127.65 200.00×40.00)",
++   "it(\"SEQ-K4:release×take@mid: I8 b\", () => row(\"K4\", [[\"take\",\"b\"],[\"release\",\"b\",2],[\"f60\"],[\"take\",\"b\"]]))
++ // take velocity (-460.6, -193.9) ≠ drawn origin velocity (-370.5, -150.2) px/s
++ // replay: npx vitest run packages/layout/src/__tests__/sequence -t 'K4:release×take@mid'",
++   "K4:release×release@mid: I8 b @11: take velocity (-460.6, -193.9) ≠ drawn origin velocity (-370.5, -150.2) px/s",
++   "K4:release×exit@mid: I2 b @14: landing retarget b: frame 1 off the oracle by 1.309 px (got 63.73,127.01 200.00×40.00 want 65.04,127.65 200.00×40.00)",
++   "K4:release×mount@mid: I2 b @15: landing retarget b: frame 1 off the oracle by 1.309 px (got 63.73,127.01 200.00×40.00 want 65.04,127.65 200.00×40.00)",
++   "K4:release×unmount@mid: I2 b @14: landing retarget b: frame 1 off the oracle by 1.309 px (got 63.73,127.01 200.00×40.00 want 65.04,127.65 200.00×40.00)",
++ ]
+
+ ❯ layout/src/__tests__/sequence/suite.ts:136:41
+    134|             `[sequence] ${ctx} pairs: ${cases.length} cases, ${failure…
+    135|         )
+    136|         expect(rows, rows.join('\n\n')).toEqual([])
+       |                                         ^
+    137|     })
+    138|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/8]⎯
+
+ FAIL  layout/src/__tests__/sequence/seq_k4.test.ts > sequence K4 > K4: seeded sequences keep I1–I9 (ANI_SEQUENCE_SEEDS)
+AssertionError: it("SEQ-K4:seed=43: I8 a", () => row("K4", [["capture"],["c.class","a"],["flush"],["f60"],["take","a"]]))
+// take velocity (0.0, 393.8) ≠ drawn origin velocity (0.0, 426.3) px/s
+// replay: ANI_SEQUENCE_SEED=43 npx vitest run packages/layout/src/__tests__/sequence
+
+it("SEQ-K4:seed=87: I2 b", () => row("K4", [["capture"],["c.class","x0"],["flush"],["f60"],["capture"],["c.class","x0"],["flush"]]))
+// re-plan b: frame 1 off the oracle by 3.020 px (got 0.00,103.55 200.00×40.00 want 0.00,100.53 200.00×40.00)
+// replay: ANI_SEQUENCE_SEED=87 npx vitest run packages/layout/src/__tests__/sequence
+
+K4:seed=195: I2 b @9: re-plan b: frame 1 off the oracle by 1.505 px (got 0.00,96.56 200.00×40.00 want 0.00,95.06 200.00×40.00): expected [ …(3) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "it(\"SEQ-K4:seed=43: I8 a\", () => row(\"K4\", [[\"capture\"],[\"c.class\",\"a\"],[\"flush\"],[\"f60\"],[\"take\",\"a\"]]))
++ // take velocity (0.0, 393.8) ≠ drawn origin velocity (0.0, 426.3) px/s
++ // replay: ANI_SEQUENCE_SEED=43 npx vitest run packages/layout/src/__tests__/sequence",
++   "it(\"SEQ-K4:seed=87: I2 b\", () => row(\"K4\", [[\"capture\"],[\"c.class\",\"x0\"],[\"flush\"],[\"f60\"],[\"capture\"],[\"c.class\",\"x0\"],[\"flush\"]]))
++ // re-plan b: frame 1 off the oracle by 3.020 px (got 0.00,103.55 200.00×40.00 want 0.00,100.53 200.00×40.00)
++ // replay: ANI_SEQUENCE_SEED=87 npx vitest run packages/layout/src/__tests__/sequence",
++   "K4:seed=195: I2 b @9: re-plan b: frame 1 off the oracle by 1.505 px (got 0.00,96.56 200.00×40.00 want 0.00,95.06 200.00×40.00)",
++ ]
+
+ ❯ layout/src/__tests__/sequence/suite.ts:152:41
+    150|             `[sequence] ${ctx} seeds: ${cases.length} cases, ${failure…
+    151|         )
+    152|         expect(rows, rows.join('\n\n')).toEqual([])
+       |                                         ^
+    153|     })
+    154| }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/8]⎯
+
+
+ Test Files  4 failed (4)
+      Tests  8 failed (8)
+   Start at  13:10:53
+   Duration  45.03s (transform 6.09s, setup 0ms, import 7.18s, tests 112.17s, environment 10.00s)
+

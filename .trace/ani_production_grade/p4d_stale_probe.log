@@ -1,0 +1,64 @@
+=== chromium ===
+PASS scratch_stale:Matrix (12442 ms)
+    
+plain | manual clock | no StrictMode | opened=true | mount=[[ANI_DEV_LAYOUT_NESTED_GROUP_OPTION] A nested LayoutGroup jo] | warnings=[] | diagnostics=[] | onSnap=[]
+plain | manual clock | StrictMode | opened=true | mount=[[ANI_DEV_LAYOUT_NESTED_GROUP_OPTION] A nested LayoutGroup jo] | warnings=[] | diagnostics=[] | onSnap=[]
+plain | real clock | no StrictMode | opened=true | mount=[] | warnings=[] | diagnostics=[] | onSnap=[]
+plain | real clock | StrictMode | opened=true | mount=[] | warnings=[] | diagnostics=[] | onSnap=[]
+flushSync | manual clock | no StrictMode | opened=true | mount=[[ANI_DEV_LAYOUT_NESTED_GROUP_OPTION] A nested LayoutGroup jo] | warnings=[[ANI_DEV_LAYOUT_STALE] no valid measurement of what was pres] | diagnostics=[capture-aged/snap/stale] | onSnap=[stale]
+flushSync | manual clock | StrictMode | opened=true | mount=[[ANI_DEV_LAYOUT_NESTED_GROUP_OPTION] A nested LayoutGroup jo] | warnings=[[ANI_DEV_LAYOUT_STALE] no valid measurement of what was pres] | diagnostics=[capture-aged/snap/stale] | onSnap=[stale]
+flushSync | real clock | no StrictMode | opened=true | mount=[] | warnings=[] | diagnostics=[] | onSnap=[]
+flushSync | real clock | StrictMode | opened=true | mount=[] | warnings=[] | diagnostics=[] | onSnap=[]
+real-ShiftF10 | manual clock | no StrictMode | opened=true | mount=[[ANI_DEV_LAYOUT_NESTED_GROUP_OPTION] A nested LayoutGroup jo] | warnings=[] | diagnostics=[] | onSnap=[]
+real-ShiftF10 | manual clock | StrictMode | opened=true | mount=[[ANI_DEV_LAYOUT_NESTED_GROUP_OPTION] A nested LayoutGroup jo] | warnings=[] | diagnostics=[] | onSnap=[]
+real-ShiftF10 | real clock | no StrictMode | opened=true | mount=[] | warnings=[] | diagnostics=[] | onSnap=[]
+real-ShiftF10 | real clock | StrictMode | opened=true | mount=[] | warnings=[] | diagnostics=[] | onSnap=[]
+real-ContextMenu | manual clock | no StrictMode | opened=true | mount=[[ANI_DEV_LAYOUT_NESTED_GROUP_OPTION] A nested LayoutGroup jo] | warnings=[] | diagnostics=[] | onSnap=[]
+real-ContextMenu | manual clock | StrictMode | opened=true | mount=[[ANI_DEV_LAYOUT_NESTED_GROUP_OPTION] A nested LayoutGroup jo] | warnings=[] | diagnostics=[] | onSnap=[]
+real-ContextMenu | real clock | no StrictMode | opened=true | mount=[] | warnings=[] | diagnostics=[] | onSnap=[]
+real-ContextMenu | real clock | StrictMode | opened=true | mount=[] | warnings=[] | diagnostics=[] | onSnap=[]
+
+1 passed, 0 failed, 0 known failures, 0 skipped (13.0 s)
+=== webkit ===
+PASS scratch_stale:Matrix (12422 ms)
+    
+plain | manual clock | no StrictMode | opened=true | mount=[[ANI_DEV_LAYOUT_NESTED_GROUP_OPTION] A nested LayoutGroup jo] | warnings=[] | diagnostics=[] | onSnap=[]
+plain | manual clock | StrictMode | opened=true | mount=[[ANI_DEV_LAYOUT_NESTED_GROUP_OPTION] A nested LayoutGroup jo] | warnings=[] | diagnostics=[] | onSnap=[]
+plain | real clock | no StrictMode | opened=true | mount=[] | warnings=[] | diagnostics=[] | onSnap=[]
+plain | real clock | StrictMode | opened=true | mount=[] | warnings=[] | diagnostics=[] | onSnap=[]
+flushSync | manual clock | no StrictMode | opened=true | mount=[[ANI_DEV_LAYOUT_NESTED_GROUP_OPTION] A nested LayoutGroup jo] | warnings=[[ANI_DEV_LAYOUT_STALE] no valid measurement of what was pres] | diagnostics=[capture-aged/snap/stale] | onSnap=[stale]
+flushSync | manual clock | StrictMode | opened=true | mount=[[ANI_DEV_LAYOUT_NESTED_GROUP_OPTION] A nested LayoutGroup jo] | warnings=[[ANI_DEV_LAYOUT_STALE] no valid measurement of what was pres] | diagnostics=[capture-aged/snap/stale] | onSnap=[stale]
+flushSync | real clock | no StrictMode | opened=true | mount=[] | warnings=[] | diagnostics=[] | onSnap=[]
+flushSync | real clock | StrictMode | opened=true | mount=[] | warnings=[] | diagnostics=[] | onSnap=[]
+real-ShiftF10 | manual clock | no StrictMode | opened=true | mount=[[ANI_DEV_LAYOUT_NESTED_GROUP_OPTION] A nested LayoutGroup jo] | warnings=[] | diagnostics=[] | onSnap=[]
+real-ShiftF10 | manual clock | StrictMode | opened=true | mount=[[ANI_DEV_LAYOUT_NESTED_GROUP_OPTION] A nested LayoutGroup jo] | warnings=[] | diagnostics=[] | onSnap=[]
+real-ShiftF10 | real clock | no StrictMode | opened=true | mount=[] | warnings=[] | diagnostics=[] | onSnap=[]
+real-ShiftF10 | real clock | StrictMode | opened=true | mount=[] | warnings=[] | diagnostics=[] | onSnap=[]
+real-ContextMenu | manual clock | no StrictMode | opened=true | mount=[[ANI_DEV_LAYOUT_NESTED_GROUP_OPTION] A nested LayoutGroup jo] | warnings=[] | diagnostics=[] | onSnap=[]
+real-ContextMenu | manual clock | StrictMode | opened=true | mount=[[ANI_DEV_LAYOUT_NESTED_GROUP_OPTION] A nested LayoutGroup jo] | warnings=[] | diagnostics=[] | onSnap=[]
+real-ContextMenu | real clock | no StrictMode | opened=true | mount=[] | warnings=[] | diagnostics=[] | onSnap=[]
+real-ContextMenu | real clock | StrictMode | opened=true | mount=[] | warnings=[] | diagnostics=[] | onSnap=[]
+
+1 passed, 0 failed, 0 known failures, 0 skipped (13.1 s)
+=== chromium (with yield variants) ===
+plain+yield-before-first-frame | manual clock | no StrictMode | opened=true | mount=[[ANI_DEV_LAYOUT_NESTED_GROUP_OPTION] A nested LayoutGroup jo] | warnings=[] | diagnostics=[] | onSnap=[]
+flushSync+yield-before-first-frame | manual clock | no StrictMode | opened=true | mount=[[ANI_DEV_LAYOUT_NESTED_GROUP_OPTION] A nested LayoutGroup jo] | warnings=[] | diagnostics=[] | onSnap=[]
+1 passed, 0 failed, 0 known failures, 0 skipped (13.2 s)
+=== webkit (with yield variants) ===
+plain+yield-before-first-frame | manual clock | no StrictMode | opened=true | mount=[[ANI_DEV_LAYOUT_NESTED_GROUP_OPTION] A nested LayoutGroup jo] | warnings=[] | diagnostics=[] | onSnap=[]
+flushSync+yield-before-first-frame | manual clock | no StrictMode | opened=true | mount=[[ANI_DEV_LAYOUT_NESTED_GROUP_OPTION] A nested LayoutGroup jo] | warnings=[] | diagnostics=[] | onSnap=[]
+1 passed, 0 failed, 0 known failures, 0 skipped (13.7 s)
+
+=== verdict (see report) ===
+ANI_DEV_LAYOUT_STALE (diagnostic capture-aged/snap/stale, onSnap 'stale') appears ONLY for: flushSync(() => dispatchEvent(keydown)) AND a manual clock whose first frame runs in the same JS task, before the commit's microtask flush (identical in Chromium and WebKit, StrictMode or not).
+Plain dispatchEvent, real Playwright key press (Shift+F10 and ContextMenu), real rAF clock: no warning, no diagnostic, no snap.
+flushSync + manual clock, yielding (microtasks + macrotask) before the first mc.frame: no warning.
+Fixture note: the "mount" column's ANI_DEV_LAYOUT_NESTED_GROUP_OPTION in the manual-clock cells is from the scratch wrapper (outer LayoutGroup with clock + onSnap, the bed's own LayoutGroup nested with clock); unrelated.
+Scratch case file and the temporary run.ts patch (aniKey + module list) were removed; run.ts restored byte-identical (sha d0d95e41df33f82f99c28fa8076d3ce0dd0724cc).
+
+=== verdict ===
+ANI_DEV_LAYOUT_STALE (diagnostic capture-aged/snap/stale, onSnap 'stale') appears ONLY for: flushSync(() => dispatchEvent(keydown)) AND a manual clock whose first frame runs in the same JS task, before the commit's microtask flush (identical in Chromium and WebKit, StrictMode or not).
+Plain dispatchEvent, real Playwright key press (Shift+F10 and ContextMenu), real rAF clock: no warning, no diagnostic, no snap.
+flushSync + manual clock, yielding (microtasks + macrotask) before the first mc.frame: no warning.
+Fixture note: ANI_DEV_LAYOUT_NESTED_GROUP_OPTION in the manual-clock "mount" column comes from the scratch wrapper (outer LayoutGroup with clock + onSnap, the bed's own LayoutGroup nested with clock); unrelated to the bed.
+Scratch case file and the temporary run.ts patch (aniKey + module list) removed; run.ts restored.
