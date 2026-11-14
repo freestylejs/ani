@@ -57,6 +57,8 @@ pnpm test:browser --headed             # show the browser window
 pnpm test:browser --browser webkit     # chromium (default) | webkit | firefox
 pnpm test:browser --build production   # production defines (proxy tier)
 pnpm test:browser --coverage           # layout engine coverage; a full run gates it (Chromium)
+# the nightly Firefox gate (§11.4 S2); every other Firefox case is advisory
+pnpm test:browser --browser firefox --case 'layout_meas:L_MEAS_14' --case 'layout_meas:L_MEAS_14_CLASSIC'
 ```
 
 `--case <glob>` is repeatable; `*` and `?` are the wildcards, and a glob
