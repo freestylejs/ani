@@ -1739,3 +1739,74 @@ describe('solve: reduced motion { maxDuration } on a spring (§9.4)', () => {
         expect(timeoutCount).toBeGreaterThan(10)
     })
 })
+
+describe('solve: reduced-motion spring with an anchor offset velocity (§9.4, §5.6)', () => {
+    // §9.4 / the grid rule: the largest factor that fits, "first carrying the
+    // velocity, then from rest". An anchored node's offset channels carry
+    // their own velocity (§5.6) and count in the settle like the origin
+    // channels. The box is unchanged; only the anchor offset moves 0 -> 40.
+    const box = { x: 0, y: 0, w: 40, h: 40 }
+    const anchorWith = (vx: number): AnchorPath => ({
+        u: 0.5,
+        v: 0.5,
+        fromX: 0,
+        fromY: 0,
+        toX: 40,
+        toY: 0,
+        velocity: { x: vx, y: 0 },
+    })
+    const planned = (vx: number, max: number) => {
+        const base = resolveMotion([
+            { type: 'spring', duration: 0.5, bounce: 0 },
+        ])
+        const motion = { ...base, maxDuration: max } as typeof base
+        return createTrack(
+            box,
+            box,
+            null,
+            0,
+            0,
+            true,
+            motion,
+            anchorWith(vx)
+        )
+    }
+
+    it('carries the anchor velocity when a grid factor fits with it, and the settle is within maxDuration', () => {
+        const vx = -5e6
+        const max = 0.2
+        const oracle = reducedSpringOracle(0.5, 0, 0, max, [
+            { x0: -40, v0: vx },
+            { x0: 0, v0: 0 },
+        ])
+        expect(typeof oracle).toBe('object')
+        if (typeof oracle === 'string') return
+        expect(oracle.carry).toBe(true)
+        const track = planned(vx, max)
+        expect(track.anchor?.seedX).toBe(vx)
+        expect(track.anchor?.seedY).toBe(0)
+        expect(track.law.kind).toBe('spring')
+        if (track.law.kind !== 'spring') return
+        expect(track.law.duration).toBeCloseTo(oracle.duration, 12)
+        expect(track.law.settle).toBeCloseTo(oracle.settle, 9)
+        expect(track.law.settle).toBeLessThanOrEqual(max)
+    })
+
+    it('falls back to a pass from rest (seed 0) when no factor fits with the anchor velocity, and still fits maxDuration', () => {
+        const vx = -5e6
+        const max = 0.12
+        const oracle = reducedSpringOracle(0.5, 0, 0, max, [
+            { x0: -40, v0: vx },
+            { x0: 0, v0: 0 },
+        ])
+        expect(typeof oracle).toBe('object')
+        if (typeof oracle === 'string') return
+        expect(oracle.carry).toBe(false)
+        const track = planned(vx, max)
+        expect(track.anchor?.seedX).toBe(0)
+        expect(track.anchor?.seedY).toBe(0)
+        if (track.law.kind !== 'spring') throw new Error('not a spring')
+        expect(track.law.settle).toBeCloseTo(oracle.settle, 9)
+        expect(track.law.settle).toBeLessThanOrEqual(max)
+    })
+})

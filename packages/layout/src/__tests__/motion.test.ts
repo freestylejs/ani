@@ -1,5 +1,5 @@
 import { isAniError, TimingFunction, timing } from '@freestylejs/ani-core'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
     clampMotion,
     curveOf,
@@ -15,6 +15,7 @@ import {
     validateMotionLayers,
     validateReducedMotion,
 } from '../motion'
+import { reducedLayoutMotion } from '../feature'
 
 /** e(τ) = √τ: an infinite initial slope no momentum term can cancel. */
 class SqrtTiming extends TimingFunction {
@@ -42,6 +43,8 @@ describe('motion: validation throws ANI_INVALID_OPTIONS synchronously', () => {
         ['empty layoutId', { layoutId: '' }],
         ['anchor outside 0..1', { layoutAnchor: { x: 1.2, y: 0 } }],
         ['anchor missing y', { layoutAnchor: { x: 0.5 } }],
+        ['motion that is not an object (§5.1, README Options)', { motion: 5 }],
+        ['layoutAnchor that is not an object (§5.6)', { layoutAnchor: 5 }],
         ['non-boolean crossfade', { layoutCrossfade: 'yes' }],
         ['non-boolean radius', { radius: 1 }],
         ['unknown option', { layoutRoot: true }],
@@ -447,5 +450,40 @@ describe('motion: the discriminated union (§5.1, L-SPRING-3)', () => {
     it('reduced motion { maxDuration } on a spring is applied per track at plan time', () => {
         const s = resolveMotion([{ type: 'spring', duration: 2 }])
         expect(clampMotion(s, 0.4)).toEqual({ ...s, maxDuration: 0.4 })
+    })
+})
+
+describe("reduced motion policy 'ignore' (§9.4, README Reduced motion: 'ignore' plays in full)", () => {
+    it("is 'none' whatever the clock or the media query says; 'jump' skips and { maxDuration } clamps when reduced", () => {
+        vi.stubGlobal('matchMedia', () => ({ matches: true }))
+        try {
+            expect(reducedLayoutMotion({ reducedMotion: true }, 'ignore')).toBe(
+                'none'
+            )
+            expect(reducedLayoutMotion(undefined, 'ignore')).toBe('none')
+            expect(reducedLayoutMotion({ reducedMotion: true }, 'jump')).toBe(
+                'skip'
+            )
+            expect(
+                reducedLayoutMotion(
+                    { reducedMotion: true },
+                    { maxDuration: 0.1 }
+                )
+            ).toBe('clamp')
+            // the media query alone reduces when the clock does not say so
+            expect(reducedLayoutMotion({ reducedMotion: false }, 'jump')).toBe(
+                'skip'
+            )
+        } finally {
+            vi.unstubAllGlobals()
+        }
+        vi.stubGlobal('matchMedia', () => ({ matches: false }))
+        try {
+            expect(reducedLayoutMotion({ reducedMotion: false }, 'jump')).toBe(
+                'none'
+            )
+        } finally {
+            vi.unstubAllGlobals()
+        }
     })
 })

@@ -2931,6 +2931,10 @@
             {
                 "vitest": "packages/layout/src/__tests__/capture.test.ts",
                 "name": "a throwing mutate discards the capture and rethrows"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/runtime.test.ts",
+                "name": "onDiagnostic validates its argument: a non-function throws ANI_INVALID_OPTIONS"
             }
         ],
         "fit": "direct"
@@ -3153,6 +3157,10 @@
             },
             {
                 "browser": "layout_ops:L_OPS_1"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/runtime.test.ts",
+                "name": "a scope whose snap() or resume() throws does not stop setMode reaching the other scopes; the error is rethrown asynchronously"
             }
         ],
         "fit": "direct"
@@ -3192,6 +3200,14 @@
             },
             {
                 "browser": "layout_ops:L_OPS_2"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/runtime.test.ts",
+                "name": "onSnap errors reach every listener, a listener that throws on callback-error does not stop the next, and the original error is rethrown asynchronously"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/runtime.test.ts",
+                "name": "with no listener an onSnap error is only rethrown asynchronously"
             }
         ],
         "fit": "direct"
@@ -4433,6 +4449,14 @@
             },
             {
                 "browser": "layout_spring:L_SPRING_4"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/solve.test.ts",
+                "name": "carries the anchor velocity when a grid factor fits with it, and the settle is within maxDuration"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/solve.test.ts",
+                "name": "falls back to a pass from rest (seed 0) when no factor fits with the anchor velocity, and still fits maxDuration"
             }
         ],
         "fit": "direct",
@@ -4446,6 +4470,14 @@
             {
                 "vitest": "packages/layout/src/__tests__/motion.test.ts",
                 "name": "reduced-motion policies"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/runtime.test.ts",
+                "name": "'ignore' plays in full although the clock reports reduced motion; the default 'jump' starts nothing"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/motion.test.ts",
+                "name": "is 'none' whatever the clock or the media query says; 'jump' skips and { maxDuration } clamps when reduced"
             }
         ],
         "fit": "topic"

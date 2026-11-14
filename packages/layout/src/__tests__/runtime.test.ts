@@ -10,6 +10,8 @@ import {
     hasDiagnosticListeners,
     type LayoutDiagnosticListener,
     layoutRuntime,
+    registerRuntimeScope,
+    reportCallbackError,
 } from '../runtime'
 import { createLayoutGroup } from '../scope'
 import type { LayoutDiagnostic, LayoutReport } from '../types'
@@ -530,5 +532,128 @@ describe('§7.2 layoutRuntime', () => {
         expect(thrown).toEqual([error])
         stop()
         group.dispose()
+    })
+})
+
+describe('§7.2 fault isolation: one failure never stops the others', () => {
+    const base = {
+        scope: 1,
+        run: null,
+        engine: 'raf' as const,
+        metrics: {
+            participants: 0,
+            rectReads: 0,
+            styleReads: 0,
+            springSettleMs: null,
+            movers: 0,
+            maxNodes: 300,
+        },
+    }
+
+    it('a scope whose snap() or resume() throws does not stop setMode reaching the other scopes; the error is rethrown asynchronously (§7.2 kill switch)', () => {
+        const calls: string[] = []
+        const boom = new Error('snap boom')
+        const failing = {
+            snap() {
+                calls.push('failing.snap')
+                throw boom
+            },
+            resume() {
+                calls.push('failing.resume')
+                throw boom
+            },
+        }
+        const healthy = {
+            snap: () => void calls.push('healthy.snap'),
+            resume: () => void calls.push('healthy.resume'),
+        }
+        const offs = [
+            registerRuntimeScope(failing),
+            registerRuntimeScope(healthy),
+        ]
+        try {
+            const snapped = captureAsyncThrows(() => {
+                layoutRuntime.setMode('snap')
+            })
+            expect(layoutRuntime.mode).toBe('snap')
+            expect(calls).toEqual(['failing.snap', 'healthy.snap'])
+            expect(snapped.thrown).toEqual([boom])
+            const resumed = captureAsyncThrows(() => {
+                layoutRuntime.setMode('animate')
+            })
+            expect(layoutRuntime.mode).toBe('animate')
+            expect(calls.slice(2)).toEqual(['failing.resume', 'healthy.resume'])
+            expect(resumed.thrown).toEqual([boom])
+        } finally {
+            for (const off of offs) off()
+        }
+    })
+
+    it('onSnap errors reach every listener, a listener that throws on callback-error does not stop the next, and the original error is rethrown asynchronously (§9.2)', () => {
+        const original = new Error('onSnap boom')
+        const nested = new Error('listener boom')
+        const seen: LayoutDiagnostic[] = []
+        stops.push(
+            layoutRuntime.onDiagnostic((event) => {
+                if (event.code === 'callback-error') throw nested
+            })
+        )
+        stops.push(layoutRuntime.onDiagnostic((event) => seen.push(event)))
+        const { thrown } = captureAsyncThrows(() =>
+            reportCallbackError(original, base)
+        )
+        expect(seen.map((e) => [e.code, e.error])).toEqual([
+            ['callback-error', original],
+        ])
+        expect(thrown).toEqual([nested, original])
+    })
+
+    it('with no listener an onSnap error is only rethrown asynchronously (§9.2)', () => {
+        const original = new Error('lonely boom')
+        const { thrown } = captureAsyncThrows(() =>
+            reportCallbackError(original, base)
+        )
+        expect(thrown).toEqual([original])
+    })
+
+    it('onDiagnostic validates its argument: a non-function throws ANI_INVALID_OPTIONS (§7.2, errors.mdx)', () => {
+        let code: unknown
+        try {
+            layoutRuntime.onDiagnostic(5 as never)
+        } catch (error) {
+            code = isAniError(error) ? error.code : 'not an AniError'
+        }
+        expect(code).toBe('ANI_INVALID_OPTIONS')
+    })
+})
+
+describe("§9.4 reduced motion policy 'ignore' on a group (README Reduced motion)", () => {
+    async function runWith(policy: 'ignore' | 'jump') {
+        const mc = createManualClock({ reducedMotion: true })
+        const group = createLayoutGroup({
+            clock: mc.clock,
+            motion,
+            reducedMotion: policy,
+        })
+        const a = element(0)
+        group.add(a)
+        group.capture()
+        model.place(a, box(120))
+        const run = group.flush()
+        mc.frames(2)
+        const tracks = group.stats.tracks
+        mc.frames(40)
+        const report = await run
+        group.dispose()
+        return { tracks, report }
+    }
+
+    it("'ignore' plays in full although the clock reports reduced motion; the default 'jump' starts nothing", async () => {
+        const played = await runWith('ignore')
+        expect(played.tracks).toBe(1)
+        expect(played.report.status).toBe('ended')
+        const jumped = await runWith('jump')
+        expect(jumped.tracks).toBe(0)
+        expect(jumped.report.status).toBe('reduced')
     })
 })

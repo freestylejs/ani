@@ -289,6 +289,49 @@ describe('react presence', () => {
         }
     })
 
+    it('a stale safeToRemove() is a no-op: a completion from an earlier exit does not release the current one; after unmount it does nothing (README usePresenceControl)', async () => {
+        vi.useFakeTimers()
+        const safes: (() => void)[] = []
+        function Content() {
+            const control = usePresenceControl({ maxExitMs: Infinity })
+            safes.push(control.safeToRemove)
+            return <div data-custom="true" />
+        }
+        function App({ show }: { show: boolean }) {
+            return (
+                <AnimatePresence initial={false}>
+                    {show && <Content key="custom" />}
+                </AnimatePresence>
+            )
+        }
+        const view = await mount(<App show={true} />)
+        try {
+            await view.rerender(<App show={false} />)
+            const firstExit = safes.at(-1)!
+            await view.rerender(<App show={true} />)
+            await view.rerender(<App show={false} />)
+            const secondExit = safes.at(-1)!
+            // the completion of the first exit is stale now: the child stays
+            await act(async () => {
+                firstExit()
+            })
+            expect(view.container.querySelector('[data-custom]')).not.toBeNull()
+            // the current one releases it
+            await act(async () => {
+                secondExit()
+            })
+            expect(view.container.querySelector('[data-custom]')).toBeNull()
+            // and once it is unmounted, every earlier completion is harmless
+            await act(async () => {
+                firstExit()
+                secondExit()
+            })
+            expect(view.container.querySelector('[data-custom]')).toBeNull()
+        } finally {
+            await view.unmount()
+        }
+    })
+
     it('returns motion.initial as SSR/first-enter style and clears it at rest', async () => {
         const motion = {
             present: { opacity: 1, translateY: 0 },

@@ -249,6 +249,17 @@ describe('pointer gesture: touch axis intent and slop', () => {
         expect(log.cancels.map(([, r]) => r)).toEqual(['axis', 'axis'])
     })
 
+    it('a cross-axis release with no intervening move cancels with axis and never calls onEnd (README: moving across first cancels with axis)', () => {
+        gesture.update(handlers({ axis: 'x' }))
+        down(100, 100, 100, touch)
+        up(100, 100 + TOUCH_SLOP * 5, 116, touch)
+        expect(log.cancels.map(([, r]) => r)).toEqual(['axis'])
+        expect(log.ends).toHaveLength(0)
+        expect(log.moves).toHaveLength(0)
+        expect(gesture.active).toBe(false)
+        expect(captures.has(element)).toBe(false)
+    })
+
     it('the axis applies to touch only', () => {
         gesture.update(handlers({ axis: 'x' }))
         down(100, 100, 100)
