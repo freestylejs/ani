@@ -133,11 +133,16 @@ function harness(options: Parameters<typeof createLayoutGroup>[0] = {}) {
     }
 }
 
-function invalid(action: () => void, label: string): void {
+function invalid(
+    action: () => void,
+    label: string,
+    kind?: ErrorConstructor
+): void {
     try {
         action()
     } catch (error) {
         expect(isAniError(error), label).toBe(true)
+        if (kind) expect(error, label).toBeInstanceOf(kind)
         expect((error as { code?: string }).code, label).toBe(
             'ANI_INVALID_OPTIONS'
         )
@@ -291,10 +296,28 @@ describe('D1: public drive surface and take preconditions (§5.10)', () => {
         await h.group.flush()
         const handle = h.group.take(a)
         expect(handle.velocity).toEqual({ x: 0, y: 0 })
-        invalid(() => handle.move({ x: Number.NaN, y: 0 }), 'NaN move')
+        // errors.mdx: a non-finite number is a RangeError, a wrong type a
+        // TypeError
+        invalid(
+            () => handle.move({ x: Number.NaN, y: 0 }),
+            'NaN move',
+            RangeError
+        )
         invalid(
             () => handle.release({ x: 0, y: Number.POSITIVE_INFINITY }),
-            'infinite release'
+            'infinite release',
+            RangeError
+        )
+        invalid(
+            () => handle.move({ x: '1', y: 0 } as never),
+            'string move',
+            TypeError
+        )
+        invalid(() => handle.move(null as never), 'null move', TypeError)
+        invalid(
+            () => handle.release(5 as never),
+            'non-object release',
+            TypeError
         )
         expect(handle.state).toBe('held')
         handle.move({ x: 10, y: 20 })

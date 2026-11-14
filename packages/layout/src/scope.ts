@@ -97,6 +97,7 @@ import {
 import {
     assertKeys,
     clampMotion,
+    invalidNumber,
     invalidOptions,
     type LayoutMotion,
     type LayoutOptions,
@@ -917,11 +918,11 @@ function validateGroupOptions(options: unknown): void {
             !Number.isFinite(threshold) ||
             threshold < 0)
     ) {
-        throw invalidOptions(
-            'range',
+        throw invalidNumber(
             DEV
                 ? `threshold must be a finite number of px >= 0, received ${String(threshold)}.`
-                : ''
+                : '',
+            threshold
         )
     }
     const maxNodes = value.maxNodes
@@ -931,11 +932,11 @@ function validateGroupOptions(options: unknown): void {
             !Number.isInteger(maxNodes) ||
             maxNodes < 0)
     ) {
-        throw invalidOptions(
-            'range',
+        throw invalidNumber(
             DEV
                 ? `maxNodes must be an integer >= 0, received ${String(maxNodes)}.`
-                : ''
+                : '',
+            maxNodes
         )
     }
     const maxParticipants = value.maxParticipants
@@ -945,11 +946,11 @@ function validateGroupOptions(options: unknown): void {
             !Number.isInteger(maxParticipants) ||
             maxParticipants < 0)
     ) {
-        throw invalidOptions(
-            'range',
+        throw invalidNumber(
             DEV
                 ? `maxParticipants must be an integer >= 0, received ${String(maxParticipants)}.`
-                : ''
+                : '',
+            maxParticipants
         )
     }
     const retain = value.retain
@@ -957,11 +958,11 @@ function validateGroupOptions(options: unknown): void {
         retain !== undefined &&
         (typeof retain !== 'number' || Number.isNaN(retain) || retain < 0)
     ) {
-        throw invalidOptions(
-            'range',
+        throw invalidNumber(
             DEV
                 ? `retain must be a number of seconds >= 0, received ${String(retain)}.`
-                : ''
+                : '',
+            retain
         )
     }
     if (value.onSnap !== undefined && typeof value.onSnap !== 'function') {
@@ -3524,17 +3525,22 @@ export function createLayoutGroup(
         value: LayoutDriveVector | undefined,
         label: string
     ): void {
+        if (typeof value !== 'object' || value === null) {
+            throw invalidOptions(
+                'type',
+                DEV ? `${label} must be a finite { x, y } vector.` : ''
+            )
+        }
         if (
-            !value ||
-            typeof value !== 'object' ||
             typeof value.x !== 'number' ||
             typeof value.y !== 'number' ||
             !Number.isFinite(value.x) ||
             !Number.isFinite(value.y)
         ) {
-            throw invalidOptions(
-                'range',
-                DEV ? `${label} must be a finite { x, y } vector.` : ''
+            throw invalidNumber(
+                DEV ? `${label} must be a finite { x, y } vector.` : '',
+                value.x,
+                value.y
             )
         }
     }

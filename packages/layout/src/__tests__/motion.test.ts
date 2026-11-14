@@ -1,5 +1,6 @@
 import { isAniError, TimingFunction, timing } from '@freestylejs/ani-core'
 import { describe, expect, it, vi } from 'vitest'
+import { reducedLayoutMotion } from '../feature'
 import {
     clampMotion,
     curveOf,
@@ -15,7 +16,6 @@ import {
     validateMotionLayers,
     validateReducedMotion,
 } from '../motion'
-import { reducedLayoutMotion } from '../feature'
 
 /** e(τ) = √τ: an infinite initial slope no momentum term can cancel. */
 class SqrtTiming extends TimingFunction {
@@ -123,6 +123,56 @@ describe('motion: validation throws ANI_INVALID_OPTIONS synchronously', () => {
         expect(code(() => validateReducedMotion('skip'))).toBe(
             'ANI_INVALID_OPTIONS'
         )
+    })
+})
+
+// errors.mdx: a wrong type is a TypeError, a number out of range a RangeError
+// (the rule of core's numericError, here `invalidNumber`)
+describe('motion: numeric options follow the error-class rule', () => {
+    function kind(fn: () => unknown): string | null {
+        try {
+            fn()
+            return null
+        } catch (error) {
+            return `${(error as Error).constructor.name} ${isAniError(error) ? error.code : ''}`
+        }
+    }
+    const T = 'TypeError ANI_INVALID_OPTIONS'
+    const R = 'RangeError ANI_INVALID_OPTIONS'
+
+    it.each([
+        ['duration -1', { motion: { duration: -1 } }, R],
+        ['duration NaN', { motion: { duration: Number.NaN } }, R],
+        ["duration '1'", { motion: { duration: '1' } }, T],
+        ['delay Infinity', { motion: { delay: Number.POSITIVE_INFINITY } }, R],
+        ["delay '0.1'", { motion: { delay: '0.1' } }, T],
+        ['bounce 1', { motion: { type: 'spring', bounce: 1 } }, R],
+        ['bounce NaN', { motion: { type: 'spring', bounce: Number.NaN } }, R],
+        ["bounce '0.2'", { motion: { type: 'spring', bounce: '0.2' } }, T],
+        ['anchor x 1.2', { layoutAnchor: { x: 1.2, y: 0 } }, R],
+        ['anchor y NaN', { layoutAnchor: { x: 0, y: Number.NaN } }, R],
+        ["anchor x '0.5'", { layoutAnchor: { x: '0.5', y: 0 } }, T],
+        ['anchor missing y', { layoutAnchor: { x: 0.5 } }, T],
+    ])('%s', (_, value, expected) => {
+        expect(kind(() => validateLayoutOptions(value))).toBe(expected)
+    })
+
+    it.each([
+        ['maxDuration 0', { maxDuration: 0 }, R],
+        ['maxDuration -1', { maxDuration: -1 }, R],
+        ['maxDuration Infinity', { maxDuration: Number.POSITIVE_INFINITY }, R],
+        ["maxDuration '0.2'", { maxDuration: '0.2' }, T],
+        ['maxDuration missing', {}, T],
+        ["policy 'skip'", 'skip', T],
+        ['policy 5', 5, T],
+    ])('reducedMotion %s', (_, policy, expected) => {
+        expect(kind(() => validateReducedMotion(policy))).toBe(expected)
+    })
+
+    it('allowZero still accepts maxDuration 0', () => {
+        expect(validateReducedMotion({ maxDuration: 0 }, true)).toEqual({
+            maxDuration: 0,
+        })
     })
 })
 
