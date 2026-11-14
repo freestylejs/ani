@@ -3518,8 +3518,10 @@ export function createLayoutGroup(
             }
             const sizeMoved = last !== null && !hold.size.near(rect.w, rect.h)
             // a re-layout that moves the box at its size (as the held read
-            // takes it): the release lands at the new A
-            const layoutMoved = dx !== 0 || dy !== 0
+            // takes it): the release lands at the new A. Under an open
+            // capture that re-layout is the commit's, which the flush adopts
+            // and retargets the landing to (§5.10 "Commit before release")
+            const layoutMoved = capture === null && (dx !== 0 || dy !== 0)
             const layoutDelta = Math.max(
                 Math.abs(rect.w - g.a.w),
                 Math.abs(rect.h - g.a.h)

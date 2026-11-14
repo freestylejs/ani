@@ -167,6 +167,32 @@ describe('held rebase and release origin (§5.10)', () => {
         group.dispose()
     })
 
+    it('under an open capture the same re-layout is left to the flush, which retargets the landing (F14, §5.10)', async () => {
+        const mc = createManualClock()
+        const group = createLayoutGroup({ clock: mc.clock, motion })
+        const el = element({ x: 0, y: 100, w: 100, h: 40 })
+        group.add(el)
+        group.capture()
+        await group.flush()
+        const handle = group.take(el)
+        handle.move({ x: 0, y: 20 })
+        mc.frame(16)
+        expect(y(el)).toBeCloseTo(120, 6)
+        // a commit in progress: captured, mutated, released, then flushed
+        group.capture()
+        model.place(el, { x: 0, y: 160, w: 100, h: 40 })
+        const done = handle.cancel()
+        void group.flush()
+        await expect(done).resolves.toBe('interrupted')
+        // the retargeted landing starts where the held frame painted it
+        mc.frame(16)
+        expect(y(el)).toBeGreaterThan(120 - 1e-6)
+        expect(y(el)).toBeLessThan(130)
+        mc.frames(60)
+        expect(y(el)).toBeCloseTo(160, 6)
+        group.dispose()
+    })
+
     it('H18-F: the held frame after a flush-covered reorder reads one rect and no support pair/style', async () => {
         const mc = createManualClock()
         const group = createLayoutGroup({ clock: mc.clock, motion })
