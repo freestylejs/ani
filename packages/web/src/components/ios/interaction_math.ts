@@ -126,3 +126,135 @@ export function layoutSpring(
         bounce: zeta <= 1 ? 1 - zeta : 1 / zeta - 1,
     }
 }
+
+/**
+ * The Messages bed's touch-and-hold policy (product policy, not a platform
+ * constant): a press that stays within `slopPx` for `delayMs` opens the menu;
+ * moving past the slop first makes it a drag of something else.
+ */
+export const LONG_PRESS = { delayMs: 450, slopPx: 8 } as const
+
+export type LongPressState = 'pending' | 'ready' | 'cancelled'
+
+export function longPress(
+    elapsedMs: number,
+    distance: number,
+    policy: { readonly delayMs: number; readonly slopPx: number } = LONG_PRESS
+): LongPressState {
+    if (
+        ![elapsedMs, distance, policy.delayMs, policy.slopPx].every(
+            Number.isFinite
+        )
+    ) {
+        throw new RangeError('Long press needs finite time and distance.')
+    }
+    if (
+        elapsedMs < 0 ||
+        distance < 0 ||
+        policy.delayMs <= 0 ||
+        policy.slopPx < 0
+    ) {
+        throw new RangeError(
+            'Long press time, distance and policy must not be negative.'
+        )
+    }
+    if (distance > policy.slopPx) return 'cancelled'
+    return elapsedMs >= policy.delayMs ? 'ready' : 'pending'
+}
+
+export interface MenuRect {
+    readonly x: number
+    readonly y: number
+    readonly w: number
+    readonly h: number
+}
+
+/** The index of the item whose rect holds the point, or -1 (a drag across a menu). */
+export function menuItemAt(
+    rects: readonly MenuRect[],
+    x: number,
+    y: number
+): number {
+    if (![x, y].every(Number.isFinite)) {
+        throw new RangeError('A menu hit test needs a finite point.')
+    }
+    return rects.findIndex(
+        (r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
+    )
+}
+
+export type MenuKey =
+    | 'ArrowDown'
+    | 'ArrowUp'
+    | 'ArrowRight'
+    | 'ArrowLeft'
+    | 'Home'
+    | 'End'
+
+/**
+ * The item a menu key moves to. `from` is the current index or -1 for none:
+ * Down/Right from none reaches the first item, Up/Left from none the last;
+ * stepping past either end wraps.
+ */
+export function menuStep(from: number, count: number, key: MenuKey): number {
+    if (
+        !Number.isInteger(from) ||
+        !Number.isInteger(count) ||
+        count <= 0 ||
+        from < -1 ||
+        from >= count
+    ) {
+        throw new RangeError(
+            'A menu step needs an index within a non-empty menu.'
+        )
+    }
+    if (key === 'Home') return 0
+    if (key === 'End') return count - 1
+    const forward = key === 'ArrowDown' || key === 'ArrowRight'
+    if (from === -1) return forward ? 0 : count - 1
+    return (from + (forward ? 1 : count - 1)) % count
+}
+
+/**
+ * Where the lifted bubble and its two attachments sit in the stage: the bubble
+ * keeps its place unless the reaction bar above and the action menu below
+ * would leave the stage, in which case the whole group slides to fit. All
+ * numbers are stage pixels; `top`s are the boxes' top edges.
+ */
+export function menuPlacement(
+    bubble: MenuRect,
+    stage: { readonly w: number; readonly h: number },
+    barH: number,
+    menuH: number,
+    gap = 8,
+    margin = 12
+): { readonly top: number; readonly barTop: number; readonly menuTop: number } {
+    const finite = [
+        bubble.x,
+        bubble.y,
+        bubble.w,
+        bubble.h,
+        stage.w,
+        stage.h,
+        barH,
+        menuH,
+        gap,
+        margin,
+    ]
+    if (
+        !finite.every(Number.isFinite) ||
+        bubble.h <= 0 ||
+        stage.h <= 0 ||
+        barH < 0 ||
+        menuH < 0
+    ) {
+        throw new RangeError('Invalid menu placement bounds.')
+    }
+    const above = barH + gap
+    const below = gap + menuH
+    const min = margin + above
+    const max = stage.h - margin - below - bubble.h
+    // a stage too short for the group keeps the bar on screen first
+    const top = max < min ? min : Math.min(Math.max(bubble.y, min), max)
+    return { top, barTop: top - above, menuTop: top + bubble.h + gap }
+}

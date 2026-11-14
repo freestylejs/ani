@@ -25,6 +25,7 @@ import { createElement as h, type ReactNode, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
+import { IosMessagesMenu } from '../../../packages/web/src/components/ios/ios_messages_menu'
 import { macrotask, microtasks, mountRoot } from './layout_frames'
 
 const DOCS = 'https://ani.freestylejs.dev/docs/errors#'
@@ -631,6 +632,50 @@ export async function TickingTextInFixedBox(): Promise<string> {
             await settle(mc)
             expectLogs(logged, [uncaptured('li')], 'width change (control)')
             return '12 ticks: no warning; control warned once'
+        }
+    )
+}
+
+/**
+ * The Messages context menu (4.D): the lifted bubble is a layout participant
+ * and the menu items beside it change highlight (a data attribute and a
+ * background) on every pointer or arrow step. Those are paint-only React
+ * commits: the check measures and finds no box moved. The positive control is
+ * an authored width change of the lifted participant from no commit.
+ */
+export async function MessagesHighlightIsPaintOnly(): Promise<string> {
+    return row(
+        (clock) => h(IosMessagesMenu, { clock }),
+        async (host, mc, logged) => {
+            const bubble = q(host, '[data-message-bubble="m3"]')
+            bubble.focus()
+            bubble.dispatchEvent(
+                new KeyboardEvent('keydown', {
+                    key: 'ContextMenu',
+                    bubbles: true,
+                    cancelable: true,
+                })
+            )
+            await settle(mc, 40)
+            expectLogs(logged, [], 'open')
+            const sheet = q(host, '[data-messages-sheet]')
+            const items = [
+                ...sheet.querySelectorAll<HTMLElement>('[data-menu-item]'),
+            ]
+            let highlighted = 0
+            for (const item of items) {
+                item.focus()
+                await settle(mc, 1)
+                if (item.hasAttribute('data-highlighted')) highlighted++
+            }
+            if (highlighted !== items.length)
+                throw new Error(`${highlighted} of ${items.length} highlighted`)
+            expectLogs(logged, [], 'highlight sweep')
+            // positive control: a box change of the lifted participant, no commit
+            q(sheet, '[data-message-lifted]').style.width = '300px'
+            await settle(mc)
+            expectLogs(logged, [uncaptured('div')], 'width change (control)')
+            return `${items.length}-step highlight sweep: no warning; control warned once`
         }
     )
 }
