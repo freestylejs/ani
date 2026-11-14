@@ -315,9 +315,10 @@ export function targets(world: World, op: OpName): string[] {
     const top = ps.filter((p) => p.spec.parent === null)
     switch (op) {
         case 'c.bare':
-            // R-D: an author's uncaptured width change of a resting, unheld
-            // leaf, outside any capture, under the live runtime: the §7.5
-            // check must report it (exactly once per participant)
+            // R-D: an author's uncaptured width change of an unheld leaf
+            // (resting or moving, §11.3), outside any capture, under the
+            // live runtime: the §7.5 check must report it (exactly once per
+            // participant)
             // the kill switch drops the check's baselines until a flush
             if (world.mode !== 'animate' || world.capture || world.unbaselined)
                 return []
