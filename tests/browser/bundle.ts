@@ -7,21 +7,25 @@ import { type BuildOptions, build, type Plugin, transform } from 'esbuild'
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url))
 
 // The packages are always bundled from source, so no build step is needed.
-const ALIAS: Record<string, string> = {
-    '@freestylejs/ani-core/testing': join(
-        REPO_ROOT,
-        'packages/core/src/testing/index.ts'
-    ),
-    '@freestylejs/ani-core': join(REPO_ROOT, 'packages/core/src/index.ts'),
-    '@freestylejs/ani-layout': join(REPO_ROOT, 'packages/layout/src/index.ts'),
-    '@freestylejs/ani-react': join(REPO_ROOT, 'packages/react/src/index.ts'),
-    '@freestylejs/ani-react/layout': join(
-        REPO_ROOT,
-        'packages/react/src/layout/index.ts'
-    ),
-    '@freestylejs/ani-vue': join(REPO_ROOT, 'packages/vue/src/index.ts'),
-    '@freestylejs/ani-solid': join(REPO_ROOT, 'packages/solid/src/index.ts'),
-    '@freestylejs/ani-svelte': join(REPO_ROOT, 'packages/svelte/src/index.ts'),
+// `root` is the repository whose sources are bundled (bench/perf builds a
+// merge-base checkout's packages with the head's page module).
+function aliases(root: string): Record<string, string> {
+    return {
+        '@freestylejs/ani-core/testing': join(
+            root,
+            'packages/core/src/testing/index.ts'
+        ),
+        '@freestylejs/ani-core': join(root, 'packages/core/src/index.ts'),
+        '@freestylejs/ani-layout': join(root, 'packages/layout/src/index.ts'),
+        '@freestylejs/ani-react': join(root, 'packages/react/src/index.ts'),
+        '@freestylejs/ani-react/layout': join(
+            root,
+            'packages/react/src/layout/index.ts'
+        ),
+        '@freestylejs/ani-vue': join(root, 'packages/vue/src/index.ts'),
+        '@freestylejs/ani-solid': join(root, 'packages/solid/src/index.ts'),
+        '@freestylejs/ani-svelte': join(root, 'packages/svelte/src/index.ts'),
+    }
 }
 
 export type BrowserBuildMode = 'development' | 'production'
@@ -87,6 +91,8 @@ export interface BrowserVariant {
     readonly react18?: boolean
     readonly compiler?: boolean
     readonly mode?: BrowserBuildMode
+    /** Repository root of the bundled `packages/*\/src` (default: this checkout). */
+    readonly root?: string
 }
 
 const REACT_18_ALIAS: Record<string, string> = {
@@ -136,7 +142,7 @@ async function bundle(
     variant: BrowserVariant = {}
 ): Promise<string> {
     const consumer = packedConsumer()
-    const sources = consumer ? {} : ALIAS
+    const sources = consumer ? {} : aliases(variant.root ?? REPO_ROOT)
     const result = await build({
         bundle: true,
         write: false,

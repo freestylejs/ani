@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    # nightly property sweep (the `property-nightly` job only)
+    # nightly: the property sweep (`property-nightly`) and Firefox (`firefox-nightly`)
     - cron: '17 3 * * *'
 
 concurrency:
@@ -43,6 +43,13 @@ jobs:
       #   -> test:bench-layout -> test:browser-harness -> test:release
       - name: Verify
         run: pnpm test:ci
+
+      # bench/perf: the decision rules (scale envelope, A/B gate) and the published
+      # scale curve, which must keep the default maxNodes within its throttled budget
+      - name: Layout perf bench rules
+        run: |
+          pnpm exec tsc -p bench/perf/tsconfig.json --noEmit
+          node --test bench/perf/*.test.ts
 
       # react >= 18 is a supported peer: the react package's tests on 18.3.1 too
       - name: React 18.3
@@ -205,3 +212,50 @@ jobs:
 
       - name: Layout sequence tests (10 000 seeds)
         run: pnpm exec vitest run packages/layout/src/__tests__/sequence packages/react/src/layout/__tests__/seq_react.test.tsx
+
+  # Firefox (decision Q-F): the §11.4 S2 rows (the scroll-anchoring fallback,
+  # layout_meas L-MEAS-14 and its classic-scrollbar variant) fail the nightly;
+  # every other Firefox result is reported, not gating.
+  firefox-nightly:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        name: Checkout
+
+      - uses: pnpm/action-setup@v4
+        name: Setup PNPM
+        with:
+          # version comes from the `packageManager` field
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        name: Setup Node.js
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # L_MEAS_14_CLASSIC runs a headed Firefox with classic scrollbars on a
+      # virtual display that the runner opens with Xvfb (tests/browser/run.ts)
+      - name: Install Firefox and Xvfb
+        run: |
+          pnpm exec playwright install --with-deps firefox
+          sudo apt-get install -y xvfb
+
+      - name: Firefox S2 anchoring rows (gating)
+        run: pnpm test:browser --browser firefox --case 'layout_meas:L_MEAS_14' --case 'layout_meas:L_MEAS_14_CLASSIC'
+
+      - name: Firefox, every case (advisory)
+        continue-on-error: true
+        run: pnpm test:browser --browser firefox 2>&1 | tee firefox-advisory.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: firefox-advisory
+          path: firefox-advisory.log
+          if-no-files-found: ignore
