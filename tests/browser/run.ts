@@ -731,7 +731,9 @@ async function main(): Promise<number> {
             [
                 'qualification provenance',
                 `revision=${sourceIdentity ?? 'unavailable'}`,
-                'artifact=tests/browser source bundle',
+                process.env.ANI_PACKED_CONSUMER
+                    ? `artifact=packed tarballs installed in ${process.env.ANI_PACKED_CONSUMER}`
+                    : 'artifact=tests/browser source bundle',
                 `mode=${options.build}`,
                 `browser=${options.browser} ${browser.version()}`,
                 `os=${platform()} ${arch()}`,

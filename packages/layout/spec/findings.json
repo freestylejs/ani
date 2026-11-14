@@ -97,8 +97,8 @@
         "detail": "§7.3: \"The entry carries the 'use client' directive in both its ESM and CJS builds (a release assertion)\". packages/react/tsup.config.ts adds the banner, but tests/release/contract.test.ts has no assertion on the built ESM and CJS entries.",
         "owner": "3.D (H-mid)",
         "rules": ["§7.3-11"],
-        "status": "open",
-        "ruling": "2026-11-14: the packed-artifact gate asserts the 'use client' directive at the head of every React entry in both the ESM and CJS builds."
+        "status": "resolved",
+        "ruling": "2026-11-14: 3.D - the packed-artifact gate (tests/release/artifacts.test.ts, job `artifacts` of test.yml) asserts the 'use client' directive at the head of ani-react's layout entry in the installed tarball, ESM and CJS, production and dev builds; a mutant that strips it fails the check. §7.3-11 maps to that row."
     },
     {
         "id": "F-10",

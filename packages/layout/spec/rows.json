@@ -3336,8 +3336,15 @@
         "id": "§7.3-11",
         "section": "7.3",
         "quote": "The entry carries the `'use client'` directive in both its ESM and CJS builds (a release assertion).",
-        "rows": [],
-        "note": "finding F-09"
+        "rows": [
+            {
+                "vitest": "tests/release/artifacts.test.ts",
+                "name": "F-09: the 'use client' directive heads the React layout entry in every build"
+            }
+        ],
+        "note": "packed-artifact gate (3.D, node:test): the directive heads dist/layout.{js,cjs} and dist/dev/layout.{js,cjs} of the installed tarball",
+        "fit": "direct",
+        "mutation": ".trace/ani_production_grade/p3d_artifact_mutants.log:3"
     },
     {
         "id": "§7.4-01",

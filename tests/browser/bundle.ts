@@ -26,6 +26,48 @@ const ALIAS: Record<string, string> = {
 
 export type BrowserBuildMode = 'development' | 'production'
 
+/**
+ * Packed-artifact mode (production-grade task 3.D): when `ANI_PACKED_CONSUMER`
+ * names a consumer project that has the packed tarballs installed, every
+ * `@freestylejs/ani-*` import resolves through that project's `node_modules`
+ * and the packages' `exports`, so a page runs the published files and not
+ * `src`. React and the other framework peers always come from the repository,
+ * so a page loads exactly one copy of each.
+ */
+export function packedConsumer(): string | null {
+    return process.env.ANI_PACKED_CONSUMER ?? null
+}
+
+export function packedPlugin(consumer: string): Plugin {
+    return {
+        name: 'packed-artifacts',
+        setup(builder) {
+            builder.onResolve(
+                { filter: /^@freestylejs\/ani-[a-z]+(\/.*)?$/ },
+                (args) => {
+                    if (args.pluginData === 'packed') return undefined
+                    return builder.resolve(args.path, {
+                        resolveDir: consumer,
+                        kind: args.kind,
+                        pluginData: 'packed',
+                    })
+                }
+            )
+            builder.onResolve(
+                { filter: /^(react|react-dom|vue|solid-js|svelte)(\/.*)?$/ },
+                (args) => {
+                    if (args.pluginData === 'repo') return undefined
+                    return builder.resolve(args.path, {
+                        resolveDir: REPO_ROOT,
+                        kind: args.kind,
+                        pluginData: 'repo',
+                    })
+                }
+            )
+        },
+    }
+}
+
 function defines(mode: BrowserBuildMode): Record<string, string> {
     return {
         'process.env.NODE_ENV': JSON.stringify(mode),
@@ -93,18 +135,23 @@ async function bundle(
     options: BuildOptions,
     variant: BrowserVariant = {}
 ): Promise<string> {
+    const consumer = packedConsumer()
+    const sources = consumer ? {} : ALIAS
     const result = await build({
         bundle: true,
         write: false,
         format: 'esm',
-        alias: variant.react18 ? { ...ALIAS, ...REACT_18_ALIAS } : ALIAS,
+        alias: variant.react18 ? { ...sources, ...REACT_18_ALIAS } : sources,
         define: defines(variant.mode ?? 'development'),
         // the iOS bed gate injects the lab's stylesheet as text
         loader: { '.css': 'text' },
         logLevel: 'silent',
-        plugins: variant.compiler
-            ? [reactCompiler(variant.react18 === true)]
-            : [],
+        plugins: [
+            ...(consumer ? [packedPlugin(consumer)] : []),
+            ...(variant.compiler
+                ? [reactCompiler(variant.react18 === true)]
+                : []),
+        ],
         ...options,
     })
     if (result.warnings.length > 0) {

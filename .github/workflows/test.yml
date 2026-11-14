@@ -110,6 +110,60 @@ jobs:
           name: browser-bench-smoke
           path: bench/browser/results/ci-smoke.json
 
+  # The published artifact, tested as published (3.D): `pnpm pack` every
+  # package, install the tarballs into a temporary consumer, import and require
+  # every `exports` entry, server-render a React layout scope, bundle in
+  # production, publint and attw, the 'use client' directive, and the
+  # `qualification:*` production proxies in Chromium against the packed bundle.
+  # Node matrix: 24 (the runner) and the floor every package declares in
+  # `engines.node` (read from packages/core/package.json, so there is one
+  # authority). Contract: tests/release/contract.test.ts links to this job.
+  artifacts:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        name: Checkout
+
+      - uses: pnpm/action-setup@v4
+        name: Setup PNPM
+        with:
+          # version comes from the `packageManager` field
+          run_install: false
+
+      - name: Read the Node floor from engines
+        id: floor
+        run: echo "node=$(node -p "require('./packages/core/package.json').engines.node.match(/\\d+/)[0]")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        name: Setup the oldest supported Node
+        with:
+          node-version: ${{ steps.floor.outputs.node }}
+
+      - name: Record the oldest Node
+        run: echo "ANI_ARTIFACT_NODE_OLD=$(command -v node)" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        name: Setup Node.js
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      - name: Packed artifacts (Node 24 and the oldest Node)
+        run: pnpm test:artifacts
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Qualification proxies against the packed bundle (Chromium)
+        run: pnpm test:artifacts-browser
+
   # Seeded, counted, wall-clock free: 500 generated cases per property. A failure
   # prints its seed (`seed=<n> ...`), which replays it; see
   # packages/core/src/__tests__/property/helpers.ts.
