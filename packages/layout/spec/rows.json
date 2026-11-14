@@ -2464,10 +2464,14 @@
             {
                 "vitest": "packages/layout/src/__tests__/drive.test.ts",
                 "name": "non-finite move and release throw before any state change; terminal calls are idempotent"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_DRIVE_TERMINAL_MOVE"
             }
         ],
-        "fit": "topic",
-        "note": "finding F-05"
+        "fit": "direct",
+        "note": "dev-warning catalogue (3.C): code string, registered text, subject and once-per-(code, subject) key"
     },
     {
         "id": "§5.10-21",
@@ -3371,10 +3375,18 @@
             {
                 "vitest": "packages/layout/src/__tests__/dev_checks.test.ts",
                 "name": "warns once per moved participant for an uncovered change, naming useLayoutTrigger() first"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "has one row per AniDevWarningCode, and no other"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "registers literal, development-only text for every row"
             }
         ],
-        "fit": "topic",
-        "note": "finding F-05"
+        "fit": "direct",
+        "note": "dev-warning catalogue (3.C): code string, registered text, subject and once-per-(code, subject) key"
     },
     {
         "id": "§7.5-02",
@@ -3392,10 +3404,22 @@
             {
                 "vitest": "packages/layout/src/__tests__/scroll_active.test.ts",
                 "name": "a handoff out of an active container appears at A, warns once"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_LAYOUT_STALE"
+            },
+            {
+                "vitest": "packages/core/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_DISPOSED_USE"
+            },
+            {
+                "vitest": "packages/react/src/layout/__tests__/dev_catalogue.test.tsx",
+                "name": "ANI_DEV_PRESENCE_NO_REGISTRANT"
             }
         ],
-        "fit": "topic",
-        "note": "finding F-05"
+        "fit": "direct",
+        "note": "dev-warning catalogue (3.C): code string, registered text, subject and once-per-(code, subject) key"
     },
     {
         "id": "§7.5-03",
@@ -3405,6 +3429,10 @@
             {
                 "vitest": "packages/layout/src/__tests__/dev_checks.test.ts",
                 "name": "warns once per moved participant for an uncovered change"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_LAYOUT_UNCAPTURED"
             }
         ],
         "fit": "direct"
@@ -3417,6 +3445,10 @@
             {
                 "vitest": "packages/layout/src/__tests__/dev_checks.test.ts",
                 "name": "records at add, evaluates in the next read phase, once per participant"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM"
             }
         ],
         "fit": "direct"
@@ -3429,6 +3461,10 @@
             {
                 "vitest": "packages/layout/src/__tests__/dev_checks.test.ts",
                 "name": "walks the ancestors again at the first flush, and stops at a participant ancestor"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_LAYOUT_FIXED_DESCENDANT"
             }
         ],
         "fit": "direct"
@@ -3441,10 +3477,14 @@
             {
                 "vitest": "packages/layout/src/__tests__/capture.test.ts",
                 "name": "C-4: a capture taken while the clock runs a frame is aged at once, with a warning naming the fix"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_LAYOUT_IN_FRAME_CAPTURE"
             }
         ],
-        "fit": "topic",
-        "note": "finding F-05"
+        "fit": "direct",
+        "note": "dev-warning catalogue (3.C): code string, registered text, subject and once-per-(code, subject) key"
     },
     {
         "id": "§7.5-07",
@@ -3454,10 +3494,14 @@
             {
                 "vitest": "packages/layout/src/__tests__/capture.test.ts",
                 "name": "C-5: an aged capture supplies no B"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_LAYOUT_STALE"
             }
         ],
-        "fit": "topic",
-        "note": "finding F-05"
+        "fit": "direct",
+        "note": "dev-warning catalogue (3.C): code string, registered text, subject and once-per-(code, subject) key"
     },
     {
         "id": "§7.5-08",
@@ -3467,10 +3511,14 @@
             {
                 "vitest": "packages/layout/src/__tests__/flush_view.test.ts",
                 "name": "an unowned ancestor scale set in the commit snaps its participant 'unsupported'"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_LAYOUT_UNSUPPORTED"
             }
         ],
-        "fit": "topic",
-        "note": "finding F-05"
+        "fit": "direct",
+        "note": "dev-warning catalogue (3.C): code string, registered text, subject and once-per-(code, subject) key"
     },
     {
         "id": "§7.5-09",
@@ -3480,10 +3528,14 @@
             {
                 "vitest": "packages/layout/src/__tests__/plan.test.ts",
                 "name": "a spring settling later than 10 s snaps unsupported, with a warning"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_LAYOUT_SPRING_TIMEOUT"
             }
         ],
-        "fit": "topic",
-        "note": "finding F-05"
+        "fit": "direct",
+        "note": "dev-warning catalogue (3.C): code string, registered text, subject and once-per-(code, subject) key"
     },
     {
         "id": "§7.5-10",
@@ -3497,10 +3549,18 @@
             {
                 "vitest": "packages/layout/src/__tests__/caps.test.ts",
                 "name": "emits participant-cap once, with a stable scope id and a versioned payload"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_LAYOUT_MOVER_CAP"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_LAYOUT_PARTICIPANT_CAP"
             }
         ],
-        "fit": "topic",
-        "note": "finding F-05"
+        "fit": "direct",
+        "note": "dev-warning catalogue (3.C): code string, registered text, subject and once-per-(code, subject) key"
     },
     {
         "id": "§7.5-11",
@@ -3510,6 +3570,10 @@
             {
                 "vitest": "packages/layout/src/__tests__/caps.test.ts",
                 "name": "at 80 % of maxNodes the flush still animates and warns once per scope"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_LAYOUT_MOVER_HEADROOM"
             }
         ],
         "fit": "direct"
@@ -3522,10 +3586,14 @@
             {
                 "vitest": "packages/layout/src/__tests__/plan.test.ts",
                 "name": "two live nodes with one id: the newest leads, a warning, no handoff to an existing node"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_LAYOUT_DUPLICATE_ID"
             }
         ],
-        "fit": "topic",
-        "note": "finding F-05"
+        "fit": "direct",
+        "note": "dev-warning catalogue (3.C): code string, registered text, subject and once-per-(code, subject) key"
     },
     {
         "id": "§7.5-13",
@@ -3535,10 +3603,14 @@
             {
                 "vitest": "packages/layout/src/__tests__/plan.test.ts",
                 "name": "presence animating opacity on a crossfade node: handoff without crossfade, warning"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_LAYOUT_PRESENCE_OPACITY"
             }
         ],
-        "fit": "topic",
-        "note": "finding F-05"
+        "fit": "direct",
+        "note": "dev-warning catalogue (3.C): code string, registered text, subject and once-per-(code, subject) key"
     },
     {
         "id": "§7.5-14",
@@ -3548,10 +3620,14 @@
             {
                 "vitest": "packages/layout/src/__tests__/accessibility.test.ts",
                 "name": "skips the pair: lead at A, no crossfade, diagnostic action none"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER"
             }
         ],
-        "fit": "topic",
-        "note": "finding F-05"
+        "fit": "direct",
+        "note": "dev-warning catalogue (3.C): code string, registered text, subject and once-per-(code, subject) key"
     },
     {
         "id": "§7.5-15",
@@ -3561,10 +3637,14 @@
             {
                 "vitest": "packages/layout/src/__tests__/plan.test.ts",
                 "name": "reduced motion with no fitting factor jumps (reduced)"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_LAYOUT_REDUCED_NO_FIT"
             }
         ],
-        "fit": "topic",
-        "note": "finding F-05"
+        "fit": "direct",
+        "note": "dev-warning catalogue (3.C): code string, registered text, subject and once-per-(code, subject) key"
     },
     {
         "id": "§7.5-16",
@@ -3574,10 +3654,15 @@
             {
                 "vitest": "packages/react/src/layout/__tests__/layout.test.tsx",
                 "name": "nests groups into one scope: namespaced ids, merged motion, a warning for scope options"
+            },
+            {
+                "vitest": "packages/react/src/layout/__tests__/dev_catalogue.test.tsx",
+                "name": "ANI_DEV_LAYOUT_NESTED_GROUP_OPTION"
             }
         ],
-        "fit": "topic",
-        "note": "finding F-05"
+        "fit": "direct",
+        "note": "dev-warning catalogue (3.C): code string, registered text, subject and once-per-(code, subject) key",
+        "mutation": ".trace/ani_production_grade/p3c_sentinel_mutants.log:4"
     },
     {
         "id": "§7.5-17",
@@ -3586,10 +3671,14 @@
         "rows": [
             {
                 "browser": "react_layout:RL_DRIVE_FOLLOWER"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_DRIVE_FOLLOWER_TAKE"
             }
         ],
-        "fit": "topic",
-        "note": "finding F-05"
+        "fit": "direct",
+        "note": "dev-warning catalogue (3.C): code string, registered text, subject and once-per-(code, subject) key"
     },
     {
         "id": "§7.5-18",
@@ -3599,10 +3688,14 @@
             {
                 "vitest": "packages/layout/src/__tests__/drive.test.ts",
                 "name": "non-finite move and release throw before any state change; terminal calls are idempotent"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_DRIVE_TERMINAL_MOVE"
             }
         ],
-        "fit": "topic",
-        "note": "finding F-05"
+        "fit": "direct",
+        "note": "dev-warning catalogue (3.C): code string, registered text, subject and once-per-(code, subject) key"
     },
     {
         "id": "§7.5-19",
@@ -3612,10 +3705,14 @@
             {
                 "vitest": "packages/layout/src/__tests__/drive.test.ts",
                 "name": "an adopted held element is invalidated and its styles restored"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_DRIVE_HOLD_UNSUPPORTED"
             }
         ],
-        "fit": "topic",
-        "note": "finding F-05"
+        "fit": "direct",
+        "note": "dev-warning catalogue (3.C): code string, registered text, subject and once-per-(code, subject) key"
     },
     {
         "id": "§7.5-20",
@@ -3628,6 +3725,10 @@
             },
             {
                 "browser": "layout_drive:L_DRIVE_ORDER"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_DRIVE_RELEASE_ORDER"
             }
         ],
         "fit": "direct"
@@ -3636,8 +3737,14 @@
         "id": "§7.5-21",
         "section": "7.5",
         "quote": "| `ANI_DEV_PRESENCE_NO_REGISTRANT` | A React `AnimatePresence` child left with no `usePresence` registrant,",
-        "rows": [],
-        "note": "finding F-12"
+        "rows": [
+            {
+                "vitest": "packages/react/src/layout/__tests__/dev_catalogue.test.tsx",
+                "name": "ANI_DEV_PRESENCE_NO_REGISTRANT"
+            }
+        ],
+        "note": "dev-warning catalogue (3.C): code string, registered text, subject and once-per-(code, subject) key",
+        "fit": "direct"
     },
     {
         "id": "§7.5-22",
@@ -3647,10 +3754,15 @@
             {
                 "vitest": "packages/layout/src/__tests__/view_transition.test.ts",
                 "name": "caps shared names at 32"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_VIEW_TRANSITION_NAME_LIMIT"
             }
         ],
-        "fit": "topic",
-        "note": "finding F-05"
+        "fit": "direct",
+        "note": "dev-warning catalogue (3.C): code string, registered text, subject and once-per-(code, subject) key",
+        "mutation": ".trace/ani_production_grade/p3c_sentinel_mutants.log:3"
     },
     {
         "id": "§7.5-23",
@@ -3660,10 +3772,15 @@
             {
                 "vitest": "packages/layout/src/__tests__/view_transition.test.ts",
                 "name": "warns when update crosses 100ms even from a zero timestamp"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
+                "name": "ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE"
             }
         ],
-        "fit": "topic",
-        "note": "finding F-05"
+        "fit": "direct",
+        "note": "dev-warning catalogue (3.C): code string, registered text, subject and once-per-(code, subject) key",
+        "mutation": ".trace/ani_production_grade/p3c_sentinel_mutants.log:3"
     },
     {
         "id": "§7.5-24",
@@ -3676,7 +3793,7 @@
             }
         ],
         "fit": "topic",
-        "note": "finding F-05"
+        "note": "dev-warning catalogue (3.C): code string, registered text, subject and once-per-(code, subject) key"
     },
     {
         "id": "§7.5-25",

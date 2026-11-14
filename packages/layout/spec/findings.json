@@ -61,8 +61,8 @@
             "§7.5-23",
             "§7.5-24"
         ],
-        "status": "open",
-        "ruling": "2026-11-14: a development-warning catalogue test triggers every ANI_DEV_* code once and asserts its code, subject and once-per-(code, subject) key; it doubles as 3.C's registry of development-only strings for the production sentinel."
+        "status": "resolved",
+        "ruling": "2026-11-14: 3.C - the development-warning catalogue (packages/{core,layout,react}/.../dev_catalogue.test.*, registry packages/layout/spec/dev_warnings.json) triggers all 24 AniDevWarningCode values through the real code paths and asserts, per row, the code string, the registered message text, the subject and the once-per-(code, subject) key; it fails when a union member has no row. The rules map to its rows; the registry doubles as the production sentinel's list of development-only strings."
     },
     {
         "id": "F-06",
@@ -124,8 +124,8 @@
         "detail": "§7.5: ANI_DEV_PRESENCE_NO_REGISTRANT (a React AnimatePresence child left with no usePresence registrant) has no test in packages/react.",
         "owner": "3.C (H-mid)",
         "rules": ["§7.5-21"],
-        "status": "open",
-        "ruling": "2026-11-14: covered by F-05's catalogue (ANI_DEV_PRESENCE_NO_REGISTRANT in packages/react)."
+        "status": "resolved",
+        "ruling": "2026-11-14: 3.C - ANI_DEV_PRESENCE_NO_REGISTRANT has its row in the react catalogue (packages/react/src/layout/__tests__/dev_catalogue.test.tsx); §7.5-21 maps to it."
     },
     {
         "id": "F-13",
