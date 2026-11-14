@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { evaluatePlanAt } from '~/ani/core/plan_runtime'
 import { rafTimeline } from '~/ani/raf/timeline'
 import { compileToKeyframes } from '~/ani/waapi/compiler'
-import { resolveStateAt } from '~/ani/waapi/compiler/resolver'
 import { defaultClock, resetDefaultClock } from '~/loop/clock'
 import { ani, loop, parallel, sequence, stagger } from '~/nodes'
 import { BezierTimingFunction, timing } from '~/timing'
@@ -107,7 +107,7 @@ describe('[Publish Gate] Regression Suite', () => {
         root.construct(plan as never, 0)
         const keyframes = compileToKeyframes(plan as never, { x: 0 }, undefined)
         // RAF reference at t=0.25s
-        const rafState = resolveStateAt(plan as never, { x: 0 }, 0.25, 1 / 60)
+        const [rafX] = evaluatePlanAt(plan as never, [0], ['x'], 0.25, 1 / 60)
 
         // WAAPI render: interpolate keyframes at normalized time 0.25 / 1.5
         const targetOffset = 0.25 / 1.5
@@ -130,7 +130,7 @@ describe('[Publish Gate] Regression Suite', () => {
             }
         }
         expect(interpolated).not.toBeNull()
-        expect(Math.abs(interpolated! - (rafState as any).x)).toBeLessThan(2)
+        expect(Math.abs(interpolated! - rafX!)).toBeLessThan(2)
     })
 
     it('[L4A-1] clock stops rescheduling rAF after last subscriber self-unsubscribes', () => {

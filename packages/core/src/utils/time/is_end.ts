@@ -13,11 +13,3 @@ export const END_TOLERANCE = 1e-9
  * so a left limit sampled just before an instant never counts as at it.
  */
 export const INSTANT_TOLERANCE = END_TOLERANCE / 4
-
-export function isEndOfAnimation(
-    currentT: number,
-    duration: number,
-    tolerance: number = END_TOLERANCE
-): boolean {
-    return Math.abs(currentT - duration) <= tolerance || currentT >= duration
-}

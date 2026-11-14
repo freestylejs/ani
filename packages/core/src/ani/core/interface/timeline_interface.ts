@@ -295,21 +295,6 @@ export abstract class TimelineBase<G extends Groupable> {
         return { plan, loops }
     }
 
-    /**
-     * Same as `_buildExecutionPlan`, but commits the resulting `duration`.
-     */
-    protected _resolveExecutionPlan(
-        keyframes?: Array<G | 'keep'>,
-        durations?: Array<number | 'keep'>
-    ): ExecutionPlan<G> {
-        const { plan, duration } = this._buildExecutionPlan(
-            keyframes,
-            durations
-        )
-        this._totalDuration = duration
-        return plan
-    }
-
     protected _commitDuration(duration: number): void {
         this._totalDuration = duration
     }

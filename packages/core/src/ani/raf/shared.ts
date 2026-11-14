@@ -1,5 +1,5 @@
 /**
- * Helpers shared by the RAF primitives. They are deliberately small and
+ * Helpers shared by the RAF primitives and the WAAPI timeline. They are deliberately small and
  * dependency-free so the hot paths do not gain a module cycle.
  */
 

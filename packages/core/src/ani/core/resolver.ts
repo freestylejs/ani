@@ -17,17 +17,3 @@ export function resolveGroup(group: Groupable): {
     const values = keys.map((key) => typedGroup[key]!)
     return { keyMap, values }
 }
-
-export function resolveStateToGroup(
-    state: AnimePrimitive,
-    keyMap: Map<string, number> | null
-): Groupable {
-    if (!keyMap) {
-        return state
-    }
-    const group: Record<string, number> = {}
-    for (const [key, index] of keyMap.entries()) {
-        group[key] = state[index]!
-    }
-    return group
-}

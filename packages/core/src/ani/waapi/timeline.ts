@@ -14,6 +14,7 @@ declare const __ANI_DEV__: boolean
 export type { RunResult }
 
 import { compilePlan, PlanRuntime } from '~/ani/core/plan_runtime'
+import { reportAsync } from '~/ani/raf/shared'
 import type { TimelineStatus } from '~/ani/raf/timeline'
 import { createAniError } from '~/error'
 import { defaultClock } from '~/loop'
@@ -133,12 +134,6 @@ interface Run {
 }
 
 const NO_ANIMATIONS: readonly Animation[] = []
-
-function reportAsync(error: unknown): void {
-    queueMicrotask(() => {
-        throw error
-    })
-}
 
 function toElements(targets: Element | ArrayLike<Element>): Element[] {
     const list = targets as ArrayLike<Element> & { nodeType?: unknown }
