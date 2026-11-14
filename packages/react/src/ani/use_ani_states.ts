@@ -39,7 +39,11 @@ export function useAniStates<const S extends AnimationStateShape>(
     machine: StateController<S>
 } {
     const first = useRef(config)
-    const { value: machine, slot, committed } = useOwned(() => {
+    const {
+        value: machine,
+        slot,
+        committed,
+    } = useOwned(() => {
         const { resolver: _resolver, ...props } = first.current
         return createStates<S>(props as StateProps<S>)
     }, [])
