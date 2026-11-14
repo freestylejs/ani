@@ -10,6 +10,7 @@ import { compilePlan, PlanRuntime } from '~/ani/core/plan_runtime'
 import { resolveGroup } from '~/ani/core/resolver'
 import { devKey, devWarn } from '~/dev'
 import { createAniError } from '~/error'
+import { numericError } from '~/error/numeric'
 import {
     type Animatable,
     type AnimationClockInterface,
@@ -230,12 +231,12 @@ const NO_WRITERS: readonly StyleWriter[] = []
 
 function checkOffset(offset: unknown, index: number): number {
     if (!isFiniteNumber(offset) || offset < 0) {
-        throw createAniError(
-            RangeError,
+        throw numericError(
             'ANI_INVALID_CONFIG',
             __ANI_DEV__
                 ? `[Group] \`stagger\` must be a finite number >= 0 (seconds), received ${offset} for target ${index}.`
-                : ''
+                : '',
+            offset
         )
     }
     return offset
@@ -262,7 +263,8 @@ function readFrom(
     }
     const values = new Array<number>(laneCount)
     if (keys === null) {
-        if (!Array.isArray(from) || from.length !== laneCount) {
+        if (!Array.isArray(from)) {
+            // a structure that differs (a record for an array target): TypeError
             throw createAniError(
                 TypeError,
                 'ANI_INVALID_CONFIG',
@@ -271,15 +273,25 @@ function readFrom(
                     : ''
             )
         }
+        if (from.length !== laneCount) {
+            // a count that differs: RangeError
+            throw createAniError(
+                RangeError,
+                'ANI_INVALID_CONFIG',
+                __ANI_DEV__
+                    ? `[Group] \`from\` of target ${index} must be an array of ${laneCount} numbers like the first target, received ${from.length}.`
+                    : ''
+            )
+        }
         for (let i = 0; i < laneCount; i++) {
             const value = from[i]
             if (!isFiniteNumber(value)) {
-                throw createAniError(
-                    TypeError,
+                throw numericError(
                     'ANI_INVALID_CONFIG',
                     __ANI_DEV__
                         ? `[Group] \`from\` [${i}] must be a finite number, received ${value} (target ${index}).`
-                        : ''
+                        : '',
+                    value
                 )
             }
             values[i] = value
@@ -301,12 +313,12 @@ function readFrom(
             ? record[keys[i]!]
             : undefined
         if (!isFiniteNumber(value)) {
-            throw createAniError(
-                TypeError,
+            throw numericError(
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__
                     ? `[Group] \`from\` "${keys[i]}" must be a finite number, received ${value} (target ${index}).`
-                    : ''
+                    : '',
+                value
             )
         }
         values[i] = value
@@ -353,12 +365,12 @@ function resolveVelocitySeed(
         const value = source[keys ? keys[i]! : i]
         if (value === undefined) continue
         if (!isFiniteNumber(value)) {
-            throw createAniError(
-                TypeError,
+            throw numericError(
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__
                     ? `[Group] \`velocity\` ${keys ? `"${keys[i]}"` : `[${i}]`} must be a finite number, received ${value}.`
-                    : ''
+                    : '',
+                value
             )
         }
         seed[i] = value
@@ -457,12 +469,12 @@ class RafAniGroup<G extends Groupable>
     private _resolveCount(requested: number | undefined): number {
         if (requested !== undefined) {
             if (!Number.isInteger(requested) || requested <= 0) {
-                throw createAniError(
-                    RangeError,
+                throw numericError(
                     'ANI_INVALID_CONFIG',
                     __ANI_DEV__
                         ? `[Group] \`count\` must be a positive integer, received ${requested}.`
-                        : ''
+                        : '',
+                    requested
                 )
             }
             return requested
@@ -561,12 +573,12 @@ class RafAniGroup<G extends Groupable>
         const count = this._resolveCount(config.count)
         const delay = config.delay ?? 0
         if (!Number.isFinite(delay) || delay < 0) {
-            throw createAniError(
-                RangeError,
+            throw numericError(
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__
                     ? `[Group] \`delay\` must be a finite number >= 0 (seconds), received ${delay}.`
-                    : ''
+                    : '',
+                delay
             )
         }
         const offsets = this._resolveOffsets(count)
@@ -1351,12 +1363,12 @@ class RafAniGroup<G extends Groupable>
         const run = this._run
         if (!run) return
         if (typeof time !== 'number' || Number.isNaN(time)) {
-            throw createAniError(
-                RangeError,
+            throw numericError(
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__
                     ? `[Group] seek time must be a number, received ${time}.`
-                    : ''
+                    : '',
+                time
             )
         }
         if (time === Infinity && !Number.isFinite(run.duration)) {
@@ -1463,12 +1475,12 @@ class RafAniGroup<G extends Groupable>
         options?: RafGroupBindOptions
     ): () => void {
         if (!Number.isInteger(index) || index < 0 || index > MAX_INDEX) {
-            throw createAniError(
-                TypeError,
+            throw numericError(
                 'ANI_INVALID_OPTIONS',
                 __ANI_DEV__
                     ? `[Group] \`index\` must be a non-negative integer, received ${index}.`
-                    : ''
+                    : '',
+                index
             )
         }
         const writer = createStyleWriter(target)

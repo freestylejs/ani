@@ -76,6 +76,20 @@ export class HeldSize {
         )
     }
 
+    /**
+     * The continuation ends at `w × h` within one hold tolerance (§5.10 "size
+     * channels keep their track": a track aimed at the hold's size target).
+     * A constant size is not a continuation, so it is never aimed.
+     */
+    aimedAt(w: number, h: number): boolean {
+        const track = this.track
+        return (
+            track !== null &&
+            Math.abs(track.a[2] - w) <= HOLD_SIZE_TOL &&
+            Math.abs(track.a[3] - h) <= HOLD_SIZE_TOL
+        )
+    }
+
     /** A's size changed while the node was held. */
     retarget(w: number, h: number): void {
         this.targetW = w

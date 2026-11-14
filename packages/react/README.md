@@ -64,7 +64,8 @@ See `src/API.md` for the single ownership contract.
 `@freestylejs/ani-react/layout` animates layout changes on commits that render a participant,
 group, presence owner or `useLayoutTrigger()` caller. It needs the optional peer
 `@freestylejs/ani-layout` (`^0.2.0`) and uses its typed `captureAdded` lifecycle directly. Upgrade
-the pair together; there is no symbol-protocol fallback. The base React entry does not require
+the pair together; there is no symbol-protocol fallback. `useLayoutTrigger` and the `/gesture` entry
+are not in the published 2.0.0 and ship in the next release. The base React entry does not require
 layout:
 
 ```sh

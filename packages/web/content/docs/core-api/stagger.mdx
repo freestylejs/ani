@@ -40,7 +40,7 @@ myTimeline.play({ from: { opacity: 0, y: 20 } });
 
 `stagger` is a specialized composition node for creating cascading or "domino" effects, typically used for lists of elements. Child `i` starts at `i * offset`. Unlike `sequence`, a child does not wait for the previous one to finish.
 
-The total duration is the latest end among the children: child `i` ends at `i * offset + duration`. `offset` must be a finite number `>= 0` (seconds), otherwise a `RangeError` is thrown.
+The total duration is the latest end among the children: child `i` ends at `i * offset + duration`. `offset` must be a finite number `>= 0` (seconds): a number out of range throws a `RangeError`, a missing offset or one that is not a number (also a numeric string such as `'0.1'`) a `TypeError`.
 
 Children that animate the same property follow the timeline's [overlap rule](/en/docs/core-api/dynamic_timeline): the most recently started child wins, and its `from` is the value at its start time. Times within 1e-9 s of each other are **one instant**: sums taken in different orders (a loop's `i * period`, a sequence's durations added one by one) leave the same instant a few ulps apart, and the plan stores one value per instant. A zero-length segment applies at its start time, so a time sampled at that instant shows its value.
 

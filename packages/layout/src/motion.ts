@@ -118,6 +118,25 @@ export function invalidOptions(kind: 'type' | 'range', message: string): Error {
     )
 }
 
+/**
+ * A rejected numeric option, by the rule errors.mdx states for every ani
+ * error (the same rule as core's internal `numericError`): a `TypeError` when
+ * any subject is not a number (a numeric string such as `'1'` included), a
+ * `RangeError` when every subject is a number out of range. Code
+ * `ANI_INVALID_OPTIONS`.
+ */
+export function invalidNumber(
+    message: string,
+    ...subjects: readonly unknown[]
+): Error {
+    return invalidOptions(
+        subjects.some((subject) => typeof subject !== 'number')
+            ? 'type'
+            : 'range',
+        message
+    )
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
         return false
@@ -148,11 +167,11 @@ function assertSeconds(value: unknown, name: string): void {
         value !== undefined &&
         (typeof value !== 'number' || !Number.isFinite(value) || value < 0)
     ) {
-        throw invalidOptions(
-            'range',
+        throw invalidNumber(
             DEV
                 ? `motion.${name} must be a finite number of seconds >= 0, received ${String(value)}.`
-                : ''
+                : '',
+            value
         )
     }
 }
@@ -199,11 +218,11 @@ export function validateMotion(value: unknown, label = 'motion'): void {
         }
         const b = value.bounce
         if (typeof b !== 'number' || !Number.isFinite(b) || b <= -1 || b >= 1) {
-            throw invalidOptions(
-                'range',
+            throw invalidNumber(
                 DEV
                     ? `${label}.bounce must be a finite number strictly inside (-1, 1), received ${String(b)}.`
-                    : ''
+                    : '',
+                b
             )
         }
     }
@@ -334,11 +353,11 @@ export function validateLayoutOptions(value: unknown): void {
         for (const axis of ['x', 'y'] as const) {
             const n = anchor[axis]
             if (typeof n !== 'number' || !(n >= 0 && n <= 1)) {
-                throw invalidOptions(
-                    'range',
+                throw invalidNumber(
                     DEV
                         ? `layoutAnchor.${axis} must be a number from 0 to 1, received ${String(n)}.`
-                        : ''
+                        : '',
+                    n
                 )
             }
         }
@@ -361,6 +380,9 @@ export function validateReducedMotion(
 ): ReducedMotionPolicy {
     if (policy === undefined || policy === 'jump') return 'jump'
     if (policy === 'ignore') return 'ignore'
+    const message = DEV
+        ? `reducedMotion must be 'jump', 'ignore' or { maxDuration: number ${allowZero ? '>=' : '>'} 0 }, received ${String(policy)}.`
+        : ''
     if (isPlainObject(policy)) {
         assertKeys(policy, ['maxDuration'], 'reducedMotion')
         const max = policy.maxDuration
@@ -371,13 +393,11 @@ export function validateReducedMotion(
         ) {
             return { maxDuration: max }
         }
+        // a wrong-typed (or missing) maxDuration is a TypeError, an
+        // out-of-range number a RangeError
+        throw invalidNumber(message, max)
     }
-    throw invalidOptions(
-        'type',
-        DEV
-            ? `reducedMotion must be 'jump', 'ignore' or { maxDuration: number ${allowZero ? '>=' : '>'} 0 }, received ${String(policy)}.`
-            : ''
-    )
+    throw invalidOptions('type', message)
 }
 
 /**

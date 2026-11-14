@@ -46,7 +46,7 @@ describe('NODE: options objects', () => {
         ).toBeCloseTo(1.25, 9)
         expect(() => a.stagger([leaf()], { offset: -1 })).toThrow(RangeError)
         expect(() => a.stagger([leaf()], { offset: {} as never })).toThrow(
-            RangeError
+            TypeError
         )
     })
 

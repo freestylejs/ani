@@ -56,8 +56,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # test:ci = pnpm check (biome) -> ts:typecheck -> build -> test:coverage (vitest, thresholds)
-      #   -> test:bench-layout -> test:browser-harness -> test:release
+      # test:ci = pnpm check (biome + spec_check) -> test:spec -> test:source-link -> ts:typecheck
+      #   -> build -> test:coverage (vitest, thresholds) -> test:bench-layout -> test:browser-harness
+      #   -> test:release -> test:size
       - name: Verify
         run: pnpm test:ci
 

@@ -439,3 +439,70 @@ describe('retimeViewTransition', () => {
         expect(unrelatedUpdate).not.toHaveBeenCalled()
     })
 })
+
+describe('viewTransition failure and validation paths (ARCHITECTURE §2.3, README Presence and View Transitions)', () => {
+    it('a startViewTransition that throws (Chromium: InvalidStateError on a hidden document) still runs update exactly once, restores the names, and rethrows that error', async () => {
+        const element = document.createElement('div')
+        document.body.append(element)
+        element.style.setProperty(
+            'view-transition-name',
+            'original',
+            'important'
+        )
+        const unbind = shareElement(element, 'hero')
+        const hidden = new DOMException('document hidden', 'InvalidStateError')
+        start.mockImplementation(() => {
+            throw hidden
+        })
+        let during = ''
+        const update = vi.fn(() => {
+            during = element.style.getPropertyValue('view-transition-name')
+        })
+        await expect(viewTransition(update, { share: ['hero'] })).rejects.toBe(
+            hidden
+        )
+        expect(update).toHaveBeenCalledTimes(1)
+        expect(during).toMatch(/^ani-hero/)
+        expect(element.style.getPropertyValue('view-transition-name')).toBe(
+            'original'
+        )
+        expect(element.style.getPropertyPriority('view-transition-name')).toBe(
+            'important'
+        )
+        unbind()
+        // the failed run left no transition behind: the next one starts normally
+        start.mockImplementation((callback: () => Promise<void>) => {
+            transition.ready = Promise.resolve(callback())
+            return transition
+        })
+        await expect(viewTransition(() => undefined)).resolves.toBe('finished')
+    })
+
+    it('when both startViewTransition and the update throw, the update error is the one thrown and update ran once', async () => {
+        const startError = new Error('start failed')
+        const updateError = new Error('update failed')
+        start.mockImplementation(() => {
+            throw startError
+        })
+        const update = vi.fn(() => {
+            throw updateError
+        })
+        await expect(viewTransition(update)).rejects.toBe(updateError)
+        expect(update).toHaveBeenCalledTimes(1)
+    })
+
+    it('a spring motion is rejected with ANI_INVALID_OPTIONS before update runs or anything is named (README: springs are rejected before any update or naming side effect)', async () => {
+        const update = vi.fn()
+        let code: unknown
+        try {
+            await viewTransition(update, {
+                motion: { type: 'spring' } as never,
+            })
+        } catch (error) {
+            code = (error as { code?: unknown }).code
+        }
+        expect(code).toBe('ANI_INVALID_OPTIONS')
+        expect(update).not.toHaveBeenCalled()
+        expect(start).not.toHaveBeenCalled()
+    })
+})

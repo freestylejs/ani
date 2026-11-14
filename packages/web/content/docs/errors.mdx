@@ -5,7 +5,7 @@ description: Every error ANI throws or reports carries a stable code and a link 
 
 Every error ANI throws or reports is an ANI error: it has a stable `code`, a `docs` URL that points at the section of this page for that code, and a message that starts with `[CODE] `. A production build keeps the class, `code`, `docs` URL and synchronous timing, but replaces the long human text with the docs URL: the message is `[CODE] <docs url>`. The full text exists only in a development build. Development builds also print the `ANI_DEV_*` warnings below, as `[CODE] message <docs url>`, once per code and subject (the element, handle or object the warning concerns). Production builds print no warning at all.
 
-ANI errors stay native. A wrong type is a `TypeError`, a value out of range is a `RangeError`, so `instanceof TypeError` and `instanceof RangeError` checks keep working. The code is carried on the error object.
+ANI errors stay native. A wrong type is a `TypeError`, a value out of range is a `RangeError` (a numeric string such as `'1'` is a wrong type and is never coerced; `NaN` or a disallowed `Infinity` is a value out of range; a count that differs, such as a `keyframes` list against its nodes, is a `RangeError`, a structure that differs, such as an array against a record, a `TypeError`), so `instanceof TypeError` and `instanceof RangeError` checks keep working. The code is carried on the error object.
 
 ```typescript
 import * as a from "@freestylejs/ani-core";
@@ -94,7 +94,7 @@ machine.transitionTo("nope"); // RangeError: [ANI_UNKNOWN_STATE] ...
 
 ## ANI_INVALID_OPTIONS
 
-Thrown by factories and bindings for wrong options: `createClock` and `clock.configure` values, `rafTimeline`, `rafGroup`, `follow` and `waapiTimeline` options, a `reducedMotion` policy, a `bind` or `bindAt` target or index, and the arguments of the framework binding primitives.
+Thrown by factories and bindings for wrong options: `createClock` and `clock.configure` values, `rafTimeline`, `rafGroup`, `follow` and `waapiTimeline` options, a `reducedMotion` policy, a `bind` or `bindAt` target or index, and the arguments of the framework binding primitives. The layout package (`@freestylejs/ani-layout`, `@freestylejs/ani-react/layout`) and the React, Vue and Svelte bindings throw it too: wrong layout, View Transition and runtime options, a `take` the drive cannot serve, an invalid `ref(index)` or factory. The class follows the same rule.
 
 Pass the type and range the message asks for.
 

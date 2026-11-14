@@ -33,7 +33,7 @@ const onMove = (event: PointerEvent) =>
 -   **Initial style.** `style` is `createStyleSheet(initial, resolver)`, rendered on the server. Nothing subscribes to a clock until `set` is called.
 -   **Function ref.** Same rules as [`useAniRef`](/en/docs/vue/use-ani-ref): a component resolves to its `$el`, `null` unbinds, repeating an element adds no binding.
 -   **`jump`.** `follower.jump(value)` writes the element synchronously, with velocity 0.
--   **Loud misuse.** An invalid initial value (for example `NaN`) throws a `TypeError` synchronously.
+-   **Loud misuse.** An invalid initial value throws synchronously: a non-finite number (for example `NaN`) a `RangeError`, a value of the wrong type a `TypeError`.
 
 ### API Reference
 

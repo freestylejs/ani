@@ -275,22 +275,24 @@ describe('FOL: follow()', () => {
     })
 
     describe('A7: validation', () => {
-        const bad: [string, unknown][] = [
-            ['unknown key', { z: 1 }],
-            ['NaN', { y: Number.NaN }],
-            ['Infinity', { y: Number.POSITIVE_INFINITY }],
-            ['string value', { y: '5' }],
-            ['null', null],
-            ['array', [5]],
-            ['number', 5],
-            ['valid key next to an unknown one', { y: 5, z: 1 }],
+        // API.md follow: an unknown key or a non-record is a TypeError, a
+        // non-finite number a RangeError (API.md "Errors").
+        const bad: [string, unknown, ErrorConstructor][] = [
+            ['unknown key', { z: 1 }, TypeError],
+            ['NaN', { y: Number.NaN }, RangeError],
+            ['Infinity', { y: Number.POSITIVE_INFINITY }, RangeError],
+            ['string value', { y: '5' }, TypeError],
+            ['null', null, TypeError],
+            ['array', [5], TypeError],
+            ['number', 5, TypeError],
+            ['valid key next to an unknown one', { y: 5, z: 1 }, TypeError],
         ]
 
-        for (const [label, input] of bad) {
+        for (const [label, input, Kind] of bad) {
             it(`A7: set rejects ${label} and changes nothing`, () => {
                 const m = createManualClock()
                 const f = follow<XY>({ x: 1, y: 2 }, { clock: m.clock })
-                expect(() => f.set(input as Partial<XY>)).toThrow(TypeError)
+                expect(() => f.set(input as Partial<XY>)).toThrow(Kind)
                 expect(f.value).toEqual({ x: 1, y: 2 })
                 expect(f.target).toEqual({ x: 1, y: 2 })
                 expect(f.status).toBe('IDLE')
@@ -304,7 +306,7 @@ describe('FOL: follow()', () => {
                 f.onUpdate((frame) => {
                     seen.push(frame)
                 })
-                expect(() => f.jump(input as Partial<XY>)).toThrow(TypeError)
+                expect(() => f.jump(input as Partial<XY>)).toThrow(Kind)
                 expect(f.value).toEqual({ x: 1, y: 2 })
                 expect(f.target).toEqual({ x: 1, y: 2 })
                 expect(seen).toHaveLength(0)
@@ -316,7 +318,7 @@ describe('FOL: follow()', () => {
             const promise = f.set({ y: 100 })
             m.frames(2)
             const value = f.value.y
-            expect(() => f.set({ y: Number.NaN })).toThrow(TypeError)
+            expect(() => f.set({ y: Number.NaN })).toThrow(RangeError)
             expect(() => f.jump({ z: 1 } as unknown as Partial<Y>)).toThrow(
                 TypeError
             )
@@ -332,7 +334,7 @@ describe('FOL: follow()', () => {
             const { f } = make()
             expect(() =>
                 f.set({ y: 5 }, { velocity: { y: Number.NaN } })
-            ).toThrow(TypeError)
+            ).toThrow(RangeError)
             expect(f.target).toEqual({ y: 0 })
             expect(f.status).toBe('IDLE')
         })

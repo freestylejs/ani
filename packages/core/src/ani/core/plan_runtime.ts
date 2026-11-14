@@ -1,4 +1,5 @@
 import { createAniError } from '~/error'
+import { numericError } from '~/error/numeric'
 import {
     BezierTimingFunction,
     LinearTimingFunction,
@@ -369,12 +370,12 @@ export function compilePlan(
 
         for (let j = 0; j < tos.length; j++) {
             if (!Number.isFinite(tos[j])) {
-                throw createAniError(
-                    TypeError,
+                throw numericError(
                     'ANI_INVALID_CONFIG',
                     __ANI_DEV__
                         ? `[Timeline] segment #${s}: \`to\` ${describe(keys, lanes[j]!)} must be a finite number, received ${tos[j]}.`
-                        : ''
+                        : '',
+                    tos[j]
                 )
             }
             counts[lanes[j]!]!++
@@ -592,7 +593,7 @@ export class PlanRuntime {
     /**
      * Evaluates every lane at `time` (seconds from timeline start).
      * Any `time` is valid (seek in both directions is deterministic).
-     * @param dt Frame delta handed to legacy (non-stateful) timings.
+     * @param dt Frame delta handed to each stepped timing as `TimingFunctionContext.dt`.
      */
     public evaluate(time: number, dt: number): void {
         this.run(time, dt, false)

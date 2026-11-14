@@ -71,3 +71,14 @@ describe('BezierTimingFunction.ease', () => {
         ).toThrow(RangeError)
     })
 })
+
+describe('bezier: a coercible string is not a number', () => {
+    it("rejects p2.x '0.5' with a TypeError", () => {
+        expect(() =>
+            timing.bezier({
+                p2: { x: '0.5' as never, y: 0 },
+                p3: { x: 0.5, y: 1 },
+            })
+        ).toThrow(TypeError)
+    })
+})

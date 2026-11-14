@@ -163,3 +163,8 @@ The layout entry is optional (peer `@freestylejs/ani-layout`). Its contract is `
 
 **Warnings.** Every development warning is coded (`[ANI_DEV_…] message <docs url>`, see the error reference) and printed once per (code, element). Production builds print none.
 
+---
+
+## Pointer gestures (`@freestylejs/ani-react/gesture`)
+
+The gesture entry is optional (peer `@freestylejs/ani-gesture`). `usePointerDrag(handlers)` is the React form of that package's pointer gesture: it returns stable bindings `{ active(), cancel(), onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onLostPointerCapture }` to spread on the dragged element, and its handlers always read the latest render's callbacks. A live drag is cancelled with `'disabled'` when `disabled` becomes true, `'blur'` when the window blurs or the page is hidden, and `'unmount'` when the component unmounts. It moves nothing: feed its frames to `useLayoutDrive()` or a follower. The handler options, frames, cancel reasons and the release-velocity contract are those of `packages/gesture/README.md`; an example is in the React README ("Pointer gestures").

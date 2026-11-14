@@ -2,7 +2,7 @@
 
 Runs the core, each binding (React, Vue, Solid, Svelte) and the layout engine
 (`layout*`, `react_layout*`, `acceptance*`, `showcase`, `regressions`,
-`ios_quality`, `ios_beds`, `fp_corpus`, `waapi`, `qualification`) in a real headless browser and checks
+`ios_quality`, `ios_beds`, `fp_corpus`, `waapi`, `gesture`, `qualification`) in a real headless browser and checks
 what the DOM actually shows. The binding cases use the real default clock; the
 layout geometry rows of `packages/layout/ARCHITECTURE.md` §11.2 run on a manual
 clock against an independent oracle. jsdom and happy-dom fake rAF, style
@@ -31,9 +31,14 @@ serialization and layout; these tests do not.
 - **Proxy (advisory).** `--build production --case 'qualification:*'` samples
   real `requestAnimationFrame` cadence and event-to-DOM timing. It bundles
   `packages/*/src` with `NODE_ENV=production` and `__ANI_DEV__=false`; it does
-  not import the published `dist`, so it is a production-define source proxy,
-  not evidence about the shipped bytes. It is wall-clock evidence and never
-  certifies device presentation (NATIVE_QUALITY.md).
+  not import the published `dist`, so by itself it is a production-define source
+  proxy, not evidence about the shipped bytes. With `ANI_PACKED_CONSUMER` set
+  (`bundle.ts`) the same cases run against packed tarballs installed in a temporary
+  consumer, and the provenance line says so: `pnpm qualification:proxies` does this
+  for Chromium and WebKit at the browser's own rAF and at a simulated 120 Hz
+  (`--frame-rate 120`), and `pnpm test:artifacts-browser` runs it for the CI
+  artifact job. It is wall-clock evidence and never certifies device presentation
+  (NATIVE_QUALITY.md).
 
 ## Requirements
 
@@ -56,6 +61,8 @@ pnpm test:browser --list               # print the case ids
 pnpm test:browser --headed             # show the browser window
 pnpm test:browser --browser webkit     # chromium (default) | webkit | firefox
 pnpm test:browser --build production   # production defines (proxy tier)
+pnpm test:browser --build production --frame-rate 120   # simulated refresh (24 to 480 Hz), labelled in the output
+pnpm qualification:proxies             # the packed-artifact proxy report: Chromium and WebKit, native and simulated 120 Hz
 pnpm test:browser --coverage           # layout engine coverage; a full run gates it (Chromium)
 # the nightly Firefox gate (§11.4 S2); every other Firefox case is advisory
 pnpm test:browser --browser firefox --case 'layout_meas:L_MEAS_14' --case 'layout_meas:L_MEAS_14_CLASSIC'
@@ -95,7 +102,8 @@ prints `PASS` with a note to remove the entry.
 2. Opens the module in a probe page to learn the exported cases, `pageOptions`
    and `knownFailures`.
 3. For every case opens a **fresh context and page**, serves the page and the
-   bundle with `page.route`, calls the case and waits at most 10 s.
+   bundle with `page.route`, calls the case and waits at most 10 s (a module may raise it per case by exporting
+   `caseTimeouts`, as `qualification` does).
 4. Collects every `console.error`, `console.warn` and `pageerror` of the page.
    **Any of them fails the case**, whatever the case itself returned (this is
    what catches hydration warnings and ANI development warnings).
@@ -156,8 +164,8 @@ The binding and core cases (the layout rows are listed in ARCHITECTURE §11.2):
 | C1 `core` | Memory gate: one `rafTimeline` playing `repeat: Infinity`, 10,000 fresh `div`s bound, unbound and removed in batches of 100 (one batch per frame). Three `usedSize` measurements (CDP, two forced GCs each): **h0** on the fresh page before anything else, **h1** after 2,000 warm-up cycles, **h2** after the 10,000 measured cycles. Asserts `h2` within 5% of `h1` (the gate: no growth per bind / unbind cycle) and `h2 - h0` at most 512 KiB (an absolute bound on the one-time cost so it cannot grow unnoticed; a percentage of a ~1 MB page is not meaningful). h0, h1, h2, the percentage h2 vs h1 and the bytes h2 - h0 are reported. The warm-up exists because a fresh page's heap grows once during its first ~2,000 cycles (JIT feedback, first-use caches) and is flat afterwards; measured from before the warm-up, that one-time growth would hide or mimic a leak, while a real leak keeps growing past h1 (leaking the unbind closures fails the 5% assertion at about +150%). C1 is not a known failure: both assertions must hold. |
 | `tier0:ALLOC_300` | Allocation at the mover cap, production: 300 movers on a manual clock (so bytes do not depend on load), JIT-warm. The sampled bytes of the commit and per moving frame stay within ratchet budgets (3.F's measurement plus 10 %, the gate's resolution); the top allocating sites are reported. |
 | `layout_alloc:ALLOC_RAF` | The same scene on the real frame clock for 2 s: frames, scavenges per second and per frame, ms per scavenge. Advisory timing (G4). |
-| `layout_soak:ENGINE` | Retention (ARCHITECTURE §9.5): one group churned 3,000 times (10 mounts, 10 unmounts, 1 move per cycle), then a departure at rest, the last departure and a mid-run `dispose()` whose elements the app then removes. Zero detached participant elements at every point (by id, heap snapshot, with the holders named on failure), DOM node and listener counts unchanged across the churn, heap at most 5% past its earlier peak (a leak grows every segment; collection timing moves single readings both ways). |
-| `layout_soak:REACT` | The same through the React adapter under StrictMode: 900 commits (5 unmounts, 5 mounts, one item moved to the end), then the last item leaving and the root unmounting. |
+| `layout_soak:ENGINE` | Retention (ARCHITECTURE §9.5): one group churned 3,000 times (10 mounts, 10 unmounts, 1 move per cycle), then a departure at rest, the last departure and a mid-run `dispose()` whose elements the app then removes. Zero detached participant elements at every point (by id, heap snapshot, with the holders named on failure), DOM node and listener counts unchanged across the churn, heap at most 5% past its earlier peak (a leak grows every segment; collection timing moves single readings both ways). At the end points (the last departure, and the `dispose()`) DOM nodes and the page's listeners return exactly, and the heap within 512 KiB, to warmed baselines (§9.5). |
+| `layout_soak:REACT` | The same through the React adapter under StrictMode: 900 commits (5 unmounts, 5 mounts, one item moved to the end), then the last item leaving and the root unmounting, with the same end-point rule (DOM nodes and listeners exact, heap within 512 KiB of warmed baselines). |
 | C2 `core` | Commit-phase layout: 1,000 elements on one group animating `width`, with an `onUpdate` listener that reads `offsetWidth` through `clock.read`. CDP `LayoutCount` grows by at most 60 + 5 over 60 frames: reads in the read phase never force a layout after the writes. |
 
 ## Bed smoke gate
@@ -179,8 +187,8 @@ skipped, so the row fails when the fix lands. `Table` fails when an id has no
 probe. `cases/fp_corpus.ts` judges the engine's uncaptured-change check
 (`packages/layout/ARCHITECTURE.md` §7.5): one row per former false positive
 (L4, L5, L7, L8, S3) and per benign Ani write (a follower's sibling width, a
-presence's filter and opacity, a ticking text), each with a positive control
-that must warn, and true-positive rows (a class change and a text change, in
+presence's filter and opacity, a ticking text, the Messages menu's highlight
+sweep), each with a positive control that must warn, and true-positive rows (a class change and a text change, in
 vanilla and React) that warn exactly once per moved participant.
 
 ## Files
@@ -202,7 +210,9 @@ vanilla and React) that warn exactly once per moved participant.
 | `cases/layout_soak.ts` | Retention soaks (ENGINE, REACT) |
 | `cases/layout*.ts`, `cases/react_layout*.ts` | Layout engine and React layout rows of ARCHITECTURE §11.2 (`layout_kit.ts` and `layout_frames.ts` are their shared harness and oracle helpers; `layout_contracts.ts` holds contract cases re-exported by `layout_ops`) |
 | `cases/acceptance*.ts`, `cases/showcase.ts`, `cases/regressions.ts` | Acceptance scenes (E1–E5, Gallery), the showcase examples and regression rows |
-| `cases/ios_quality.ts`, `cases/qualification.ts` | iOS-grade interaction rows and the production-define proxies |
+| `cases/ios_quality.ts`, `cases/qualification.ts` | iOS-grade interaction rows and the production proxies (eight beds over nine cases; `caseTimeouts`) |
+| `cases/gesture.ts` | `@freestylejs/ani-gesture` replays of the reference traces (G1 to G8, GT1 to GT7) |
+| `qualification_report.ts`, `qualification_report_lib.ts`, `qualification_report.test.ts` | `pnpm qualification:proxies`: pack, install, run, parse and validate the proxy report (`pnpm test:browser-harness` runs its test) |
 | `cases/ios_beds.ts`, `cases/fp_corpus.ts` | The bed smoke gate and the uncaptured-change corpus |
 | `cases/waapi.ts` | The WAAPI engine rows (W1–W3) |
 | `coverage.ts` | V8 coverage of the layout DOM engine and its floors (`--coverage`) |

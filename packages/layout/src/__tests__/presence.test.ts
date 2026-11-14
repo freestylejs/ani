@@ -210,3 +210,46 @@ describe('createPresence', () => {
         presence.dispose()
     })
 })
+
+describe('createPresence handle lifecycle (PresenceHandle, types.ts; README "createPresence ... its disposed is true once dispose() ran")', () => {
+    it('exit() called twice while exiting returns the same promise, and an exit then dispose() resolves it "disposed"', async () => {
+        const clock = createManualClock()
+        const presence = createPresence(element(), motion, {
+            clock: clock.clock,
+        })
+        const first = presence.exit()
+        const second = presence.exit()
+        expect(second).toBe(first)
+        clock.frames(3)
+        presence.dispose()
+        expect(await first).toBe('disposed')
+        expect(presence.disposed).toBe(true)
+        expect(clock.clock.size).toBe(0)
+    })
+
+    it('enter() and exit() after dispose() resolve "disposed" and change nothing; dispose() is idempotent', async () => {
+        const clock = createManualClock()
+        const node = element()
+        const presence = createPresence(node, motion, { clock: clock.clock })
+        presence.dispose()
+        presence.dispose()
+        const style = node.style.cssText
+        await expect(presence.enter()).resolves.toBe('disposed')
+        await expect(presence.exit()).resolves.toBe('disposed')
+        expect(node.style.cssText).toBe(style)
+        expect(presence.phase).toBe('exited')
+        expect(clock.clock.size).toBe(0)
+    })
+
+    it('a reduced-motion exit still resolves "exited" (the result mapping keeps ended runs as exited)', async () => {
+        const clock = createManualClock({ reducedMotion: true })
+        const presence = createPresence(element(), motion, {
+            clock: clock.clock,
+        })
+        const exit = presence.exit()
+        clock.frames(3)
+        await expect(exit).resolves.toBe('exited')
+        expect(presence.phase).toBe('exited')
+        presence.dispose()
+    })
+})

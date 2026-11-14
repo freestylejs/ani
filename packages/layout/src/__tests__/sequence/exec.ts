@@ -209,6 +209,16 @@ const shadowDocs = new WeakMap<Document, Document>()
 
 const r6 = (v: number) => Math.round(v * 1e6) / 1e6
 const centre = (b: Box) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 })
+/** The scope's default `threshold` (§5.1; the scenes set none). */
+const THRESHOLD = 1
+/** §5.7's `moved` distance at a centred origin: its origin and size channels. */
+const channelDistance = (a: Box, b: Box) =>
+    Math.max(
+        Math.abs(a.x + a.w / 2 - (b.x + b.w / 2)),
+        Math.abs(a.y + a.h / 2 - (b.y + b.h / 2)),
+        Math.abs(a.w - b.w),
+        Math.abs(a.h - b.h)
+    )
 const diff = (a: Box, b: Box) =>
     Math.max(
         Math.abs(a.x - b.x),
@@ -266,6 +276,11 @@ export async function runSequence(
     const drives = new Map<string, Drive>()
     const segments = new Map<string, Segment>()
     const checks: Check[] = []
+    /**
+     * R10: held nodes resized in place since the last frame, with their layout
+     * before the first such resize (the release's read adopts the CSS size).
+     */
+    const heldResized = new Map<string, Box>()
     let at = -1
     let lastFrame = mc.now
     let ordinaryMs = 1000 / 60
@@ -560,6 +575,7 @@ export async function runSequence(
 
     function observeFrame(): void {
         frames += 1
+        heldResized.clear()
         const now = mc.now
         const painted = new Map<string, Box>()
         for (const item of items.values())
@@ -952,7 +968,18 @@ export async function runSequence(
             return
         }
         const moving = speed(rv) > 1e-6
-        if (!moving && diff(start, rider.layout) < 1e-6) {
+        // §5.7 on the residual: at a flush a rider with no running residual
+        // re-plans only when its (B − h) is at least `threshold` from its A;
+        // below it, it rides h at A (the engine's sub-threshold rule; real
+        // layout's sub-px rounding reaches it, K2 seed 97 on WebKit)
+        const priorRuns =
+            prior != null && (!prior.started || running(prior, lastFrame))
+        if (
+            (!moving && diff(start, rider.layout) < 1e-6) ||
+            (at === 'flush' &&
+                !priorRuns &&
+                channelDistance(start, rider.layout) < THRESHOLD)
+        ) {
             riders.set(rider.name, {
                 parent: parent.name,
                 seg: null,
@@ -1175,10 +1202,20 @@ export async function runSequence(
                 planAfterFlush(before, paintedNow)
                 bareStale.clear()
                 // the kill switch snaps at the flush: what is presented is the
-                // new layout, though no frame has drawn since
+                // new layout, though no frame has drawn since. A reduced flush
+                // jumps the rest, but never a held node or its riders: the
+                // flush moves A, never the held point (§5.10; 5.A ruling R5)
                 if (world.mode === 'snap' || world.reduced)
-                    for (const it of items.values())
+                    for (const it of items.values()) {
+                        const q = world.ps.get(it.name)
+                        if (
+                            world.mode !== 'snap' &&
+                            q !== undefined &&
+                            (q.hold === 'held' || heldAncestor(world, q))
+                        )
+                            continue
                         lastPainted.set(it.name, it.layout)
+                    }
                 for (const d of drives.values())
                     if (d.expect === 'terminal')
                         d.deadline = Math.max(
@@ -1202,8 +1239,10 @@ export async function runSequence(
                     bareStale.add(it.name)
                 relayout()
                 forget(it.name)
-                // the DOM change is presented at once, no frame needed
-                lastPainted.set(it.name, it.layout)
+                // the DOM change of a resting leaf is presented at once, no
+                // frame needed; a moving one's presented box is not predicted
+                // until the next flush (a contract miss, §11.3 I8)
+                if (!bareStale.has(it.name)) lastPainted.set(it.name, it.layout)
                 const want = bareWarned.has(it.name) ? 0 : 1
                 bareWarned.add(it.name)
                 await platform.settle()
@@ -1250,6 +1289,8 @@ export async function runSequence(
                         : it.spec.w
                 if (wasHold === 'held') {
                     // a bare in-place resize of a held node: the hold reads it (§5.10)
+                    if (!heldResized.has(it.name))
+                        heldResized.set(it.name, it.layout)
                     relayout()
                 }
                 return
@@ -1263,6 +1304,8 @@ export async function runSequence(
                     // a held node's own centred resize, read into the hold
                     // every frame (§5.10, L-DRIVE-GESTURE): no height change,
                     // so no other participant moves
+                    if (!heldResized.has(it.name))
+                        heldResized.set(it.name, it.layout)
                     relayout()
                     return
                 }
@@ -1399,17 +1442,34 @@ export async function runSequence(
                 if (
                     world.mode === 'animate' &&
                     !world.reduced &&
-                    !world.hidden
+                    !world.hidden &&
+                    // a contract miss on a moving node is not predicted
+                    // until the next flush (§11.3 I8; 5.A R1)
+                    !bareStale.has(it.name)
                 ) {
-                    // no frame has drawn the node yet: the hold's origin is
-                    // the take point plus the offset (a pose written since,
-                    // a resize in place, was never on screen: §5.10)
-                    const from = lastPainted.get(it.name) ?? {
-                        x: d.origin.x + d.offset.x - it.layout.w / 2,
-                        y: d.origin.y + d.offset.y - it.layout.h / 2,
+                    // no frame has drawn the node yet: the release starts at
+                    // the take point, the origin last presented. A `move`
+                    // applies at the next frame, so its offset was never on
+                    // screen, nor was a pose written since or a resize in
+                    // place (§5.10 release row; 5.A ruling R2)
+                    const painted0 = lastPainted.get(it.name) ?? {
+                        x: d.origin.x - it.layout.w / 2,
+                        y: d.origin.y - it.layout.h / 2,
                         w: it.layout.w,
                         h: it.layout.h,
                     }
+                    // R10: an adopted held resize in place lands at its CSS
+                    // size, with no size motion; the origin stays the painted
+                    // one
+                    const c0 = centre(painted0)
+                    const from = heldResized.has(it.name)
+                        ? {
+                              x: c0.x - it.layout.w / 2,
+                              y: c0.y - it.layout.h / 2,
+                              w: it.layout.w,
+                              h: it.layout.h,
+                          }
+                        : painted0
                     // a painted hold continues its last frame's time; an
                     // unpainted one starts from rest at the release (§4.5)
                     const painted = frames > (takenAt.get(it.name) ?? frames)
@@ -1433,6 +1493,23 @@ export async function runSequence(
                         })
                     }
                 }
+                // R10 (5.A ruling): the release's read adopts a held resize in
+                // place, which no frame drew: from this task the node is
+                // presented at its CSS box under the pose last painted (a
+                // translation: the hold has no scale), as a c.bare's is
+                // (measured truth, §4.5). The release origin above stays the
+                // painted one (§5.10)
+                const shown = lastPainted.get(it.name)
+                const laidOut = heldResized.get(it.name)
+                if (laidOut && shown) {
+                    lastPainted.set(it.name, {
+                        x: it.layout.x + shown.x - laidOut.x,
+                        y: it.layout.y + shown.y - laidOut.y,
+                        w: it.layout.w,
+                        h: it.layout.h,
+                    })
+                }
+                heldResized.delete(it.name)
                 await platform.settle()
                 const state = d.handle.state
                 if (
@@ -1441,6 +1518,11 @@ export async function runSequence(
                 )
                     fail('I6', it.name, `${name}: handle ${state}`)
                 d.landedAtOnce = ended
+                // a reduced 'jump' lands at once at A and restores in the
+                // release task: that is what the next paint shows (§5.10
+                // 'ended'; 5.A ruling R4, the F18 family)
+                if (ended && world.mode === 'animate' && world.reduced)
+                    lastPainted.set(it.name, it.layout)
                 if (
                     ended &&
                     world.mode === 'animate' &&
@@ -1760,8 +1842,10 @@ export async function runSequence(
             // a held node keeps its held point; the hold takes the new layout
             if (p.hold === 'held' || p.hold === 'invalidated') continue
             // §5.10: a flush while the parent is held or landing re-plans a
-            // rider's residual from its measured (B − h(t_k), v − ḣ(t_k)) when
-            // its A moved, and keeps it otherwise (§5.7 on the residual)
+            // rider's residual from its measured (B − h(t_k), v − ḣ(t_k)),
+            // kept or retargeted by §5.7 on the residual: a running residual
+            // whose own A is unchanged is kept; any other is planned
+            // (planResidual decides rest)
             const parentItem = it.spec.parent ? items.get(it.spec.parent) : null
             const pq = parentItem ? world.ps.get(parentItem.name) : undefined
             const riding =
@@ -1771,7 +1855,14 @@ export async function runSequence(
             // a landing that has ended leaves ordinary nested participants
             if (!riding) riders.delete(it.name)
             if (parentItem && riding) {
-                if (diff(old, it.layout) > 1e-9 && !rekeyed.has(it.name)) {
+                // not only one whose A moved: a held parent's own commit or
+                // size channel moves h under a rider at rest (5.A ruling R3)
+                const prior = riders.get(it.name)?.seg
+                const residualRuns =
+                    prior != null &&
+                    (!prior.started || running(prior, lastFrame))
+                const keeps = residualRuns && diff(old, it.layout) <= 1e-9
+                if (!keeps && !rekeyed.has(it.name)) {
                     const pB =
                         paintedNow.get(parentItem.name) ??
                         lastPainted.get(parentItem.name)
@@ -1780,6 +1871,8 @@ export async function runSequence(
                 continue
             }
             if (heldAncestor(world, p)) continue
+            // a running node whose A did not move keeps its own view-space
+            // track, also under a re-planned parent (H18-B; 5.A R9 re-ruled)
             if (diff(old, it.layout) < 1e-9) continue
             if (rekeyed.has(it.name)) {
                 // a new identity snaps (§4.7)

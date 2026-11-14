@@ -1199,3 +1199,144 @@ describe('P4: useLayoutDrive dispatcher (§5.10, §7.3)', () => {
         await view.unmount()
     })
 })
+
+describe('documented adapter surface (README "LayoutGroup", "useLayout", "useLayoutGroup()", ARCHITECTURE §7.3)', () => {
+    it('LayoutGroup forwards maxNodes, maxParticipants, retain and engine to the scope, and only when set', async () => {
+        const view = await mount(
+            <List
+                ids={['a']}
+                maxNodes={80}
+                maxParticipants={500}
+                retain={2}
+                engine="waapi"
+            />
+        )
+        try {
+            const [fake] = live()
+            expect(fake?.options).toMatchObject({
+                maxNodes: 80,
+                maxParticipants: 500,
+                retain: 2,
+                engine: 'waapi',
+            })
+        } finally {
+            await view.unmount()
+        }
+        recorder.fakes.length = 0
+        const plain = await mount(<List ids={['a']} />)
+        try {
+            const [fake] = live()
+            for (const key of [
+                'maxNodes',
+                'maxParticipants',
+                'retain',
+                'engine',
+            ] as const) {
+                expect(fake?.options).not.toHaveProperty(key)
+            }
+        } finally {
+            await plain.unmount()
+        }
+    })
+
+    it('useLayout forwards layoutCrossfade to the participant, and only when set', async () => {
+        function Pair() {
+            const off = useLayout<HTMLLIElement>({ layoutCrossfade: false })
+            const on = useLayout<HTMLLIElement>({ layoutCrossfade: true })
+            const unset = useLayout<HTMLLIElement>({})
+            return (
+                <ul>
+                    <li ref={off} data-id="off" />
+                    <li ref={on} data-id="on" />
+                    <li ref={unset} data-id="unset" />
+                </ul>
+            )
+        }
+        const view = await mount(
+            <LayoutGroup>
+                <Pair />
+            </LayoutGroup>
+        )
+        try {
+            const [fake] = live()
+            const by = (id: string) =>
+                fake!.members.get(
+                    view.container.querySelector<HTMLElement>(
+                        `[data-id="${id}"]`
+                    )!
+                )
+            expect(by('off')).toMatchObject({ layoutCrossfade: false })
+            expect(by('on')).toMatchObject({ layoutCrossfade: true })
+            expect(by('unset')).not.toHaveProperty('layoutCrossfade')
+        } finally {
+            await view.unmount()
+        }
+    })
+
+    it('useLayoutGroup().finish() finishes the scope\'s group (README: "update(fn) and finish()")', async () => {
+        let control: ReturnType<typeof useLayoutGroup> | null = null
+        function App() {
+            control = useLayoutGroup()
+            return <Item id="a" />
+        }
+        const view = await mount(
+            <LayoutGroup>
+                <App />
+            </LayoutGroup>
+        )
+        try {
+            const [fake] = live()
+            expect(fake?.calls).not.toContain('finish')
+            await act(async () => {
+                control!.finish()
+            })
+            expect(
+                fake?.calls.filter((call) => call === 'finish')
+            ).toHaveLength(1)
+        } finally {
+            await view.unmount()
+        }
+        // with no participant there is no group: finish() is a harmless no-op
+        let idle: ReturnType<typeof useLayoutGroup> | null = null
+        function Idle() {
+            idle = useLayoutGroup()
+            return null
+        }
+        const none = await mount(
+            <LayoutGroup>
+                <Idle />
+            </LayoutGroup>
+        )
+        try {
+            expect(() => idle!.finish()).not.toThrow()
+        } finally {
+            await none.unmount()
+        }
+    })
+
+    it('useLayoutDrive().take throws ANI_INVALID_OPTIONS when no scope with a group owns the element (README useLayoutDrive)', async () => {
+        let drive: ReturnType<typeof useLayoutDrive> | null = null
+        function Lonely() {
+            drive = useLayoutDrive()
+            return <div data-id="lonely" />
+        }
+        const view = await mount(
+            <LayoutGroup>
+                <Lonely />
+            </LayoutGroup>
+        )
+        try {
+            const element =
+                view.container.querySelector<HTMLElement>('[data-id="lonely"]')!
+            let code: unknown
+            try {
+                drive!.take(element)
+            } catch (error) {
+                code = (error as { code?: unknown }).code
+            }
+            expect(code).toBe('ANI_INVALID_OPTIONS')
+        } finally {
+            await view.unmount()
+        }
+    })
+})

@@ -1,7 +1,6 @@
 import type { ExecutionSegment, Groupable } from '~/ani/core'
 import { type PlanLoop, planStateOf } from '~/ani/core/plan_state'
-import { createAniError } from '~/error'
-
+import { numericError } from '~/error/numeric'
 import {
     type AnimationNode,
     assertNoExtraArguments,
@@ -47,12 +46,12 @@ export class LoopNode<G extends Groupable> extends CompositionNode<
             loopCount !== Infinity &&
             (!Number.isInteger(loopCount) || loopCount < 0)
         ) {
-            throw createAniError(
-                RangeError,
+            throw numericError(
                 'ANI_INVALID_NODE',
                 __ANI_DEV__
                     ? `[loop] loopCount must be a finite integer >= 0 or Infinity, received ${String(loopCount)}.`
-                    : ''
+                    : '',
+                loopCount
             )
         }
         this.count = loopCount

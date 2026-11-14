@@ -306,6 +306,24 @@ async function runReactCase(
     const container = platform.host
     const root: Root = createRoot(container)
     const commit = async (next: State) => {
+        // a commit re-plans every node whose box it moves, so each one's size
+        // track runs its 250 ms again (5.A: K5 3168, a sibling's commit
+        // retargets a resizing node, whose take keeps that track, §5.10)
+        const was = layoutOf(state)
+        const now = layoutOf(next)
+        for (const [name, box] of now) {
+            const old = was.get(name)
+            if (
+                old &&
+                Math.max(
+                    Math.abs(old.x - box.x),
+                    Math.abs(old.y - box.y),
+                    Math.abs(old.w - box.w),
+                    Math.abs(old.h - box.h)
+                ) > 1e-9
+            )
+                busy.add(name)
+        }
         state = next
         await act(async () => setState!(next))
         await platform.settle()
@@ -751,6 +769,30 @@ async function runCases(cases: readonly Case[], replay: boolean) {
 }
 
 describe('sequence K5 (React)', () => {
+    // 5.A nightly row (PR tier): a sibling's commit re-plans a resizing node,
+    // and its take keeps that size track to its end (§5.10)
+    it('N-K5: a take keeps the size track a sibling commit re-planned (K5 3168)', async () => {
+        const { violations } = await runReact([
+            ['capture'],
+            ['c.move', 'a'],
+            ['c.resize', 'a'],
+            ['flush'],
+            ['f60'],
+            ['jank'],
+            ['capture'],
+            ['c.class', 'b'],
+            ['flush'],
+            ['f60'],
+            ['f60'],
+            ['take', 'a'],
+            ['f60'],
+            ['jank'],
+        ])
+        expect(
+            violations.map((v) => `${v.invariant} ${v.subject}: ${v.detail}`)
+        ).toEqual([])
+    })
+
     it(
         'K5: every ordered pair of the alphabet, at each offset, keeps I2–I8',
         async () => {

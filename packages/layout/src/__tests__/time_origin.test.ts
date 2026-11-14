@@ -507,7 +507,9 @@ describe('§4.5 a pair runs on one time origin', () => {
         }
     })
 
-    it('a size frozen at the take continues from the release in step with its origin, both from the last painted frame', () => {
+    // 5.A R7: the take continues a kept timeline's size (no freeze); the
+    // release's origin still counts its time from the last painted frame
+    it('a size continued at the take keeps its rate through the release, and the origin starts from the last painted frame', () => {
         for (const schedule of SCHEDULES) {
             const mc = createManualClock()
             const group = createLayoutGroup({ clock: mc.clock, motion: linear })
@@ -527,33 +529,42 @@ describe('§4.5 a pair runs on one time origin', () => {
             const driver = new FrameDriver(mc, schedule, start)
             driver.until(start + COMMON / 2)
             // a commit that leaves the child's track untouched keeps it as a
-            // pose timeline under its parent (§5.7 path 1): the take freezes
-            // its presented size (§5.10), so the release plans a continuation
+            // pose timeline under its parent (§5.7 path 1): the take continues
+            // its presented size at the timeline's rate toward A (§5.10)
             group.capture()
             void group.flush()
-            driver.until(start + COMMON)
+            const last = driver.until(start + COMMON)
             mc.advance(3)
             const handle = group.take(child)
             const b = model.rect(child)
             expect(b.w).toBeGreaterThan(90)
             expect(b.w).toBeLessThan(150)
-            driver.frame()
+            // the size channel: b at the last painted frame, 80 px per 0.3 s
+            const size = (t: number) =>
+                Math.min(160, b.w + (80 / 0.3) * ((t - last) / 1000))
+            const label = `continued size ${schedule.name}`
+            for (let k = 0; k < 2; k++) {
+                const t = driver.frame()
+                expect(
+                    Math.abs(model.rect(child).w - size(t)),
+                    `${label}: held size at t = ${(t - last).toFixed(3)} ms`
+                ).toBeLessThanOrEqual(TOL)
+            }
             const painted = driver.frame()
-            expect(Math.abs(model.rect(child).w - b.w)).toBeLessThanOrEqual(TOL)
+            const at = model.rect(child)
             // the finger lets go between frames
             mc.advance(3)
             void handle.release()
             // §5.2: a release is a moving start, k = v·D + (B − A)·e′(0), so with
             // v = 0 the origin leaves at rest, c(τ) = A + (B − A)(1 − τ) +
-            // (B − A)τ(1 − τ)²; the size continues from rest, B + (A − B)τ. Both
-            // count τ from the last painted frame (§4.5), not from the release
-            const bx = b.x
+            // (B − A)τ(1 − τ)², counting τ from the last painted frame (§4.5),
+            // not from the release; the size keeps its continuation
+            const bx = at.x
             const ax = 60
             expect(bx).toBeGreaterThan(25)
             expect(bx).toBeLessThan(55)
             const origin = (tau: number) =>
                 ax + (bx - ax) * (1 - tau) + (bx - ax) * tau * (1 - tau) ** 2
-            const label = `frozen size release ${schedule.name}`
             let frames = 0
             while (driver.upcoming - painted <= 280) {
                 const t = driver.frame()
@@ -565,8 +576,8 @@ describe('§4.5 a pair runs on one time origin', () => {
                     `${label}: origin at t = ${(t - painted).toFixed(3)} ms`
                 ).toBeLessThanOrEqual(TOL)
                 expect(
-                    Math.abs(r.w - (b.w + (160 - b.w) * tau)),
-                    `${label}: size at t = ${(t - painted).toFixed(3)} ms`
+                    Math.abs(r.w - size(t)),
+                    `${label}: size at t = ${(t - last).toFixed(3)} ms`
                 ).toBeLessThanOrEqual(TOL)
             }
             expect(frames).toBeGreaterThan(5)

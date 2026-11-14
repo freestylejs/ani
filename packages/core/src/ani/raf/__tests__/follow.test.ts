@@ -11,7 +11,8 @@ describe('follow()', () => {
         expect(() =>
             follow([1] as unknown as { y: number }, { clock })
         ).toThrow(TypeError)
-        expect(() => follow({ y: Number.NaN }, { clock })).toThrow(TypeError)
+        expect(() => follow({ y: Number.NaN }, { clock })).toThrow(RangeError)
+        expect(() => follow({ y: '1' as never }, { clock })).toThrow(TypeError)
         expect(clock.size).toBe(0)
     })
 
@@ -286,5 +287,66 @@ describe('follow()', () => {
         expect(await run).toBe('interrupted')
         expect(f.value.y).toBe(75)
         expect(f.status).toBe('IDLE')
+    })
+
+    // API.md follow: "`set(...)` ... The promise resolves `'ended'` ...,
+    // `'interrupted'` ... or `'disposed'`"; play()/run promises never reject
+    // (API.md `play(config)`). Under reduced motion a set() lands on the next
+    // frame, so dispose() can come first.
+    it('dispose() before a reduced-motion landing resolves that set() disposed and leaves the clock', async () => {
+        const m = createManualClock({ reducedMotion: true })
+        const f = follow({ y: 0 }, { clock: m.clock })
+        const run = f.set({ y: 100 })
+        expect(m.clock.size).toBe(1)
+
+        f.dispose()
+        expect(await run).toBe('disposed')
+        expect(m.clock.size).toBe(0)
+        expect(f.value.y).toBe(0)
+        m.frame(16)
+        expect(f.value.y).toBe(0)
+    })
+
+    // API.md follow: "While the clock reports `reducedMotion` and policy is
+    // `'jump'`, each `set()` lands at the target on the next frame with
+    // velocity 0 and settles."
+    it('a set() after reduced motion turns on mid-motion stops the spring and lands on the next frame', async () => {
+        const m = createManualClock()
+        const f = follow({ y: 0 }, { clock: m.clock })
+        const first = f.set({ y: 100 })
+        m.frames(3)
+        expect(f.status).toBe('PLAYING')
+        const mid = f.value.y
+        expect(mid).toBeGreaterThan(0)
+        expect(mid).toBeLessThan(100)
+
+        m.setReducedMotion(true)
+        const second = f.set({ y: 200 })
+        // the running spring no longer moves the value before the landing
+        expect(f.value.y).toBe(mid)
+
+        m.frame(16)
+        expect(await first).toBe('interrupted')
+        expect(await second).toBe('ended')
+        expect(f.value.y).toBe(200)
+        expect(f.velocity.y).toBe(0)
+        expect(f.status).toBe('IDLE')
+        expect(m.clock.size).toBe(0)
+    })
+
+    // API.md follow: "Keys are fixed by `initial`. ... an unknown key, a
+    // non-finite number or a non-record throws `TypeError` synchronously";
+    // errors table: `ANI_INVALID_OPTIONS` for wrong factory options.
+    it('rejects a __proto__ key in initial with a coded TypeError', () => {
+        const { clock } = createManualClock()
+        let error: unknown
+        try {
+            follow(JSON.parse('{"__proto__": 0, "y": 0}'), { clock })
+        } catch (caught) {
+            error = caught
+        }
+        expect(error).toBeInstanceOf(TypeError)
+        expect((error as { code?: string }).code).toBe('ANI_INVALID_OPTIONS')
+        expect(clock.size).toBe(0)
     })
 })

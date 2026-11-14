@@ -69,14 +69,14 @@ element.addEventListener("pointerup", () => {
 
 ### Usage & Concepts
 
--   Keys are fixed by `initial`. `set` and `jump` take a partial record and merge it into the current target / value. An unknown key, a non-finite number or a non-record throws a `TypeError` synchronously and changes nothing.
+-   Keys are fixed by `initial`. `set` and `jump` take a partial record and merge it into the current target / value. An unknown key or a non-record throws a `TypeError`, a non-finite number a `RangeError`, synchronously and changing nothing.
 -   `set(partial)`: `target` changes **immediately**, then the value springs toward it. The current velocity carries over; `options.velocity` replaces it for the given keys.
 -   **Time origin.** A follower knows when its value became true (construction, each `jump()`, each frame that moves it). A `set()` from idle with a non-zero `velocity` continues that motion from then: its first frame advances by the time since, at most one ordinary frame. A drag fed by `jump()` and released with `set(target, { velocity })` neither stalls nor lags, and matches a layout drive released on the same spring. Without velocity, a `set()` from idle starts at the `set()` instant. A `set()` while `PLAYING` continues the running motion.
 -   `spring` from layout's vocabulary: `a.physics.springConstants({ duration, bounce })` returns the `{ m, k, c }` of the same physical spring.
 -   The promise of `set` resolves `'ended'` when the spring settles, `'interrupted'` when a later `set` / `jump` replaces the motion and `'disposed'` after `dispose()`. A `set` to the current target while idle resolves `'ended'` at once.
 -   `jump(partial)`: value and target change at once, velocity is `0`, status is `IDLE`. Bound targets are written and listeners notified synchronously; a pending `set` resolves `'interrupted'`.
 -   `status` is `PLAYING` while moving and `IDLE` before any motion and once settled. A moving follower adds one clock subscription, an idle one none.
--   `spring` is `{ m, k, c, tolerance? }`, validated like `a.timing.dynamicSpring` (`RangeError`). The default is `{ m: 1, k: 170, c: 26 }`.
+-   `spring` is `{ m, k, c, tolerance? }`, validated like `a.timing.dynamicSpring`: a number out of range is a `RangeError`, a value that is not a number a `TypeError` (code `ANI_INVALID_NODE`). The default is `{ m: 1, k: 170, c: 26 }`.
 -   `bind(target, [{ resolver }])` writes the value in the commit phase (changed declarations only) and writes the current value at once, also before any motion.
 -   `onUpdate` listeners get one `{ state, status }` frame per clock frame while moving (commit phase), plus the synchronous notification of `jump`.
 -   `dispose()` stops the motion and drops bindings and listeners. Later `set` calls resolve `'disposed'`, `jump` does nothing. It is idempotent; `disposed` reads `true` afterwards.

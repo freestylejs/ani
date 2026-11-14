@@ -66,7 +66,7 @@ describe('createStates V2', () => {
 
         expect(() =>
             states.transitionTo('closed', { from: { x: Number.NaN } })
-        ).toThrow(TypeError)
+        ).toThrow(RangeError)
         expect(states.timeline()).toBe(timeline)
 
         const written = el.writes.length

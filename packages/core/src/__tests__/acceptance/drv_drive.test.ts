@@ -360,6 +360,70 @@ describe('DRV: timeline.drive(progress, config)', () => {
         expect(x(timeline)).toBe(75)
     })
 
+    // API.md "Progress-linked time": "A non-finite progress keeps the
+    // previous time and is reported once, asynchronously."
+    it('A4: a bad progress that stays bad is reported once, not once per frame', () => {
+        const { manual, timeline, progress } = setup()
+        driver(timeline).drive(progress.read, { from: FROM })
+        progress.value = 0.25
+        manual.frame()
+
+        progress.value = Number.NaN
+        manual.frames(3)
+        expect(reported).toHaveLength(1)
+        expect(x(timeline)).toBe(25)
+    })
+
+    it('A4: a progress() that throws in a frame keeps the previous time and its error is reported once', () => {
+        const { manual, timeline, notifications, progress } = setup()
+        let failure: Error | null = null
+        driver(timeline).drive(
+            () => {
+                if (failure) throw failure
+                return progress.read()
+            },
+            { from: FROM }
+        )
+        progress.value = 0.5
+        manual.frame()
+        const seen = notifications.length
+
+        failure = new Error('source broke')
+        expect(() => manual.frames(3)).not.toThrow()
+        expect(reported).toEqual([failure])
+        expect(x(timeline)).toBe(50)
+        expect(timeline.status).toBe('PLAYING')
+        expect(notifications).toHaveLength(seen)
+
+        failure = null
+        progress.value = 0.75
+        manual.frame()
+        expect(x(timeline)).toBe(75)
+    })
+
+    it('A4: a non-finite first progress starts at time 0 and is reported once (coded RangeError)', () => {
+        const { manual, timeline, notifications, progress } = setup()
+        progress.value = Number.NaN
+
+        expect(() =>
+            driver(timeline).drive(progress.read, { from: FROM })
+        ).not.toThrow()
+        expect(x(timeline)).toBe(0)
+        expect(timeline.status).toBe('PLAYING')
+        expect(notifications).toEqual([{ x: 0, status: 'PLAYING' }])
+        expect(reported).toHaveLength(1)
+        expect(reported[0]).toBeInstanceOf(RangeError)
+        expect((reported[0] as { code?: string }).code).toBe(
+            'ANI_INVALID_CONFIG'
+        )
+
+        manual.frame()
+        expect(reported).toHaveLength(1)
+        progress.value = 0.5
+        manual.frame()
+        expect(x(timeline)).toBe(50)
+    })
+
     it('A5: the stop function leaves the clock and pauses at the current value', () => {
         const { manual, timeline, notifications, progress } = setup()
         const stop = driver(timeline).drive(progress.read, { from: FROM })
@@ -627,7 +691,7 @@ describe('DRV: timeline.drive(progress, config)', () => {
             driver(timeline).drive(() => 0.5, {
                 from: { x: Number.NaN },
             })
-        ).toThrow(TypeError)
+        ).toThrow(RangeError)
 
         expect(timeline.config).toBe(config)
         expect(notifications).toHaveLength(seen)
@@ -677,7 +741,7 @@ describe('DRV: timeline.drive(progress, config)', () => {
 
         expect(() =>
             driver(timeline).drive(() => 0.9, { from: { x: Number.NaN } })
-        ).toThrow(TypeError)
+        ).toThrow(RangeError)
         expect(() =>
             driver(timeline).drive(5 as unknown as () => number, {
                 from: FROM,

@@ -81,6 +81,7 @@ import {
 import { HeldSize, HOLD_SIZE_TOL, type TimeOrigin } from './held_size'
 import {
     type AxisScale,
+    frameJump,
     type KeepAncestor,
     type KeepPath,
     keepPath,
@@ -97,6 +98,7 @@ import {
 import {
     assertKeys,
     clampMotion,
+    invalidNumber,
     invalidOptions,
     type LayoutMotion,
     type LayoutOptions,
@@ -171,6 +173,8 @@ import type {
     LayoutReport,
 } from './types'
 
+/** One ordinary frame, seconds: a continuation shorter than this re-plans under the full motion. */
+const ONE_FRAME_S = 1 / 60
 const DEFAULT_THRESHOLD = 1
 const DEFAULT_MAX_NODES = 300
 /** The share of `maxNodes` from which a flush's movers warn about headroom (§9.1). */
@@ -389,6 +393,17 @@ interface DriveHold {
     releaseElapsed: number
     releaseOrigin: TimeOrigin
     /**
+     * A clock frame has drawn the release origin path. Until one has, its
+     * start box and incoming velocity are the landing's presented state: a
+     * pose written without a frame was never on screen (§4.5, §5.10; 5.A R8).
+     */
+    releaseDrawn: boolean
+    /**
+     * A `layoutKey` restore in an ancestor moved the presented boxes outside
+     * a frame: the next held read takes no camera shift from it (§5.10; 5.A R6).
+     */
+    keyRebase: boolean
+    /**
      * The presented state is a painted frame: a clock frame drew the hold, or
      * it was taken from a node presented moving. A release continues that
      * frame's time (§4.5, §5.10).
@@ -421,6 +436,12 @@ interface RetakeState {
     readonly drawn: ReadonlyMap<Participant, Box>
     readonly rates: ReadonlyMap<Participant, BoxVelocity>
     readonly tracked: ReadonlySet<Participant>
+    /**
+     * The pending time origin of each tracked residual no frame has drawn
+     * since it was planned from rest, taken before the landing settles
+     * (§4.5 l.491; 5.A R12).
+     */
+    readonly restOrigins: ReadonlyMap<Participant, number>
 }
 
 /** A hold whose direct manipulation or landing is still live (§5.10). */
@@ -692,6 +713,24 @@ function timelineEnded(timeline: Timeline): boolean {
     })
 }
 
+/** Seconds until every track a kept timeline depends on has ended (5.A R7). */
+function timelineRemaining(timeline: Timeline): number {
+    if (timeline.done) return 0
+    const ghost = timeline.ghost
+    let left = 0
+    for (const j of timeline.deps) {
+        const own = ghost.timelines[j]
+        const track = ghost.nodes[j]!.track
+        const rest = own
+            ? timelineRemaining(own)
+            : track === null
+              ? 0
+              : trackEndTime(track) - ghost.elapsed[j]!
+        if (rest > left) left = rest
+    }
+    return left
+}
+
 /** The pose a timeline writes at `tick`, about the node's origin `(ox, oy)` now. */
 function timelinePose(
     timeline: Timeline,
@@ -917,11 +956,11 @@ function validateGroupOptions(options: unknown): void {
             !Number.isFinite(threshold) ||
             threshold < 0)
     ) {
-        throw invalidOptions(
-            'range',
+        throw invalidNumber(
             DEV
                 ? `threshold must be a finite number of px >= 0, received ${String(threshold)}.`
-                : ''
+                : '',
+            threshold
         )
     }
     const maxNodes = value.maxNodes
@@ -931,11 +970,11 @@ function validateGroupOptions(options: unknown): void {
             !Number.isInteger(maxNodes) ||
             maxNodes < 0)
     ) {
-        throw invalidOptions(
-            'range',
+        throw invalidNumber(
             DEV
                 ? `maxNodes must be an integer >= 0, received ${String(maxNodes)}.`
-                : ''
+                : '',
+            maxNodes
         )
     }
     const maxParticipants = value.maxParticipants
@@ -945,11 +984,11 @@ function validateGroupOptions(options: unknown): void {
             !Number.isInteger(maxParticipants) ||
             maxParticipants < 0)
     ) {
-        throw invalidOptions(
-            'range',
+        throw invalidNumber(
             DEV
                 ? `maxParticipants must be an integer >= 0, received ${String(maxParticipants)}.`
-                : ''
+                : '',
+            maxParticipants
         )
     }
     const retain = value.retain
@@ -957,11 +996,11 @@ function validateGroupOptions(options: unknown): void {
         retain !== undefined &&
         (typeof retain !== 'number' || Number.isNaN(retain) || retain < 0)
     ) {
-        throw invalidOptions(
-            'range',
+        throw invalidNumber(
             DEV
                 ? `retain must be a number of seconds >= 0, received ${String(retain)}.`
-                : ''
+                : '',
+            retain
         )
     }
     if (value.onSnap !== undefined && typeof value.onSnap !== 'function') {
@@ -1223,6 +1262,12 @@ export function createLayoutGroup(
      * so a held frame's fixed work does not scale with the participant count.
      */
     const holds = new Set<Participant>()
+    /**
+     * Participants whose `layoutKey` restore (§4.7) changed what is presented
+     * since the last clock frame: a write outside a frame that no analytic
+     * drawn box of the last solve knows (5.A R6). Cleared by the next frame.
+     */
+    const keyRestored = new Set<Participant>()
     /** Previous lead per `layoutId`. */
     const leads = new Map<string, Participant>()
     /** Drawn boxes and velocities of leads removed within `retain` seconds. */
@@ -2555,6 +2600,9 @@ export function createLayoutGroup(
             const rect = viewRect(p.element)
             stats.rects += 1
             const last = hold.lastDrawn
+            // a key restore since the last frame is not camera motion (R6)
+            const rebase = hold.keyRebase
+            hold.keyRebase = false
             if (!last) {
                 hold.lastDrawn = rect
                 hold.shiftX = 0
@@ -2597,8 +2645,8 @@ export function createLayoutGroup(
                             was,
                             g
                         )
-                        hold.shiftX = shift.x
-                        hold.shiftY = shift.y
+                        hold.shiftX = rebase ? 0 : shift.x
+                        hold.shiftY = rebase ? 0 : shift.y
                         continue
                     }
                 }
@@ -2655,8 +2703,8 @@ export function createLayoutGroup(
                 was,
                 p.geometry ?? was
             )
-            hold.shiftX = shift.x
-            hold.shiftY = shift.y
+            hold.shiftX = rebase ? 0 : shift.x
+            hold.shiftY = rebase ? 0 : shift.y
         }
     }
 
@@ -2740,7 +2788,8 @@ export function createLayoutGroup(
         reduced: 'jump' | 'clamp' | 'none',
         anchorParent: Participant | null = null,
         parentVelocity: BoxVelocity | null = null,
-        parentDrawn: { readonly w: number; readonly h: number } | null = null
+        parentDrawn: { readonly w: number; readonly h: number } | null = null,
+        restOrigin: number | null | undefined = undefined
     ): void {
         const d = p.drive
         const g = p.geometry
@@ -2771,11 +2820,25 @@ export function createLayoutGroup(
             w: velocity.w,
             h: velocity.h,
         }
+        // §4.5 l.491: a residual no frame has drawn since it was planned from
+        // rest (its time origin is still pending and its track is not a
+        // moving one; a static residual is A, at rest) re-plans from rest and
+        // keeps that origin: its analytic rate was never presented (5.A R12).
+        // An undrawn moving residual keeps its start velocity below. A retake
+        // passes the state it took before the caught landing settled
+        const pendingRest =
+            restOrigin !== undefined
+                ? restOrigin
+                : d.origin !== null && !(d.track?.moving ?? false)
+                  ? d.origin
+                  : null
+        const undrawnFromRest = pendingRest !== null
         const moving =
-            Math.abs(residual.x) > 1e-6 ||
-            Math.abs(residual.y) > 1e-6 ||
-            Math.abs(residual.w) > 1e-6 ||
-            Math.abs(residual.h) > 1e-6
+            !undrawnFromRest &&
+            (Math.abs(residual.x) > 1e-6 ||
+                Math.abs(residual.y) > 1e-6 ||
+                Math.abs(residual.w) > 1e-6 ||
+                Math.abs(residual.h) > 1e-6)
         const motion = motionOf(p, reduced)
         // H13-08/P4-C10: preserve an anchored child's layoutAnchor in the
         // residual frame; the solve then rides the parent's drawn anchor
@@ -2880,7 +2943,11 @@ export function createLayoutGroup(
         // §4.5: a moving residual continues its drive's time (the last painted
         // frame, or the origin of a track no frame has drawn yet); one at
         // rest starts from rest now
-        const origin: TimeOrigin = moving ? d.origin : clock.now()
+        const origin: TimeOrigin = moving
+            ? d.origin
+            : undrawnFromRest
+              ? pendingRest
+              : clock.now()
         if (d.run) {
             const old = d.run
             old.nodes.delete(p)
@@ -3192,6 +3259,7 @@ export function createLayoutGroup(
             const drawn0 = new Map<Participant, Box>()
             const rate0 = new Map<Participant, BoxVelocity>()
             const tracked0 = new Set<Participant>()
+            const restOrigins0 = new Map<Participant, number>()
             const rates0 =
                 frameNodes.length > 0 ? drawnRates(frameNodes).velocities : []
             frame.forEach((node, i) => {
@@ -3203,6 +3271,9 @@ export function createLayoutGroup(
                     runs(node.p.drive)
                 ) {
                     tracked0.add(node.p)
+                    const o = node.p.drive.origin
+                    if (o !== null && !(node.p.drive.track?.moving ?? false))
+                        restOrigins0.set(node.p, o)
                 }
             })
             const pRate = rate0.get(p) ?? ZERO_VELOCITY
@@ -3215,6 +3286,7 @@ export function createLayoutGroup(
                 drawn: drawn0,
                 rates: rate0,
                 tracked: tracked0,
+                restOrigins: restOrigins0,
             }
             // §5.10: a landing caught by a new take ends 'interrupted'
             existingHold.outcome.settle('interrupted')
@@ -3243,7 +3315,12 @@ export function createLayoutGroup(
         // geometry of the flush that planned it, and its landing would aim at
         // an A the release does not use (§5.10)
         adoptHeldGeometry(p, g)
-        const analytic = drawnMap.get(p) ?? g.a
+        // the baseline the first held read measures camera motion against:
+        // the last solve's analytic drawn box, unless none is current (the
+        // node is not in the frame, or a key restore since the last frame
+        // changed it or an ancestor): then the take's own read (5.A R6)
+        const restored = [p, ...chainOf(p)].some((q) => keyRestored.has(q))
+        const analytic = (restored ? undefined : drawnMap.get(p)) ?? rect
         const takeX = retake ? retake.takeX : rect.x + g.fx * rect.w
         const takeY = retake ? retake.takeY : rect.y + g.fy * rect.h
         const drawnVelocity = engine.rates.get(p) ?? ZERO_VELOCITY
@@ -3280,13 +3357,18 @@ export function createLayoutGroup(
         const velocity: LayoutDriveVector = retake
             ? retake.velocity
             : { x: own.x + ancestorVX, y: own.y + ancestorVY }
-        // a kept pose timeline has no single size channel to continue: freeze
-        // the presented size instead (continuous at the take)
+        // a running track is the size continuation. A kept pose timeline has
+        // no single size track: its size continues from the presented size
+        // and the timeline's size rate (continuous at the take, 5.A R7)
         const running =
             p.drive?.kind === 'track' &&
             p.drive.track !== null &&
             p.drive.timeline === null &&
             !trackEnded(p.drive.track, p.drive.elapsed)
+        const kept =
+            p.drive?.kind === 'track' &&
+            p.drive.timeline !== null &&
+            !timelineEnded(p.drive.timeline)
         const sizeTrack = running ? p.drive!.track : null
         const size =
             retake?.size ??
@@ -3296,11 +3378,35 @@ export function createLayoutGroup(
                 origin: p.drive ? p.drive.origin : clock.now(),
                 ...(sizeTrack
                     ? trackSize(sizeTrack, p.drive!.elapsed)
-                    : { w: rect.w, h: rect.h, vw: 0, vh: 0 }),
+                    : {
+                          w: rect.w,
+                          h: rect.h,
+                          vw: kept ? drawnVelocity.w : 0,
+                          vh: kept ? drawnVelocity.h : 0,
+                      }),
                 targetW: g.a.w,
                 targetH: g.a.h,
             })
         size.retarget(g.a.w, g.a.h)
+        // §5.10: the size channels keep a track aimed at the take read's A; a
+        // continuation that ends elsewhere (5.A R1) or a kept timeline's size
+        // (R7) continues toward it, ending when its motion would have ended
+        if ((size.track !== null || kept) && !size.near(g.a.w, g.a.h)) {
+            aimHeldSize(
+                p,
+                size,
+                g.a,
+                g.fx,
+                g.fy,
+                size.origin,
+                reducedMode(),
+                size.track
+                    ? trackEndTime(size.track) - size.elapsed
+                    : kept
+                      ? timelineRemaining(p.drive!.timeline!)
+                      : null
+            )
+        }
         if (!p.drive) {
             ensureDrive(
                 p,
@@ -3332,6 +3438,8 @@ export function createLayoutGroup(
             releaseTrack: null,
             releaseElapsed: 0,
             releaseOrigin: null,
+            releaseDrawn: false,
+            keyRebase: false,
             // a node presented moving was drawn so by its last painted frame
             painted:
                 (retake?.painted ?? false) ||
@@ -3399,7 +3507,8 @@ export function createLayoutGroup(
                         q.parent
                             ? (retake.rates.get(q.parent) ?? ZERO_VELOCITY)
                             : null,
-                        anchorDrawnOf(q.parent)
+                        anchorDrawnOf(q.parent),
+                        retake.restOrigins.get(q) ?? null
                     )
                 }
             } else if (q.drive?.kind === 'track' && runs(q.drive)) {
@@ -3524,17 +3633,22 @@ export function createLayoutGroup(
         value: LayoutDriveVector | undefined,
         label: string
     ): void {
+        if (typeof value !== 'object' || value === null) {
+            throw invalidOptions(
+                'type',
+                DEV ? `${label} must be a finite { x, y } vector.` : ''
+            )
+        }
         if (
-            !value ||
-            typeof value !== 'object' ||
             typeof value.x !== 'number' ||
             typeof value.y !== 'number' ||
             !Number.isFinite(value.x) ||
             !Number.isFinite(value.y)
         ) {
-            throw invalidOptions(
-                'range',
-                DEV ? `${label} must be a finite { x, y } vector.` : ''
+            throw invalidNumber(
+                DEV ? `${label} must be a finite { x, y } vector.` : '',
+                value.x,
+                value.y
             )
         }
     }
@@ -3545,6 +3659,52 @@ export function createLayoutGroup(
      * velocity never enters a descendant's residual. `'jump'` lands at A with
      * no motion.
      */
+    /**
+     * §5.10 "size channels keep their track": a held node's size continuation
+     * is a track aimed at its size target. One that ends elsewhere (a contract
+     * miss moved A under a running track), or a size a kept pose timeline
+     * draws with no single size track, continues from the current size and
+     * rate toward `target`, ending when the motion it continues would have
+     * ended (`remaining` seconds, when known). No read. An aimed continuation
+     * is left alone; a constant size starts from rest under the full motion.
+     */
+    function aimHeldSize(
+        p: Participant,
+        size: HeldSize,
+        target: Box,
+        fx: number,
+        fy: number,
+        origin: TimeOrigin,
+        reduced: 'jump' | 'clamp' | 'none',
+        remaining: number | null
+    ): void {
+        if (size.aimedAt(target.w, target.h)) return
+        const moving = Math.abs(size.vw) > 1e-9 || Math.abs(size.vh) > 1e-9
+        const resolved = motionOf(p, reduced)
+        const motion =
+            resolved.kind === 'timing' &&
+            remaining !== null &&
+            remaining > ONE_FRAME_S
+                ? { ...resolved, duration: remaining }
+                : resolved
+        const track = createTrack(
+            { x: target.x, y: target.y, w: size.w, h: size.h },
+            target,
+            moving ? { x: 0, y: 0, w: size.vw, h: size.vh } : null,
+            fx,
+            fy,
+            true,
+            motion,
+            null
+        )
+        if (typeof track !== 'string') {
+            size.continueAlong(track, origin, target.w, target.h)
+        } else if (size.track) {
+            // a refused continuation must not keep a stale end: land the size
+            size.settleAt(target.w, target.h)
+        }
+    }
+
     function releaseHold(
         hold: DriveHold,
         velocity: LayoutDriveVector,
@@ -3657,23 +3817,21 @@ export function createLayoutGroup(
             return
         }
         // the size continuation is independent of the release origin: plan it
-        // now if the presented size differs from A beyond the hold tolerance
-        if (!hold.size.track && !hold.size.near(target.w, target.h)) {
-            const motion = motionOf(p, reduced)
-            const sizeTrack = createTrack(
-                { x: target.x, y: target.y, w: hold.size.w, h: hold.size.h },
+        // now if the presented size differs from A beyond the hold tolerance,
+        // or re-aim one that ends elsewhere (5.A R1), so the landing settles
+        if (!hold.size.near(target.w, target.h)) {
+            const continued = hold.size.track
+            aimHeldSize(
+                p,
+                hold.size,
                 target,
-                null,
                 g.fx,
                 g.fy,
-                true,
-                motion,
-                null
+                origin,
+                reduced,
+                continued ? trackEndTime(continued) - hold.size.elapsed : null
             )
-            if (typeof sizeTrack !== 'string') {
-                hold.size.continueAlong(sizeTrack, origin, target.w, target.h)
-            }
-        } else if (hold.size.near(target.w, target.h)) {
+        } else {
             hold.size.settleAt(target.w, target.h)
         }
         const size = { w: hold.size.w, h: hold.size.h }
@@ -3757,6 +3915,7 @@ export function createLayoutGroup(
         hold.releaseTrack = track
         hold.releaseElapsed = 0
         hold.releaseOrigin = origin
+        hold.releaseDrawn = false
         hold.releaseTarget = target
         hold.releaseMode = reduced
         d.kind = 'track'
@@ -3920,6 +4079,8 @@ export function createLayoutGroup(
      * advancing (the flush's t = 0 pose). Returns whether anything animates.
      */
     function step(dt: number | null): boolean {
+        // a clock frame re-solves every presented box (5.A R6)
+        if (dt !== null) keyRestored.clear()
         // a held read (or a lifecycle event) invalidated a hold: its event
         // rule runs now, after every read of this frame
         for (const p of holds) {
@@ -3967,6 +4128,7 @@ export function createLayoutGroup(
                 if (hold.releaseTrack) {
                     hold.releaseElapsed += advanceOf(hold.releaseOrigin, dt)
                     hold.releaseOrigin = null
+                    hold.releaseDrawn = true
                 }
             }
             // every ghost a kept pose timeline reads runs on the same clock,
@@ -5952,6 +6114,25 @@ export function createLayoutGroup(
                       if (n !== before.length) same = false
                       const b = fresh?.rects.get(p)
                       const raw = rects[i]!
+                      // the parent's drawn frame at capture and now, from the
+                      // rects already read (no read): its rest box onto its rect
+                      const k = parents[i]!
+                      const parentCaptured =
+                          k >= 0 ? fresh?.rects.get(list[k]!) : undefined
+                      const inFrame =
+                          b &&
+                          parentCaptured &&
+                          planned[i]?.parent &&
+                          planned[i]?.parentPresented
+                              ? frameJump({
+                                    raw,
+                                    captured: b,
+                                    parentRaw: rects[k]!,
+                                    parentCaptured,
+                                    parentNow: planned[i]!.parent!,
+                                    parentThen: planned[i]!.parentPresented!,
+                                })
+                              : null
                       const path: KeepPath | null = b
                           ? same
                               ? keepPath({
@@ -5962,6 +6143,7 @@ export function createLayoutGroup(
                                         h: raw.h - b.h,
                                     },
                                     ancestors,
+                                    inFrame,
                                 })
                               : 'retarget'
                           : null
@@ -7123,10 +7305,12 @@ export function createLayoutGroup(
                     (Math.abs(captured.w - drawn.w) > HOLD_SIZE_TOL ||
                         Math.abs(captured.h - drawn.h) > HOLD_SIZE_TOL)
                 ) {
-                    const pose = writtenPose(p.drive)
+                    // the whole written map is divided out, the parents'
+                    // included (§5.10 l.961-965): the hold drew its size
+                    // channel's box, `drawn`, for A's size `target` (5.A R11)
                     hold.size.settleAt(
-                        captured.w / pose.sx,
-                        captured.h / pose.sy
+                        (captured.w * hold.size.targetW) / drawn.w,
+                        (captured.h * hold.size.targetH) / drawn.h
                     )
                 }
                 const sizeChanged =
@@ -7233,8 +7417,37 @@ export function createLayoutGroup(
                     ) {
                         // §5.10: a later flush retargeted the landing
                         hold.outcome.settle('interrupted')
-                        const b = fresh?.rects.get(p) ?? null
-                        const v = velocity.get(p) ?? null
+                        // a landing no frame has drawn re-plans from its own
+                        // start box and incoming velocity: the capture's rect
+                        // shows a pose or re-layout never on screen (5.A R8)
+                        const start = hold.releaseDrawn
+                            ? null
+                            : trackOrigin(hold.releaseTrack, 0)
+                        const b: Box | null = start
+                            ? {
+                                  x:
+                                      start.x -
+                                      hold.releaseTrack.fx * hold.size.w,
+                                  y:
+                                      start.y -
+                                      hold.releaseTrack.fy * hold.size.h,
+                                  w: hold.size.w,
+                                  h: hold.size.h,
+                              }
+                            : (fresh?.rects.get(p) ?? null)
+                        const v: BoxVelocity | null = start
+                            ? {
+                                  // a box rate: its origin rate is the release's
+                                  x:
+                                      start.vx -
+                                      hold.releaseTrack.fx * hold.size.vw,
+                                  y:
+                                      start.vy -
+                                      hold.releaseTrack.fy * hold.size.vh,
+                                  w: hold.size.vw,
+                                  h: hold.size.vh,
+                              }
+                            : (velocity.get(p) ?? null)
                         // the landing keeps its time origin (§4.5)
                         const origin = hold.releaseOrigin
                         if (b && v) {
@@ -7362,7 +7575,10 @@ export function createLayoutGroup(
                     dh: { x: 0, y: 0 },
                 }
                 const b = fresh?.rects.get(p) ?? null
-                const v = velocity.get(p) ?? null
+                // a rider's drawn velocity is its residual's plus ḣ (§5.10):
+                // its pose is solved to ride h, so the product rule through
+                // its parent's presented map does not describe it (5.A R12)
+                const v = engine.rates.get(p) ?? velocity.get(p) ?? null
                 if (!b || !v) {
                     // H13-10R/S3: under jump a capture-less flush has no B/v, but
                     // the stale residual must still settle at its own A
@@ -8494,6 +8710,20 @@ export function createLayoutGroup(
         p.keyChanged = true
         p.changed = false
         invalidateHold(p)
+        // §5.10 l.961: the restore below is not camera motion. Live holds in
+        // the subtree take no camera shift at their next read (a re-layout is
+        // still taken in), and a take before the next frame baselines from
+        // its own read (5.A R6)
+        keyRestored.add(p)
+        for (const q of holds) {
+            if (q === p || !q.hold || !isLiveHold(q.hold)) continue
+            for (let a = q.parent; a; a = a.parent) {
+                if (a === p) {
+                    q.hold.keyRebase = true
+                    break
+                }
+            }
+        }
         forgetCaptured(p)
         stopParticipantDrive(p, true)
         p.lastBox = null

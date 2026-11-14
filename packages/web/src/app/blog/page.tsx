@@ -25,7 +25,7 @@ export default function BlogIntroduction() {
             <Banner
                 noAnimation={true}
                 title={`${CONFIG.libName}. Blog`}
-                description="Tiny, but Powerful Declarative Animation Library."
+                description="Powerful Declarative Animation Library."
                 subDescription="Read our story."
                 linkDescription="→ Read documentation"
                 linkUrl={`/${CONFIG.majorLang}/docs`}

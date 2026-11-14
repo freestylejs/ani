@@ -28,7 +28,7 @@ export default function HomePage() {
             <Banner
                 noAnimation={false}
                 title={`${CONFIG.libName}.`}
-                description="Tiny, but Powerful Declarative Animation Library."
+                description="Powerful Declarative Animation Library."
                 subDescription="Build complex, reusable, and performant animations with a compositional API."
                 linkDescription="→ Get started"
                 linkUrl={`/${CONFIG.majorLang}/docs`}

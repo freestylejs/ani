@@ -488,7 +488,8 @@ This subsection is the default `'raf'` frame contract; WAAPI timing is §10.
   handoff from a moving node, all carrying a velocity) continues the time of the last painted
   frame: its B and velocity are the presented box and velocity of that frame, so its first update
   advances by the frame's `dt` like every running track. A track that no frame has drawn yet (two
-  flushes in one frame) keeps that track's origin.
+  flushes in one frame) keeps that track's origin and its start velocity: a from-rest track
+  re-planned before its first frame stays from rest.
 - A track started by a **release** (§5.10) carries the release velocity. A hold is **painted**
   when a clock frame has drawn it, or when it was taken from a node presented moving (its take
   velocity is non-zero: the frame that drew that motion is its last painted frame). The release of
@@ -496,6 +497,9 @@ This subsection is the default `'raf'` frame contract; WAAPI timing is §10.
   and the first update advances by that frame's `dt`. The release of a hold that is not painted (a
   take of a node at rest, released before any frame) starts from rest at the release instant: `t₀`
   is the clock's `now()` at `release()`, and the first update advances by `clock.startDelta(t₀)`.
+  A flush that retargets a landing no frame has drawn yet re-plans it from that landing's own start
+  box and incoming velocity and keeps its origin: the capture's rect shows only poses no frame
+  painted.
 - Fades, held size continuations and release origins take their pair's origin, so they stay in
   step; a crossfade's timeline starts with its lead's.
 - The read phase is used only by held elements (§5.10); `update` solves; `commit`
@@ -748,6 +752,15 @@ ancestor maps decides that a track may be left alone.
      re-expressed through this flush's maps so that it writes exactly the poses it would have
      written, and every node planned in this flush composes with this flush's geometry of its
      ancestors.
+   - **Under a re-planned parent.** When a nested node's participant parent kept its rest box
+     position and only changed its size, the node's `J` is also judged in the parent's drawn frame:
+     its offset from the parent's drawn corner, in the parent's drawn units, at capture and at this
+     flush, from the rects already read. Under a pose with a scale that parent's origin moved with
+     its size, so its last written pose draws the node elsewhere although nothing of the node
+     changed: that part of `J` is the parent's re-plan, not the node's jump. A parent whose box
+     moved is the commit's own change, and `J` decides (path 3, J-032). Such a node, whose A
+     did not move, keeps its own view-space track on every axis at its own view size, whatever its
+     positioning or transform-origin, counter-projected through the parent's new map (H18-B).
 2. **Translated** by `δ` when the translation is provably exact: at `t_k` every participant
    ancestor's pose has scale 1 on both axes (no ancestor track or hold is changing a scale), and
    every participant ancestor's inner-map scale is the one the track was planned with. Then the
@@ -934,14 +947,14 @@ owns every style it writes.
 
 | From | Event | To / effect |
 |---|---|---|
-| — | `take(el)`: `el` registered in this scope, connected, same document, engine `'raf'`, not held, no held ancestor or descendant, supported geometry | `held`. Origin channels freeze at their presented value (the take point); size channels keep their track; `velocity` = analytic origin velocity at the take (catching a moving card has no jump) |
+| — | `take(el)`: `el` registered in this scope, connected, same document, engine `'raf'`, not held, no held ancestor or descendant, supported geometry | `held`. Origin channels freeze at their presented value (the take point); size channels keep their track, aimed at the take read's size target: a running track that ends at another size (an uncaptured resize of a moving node, §7.5) or the size of a kept pose timeline (§5.7) continues from the presented size at its current size rate toward that target, a timing motion over the time the replaced motion had left (its own duration when less than a frame is left), a spring by its own parameters, with no extra read; `velocity` = analytic origin velocity at the take (catching a moving card has no jump) |
 | — | `take` violating a precondition | throws `ANI_INVALID_OPTIONS`, no state change |
 | — | `take` of an exiting crossfade follower (§5.8) | throws `ANI_INVALID_OPTIONS` with diagnostic `drive-rejected` and development warning `ANI_DEV_DRIVE_FOLLOWER_TAKE`; the follower is inert and being removed, and its internal follower hold is not a drive hold |
 | — | `take` while the runtime mode is `'snap'` (checked after the preconditions above, before the engine check, so also on a `'waapi'` scope) | returns a handle already `invalidated` (diagnostic `runtime-disabled`); the gesture moves nothing through layout |
 | `released`/`cancelled` landing | `take(el)` again | the old landing settles at its current drawn box, the old handle becomes `invalidated` (its promise resolves `'interrupted'`), and a new hold starts from that box; only after every precondition and the current take geometry validate |
 | `held` | `move(o)` with finite `o` | origin target = take point + `o`; applied at the next frame |
 | `held` | `move`/`release` with a non-finite component | throws `ANI_INVALID_OPTIONS`, no state change |
-| `held` | `release(v)` | `released`; normally the next frame starts the origin track from the presented origin of the last painted frame toward the current A with incoming `v`, its time per §4.5 (continuing the last painted frame's time when the hold is painted, or from rest at the release instant when it is not), under the effective motion and reduced-motion policy; an explicit zero-duration/zero-delay timing jump outside a clock frame applies immediately. Descendants keep their independent residuals and ride `h` (below); they are not finished merely because the origin reached A. |
+| `held` | `release(v)` | `released`; normally the next frame starts the origin track from the presented origin of the last painted frame toward the current A with incoming `v`, its time per §4.5 (continuing the last painted frame's time when the hold is painted, or from rest at the release instant when it is not), under the effective motion and reduced-motion policy, and a size continuation not aimed at the current size target is re-planned from the current size and rate as at take; an explicit zero-duration/zero-delay timing jump outside a clock frame applies immediately. Descendants keep their independent residuals and ride `h` (below); they are not finished merely because the origin reached A. |
 | `held` | `cancel()` | `cancelled`; as `release({ x: 0, y: 0 })` |
 | `held`, `released`/`cancelled` landing | removal, `ownerDocument` change, `layoutKey` change, `dispose`, `finish`, kill switch, a failed support check of the held read, a running CSS animation or transition on `translate`/`scale` in the held subtree or a participant ancestor (`unsupported-geometry`), a flush over `maxNodes` (`'capped'`), a `'failed'` abort | `invalidated`; the node follows that event's rule; reads stop; the completion promise resolves `'disposed'` for `dispose`, else `'invalidated'` |
 | terminal | `release`/`cancel` | no state change; returns the handle's completion promise |
@@ -963,13 +976,19 @@ owns every style it writes.
   the pose it wrote last frame to get the presented layout box (§4.2), and solves the pose that puts
   the drawn origin at `H` through the parents' current maps, with the size channels' current values.
   This holds under any scroll, any animating parent scale, sticky and toolbar changes, with no events
-  and no classification.
+  and no classification. A `layoutKey` restore (§4.7) moves presented boxes outside a frame and is
+  not camera motion: a take of a node that a restore touched (on it or an ancestor) since the last
+  frame baselines from its own take read, and the next held read of every live hold in its
+  subtree takes no camera shift from it (a re-layout there is still taken in).
 - **Held read cost.** One rect per held element per frame. When that rect moved by more than
   0.01 px since the last frame, the scope also reads the element's integer `offsetLeft`/`offsetTop`
   (counted in `stats.layoutOffsets`) to tell its own re-layout from camera motion: a changed offset
   is a re-layout, which re-runs the held support check (its computed-style reads counted in
   `stats.styles`) and takes the new layout box and presented size into the hold. A presented size
-  differing from the hold's size by more than 0.5 px is taken in as a resize in place.
+  differing from the hold's size by more than 0.5 px is taken in as a resize in place, at a frame
+  or a flush, through the whole map the last frame drew (the parents' maps included: the measured
+  size in proportion to the drawn box's), so a held node under a scaling parent keeps its
+  counter-projection.
   `release()` and `cancel()` take the same read once before they plan the landing, so its B is the
   origin of the last painted frame moved by camera motion only: a pose written since without a
   frame (a flush, a resize in place in the same task) was never on screen (§4.5).
@@ -992,8 +1011,10 @@ owns every style it writes.
   incoming velocity; descendants inherit it through `h` and their residuals receive none. The run
   ends when `h` and every residual have settled.
 - **A flush while held or landing** plans a descendant's residual from its measured `(B − h(t_k),
-  v − ḣ(t_k))`, with `h` and `ḣ` analytic at `t_k`, and keeps or retargets it by §5.7 on the
-  residual. A descendant whose own residual ends first is drawn at `A + h` until `h` settles.
+  v − ḣ(t_k))`, with `h`, `ḣ` and the descendant's drawn velocity `v` (its residual's plus `ḣ`,
+  not a product rule through the parent's presented map: its pose is solved to ride `h`) analytic
+  at `t_k`, and keeps or retargets it by §5.7 on the residual. A descendant whose own residual
+  ends first is drawn at `A + h` until `h` settles.
 - **Bounds.**
   - *Compositor scroll.* During compositor-driven scrolling (wheel or trackpad while dragging) the
     held element can trail by up to one frame of scroll. The error does not accumulate. Touch drags
@@ -1686,7 +1707,8 @@ Chromium and WebKit on real layout (`layout_seq`, which certifies geometry).
 
 - *Op alphabet.* Commits `c.style` (paint-only, uncaptured), `c.class` (height), `c.resize`
   (width in place), `c.move` (reorder), `c.centred` (move and resize); `c.bare` (ruling R-D: an
-  author's uncaptured width change of a resting, unheld leaf, a contract miss for which the model
+  author's uncaptured width change of an unheld leaf, at rest or moving (a window resize during a
+  run), a contract miss for which the model
   predicts exactly one `ANI_DEV_LAYOUT_UNCAPTURED`, §7.5, the first time per participant);
   `capture` (an empty commit); frames `f60`, `f120` and `jank` (one 120 ms frame); `take`, `move`, `release(v)` with
   `v` ∈ {0, (200, −100), (2000, 1000)} px/s, `cancel`; `enter`, `exit` (presence); `mount`,
@@ -1721,7 +1743,10 @@ Chromium and WebKit on real layout (`layout_seq`, which certifies geometry).
 - *Invariants.* I1 shared-pair coverage `1 − (1 − α_lead)(1 − α_follower)` ≥ 0.99 with the
   follower drawn at its lead's box (0.5 px); I2 the three frames after a re-plan (a commit from rest
   or from a running track, a release, a handoff) follow an independent piecewise oracle seeded only
-  by the painted box, the release velocity or its own still-matching segment, with the time origins
+  by the painted box, the release velocity or its own still-matching segment (a release no frame
+  drew starts from the take box without the unpainted offset; a reduced `'jump'` landing and a
+  held in-place resize adopted by its cancel or release read, like `c.bare`, are presented at once
+  at their CSS box; a reduced flush leaves held nodes and their riders at the held point), with the time origins
   of §4.5 (a first update from rest capped at one ordinary frame, the clock's latest frame gap of
   at most 50 ms), and an enter's first frame is its t = 0 through the presence resolver; I3 at most one
   visible non-follower per `layoutId`; I4 no `capture-less-flush` or `capture-aged`, and (jsdom)
@@ -1743,10 +1768,15 @@ Chromium and WebKit on real layout (`layout_seq`, which certifies geometry).
   §5.10; 2 px/s + 3 %), and every frame each rider of a held or landing parent is drawn at
   `own(t) + h(t)` (0.5 px): `h` the parent's painted origin minus its current rest origin, `own`
   the residual the oracle plans at the take from `(drawn − h, v − ḣ)` and at a flush while held or
-  landing from `(B − h, v − ḣ)` when the rider's A moved (kept otherwise), drawn about the current A,
+  landing from `(B − h, v − ḣ)` for every riding descendant except a running residual whose own A
+  did not move (§5.7 on the residual keeps it), so a moved `h`, the held parent's A or its running
+  size, re-plans a rider at rest too when its `(B − h)` is at least `threshold` from its A (below
+  it, it rides `h` at A), drawn about the current A,
   or A for a rider with no track; a landing a flush retargets (its origin moved) re-plans from the
   presented box with its drawn velocity, continuing the last painted frame's time (an undrawn one
-  keeps its track's origin); nested participants re-plan like any other; a drawn velocity is the
+  keeps its track's origin); nested participants re-plan like any other, and a running nested node whose A did not move keeps
+  its own view-space track under an ancestor that re-plans (§5.7 path 1, H18-B), which the oracle
+  predicts as its own segment; a drawn velocity is the
   analytic derivative of the oracle segment every painted frame since its plan has matched (a
   rider's: its residual's plus ḣ), and a motion the oracle did not plan (a contract miss, a policy,
   `layoutKey` or kill-switch change) is not predicted (the painted-frame finite difference was
@@ -1881,14 +1911,17 @@ certification reason. The report
 lists every per-run statistic, the medians, `g` and the fingerprint, so an independent runner on the
 pinned environment reaches the same pass/fail with no parameter left to choose.
 
-### 11.6 The iOS-grade scene set (P5)
+### 11.6 The iOS-grade scene set (the v4 plan's P5)
 
 Each scene reproduces a native iOS interaction with the public API only (vanilla scope, and the
 React adapter where marked R). A scene is a scripted sequence on the manual clock, with optional
 interruptions at fixed frames. Its real-clock twin replays the same script on the real clock for
 cost.
 
-| Scene | iOS reference | Sequence | Needs |
+The phase labels here (the heading, the "Needs" column) and in §11.2's L-OPS-1 and L-DRIVE-4 rows
+(P3, P4) are the v4 plan's (2026-10), not later programs' phases.
+
+| Scene | iOS reference | Sequence | Needs (v4 plan phase) |
 |---|---|---|---|
 | S-CARD | App Store Today card | A card expands to a full-screen sheet (shared `layoutId`, radius 20 → 0, nested title and image), collapses; reversed at 40% of the flight | P2 |
 | S-PHOTO | Photos grid to detail | A thumbnail opens to the aspect-fit detail (aspect change, nested image counter-scale), back while scrolled 1.5 viewports, in a grid of 300 | P2 |
@@ -1922,8 +1955,11 @@ advisory.
 and engine, and pass/fail. An iteration is a run, then a fix for every failing metric (engine,
 never the gate), then a re-run. `bench/layout/ITERATIONS.md` logs each iteration: the failing
 metrics, the root cause and the fix commit. Reports are run artifacts, not repository files: a
-claim of qualification rests on a report reproduced from a commit, never on a stored file. P5
-closes when one report on the pinned environment passes every scene in both engines.
+claim of qualification rests on a report reproduced from a commit, never on a stored file. The v4
+plan closed P5 when one report on the pinned environment passed every scene in both engines. That
+condition cannot be met now: no reachable environment matches the pinned fingerprint (§11.5,
+"Certification instrument", D9), so every cost report is advisory until the instrument is
+re-pinned, and no pinned-environment pass is claimed.
 
 ## 12. Accepted risks and documented platform bounds
 

@@ -1,4 +1,5 @@
 import { createAniError } from '~/error'
+import { numericError } from '~/error/numeric'
 import type { TimingFunction } from '~/timing'
 import {
     type AnimationId,
@@ -55,12 +56,12 @@ function parseStaggerOptions(options: StaggerOptions): {
     }
     const { offset } = options
     if (typeof offset !== 'number' || !Number.isFinite(offset) || offset < 0) {
-        throw createAniError(
-            RangeError,
+        throw numericError(
             'ANI_INVALID_NODE',
             __ANI_DEV__
                 ? `[stagger] offset must be a finite number >= 0 (seconds), received ${offset}.`
-                : ''
+                : '',
+            offset
         )
     }
     return { offset, timing: options.timing, id: options.id }

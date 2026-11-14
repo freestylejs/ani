@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { rafTimeline } from '~/ani/raf/timeline'
 import { ani, delay, parallel, sequence, stagger } from '~/nodes'
 import { TimingFunction, type TimingFunctionContext, timing } from '~/timing'
-import { isEndOfAnimation } from '~/utils/time'
 import { ManualClock } from './manual_clock'
 
 class CountingLinear extends TimingFunction {
@@ -166,9 +165,6 @@ describe('notifications and snapshots', () => {
 
 describe('end-of-animation tolerance', () => {
     it('does not complete sub-millisecond segments instantly', () => {
-        expect(isEndOfAnimation(0.00025, 0.0005)).toBe(false)
-        expect(isEndOfAnimation(0.0005, 0.0005)).toBe(true)
-
         const clock = new ManualClock()
         const line = rafTimeline(
             ani({ to: [100], duration: 0.0005, timing: timing.linear() }),

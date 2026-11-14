@@ -119,3 +119,61 @@ describe('physics.springConstants', () => {
         )
     })
 })
+
+// API.md "Errors": a wrong type is a `TypeError`, a value out of range a
+// `RangeError`.
+describe('physics settleTime: error classes', () => {
+    const s = physics.spring({ duration: 0.5, bounce: 0 })
+
+    it('rejects a tolerance that is not an object with a TypeError', () => {
+        expect(() => s.settleTime(1, 0, 5 as never)).toThrow(TypeError)
+    })
+
+    it('rejects a string tolerance member with a TypeError', () => {
+        expect(() => s.settleTime(1, 0, { position: '0.1' } as never)).toThrow(
+            TypeError
+        )
+    })
+
+    it('rejects an out-of-range tolerance with a RangeError', () => {
+        expect(() => s.settleTime(1, 0, { position: 0 })).toThrow(RangeError)
+    })
+
+    it('rejects a non-Spring with a TypeError', () => {
+        expect(() => physics.settleTime({} as never, 1, 0)).toThrow(TypeError)
+    })
+
+    // a number where an object belongs is a wrong type, not a value out of range
+    it.each([
+        ['physics.spring(5)', () => physics.spring(5 as never)],
+        [
+            'physics.springConstants(5)',
+            () => physics.springConstants(5 as never),
+        ],
+        [
+            'physics.settleTime(5, 1, 0)',
+            () => physics.settleTime(5 as never, 1, 0),
+        ],
+    ])('%s is a TypeError, not a RangeError (ANI_INVALID_CONFIG)', (_, run) => {
+        let caught: unknown
+        try {
+            run()
+        } catch (error) {
+            caught = error
+        }
+        expect(caught).toBeInstanceOf(TypeError)
+        expect(caught).not.toBeInstanceOf(RangeError)
+        expect((caught as { code?: string }).code).toBe('ANI_INVALID_CONFIG')
+    })
+
+    it('a non-finite number in the right place stays a RangeError', () => {
+        expect(() => physics.spring({ duration: Number.NaN })).toThrow(
+            RangeError
+        )
+        expect(() => s.settleTime(Number.NaN, 0)).toThrow(RangeError)
+    })
+
+    it('rejects a string initial state with a TypeError', () => {
+        expect(() => s.settleTime('1' as never, 0)).toThrow(TypeError)
+    })
+})
