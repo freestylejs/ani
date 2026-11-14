@@ -244,6 +244,15 @@ export function seededCase(ctx: ContextId, seed: number): Case {
     return { id: `${ctx}:seed=${seed}`, ctx, ops: normalize(ctx, raw) }
 }
 
+/**
+ * The generated tiers' hang detector (ms). Their work is sized by the seed
+ * budget, not by a timeout: under coverage instrumentation and a shared host a
+ * PR-budget tier runs past vitest's 60 s default without hanging (CP3 gate:
+ * 60–86 s with --coverage, 15–25 s without). Like the default, it judges
+ * nothing about speed.
+ */
+export const SEQUENCE_TIMEOUT_MS = 900_000
+
 /** The PR/nightly seed budget (`ANI_SEQUENCE_SEEDS`, decision P-RUNS). */
 export function seedBudget(env: Record<string, string | undefined>): {
     readonly seeds: number
