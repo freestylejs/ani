@@ -1991,6 +1991,10 @@
             {
                 "vitest": "packages/layout/src/__tests__/plan.test.ts",
                 "name": "retargets when its translation cannot be proven exact (§5.7 path 3)"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/kept_compose.test.ts",
+                "name": "J32B-R: the child of a parent moved under a changed layer starts where the user saw it (path 3)"
             }
         ],
         "fit": "direct"

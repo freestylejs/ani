@@ -752,11 +752,13 @@ ancestor maps decides that a track may be left alone.
      re-expressed through this flush's maps so that it writes exactly the poses it would have
      written, and every node planned in this flush composes with this flush's geometry of its
      ancestors.
-   - **Under a re-planned parent.** A nested node's `J` is also judged in its participant
-     parent's drawn frame (the parent's rest box onto its rect, at capture and at this flush, from
-     the rects already read). A parent whose own layout changed under a pose with a scale moved its
-     origin, so its last written pose draws the node elsewhere although nothing of the node
-     changed: that part of `J` is the parent's re-plan, not the node's jump. Such a node, whose A
+   - **Under a re-planned parent.** When a nested node's participant parent kept its rest box
+     position and only changed its size, the node's `J` is also judged in the parent's drawn frame:
+     its offset from the parent's drawn corner, in the parent's drawn units, at capture and at this
+     flush, from the rects already read. Under a pose with a scale that parent's origin moved with
+     its size, so its last written pose draws the node elsewhere although nothing of the node
+     changed: that part of `J` is the parent's re-plan, not the node's jump. A parent whose box
+     moved is the commit's own change, and `J` decides (path 3, J-032). Such a node, whose A
      did not move, keeps its own view-space track on every axis at its own view size, whatever its
      positioning or transform-origin, counter-projected through the parent's new map (H18-B).
 2. **Translated** by `δ` when the translation is provably exact: at `t_k` every participant
@@ -1768,7 +1770,8 @@ Chromium and WebKit on real layout (`layout_seq`, which certifies geometry).
   the residual the oracle plans at the take from `(drawn − h, v − ḣ)` and at a flush while held or
   landing from `(B − h, v − ḣ)` for every riding descendant except a running residual whose own A
   did not move (§5.7 on the residual keeps it), so a moved `h`, the held parent's A or its running
-  size, re-plans a rider at rest too, drawn about the current A,
+  size, re-plans a rider at rest too when its `(B − h)` is at least `threshold` from its A (below
+  it, it rides `h` at A), drawn about the current A,
   or A for a rider with no track; a landing a flush retargets (its origin moved) re-plans from the
   presented box with its drawn velocity, continuing the last painted frame's time (an undrawn one
   keeps its track's origin); nested participants re-plan like any other, and a running nested node whose A did not move keeps

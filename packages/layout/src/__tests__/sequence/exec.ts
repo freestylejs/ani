@@ -209,6 +209,16 @@ const shadowDocs = new WeakMap<Document, Document>()
 
 const r6 = (v: number) => Math.round(v * 1e6) / 1e6
 const centre = (b: Box) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 })
+/** The scope's default `threshold` (§5.1; the scenes set none). */
+const THRESHOLD = 1
+/** §5.7's `moved` distance at a centred origin: its origin and size channels. */
+const channelDistance = (a: Box, b: Box) =>
+    Math.max(
+        Math.abs(a.x + a.w / 2 - (b.x + b.w / 2)),
+        Math.abs(a.y + a.h / 2 - (b.y + b.h / 2)),
+        Math.abs(a.w - b.w),
+        Math.abs(a.h - b.h)
+    )
 const diff = (a: Box, b: Box) =>
     Math.max(
         Math.abs(a.x - b.x),
@@ -958,7 +968,18 @@ export async function runSequence(
             return
         }
         const moving = speed(rv) > 1e-6
-        if (!moving && diff(start, rider.layout) < 1e-6) {
+        // §5.7 on the residual: at a flush a rider with no running residual
+        // re-plans only when its (B − h) is at least `threshold` from its A;
+        // below it, it rides h at A (the engine's sub-threshold rule; real
+        // layout's sub-px rounding reaches it, K2 seed 97 on WebKit)
+        const priorRuns =
+            prior != null && (!prior.started || running(prior, lastFrame))
+        if (
+            (!moving && diff(start, rider.layout) < 1e-6) ||
+            (at === 'flush' &&
+                !priorRuns &&
+                channelDistance(start, rider.layout) < THRESHOLD)
+        ) {
             riders.set(rider.name, {
                 parent: parent.name,
                 seg: null,
