@@ -1732,7 +1732,17 @@ Chromium and WebKit on real layout (`layout_seq`, which certifies geometry).
   check measures nothing for an Ani paint-only frame; I8 a held node is drawn at take point +
   offset (1 px), at its presented size when no size track runs, a take of a node the oracle follows
   returns its drawn origin velocity (the box rate plus the size rate at the origin fraction, §4.2,
-  §5.10; 2 px/s + 3 %), and a resting rider keeps its layout offset from its held parent; I9 a seed replays to the same observation log.
+  §5.10; 2 px/s + 3 %), and every frame each rider of a held or landing parent is drawn at
+  `own(t) + h(t)` (0.5 px): `h` the parent's painted origin minus its current rest origin, `own`
+  the residual the oracle plans at the take from `(drawn − h, v − ḣ)` and at a flush while held or
+  landing from `(B − h, v − ḣ)` when the rider's A moved (kept otherwise), drawn about the current A,
+  or A for a rider with no track; a landing a flush retargets (its origin moved) re-plans from the
+  presented box with its drawn velocity, continuing the last painted frame's time (an undrawn one
+  keeps its track's origin); nested participants re-plan like any other; a drawn velocity is the
+  analytic derivative of the oracle segment every painted frame since its plan has matched (a
+  rider's: its residual's plus ḣ), and a motion the oracle did not plan (a contract miss, a policy,
+  `layoutKey` or kill-switch change) is not predicted (the painted-frame finite difference was
+  measured and misses the tolerances: cp2_fix_J001_fd.log); I9 a seed replays to the same observation log.
 - *Findings.* A disagreement the model holds against the engine is recorded with its minimized row
   (`sequence/findings.ts`, one `it.fails` row each) and recognized precisely, so the tiers stay a
   gate for everything else; a finding that aborts or desynchronizes the run explains what follows
