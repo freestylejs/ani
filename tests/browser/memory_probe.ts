@@ -62,7 +62,12 @@ export class MemoryProbe {
     private trace: TraceEvent[] | null = null
     private traceDone: Promise<void> | null = null
 
-    constructor(private readonly session: () => Promise<CDPSession>) {}
+    private readonly session: () => Promise<CDPSession>
+
+    // no parameter property: the runner executes with native type stripping
+    constructor(session: () => Promise<CDPSession>) {
+        this.session = session
+    }
 
     async collect(): Promise<CDPSession> {
         const client = await this.session()
@@ -206,8 +211,10 @@ class SnapshotGraph {
     private readonly edgeWidth: number
     private readonly firstEdge: Int32Array
     private readonly field: (name: string) => number
+    private readonly raw: RawSnapshot
 
-    constructor(private readonly raw: RawSnapshot) {
+    constructor(raw: RawSnapshot) {
+        this.raw = raw
         const meta = raw.snapshot.meta
         this.nodeWidth = meta.node_fields.length
         this.edgeWidth = meta.edge_fields.length
