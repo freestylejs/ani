@@ -6,7 +6,7 @@
  * `layoutFault` returns, so no build keeps a live injection path. It is not
  * exported from the package.
  */
-import { DEV } from '@freestylejs/ani-core'
+import { DEV } from './env'
 
 export type LayoutFaultPoint =
     | 'measure'

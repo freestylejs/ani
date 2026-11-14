@@ -4,7 +4,8 @@
  * and topology/lifecycle decisions; feature.ts owns isolated capability probes.
  */
 
-import { DEV, noteOwnedWrite } from '@freestylejs/ani-core'
+import { noteOwnedWrite } from '@freestylejs/ani-core'
+import { DEV } from './env'
 import { layoutFault } from './fault'
 import type { Box } from './geometry'
 
@@ -409,14 +410,24 @@ export interface Transform {
  */
 export function readTransform(style: CSSStyleDeclaration): Transform | string {
     const translate = parseTranslate(style.translate)
-    if (!translate) return `unparseable translate "${style.translate}"`
+    if (!translate) {
+        return DEV
+            ? `unparseable translate "${style.translate}"`
+            : 'unsupported'
+    }
     const scale = parseScale(style.scale)
-    if (!scale) return `unparseable scale "${style.scale}"`
+    if (!scale) {
+        return DEV ? `unparseable scale "${style.scale}"` : 'unsupported'
+    }
     const matrix = parseMatrix(style.transform)
     if (!matrix) {
-        return `rotation, skew or unparseable transform "${style.transform}"`
+        return DEV
+            ? `rotation, skew or unparseable transform "${style.transform}"`
+            : 'unsupported'
     }
-    if (!isZeroAngle(style.rotate)) return `rotate "${style.rotate}"`
+    if (!isZeroAngle(style.rotate)) {
+        return DEV ? `rotate "${style.rotate}"` : 'unsupported'
+    }
     return { translate, scale, matrix }
 }
 
@@ -454,16 +465,21 @@ export function measure(
     const display = style.display
     let unsupported: string | null = null
     if (display === 'contents' || display === 'none') {
-        unsupported = `display: ${display}`
+        unsupported = DEV ? `display: ${display}` : 'unsupported'
     } else if (display === 'inline') {
-        unsupported = 'display: inline (transforms do not apply)'
+        unsupported = DEV
+            ? 'display: inline (transforms do not apply)'
+            : 'unsupported'
     } else if (typeof transform === 'string') {
         unsupported = transform
     } else if (!Number.isFinite(originX) || !Number.isFinite(originY)) {
-        unsupported = `unparseable transform-origin "${originText}"`
+        unsupported = DEV
+            ? `unparseable transform-origin "${originText}"`
+            : 'unsupported'
     } else if (transitionsConfigured(style) || animated().has(element)) {
-        unsupported =
-            'a CSS transition or animation on translate/scale (use a transition-property without translate, scale or all)'
+        unsupported = DEV
+            ? 'a CSS transition or animation on translate/scale (use a transition-property without translate, scale or all)'
+            : 'unsupported'
     }
     let radii: Len[] | null = null
     if (radius && !unsupported) {

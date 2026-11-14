@@ -1,4 +1,4 @@
-import { DEV, devKey, devWarn } from '@freestylejs/ani-core'
+import { devKey, devWarn } from '@freestylejs/ani-core'
 import type { LayoutGroupOptions } from '@freestylejs/ani-layout'
 import {
     createElement,
@@ -7,7 +7,6 @@ import {
     useMemo,
     useRef,
 } from 'react'
-
 import { useIsoLayoutEffect } from '../ani/owned'
 import {
     createLayoutScope,
@@ -20,6 +19,7 @@ import {
     validateMotion,
     validateMotionLayers,
 } from './context'
+import { DEV } from './env'
 
 /** Every option may also be passed as `undefined` (the default), as React props are. */
 type LayoutGroupOptionProps = {
@@ -184,7 +184,9 @@ export function LayoutGroup(props: LayoutGroupProps): ReactNode {
 function warnNested(group: object): void {
     devWarn(
         'ANI_DEV_LAYOUT_NESTED_GROUP_OPTION',
-        `A nested LayoutGroup joins its outermost group's scope: ${SCOPE_OPTIONS.join(', ')} are read from the outermost group only. Set them there.`,
+        DEV
+            ? `A nested LayoutGroup joins its outermost group's scope: ${SCOPE_OPTIONS.join(', ')} are read from the outermost group only. Set them there.`
+            : '',
         devKey(group, 'ANI_DEV_LAYOUT_NESTED_GROUP_OPTION')
     )
 }

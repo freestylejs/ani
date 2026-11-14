@@ -1,6 +1,5 @@
 import {
     type AniDevWarningCode,
-    DEV,
     devKey,
     devWarn,
     noteOwnedWrite,
@@ -8,6 +7,7 @@ import {
     timing,
 } from '@freestylejs/ani-core'
 import { cssEasing } from './easing'
+import { DEV } from './env'
 import { hasDOM, reducedLayoutMotion, supportsViewTransition } from './feature'
 import {
     assertKeys,
@@ -202,7 +202,9 @@ export async function viewTransition(
             warn(
                 'ANI_DEV_VIEW_TRANSITION_NAME_LIMIT',
                 shared,
-                `viewTransition: at most ${MAX_NAMES} shared names are allowed; extras are unnamed.`
+                DEV
+                    ? `viewTransition: at most ${MAX_NAMES} shared names are allowed; extras are unnamed.`
+                    : ''
             )
             break
         }
@@ -237,7 +239,9 @@ export async function viewTransition(
                 warn(
                     'ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE',
                     update,
-                    'viewTransition: update took more than 100ms; load data before starting the transition.'
+                    DEV
+                        ? 'viewTransition: update took more than 100ms; load data before starting the transition.'
+                        : ''
                 )
             }
             for (const id of ids) {
@@ -407,7 +411,7 @@ function validateTransitionMotion(motion: unknown): void {
     if (value.type !== undefined && value.type !== 'timing') {
         throw invalidOptions(
             'type',
-            'View Transitions support timing motion only.'
+            DEV ? 'View Transitions support timing motion only.' : ''
         )
     }
 }

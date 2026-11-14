@@ -6,7 +6,7 @@
  * built only when a listener exists; every listener runs after the engine's
  * state is consistent, inside its own `try` (§9.2).
  */
-import { DEV } from '@freestylejs/ani-core'
+import { DEV } from './env'
 import { layoutFault } from './fault'
 import { invalidOptions } from './motion'
 import type {
@@ -187,7 +187,9 @@ export const layoutRuntime: LayoutRuntime = {
         if (next !== 'animate' && next !== 'snap') {
             throw invalidOptions(
                 'type',
-                `layoutRuntime.setMode expects 'animate' or 'snap', received ${String(next)}.`
+                DEV
+                    ? `layoutRuntime.setMode expects 'animate' or 'snap', received ${String(next)}.`
+                    : ''
             )
         }
         if (next === mode) return
@@ -214,7 +216,10 @@ export const layoutRuntime: LayoutRuntime = {
     },
     onDiagnostic(listener) {
         if (typeof listener !== 'function') {
-            throw invalidOptions('type', 'onDiagnostic expects a function.')
+            throw invalidOptions(
+                'type',
+                DEV ? 'onDiagnostic expects a function.' : ''
+            )
         }
         // one call per distinct listener; subscribing the same function twice
         // is reference-counted and still delivers one event (OPS-20)
