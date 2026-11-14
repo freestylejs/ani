@@ -453,6 +453,8 @@ export interface KeepPathInput {
     readonly jump: Edges
     /** Every participant ancestor, any order. */
     readonly ancestors: readonly KeepAncestor[]
+    /** The jump in the participant parent's drawn frame (`frameJump`), if known. */
+    readonly inFrame?: Edges | null
 }
 
 function unitScale(s: number): boolean {
@@ -487,16 +489,69 @@ export function translationExact(ancestors: readonly KeepAncestor[]): boolean {
  * 'translate' when the translation is exact, else 'retarget'.
  */
 export function keepPath(input: KeepPathInput): KeepPath {
-    const { jump } = input
+    if (jumpUnchanged(input.jump)) return 'unchanged'
+    if (translationExact(input.ancestors)) return 'translate'
+    // a jump the parent's drawn frame explains is no jump of the node (R9)
+    return input.inFrame && jumpUnchanged(input.inFrame)
+        ? 'unchanged'
+        : 'retarget'
+}
+
+/** The boxes `frameJump` compares, all in view space. */
+export interface FrameJumpInput {
+    /** The node's raw rect at the flush (`D`) and its capture's rect (`B`). */
+    readonly raw: Box
+    readonly captured: Box
+    /** Its participant parent's raw rect at the flush and its capture's rect. */
+    readonly parentRaw: Box
+    readonly parentCaptured: Box
+    /** The parent's rest box now (A) and as presented at capture (`L_k`). */
+    readonly parentNow: Box
+    readonly parentThen: Box
+}
+
+/**
+ * §5.7: the node's measured jump in its participant parent's drawn frame:
+ * `J` less what the parent's drawn map (its rest box onto its rect, per axis)
+ * moved the captured box by between the capture and this flush. A parent
+ * whose own layout changed under a pose with a scale moves its origin, so its
+ * last written pose draws the node elsewhere although nothing of the node
+ * changed; that is the parent's re-plan, not the node's jump (5.A R9).
+ * Null when a map is degenerate.
+ */
+export function frameJump(input: FrameJumpInput): Edges | null {
+    const { raw, captured, parentRaw, parentCaptured, parentNow, parentThen } =
+        input
+    const kx0 = parentCaptured.w / parentThen.w
+    const ky0 = parentCaptured.h / parentThen.h
+    const kx1 = parentRaw.w / parentNow.w
+    const ky1 = parentRaw.h / parentNow.h
     if (
+        !validPositive(kx0) ||
+        !validPositive(ky0) ||
+        !validPositive(kx1) ||
+        !validPositive(ky1)
+    ) {
+        return null
+    }
+    const ux = parentThen.x + (captured.x - parentCaptured.x) / kx0
+    const uy = parentThen.y + (captured.y - parentCaptured.y) / ky0
+    return {
+        x: raw.x - (parentRaw.x + kx1 * (ux - parentNow.x)),
+        y: raw.y - (parentRaw.y + ky1 * (uy - parentNow.y)),
+        w: raw.w - (captured.w * kx1) / kx0,
+        h: raw.h - (captured.h * ky1) / ky0,
+    }
+}
+
+/** Whether a jump is below the 0.01 px of an unchanged path on every edge (§5.7). */
+export function jumpUnchanged(jump: Edges): boolean {
+    return (
         Math.abs(jump.x) < UNCHANGED_PX &&
         Math.abs(jump.y) < UNCHANGED_PX &&
         Math.abs(jump.w) < UNCHANGED_PX &&
         Math.abs(jump.h) < UNCHANGED_PX
-    ) {
-        return 'unchanged'
-    }
-    return translationExact(input.ancestors) ? 'translate' : 'retarget'
+    )
 }
 
 /** The inputs of the screen displacement bound `β` of a driven node (§4.4). */

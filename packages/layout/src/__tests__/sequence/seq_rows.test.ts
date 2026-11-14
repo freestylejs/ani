@@ -309,6 +309,341 @@ describe('sequence regression rows', () => {
         ]))
 })
 
+// The 5.A nightly (ANI_SEQUENCE_SEEDS=10000) rows, one per root cause of
+// p5a_nightly_diagnosis.md and its distinct variants, ruled in 01_decisions
+// "5.A nightly rulings". R1, R6, R7, R8, R11, R12 were engine defects; R2–R5,
+// R9, R10 the oracle's (R9, R10: the engine is the contract).
+describe('5.A nightly rows', () => {
+    // R1 (engine): a size continuation that does not end at the hold's size
+    // target is re-planned toward it, so the landing settles (I6, I5)
+    it('N-R1: an uncaptured resize of a moving leaf, then a take, lands and leaves no hold (K1 1820)', () =>
+        row('K1', [
+            ['capture'],
+            ['c.move', 'a'],
+            ['flush'],
+            ['c.bare', 'c'],
+            ['take', 'c'],
+        ]))
+    it('N-R1: the same under a parent (K2 7677)', () =>
+        row('K2', [
+            ['capture'],
+            ['c.move', 'P'],
+            ['flush'],
+            ['c.bare', 'r2'],
+            ['take', 'r2'],
+        ]))
+    it('N-R1: the same, cancelled in the take task (K2 8557)', () =>
+        row('K2', [
+            ['capture'],
+            ['c.class', 'P'],
+            ['flush'],
+            ['c.bare', 's'],
+            ['take', 's'],
+            ['cancel', 's'],
+        ]))
+    // R2 (oracle): an undrawn hold is released from the take point, not the unpainted move
+    it('N-R2: take, move and release before any frame start from the take point (K1 2768)', () =>
+        row('K1', [
+            ['take', 'b'],
+            ['move', 'b'],
+            ['release', 'b', 2],
+        ]))
+    it('N-R2: the same after a flush that moved nothing on screen (K1 4228)', () =>
+        row('K1', [
+            ['capture'],
+            ['c.class', 'a'],
+            ['flush'],
+            ['take', 'b'],
+            ['move', 'b'],
+            ['release', 'b', 0],
+        ]))
+    it('N-R2: the same for a rider (K2 8125)', () =>
+        row('K2', [
+            ['take', 'r1'],
+            ['move', 'r1'],
+            ['release', 'r1', 2],
+        ]))
+    // R3 (oracle): at a flush while held or landing every riding descendant re-plans from (B − h, v − ḣ)
+    it("N-R3: a held parent's own commit keeps its riders on its drawn edge (K2 1589)", () =>
+        row('K2', [
+            ['take', 'P'],
+            ['capture'],
+            ['c.class', 'P'],
+            ['flush'],
+            ['f60'],
+        ]))
+    it('N-R3: the same, cancelled in the flush task (K2 3053)', () =>
+        row('K2', [
+            ['take', 'P'],
+            ['capture'],
+            ['c.class', 'P'],
+            ['flush'],
+            ['cancel', 'P'],
+        ]))
+    it("N-R3: an empty flush while the held parent's size runs (K2 5309)", () =>
+        row('K2', [
+            ['capture'],
+            ['c.class', 'P'],
+            ['flush'],
+            ['take', 'P'],
+            ['capture'],
+            ['flush'],
+            ['f60'],
+        ]))
+    it("N-R3: a landing parent's resize re-plans its riders (K2 1725)", () =>
+        row('K2', [
+            ['take', 'P'],
+            ['release', 'P', 1],
+            ['capture'],
+            ['c.resize', 'P'],
+            ['flush'],
+        ]))
+    // R4 (oracle): a reduced 'jump' landing is presented restored in its task
+    it('N-R4: a reduced cancel lands at once, then a new take and release land at once (K3 7366)', () =>
+        row('K3', [
+            ['f60'],
+            ['reduced'],
+            ['take', 's'],
+            ['c.centred', 's'],
+            ['cancel', 's'],
+            ['reduced'],
+            ['take', 's'],
+            ['release', 's', 0],
+        ]))
+    // R5 (oracle): a reduced flush leaves a held node at the held point
+    it('N-R5: a reduced flush while held, then a release from the held point (K4 7039)', () =>
+        row('K4', [
+            ['take', 'x0'],
+            ['reduced'],
+            ['capture'],
+            ['c.move', 'a'],
+            ['flush'],
+            ['reduced'],
+            ['release', 'x0', 0],
+        ]))
+    // R6 (engine): a layoutKey restore is not camera motion; H stays fixed (I8)
+    it("N-R6: a rider's key change, then its take under a scaled parent (K2 4181)", () =>
+        row('K2', [
+            ['capture'],
+            ['c.resize', 'P'],
+            ['flush'],
+            ['key', 'r2'],
+            ['take', 'r2'],
+            ['f60'],
+        ]))
+    it("N-R6: the parent's key change, then a rider's take (K2 3545)", () =>
+        row('K2', [
+            ['capture'],
+            ['c.resize', 'P'],
+            ['flush'],
+            ['key', 'P'],
+            ['take', 'r2'],
+            ['f60'],
+        ]))
+    it("N-R6: a rider's take, then the parent's key change (K2 9445)", () =>
+        row('K2', [
+            ['capture'],
+            ['c.resize', 'P'],
+            ['flush'],
+            ['take', 'r2'],
+            ['key', 'P'],
+            ['f60'],
+        ]))
+    it('N-R6: the same after a centred parent re-layout (K2 9701)', () =>
+        row('K2', [
+            ['capture'],
+            ['c.centred', 'P'],
+            ['flush'],
+            ['take', 'r2'],
+            ['key', 'P'],
+            ['f60'],
+        ]))
+    it("N-R6: a moving rider's key change, then its take (K2 8509)", () =>
+        row('K2', [
+            ['capture'],
+            ['c.move', 'P'],
+            ['flush'],
+            ['key', 'r1'],
+            ['take', 'r1'],
+            ['f60'],
+        ]))
+    // R7 (engine): a kept pose timeline's size continues toward A after a take (I8)
+    it('N-R7: a take of a node on a kept timeline continues its size (K2 3849)', () =>
+        row('K2', [
+            ['capture'],
+            ['c.centred', 'r2'],
+            ['flush'],
+            ['f60'],
+            ['jank'],
+            ['capture'],
+            ['flush'],
+            ['jank'],
+            ['take', 'r2'],
+            ['f60'],
+            ['jank'],
+            ['f60'],
+        ]))
+    // R8 (engine): a flush retargets an undrawn landing from its own start
+    it('N-R8: an empty flush while held, then an undrawn landing retargeted (K2 2049)', () =>
+        row('K2', [
+            ['f60'],
+            ['take', 's'],
+            ['move', 's'],
+            ['capture'],
+            ['flush'],
+            ['release', 's', 1],
+            ['capture'],
+            ['c.move', 'P'],
+            ['flush'],
+        ]))
+    it('N-R8: a held centred resize, a cancel, then a parent commit (K2 4617)', () =>
+        row('K2', [
+            ['take', 'r1'],
+            ['c.centred', 'r1'],
+            ['cancel', 'r1'],
+            ['capture'],
+            ['c.centred', 'P'],
+            ['flush'],
+        ]))
+    it('N-R8: a moved hold, a commit, a cancel, then a second commit (K2 3189)', () =>
+        row('K2', [
+            ['capture'],
+            ['c.centred', 'r1'],
+            ['flush'],
+            ['take', 'r1'],
+            ['f60'],
+            ['move', 'r1'],
+            ['capture'],
+            ['c.move', 's'],
+            ['flush'],
+            ['cancel', 'r1'],
+            ['capture'],
+            ['c.move', 'r1'],
+            ['flush'],
+        ]))
+    // R9 (oracle; the engine is the contract): a kept nested track follows its re-planned ancestor
+    it("N-R9: a nested node's kept track under its parent's re-plan, through a long frame (K2 2673)", () =>
+        row('K2', [
+            ['capture'],
+            ['c.centred', 'P'],
+            ['flush'],
+            ['f60'],
+            ['capture'],
+            ['c.class', 'P'],
+            ['flush'],
+            ['jank'],
+        ]))
+    // R10 (oracle; the engine is the contract): an adopted held CSS size is presented
+    it('N-R10: a held resize in place, a cancel, then a handoff from the adopted size (K3 2146)', () =>
+        row('K3', [
+            ['take', 'L0'],
+            ['c.centred', 'L0'],
+            ['f60'],
+            ['c.resize', 'L0'],
+            ['cancel', 'L0'],
+            ['capture'],
+            ['handoff', 'L0'],
+            ['flush'],
+        ]))
+    // R11 (engine): a held child of a scaled parent keeps its size and origin through a flush
+    it('N-R11: a held resize in place under a scaling parent, then a flush (K2 5113)', () =>
+        row('K2', [
+            ['capture'],
+            ['c.class', 'P'],
+            ['flush'],
+            ['take', 'r2'],
+            ['c.centred', 'r2'],
+            ['capture'],
+            ['flush'],
+            ['f60'],
+        ]))
+    // R12: a residual re-planned with no frame drawn keeps its time origin
+    it("N-R12: a rider's undrawn residual re-planned after its parent landed at once (K2 1265)", () =>
+        row('K2', [
+            ['take', 'P'],
+            ['capture'],
+            ['c.class', 'r2'],
+            ['flush'],
+            ['release', 'P', 0],
+            ['capture'],
+            ['c.resize', 'r2'],
+            ['flush'],
+        ]))
+    it("N-R12: a rider's undrawn residual re-planned while its parent is held (K2 5421)", () =>
+        row('K2', [
+            ['take', 'P'],
+            ['capture'],
+            ['c.move', 'r1'],
+            ['flush'],
+            ['move', 'P'],
+            ['capture'],
+            ['c.class', 'r1'],
+            ['flush'],
+            ['f60'],
+        ]))
+    it("N-R12: an empty flush over a landing parent's riders (K2 3177)", () =>
+        row('K2', [
+            ['capture'],
+            ['c.resize', 'P'],
+            ['flush'],
+            ['take', 'P'],
+            ['release', 'P', 0],
+            ['capture'],
+            ['flush'],
+        ]))
+    // The 10,000-seed re-run after the first fix pass: each row pins a refinement
+    it('N-R3: an empty flush keeps a running residual whose own A is unchanged (K2 405)', () =>
+        row('K2', [
+            ['take', 'P'],
+            ['capture'],
+            ['c.centred', 'r1'],
+            ['flush'],
+            ['f60'],
+            ['f60'],
+            ['capture'],
+            ['flush'],
+            ['f60'],
+            ['f60'],
+            ['f60'],
+        ]))
+    it("N-R6: a held node's own re-layout, then its parent's key change, is taken in (K2 6369)", () =>
+        row('K2', [['take', 'r1'], ['c.centred', 'r1'], ['key', 'P'], ['f60']]))
+    it("N-R12: a retake re-plans a rider's moving residual with its velocity (K3 4202)", () =>
+        row('K3', [
+            ['capture'],
+            ['c.resize', 'L0p'],
+            ['flush'],
+            ['f60'],
+            ['take', 'L0'],
+            ['release', 'L0', 0],
+            ['take', 'L0'],
+            ['f60'],
+        ]))
+    it('N-R12: a rider at rest under a painted landing re-plans with its drawn velocity (K2 3177)', () =>
+        row('K2', [
+            ['capture'],
+            ['c.resize', 'P'],
+            ['flush'],
+            ['f60'],
+            ['take', 'P'],
+            ['release', 'P', 0],
+            ['capture'],
+            ['flush'],
+        ]))
+    it('N-R10: the same handoff after a frame drew the landing at the adopted size (K3 2146)', () =>
+        row('K3', [
+            ['take', 'L0'],
+            ['c.centred', 'L0'],
+            ['f60'],
+            ['c.resize', 'L0'],
+            ['cancel', 'L0'],
+            ['f60'],
+            ['capture'],
+            ['handoff', 'L0'],
+            ['flush'],
+        ]))
+})
+
 describe('oracle independence', () => {
     it('oracle_seq.ts imports only the independent oracle (no solver, motion, plan, geometry or scope)', () => {
         const source = readFileSync(
