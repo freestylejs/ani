@@ -160,9 +160,9 @@ function Card() {
             ref={ref}
             onPointerDown={(event) => {
                 const handle = drive.take(event.currentTarget)
-                // your pointer code (a gesture layer is planned) owns
-                // pointer capture, pointerId, touch-action, velocity
-                // estimation, keyboard operation and announcements;
+                // your pointer code owns pointer capture, pointerId,
+                // touch-action, velocity estimation, keyboard operation and
+                // announcements (usePointerDrag below owns the first four);
                 // layout owns the held styles
                 void handle.release({ x: 0, y: 0 }).then((result) => {
                     // 'ended' | 'interrupted' | 'invalidated' | 'disposed'
@@ -217,6 +217,52 @@ The adapter claims what its current gates prove: the React layout rows of the br
 Chromium and WebKit (React 18.3 and 19) and the unit suites. It makes no native-device claim; the
 device qualification record is BLOCK until real-device evidence exists. The layout README carries
 the evidence contract and the bench commands.
+
+## Pointer gestures
+
+`@freestylejs/ani-react/gesture` exports `usePointerDrag(handlers)`, the React form of
+`@freestylejs/ani-gesture`'s pointer gesture. It needs that optional peer (`^0.1.0`):
+
+```sh
+npm install @freestylejs/ani-gesture
+```
+
+```tsx
+import { useRef } from 'react'
+import type { LayoutDriveHandle } from '@freestylejs/ani-layout'
+import { useLayout, useLayoutDrive } from '@freestylejs/ani-react/layout'
+import { usePointerDrag } from '@freestylejs/ani-react/gesture'
+
+function Card() {
+    const ref = useLayout<HTMLDivElement>()
+    const drive = useLayoutDrive()
+    const held = useRef<LayoutDriveHandle | null>(null)
+    const drag = usePointerDrag({
+        onStart: (frame) => void (held.current = drive.take(frame.element)),
+        onMove: (frame) => held.current?.move({ x: frame.dx, y: frame.dy }),
+        onEnd: (frame) => void held.current?.release(frame.velocity),
+        onCancel: () => void held.current?.cancel(),
+    })
+    return (
+        <div
+            ref={ref}
+            style={{ touchAction: 'none' }}
+            onPointerDown={drag.onPointerDown}
+            onPointerMove={drag.onPointerMove}
+            onPointerUp={drag.onPointerUp}
+            onPointerCancel={drag.onPointerCancel}
+            onLostPointerCapture={drag.onLostPointerCapture}
+        />
+    )
+}
+```
+
+It returns stable bindings `{ active(), cancel(), onPointerDown, onPointerMove, onPointerUp,
+onPointerCancel, onLostPointerCapture }`; the handlers always read the latest render's callbacks.
+The handler options, frames, cancel reasons and the release-velocity contract are those of
+`@freestylejs/ani-gesture` (see its README). The hook adds the lifecycle: a live drag is cancelled
+with `'disabled'` when `disabled` becomes true, `'blur'` when the window blurs or the page is
+hidden, and `'unmount'` when the component unmounts.
 
 ## Documentation
 

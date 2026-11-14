@@ -124,6 +124,9 @@ importers:
         specifier: workspace:^
         version: link:../core
     devDependencies:
+      '@freestylejs/ani-gesture':
+        specifier: workspace:^
+        version: link:../gesture
       '@freestylejs/ani-layout':
         specifier: workspace:^
         version: link:../layout

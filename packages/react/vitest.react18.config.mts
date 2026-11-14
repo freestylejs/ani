@@ -33,6 +33,10 @@ export default defineConfig({
                 find: '@freestylejs/ani-layout',
                 replacement: resolve(here, '../layout/src/index.ts'),
             },
+            {
+                find: '@freestylejs/ani-gesture',
+                replacement: resolve(here, '../gesture/src/index.ts'),
+            },
             { find: /^react$/, replacement: react18 },
             { find: /^react\/jsx-runtime$/, replacement: `${react18}/jsx-runtime.js` },
             {
