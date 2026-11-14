@@ -17,8 +17,10 @@ pnpm add @freestylejs/ani-core @freestylejs/ani-layout
 ```
 
 For React, use `@freestylejs/ani-react/layout` (`useLayout`, `LayoutGroup`, `useLayoutGroup`,
-`AnimatePresence`, `usePresence`, `usePresenceControl`, `useLayoutDrive`; `useLayoutTrigger` ships in the next minor). Layout 0.2.0 pairs with
-React adapter 2.0.0 (optional layout peer `^0.2.0`); upgrade both together. See the
+`AnimatePresence`, `usePresence`, `usePresenceControl`, `useLayoutDrive`, and `useLayoutTrigger`, which the
+published adapter does not have yet). The published pair is `@freestylejs/ani-layout` 0.2.0 with
+`@freestylejs/ani-react` 2.0.0 (optional layout peer `^0.2.0`); upgrade both together. Changes made
+since those releases ship in the next release. See the
 [Layout guide](https://freestyle-ani.vercel.app/en/docs/guides/layout).
 
 ## Quick start
