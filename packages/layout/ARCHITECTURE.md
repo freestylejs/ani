@@ -1877,14 +1877,17 @@ certification reason. The report
 lists every per-run statistic, the medians, `g` and the fingerprint, so an independent runner on the
 pinned environment reaches the same pass/fail with no parameter left to choose.
 
-### 11.6 The iOS-grade scene set (P5)
+### 11.6 The iOS-grade scene set (the v4 plan's P5)
 
 Each scene reproduces a native iOS interaction with the public API only (vanilla scope, and the
 React adapter where marked R). A scene is a scripted sequence on the manual clock, with optional
 interruptions at fixed frames. Its real-clock twin replays the same script on the real clock for
 cost.
 
-| Scene | iOS reference | Sequence | Needs |
+The phase labels here (the heading, the "Needs" column) and in §11.2's L-OPS-1 and L-DRIVE-4 rows
+(P3, P4) are the v4 plan's (2026-10), not later programs' phases.
+
+| Scene | iOS reference | Sequence | Needs (v4 plan phase) |
 |---|---|---|---|
 | S-CARD | App Store Today card | A card expands to a full-screen sheet (shared `layoutId`, radius 20 → 0, nested title and image), collapses; reversed at 40% of the flight | P2 |
 | S-PHOTO | Photos grid to detail | A thumbnail opens to the aspect-fit detail (aspect change, nested image counter-scale), back while scrolled 1.5 viewports, in a grid of 300 | P2 |
@@ -1918,8 +1921,11 @@ advisory.
 and engine, and pass/fail. An iteration is a run, then a fix for every failing metric (engine,
 never the gate), then a re-run. `bench/layout/ITERATIONS.md` logs each iteration: the failing
 metrics, the root cause and the fix commit. Reports are run artifacts, not repository files: a
-claim of qualification rests on a report reproduced from a commit, never on a stored file. P5
-closes when one report on the pinned environment passes every scene in both engines.
+claim of qualification rests on a report reproduced from a commit, never on a stored file. The v4
+plan closed P5 when one report on the pinned environment passed every scene in both engines. That
+condition cannot be met now: no reachable environment matches the pinned fingerprint (§11.5,
+"Certification instrument", D9), so every cost report is advisory until the instrument is
+re-pinned, and no pinned-environment pass is claimed.
 
 ## 12. Accepted risks and documented platform bounds
 
