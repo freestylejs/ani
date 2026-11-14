@@ -1531,7 +1531,11 @@ A `layoutId` lead that leaves keeps its last presented box, velocity, radius and
 departure, and a mid-run `dispose()`. `REACT` runs 900 StrictMode commits through the adapter, then
 the last item leaving and the root unmounting. Both assert zero detached participant elements at
 each point (heap snapshot), unchanged DOM node and listener counts across the churn, and a heap
-plateau. A mutant of each release step fails it.
+plateau. At the end points (the last departure, and `dispose()` or the root unmounting) DOM nodes
+and the page's listeners return exactly, and the heap within 512 KiB, to warmed baselines: the
+scope empty and alive (development builds keep one per-scope scratch element until `dispose()`),
+and no scope at all. A mutant of each release step fails it, and so does a retention of heap, a
+node or a listener at either end point.
 
 ## 10. WAAPI engine (`engine: 'waapi'`)
 
