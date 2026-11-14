@@ -1,0 +1,4 @@
+== biome: node_modules/.bin/biome check --diagnostic-level=error $(git diff --name-only --diff-filter=AM 561e2ba HEAD -- "*.ts" "*.tsx" "*.json" "*.mjs" | grep -v "^.trace/")
+== HEAD 6d0b0ae
+Checked 54 files in 401ms. No fixes applied.
+== exit=0

@@ -1,0 +1,20 @@
+# L5a: df53338 context.ts holds/heldTarget hunks (deleted by 1.C); now dev/uncaptured.ts evaluate: a participant a hold covers is measured and judged (the covered skip and its wasHeld marking)
+--- a/packages/layout/src/dev/uncaptured.ts
++++ b/packages/layout/src/dev/uncaptured.ts
+@@ -154,15 +154,13 @@
+         // else this batch contains (a held-only batch has nothing to
+         // evaluate), every participant a hold covers is re-baselined
+         // silently at its first measurement after the hold ends.
+-        const covered = this.heldParticipants(held)
+-        for (const element of covered) this.wasHeld.add(element)
++        const covered = new Set<HTMLElement>()
+         const verdict = this.classify(records, held)
+         if (verdict.authored.size === 0 && verdict.owned.size === 0) return
+         const memo = new Map<Element, readonly [number, number]>()
+         for (const { element } of this.view.participants()) {
+             const authored = this.under(verdict.authored, element)
+             if (!authored && !this.under(verdict.owned, element)) continue
+-            if (covered.has(element)) continue
+             const now = this.measure(element, memo)
+             const before = this.baselines.get(element)
+             this.baselines.set(element, now)

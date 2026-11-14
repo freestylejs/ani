@@ -1,0 +1,13 @@
+# L6: 98ba56d presence.tsx hunk (the initial style through the presence resolver); now react presence.tsx initialStyle
+--- a/packages/react/src/layout/presence.tsx
++++ b/packages/react/src/layout/presence.tsx
+@@ -651,8 +651,7 @@
+         () =>
+             context?.willEnter && motion.initial
+                 ? (createStyleSheet(
+-                      motion.initial as Record<string, number>,
+-                      resolver
++                      motion.initial as Record<string, number>
+                   ) as CSSProperties)
+                 : undefined,
+         [context?.willEnter, motion.initial, resolver]

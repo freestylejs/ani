@@ -1,0 +1,13 @@
+diff --git a/packages/layout/src/scope.ts b/packages/layout/src/scope.ts
+index 46795eb..7fe3b45 100644
+--- a/packages/layout/src/scope.ts
++++ b/packages/layout/src/scope.ts
+@@ -7343,7 +7343,7 @@ export function createLayoutGroup(
+                               role: 'lead',
+                               from: fadeFrom.get(i)?.lead ?? 0,
+                               elapsed: -action.track.delay,
+-                              origin,
++                              origin: null,
+                               law: action.track.law,
+                           }
+                         : keptFade

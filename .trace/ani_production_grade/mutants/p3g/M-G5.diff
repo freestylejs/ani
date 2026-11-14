@@ -1,0 +1,13 @@
+diff --git a/packages/layout/src/scope.ts b/packages/layout/src/scope.ts
+index 46795eb..0f34b9d 100644
+--- a/packages/layout/src/scope.ts
++++ b/packages/layout/src/scope.ts
+@@ -3475,7 +3475,7 @@ export function createLayoutGroup(
+         }
+         hold.releaseTrack = track
+         hold.releaseElapsed = 0
+-        hold.releaseOrigin = origin
++        hold.releaseOrigin = clock.now()
+         hold.releaseTarget = target
+         hold.releaseMode = reduced
+         d.kind = 'track'

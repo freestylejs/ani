@@ -1,0 +1,3 @@
+== typecheck: for p in core layout react; do (cd packages/$p && ../../node_modules/.bin/tsc --noEmit -p .) || exit 1; done; ./node_modules/.bin/tsc -p tests/browser/tsconfig.json --noEmit && ./node_modules/.bin/tsc -p bench/layout/tsconfig.json --noEmit
+== HEAD 6d0b0ae
+== exit=0

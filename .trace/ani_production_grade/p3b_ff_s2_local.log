@@ -1,0 +1,31 @@
+# node tests/browser/run.ts --browser firefox --case layout_meas:L_MEAS_14 --case layout_meas:L_MEAS_14_CLASSIC @ c5d357d+memory_probe fix 2026-11-14T02:17:43Z load1={ 24.77 20.76 20.11 }
+browserType.launch: Timeout 180000ms exceeded.
+Call log:
+[2m  - <launching> /Users/june/Library/Caches/ms-playwright/firefox-1490/firefox/Nightly.app/Contents/MacOS/firefox -no-remote -headless -profile /var/folders/x6/l7qs54m50blbxn2wj8_dbm8m0000gn/T/playwright_firefoxdev_profile-7cXEGE -juggler-pipe -silent[22m
+[2m  - <launched> pid=7398[22m
+[2m  - [pid=7398][err] *** You are running in headless mode.[22m
+[2m  - [pid=7398][err] sandbox_extension_issue_file_to_process failed for /Users/june/Library/Caches/ms-playwright/firefox-1490/firefox/Nightly.app/Contents/MacOS/plugin-container.app: 1 (Operation not permitted)[22m
+[2m  - [pid=7398][out] Crash Annotation GraphicsCriticalError: |[0][GFX1-]: RenderCompositorSWGL failed mapping default framebuffer, no dt (t=1.41667) [GFX1-]: RenderCompositorSWGL failed mapping default framebuffer, no dt[22m
+
+exit 1
+
+# retry with MOZ_DISABLE_CONTENT_SANDBOX=1 (the first launch hung on the macOS sandbox extension) 2026-11-14T02:21:12Z load1={ 22.48 23.69 21.68 }
+browserType.launch: Timeout 180000ms exceeded.
+Call log:
+[2m  - <launching> /Users/june/Library/Caches/ms-playwright/firefox-1490/firefox/Nightly.app/Contents/MacOS/firefox -no-remote -headless -profile /var/folders/x6/l7qs54m50blbxn2wj8_dbm8m0000gn/T/playwright_firefoxdev_profile-jEJEnS -juggler-pipe -silent[22m
+[2m  - <launched> pid=21709[22m
+[2m  - [pid=21709][err] *** You are running in headless mode.[22m
+[2m  - [pid=21709][err] sandbox_extension_issue_file_to_process failed for /Users/june/Library/Caches/ms-playwright/firefox-1490/firefox/Nightly.app/Contents/MacOS/plugin-container.app: 1 (Operation not permitted)[22m
+[2m  - [pid=21709][out] Crash Annotation GraphicsCriticalError: |[0][GFX1-]: RenderCompositorSWGL failed mapping default framebuffer, no dt (t=1.125) [GFX1-]: RenderCompositorSWGL failed mapping default framebuffer, no dt[22m
+
+exit 1
+
+# local Firefox: BLOCK (installed, firefox-1490, but browserType.launch times out in this environment; a bare launch probe with every MOZ_DISABLE_*_SANDBOX also timed out at 90 s)
+# selection check, same command in Chromium: node tests/browser/run.ts --browser chromium --case layout_meas:L_MEAS_14 --case layout_meas:L_MEAS_14_CLASSIC 2026-11-14T02:26:25Z
+PASS layout_meas:L_MEAS_14 (402 ms)
+    (a) a commit that also scrolls: 7 cards, 24 frames ≤ 0.000 px, scroll offsets held at 0, 120; (a) overflow: hidden cards: 7 cards, 24 frames ≤ 0.000 px, scroll offsets held at 0, 120; (a) the WAAPI engine: 7 cards, 24 frames ≤ 0.017 px, scroll offsets held at 0, 120; (b) a banner grows, non-driven content visible: 6 cards ≤ 0.000 px; the 40 px shift compensated (scroll 150 → 190) (uncaptured change reported ×6); (b) a banner grows, only driven cards visible: 8 cards ≤ 0.000 px; the 40 px shift presented uncompensated, cards followed content (scroll held at 170) (uncaptured change reported ×8); (c) a deletion above, non-driven content visible: 6 cards ≤ 0.000 px; the -50 px shift compensated (scroll 150 → 100) (uncaptured change reported ×6); (c) a deletion above, only driven cards visible: 8 cards ≤ 0.000 px; the -50 px shift presented uncompensated, cards followed content (scroll held at 170) (uncaptured change reported ×8)
+PASS layout_meas:L_MEAS_14_CLASSIC (183 ms)
+    7 cards, 24 frames ≤ 0.000 px, scroll offsets held at 0, 120
+
+2 passed, 0 failed, 0 known failures, 0 skipped (0.8 s)
+exit 0

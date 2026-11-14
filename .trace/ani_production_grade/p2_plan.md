@@ -67,8 +67,14 @@ code constant cited by §5.10/§12 and L-DRIVE-GESTURE.
 **Acceptance.** The spike's browser evidence at DPR 1/2/3 (C+W) and the decision recorded (O7 closed); the chosen
 path implemented with I8 green.
 
+## CP1 folds (CP1 tribunal: TRIBUNAL FAIL, `cp1_trial_result.md`; re-judged at CP2)
+| Row | Sev | Task (owner) | Correction (tribunal mandate) | Re-judgment evidence |
+|---|---|---|---|---|
+| CP1-J-001 | S1 | 1.C fold (director) | `dev/uncaptured.ts`: a held-only mutation batch is discarded before the held participant is marked `wasHeld`, so after the hold ends a paint-only change warns `ANI_DEV_LAYOUT_UNCAPTURED` falsely. Record held history (participant and the descendants a held ancestor excludes) independently of whether other mutations need evaluation; no threshold, production-count or opt-out change. | failing-first held-only jsdom regression (baseline → hold → resize → delivery → end hold → paint-only: zero warnings; then a genuine uncaptured change: exactly one), the descendant variant, and the matching `fp_corpus` browser case green in C+W |
+| CP1-J-002 | S2 | 1.A-3 fold (director) | The 1.A-3 bound (first frame after a velocity release advances `v·dt` ± 0.1 px at 60/120 Hz) was certified with a nonlinear spring scene. Add a velocity-matched linear timing scene where `v·dt` is exact; keep the spring and cross-engine rows. | the scene and its derivation, exact 60/120 Hz results within 0.1 px, a zero-first-delta mutant failing it, cp1_judgment row 1.A-3 corrected |
+
 ## Checkpoint CP2 — gate
-**Inventory:** 2.A–2.E plus any CP1 tribunal folds.
+**Inventory:** 2.A–2.E plus the CP1 folds CP1-J-001 and CP1-J-002 (re-judged against `cp1_trial_result.md`'s entry criteria).
 **Gates:** every acceptance item with evidence; the mutation gate table (8/8 killed); vitest, the 500-run property
 tier, the PR sequence budget, both browser suites; typecheck (`pnpm ts:typecheck`) and changed-file biome clean;
 docs (§5.10, §7.3, §11.3, §12) match; cp2_judgment.md; atomic commits.

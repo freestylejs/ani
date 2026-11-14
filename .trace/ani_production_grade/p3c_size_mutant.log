@@ -1,0 +1,31 @@
+# 3.C size gate: current sizes, then the +4 % injected-payload mutant (exit 1 expected), then +2 % (inside the 3 % headroom, exit 0)
+$ node bench/size/check.ts
+ok   core-raf-minimal   gzip  12400 /  12772  brotli  11268 /  11607  (+0.0 % vs measured)
+ok   layout             gzip  59514 /  61300  brotli  52496 /  54071  (+0.0 % vs measured)
+ok   react-layout       gzip  53332 /  54932  brotli  47007 /  48418  (+0.0 % vs measured)
+ok   adapter-react      gzip   1562 /   1609  brotli   1428 /   1471  (+0.0 % vs measured)
+ok   everything         gzip  76778 /  79082  brotli  67327 /  69347  (+0.0 % vs measured)
+exit 0
+$ ANI_SIZE_INJECT=4 node bench/size/check.ts   # mutant: +4 % gzip payload on every entry
+FAIL core-raf-minimal   gzip  12877 /  12772  brotli  11650 /  11607  (+3.8 % vs measured)  gzip 12877 > 12772; brotli 11650 > 11607
+FAIL layout             gzip  62060 /  61300  brotli  54539 /  54071  (+4.3 % vs measured)  gzip 62060 > 61300; brotli 54539 > 54071
+FAIL react-layout       gzip  55571 /  54932  brotli  48828 /  48418  (+4.2 % vs measured)  gzip 55571 > 54932; brotli 48828 > 48418
+FAIL adapter-react      gzip   1623 /   1609  brotli   1486 /   1471  (+3.9 % vs measured)  gzip 1623 > 1609; brotli 1486 > 1471
+FAIL everything         gzip  79902 /  79082  brotli  69968 /  69347  (+4.1 % vs measured)  gzip 79902 > 79082; brotli 69968 > 69347
+exit 1
+$ ANI_SIZE_INJECT=2 node bench/size/check.ts   # +2 %: within headroom
+ok   core-raf-minimal   gzip  12658 /  12772  brotli  11483 /  11607  (+2.1 % vs measured)
+ok   layout             gzip  60596 /  61300  brotli  53385 /  54071  (+1.8 % vs measured)
+ok   react-layout       gzip  54282 /  54932  brotli  47867 /  48418  (+1.8 % vs measured)
+ok   adapter-react      gzip   1596 /   1609  brotli   1463 /   1471  (+2.2 % vs measured)
+ok   everything         gzip  78107 /  79082  brotli  68379 /  69347  (+1.7 % vs measured)
+exit 0
+$ node --test bench/size/size.test.ts
+✔ the five real-consumer entries are budgeted (2.04175ms)
+✔ every entry fits its gzip and brotli budget (1505.816084ms)
+✔ the budgets are measured + 3 %, or an approved raise (ratchet) (0.478334ms)
+✔ a budget raised by hand without an approving changeset line fails the ratchet (0.365083ms)
+✔ mutant: a +4 % injected payload fails the gate; +2 % stays inside the headroom (384.76025ms)
+ℹ tests 5
+ℹ pass 5
+ℹ fail 0

@@ -1,0 +1,39 @@
+# 3.A Tier-0 gate mutants (tier0:*, production build, Chromium); scope.ts sha1 67f0a35 restored after every row
+# Round 1
+M-A1 the capture reads one extra rect: KILLED (tier0:N2000, tier0:N30, tier0:N300)
+    commit is off the required-work floor: capture rects 2001 != 2000 (2000 participants, 0 active poses; capture 2001/2000, flush 2000/2000, computed 0, writes 0, extra 0)
+    commit is off the required-work floor: capture rects 31 != 30 (30 participants, 30 active poses; capture 31/30, flush 30/30, computed 30, writes 30, extra 0)
+    commit is off the required-work floor: capture rects 301 != 300 (300 participants, 300 active poses; capture 301/300, flush 300/300, computed 300, writes 300, extra 0)
+M-A2 the flush reads one extra layout size: KILLED (tier0:N2000, tier0:N30, tier0:N300)
+    commit is off the required-work floor: flush offset pairs 2000.5 != 2000 (2000 participants, 0 active poses; capture 2000/2000, flush 2000/2000.5, computed 0, writes 0, e
+    commit is off the required-work floor: flush offset pairs 30.5 != 30 (30 participants, 30 active poses; capture 30/30, flush 30/30.5, computed 30, writes 30, extra 0)
+    commit is off the required-work floor: flush offset pairs 300.5 != 300 (300 participants, 300 active poses; capture 300/300, flush 300/300.5, computed 300, writes 300, ex
+M-A3 the flush reads one extra computed style: KILLED (tier0:N2000, tier0:N30, tier0:N300)
+    commit is off the required-work floor: computed-style reads 1 != 0 (2000 participants, 0 active poses; capture 2000/2000, flush 2000/2000, computed 1, writes 0, extra 0)
+    commit is off the required-work floor: computed-style reads 31 != 30 (30 participants, 30 active poses; capture 30/30, flush 30/30, computed 31, writes 30, extra 0)
+    commit is off the required-work floor: computed-style reads 301 != 300 (300 participants, 300 active poses; capture 300/300, flush 300/300, computed 301, writes 300, extr
+M-A4 a steady frame reads a rect: KILLED (tier0:N30, tier0:N300)
+    steady frame 0 read the layout: 1 rects, 0 offset pairs, 0 computed, 0 other, 30 writes (30 changed)
+    steady frame 0 read the layout: 1 rects, 0 offset pairs, 0 computed, 0 other, 300 writes (300 changed)
+M-A5 every write is applied twice (unchanged rewrite): KILLED (tier0:N30, tier0:N300)
+    commit is off the required-work floor: pose writes 60 != 30 (30 participants, 30 active poses; capture 30/30, flush 30/30, computed 30, writes 60, extra 0)
+    commit is off the required-work floor: pose writes 600 != 300 (300 participants, 300 active poses; capture 300/300, flush 300/300, computed 300, writes 600, extra 0)
+M-A6 stats under-count the capture rects: KILLED (tier0:N2000, tier0:N30, tier0:N300)
+    stats.rects against the DOM: expected 4000, received 3999
+    stats.rects against the DOM: expected 60, received 59
+    stats.rects against the DOM: expected 600, received 599
+M-A7 a forced layout after the writes (elementFromPoint, outside the DOM instrument): SURVIVED (none)
+M-A8 128 KiB of garbage per frame: KILLED (tier0:ALLOC_300)
+    allocation over its ratchet budget: commit 1580.9 KiB (budget 1765.0 KiB), frame 417.2 KiB (budget 316.0 KiB); commit top: push :0 173.4 KiB, next :0 170.1 KiB, resolveGe
+M-A9 256 KiB of garbage per flush: SURVIVED (none)
+restored True 67f0a35a29224f73604c780312e107abd5ef1333
+
+# Round 1 survivors were mutants that did not regress the measured quantity:
+#   M-A7 v1 forced a style update after transform-only writes, which only moves the paint frame's own work (2 layouts, 2 recalcs either way);
+#   M-A9 v1 filled small integers (4 B each, 128 KiB), under the commit budget's 10 % margin (~160 KiB), the gate's stated resolution.
+# Round 2: re-expressed as a real thrash (dirty, force, dirty) and as 256 KiB of doubles
+M-A7 layout thrash after the writes: dirty, force (elementFromPoint), dirty (outside the DOM instrument): KILLED (tier0:REACT_COMMIT)
+    a React layout commit ran 3 layouts and 3 style recalculations (budget 2 each)
+M-A9 256 KiB of garbage per flush (doubles): KILLED (tier0:ALLOC_300)
+    allocation over its ratchet budget: commit 1869.8 KiB (budget 1765.0 KiB), frame 287.3 KiB (budget 316.0 KiB); commit top: flushBody cases.js:20639 257.9 KiB, next :0 169
+restored True 67f0a35a29224f73604c780312e107abd5ef1333

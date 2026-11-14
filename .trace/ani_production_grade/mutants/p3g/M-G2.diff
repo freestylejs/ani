@@ -1,0 +1,13 @@
+diff --git a/packages/layout/src/scope.ts b/packages/layout/src/scope.ts
+index 46795eb..1893518 100644
+--- a/packages/layout/src/scope.ts
++++ b/packages/layout/src/scope.ts
+@@ -7435,7 +7435,7 @@ export function createLayoutGroup(
+                         role: 'follower',
+                         from: fadeFrom.get(action.lead)?.follower ?? 1,
+                         elapsed: -(track?.delay ?? 0),
+-                        origin,
++                        origin: null,
+                         law: track?.law ?? INSTANT_LAW,
+                     }
+                     const presence = exitingPresence(p.element, tree)

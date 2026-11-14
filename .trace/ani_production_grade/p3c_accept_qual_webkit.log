@@ -1,0 +1,11 @@
+(node:58889) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+qualification provenance; revision=c5d357d5a90481db5da0c7a5d110d1b68fe89a42+source-sha256:81de4232a72ac675b95e9002bc144a26b1f30ef5a3edf43b5c26705e7eaef181; artifact=tests/browser source bundle; mode=production; browser=webkit 26.0; os=darwin arm64; load1=16.76220703125
+PASS qualification:EVENT_DOM_RESPONSE_PROXY (635 ms)
+    proxy-only scripted HTMLElement.click to observed DOM/style response; not physical input and not input-to-photon; scene=SwitchFixture toggle; samples=1; first_mutation_ms=4.000; dpr=1
+PASS qualification:PRODUCT_SCENE_COVERAGE_OBSERVATION (402 ms)
+    bounded product-scene observation; not full native-scene certification; reuses FolderFixture and CardFixture from the web showcase fixtures; scene=FolderFixture + CardFixture; folder_style_mutations=226; card_style_mutations=19; no performance threshold applied
+PASS qualification:RAF_CADENCE_PROXY (872 ms)
+    proxy-only browser rAF callback cadence; not display presentation; scene=SwitchFixture toggle; samples=30; median_ms=17.000; p95_ms=18.000; max_ms=18.000; product_style_mutations=32; dpr=1
+
+3 passed, 0 failed, 0 known failures, 0 skipped (3.0 s)

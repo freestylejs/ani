@@ -1,0 +1,12 @@
+# FF1: 3.A-FF mutant: the anchoring probe loses scrollbar-width:none, so a classic scrollbar empties its scrollport and the S2 fallback is never applied (L_MEAS_14_CLASSIC must fail in Firefox)
+--- a/packages/layout/src/feature.ts	2026-11-14 11:26:16
++++ b/packages/layout/src/feature.ts	2026-11-14 11:26:17
+@@ -67,7 +67,7 @@
+     if (parent) {
+         const box = doc.createElement('div')
+         box.style.cssText =
+-            'position:fixed;left:0;top:0;width:10px;height:10px;margin:0;padding:0;border:0;overflow:scroll;scrollbar-width:none;overflow-anchor:auto;visibility:hidden;pointer-events:none;'
++            'position:fixed;left:0;top:0;width:10px;height:10px;margin:0;padding:0;border:0;overflow:scroll;overflow-anchor:auto;visibility:hidden;pointer-events:none;'
+         const child = doc.createElement('div')
+         child.style.cssText =
+             'display:block;height:40px;margin:0;padding:0;border:0;overflow-anchor:auto;'

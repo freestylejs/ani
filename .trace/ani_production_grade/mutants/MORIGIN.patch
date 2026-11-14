@@ -1,0 +1,13 @@
+# MORIGIN: 2.D mutant M-ORIGIN: drawn_velocity.ts originVelocity without its size term (fx·w, fy·h)
+--- a/packages/layout/src/drawn_velocity.ts
++++ b/packages/layout/src/drawn_velocity.ts
+@@ -18,7 +18,8 @@
+     fx: number,
+     fy: number
+ ): OriginVelocity {
+-    return { x: v.x + fx * v.w, y: v.y + fy * v.h }
++    void [fx, fy]
++    return { x: v.x, y: v.y }
+ }
+ 
+ /** What decides whether a planned node starts with its drawn velocity. */

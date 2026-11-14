@@ -1,0 +1,13 @@
+diff --git a/packages/layout/src/scope.ts b/packages/layout/src/scope.ts
+index 46795eb..8c920ef 100644
+--- a/packages/layout/src/scope.ts
++++ b/packages/layout/src/scope.ts
+@@ -3054,7 +3054,7 @@ export function createLayoutGroup(
+             new HeldSize({
+                 track: sizeTrack,
+                 elapsed: p.drive?.elapsed ?? 0,
+-                origin: p.drive ? p.drive.origin : clock.now(),
++                origin: clock.now(),
+                 ...(sizeTrack
+                     ? trackSize(sizeTrack, p.drive!.elapsed)
+                     : { w: rect.w, h: rect.h, vw: 0, vh: 0 }),

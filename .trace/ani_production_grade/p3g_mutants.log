@@ -1,0 +1,16 @@
+# 3.G mutation gate (p3g_mutation_gate.py), run in ../ani-wt/p3g on 2026-11-14.
+# Round 1 (not shown): M-G1/M-G2 survived. The crossfade row then committed into an idle scope, and a core
+# join's first dt counts from the join, so a fade with a null origin advanced exactly startDelta(commit): an
+# equivalent mutant in that scene. The row now commits the handoff into a running scope (another track in flight),
+# where dt is the full frame; both mutants are killed below. M-G5's anchor was made unique (two release paths).
+scope.ts sha1 44ff70be13041d20d8dbc01594e105eb963c1deb
+baseline: 10/10 pass
+M-G1 (lead fade drops its pair origin (null: advances by the full dt)): KILLED by ["a crossfade's fades start with the lead's track: position, lead and follower opacity stay in step"]
+M-G2 (follower fade drops the lead origin (null)): KILLED by ["a crossfade's fades start with the lead's track: position, lead and follower opacity stay in step"]
+M-G3 (held size at take starts at the take instant, not its track's origin): KILLED by ["a take before any frame drew the commit keeps the size channel on its track's origin"]
+M-G4 (release size continuation starts at the release instant, not the release origin): KILLED by ["a release's size continuation starts in step with its release origin"]
+M-G5 (release origin path starts at the release instant): KILLED by ['a release with velocity after painted drag frames continues from the last painted frame', "a release's size continuation starts in step with its release origin"]
+M-G6 (a changed reduced-motion mode does not re-plan a running track): KILLED by ['maxDuration re-plans a plain running track at the next flush from its presented box, carrying its velocity']
+M-G7 (a reduced-motion re-plan drops the velocity): KILLED by ['maxDuration re-plans a plain running track at the next flush from its presented box, carrying its velocity']
+M-G8 (a reduced-motion re-plan restarts its time at the flush): KILLED by ['maxDuration re-plans a plain running track at the next flush from its presented box, carrying its velocity']
+restored scope.ts sha1 44ff70be13041d20d8dbc01594e105eb963c1deb

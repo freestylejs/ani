@@ -1,0 +1,12 @@
+# L1: 92eb0a4 scope.ts hunk @@-2346 (held re-layout move takes the presented size into the hold); now scope.ts readHolds re-layout branch, adoptPresented (2.D)
+--- a/packages/layout/src/scope.ts
++++ b/packages/layout/src/scope.ts
+@@ -2407,7 +2407,7 @@
+                         // a re-layout that moves the box can resize it too
+                         // (a centred element): the hold takes the presented
+                         // size like a resize in place
+-                        adoptPresented(p, hold, rect, measured)
++                        adoptHeldGeometry(p, heldTakeGeometry(p, rect, measured))
+                         const dx = layoutLeft - hold.layoutLeft
+                         const dy = layoutTop - hold.layoutTop
+                         hold.layoutLeft = layoutLeft

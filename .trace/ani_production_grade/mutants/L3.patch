@@ -1,0 +1,11 @@
+# L3: 92eb0a4 scope.ts hunk @@-5916 (a rider under a live hold carries residual + h-dot); now drawn_velocity.ts carriesDrawnVelocity, the rider clause (2.D; = 2.D mutant M-L3)
+--- a/packages/layout/src/drawn_velocity.ts
++++ b/packages/layout/src/drawn_velocity.ts
+@@ -46,6 +46,6 @@
+ export function carriesDrawnVelocity(state: DrawnMotionState): boolean {
+     if (state.waapi) return false
+     return (
+-        (state.ownTrack && !state.delayed) || (state.underHold && !state.held)
++        state.ownTrack && !state.delayed
+     )
+ }

@@ -1,0 +1,13 @@
+diff --git a/packages/layout/src/scope.ts b/packages/layout/src/scope.ts
+index 46795eb..4772533 100644
+--- a/packages/layout/src/scope.ts
++++ b/packages/layout/src/scope.ts
+@@ -7323,7 +7323,7 @@ export function createLayoutGroup(
+                     // time: B and its velocity are the drawn box and velocity
+                     // of the last painted frame; a drive no frame has drawn yet
+                     // keeps its origin; a node at rest starts from rest now
+-                    const origin: TimeOrigin = action.track.moving
++                    const origin: TimeOrigin = action.track.moving && d?.mode === reduced
+                         ? d
+                             ? d.origin
+                             : null

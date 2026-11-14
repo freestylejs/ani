@@ -21,7 +21,7 @@ its rationale. A later decision may only supersede an earlier one by a dated ent
 | O4 | Size policy | **Budgets are reinstated and ratchet-only** on real consumer entries (core raf-minimal, core full, ani-layout, ani-react/layout, one framework adapter). A budget may only rise through an explicit changeset line naming the reason. ani-layout and ani-react ship a `dist/dev` pair like core, and production bundles contain no dev prose (sentinel test). The "Tiny" tagline is kept only for packages whose measured gz size is gated, with the gated number in the README; elsewhere it is removed. |
 | O5 | `@freestylejs/ani-gesture` | **Created as a workspace package (version 0.1.0) after R1/R4 land**, with a framework-agnostic pointer session and a numbers-only velocity estimator. The React hook lives in `@freestylejs/ani-react/gesture`. The web app's private gesture code is deleted (hard migration). Not published to npm by this program. |
 | O6 | `maxNodes` 300 | **Default kept as a budget, not a product claim**, until the scale bench (P3) measures the envelope. Overflow stays all-or-nothing (truthful), made observable via `stats.lastMovers`, diagnostics metrics and a dev warning at ≥ 80 % of `maxNodes`. |
-| O7 | S4 held fractional offsets | **Exactness is preferred.** P2 runs a spike: if a parent-relative read can be proven exact (≤ 0.01 px at DPR 1/2/3, with fractional parents and transformed ancestors the engine owns), it replaces `offsetLeft/Top` for held re-layout. Otherwise the ≤ 1 px bound is named normatively in §5.10/§12 and the test cites it. The outcome is recorded here. |
+| O7 | S4 held fractional offsets | **Exactness is preferred.** P2 runs a spike: if a parent-relative read can be proven exact (≤ 0.01 px at DPR 1/2/3, with fractional parents and transformed ancestors the engine owns), it replaces `offsetLeft/Top` for held re-layout. Otherwise the ≤ 1 px bound is named normatively in §5.10/§12 and the test cites it. The outcome is recorded here. **Closed 2026-11-14 (2.E, 5d0e06c on p2d):** the integer read stays and `HOLD_OFFSET_QUANTUM = 1` is a code constant (`dom.ts`) asserted by L-DRIVE-GESTURE G1 and rows `layout_s4:S4_DPR{1,2,3}`. Evidence (Chromium and WebKit, DPR 1/2/3): drawn origin ≤ 0.27 px from H under 0.37 px re-layouts; integer read ≤ 0.47 px; the parent-relative candidate is exact in a flat parent (≤ 0.0001 px) but misreads an inner scroll (not the offsetParent) entirely as layout (3 px / 2 px), so it would need a read of every scroll container in between per held re-layout. `stats.layoutOffsets` semantics unchanged. |
 | O8 | Pinned runner, iPhones, 240 fps camera | **Unavailable to this program.** The Tier-2 nightly workflow and the device-qualification procedure are written and runnable. The device qualification record is **BLOCK** with the missing measurement named (NATIVE_QUALITY honesty rule). No device PASS is claimed. |
 
 ## Design decisions made while planning
@@ -54,6 +54,7 @@ its rationale. A later decision may only supersede an earlier one by a dated ent
 | D8 | — (new, §10) | **WAAPI start rule.** A WAAPI realization starts each animation in its first rAF at `currentTime = min(max(0, ts − origin), 1000/60)` ms, where `origin` is `performance.now()` at the flush that played the tracks (`playTracks`). It is the WAAPI form of D7 (time since the flush, at most one ordinary frame). Gate: browser case `waapi:W_ORIGIN` (Chromium + WebKit). |
 | D9 | Q-A (follower first frame) | **Follower release time origin (F-X1).** A follower records the instant its value became true: `clock.now()` at construction, at each `jump()` and landing, and at each frame that advanced it. A `set()` from idle whose start velocity is non-zero continues the motion that velocity describes: the run's first update advances by `clock.startDelta(t_value)`, the time since the value became true, at most one ordinary frame. A `set()` from idle with zero velocity starts at the `set()` instant (the clock's real-time join, unchanged); a `set()` on a running follower keeps its running time. With a clock that cannot measure time (an `AnimationClockInterface` without `now`/`startDelta`), the first update is whatever that clock hands a joiner. Rationale: a jump-driven drag released by `set(target, { velocity })` stalled a frame (frame-aligned input) or lagged by `v·(t_set − t_jump)` (mid-interval), disagreeing with the layout release of the same gesture by up to `v·dt`. The velocity is the value's motion when it became true, so the time origin is that instant; the one-frame clamp makes a value at rest for longer behave like a painted hold's release (§4.5), so layout and follower agree. Limit: a kick of a follower at rest for over a frame starts one ordinary frame on (the same as a painted hold released from rest). |
 | P-RUNS | p0_plan 0.F (50/25/500) | **Property-run policy:** `ANI_PROPERTY_RUNS` defaults to 100 locally, 100 on PR and main CI, 500 nightly. Rationale: 100 is no weaker than the planned 50/25 and fits the CI budget measured in 0.F; `expectShare` assertions need ≥ 100 samples. The nightly tier (500) is a blocking deterministic gate (G4), not an advisory one; a seed it finds is a defect to fix before the checkpoint (CP0 J-005 → task 1.H). |
+| D10 | — (new, 2.B; W3 risk 4) | **A re-created React scope owes its participants' capture.** A changed `LayoutGroup` scope option re-creates the core group with every registration re-added; the adapter's phase machine (`FlushSchedule`) owes that group one capture, taken immediately before its first flush, exactly like a mount (B = A). The commit that changed the option does not animate its own layout change (as before: the old scope's runs end at their layout), and it no longer prints the capture-less development warning or reports `capture-less-flush`: that warning's remedy (`capture()`) is not available to a React app, so it violated I7 for a contract-obeying sequence. Browser row J26 asserted the warning and now asserts none (same geometry). Ruled by the director (code owner); §7.3 states it; changeset `react-layout-scope-phases.md`. |
 
 ## Open design items (owned; decided before their task closes)
 | ID | Item | Owner / status |
@@ -62,3 +63,60 @@ its rationale. A later decision may only supersede an earlier one by a dated ent
 | 2.F → 1.H | **"One instant"**: core start-time tie order (nightly seeds 10764540, 10764547, 10771612). The plan sorts by raw float start; loop and sequence arithmetic add time noise. Fix: tie tolerance `END_TOLERANCE = 1e-9` plus one shared iteration-start formula in the plan builder, the plan runtime fold and the keyframe compiler. A one-sided snap is unsafe (it broke seed 10764368). | Folded into P1 as **1.H** by CP0 J-005 (the nightly tier blocks). Regression tests parked in `p2_inbox/engine_agreement_tie_order.test.ts` move into core with the fix. |
 
 | REL-1 | **Release versions the changesets compute** (CP1-D1, 2026-11-14). With the default changesets config, a bumped peer makes every peer dependent bump **major**: `changeset status` on the P1 line gives core 2.1.0 but layout **1.0.0** (it peers core) and React **3.0.0** (it peers layout `^0.2.0`). Options: (a) set `___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH.onlyUpdatePeerDependentsWhenOutOfRange: true`: layout becomes 0.3.0 (core 2.1.0 is inside `^2.0.0`); React still needs its layout peer range moved off `^0.2.0` (a 0.x minor is breaking under semver), so React 3.0.0 or a widened range `^0.2.0 \|\| ^0.3.0`, only if 0.3.0 keeps 0.2.0's adapter contract. (b) Accept the computed majors (layout 1.0.0 is a public stability claim). **Owner decision; not taken by the director.** No release or publish happens in this program (G3), so it blocks nothing before 5.C. | 5.C (release readiness); open, owner decision |
+
+## 2026-11-14 — 2.A integration rulings (director)
+- **R-B application.** A substitute mutant for L4/L5/L7 counts only when it fails its own `fp_corpus` row in
+  Chromium first. L4a, L5b and L5c did not (they do not reproduce the defect class) and are re-expressed; L5a and
+  L7a/L7b do.
+- **R-D (alphabet amendment).** The sequence alphabet gains `c.bare` in K1/K2: an author's uncaptured layout change
+  (class or width) of a non-held participant, a contract violation the §7.5 check must report; the model predicts
+  exactly one `ANI_DEV_LAYOUT_UNCAPTURED` for it (I7). It lets the tier reach L5a.
+- **Engine findings of 2.A are fixed in P2** (feat/ani-pg-p2f), not carried: a hang and a stack overflow are S0, and
+  the hold defects are S1 against §4.5/§5.10. A fixed finding's `it.fails` row becomes an ordinary row and its
+  entry leaves `findings.ts`; the model keeps no engine-defect guards (deleted in 2cc1395).
+- **F2 ruling (§6, presence link).** An element whose presence exit ended (`'exited'`, `'timeout'`) and is still
+  mounted is still leaving: the link reports it exiting from `exit()` until `enter()` or its unmount. A reduced-motion
+  exit ends before the flush that pairs it, so the old lead of a handoff must be that `'jump'` pair's follower
+  (§5.8), never a second live node with its id. ARCHITECTURE §6 states it (rule §6-09); errors.mdx says it on the
+  duplicate-id entry. All twelve 2.A engine findings are fixed (FINDINGS is empty).
+- **Ruled out:** applying settleOrRest to `invalidateHold`'s riders. Every invalidation event (kill switch, abort,
+  cap, support failure, removal, key change) snaps the subtree by its own rule, so a rider settles with it; no
+  sequence scene reaches a held owner with riders under an animating ancestor, and no row fails.
+- **Test-environment fact:** jsdom's computed `transform` is the authored text (`translateY(8px)`), which the
+  measure step reads as an unparseable transform (unsupported). jsdom rows keep presence off `transform` with a
+  paint-only key (as the sequence harness does); a presence transform on a crossfade node is browser evidence only.
+
+## P2 close-out rulings (2026-11-14, director; p2f after the p2a merge 31ac807)
+- **F14 (engine, fixed 03c64ae).** The release's last read follows §5.10 "Held read cost" exactly: when the rect
+  moved it reads the offsets, and a changed offset adopts the presented layout box before the landing is planned,
+  whatever the size did. Before, only a size change adopted, so a same-size re-layout left the landing aimed at the
+  old A and the node jumped. jsdom row in drive_held.test.ts (failing-first: 160 vs < 110), mapped §5.10-22/-26.
+- **F16 (engine + spec, fixed 23c8389).** New rule §5.8 *Nested pairs* (§5.8-07; 07–12 renumbered 08–13): a pair
+  that starts while an enclosing pair fades (lead in its lead, followers in its followers) takes the enclosing
+  pair's fade clock (law, origin, elapsed); own `from` kept; a running fade is never re-timed. Reason: opacities
+  multiply, so coverage is 1 only while both `in` phases end before either `out` starts; each pair timed by its own
+  lead drifted on a long first frame (0.87). Pure module `fade_nesting.ts` (§7.4 row), unit rows, seq row; the
+  mutant without the alignment fails the seq row.
+- **F18 (harness defect, a822bca).** After a centred resize in place the cancel has nothing to land (zero velocity,
+  origin and size at A, no residual): the engine ends `'ended'` at once and restores in the release task, so the
+  handoff correctly takes the restored box as an at-rest B (§4.4). The oracle now reads the completion promise
+  (resolves `'ended'` in the release task) and then treats the subtree as at rest, presented restored, and fails I2
+  if that happened with a velocity or away from the painted origin (mutant "every zero-velocity release ends at
+  once" killed, 10 rows). §5.10's `'ended'` row names the case.
+- **K3 seed 178 (harness defect, 730269b).** A `layoutKey` change restores owned styles in `set()` (§4.7); the oracle
+  records the restored box at the key op.
+- The sequence tier has no open finding at 23c8389 (1000 seeds per context green).
+- **3.C rulings (H-mid's questions):** all four dev-only string groups approved incl. `dev_errors.json` (production
+  errors keep `[CODE] <docs url>`, core createAniError); code-only `warn('ANI_DEV_X', s, '')` sites stay (priced by the
+  size ratchet); §7.4 gains `env.ts`; core `minifySyntax` approved; the internal-tooling changeset bullet dropped.
+- **3.A-FF:** local Firefox evidence is BLOCK (Playwright Firefox cannot launch under this host's sandbox); the
+  nightly job is the evidence venue; mutants FF1/FF2 recorded for it. `memory_probe.ts` parameter properties broke
+  every Node 24 browser run: fixed on the P3 line (2d8e6e8).
+- **F14 refinement (f099b5b).** Under an open capture a release does not adopt a same-size re-layout: that
+  re-layout belongs to the commit, and §5.10 "Commit before release" has the flush retarget the landing
+  (`'interrupted'`). Found by browser row L_DRIVE_ORDER (C and W) after 03c64ae; jsdom row added (§5.10-07).
+- **3.D rulings (H-mid's questions):** all seven published packages declare `engines.node >=18` (the oldest
+  verified floor; one authority, which the artifact gate reads); svelte's CJS entry needs Node ≥ 22.12 (svelte 5
+  `svelte/store` is ESM-only), documented in its README and modelled in the gate; codemod ESM-only attw exception
+  confirmed (scoped); the dev pair exists only for core/layout/react; F-09 asserts `'use client'` on the React layout
+  entry only (§7.3); changeset `packages-node-engines.md` (patch, all seven).

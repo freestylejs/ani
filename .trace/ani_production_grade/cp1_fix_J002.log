@@ -1,0 +1,22 @@
+# CP1-J-002: 1.A-3 first release frame = v·dt ± 0.1 px (velocity-matched linear scene), worktree cp1fix
+# scope.ts shasum 43f762e0d144
+## CORRECT ENGINE
+$ node tests/browser/run.ts --browser chromium --case 'layout_drive:L_DRIVE_RELEASE_STEP'
+PASS layout_drive:L_DRIVE_RELEASE_STEP (306 ms)
+    60 Hz: v -400.0 px/s, step -6.6667 px, v·dt -6.6667 px; 120 Hz: v -400.0 px/s, step -3.3333 px, v·dt -3.3333 px
+1 passed, 0 failed, 0 known failures, 0 skipped (1.2 s)
+$ node tests/browser/run.ts --browser webkit --case 'layout_drive:L_DRIVE_RELEASE_STEP'
+PASS layout_drive:L_DRIVE_RELEASE_STEP (414 ms)
+    60 Hz: v -400.0 px/s, step -6.6667 px, v·dt -6.6667 px; 120 Hz: v -400.0 px/s, step -3.3333 px, v·dt -3.3333 px
+1 passed, 0 failed, 0 known failures, 0 skipped (1.6 s)
+## MUTANT: the release's first update advances 0 (scope.ts:3823 → 'hold.releaseElapsed === 0 ? 0 : advanceOf(...)')
+1
+$ node tests/browser/run.ts --browser chromium --case 'layout_drive:L_DRIVE_RELEASE_STEP'
+FAIL layout_drive:L_DRIVE_RELEASE_STEP (452 ms)
+    60 Hz: first frame advances v·dt: 0 is not within 0.1 of -6.666666666666667
+0 passed, 1 failed, 0 known failures, 0 skipped (1.2 s)
+$ node tests/browser/run.ts --browser webkit --case 'layout_drive:L_DRIVE_RELEASE_STEP'
+FAIL layout_drive:L_DRIVE_RELEASE_STEP (568 ms)
+    60 Hz: first frame advances v·dt: 0 is not within 0.1 of -6.666666666666667
+0 passed, 1 failed, 0 known failures, 0 skipped (1.6 s)
+## RESTORED: scope.ts shasum 43f762e0d144

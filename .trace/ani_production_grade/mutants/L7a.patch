@@ -1,0 +1,12 @@
+# L7a: df53338 context.ts OWNED_STYLE paint entries (deleted by 1.C); now dev/uncaptured.ts ownedLonghands: the Ani write ledger is not subtracted
+--- a/packages/layout/src/dev/uncaptured.ts
++++ b/packages/layout/src/dev/uncaptured.ts
+@@ -300,7 +300,7 @@
+     private ownedLonghands(element: Element): Set<string> {
+         const written = ownedWritesOf(element)
+         const longhands = new Set<string>()
+-        if (written === undefined) return longhands
++        if (written === undefined || longhands.size === 0) return longhands
+         for (const key of written.keys())
+             for (const longhand of this.expand(key, element))
+                 longhands.add(longhand)

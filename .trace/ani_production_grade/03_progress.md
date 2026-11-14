@@ -87,8 +87,105 @@
   W_ORIGIN test-side flake fixed (1bc5414; Chromium 8/20 → 20/20), J-007 Mail log. §10 t0 wording 82605d8.
 - p2_plan.md written (2.A–2.E, CP2 gate).
 
+- CP1 frozen at 561e2ba (merge 7ef3e34 of p1a; records ab673c2). Pre-freeze findings fixed on p1a: f1d807e (showcase
+  drag released between a render's capture and flush), ad60561 (OwnerAbortedRender awaits the 1.B microtask),
+  fa334de (L_DRIVE_ORDER browser row + negative control), CP1 drift D2–D9 (H-mid) 1da3304/eca5bad/bb7b4b6/818baa9.
+  REL-1 recorded (owner decision, 5.C). Gates at 7ef3e34 all PASS (cp1_gate_*.log).
+- **CP1 tribunal: TRIBUNAL FAIL** (cp1_trial_result.md): CP1-J-001 (S1, held-only batch lost the held history →
+  false UNCAPTURED after the hold) and CP1-J-002 (S2, 1.A-3 v·dt bound certified with a spring). All CP0 folds and
+  DV-1..4 accepted. Folded into P2 (p2_plan "CP1 folds"). Fixed on feat/ani-pg-cp1fix (worktree cp1fix, base
+  561e2ba): c04a99a (J-001; failing-first + C/W corpus row → cp1_fix_J001.log), 3978a16 (J-002; velocity-matched
+  L_DRIVE_RELEASE_STEP, exact −6.6667/−3.3333 px, zero-first-delta mutant fails → cp1_fix_J002.log).
+
+## P2 (in flight)
+- 2.A H-high (p2a, feat/ani-pg-p2a at 7ef3e34): design approved with R-A/R-B/R-C + conditions; Phase B running.
+- 2.B harness H-mid (p2b, feat/ani-pg-p2b at 7ef3e34): running. 2.B machine (director, p2d): 1d9a9b4
+  FlushSchedule (5 flags → one phase machine; owed capture taken before the first flush; re-created scope owes
+  its capture → D10, J26 updated); unit 11/11, mutant skipping the owed capture fails 5/11; §7.3 contract.
+- 2.D (director, p2d): 8dfb1c3 HeldSize + adoptPresented (−178 lines in scope.ts; full suites C 277/277,
+  W 275/275); 8e1a8ba drawn_velocity.ts (originVelocity, carriesDrawnVelocity); mutants killed
+  (p2d_drawn_velocity_mutants.log). I2/I8 mutant gate pending 2.A.
+- 2.E done (5d0e06c, director, p2d): S4_DPR1/2/3 C+W; O7 closed (integer read kept, HOLD_OFFSET_QUANTUM).
+  cp1fix merged into p2d (c5a44ab).
+- 2.B harness done (H-mid): committed 3233a88 on p2b (720 orders x StrictMode x 3 scenarios, 8 W3 cases, 4 phase
+  rows; green React 19.2.1 + 18.3.1 on the old context.ts; 14 context.ts mutants, M8/M15 equivalent). Merged into
+  p2d (bb60556). On the machine (H-mid): 103/103 on 19.2.1 and 18.3.1; mutants S1–S17 (p2b_mutants_p2d_final.log;
+  S4 equivalent); case 4b (J26 shape) fails on 7ef3e34, passes on p2d. Committed on p2d: 8b5711b (React 18.3 unit
+  tier in-repo + CI step; 3 StrictMode tests fixed by the director to assert the committed identity), 4635b21
+  (PR covering family 9 orders / all 120 triples; nightly 720 on 19 + 18.3; case 4b).
+- 2.C done: bb0ded9 (H-mid: spec/rows.json 275 rules, findings.json 13, scripts/spec_check.ts in `pnpm check`,
+  test:spec); 574126f + 7177d71 (director: 13 findings ruled 2026-11-14, F-01/06/07/08/10 resolved with rows,
+  F-02→2.A, F-03/04→3.G fold, F-05/12→3.C, F-09→3.D, F-11→3.E, F-13→4.A; status+ruling enforced, 16 controls);
+  7ef4fbc test:source-link in test:ci. p2d head 7ef4fbc: layout 624/624, react 150/150 (19 + 18.3), spec_check 0.
+- cp2_judgment.md drafted (2.B-1/2.B-4/2.C/2.D/2.E PASS rows; CP1 fold proof report; 1.A-3 correction; DV-10).
+
+## P3 (started early, director, feat/ani-pg-p3e, worktree p3e, base c5a44ab)
+- 3.E engine half 2b8562b (lastMovers, metrics movers/maxNodes, ANI_DEV_LAYOUT_MOVER_HEADROOM, changeset).
+- 3.F (uncommitted in p3e): memory_probe.ts (sampling alloc, GC trace, DOM counters, snapshot retention paths);
+  module layout_alloc (ALLOC_300, ALLOC_RAF, SOAK). Fix trigger NOT met (production 0.156 scavenges/frame, 0.187 ms)
+  → no throughput fix. Retention hypothesis CONFIRMED (lastSupport + capture scratch + layer memo; 40 detached after
+  the last leaves / after dispose) → fixed in scope.ts (releaseDeparted/forgetDeparted/releaseScratch, §9.5 new),
+  failing-first + 6 mutants killed (p3f_retention.log), report p3f_report.md, changeset layout-retention.md.
+  Full suites with the final engine: C 285/285, W 280 + 5 skips. Committed: 0e6e85e (probe + layout_alloc),
+  6deb2b5 (fix + §9.5 + layout_soak ENGINE/REACT; the unfixed engine fails both rows).
+- 3.A done (director; moved from H-high's queue; H-high keeps 3.A-FF, 3.B, the 3.E curve): 2535981 tier0.ts
+  (N30/N300/N2000 commit+steady, REACT_COMMIT, ALLOC_300 ratchet), productionOnly marker, MoverGrid, CI steps,
+  README Tier 0; 9 mutants killed (p3a_mutants.log), report p3a_report.md. p3e head 2535981.
+- 3.G done (director, feat/ani-pg-p3g from p2d 7ef4fbc, worktree p3g): 765ba27 time_origin.test.ts §4.5 pair
+  origins (crossfade fades on a running scope, held size at take, release size continuation) + §5.7/§9.4 reduced
+  re-plan row; F-03/F-04 resolved (§5.10-11 → F-05); M-G1..M-G8 killed (p3g_mutants.log; round 1 found the idle-
+  scope equivalence). Layout 628/628, spec_check 270 mapped / 5 finding-only.
+
+- 2.A engine findings → director, feat/ani-pg-p2f (worktree p2f from p2d 7ef4fbc; H-high's harness snapshot
+  untracked in packages/layout/src/__tests__/sequence for replay): 59c7494 pruneFrame (F5 hang, F4 stack
+  overflow), abe04cf settleOrRest §4.5 (F12), 4a4b53e take adopts geometry (F11 leak), a17de98 lastDrawn copy
+  (F1, F3). F8 already fixed by CP1-J-001. Open: F7/F9 (release B must be the last PAINTED box, not the DOM's
+  written-unpainted state), F6, F10 (held size/origin under same-task re-layout), F2 (reduced handoff + presence
+  jump). Evidence p2f_engine_findings.log (before: 12 fail incl. 2 hangs; after: 5 fail). Layout 624/624 each commit.
+
+- 2.A done by H-high (report 2026-11-14): committed on feat/ani-pg-p2a 4dc4205..4202a28 (harness, K5 React, browser
+  layout_seq/_r18, §11.3, nightly CI); PR tier green jsdom/C/W; mutation gate L1 L2 L3 L6 L7a L7b L8 killed, L4a/L5b/L5c
+  invalid substitutes, L5a equivalent but tier-unreachable (→ R-D c.bare). Merged into p2f (e62277c); fixed findings
+  flipped to regression rows, F5 guards deleted, F-02 resolved (2cc1395); b5bc7a5 owner-first settle (seed 77);
+  2f78c38 release from last painted origin (F7, F9). Open engine: F2, F6, F10 (director). H-high resumed on p2a
+  (ff to 2cc1395): T1 4000-seed sweep triage incl. K3 classes a–e, T2 mutation gate re-run (R-B/R-D), T3 2.D-2 gate.
+
+- 2.A engine findings closed on p2f (2026-11-14): 82141b7 heldCameraShift by origin points + adoptPresented
+  (F10); 833d2bf unposedRead shared by take and the held read (current box origin); b34fa12 the held flush takes in
+  a resize in place made before its capture (F6); e428d1e F6/F10 rows flipped; f7c6d61 an ended presence exit stays
+  exiting until enter()/unmount (F2; §6-09 rule + jsdom unit row + seq row, both kill the reverted fix); 8b69c5d
+  changeset layout-sequence-findings (patch). FINDINGS is empty; the open-findings suite is declared only while one
+  is open. Layout 659/659, React 152/152, spec_check 276 rules / 270 mapped, controls 16/16.
+  p2f_engine_findings.log after-section regenerated at 8b69c5d: 13/13 rows PASS (before: 12 fail incl. 2 hangs).
+  Ruled out: settleOrRest for invalidateHold riders (every invalidation event snaps the subtree by its own rule;
+  no scene reaches a held owner with riders under an animating ancestor).
+  Browser suites at 8b69c5d: C 314/314, W 312 + 2 CDP skips (p2f_browser_*.log).
+
+- P3 integration line feat/ani-pg-p3 (worktree p3, from p2f 8b69c5d): c5d357d merges p3e (clean; semantic joins:
+  §7.5-11/§9.1-04 mapped to caps.test headroom rows, F-11 resolved, §9.5-01 → layout_soak ENGINE/REACT, React fake
+  stats gain lastMovers). tsc core/layout/react/browser/web 0; vitest 194 files / 2262; spec_check 277/273.
+  p3g NOT merged: its row "a release's size continuation starts in step with its release origin" encodes p2d's
+  resize-in-place semantics (adopt the stale-pose rect 186.67, continue to 240); p2f takes a resize in place at rest
+  at the layout size (§5.10 translate-only, model I8). → P3 item **3.G-R**: re-express that row on a reachable
+  release-planned continuation, and decide whether scope.ts's release continuation branch (`!hold.size.track &&
+  !near(target)`) is still reachable; delete it if dead.
+- H-mid (a439355a93635db78) resumed on 3.C then 3.D in worktree p3c (feat/ani-pg-p3c from c5d357d), incl. F-05/F-12
+  catalogue + sentinel, F-09 'use client' assertion.
+
 ## Next actions
-1. On H-high's report: review, commit in p1f, merge into p1a.
-2. CP1: merge p1a into feat/ani-production-grade (main tree); restart nothing on 3311 unless needed; run
-   `pnpm ts:typecheck` (J-008), full vitest, 500-run property tier, both browser suites, bench self-tests,
-   changed-file biome; write cp1_judgment.md (with the CP0 fix proof report); commit records; tribunal.
+1. (done) 3.A; 2.C ruled.
+2. H-mid idle until the CP2 freeze (then 3.C with F-05/F-12, 3.D with F-09). CP2 tribunal prompt drafted
+   (cp2_tribunal_prompt.md, placeholders {CP2_SHA} {CP2_MERGE} {P2A_LOGS}); gate scripts scratchpad/cp2_*_gates.sh.
+3. On H-high's report (2.A): review the mutation gate; merge cp1fix if needed; re-express L1/L3/L8 vs p2d; 2.D I2/I8.
+4. CP2: merge p2a + p2d (carries cp1fix, p2b); gates; cp2_judgment; commit records; tribunal from worktree cp2.
+5. P3 after CP2 freeze: 3.A/3.B (+3.E curve, 3.A-FF) H-high, 3.C/3.D H-mid; p3e rebased onto the CP2 commit.
+
+- 2026-11-14 (session resumed after a restart; scratchpad was cleared, provision script rebuilt):
+  p2f: 31ac807 merge of p2a (H-high's c.bare/I8/triage); 730269b oracle: key restores in its task (K3 seed 178);
+  03c64ae F14 fix; a822bca F18 harness fix + §5.10 'ended' row; 23c8389 F16 fix + §5.8 Nested pairs (§5.8-07);
+  bfb372d §7.4 fade_nesting row. FINDINGS empty; layout+react 733/733; spec_check 277/271; 1000-seed sweep 35/35.
+  Browser suites C+W on p2f running → p2f_browser_*.log.
+- P3: 2d8e6e8 memory_probe fix on feat/ani-pg-p3. p3c (H-mid): 3.C committed ab3eba1 (export pair), 6d86d4d
+  (catalogue, F-05/F-12 resolved), d41c85e (sentinel + size ratchet); full vitest 197/2292, node tests 22/22;
+  H-mid on 3.D. p3b (H-high, new worktree from p3 c5d357d): 3.A-FF done (local Firefox BLOCK), 3.E curve done
+  (bench/perf, envelope test 5/5, mutants M-E1..3), now 3.B.
