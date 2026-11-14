@@ -1183,12 +1183,12 @@ const layoutRuntime: LayoutRuntime
 | `capture-less-flush` | A flush ran with no capture (§4.4); one event per reported node, or one element-less event when none is reported | `snap` |
 | `capture-aged` | A flush consumed an aged capture, or a capture began inside a clock frame (§4.1, §4.4); one event per reported node, or one element-less event when none is reported | `snap` |
 | `measurement-unsupported` | Reserved for the S1 fallback (§11.4): an engine whose measurement of a driven participant is invalid degrades that subtree as §4.4. The engine emits it on no supported engine | `snap` |
-| `unsupported-geometry` | The support check failed (§4.2) | `snap` |
+| `unsupported-geometry` | The support check failed (§4.2); one event per participant it snaps | `snap` |
 | `handoff-scroll-active` | A handoff out of an active scroller (§5.8) | `enter` |
 | `spring-timeout` | A spring's settle exceeds 10 s (§5.3) | `snap` |
 | `participant-cap` / `mover-cap` | `maxParticipants` / `maxNodes` exceeded (§9.1) | `snap` |
 | `document-mismatch` | An adopted participant was unregistered (§4.6) | `finish` |
-| `runtime-disabled` | A flush's movers or a `take` met mode `'snap'` | `snap` |
+| `runtime-disabled` | A flush's movers or a `take` met mode `'snap'`: one event per mover (and per live mover at `setMode('snap')`), or the taken element | `snap` |
 | `focus-in-follower` | A crossfade was skipped for focus (§8) | `none` |
 | `drive-rejected` | `take` refused an exiting crossfade follower (§5.10); the call throws `ANI_INVALID_OPTIONS` | `none` |
 | `reduced-no-fit` | Under `{ maxDuration }` no residual or release path fits (§9.4): the node lands at A, a release keeps its handle `released` | `snap` |
@@ -1721,13 +1721,28 @@ Chromium and WebKit on real layout (`layout_seq`, which certifies geometry).
   after dispose the CSSOM serialization of each element equals that of the author's declarations
   alone (presence-animated declarations set aside); I6 handle states and `stats.holds` follow the
   model (a hold handed off in its own task ends `invalidated` at that flush, a landing ends by its
-  oracle settle time); I7 the warnings and diagnostics are exactly those the model predicts (none,
-  one `ANI_DEV_LAYOUT_UNCAPTURED` for a participant's first `c.bare`, or the documented
-  degradations of `kill` and `scale`), and in jsdom I7b the uncaptured-change
+  oracle settle time); I7 the warnings and diagnostics are exactly those the model predicts, per op:
+  each diagnostic by code, subject and count (a definite prediction exactly once, a case the planner
+  decides at most once, anything else none), each warning by code and count (its subject is not in
+  its text): one `ANI_DEV_LAYOUT_UNCAPTURED` for a participant's first `c.bare`, one
+  `runtime-disabled` for a `take` under `kill` and for each live mover at `kill` and each mover
+  of a flush under it, one `unsupported-geometry` for each mover of a flush whose capture or read
+  saw the `scale`d root with one `ANI_DEV_LAYOUT_UNSUPPORTED` at an element's first; nothing stays
+  predicted once its op drained, and in jsdom I7b the uncaptured-change
   check measures nothing for an Ani paint-only frame; I8 a held node is drawn at take point +
   offset (1 px), at its presented size when no size track runs, a take of a node the oracle follows
   returns its drawn origin velocity (the box rate plus the size rate at the origin fraction, §4.2,
-  §5.10; 2 px/s + 3 %), and a resting rider keeps its layout offset from its held parent; I9 a seed replays to the same observation log.
+  §5.10; 2 px/s + 3 %), and every frame each rider of a held or landing parent is drawn at
+  `own(t) + h(t)` (0.5 px): `h` the parent's painted origin minus its current rest origin, `own`
+  the residual the oracle plans at the take from `(drawn − h, v − ḣ)` and at a flush while held or
+  landing from `(B − h, v − ḣ)` when the rider's A moved (kept otherwise), drawn about the current A,
+  or A for a rider with no track; a landing a flush retargets (its origin moved) re-plans from the
+  presented box with its drawn velocity, continuing the last painted frame's time (an undrawn one
+  keeps its track's origin); nested participants re-plan like any other; a drawn velocity is the
+  analytic derivative of the oracle segment every painted frame since its plan has matched (a
+  rider's: its residual's plus ḣ), and a motion the oracle did not plan (a contract miss, a policy,
+  `layoutKey` or kill-switch change) is not predicted (the painted-frame finite difference was
+  measured and misses the tolerances: cp2_fix_J001_fd.log); I9 a seed replays to the same observation log.
 - *Findings.* A disagreement the model holds against the engine is recorded with its minimized row
   (`sequence/findings.ts`, one `it.fails` row each) and recognized precisely, so the tiers stay a
   gate for everything else; a finding that aborts or desynchronizes the run explains what follows
