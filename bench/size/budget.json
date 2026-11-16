@@ -51,33 +51,34 @@
     },
     "gesture-pan": {
         "measured": {
-            "gzip": 8013,
-            "brotli": 7180
+            "gzip": 8935,
+            "brotli": 8024
         },
         "budget": {
-            "gzip": 8254,
-            "brotli": 7396
-        }
+            "gzip": 9204,
+            "brotli": 8265
+        },
+        "approvedBy": ".changeset/gesture-package.md"
     },
     "gesture": {
         "measured": {
-            "gzip": 9315,
-            "brotli": 8354
+            "gzip": 10791,
+            "brotli": 9739
         },
         "budget": {
-            "gzip": 9595,
-            "brotli": 8605
+            "gzip": 11115,
+            "brotli": 10032
         },
         "approvedBy": ".changeset/gesture-package.md"
     },
     "react-gesture": {
         "measured": {
-            "gzip": 8876,
-            "brotli": 7966
+            "gzip": 10360,
+            "brotli": 9334
         },
         "budget": {
-            "gzip": 9143,
-            "brotli": 8205
+            "gzip": 10671,
+            "brotli": 9615
         },
         "approvedBy": ".changeset/gesture-package.md"
     }

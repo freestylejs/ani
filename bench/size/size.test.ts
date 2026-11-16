@@ -56,10 +56,14 @@ test('a Pan-only consumer bundles no other recognizer (G-11.2, sideEffects: fals
     // option-validation text that only Tap and LongPress carry survives minification
     assert.doesNotMatch(text, /onRecognize must be a function/)
     assert.doesNotMatch(text, /native must be 'suppress' or 'keep'/)
-    // the full entry does carry them, so the probe is live
+    // only the Pinch/Rotation two-pointer helper measures an angle
+    assert.doesNotMatch(text, /atan2/)
+    // the full entry does carry them, so the probes are live
     const all = SCENARIOS.find((s) => s.name === 'gesture')
     assert.ok(all)
-    assert.match(await bundleText(all), /native must be 'suppress' or 'keep'/)
+    const full = await bundleText(all)
+    assert.match(full, /native must be 'suppress' or 'keep'/)
+    assert.match(full, /atan2/)
 })
 
 test('every entry fits its gzip and brotli budget', async () => {

@@ -59,18 +59,17 @@ export const SCENARIOS: readonly SizeScenario[] = [
     {
         name: 'gesture',
         description:
-            'Pan, Tap, LongPress, PointerTracker and the kinematics from ani-gesture',
+            'every recognizer, PointerTracker and the kinematics from ani-gesture',
         entry: use(
-            'Pan, Tap, LongPress, PointerTracker, createVelocityEstimator, project, snapTarget, decayPosition, rubberBand',
+            'Pan, Tap, LongPress, Pinch, Rotation, PointerTracker, createVelocityEstimator, project, snapTarget, decayPosition, rubberBand',
             '@freestylejs/ani-gesture'
         ),
     },
     {
         name: 'react-gesture',
-        description:
-            'usePan, useTap, useLongPress from @freestylejs/ani-react/gesture',
+        description: 'every hook of @freestylejs/ani-react/gesture',
         entry: use(
-            'usePan, useTap, useLongPress',
+            'usePan, useTap, useLongPress, usePinch, useRotation',
             '@freestylejs/ani-react/gesture'
         ),
     },
