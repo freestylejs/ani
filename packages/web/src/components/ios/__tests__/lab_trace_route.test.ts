@@ -13,6 +13,7 @@ import {
     EMPTY_OWNER,
     MAX_TRACE_BYTES,
     TRACE_FORMAT,
+    TRACE_FORMAT_V1,
 } from '../lab_instruments/trace_format'
 
 let dir: string
@@ -180,9 +181,65 @@ describe('/api/lab-trace', () => {
             deps()
         )
         expect(wrong.status).toBe(400)
-        expect(((await wrong.json()) as { error: string }).error).toMatch(
-            /format/
+        const body = (await wrong.json()) as { error: string; code: string }
+        expect(body.error).toMatch(/format/)
+        expect(body.code).toBe('invalid-trace')
+        await expect(readdir(dir)).resolves.toEqual([])
+    })
+
+    it('writes a @2 trace with its v2 fields, and a @1 trace as @1', async () => {
+        const v2 = {
+            ...trace(),
+            events: [
+                {
+                    type: 'pointermove',
+                    pointerId: 1,
+                    pointerType: 'touch',
+                    isPrimary: true,
+                    button: 0,
+                    buttons: 1,
+                    bed: 'maps',
+                    x: 1,
+                    y: 2,
+                    t: 3,
+                    pressure: 0.5,
+                    width: 1,
+                    height: 1,
+                    received: 9,
+                    hasPointerCapture: true,
+                    scrollTops: [0, 12],
+                    scrollLefts: [0, 3],
+                    viewportScale: 1.25,
+                    futureField: 'dropped',
+                },
+            ],
+        }
+        const read = async (body: unknown) => {
+            const response = await handleLabTrace(
+                post(JSON.stringify(body)),
+                deps()
+            )
+            expect(response.status).toBe(201)
+            const { file } = (await response.json()) as { file: string }
+            return JSON.parse(
+                await readFile(path.join(dir, 'device', file), 'utf8')
+            )
+        }
+        const { futureField: _dropped, ...expected } = v2.events[0]!
+        expect((await read(v2)).events).toEqual([expected])
+        const v1 = { ...trace(), format: TRACE_FORMAT_V1 }
+        expect((await read(v1)).format).toBe(TRACE_FORMAT_V1)
+    })
+
+    it('answers 400 with the unsupported-major code for an unknown major', async () => {
+        const response = await handleLabTrace(
+            post(JSON.stringify({ ...trace(), format: 'ani-device-trace@3' })),
+            deps()
         )
+        expect(response.status).toBe(400)
+        expect(await response.json()).toMatchObject({
+            code: 'unsupported-major',
+        })
         await expect(readdir(dir)).resolves.toEqual([])
     })
 

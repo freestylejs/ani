@@ -1,14 +1,29 @@
 /**
- * `ani-device-trace@1`: what the lab's recorder captures on a real device and
+ * `ani-device-trace@2`: what the lab's recorder captures on a real device and
  * what the `/api/lab-trace` route accepts. Pure types and a strict validator,
  * shared by the browser (recorder) and the server (route).
  *
  * All times are `performance.now()`-domain milliseconds (the clock of
  * `Event.timeStamp` and of `requestAnimationFrame`'s argument), relative to
  * `identity.timeOrigin`.
+ *
+ * `@2` is `@1` plus additive event fields (see {@link TraceEvent}); the reader
+ * accepts both and keeps each trace's own format, so a recording is never
+ * rewritten into another version. An unknown major is refused
+ * ({@link TraceErrorCode} `unsupported-major`).
  */
 
-export const TRACE_FORMAT = 'ani-device-trace@1'
+export const TRACE_FORMAT_V1 = 'ani-device-trace@1'
+
+/** The format the recorder writes. */
+export const TRACE_FORMAT = 'ani-device-trace@2'
+
+/** The formats the reader accepts. */
+export const SUPPORTED_FORMATS = [TRACE_FORMAT_V1, TRACE_FORMAT] as const
+export type TraceFormat = (typeof SUPPORTED_FORMATS)[number]
+
+/** Any well-formed `ani-device-trace@<major>`. */
+const FORMAT_SHAPE = /^ani-device-trace@\d+$/
 
 /** The largest request body the route accepts (bytes). */
 export const MAX_TRACE_BYTES = 4 * 1024 * 1024
@@ -50,6 +65,8 @@ export interface ChainEntry {
     readonly scrollTop: number
     /** `scrollHeight - clientHeight`: how far it can scroll. */
     readonly scrollRange: number
+    /** `scrollLeft`, present only when it is not zero (`@2`). */
+    readonly scrollLeft?: number
 }
 
 export interface TraceEvent extends TraceSample {
@@ -65,6 +82,45 @@ export interface TraceEvent extends TraceSample {
     readonly coalesced?: readonly TraceSample[]
     /** The target chain, on a pointerdown only. */
     readonly chain?: readonly ChainEntry[]
+
+    // --- `@2` fields. Absent in `@1` files; `received` is required in `@2`. ---
+
+    /**
+     * `performance.now()` read in the listener. `received - t` is the delivery
+     * latency of the event; a burst of events with stale `t` and clustered
+     * `received` is delayed delivery.
+     */
+    readonly received?: number
+    /**
+     * `gotpointercapture` / `lostpointercapture` only: the element that holds
+     * (held) the capture, described like a chain node; `null` when the target
+     * is not an element.
+     */
+    readonly captureTarget?: string | null
+    /**
+     * `pointerdown` and `pointermove` only: `hasPointerCapture(pointerId)` of
+     * the event's target when the listener ran (`false` where the API is
+     * missing).
+     */
+    readonly hasPointerCapture?: boolean
+    /**
+     * `pointermove`, `pointerup` and `pointercancel` of a live press only: `scrollTop` of each element of the
+     * press chain (the pointerdown's `chain`), index-aligned to it. Elements
+     * that left the document read 0.
+     */
+    readonly scrollTops?: readonly number[]
+    /**
+     * Index-aligned like `scrollTops`, present only when some entry has a
+     * non-zero `scrollLeft` (absent means all zero).
+     */
+    readonly scrollLefts?: readonly number[]
+    /**
+     * `visualViewport.scale` (page zoom). Recorded at every `pointerdown` and at
+     * any event where it differs from the last recorded value; an event
+     * without it carries the value of the closest earlier event that has it.
+     * Absent altogether where `visualViewport` is missing.
+     */
+    readonly viewportScale?: number
 }
 
 /** What the page and browser report by themselves. */
@@ -107,7 +163,7 @@ export interface TraceHud {
 }
 
 export interface DeviceTrace {
-    readonly format: typeof TRACE_FORMAT
+    readonly format: TraceFormat
     /** The bed that was on screen when the recording started. */
     readonly bed: string
     /** ISO time the recording started. */
@@ -133,16 +189,34 @@ export const EMPTY_OWNER: TraceOwner = {
     notes: '',
 }
 
+/**
+ * Why a value is not a device trace. `unsupported-major` is a well-formed
+ * `ani-device-trace@N` of a major this reader does not know; `invalid-trace`
+ * is everything else (`error` names the path).
+ */
+export type TraceErrorCode = 'invalid-trace' | 'unsupported-major'
+
 export type ParseResult =
     | { readonly ok: true; readonly trace: DeviceTrace }
-    | { readonly ok: false; readonly error: string }
+    | {
+          readonly ok: false
+          readonly code: TraceErrorCode
+          readonly error: string
+      }
 
 type Record_ = Readonly<Record<string, unknown>>
 
 const isRecord = (value: unknown): value is Record_ =>
     typeof value === 'object' && value !== null && !Array.isArray(value)
 
-class Invalid extends Error {}
+class Invalid extends Error {
+    constructor(
+        message: string,
+        readonly code: TraceErrorCode = 'invalid-trace'
+    ) {
+        super(message)
+    }
+}
 
 function fail(path: string, expected: string): never {
     throw new Invalid(`${path}: expected ${expected}`)
@@ -199,10 +273,49 @@ function chainEntry(value: unknown, path: string): ChainEntry {
         touchAction: text(v.touchAction, `${path}.touchAction`),
         scrollTop: num(v.scrollTop, `${path}.scrollTop`),
         scrollRange: num(v.scrollRange, `${path}.scrollRange`),
+        ...(v.scrollLeft !== undefined && {
+            scrollLeft: num(v.scrollLeft, `${path}.scrollLeft`),
+        }),
     }
 }
 
-function event(value: unknown, path: string): TraceEvent {
+function numbers(value: unknown, path: string, max: number): number[] {
+    return list(value, path, max).map((item, i) => num(item, `${path}[${i}]`))
+}
+
+/** The `@2` additions of an event; present fields are typed, absent ones stay absent. */
+function eventV2(v: Record_, path: string): Partial<TraceEvent> {
+    return {
+        received: num(v.received, `${path}.received`),
+        ...(v.captureTarget !== undefined && {
+            captureTarget:
+                v.captureTarget === null
+                    ? null
+                    : text(v.captureTarget, `${path}.captureTarget`),
+        }),
+        ...(v.hasPointerCapture !== undefined && {
+            hasPointerCapture: bool(
+                v.hasPointerCapture,
+                `${path}.hasPointerCapture`
+            ),
+        }),
+        ...(v.scrollTops !== undefined && {
+            scrollTops: numbers(v.scrollTops, `${path}.scrollTops`, MAX_CHAIN),
+        }),
+        ...(v.scrollLefts !== undefined && {
+            scrollLefts: numbers(
+                v.scrollLefts,
+                `${path}.scrollLefts`,
+                MAX_CHAIN
+            ),
+        }),
+        ...(v.viewportScale !== undefined && {
+            viewportScale: num(v.viewportScale, `${path}.viewportScale`),
+        }),
+    }
+}
+
+function event(value: unknown, path: string, format: TraceFormat): TraceEvent {
     const v = record(value, path)
     const type = v.type
     if (!(RECORDED_TYPES as readonly unknown[]).includes(type))
@@ -229,6 +342,7 @@ function event(value: unknown, path: string): TraceEvent {
                 chainEntry(item, `${path}.chain[${i}]`)
             ),
         }),
+        ...(format === TRACE_FORMAT && eventV2(v, path)),
     }
 }
 
@@ -285,21 +399,34 @@ function hud(value: unknown): TraceHud {
     }
 }
 
+/** The supported format named by `value`; refuses an unknown major with its own code. */
+function formatOf(value: unknown): TraceFormat {
+    const known = SUPPORTED_FORMATS.find((format) => format === value)
+    if (known) return known
+    if (typeof value === 'string' && FORMAT_SHAPE.test(value))
+        throw new Invalid(
+            `format: unsupported major version "${value}" (supported: ${SUPPORTED_FORMATS.join(', ')})`,
+            'unsupported-major'
+        )
+    return fail('format', SUPPORTED_FORMATS.map((f) => `"${f}"`).join(' or '))
+}
+
 /**
  * Validates an unknown JSON value as a {@link DeviceTrace} and returns a
- * normalized copy (unknown properties are dropped). Never throws.
+ * normalized copy (unknown properties are dropped; the trace keeps its own
+ * format, and `@2` fields are read only from a `@2` trace). Never throws.
  */
 export function parseDeviceTrace(value: unknown): ParseResult {
     try {
         const v = record(value, 'trace')
-        if (v.format !== TRACE_FORMAT) fail('format', `"${TRACE_FORMAT}"`)
+        const format = formatOf(v.format)
         const startedAt = text(v.startedAt, 'startedAt')
         if (Number.isNaN(Date.parse(startedAt)))
             fail('startedAt', 'an ISO date string')
         return {
             ok: true,
             trace: {
-                format: TRACE_FORMAT,
+                format,
                 bed: text(v.bed, 'bed'),
                 startedAt,
                 durationMs: num(v.durationMs, 'durationMs'),
@@ -311,12 +438,13 @@ export function parseDeviceTrace(value: unknown): ParseResult {
                     num(t, `frames[${i}]`)
                 ),
                 events: list(v.events, 'events', MAX_EVENTS).map((e, i) =>
-                    event(e, `events[${i}]`)
+                    event(e, `events[${i}]`, format)
                 ),
             },
         }
     } catch (error) {
-        if (error instanceof Invalid) return { ok: false, error: error.message }
+        if (error instanceof Invalid)
+            return { ok: false, code: error.code, error: error.message }
         throw error
     }
 }

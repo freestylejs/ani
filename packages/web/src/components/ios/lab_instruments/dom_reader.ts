@@ -1,4 +1,4 @@
-import type { RecorderHost } from './recorder'
+import type { ChainScroll, PressChain, RecorderHost } from './recorder'
 import { type ChainEntry, MAX_CHAIN, type TraceIdentity } from './trace_format'
 
 /** The attribute of the lab's scene wrapper (`data-ios-scene={bed id}`). */
@@ -32,37 +32,63 @@ export function describeNode(element: Element): string {
     return `${element.localName}${id}${cls}`.slice(0, 80)
 }
 
+function entryOf(node: Element): ChainEntry {
+    const scrollLeft = node.scrollLeft
+    return {
+        node: describeNode(node),
+        touchAction: getComputedStyle(node).touchAction || 'auto',
+        scrollTop: node.scrollTop,
+        scrollRange: Math.max(0, node.scrollHeight - node.clientHeight),
+        ...(scrollLeft !== 0 && { scrollLeft }),
+    }
+}
+
 /**
  * `touch-action` and scroll state along the chain from `target` to the root:
  * the target itself, and every ancestor that sets a `touch-action` other than
  * `auto`, can scroll, or is scrolled. (`touch-action` does not inherit; the
  * effective value of a gesture is the intersection of the chain's values.)
+ * The returned chain can read the scroll positions of the same elements again.
  */
-export function chainOf(target: EventTarget | null): ChainEntry[] {
-    const out: ChainEntry[] = []
-    if (!isElement(target)) return out
-    for (
-        let node: Element | null = target;
-        node && out.length < MAX_CHAIN;
-        node = node.parentElement
-    ) {
-        const touchAction = getComputedStyle(node).touchAction || 'auto'
-        const scrollRange = Math.max(0, node.scrollHeight - node.clientHeight)
-        const scrollTop = node.scrollTop
-        if (
-            node === target ||
-            touchAction !== 'auto' ||
-            scrollRange > 0 ||
-            scrollTop !== 0
-        )
-            out.push({
-                node: describeNode(node),
-                touchAction,
-                scrollTop,
-                scrollRange,
-            })
+export function pressChainOf(target: EventTarget | null): PressChain {
+    const nodes: Element[] = []
+    const entries: ChainEntry[] = []
+    if (isElement(target)) {
+        for (
+            let node: Element | null = target;
+            node && entries.length < MAX_CHAIN;
+            node = node.parentElement
+        ) {
+            const entry = entryOf(node)
+            if (
+                node === target ||
+                entry.touchAction !== 'auto' ||
+                entry.scrollRange > 0 ||
+                entry.scrollTop !== 0 ||
+                entry.scrollLeft !== undefined
+            ) {
+                nodes.push(node)
+                entries.push(entry)
+            }
+        }
     }
-    return out
+    return {
+        entries,
+        scroll: (): ChainScroll => {
+            const tops = new Array<number>(nodes.length)
+            let lefts: number[] | null = null
+            for (let i = 0; i < nodes.length; i += 1) {
+                const node = nodes[i]!
+                tops[i] = node.scrollTop
+                const left = node.scrollLeft
+                if (left !== 0) {
+                    lefts ??= new Array<number>(nodes.length).fill(0)
+                    lefts[i] = left
+                }
+            }
+            return { tops, lefts }
+        },
+    }
 }
 
 /** The parts of `window` that {@link readIdentity} reads. */
@@ -102,17 +128,32 @@ export function readIdentity(
     }
 }
 
+/** The parts of `window` the recorder host reads beyond the identity. */
+export interface RecorderWindow extends IdentityWindow {
+    readonly performance: IdentityWindow['performance'] & {
+        now(): number
+    }
+    readonly visualViewport?: { readonly scale: number } | null
+}
+
 /** The recorder's page ports for `document` and `window`. */
 export function domRecorderHost(
     doc: Document,
-    win: IdentityWindow,
+    win: RecorderWindow,
     revision: string | null
 ): RecorderHost {
     return {
         target: doc,
         ignore: insideHud,
         bedOf,
-        chainOf,
+        press: pressChainOf,
+        now: () => win.performance.now(),
+        describe: (target) => (isElement(target) ? describeNode(target) : null),
+        hasCapture: (target, pointerId) =>
+            isElement(target) &&
+            typeof target.hasPointerCapture === 'function' &&
+            target.hasPointerCapture(pointerId),
+        viewportScale: () => win.visualViewport?.scale ?? null,
         identity: () => readIdentity(win, revision),
     }
 }

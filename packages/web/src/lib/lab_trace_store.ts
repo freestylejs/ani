@@ -102,8 +102,9 @@ async function writeNew(
 /**
  * The `/api/lab-trace` handler, with its environment, directory and clock
  * injected. 404 for every method unless recording is enabled; then POST of a
- * valid `ani-device-trace@1` (at most {@link MAX_TRACE_BYTES}) writes one new
- * file and answers `201 { file }`.
+ * valid `ani-device-trace@1` or `@2` (at most {@link MAX_TRACE_BYTES}) writes
+ * one new file, in the format it came in, and answers `201 { file }`; a body
+ * that is not one answers `400 { error, code }`.
  */
 export async function handleLabTrace(
     request: Request,
@@ -125,7 +126,7 @@ export async function handleLabTrace(
         return json(400, { error: 'body is not JSON' })
     }
     const parsed = parseDeviceTrace(value)
-    if (!parsed.ok) return json(400, { error: parsed.error })
+    if (!parsed.ok) return json(400, { error: parsed.error, code: parsed.code })
     try {
         const file = await writeNew(
             deps.baseDir,

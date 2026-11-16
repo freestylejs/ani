@@ -1,14 +1,16 @@
 // @vitest-environment jsdom
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import { sampleVelocity } from '@freestylejs/ani-gesture'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { PointerTrace } from '../../../../../gesture/src/__tests__/traces'
-import { sampleVelocity } from '../../../../../gesture/src/velocity'
 import { toPointerTraces } from '../lab_instruments/convert'
 import {
     bedOf,
-    chainOf,
     domRecorderHost,
     HUD_ATTRIBUTE,
     insideHud,
+    pressChainOf,
     readIdentity,
 } from '../lab_instruments/dom_reader'
 import { TraceRecorder } from '../lab_instruments/recorder'
@@ -18,6 +20,8 @@ import {
     parseDeviceTrace,
     sanitizeSegment,
     TRACE_FORMAT,
+    TRACE_FORMAT_V1,
+    type TraceEvent,
     type TraceHud,
 } from '../lab_instruments/trace_format'
 
@@ -92,6 +96,10 @@ beforeEach(() => {
           </div>
         </div>
         <aside ${HUD_ATTRIBUTE}><button id="rec">Record</button></aside>`
+    Object.defineProperty(HTMLElement.prototype, 'hasPointerCapture', {
+        configurable: true,
+        value: () => page.capture,
+    })
     scene = document.querySelector('[data-ios-scene]')!
     list = document.getElementById('scroller')!
     target = document.getElementById('row')!
@@ -109,10 +117,33 @@ beforeEach(() => {
 })
 afterEach(() => {
     document.body.innerHTML = ''
+    Object.assign(page, { now: 0, scale: 1, capture: false })
 })
 
+/** The page state the host reads for the v2 fields; jsdom has none of it. */
+const page = { now: 0, scale: 1, capture: false }
 const host = (revision: string | null = 'abc123') =>
-    domRecorderHost(document, window, revision)
+    domRecorderHost(
+        document,
+        {
+            navigator: window.navigator,
+            devicePixelRatio: window.devicePixelRatio,
+            screen: window.screen,
+            innerWidth: window.innerWidth,
+            innerHeight: window.innerHeight,
+            matchMedia: window.matchMedia,
+            performance: {
+                timeOrigin: window.performance.timeOrigin,
+                now: () => page.now,
+            },
+            visualViewport: {
+                get scale() {
+                    return page.scale
+                },
+            },
+        },
+        revision
+    )
 
 describe('dom_reader', () => {
     it('finds the bed and the HUD around a target', () => {
@@ -134,7 +165,7 @@ describe('dom_reader', () => {
                 touchAction: touch(element),
             }) as CSSStyleDeclaration) as typeof window.getComputedStyle
         try {
-            expect(chainOf(target)).toEqual([
+            expect(pressChainOf(target).entries).toEqual([
                 {
                     node: 'button#row.row',
                     touchAction: 'auto',
@@ -157,7 +188,7 @@ describe('dom_reader', () => {
         } finally {
             window.getComputedStyle = saved
         }
-        expect(chainOf(null)).toEqual([])
+        expect(pressChainOf(null).entries).toEqual([])
     })
     it('reads the identity from the window it is given', () => {
         const identity = readIdentity(
@@ -257,6 +288,117 @@ describe('TraceRecorder', () => {
         expect(up!.t).toBe(1033)
     })
 
+    it('records the v2 fields: received, capture, scroll of the press chain, viewport scale', () => {
+        const recorder = new TraceRecorder(host())
+        recorder.start('maps', new Date('2026-11-16T10:00:00.000Z'))
+        const at = (now: number, event: Event) => {
+            page.now = now
+            target.dispatchEvent(event)
+        }
+        page.capture = true
+        at(1010, pointer('pointerdown', 10, 20, 1001))
+        at(1011, pointer('gotpointercapture', 10, 20, 1001))
+        at(1030, pointer('pointermove', 12, 30, 1017))
+        Object.defineProperty(list, 'scrollTop', {
+            configurable: true,
+            value: 52,
+        })
+        Object.defineProperty(list, 'scrollLeft', {
+            configurable: true,
+            value: 4,
+        })
+        page.scale = 1.5
+        at(1050, pointer('pointermove', 12, 40, 1033))
+        page.capture = false
+        at(1051, pointer('lostpointercapture', 12, 40, 1033))
+        at(1070, pointer('pointerup', 12, 40, 1049))
+        // a move after the lift is not a press: no scroll read
+        at(1090, pointer('pointermove', 13, 41, 1070, { buttons: 0 }))
+        recorder.stop()
+        const [down, got, move1, move2, lost, up, hover] = recorder.build(
+            EMPTY_OWNER,
+            HUD
+        ).events as [
+            TraceEvent,
+            TraceEvent,
+            TraceEvent,
+            TraceEvent,
+            TraceEvent,
+            TraceEvent,
+            TraceEvent,
+        ]
+        expect(
+            [down, got, move1, move2, lost, up, hover].map((e) => e.received)
+        ).toEqual([1010, 1011, 1030, 1050, 1051, 1070, 1090])
+        // down: capture, chain (scrollLeft absent while zero), scale
+        expect(down.hasPointerCapture).toBe(true)
+        expect(down.chain?.map((c) => c.scrollLeft)).toEqual([
+            undefined,
+            undefined,
+            undefined,
+        ])
+        expect(down.viewportScale).toBe(1)
+        // capture target only on got/lost
+        expect(got.captureTarget).toBe('button#row.row')
+        expect(lost.captureTarget).toBe('button#row.row')
+        expect(got.hasPointerCapture).toBeUndefined()
+        expect(up.captureTarget).toBeUndefined()
+        // moves: scroll aligned to the press chain [row, scroller, scene]
+        expect(move1.scrollTops).toEqual([0, 37, 0])
+        expect(move1.scrollLefts).toBeUndefined()
+        expect(move1.viewportScale).toBeUndefined()
+        expect(move2.scrollTops).toEqual([0, 52, 0])
+        expect(move2.scrollLefts).toEqual([0, 4, 0])
+        expect(move2.viewportScale).toBe(1.5)
+        expect(move2.hasPointerCapture).toBe(true)
+        expect(lost.scrollTops).toBeUndefined()
+        // the lift that ends the press carries the final offsets
+        expect(up.scrollTops).toEqual([0, 52, 0])
+        expect(up.scrollLefts).toEqual([0, 4, 0])
+        expect(hover.scrollTops).toBeUndefined()
+        expect(hover.hasPointerCapture).toBe(false)
+    })
+
+    it('reads scroll positions only while a press is live', () => {
+        const reads: string[] = []
+        const base = host()
+        const recorder = new TraceRecorder({
+            ...base,
+            press: (t) => {
+                const press = base.press(t)
+                return {
+                    entries: press.entries,
+                    scroll: () => {
+                        reads.push('scroll')
+                        return press.scroll()
+                    },
+                }
+            },
+        })
+        recorder.start('maps', new Date(0))
+        target.dispatchEvent(pointer('pointermove', 1, 1, 1, { buttons: 0 }))
+        target.dispatchEvent(pointer('pointerdown', 1, 1, 2))
+        target.dispatchEvent(pointer('pointermove', 2, 2, 3))
+        target.dispatchEvent(pointer('pointermove', 3, 3, 4))
+        target.dispatchEvent(pointer('pointercancel', 3, 3, 5))
+        target.dispatchEvent(pointer('pointermove', 4, 4, 6))
+        recorder.stop()
+        // two moves, plus the cancel that ends the press
+        expect(reads).toHaveLength(3)
+    })
+
+    it('records the final scroll offsets on pointercancel too, then forgets the press', () => {
+        const recorder = new TraceRecorder(host())
+        recorder.start('maps', new Date(0))
+        target.dispatchEvent(pointer('pointerdown', 1, 1, 1))
+        target.dispatchEvent(pointer('pointercancel', 1, 1, 2))
+        target.dispatchEvent(pointer('pointercancel', 1, 1, 3))
+        recorder.stop()
+        const [, cancel, again] = recorder.build(EMPTY_OWNER, HUD).events
+        expect(cancel!.scrollTops).toEqual([0, 37, 0])
+        expect(again!.scrollTops).toBeUndefined()
+    })
+
     it('does not record the HUD, nor anything after stop, nor before start', () => {
         const recorder = new TraceRecorder(host())
         target.dispatchEvent(pointer('pointerdown', 1, 1, 1))
@@ -328,6 +470,7 @@ describe('parseDeviceTrace', () => {
                 coalesced: [{ x: 2, y: 3, t: 4 }],
             })
         )
+        target.dispatchEvent(pointer('pointerup', 3, 4, 5))
         recorder.recordFrame(5)
         recorder.stop()
         return recorder.build(EMPTY_OWNER, HUD)
@@ -337,9 +480,123 @@ describe('parseDeviceTrace', () => {
         const parsed = parseDeviceTrace(JSON.parse(JSON.stringify(trace)))
         expect(parsed).toEqual({ ok: true, trace })
     })
+    it('writes @2, with every v2 field present and typed after a JSON round trip', () => {
+        const trace = valid()
+        expect(trace.format).toBe('ani-device-trace@2')
+        const parsed = parseDeviceTrace(JSON.parse(JSON.stringify(trace)))
+        if (!parsed.ok) throw new Error(parsed.error)
+        const [down, move] = parsed.trace.events
+        for (const e of parsed.trace.events)
+            expect(typeof e.received).toBe('number')
+        expect(down!.hasPointerCapture).toBe(false)
+        expect(down!.viewportScale).toBe(1)
+        expect(move!.hasPointerCapture).toBe(false)
+        expect(move!.scrollTops).toEqual([0, 37, 0])
+        expect(toPointerTraces(parsed.trace)).toHaveLength(1)
+    })
+    it('accepts a @1 trace unchanged and does not read v2 fields from it', () => {
+        const v1 = {
+            ...valid(),
+            format: TRACE_FORMAT_V1,
+            events: valid().events.map(({ received, ...rest }) => ({
+                ...rest,
+                hasPointerCapture: 'not a boolean',
+            })),
+        }
+        const parsed = parseDeviceTrace(JSON.parse(JSON.stringify(v1)))
+        if (!parsed.ok) throw new Error(parsed.error)
+        expect(parsed.trace.format).toBe(TRACE_FORMAT_V1)
+        expect(parsed.trace.events[0]!.received).toBeUndefined()
+        expect(parsed.trace.events[0]!.hasPointerCapture).toBeUndefined()
+    })
+    it('refuses an unknown major with the unsupported-major code', () => {
+        for (const format of ['ani-device-trace@3', 'ani-device-trace@0']) {
+            const result = parseDeviceTrace({ ...valid(), format })
+            expect(result).toMatchObject({
+                ok: false,
+                code: 'unsupported-major',
+            })
+            expect(!result.ok && result.error).toContain(format)
+        }
+        for (const format of ['ani-device-trace@x', 'other@1', 7, undefined])
+            expect(parseDeviceTrace({ ...valid(), format })).toMatchObject({
+                ok: false,
+                code: 'invalid-trace',
+            })
+    })
+    it('ignores unknown fields at every level', () => {
+        const trace = valid()
+        const noisy = {
+            ...trace,
+            future: 1,
+            identity: { ...trace.identity, gpu: 'x' },
+            events: trace.events.map((e) => ({
+                ...e,
+                tilt: 3,
+                chain: e.chain?.map((c) => ({ ...c, extra: true })),
+            })),
+        }
+        expect(parseDeviceTrace(JSON.parse(JSON.stringify(noisy)))).toEqual({
+            ok: true,
+            trace,
+        })
+    })
+    it.each<[string, (trace: DeviceTrace) => unknown]>([
+        [
+            'a @2 event without received',
+            (t) => ({
+                ...t,
+                events: [{ ...t.events[0], received: undefined }],
+            }),
+        ],
+        [
+            'a mistyped scrollTops',
+            (t) => ({
+                ...t,
+                events: [{ ...t.events[1], scrollTops: [1, 'x'] }],
+            }),
+        ],
+        [
+            'too long a scrollLefts',
+            (t) => ({
+                ...t,
+                events: [
+                    { ...t.events[1], scrollLefts: new Array(41).fill(0) },
+                ],
+            }),
+        ],
+        [
+            'a mistyped hasPointerCapture',
+            (t) => ({
+                ...t,
+                events: [{ ...t.events[0], hasPointerCapture: 1 }],
+            }),
+        ],
+    ])('rejects %s', (_name, mutate) => {
+        expect(parseDeviceTrace(mutate(valid()))).toMatchObject({
+            ok: false,
+            code: 'invalid-trace',
+        })
+    })
     it.each<[string, (trace: DeviceTrace) => unknown]>([
         ['a non-object', () => 5],
         ['a wrong format', (t) => ({ ...t, format: 'other@1' })],
+        [
+            'too many events',
+            (t) => ({ ...t, events: new Array(100_001).fill(t.events[0]) }),
+        ],
+        [
+            'too long a chain',
+            (t) => ({
+                ...t,
+                events: [
+                    {
+                        ...t.events[0],
+                        chain: new Array(41).fill(t.events[0]!.chain![0]),
+                    },
+                ],
+            }),
+        ],
         ['a bad date', (t) => ({ ...t, startedAt: 'yesterday' })],
         ['a non-finite time', (t) => ({ ...t, frames: [1, 'x'] })],
         [
@@ -425,7 +682,7 @@ describe('toPointerTraces', () => {
             { ...base, ...at(3000, 50), type: 'pointerdown', pointerId: 3 },
         ]
         const parsed = parseDeviceTrace({
-            format: TRACE_FORMAT,
+            format: TRACE_FORMAT_V1,
             bed: 'photos',
             startedAt: '2026-11-16T10:00:00.000Z',
             durationMs: 3000,
@@ -474,4 +731,34 @@ describe('toPointerTraces', () => {
         const trace = { ...recorded(), events: recorded().events.slice(0, 1) }
         expect(toPointerTraces(trace)).toEqual([])
     })
+})
+
+/** The program's device evidence: read in place, skipped where the repo's `.trace` is absent. */
+const DEVICE_DIR =
+    '/Users/june/Documents/project/freestylejs/ani/.trace/ani_native_gesture/device'
+const hasDeviceDir = existsSync(DEVICE_DIR)
+
+describe('the recorded @1 device traces', () => {
+    it.skipIf(!hasDeviceDir)(
+        `all parse and convert unchanged (skipped when ${DEVICE_DIR} is absent)`,
+        () => {
+            const files = readdirSync(DEVICE_DIR).filter((f) =>
+                f.endsWith('.json')
+            )
+            expect(files.length).toBeGreaterThanOrEqual(9)
+            let converted = 0
+            for (const file of files) {
+                const parsed = parseDeviceTrace(
+                    JSON.parse(
+                        readFileSync(path.join(DEVICE_DIR, file), 'utf8')
+                    )
+                )
+                if (!parsed.ok) throw new Error(`${file}: ${parsed.error}`)
+                converted += toPointerTraces(parsed.trace).length
+                // a file keeps the format it was recorded in
+                expect(parsed.trace.format).toMatch(/^ani-device-trace@[12]$/)
+            }
+            expect(converted).toBeGreaterThan(0)
+        }
+    )
 })

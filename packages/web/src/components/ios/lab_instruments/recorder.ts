@@ -14,6 +14,24 @@ import {
     type TraceSample,
 } from './trace_format'
 
+/** `scrollTop` and `scrollLeft` of each element of a press chain, in chain order. */
+export interface ChainScroll {
+    readonly tops: readonly number[]
+    /** `null` when every `scrollLeft` is zero. */
+    readonly lefts: readonly number[] | null
+}
+
+/**
+ * The target chain of a pointerdown, kept for the life of the press: its
+ * descriptors (recorded once, at the down) and a way to read the scroll
+ * position of the same elements again (at every move).
+ */
+export interface PressChain {
+    readonly entries: readonly ChainEntry[]
+    /** Reads the scroll positions now (layout-dependent: call only during a press). */
+    scroll(): ChainScroll
+}
+
 /** What the recorder asks of the page: events and what is under the finger. */
 export interface RecorderHost {
     /** Where pointer events are observed (the document), in the capture phase. */
@@ -25,8 +43,16 @@ export interface RecorderHost {
     ignore?(target: EventTarget | null): boolean
     /** The bed (scene id) that contains `target`, else `null`. */
     bedOf(target: EventTarget | null): string | null
-    /** `touch-action` and scroll state of the target's chain. */
-    chainOf(target: EventTarget | null): readonly ChainEntry[]
+    /** The press chain of `target`: its `touch-action` and scroll state. */
+    press(target: EventTarget | null): PressChain
+    /** `performance.now()`: the clock of `Event.timeStamp`. */
+    now(): number
+    /** `target` described like a chain node, `null` when it is not an element. */
+    describe(target: EventTarget | null): string | null
+    /** Whether `target` holds the pointer capture of `pointerId`. */
+    hasCapture(target: EventTarget | null, pointerId: number): boolean
+    /** `visualViewport.scale`, `null` where it is unavailable. */
+    viewportScale(): number | null
     /** What the page and browser report by themselves. */
     identity(): TraceIdentity
 }
@@ -86,6 +112,9 @@ export class TraceRecorder {
     private recording = false
     private bed = ''
     private startedAt = ''
+    /** Presses in progress, by pointer: the only chains whose scroll is read. */
+    private readonly presses = new Map<number, PressChain>()
+    private lastScale: number | null = null
 
     constructor(
         private readonly host: RecorderHost,
@@ -106,6 +135,8 @@ export class TraceRecorder {
         this.events = []
         this.frames = []
         this.truncated = false
+        this.presses.clear()
+        this.lastScale = null
         this.bed = bed
         this.startedAt = startedAt.toISOString()
         this.recording = true
@@ -155,28 +186,60 @@ export class TraceRecorder {
         }
     }
 
+    /** The scale to record now, `undefined` when there is none or it is unchanged. */
+    private scaleToRecord(force: boolean): number | undefined {
+        const scale = this.host.viewportScale()
+        if (scale === null || (!force && scale === this.lastScale))
+            return undefined
+        this.lastScale = scale
+        return scale
+    }
+
     private readonly onEvent = (raw: Event): void => {
-        if (!this.recording || this.host.ignore?.(raw.target)) return
+        if (!this.recording) return
+        const received = this.host.now()
+        if (this.host.ignore?.(raw.target)) return
         if (this.events.length >= this.limits.events) {
             this.truncated = true
             return
         }
         const event = raw as PointerEvent
         const type = event.type as RecordedType
+        const id = event.pointerId
         const coalesced = type === 'pointermove' ? coalescedOf(event) : []
+        let press: PressChain | undefined
+        if (type === 'pointerdown') {
+            press = this.host.press(raw.target)
+            this.presses.set(id, press)
+        } else if (type === 'pointermove') press = this.presses.get(id)
+        else if (type === 'pointerup' || type === 'pointercancel') {
+            press = this.presses.get(id)
+            this.presses.delete(id)
+        }
+        const scroll = type === 'pointerdown' ? undefined : press?.scroll()
+        const scale = this.scaleToRecord(type === 'pointerdown')
         this.events.push({
             ...sampleOf(event),
             type,
-            pointerId: event.pointerId,
+            pointerId: id,
             pointerType: event.pointerType,
             isPrimary: event.isPrimary,
             button: event.button,
             buttons: event.buttons,
             bed: this.host.bedOf(raw.target),
+            received,
             ...(coalesced.length > 0 && { coalesced }),
-            ...(type === 'pointerdown' && {
-                chain: this.host.chainOf(raw.target),
+            ...(type === 'pointerdown' && { chain: press?.entries }),
+            ...((type === 'gotpointercapture' ||
+                type === 'lostpointercapture') && {
+                captureTarget: this.host.describe(raw.target),
             }),
+            ...((type === 'pointerdown' || type === 'pointermove') && {
+                hasPointerCapture: this.host.hasCapture(raw.target, id),
+            }),
+            ...(scroll && { scrollTops: scroll.tops }),
+            ...(scroll?.lefts && { scrollLefts: scroll.lefts }),
+            ...(scale !== undefined && { viewportScale: scale }),
         })
     }
 }
