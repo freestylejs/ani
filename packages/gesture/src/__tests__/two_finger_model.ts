@@ -68,6 +68,16 @@ export function twoPointerModel(
         const n = tracked.size || 1
         return { x: x / n, y: y / n }
     }
+    // G-6.1: a history whose newest sample is over 100 ms older than the
+    // event reads 0
+    const fresh = (
+        history: readonly { x: number; y: number; time: number }[]
+    ) => {
+        const newest = history[history.length - 1]
+        return newest && lastTime - newest.time <= 100
+            ? contractVelocity(history).x
+            : 0
+    }
     const emit = (what: TwoPointerEvent['kind']) =>
         events.push({
             kind: what,
@@ -75,8 +85,8 @@ export function twoPointerModel(
             startScale,
             rotation,
             startRotation,
-            scaleVelocity: contractVelocity(scales).x,
-            rotationVelocity: contractVelocity(rotations).x,
+            scaleVelocity: fresh(scales),
+            rotationVelocity: fresh(rotations),
             pointers: tracked.size,
             focal: centroid(),
             time: lastTime,
@@ -139,7 +149,7 @@ export function twoPointerModel(
             if (tracked.size === 1) {
                 tracked.set(row.id, { x: row.x, y: row.y })
                 recorded(row.t)
-            }
+            } else lastTime = row.t // the lift is the event's time (G-1.4), not a sample
             tracked.delete(row.id)
             if (begun) emit('end')
             else emit('fail')

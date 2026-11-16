@@ -191,7 +191,7 @@ export class GestureArena implements ArenaSink {
         }
         if (pointer.ended) return null
         if (joined.length === 0) {
-            this.participants.delete(pointer.id)
+            this.forget(pointer, joined)
             return null
         }
         // a member detached during admission may have dropped the entry
@@ -264,8 +264,18 @@ export class GestureArena implements ArenaSink {
         } finally {
             this.release = outer
         }
-        this.participants.delete(pointer.id)
+        this.forget(pointer, members)
         return armed
+    }
+
+    /**
+     * Drops `pointer`'s participation only if it is still `members`: a handler
+     * of this end may already have admitted a new press with the same
+     * `pointerId`, which must keep its participants (G-2.1, G-3.2).
+     */
+    private forget(pointer: TrackedPointer, members: ArenaMember[]): void {
+        if (this.participants.get(pointer.id) === members)
+            this.participants.delete(pointer.id)
     }
 
     // Arbitration -----------------------------------------------------------

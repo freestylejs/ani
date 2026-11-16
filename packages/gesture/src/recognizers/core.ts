@@ -253,11 +253,18 @@ export abstract class RecognizerCore<
         sample: PointerSample | null
     ): void {
         if (!this.holds(pointer)) return
-        if (reason === 'up' && sample && this.pointers.size === 1) {
-            this.apply(pointer, sample)
-            // The up position is a sample: the criteria see it too (G-2.4).
-            if (!this.settled && this.state === 'possible')
-                this.evaluate(pointer)
+        if (reason === 'up' && sample) {
+            if (this.pointers.size === 1) {
+                this.apply(pointer, sample)
+                // The up position is a sample: the criteria see it too (G-2.4).
+                if (!this.settled && this.state === 'possible')
+                    this.evaluate(pointer)
+            } else {
+                // A lift that leaves pointers down is no position sample (its
+                // coordinates leave the centroid, G-2.5), but it is the time of
+                // the event it causes (G-1.4): velocities read fresh against it.
+                this.lastTime = sample.time
+            }
         }
         if (this.settled) {
             this.removePointer(pointer)
