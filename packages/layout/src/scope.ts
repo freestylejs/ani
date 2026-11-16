@@ -8739,6 +8739,7 @@ export function createLayoutGroup(
      * forgets it in the capture scratch. An empty scope keeps none at all.
      */
     function releaseDeparted(p: Participant): void {
+        forgetKeyRestored(p)
         if (lastSupport?.index.has(p)) {
             lastSupport = null
             lastSupportSlot = null
@@ -8746,6 +8747,24 @@ export function createLayoutGroup(
         scratchHoldsDeparted = true
         dropStaleLayers()
         if (registry.size === 0 && !inTransaction) releaseScratch()
+    }
+
+    /**
+     * §9.5 (FINAL-J-001): the key-restore bookkeeping (5.A R6) owns no
+     * departed participant. Its restore still changed what its registered
+     * descendants present until the next frame, so they inherit the mark: a
+     * take of one of them still baselines from its own read.
+     */
+    function forgetKeyRestored(p: Participant): void {
+        if (!keyRestored.delete(p)) return
+        for (const q of registry.values()) {
+            for (let a = q.parent; a; a = a.parent) {
+                if (a === p) {
+                    keyRestored.add(q)
+                    break
+                }
+            }
+        }
     }
 
     /** The layer memo of a frame array that is no longer the frame is dead. */
@@ -8771,6 +8790,7 @@ export function createLayoutGroup(
     /** Drops every scratch and cache reference to participants. */
     function releaseScratch(): void {
         scratchHoldsDeparted = false
+        keyRestored.clear()
         captureScratch[0] = null
         captureScratch[1] = null
         lastTree = null

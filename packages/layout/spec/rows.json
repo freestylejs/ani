@@ -4760,6 +4760,9 @@
             },
             {
                 "browser": "layout_soak:REACT"
+            },
+            {
+                "browser": "layout_soak:KEY_RESTORE"
             }
         ],
         "fit": "direct"
@@ -4774,6 +4777,9 @@
             },
             {
                 "browser": "layout_soak:REACT"
+            },
+            {
+                "browser": "layout_soak:KEY_RESTORE"
             }
         ],
         "fit": "direct",

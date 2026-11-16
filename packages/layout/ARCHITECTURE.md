@@ -1538,7 +1538,9 @@ the pair to a different timeline.
 
 ### 9.5 Retention
 
-A scope keeps no participant, and so no element, past these points:
+A scope keeps no participant, and so no element, past these points, including after an idle
+`layoutKey` restore (§4.7), whose mark for the next frame's take baseline (§5.10) ends with the
+participant (its registered descendants inherit it):
 
 | When | What the scope still holds of a participant that left |
 |---|---|
@@ -1549,7 +1551,10 @@ A scope keeps no participant, and so no element, past these points:
 A `layoutId` lead that leaves keeps its last presented box, velocity, radius and scroll containers
 (not the element itself) for `retain` seconds (§5.8). Gate: browser `layout_soak` (Chromium).
 `ENGINE` runs 3 000 mount/unmount/reorder cycles on one group, then a departure at rest, the last
-departure, and a mid-run `dispose()`. `REACT` runs 900 StrictMode commits through the adapter, then
+departure, and a mid-run `dispose()`. `KEY_RESTORE` repeats a departure with the scope live, the
+last departure and `dispose()` of a group the application holds, each after an idle `layoutKey`
+change and, as the control, with the key unchanged; the unit tier `tests/release/retention_key.test.ts`
+runs the same public operations with forced collection against the production build. `REACT` runs 900 StrictMode commits through the adapter, then
 the last item leaving and the root unmounting. Both assert zero detached participant elements at
 each point (heap snapshot), unchanged DOM node and listener counts across the churn, and a heap
 plateau. At the end points (the last departure, and `dispose()` or the root unmounting) DOM nodes
