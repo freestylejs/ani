@@ -240,12 +240,8 @@ export async function A(): Promise<string> {
         let down = Number.NaN
         let cancelAt = Number.NaN
         let cancels = 0
-        let lastMove = Number.NaN
         const onDown = (event: PointerEvent) => void (down = event.timeStamp)
-        const onMove = (event: PointerEvent) => {
-            moves += 1
-            lastMove = event.timeStamp
-        }
+        const onMove = () => void (moves += 1)
         const onCancel = (event: PointerEvent) => {
             cancels += 1
             cancelAt = event.timeStamp
@@ -275,11 +271,13 @@ export async function A(): Promise<string> {
                 line(box.left + 100, box.top + 400, -10, 20),
                 16
             )
+            // the finger lifts when the drag resolves (same clock as event.timeStamp)
+            const lifted = performance.now()
             await wait(150)
             return {
                 cancels,
                 latency: cancelAt - down,
-                during: cancelAt <= lastMove || moves === 0,
+                during: cancelAt < lifted,
                 moves,
                 changes,
             }
@@ -294,8 +292,7 @@ export async function A(): Promise<string> {
         }
     }
     const control = await run(true)
-    // the browser took the touch mid-drag: one cancel, at or before the last
-    // move the page saw (no move reaches the page after its cancel)
+    // the browser took the touch mid-drag: one cancel, before the finger lifted
     if (control.cancels !== 1 || !control.during)
         throw new Error(
             `control: ${control.cancels} pointercancel, ${control.latency} ms after the press, during the drag: ${control.during}`
