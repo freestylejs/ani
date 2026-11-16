@@ -4275,10 +4275,6 @@
         "quote": "A dragged control must stay keyboard-operable through the same port (take, stepwise move, cancel, release);",
         "rows": [
             {
-                "vitest": "packages/gesture/src/__tests__/session.test.ts",
-                "name": "keydown reaches onKey with the live frame, or null when idle; a key can cancel"
-            },
-            {
                 "vitest": "packages/web/src/components/ios/__tests__/controls.test.tsx",
                 "name": "swipe keyboard reveals an action, activates once and cancels without activation"
             },
@@ -4287,7 +4283,7 @@
                 "name": "brightness keyboard input is semantic, bounded and leaves no clock subscription on unmount"
             }
         ],
-        "note": "the session's key hook (package) and two beds that drive the port from keys (component pattern); finding F-13 resolved by 4.A",
+        "note": "two beds that drive the port from their own onKeyDown (component pattern); keyboard is not a pointer gesture (gesture ARCH G-11.1, D-G13), so the package has no key hook; finding F-13 resolved by 4.A",
         "fit": "direct"
     },
     {

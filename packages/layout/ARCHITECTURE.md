@@ -33,7 +33,8 @@ correction is on, and `inert` on an exiting crossfade follower).
   is continuous in position and velocity.
 - **The drive seam.** A gesture (`@freestylejs/ani-gesture`, or the application's own pointer code)
   takes an element, moves it 1:1, and releases it with the finger's velocity; layout lands it in its
-  slot (§5.10). The gesture side imports no layout type.
+  slot (§5.10). The gesture side imports no layout type and declares no port: the caller hands its
+  numbers to the drive.
 - **Ani's moat.** Reads happen once per commit and never interleave with writes. Steady frames do
   zero DOM reads (a held element reads one rect per frame, plus its integer layout offsets when its
   presented box moved, §5.10). The `'raf'` scope is one
@@ -889,8 +890,8 @@ measurement, and frames add no DOM read.
 
 ### 5.10 The drive seam
 
-**Surface** (layout-owned types; `@freestylejs/ani-gesture` declares a structurally identical port
-and imports no layout type):
+**Surface** (layout-owned types; `@freestylejs/ani-gesture` imports no layout type and declares no
+port: its recognizers report numbers, and the caller passes them to this surface):
 
 ```ts
 interface LayoutDriveVector { readonly x: number; readonly y: number }   // view-space CSS px (per s for velocities)
@@ -934,14 +935,15 @@ displacement `h`). It has no scale or size channel: a size the gesture changes i
 which the per-frame held read takes into the hold (below). A scaled hold would re-raster text
 mid-drag (§12) and is not provided.
 
-**Responsibilities.** The gesture side, `@freestylejs/ani-gesture` (a framework-agnostic pointer
-session and a numbers-only velocity estimator; the React hook is `@freestylejs/ani-react/gesture`),
-owns pointer capture, `pointerId`, axis intent and slop, velocity estimation, and cancel reasons
-(`pointercancel`/`lostpointercapture`, window blur, unmount), and offers a keyboard hook on the same
-control. The component owns `touch-action` on the dragged element, the conversion to view-space CSS
-px, key bindings and announcements, and maps the gesture's callbacks to the port (`take`, `move`,
-`release`, `cancel()`). An application may implement the same port with its own pointer code. Layout
-owns every style it writes.
+**Responsibilities.** The gesture side, `@freestylejs/ani-gesture` (its authority is
+`packages/gesture/ARCHITECTURE.md`; the React hooks are `@freestylejs/ani-react/gesture`), owns
+pointer tracking and capture, recognition and its slops, arbitration between gestures, the
+element's `touch-action` (written only where the author left it `auto`), the click after a drag,
+velocity estimation and the cancel and fail reasons. Keyboard is not a pointer gesture: the
+component owns key bindings and announcements in its own key handlers, the conversion to view-space
+CSS px, and the mapping of the recognizer's handlers to this surface (`take` at `onPress`, `move`
+with the translation, `release(velocity)` at `onEnd`, `cancel()` at `onCancel` or `onFail`). An
+application may drive this surface from its own pointer code. Layout owns every style it writes.
 
 **State machine.**
 
@@ -1459,9 +1461,9 @@ they observe and read nothing and production read counts stay exact.
   moves it. The author moves focus.
 - **Gestures.** A dragged control must stay keyboard-operable through the same port (take, stepwise
   move, cancel, release); key bindings and announcements are component patterns.
-  `@freestylejs/ani-gesture`'s session hands each `keydown` on the control to `onKey` with the live
-  gesture's frame (or `null`), so a key can act on or `cancel()` a drag in progress. The held phase
-  is direct manipulation (§5.10).
+  Keyboard is not a pointer gesture: the control's own `keydown` handler drives the port, and can
+  `cancel()` a recognizer whose drag is in progress (`@freestylejs/ani-gesture`, G-3.3). The held
+  phase is direct manipulation (§5.10).
 - **Reduced motion:** §9.4.
 
 ## 9. Safety

@@ -247,20 +247,19 @@ changes is real CSS size, which the hold reads every frame.
   scope-local. A participant registered in another group is outside this group's hold graph; a
   cross-scope nested hold is not prevented, and a driven cross-scope child does not ride the other
   group's `h` (a documented one-owner limitation).
-- The gesture package `@freestylejs/ani-gesture` (a framework-agnostic pointer session and a
-  numbers-only velocity estimator; the React hook is `@freestylejs/ani-react/gesture`), or your own
-  pointer code implementing the same port, owns pointer capture, `pointerId`, axis intent and slop,
-  velocity estimation, cancel reasons (`pointercancel`/`lostpointercapture`, blur, unmount) and a
-  keyboard hook. Your component owns `touch-action`, the conversion to view-space CSS px, key
-  bindings and announcements, and maps the gesture's callbacks to `take`, `move`, `release` and
-  `cancel()`. Layout owns every style it writes. The drive is not available on the `'waapi'`
+- The gesture package `@freestylejs/ani-gesture` (recognizers `Pan`, `Tap`, `LongPress`; the React
+  hooks are `@freestylejs/ani-react/gesture`), or your own pointer code, owns pointer capture,
+  recognition and slop, arbitration, `touch-action` (written only where you left it `auto`),
+  velocity estimation and the cancel reasons. Your component owns key bindings and announcements,
+  the conversion to view-space CSS px, and maps the recognizer's handlers to `take` (`onPress`),
+  `move` (the translation), `release` (`onEnd`'s velocity) and `cancel()` (`onCancel`, `onFail`). Layout owns every style it writes. The drive is not available on the `'waapi'`
   engine except for the kill-switch invalidated handle.
 
 In React, `useLayoutDrive()` returns a dispatcher for the same port; its `take(element)` routes to
 the live `LayoutGroup` (or the implicit root) that owns the registered element, and throws
 `ANI_INVALID_OPTIONS` when no scope owns it. A StrictMode same-task ref detach/re-attach preserves a
-live hold. The gesture maps `pointercancel` and `lostpointercapture` to `cancel()` so a
-cancelled gesture never becomes an accidental release; a box-preserving 180° rotation/zoom is the
+live hold. A cancelled or failed gesture maps to `cancel()` (the recognizer's `onCancel` and
+`onFail`), so it never becomes an accidental release; a box-preserving 180° rotation/zoom is the
 same documented support residual risk as above. `dispose()`, abort and the kill switch remove the
 scope's scroll listeners and clock subscription; `setMode('animate')` re-arms the scroll listeners
 so a later handoff still sees an active scroll. The gesture owns pointer capture and listener

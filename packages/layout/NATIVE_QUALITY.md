@@ -13,11 +13,12 @@ UI must not be locked until a spring's completion promise resolves. Core `timing
 still a finite timing curve, suitable only where that authored timing behavior is intended.
 It is not the native layout showcase's alternative/legacy backend.
 
-The gesture package `@freestylejs/ani-gesture` (a framework-agnostic pointer session and a
-numbers-only velocity estimator; the React hook is `@freestylejs/ani-react/gesture`) owns pointer
-identity/capture, timestamped velocity estimation, coalesced-event fallback, final pointer-up
-sampling, cancellation and a keyboard hook (`onKey`); the component owns `touch-action`, key
-bindings and announcements. Layout owns `take → move → release(velocity)` and
+The gesture package `@freestylejs/ani-gesture` (its authority is `packages/gesture/ARCHITECTURE.md`;
+the React hooks are `@freestylejs/ani-react/gesture`) owns pointer tracking and capture,
+recognition, arbitration, `touch-action` where the author left it `auto`, timestamped velocity
+estimation with coalesced and final pointer-up samples, and the cancel and fail reasons; the
+component owns key bindings and announcements. Gesture feel is proved by a recorded device session
+under the gesture authority's §9 and §12. Layout owns `take → move → release(velocity)` and
 `cancel`, projection and landing; `release`/`cancel` resolve how the hold ended. There is one drag path:
 no extra authored `transform` writer competes with the layout drive. Cancel, lost capture,
 unmount, runtime disable and invalidation must terminate idempotently and leave no live hold.
