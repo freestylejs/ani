@@ -449,6 +449,13 @@ function Sheet({
  * slop, a cancel or an unmount spring it back. Under reduced motion nothing
  * scales: `data-pressing` and a slight tint are the whole response.
  *
+ * Second finger: the first finger owns the press. LongPress follows its first
+ * pointer and ignores a second one (it neither fails nor restarts the hold, and
+ * it moves nothing), so a second finger during the hold changes nothing: the
+ * menu still opens at 500 ms for the first finger's bubble, and the second
+ * finger's bubble is never pressed. While the first finger is still down on the
+ * open menu, a second finger's tap on the backdrop does not dismiss it.
+ *
  * Cancel table (LongPress reasons): `browser` (a native recognizer took the
  * touch) and `lost-capture` keep the menu open and clear the press and the
  * highlight; `blur`, `input`, `handler`, `owner`, `arbitration` and `unmount`
@@ -554,6 +561,16 @@ export function IosMessagesMenu({
         setHighlight(-1)
         setOpen(null)
         setAnnouncement(why)
+    }
+    /**
+     * A tap on the backdrop dismisses, unless the finger that opened the menu
+     * is still down: that finger owns the press (LongPress follows its first
+     * pointer and ignores the others, G-4.3), so a second finger's tap must
+     * not end its slide.
+     */
+    const dismissFromBackdrop = () => {
+        if (press.current) return
+        dismiss()
     }
     const choose = (item: MenuItem) => {
         const at = openRef.current
@@ -796,7 +813,7 @@ export function IosMessagesMenu({
                                 setItem={setItem}
                                 onHighlight={setHighlight}
                                 onChoose={choose}
-                                onDismiss={() => dismiss()}
+                                onDismiss={dismissFromBackdrop}
                                 onKeyDown={sheetKeys}
                             />
                         )}

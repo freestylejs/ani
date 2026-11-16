@@ -542,21 +542,69 @@ describe.each(KINDS)('%s', (kind: Kind) => {
         expect(host.querySelector('[data-pressing]')).toBeNull()
     })
 
-    it('a second finger during the hold is not a second hold, and nothing stays pressed', async () => {
+    it('a second finger during the hold changes nothing: the first finger opens the menu, the second one presses nothing', async () => {
         const mc = await mounted()
         const first = finger(1)
+        // a real second touch is not primary
+        const second = new Finger(kind, 2, false)
         await down(first, bubble('m1'), 20, 20)
         await elapse(100, mc)
-        // a real second touch is not primary
-        await down(new Finger(kind, 2, false), bubble('m2'), 20, 20)
-        await elapse(HOLD_MS * 2, mc)
-        expect(host.querySelectorAll('[data-messages-sheet]').length).toBe(
-            sheet() ? 1 : 0
-        )
-        expect(sheet()?.dataset.messagesSheet).not.toBe('m2')
-        expect(
-            host.querySelector('[data-message-press="m2"][data-pressing]')
-        ).toBeNull()
+        await down(second, bubble('m2'), 20, 20)
+        expect(wrapper('m1').hasAttribute('data-pressing')).toBe(true)
+        expect(wrapper('m2').hasAttribute('data-pressing')).toBe(false)
+        await elapse(HOLD_MS - 100 - 1, mc)
+        expect(sheet()).toBeNull()
+        await elapse(1, mc)
+        expect(host.querySelectorAll('[data-messages-sheet]')).toHaveLength(1)
+        expect(sheet()?.dataset.messagesSheet).toBe('m1')
+        // the second finger's moves and lift move nothing
+        await move(second, list(), 150, 150)
+        expect(highlighted()).toEqual([])
+        await up(second, list(), 150, 150)
+        expect(sheet()).not.toBeNull()
+        await up(first, list(), 20, 20)
+        expect(sheet()?.dataset.messagesSheet).toBe('m1')
+        expect(host.querySelector('[data-pressing]')).toBeNull()
+        expect(scale('m2')).toBe(1)
+    })
+
+    it("a second finger's tap on the backdrop while the first slides does not dismiss, and the first finger's lift still chooses", async () => {
+        const choices: IosMessageChoice[] = []
+        const mc = await mounted({ onChoose: (c) => choices.push(c) })
+        const first = finger(1)
+        const second = new Finger(kind, 2, false)
+        await longPress(first, mc)
+        await slide(first, 'reaction:love')
+        expect(highlighted()).toEqual(['reaction:love'])
+        const backdrop = q('.ani-msg-backdrop')
+        await down(second, backdrop, 5, 5)
+        await up(second, backdrop, 5, 5)
+        await frames(mc, 10)
+        expect(sheet()?.hasAttribute('data-exiting')).toBe(false)
+        expect(status()).toBe('Message options')
+        expect(highlighted()).toEqual(['reaction:love'])
+        expect(host.querySelectorAll('[data-messages-sheet]')).toHaveLength(1)
+        await slide(first, 'action:copy')
+        const copy = centre('action:copy')
+        await up(first, list(), copy.x, copy.y)
+        expect(choices).toEqual([
+            { kind: 'action', id: 'copy', messageId: 'm1' },
+        ])
+        expect(host.querySelector('[data-pressing]')).toBeNull()
+        await frames(mc)
+        expect(sheet()).toBeNull()
+    })
+
+    it("a second finger's tap on the backdrop after the first lifted in place still dismisses", async () => {
+        const mc = await mounted()
+        const first = finger(1)
+        await longPress(first, mc)
+        await up(first, list(), 20, 20)
+        const second = new Finger(kind, 2, false)
+        const backdrop = q('.ani-msg-backdrop')
+        await down(second, backdrop, 5, 5)
+        await up(second, backdrop, 5, 5)
+        expect(status()).toBe('Menu closed')
     })
 
     it('unmounting mid-press leaves no pending open, no warning and no pending press', async () => {
