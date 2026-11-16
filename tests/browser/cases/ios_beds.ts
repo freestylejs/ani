@@ -856,9 +856,107 @@ export const Maps = () => bed(BEDS.Maps)
 export const Mail = () => bed(BEDS.Mail)
 export const DynamicIsland = () => bed(BEDS.DynamicIsland)
 
-export const pageOptions = Object.fromEntries(
-    Object.keys(BEDS).map((name) => [
-        name,
-        { viewport: { width: 1280, height: 900 } },
-    ])
-)
+/**
+ * Messages by touch (Chromium, DevTools touch; the owner's R3 scenario): touch
+ * and hold a bubble, keep holding, slide onto Copy and lift. The hold is a
+ * tracking LongPress (G-4.3): the touch press is never prevented (G-5.5), the
+ * slide after the hold is the recognizer's (the list's `touch-action: none`
+ * leaves no native pan to take it), and the lift chooses the item under the
+ * finger. `window.aniTouch` is declared with the gesture module's cases.
+ */
+export async function MessagesTouch(): Promise<string> {
+    injectLabCss()
+    const logs = captureLogs()
+    const mc = createManualClock()
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    const chosen: string[] = []
+    const presses: string[] = []
+    const onDown = (event: PointerEvent) =>
+        void presses.push(
+            `${event.pointerType}${event.defaultPrevented ? ' prevented' : ''}`
+        )
+    addEventListener('pointerdown', onDown)
+    let mounted = true
+    try {
+        flushSync(() =>
+            root.render(
+                h(
+                    StrictMode,
+                    null,
+                    h(IosMessagesMenu, {
+                        clock: mc.clock,
+                        onChoose: (choice) =>
+                            chosen.push(`${choice.kind}:${choice.id}`),
+                    })
+                )
+            )
+        )
+        await microtasks()
+        await sample(mc, 30, () => 0)
+        const centre = (element: Element) => {
+            const box = rect(element)
+            return { id: 1, x: box.x + box.w / 2, y: box.y + box.h / 2 }
+        }
+        const base = Date.now() / 1000
+        await window.aniTouch(
+            [
+                {
+                    type: 'start',
+                    points: [centre(q(host, '[data-message-bubble="m3"]'))],
+                    t: 0,
+                },
+            ],
+            base
+        )
+        // the hold is a real timer (bed policy: 450 ms)
+        await new Promise((done) => setTimeout(done, 560))
+        await microtasks()
+        const sheet = q(host, '[data-messages-sheet="m3"]')
+        await sample(mc, 40, () => 0)
+        const item = (id: string) => q(sheet, `[data-menu-item="${id}"]`)
+        for (const [id, t] of [
+            ['reaction:love', 600],
+            ['action:copy', 616],
+        ] as const) {
+            await window.aniTouch(
+                [{ type: 'move', points: [centre(item(id))], t }],
+                base
+            )
+            await macrotask()
+            if (!item(id).hasAttribute('data-highlighted'))
+                throw new Error(`the touch slide did not highlight ${id}`)
+        }
+        await window.aniTouch([{ type: 'end', points: [], t: 632 }], base)
+        await microtasks()
+        expectState(chosen.join(', '), 'action:copy', 'choice')
+        expectState(presses.join(', '), 'touch', 'touch presses')
+        await sample(mc, 40, () => 0)
+        if (host.querySelector('[data-messages-sheet]'))
+            throw new Error('the sheet is still mounted after the choice')
+        flushSync(() => root.unmount())
+        mounted = false
+        await microtasks()
+        await macrotask()
+        logs.restore()
+        return `touch hold 560 ms, slide over Love to Copy, lift: Copy chosen; the touch press was not prevented; ${expectLogs('MessagesTouch', logs.logged)}`
+    } finally {
+        removeEventListener('pointerdown', onDown)
+        logs.restore()
+        if (mounted) flushSync(() => root.unmount())
+        host.remove()
+    }
+}
+
+export const pageOptions = {
+    ...Object.fromEntries(
+        Object.keys(BEDS).map((name) => [
+            name,
+            { viewport: { width: 1280, height: 900 } },
+        ])
+    ),
+    MessagesTouch: { viewport: { width: 1280, height: 900 }, hasTouch: true },
+}
+/** `MessagesTouch` dispatches through Chromium's DevTools protocol. */
+export const chromiumOnly = ['MessagesTouch']

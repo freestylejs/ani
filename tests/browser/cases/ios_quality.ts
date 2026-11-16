@@ -801,8 +801,14 @@ async function reactIdle(): Promise<void> {
     root.unmount()
 }
 
-/** Event-time spacing of the pinned pointer timeline (down, move, move, up). */
-const POINTER_CADENCE_MS = 20
+/**
+ * Event-time spacing of the pinned pointer timeline (down, move, move, up).
+ * The release velocity is the mean over the last 32 ms (G-6.1): the up, which
+ * repeats the last move's position, still reads a moving pointer only when the
+ * whole timeline (down to up, 30 ms) fits in that window. At 20 ms the up
+ * would read a pointer that stopped 20 ms ago, 0 px/s, and no flick.
+ */
+const POINTER_CADENCE_MS = 10
 
 /**
  * Keeps every pointer event trusted (real input, real dispatch, real React

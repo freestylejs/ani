@@ -212,7 +212,7 @@ vanilla and React) that warn exactly once per moved participant.
 | `cases/layout*.ts`, `cases/react_layout*.ts` | Layout engine and React layout rows of ARCHITECTURE §11.2 (`layout_kit.ts` and `layout_frames.ts` are their shared harness and oracle helpers; `layout_contracts.ts` holds contract cases re-exported by `layout_ops`) |
 | `cases/acceptance*.ts`, `cases/showcase.ts`, `cases/regressions.ts` | Acceptance scenes (E1–E5, Gallery), the showcase examples and regression rows |
 | `cases/ios_quality.ts`, `cases/qualification.ts` | iOS-grade interaction rows and the production proxies (eight beds over nine cases; `caseTimeouts`) |
-| `cases/gesture.ts` | `@freestylejs/ani-gesture` replays of the reference traces (G1 to G8, GT1 to GT7) |
+| `cases/gesture.ts` | `@freestylejs/ani-gesture` browser rows of ARCHITECTURE.md §9: trace replays through a `Pan` (G0 to G8, GT1 to GT7), capture and the click after a drag (GC1 to GC3), `touch-action` and native-UI read-back (GL1, GL2), mouse default prevention (GM1), a real touch tap (GW1, `hasTouch`, every engine), CDP touch: re-anchoring, native-pan cancel, touch drag, LongPress guard (GX1 to GX4, Chromium) |
 | `qualification_report.ts`, `qualification_report_lib.ts`, `qualification_report.test.ts` | `pnpm qualification:proxies`: pack, install, run, parse and validate the proxy report (`pnpm test:browser-harness` runs its test) |
 | `cases/ios_beds.ts`, `cases/fp_corpus.ts` | The bed smoke gate and the uncaptured-change corpus |
 | `cases/waapi.ts` | The WAAPI engine rows (W1–W3) |

@@ -106,6 +106,8 @@ interface PageOptions {
     deviceScaleFactor?: number
     reducedMotion?: 'reduce' | 'no-preference'
     ssr?: boolean
+    /** A touch-capable context: `aniTouchTap` (every engine) and `aniTouch` (Chromium, CDP). */
+    hasTouch?: boolean
     /**
      * Firefox only: the case runs in a browser of its own with classic (space-taking)
      * scrollbars, the user preference `ui.useOverlayScrollbars` set to 0. Headless
@@ -440,6 +442,47 @@ async function openPage(
             }
         }
     )
+    // A real touch tap (every engine; the context must have `hasTouch`).
+    await page.exposeFunction('aniTouchTap', async (x: number, y: number) => {
+        await page.touchscreen.tap(x, y)
+    })
+    // A multi-touch sequence with its own event times (Chromium, DevTools
+    // protocol). Each step lists the active touch points after it: a point
+    // that appears is pressed, one that disappears is lifted ('end' and
+    // 'cancel' lift every point and carry none).
+    await page.exposeFunction(
+        'aniTouch',
+        async (
+            steps: {
+                type: 'start' | 'move' | 'end' | 'cancel'
+                points: { id: number; x: number; y: number }[]
+                t: number
+            }[],
+            base: number
+        ) => {
+            const client = await session()
+            for (const step of steps)
+                await client.send('Input.dispatchTouchEvent', {
+                    type:
+                        step.type === 'start'
+                            ? 'touchStart'
+                            : step.type === 'move'
+                              ? 'touchMove'
+                              : step.type === 'end'
+                                ? 'touchEnd'
+                                : 'touchCancel',
+                    touchPoints:
+                        step.type === 'end' || step.type === 'cancel'
+                            ? []
+                            : step.points.map((point) => ({
+                                  x: point.x,
+                                  y: point.y,
+                                  id: point.id,
+                              })),
+                    timestamp: base + step.t / 1000,
+                })
+        }
+    )
     await page.exposeFunction('aniLayoutCount', async () => {
         const client = await session()
         const { metrics } = await client.send('Performance.getMetrics')
@@ -684,6 +727,7 @@ async function runCase(
                       ...(options.deviceScaleFactor
                           ? { deviceScaleFactor: options.deviceScaleFactor }
                           : {}),
+                      ...(options.hasTouch ? { hasTouch: true } : {}),
                   }
         )
         const markup = options.ssr

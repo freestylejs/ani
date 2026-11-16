@@ -20,6 +20,17 @@ import {
 import { nextFrame, waitFor } from './assert'
 import { mountRoot } from './layout_frames'
 
+/**
+ * WebKit coarsens `performance.now()` and `event.timeStamp` to 1 ms, so a
+ * write made synchronously inside the event can read up to 1 ms before the
+ * event's own stamp. A difference within that resolution is a zero latency;
+ * anything below it is still an invalid measurement.
+ */
+const CLOCK_RESOLUTION_MS = 1
+function settleClock(latency: number): number {
+    return latency < 0 && latency >= -CLOCK_RESOLUTION_MS ? 0 : latency
+}
+
 function StatefulSwitch() {
     const [on, setOn] = useState<readonly boolean[]>([false, false, false])
     return h(SwitchFixture, {
@@ -299,7 +310,7 @@ async function clickTrials(bed: ClickBed): Promise<string> {
                 `${bed.bed}: trial ${trial} wrote nothing to the DOM`
             )
         }
-        const latency = first - stamp
+        const latency = settleClock(first - stamp)
         if (!(latency >= 0 && latency < 1000)) {
             throw new Error(
                 `${bed.bed}: invalid event-to-DOM latency ${latency}`
@@ -565,10 +576,13 @@ interface DragSpec {
     readonly notes: readonly string[]
 }
 
+/** A Pan's mouse slop (G-4.1): the first move at this distance begins the drag. */
+const MOUSE_SLOP_PX = 6
+
 /**
  * 30 real-mouse drags (the runner's `aniPointerInput`, Playwright's mouse): the
- * first pointermove's timestamp to the first DOM write, the pointerup's
- * timestamp to the first DOM write after release, and to the first frame at
+ * timestamp of the first pointermove at the Pan's slop to the first DOM write,
+ * the pointerup's timestamp to the first DOM write after release, and to the first frame at
  * which the dragged box differs from the held box (the release's first moving
  * frame: an upper bound, by at most one frame, as the read follows the frame's
  * writes).
@@ -589,14 +603,18 @@ async function dragTrials(spec: DragSpec): Promise<string> {
         await window.aniPointerInput('move', x, y)
         await window.aniPointerInput('down')
 
+        // The input that writes is the first move at the Pan's mouse slop
+        // (6 px, G-4.1): moves inside it are not a drag yet and write nothing.
         let moveStamp = Number.NaN
-        surface.addEventListener(
-            'pointermove',
-            (event) => {
+        const onMove = (event: PointerEvent) => {
+            if (
+                Number.isNaN(moveStamp) &&
+                Math.hypot(event.clientX - x, event.clientY - y) >=
+                    MOUSE_SLOP_PX
+            )
                 moveStamp = inputStamp(event)
-            },
-            { capture: true, once: true }
-        )
+        }
+        surface.addEventListener('pointermove', onMove, { capture: true })
         let firstMove: number | null = null
         const writes = new MutationObserver((records) => {
             if (firstMove === null && records.length > 0)
@@ -612,11 +630,12 @@ async function dragTrials(spec: DragSpec): Promise<string> {
         }
         writes.takeRecords()
         writes.disconnect()
+        surface.removeEventListener('pointermove', onMove, { capture: true })
         if (firstMove === null)
             throw new Error(
                 `${spec.bed} trial ${trial}: the drag wrote nothing (move stamp ${moveStamp}, active ${document.activeElement?.tagName})`
             )
-        const toWrite = firstMove - moveStamp
+        const toWrite = settleClock(firstMove - moveStamp)
         if (!(toWrite >= 0 && toWrite < 1000)) {
             throw new Error(`invalid event-to-DOM latency ${toWrite}`)
         }
