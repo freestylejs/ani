@@ -1,0 +1,126 @@
+/**
+ * LongPress (G-4.3): a hold within an allowable movement, then continuous
+ * until lift. It owns the native long-press UI on touch and pen by default
+ * (G-5.8).
+ */
+import { PLATFORM_CLOCK } from '../clock'
+import { Dispatch } from '../dispatch'
+import { assertAtLeast, invalidOptions } from '../errors'
+import type { TouchActionNeed } from '../lease/touch_action'
+import type { TrackedPointer } from '../tracker/pointer'
+import type { Clock, GestureEvent } from '../types'
+import { RecognizerCore } from './core'
+import type { LongPressOptions } from './options'
+import { Recognizer } from './recognizer'
+import { validateClock, validateCommon } from './validate'
+
+/** LongPress's defaults: UIKit's documented 0.5 s and 10 pt (G-4.3). */
+export const LONG_PRESS_DEFAULTS = Object.freeze({
+    duration: 500,
+    allowableMovement: 10,
+})
+
+class LongPressCore extends RecognizerCore<GestureEvent, LongPressOptions> {
+    protected readonly continuous = true
+    private holdTimer: unknown = null
+    private guarded: Element | null = null
+
+    protected validate(options: LongPressOptions): LongPressOptions {
+        validateCommon(options)
+        validateClock(options.clock)
+        const duration = options.duration ?? LONG_PRESS_DEFAULTS.duration
+        assertAtLeast(duration, 0, 'duration', true)
+        const allowableMovement =
+            options.allowableMovement ?? LONG_PRESS_DEFAULTS.allowableMovement
+        assertAtLeast(allowableMovement, 0, 'allowableMovement')
+        const track = options.track ?? false
+        if (typeof track !== 'boolean')
+            throw invalidOptions('track must be a boolean.')
+        const native = options.native ?? 'suppress'
+        if (native !== 'suppress' && native !== 'keep')
+            throw invalidOptions("native must be 'suppress' or 'keep'.")
+        return { ...options, duration, allowableMovement, track, native }
+    }
+
+    private get clock(): Clock {
+        return this.options.clock ?? PLATFORM_CLOCK
+    }
+
+    protected accepts(_pointer: TrackedPointer): boolean {
+        return this.pointers.size === 0
+    }
+
+    protected override joined(pointer: TrackedPointer): void {
+        this.holdTimer = this.clock.setTimeout(
+            () =>
+                Dispatch.run(() => {
+                    this.holdTimer = null
+                    if (this.settled || this.state !== 'possible') return
+                    this.lastTime = this.clock.now()
+                    this.meet()
+                }),
+            this.options.duration as number
+        )
+        const element = this.element
+        if (
+            element &&
+            this.arena &&
+            pointer.kind !== 'mouse' &&
+            this.options.native === 'suppress'
+        ) {
+            this.arena.tracker.nativeUi.hold(element)
+            this.guarded = element
+        }
+    }
+
+    protected evaluate(pointer: TrackedPointer): void {
+        if (
+            this.displacement(pointer) >
+            (this.options.allowableMovement as number)
+        )
+            this.fail('slop')
+    }
+
+    protected lifted(_pointer: TrackedPointer): void {
+        if (this.isLive()) this.end()
+        else this.fail('lifted')
+    }
+
+    protected override stopped(): void {
+        if (this.holdTimer !== null) {
+            this.clock.clearTimeout(this.holdTimer)
+            this.holdTimer = null
+        }
+        if (this.guarded && this.arena)
+            this.arena.tracker.nativeUi.release(this.guarded)
+        this.guarded = null
+    }
+
+    protected event(time: number): GestureEvent {
+        return this.baseEvent(time)
+    }
+
+    isDragging(): boolean {
+        return this.options.track === true
+    }
+
+    touchActionNeed(): TouchActionNeed | null {
+        if (this.options.touchAction === false) return null
+        return this.options.track ? 'none' : 'manipulation'
+    }
+
+    override suppressesNativeUi(): boolean {
+        return this.options.native === 'suppress'
+    }
+
+    slopFor(): null {
+        return null
+    }
+}
+
+/** A hold, then a continuous gesture until lift (G-4.3). */
+export class LongPress extends Recognizer<GestureEvent, LongPressOptions> {
+    constructor(options: LongPressOptions = {}) {
+        super(new LongPressCore(options))
+    }
+}

@@ -57,6 +57,18 @@ describe('iOS interaction math (independent of DOM/animation)', () => {
             target: 384,
             action: 'left',
         })
+        // the projection keeps the beds' 0.12 s look-ahead: 0.45 · 192 =
+        // 86.4 px is reached from 0 by 720 px/s and not by 719
+        expect(swipeRelease(0, 721, 384, 192).target).toBe(192)
+        expect(swipeRelease(0, 719, 384, 192).target).toBe(0)
+    })
+
+    it('the release rate projects 0.12 s ahead as a deceleration rest', async () => {
+        const { RELEASE_RATE } = await math()
+        const { project } = await import('@freestylejs/ani-gesture')
+        expect(RELEASE_RATE).toBeCloseTo(0.991701, 6)
+        expect(project(1000, RELEASE_RATE)).toBeCloseTo(120, 9)
+        expect(project(-250, RELEASE_RATE)).toBeCloseTo(-30, 9)
     })
 
     it('exposure brightness and value are bounded and reversible', async () => {
@@ -75,22 +87,6 @@ describe('iOS interaction math (independent of DOM/animation)', () => {
         expect(profile.type).toBe('spring')
         expect(profile.duration).toBeCloseTo((2 * Math.PI) / Math.sqrt(200), 12)
         expect(profile.bounce).toBeCloseTo(1 - 22 / (2 * Math.sqrt(200)), 12)
-    })
-
-    it('long press: ready after the delay inside the slop, cancelled by moving past it first', async () => {
-        const { LONG_PRESS, longPress } = await math()
-        expect(longPress(0, 0)).toBe('pending')
-        expect(longPress(LONG_PRESS.delayMs - 1, 0)).toBe('pending')
-        expect(longPress(LONG_PRESS.delayMs, LONG_PRESS.slopPx)).toBe('ready')
-        expect(longPress(LONG_PRESS.delayMs, LONG_PRESS.slopPx + 0.01)).toBe(
-            'cancelled'
-        )
-        expect(longPress(10, LONG_PRESS.slopPx + 1)).toBe('cancelled')
-        expect(() => longPress(Number.NaN, 0)).toThrow(RangeError)
-        expect(() => longPress(-1, 0)).toThrow(RangeError)
-        expect(() => longPress(1, 0, { delayMs: 0, slopPx: 4 })).toThrow(
-            RangeError
-        )
     })
 
     it('menu hit test: the item under the point, edges half-open, none outside', async () => {

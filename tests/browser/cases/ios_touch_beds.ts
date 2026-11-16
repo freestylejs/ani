@@ -1,0 +1,1001 @@
+// G4 beds under touch (P6 R2, R4): the Photos viewer and the Maps sheet as
+// the lab renders them (StrictMode, the /ios route's CSS, a manual clock),
+// driven by touch. Chromium runs real touch through the DevTools protocol
+// (one or two fingers, `aniTouch`); WebKit runs SYNTHETIC pointer events
+// (labelled in each result), and real taps (`aniTouchTap`) where a row needs
+// only taps. Every row fails on any console warning or error.
+//
+// Photos (R2a pinch, R2b continuous dismiss):
+// - PhotosPinch      two fingers spread while their focal moves: the photo
+//                    point under the focal stays under it (1 px) at every
+//                    step; released inside the limits, the scale stays.
+// - PhotosSettle     over-pinched past MAX_ZOOM it settles to MAX_ZOOM;
+//                    pinched below fit it settles to fit.
+// - PhotosDoubleTap  real taps: a double tap zooms to DOUBLE_TAP_SCALE toward
+//                    the tap (the pose the model computes, 1 px), and back;
+//                    neither toggles the chrome; a single tap does.
+// - PhotosDismiss    one finger: the slop never steps the photo and its
+//                    centre then follows the finger 1:1 (within the held
+//                    re-layout bound, 2 × HOLD_OFFSET_QUANTUM); a second
+//                    finger joining and lifting moves nothing; the flick
+//                    dismisses.
+// - PhotosDismissPinch  a pinch during the dismiss drag scales the photo
+//                    about the focal (2 × HOLD_OFFSET_QUANTUM); pinched larger, the flick
+//                    returns it (mutation: pinch ignored in dismiss).
+// - PhotosZoomPan    zoomed, a drag past the bound shows UIScrollView's band
+//                    and returns to the bound; a flick coasts and stops; a
+//                    finger landing on the coast stops it where it is drawn.
+// - PhotosCloseZoomed  closing a zoomed photo flies it home from its fit.
+// Maps (R4, the G-7.5 binding with detents, D-G50):
+// - MapsListAtLarge  at large a drag scrolls the list: 0 `pointercancel`, the
+//                    page does not scroll, the sheet does not move.
+// - MapsHandoffDown  a slow down-drag across the list's top into the sheet:
+//                    each step's output is at most the finger's step + 1 px,
+//                    and the lift lands the sheet on a detent.
+// - MapsFlickUp      from medium a long flick up raises the sheet to large
+//                    and the list takes the rest, then coasts.
+// - MapsSearchField  a drag that starts on the search field never moves the
+//                    sheet.
+// Maps, overlapping fingers (D-G8; CP4-D06):
+// - MapsJoinSheet    from medium a finger drags the sheet down; a second
+//                    finger joins mid-drag (90 px right, 60 px up: the
+//                    centroid steps 30 px), both move, it lifts, the first
+//                    goes on: every step moves the sheet by the finger's step
+//                    (± 1 px), nothing lands while a finger is down, and the
+//                    last lift lands it once (one detent change, then still).
+// - MapsJoinList     at large a finger scrolls the list; a second joins and
+//                    lifts: the list follows each step (± 1 px), the sheet
+//                    never moves nor lands, and the last lift ends it.
+import type { Clock } from '@freestylejs/ani-core'
+import {
+    createManualClock,
+    type ManualClock,
+} from '@freestylejs/ani-core/testing'
+import { rubberBand } from '@freestylejs/ani-gesture'
+import { createElement as h, type ReactNode, StrictMode } from 'react'
+import { flushSync } from 'react-dom'
+import { createRoot } from 'react-dom/client'
+import { HOLD_OFFSET_QUANTUM } from '../../../packages/layout/src/dom'
+// @ts-expect-error -- bundle.ts loads `.css` as text; tsc has no declaration for it
+import LAB_CSS from '../../../packages/web/src/app/ios/style.css'
+import { IosMapsSheet } from '../../../packages/web/src/components/ios/ios_maps_sheet'
+import {
+    IosPhotos,
+    PHOTOS,
+} from '../../../packages/web/src/components/ios/ios_photos'
+import {
+    clampPose,
+    DOUBLE_TAP_SCALE,
+    IDENTITY,
+    MAX_ZOOM,
+    panRange,
+    type ZoomGeometry,
+    zoomAbout,
+} from '../../../packages/web/src/components/ios/photo_gesture'
+import { nextFrame } from './assert'
+import { macrotask, microtasks } from './layout_frames'
+import {
+    cdpTouch,
+    type Driver,
+    type Point,
+    syntheticTouch,
+    type TouchPoint,
+} from './touch_drivers'
+
+const VIEW = { hasTouch: true, viewport: { width: 600, height: 1000 } }
+export const pageOptions = {
+    PhotosPinch: VIEW,
+    PhotosSettle: VIEW,
+    PhotosDoubleTap: VIEW,
+    PhotosDismiss: VIEW,
+    PhotosDismissPinch: VIEW,
+    PhotosZoomPan: VIEW,
+    PhotosCloseZoomed: VIEW,
+    MapsListAtLarge: VIEW,
+    MapsHandoffDown: VIEW,
+    MapsFlickUp: VIEW,
+    MapsSearchField: VIEW,
+    MapsJoinSheet: VIEW,
+    MapsJoinList: VIEW,
+}
+export const knownFailures: Record<string, string> = {}
+
+const chromium = /Chrome\//.test(navigator.userAgent)
+/**
+ * A dismissing photo changes its real CSS size every move under the layout
+ * drive's hold, and a held re-layout draws the origin within
+ * `HOLD_OFFSET_QUANTUM` (1 CSS px per axis, not accumulating; layout ARCH
+ * §5.10). A row comparing two drawn positions allows twice that.
+ */
+const HELD = HOLD_OFFSET_QUANTUM
+const FRAME_MS = 16
+
+/* ─────────────────────────────── harness ─────────────────────────────── */
+
+function image(width: number, height: number, fill: string): string {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" fill="${fill}"/></svg>`
+    return `data:image/svg+xml,${encodeURIComponent(svg)}`
+}
+const PHOTO_SET = PHOTOS.map((photo, i) => ({
+    ...photo,
+    src: image(photo.width, photo.height, i % 2 ? '#5b8def' : '#f29d4b'),
+}))
+
+interface Box {
+    readonly x: number
+    readonly y: number
+    readonly w: number
+    readonly h: number
+}
+function rect(element: Element): Box {
+    const r = element.getBoundingClientRect()
+    return { x: r.left, y: r.top, w: r.width, h: r.height }
+}
+const centre = (box: Box): Point => ({
+    x: box.x + box.w / 2,
+    y: box.y + box.h / 2,
+})
+function q<T extends Element = HTMLElement>(
+    parent: ParentNode,
+    selector: string
+): T {
+    const found = parent.querySelector<T>(selector)
+    if (!found) throw new Error(`missing ${selector}`)
+    return found
+}
+function near(
+    actual: number,
+    expected: number,
+    tolerance: number,
+    label: string
+) {
+    if (!(Math.abs(actual - expected) <= tolerance))
+        throw new Error(
+            `${label}: ${actual.toFixed(3)} vs ${expected.toFixed(3)} (±${tolerance})`
+        )
+}
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** A DOM input, then its microtasks and one macrotask (as `ios_beds` acts). */
+async function act(input: () => void): Promise<void> {
+    input()
+    await microtasks()
+    await macrotask()
+}
+
+async function frame(mc: ManualClock): Promise<void> {
+    mc.frame(FRAME_MS)
+    await microtasks()
+    await macrotask()
+}
+async function frames(mc: ManualClock, count: number): Promise<void> {
+    for (let i = 0; i < count; i++) await frame(mc)
+}
+
+interface Scene {
+    readonly mc: ManualClock
+    readonly scene: HTMLElement
+    /** Unmounts and fails on any console warning or error. */
+    finish(result: string): Promise<string>
+}
+
+/** The bed in the lab's isolated stage, as `ios_beds` renders it. */
+async function mount(
+    id: string,
+    render: (clock: Clock) => ReactNode
+): Promise<Scene> {
+    if (!document.querySelector('style[data-ios-lab-css]')) {
+        const style = document.createElement('style')
+        style.setAttribute('data-ios-lab-css', '')
+        style.textContent = LAB_CSS as string
+        document.head.append(style)
+        document.body.style.margin = '0'
+    }
+    const logged: string[] = []
+    const { warn, error } = console
+    const text = (args: unknown[]) => args.map(String).join(' ')
+    console.warn = (...args: unknown[]) => void logged.push(text(args))
+    console.error = (...args: unknown[]) => void logged.push(text(args))
+    const mc = createManualClock()
+    const host = document.createElement('div')
+    host.style.cssText = 'position:fixed;left:0;top:0'
+    document.body.append(host)
+    const root = createRoot(host)
+    flushSync(() =>
+        root.render(
+            h(
+                StrictMode,
+                null,
+                h(
+                    'main',
+                    {
+                        className: 'ios-lab-isolated',
+                        'data-ios-lab': 'isolated',
+                    },
+                    h(
+                        'div',
+                        { className: 'ios-lab-scene', 'data-ios-scene': id },
+                        render(mc.clock)
+                    )
+                )
+            )
+        )
+    )
+    await microtasks()
+    await frames(mc, 30)
+    let done = false
+    const restore = () => {
+        if (done) return
+        done = true
+        flushSync(() => root.unmount())
+        host.remove()
+        console.warn = warn
+        console.error = error
+    }
+    return {
+        mc,
+        scene: q(host, `[data-ios-scene="${id}"]`),
+        async finish(result) {
+            restore()
+            await microtasks()
+            await macrotask()
+            if (logged.length > 0)
+                throw new Error(`console: ${logged.join(' | ')}`)
+            return result
+        },
+    }
+}
+
+/** Runs `body` on a mounted bed; any failure still unmounts it. */
+async function withBed(
+    id: string,
+    render: (clock: Clock) => ReactNode,
+    body: (bed: Scene) => Promise<string>
+): Promise<string> {
+    const bed = await mount(id, render)
+    try {
+        return await bed.finish(await body(bed))
+    } catch (cause) {
+        await bed.finish('').catch(() => undefined)
+        throw cause
+    }
+}
+
+const driverOn = (element: HTMLElement): Driver =>
+    chromium ? cdpTouch : syntheticTouch(element)
+
+/**
+ * Moves through `path` and lifts every finger in one sequence, `stepMs`
+ * apart: the lift comes right after the last move, as a flick ends (driven
+ * step by step, the lift would trail by a round trip and carry no velocity).
+ */
+async function flick(
+    driver: Driver,
+    path: readonly (readonly TouchPoint[])[],
+    stepMs = 8
+): Promise<void> {
+    await driver.gesture(
+        [
+            ...path.map((points) => ({ type: 'move' as const, points })),
+            { type: 'end' as const, points: [] },
+        ],
+        stepMs
+    )
+}
+
+/** One step at a time, so the case can read the page between steps. */
+async function step(
+    driver: Driver,
+    type: 'start' | 'move' | 'end',
+    points: readonly TouchPoint[]
+): Promise<void> {
+    await driver.gesture([{ type, points }], 0)
+}
+
+/* ─────────────────────────────── Photos ─────────────────────────────── */
+
+interface Viewer {
+    readonly bed: Scene
+    readonly stage: HTMLElement
+    readonly crop: HTMLElement
+    readonly bitmap: HTMLElement
+    /** The photo's box at fit (client px). */
+    readonly fit: Box
+    readonly geometry: ZoomGeometry
+    readonly driver: Driver
+    /** The zoom drawn now, from the bitmap's box. */
+    zoom(): { scale: number; x: number; y: number }
+    chrome(): number
+}
+
+async function openViewer(bed: Scene): Promise<Viewer> {
+    await act(() =>
+        q<HTMLButtonElement>(bed.scene, '[data-photo-thumb]').click()
+    )
+    await frames(bed.mc, 60)
+    const stage = q(bed.scene, '[data-photo-stage]')
+    const crop = q(bed.scene, '[data-photo-crop]')
+    const bitmap = q(crop, 'img')
+    const fit = rect(crop)
+    const view = rect(stage)
+    return {
+        bed,
+        stage,
+        crop,
+        bitmap,
+        fit,
+        geometry: {
+            left: fit.x - view.x,
+            top: fit.y - view.y,
+            width: fit.w,
+            height: fit.h,
+            viewWidth: view.w,
+            viewHeight: view.h,
+        },
+        driver: driverOn(stage),
+        zoom() {
+            const b = rect(bitmap)
+            return { scale: b.w / fit.w, x: b.x - fit.x, y: b.y - fit.y }
+        },
+        chrome: () =>
+            Number(
+                getComputedStyle(q(bed.scene, '.ani-ios-photos-chrome-inner'))
+                    .opacity
+            ),
+    }
+}
+
+const photos = (clock: Clock) => h(IosPhotos, { clock, photos: PHOTO_SET })
+
+/** The content point (fit px) drawn under a client point. */
+function under(v: Viewer, point: Point): Point {
+    const z = v.zoom()
+    return {
+        x: (point.x - v.fit.x - z.x) / z.scale,
+        y: (point.y - v.fit.y - z.y) / z.scale,
+    }
+}
+
+/** Two fingers about `focal`, `half` px each side horizontally. */
+function pair(focal: Point, half: number): TouchPoint[] {
+    return [
+        { id: 1, x: focal.x - half, y: focal.y },
+        { id: 2, x: focal.x + half, y: focal.y },
+    ]
+}
+
+async function pinch(
+    v: Viewer,
+    from: Point,
+    halves: readonly number[],
+    drift: Point,
+    read?: (focal: Point) => void
+): Promise<void> {
+    await step(v.driver, 'start', pair(from, halves[0]!))
+    for (let i = 1; i < halves.length; i++) {
+        const focal = { x: from.x + drift.x * i, y: from.y + drift.y * i }
+        await step(v.driver, 'move', pair(focal, halves[i]!))
+        read?.(focal)
+    }
+    await step(v.driver, 'end', [])
+}
+
+/** A real double tap (every engine), its taps back to back. */
+async function doubleTap(at: Point): Promise<void> {
+    await window.aniTouchTap(at.x, at.y)
+    await window.aniTouchTap(at.x, at.y)
+}
+
+export const PhotosPinch = () =>
+    withBed('photos', photos, async (bed) => {
+        const v = await openViewer(bed)
+        const from = {
+            x: v.fit.x + v.fit.w * 0.35,
+            y: v.fit.y + v.fit.h * 0.55,
+        }
+        const halves = Array.from({ length: 15 }, (_, i) => 40 + 9 * i)
+        let held: Point | null = null
+        let worst = 0
+        await pinch(v, from, halves, { x: 3, y: 2 }, (focal) => {
+            const point = under(v, focal)
+            if (v.zoom().scale <= 1.0001) return
+            held ??= point
+            const scale = v.zoom().scale
+            worst = Math.max(
+                worst,
+                Math.hypot(point.x - held.x, point.y - held.y) * scale
+            )
+        })
+        const lifted = v.zoom()
+        if (!(lifted.scale > 2)) throw new Error(`scale ${lifted.scale}`)
+        if (worst > 1) throw new Error(`focal drift ${worst.toFixed(3)} px`)
+        await frames(bed.mc, 90)
+        near(v.zoom().scale, lifted.scale, 1e-3, 'scale after the lift')
+        return `${v.driver.label}: ×${lifted.scale.toFixed(2)}, focal drift ≤ ${worst.toFixed(3)} px`
+    })
+
+export const PhotosSettle = () =>
+    withBed('photos', photos, async (bed) => {
+        const v = await openViewer(bed)
+        const c = centre(v.fit)
+        // ×7 asked: the band shows less, the lift settles to MAX_ZOOM
+        await pinch(
+            v,
+            c,
+            Array.from({ length: 13 }, (_, i) => 20 + 10 * i),
+            {
+                x: 0,
+                y: 0,
+            }
+        )
+        const over = v.zoom().scale
+        if (!(over > MAX_ZOOM)) throw new Error(`over-pinch ×${over}`)
+        await frames(bed.mc, 120)
+        near(v.zoom().scale, MAX_ZOOM, 0.01, 'settled scale')
+        // back to fit with the keyboard's 0, then pinched in below fit
+        await act(() =>
+            q(bed.scene, '[data-photo-viewer]').dispatchEvent(
+                new KeyboardEvent('keydown', { key: '0', bubbles: true })
+            )
+        )
+        await frames(bed.mc, 120)
+        near(v.zoom().scale, 1, 1e-3, 'fit')
+        await pinch(
+            v,
+            c,
+            Array.from({ length: 11 }, (_, i) => 150 - 10 * i),
+            {
+                x: 0,
+                y: 0,
+            }
+        )
+        const under1 = v.zoom().scale
+        if (!(under1 < 1)) throw new Error(`under-pinch ×${under1}`)
+        await frames(bed.mc, 120)
+        const fit = v.zoom()
+        near(fit.scale, 1, 1e-3, 'settled to fit')
+        near(fit.x, 0, 0.5, 'fit x')
+        near(fit.y, 0, 0.5, 'fit y')
+        return `${v.driver.label}: ×${over.toFixed(2)} → ${MAX_ZOOM}; ×${under1.toFixed(2)} → 1`
+    })
+
+export const PhotosDoubleTap = () =>
+    withBed('photos', photos, async (bed) => {
+        const v = await openViewer(bed)
+        // a whole-pixel point: an engine's tap lands on one
+        const at = {
+            x: Math.round(v.fit.x + v.fit.w * 0.3),
+            y: Math.round(v.fit.y + v.fit.h * 0.5),
+        }
+        await doubleTap(at)
+        await frames(bed.mc, 120)
+        const expected = clampPose(
+            v.geometry,
+            zoomAbout(
+                IDENTITY,
+                { x: at.x - v.fit.x, y: at.y - v.fit.y },
+                DOUBLE_TAP_SCALE
+            )
+        )
+        const z = v.zoom()
+        near(z.scale, DOUBLE_TAP_SCALE, 0.01, 'double-tap scale')
+        near(z.x, expected.x, 1, 'double-tap x')
+        near(z.y, expected.y, 1, 'double-tap y')
+        if (!v.crop.hasAttribute('data-zoomed'))
+            throw new Error('the zoomed photo is still clipped')
+        await wait(400)
+        await frames(bed.mc, 60)
+        near(v.chrome(), 1, 0.01, 'chrome after a double tap')
+        await doubleTap(at)
+        await frames(bed.mc, 120)
+        near(v.zoom().scale, 1, 1e-3, 'back to fit')
+        await wait(400)
+        await frames(bed.mc, 60)
+        near(v.chrome(), 1, 0.01, 'chrome after the second double tap')
+        await window.aniTouchTap(at.x, at.y)
+        await wait(400)
+        await frames(bed.mc, 60)
+        near(v.chrome(), 0, 0.01, 'chrome after a single tap')
+        return `real taps: ×${z.scale.toFixed(2)} at the model's pose (1 px), back to fit; the chrome toggles on a single tap only`
+    })
+
+export const PhotosDismiss = () =>
+    withBed('photos', photos, async (bed) => {
+        const v = await openViewer(bed)
+        const press = centre(v.fit)
+        const drawn = () => centre(rect(v.crop))
+        const finger: TouchPoint = { id: 1, ...press }
+        await step(v.driver, 'start', [finger])
+        // inside the 4 px slop, then past it: the photo has not stepped
+        await step(v.driver, 'move', [{ id: 1, x: press.x, y: press.y + 3 }])
+        await step(v.driver, 'move', [{ id: 1, x: press.x, y: press.y + 9 }])
+        await frame(bed.mc)
+        const began = drawn()
+        near(began.y, press.y, HELD, 'centre at the Pan began')
+        let y = press.y + 9
+        let worst = 0
+        for (let i = 0; i < 6; i++) {
+            y += 10
+            await step(v.driver, 'move', [{ id: 1, x: press.x, y }])
+            await frame(bed.mc)
+            worst = Math.max(
+                worst,
+                Math.abs(drawn().y - began.y - (y - press.y - 9))
+            )
+        }
+        // a second finger joins 90 px right; both move 10; it lifts; 10 more
+        const before = drawn().y
+        await step(v.driver, 'start', [
+            { id: 1, x: press.x, y },
+            { id: 2, x: press.x + 90, y },
+        ])
+        y += 10
+        await step(v.driver, 'move', [
+            { id: 1, x: press.x, y },
+            { id: 2, x: press.x + 90, y },
+        ])
+        await step(v.driver, 'end', [{ id: 2, x: press.x + 90, y }])
+        y += 10
+        await step(v.driver, 'move', [{ id: 1, x: press.x, y }])
+        await frame(bed.mc)
+        near(drawn().y - before, 20, 2 * HELD, 'join and lift')
+        near(drawn().x, press.x, HELD, 'join and lift across')
+        await flick(
+            v.driver,
+            [1, 2, 3].map((i) => [{ id: 1, x: press.x, y: y + 14 * i }])
+        )
+        await frames(bed.mc, 120)
+        if (bed.scene.querySelector('[data-photo-viewer]'))
+            throw new Error('the flick did not dismiss the photo')
+        if (worst > 2 * HELD)
+            throw new Error(`1:1 step error ${worst.toFixed(3)} px`)
+        return `${v.driver.label}: no slop step, 1:1 within ${worst.toFixed(3)} px, join/lift moved nothing, dismissed`
+    })
+
+export const PhotosDismissPinch = () =>
+    withBed('photos', photos, async (bed) => {
+        const v = await openViewer(bed)
+        const press = centre(v.fit)
+        let y = press.y
+        await step(v.driver, 'start', [{ id: 1, ...press }])
+        for (let i = 0; i < 6; i++) {
+            y += 10
+            await step(v.driver, 'move', [{ id: 1, x: press.x, y }])
+        }
+        await step(v.driver, 'start', [
+            { id: 1, x: press.x, y },
+            { id: 2, x: press.x + 80, y },
+        ])
+        const fraction = (focal: Point) => {
+            const box = rect(v.crop)
+            return {
+                x: (focal.x - box.x) / box.w,
+                y: (focal.y - box.y) / box.h,
+                w: box.w,
+                h: box.h,
+            }
+        }
+        let held: { x: number; y: number } | null = null
+        let worst = 0
+        let widest = 0
+        for (let i = 1; i <= 8; i++) {
+            const a = { id: 1, x: press.x - 6 * i, y }
+            const b = { id: 2, x: press.x + 80 + 6 * i, y }
+            await step(v.driver, 'move', [a, b])
+            await frame(bed.mc)
+            const now = fraction({ x: (a.x + b.x) / 2, y })
+            widest = Math.max(widest, now.w)
+            if (i < 2) continue
+            held ??= now
+            worst = Math.max(
+                worst,
+                Math.abs(now.x - held.x) * now.w,
+                Math.abs(now.y - held.y) * now.h
+            )
+        }
+        if (!(widest > v.fit.w * 1.1))
+            throw new Error(
+                `the pinch did not scale the photo: ${widest} vs ${v.fit.w}`
+            )
+        if (worst > 2 * HELD)
+            throw new Error(`focal drift ${worst.toFixed(3)} px`)
+        // a flick down, pinched larger: the photo returns
+        await step(v.driver, 'end', [{ id: 2, x: press.x + 128, y }])
+        await flick(
+            v.driver,
+            [1, 2, 3].map((i) => [{ id: 1, x: press.x - 48, y: y + 20 * i }])
+        )
+        await frames(bed.mc, 120)
+        q(bed.scene, '[data-photo-viewer]')
+        near(rect(v.crop).w, v.fit.w, 0.5, 'returned width')
+        return `${v.driver.label}: pinched to ${(widest / v.fit.w).toFixed(2)}× the fit, focal drift ≤ ${worst.toFixed(3)} px, returned`
+    })
+
+export const PhotosZoomPan = () =>
+    withBed('photos', photos, async (bed) => {
+        const v = await openViewer(bed)
+        const at = centre(v.fit)
+        await doubleTap(at)
+        await frames(bed.mc, 120)
+        await wait(400)
+        const start = v.zoom()
+        near(start.scale, DOUBLE_TAP_SCALE, 0.01, 'zoomed')
+        const range = panRange(
+            start.scale,
+            v.geometry.width,
+            v.geometry.left,
+            v.geometry.viewWidth
+        )
+        // right by 4 + 300 px: past the left bound, the band shows
+        let x = at.x
+        await step(v.driver, 'start', [{ id: 1, x, y: at.y }])
+        x += 4
+        await step(v.driver, 'move', [{ id: 1, x, y: at.y }])
+        for (let i = 0; i < 15; i++) {
+            x += 20
+            await step(v.driver, 'move', [{ id: 1, x, y: at.y }])
+        }
+        const raw = start.x + 300
+        const over = raw - range.max
+        if (!(over > 0)) throw new Error(`no overshoot: ${raw} vs ${range.max}`)
+        near(
+            v.zoom().x,
+            range.max + 0.55 * rubberBand(over, v.geometry.viewWidth / 0.55),
+            1,
+            'band'
+        )
+        await wait(150)
+        await step(v.driver, 'end', [])
+        await frames(bed.mc, 120)
+        near(v.zoom().x, range.max, 0.5, 'bounced to the bound')
+        // a flick left coasts on, then rests
+        x = at.x
+        await step(v.driver, 'start', [{ id: 1, x, y: at.y }])
+        await flick(
+            v.driver,
+            [1, 2, 3, 4, 5, 6].map((i) => [{ id: 1, x: x - 12 * i, y: at.y }])
+        )
+        const lifted = v.zoom().x
+        await frames(bed.mc, 4)
+        const coasting = v.zoom().x
+        if (!(coasting < lifted - 1))
+            throw new Error(`no momentum: ${lifted} → ${coasting}`)
+        // a finger lands: it stops where it is drawn
+        await step(v.driver, 'start', [{ id: 1, ...at }])
+        const caught = v.zoom().x
+        await frames(bed.mc, 10)
+        near(v.zoom().x, caught, 0.01, 'caught')
+        await step(v.driver, 'end', [])
+        await frames(bed.mc, 120)
+        return `${v.driver.label}: band to ${(over).toFixed(1)} px past the bound, bounce back, coast ${(lifted - coasting).toFixed(1)} px in 4 frames, caught`
+    })
+
+export const PhotosCloseZoomed = () =>
+    withBed('photos', photos, async (bed) => {
+        const v = await openViewer(bed)
+        await doubleTap(centre(v.fit))
+        await frames(bed.mc, 120)
+        near(v.zoom().scale, DOUBLE_TAP_SCALE, 0.01, 'zoomed')
+        const id = q(bed.scene, '[data-photo-viewer]').dataset.photoViewer!
+        await act(() =>
+            q<HTMLButtonElement>(
+                bed.scene,
+                '[aria-label="Back to Recents"]'
+            ).click()
+        )
+        if (v.bitmap.style.transform.includes('scale(2'))
+            throw new Error(`closing while zoomed: ${v.bitmap.style.transform}`)
+        await frames(bed.mc, 150)
+        if (bed.scene.querySelector('[data-photo-viewer]'))
+            throw new Error('the viewer is still mounted')
+        const thumb = q(bed.scene, `[data-photo-thumb="${id}"]`)
+        const cell = rect(thumb.parentElement!)
+        const home = rect(thumb)
+        near(home.x, cell.x, 0.5, 'thumb x')
+        near(home.w, cell.w, 0.5, 'thumb width')
+        return 'real taps: closed from ×2.5, the photo landed in its cell'
+    })
+
+/* ──────────────────────────────── Maps ──────────────────────────────── */
+
+interface Sheet {
+    readonly bed: Scene
+    readonly sheet: HTMLElement
+    readonly body: HTMLElement
+    readonly driver: Driver
+    top(): number
+}
+
+async function openMaps(bed: Scene): Promise<Sheet> {
+    const sheet = q(bed.scene, 'section[data-detent]')
+    return {
+        bed,
+        sheet,
+        body: q(sheet, '[data-sheet-body]'),
+        driver: driverOn(sheet),
+        top: () => rect(sheet).y,
+    }
+}
+
+const maps =
+    (defaultDetent: 'medium' | 'large') =>
+    (clock: Clock): ReactNode =>
+        h(IosMapsSheet, { clock, defaultDetent })
+
+/** Counts `pointercancel` anywhere, and reads the page's scroll position. */
+function watchPage() {
+    let cancels = 0
+    const count = () => void cancels++
+    window.addEventListener('pointercancel', count, true)
+    const page = document.scrollingElement ?? document.documentElement
+    const scroll = page.scrollTop
+    return {
+        get cancels() {
+            return cancels
+        },
+        scrolled: () => page.scrollTop - scroll,
+        stop: () => window.removeEventListener('pointercancel', count, true),
+    }
+}
+
+export const MapsListAtLarge = () =>
+    withBed('maps', maps('large'), async (bed) => {
+        const s = await openMaps(bed)
+        const page = watchPage()
+        const top = s.top()
+        const list = rect(s.body)
+        const x = list.x + list.w / 2
+        let y = list.y + list.h - 40
+        await step(s.driver, 'start', [{ id: 1, x, y }])
+        for (let i = 0; i < 15; i++) {
+            y -= 20
+            await step(s.driver, 'move', [{ id: 1, x, y }])
+            await frame(bed.mc)
+        }
+        const scrolled = s.body.scrollTop
+        await wait(150)
+        await step(s.driver, 'end', [])
+        await frames(bed.mc, 30)
+        page.stop()
+        if (!(scrolled > 250))
+            throw new Error(`the list scrolled ${scrolled} px`)
+        near(s.top(), top, 0.5, 'sheet top')
+        if (page.cancels !== 0) throw new Error(`${page.cancels} pointercancel`)
+        near(page.scrolled(), 0, 0, 'page scroll')
+        if (s.sheet.dataset.detent !== 'large')
+            throw new Error(`detent ${s.sheet.dataset.detent}`)
+        return `${s.driver.label}: list +${scrolled.toFixed(0)} px, sheet still, 0 pointercancel, page still`
+    })
+
+export const MapsHandoffDown = () =>
+    withBed('maps', maps('large'), async (bed) => {
+        const s = await openMaps(bed)
+        s.body.scrollTop = 100
+        await nextFrame()
+        await frames(bed.mc, 2)
+        const list = rect(s.body)
+        const x = list.x + list.w / 2
+        let y = list.y + 120
+        const output = () => s.top() - s.body.scrollTop
+        await step(s.driver, 'start', [{ id: 1, x, y }])
+        await frame(bed.mc)
+        let last = output()
+        let worst = 0
+        for (let i = 0; i < 60; i++) {
+            y += 5
+            await step(s.driver, 'move', [{ id: 1, x, y }])
+            await frame(bed.mc)
+            const now = output()
+            worst = Math.max(worst, Math.abs(now - last) - 5)
+            last = now
+        }
+        if (s.body.scrollTop !== 0)
+            throw new Error(`the list stopped at ${s.body.scrollTop}`)
+        const dragged = s.top()
+        await wait(150)
+        await step(s.driver, 'end', [])
+        await frames(bed.mc, 90)
+        if (worst > 1)
+            throw new Error(
+                `a step exceeded the finger by ${worst.toFixed(2)} px`
+            )
+        const detent = s.sheet.dataset.detent
+        if (detent === 'large' && dragged - 56 < 100)
+            throw new Error('the sheet did not move down')
+        return `${s.driver.label}: list 100 → 0 then the sheet; each step ≤ finger + ${Math.max(0, worst).toFixed(2)} px; landed ${detent}`
+    })
+
+export const MapsFlickUp = () =>
+    withBed('maps', maps('medium'), async (bed) => {
+        const s = await openMaps(bed)
+        const list = rect(s.body)
+        const x = list.x + list.w / 2
+        const y = list.y + 200
+        const max = s.body.scrollHeight - s.body.clientHeight
+        await step(s.driver, 'start', [{ id: 1, x, y }])
+        // 400 px fast (the sheet to large, the list the rest), then 32 px at
+        // 400 px/s: a coast of about 200 px that stays inside the list's range
+        const fast = Array.from({ length: 16 }, (_, i) => y - 25 * (i + 1))
+        const slow = Array.from({ length: 8 }, (_, i) => y - 400 - 4 * (i + 1))
+        await flick(
+            s.driver,
+            [...fast, ...slow].map((at) => [{ id: 1, x, y: at }]),
+            10
+        )
+        const lifted = s.body.scrollTop
+        for (let i = 0; i < 10; i++) await nextFrame()
+        const coasted = s.body.scrollTop
+        await frames(bed.mc, 90)
+        if (s.sheet.dataset.detent !== 'large')
+            throw new Error(`detent ${s.sheet.dataset.detent}`)
+        if (!(lifted > 30)) throw new Error(`the list took ${lifted} px`)
+        if (!(coasted > lifted && coasted < max))
+            throw new Error(
+                `no coast inside [0, ${max}]: ${lifted} → ${coasted}`
+            )
+        return `${s.driver.label}: medium → large, the list took ${lifted.toFixed(0)} px and coasted to ${coasted.toFixed(0)}`
+    })
+
+export const MapsSearchField = () =>
+    withBed('maps', maps('medium'), async (bed) => {
+        const s = await openMaps(bed)
+        const page = watchPage()
+        const field = rect(q(s.sheet, '[data-sheet-search]'))
+        const top = s.top()
+        const at = centre(field)
+        let y = at.y
+        await step(s.driver, 'start', [{ id: 1, x: at.x, y }])
+        for (let i = 0; i < 10; i++) {
+            y += 15
+            await step(s.driver, 'move', [{ id: 1, x: at.x, y }])
+            await frame(bed.mc)
+        }
+        await step(s.driver, 'end', [])
+        await frames(bed.mc, 60)
+        page.stop()
+        near(s.top(), top, 0.5, 'sheet top')
+        if (s.sheet.dataset.detent !== 'medium')
+            throw new Error(`detent ${s.sheet.dataset.detent}`)
+        return `${s.driver.label}: 150 px on the search field, the sheet stayed`
+    })
+
+/* ────────────────────── Maps, overlapping fingers ────────────────────── */
+
+/** The sheet bed, reporting every detent it lands on into `landed`. */
+const mapsReporting =
+    (defaultDetent: 'medium' | 'large', landed: string[]) =>
+    (clock: Clock): ReactNode =>
+        h(IosMapsSheet, {
+            clock,
+            defaultDetent,
+            onDetentChange: (detent: string) => void landed.push(detent),
+        })
+
+/**
+ * One finger, a second joining and lifting mid-drag, then the first alone:
+ * every step moves `output` by the finger's step (`sign` maps the finger's
+ * y to the output's direction), the join and the lift move nothing, and
+ * while the first finger is still down after the lift nothing lands.
+ */
+async function joinAndLift(
+    s: Sheet,
+    output: () => number,
+    sign: 1 | -1,
+    landed: readonly string[],
+    start: Point,
+    dy: number
+): Promise<{ worst: number; travelled: number }> {
+    const { x } = start
+    // 90 px right and 60 px up: the centroid steps 30 px in y at the join and
+    // back at the lift, which the Pan's re-anchoring (G-2.5) must absorb
+    const second = (y: number): TouchPoint => ({ id: 2, x: x + 90, y: y - 60 })
+    let y = start.y
+    let worst = 0
+    let last = 0
+    const settled = async (expected: number) => {
+        await frame(s.bed.mc)
+        const now = output()
+        worst = Math.max(worst, Math.abs(now - last - sign * expected))
+        last = now
+    }
+    await step(s.driver, 'start', [{ id: 1, x, y }])
+    // past the 4 px slop: the Pan begins, absorbing it
+    y += Math.sign(dy) * 8
+    await step(s.driver, 'move', [{ id: 1, x, y }])
+    await frame(s.bed.mc)
+    last = output()
+    const first = last
+    for (let i = 0; i < 5; i++) {
+        y += dy
+        await step(s.driver, 'move', [{ id: 1, x, y }])
+        await settled(dy)
+    }
+    // the second finger joins: nothing moves
+    await step(s.driver, 'start', [{ id: 1, x, y }, second(y)])
+    await settled(0)
+    for (let i = 0; i < 5; i++) {
+        y += dy
+        await step(s.driver, 'move', [{ id: 1, x, y }, second(y)])
+        await settled(dy)
+    }
+    // it lifts: nothing moves, and the first finger still owns the drag
+    await step(s.driver, 'end', [second(y)])
+    await settled(0)
+    await frames(s.bed.mc, 30)
+    for (let i = 0; i < 10; i++) await nextFrame()
+    await settled(0)
+    if (landed.length > 0)
+        throw new Error(`landed ${landed.join(', ')} with a finger down`)
+    for (let i = 0; i < 4; i++) {
+        y += dy
+        await step(s.driver, 'move', [{ id: 1, x, y }])
+        await settled(dy)
+    }
+    return { worst, travelled: Math.abs(last - first) }
+}
+
+export const MapsJoinSheet = () => {
+    const landed: string[] = []
+    return withBed('maps', mapsReporting('medium', landed), async (bed) => {
+        const s = await openMaps(bed)
+        const page = watchPage()
+        const list = rect(s.body)
+        const { worst, travelled } = await joinAndLift(
+            s,
+            s.top,
+            1,
+            landed,
+            { x: list.x + list.w / 2 - 45, y: list.y + 100 },
+            10
+        )
+        // lifted still, past the midpoint toward collapsed: one landing
+        await wait(150)
+        await step(s.driver, 'end', [])
+        await frames(bed.mc, 90)
+        const rest = s.top()
+        await frames(bed.mc, 30)
+        page.stop()
+        near(s.top(), rest, 0.5, 'still after the landing')
+        if (worst > 1)
+            throw new Error(`a step differed from the finger by ${worst} px`)
+        if (landed.length !== 1 || landed[0] !== 'collapsed')
+            throw new Error(`landings: [${landed.join(', ')}]`)
+        if (s.sheet.dataset.detent !== 'collapsed')
+            throw new Error(`detent ${s.sheet.dataset.detent}`)
+        if (page.cancels !== 0) throw new Error(`${page.cancels} pointercancel`)
+        return `${s.driver.label}: sheet ${travelled.toFixed(0)} px with a second finger joining and lifting, each step within ${worst.toFixed(2)} px, nothing landed while a finger was down, one landing (collapsed)`
+    })
+}
+
+export const MapsJoinList = () => {
+    const landed: string[] = []
+    return withBed('maps', mapsReporting('large', landed), async (bed) => {
+        const s = await openMaps(bed)
+        const page = watchPage()
+        const top = s.top()
+        const list = rect(s.body)
+        const { worst, travelled } = await joinAndLift(
+            s,
+            () => s.body.scrollTop,
+            -1,
+            landed,
+            { x: list.x + list.w / 2 - 45, y: list.y + list.h - 40 },
+            -10
+        )
+        await wait(150)
+        await step(s.driver, 'end', [])
+        await frames(bed.mc, 60)
+        const rest = s.body.scrollTop
+        for (let i = 0; i < 10; i++) await nextFrame()
+        page.stop()
+        near(s.body.scrollTop, rest, 0.5, 'the list at rest after the lift')
+        near(s.top(), top, 0.5, 'sheet top')
+        if (worst > 1)
+            throw new Error(`a step differed from the finger by ${worst} px`)
+        if (landed.length !== 0 || s.sheet.dataset.detent !== 'large')
+            throw new Error(`landings: [${landed.join(', ')}]`)
+        if (page.cancels !== 0) throw new Error(`${page.cancels} pointercancel`)
+        near(page.scrolled(), 0, 0, 'page scroll')
+        return `${s.driver.label}: list +${travelled.toFixed(0)} px with a second finger joining and lifting, each step within ${worst.toFixed(2)} px, the sheet still, no landing`
+    })
+}

@@ -53,10 +53,12 @@ const MODULES = [
     'showcase',
     'qualification',
     'gesture',
+    'scroll_binding',
     'ios_quality',
     'regressions',
     'waapi',
     'ios_beds',
+    'ios_touch_beds',
     'fp_corpus',
     'layout_seq',
     'layout_seq_r18',
@@ -106,6 +108,14 @@ interface PageOptions {
     deviceScaleFactor?: number
     reducedMotion?: 'reduce' | 'no-preference'
     ssr?: boolean
+    /** A touch-capable context: `aniTouchTap` (every engine) and `aniTouch` (Chromium, CDP). */
+    hasTouch?: boolean
+    /**
+     * No viewport emulation: the page runs at the host screen's size and
+     * device pixel ratio (headless WebKit on a Retina Mac reports 2; headless
+     * Chromium reports 1). Not with `viewport` or `deviceScaleFactor`.
+     */
+    hostScreen?: boolean
     /**
      * Firefox only: the case runs in a browser of its own with classic (space-taking)
      * scrollbars, the user preference `ui.useOverlayScrollbars` set to 0. Headless
@@ -125,6 +135,11 @@ interface CaseModule {
     knownFailures: Record<string, string>
     /** Cases that measure through CDP: skipped, not run, in Firefox and WebKit. */
     chromiumOnly: string[]
+    /**
+     * Cases an engine cannot run, each with the capability it lacks: skipped,
+     * not run, on that engine, and the label printed with the skip.
+     */
+    engineSkips: Record<string, Partial<Record<BrowserName, string>>>
     /**
      * Cases that count production work (Tier 0): skipped, not run, in a
      * development build, whose §7.5 checks read outside the counts.
@@ -440,6 +455,60 @@ async function openPage(
             }
         }
     )
+    // Real wheel and keyboard input (every engine): the native scroll paths
+    // the scroller binding must leave native (G-7.5).
+    await page.exposeFunction(
+        'aniWheel',
+        async (x: number, y: number, deltaX: number, deltaY: number) => {
+            await page.mouse.move(x, y)
+            await page.mouse.wheel(deltaX, deltaY)
+        }
+    )
+    await page.exposeFunction('aniKey', async (key: string) => {
+        await page.keyboard.press(key)
+    })
+    // A real touch tap (every engine; the context must have `hasTouch`).
+    await page.exposeFunction('aniTouchTap', async (x: number, y: number) => {
+        await page.touchscreen.tap(x, y)
+    })
+    // A multi-touch sequence with its own event times (Chromium, DevTools
+    // protocol). 'start' and 'move' list the active points: a new id is
+    // pressed, a listed one moves; a point left out of a 'move' is NOT
+    // lifted. 'end' lifts exactly the points it lists, or every point when it
+    // lists none (probed on Chromium); 'cancel' cancels every point.
+    await page.exposeFunction(
+        'aniTouch',
+        async (
+            steps: {
+                type: 'start' | 'move' | 'end' | 'cancel'
+                points: { id: number; x: number; y: number }[]
+                t: number
+            }[],
+            base: number
+        ) => {
+            const client = await session()
+            for (const step of steps)
+                await client.send('Input.dispatchTouchEvent', {
+                    type:
+                        step.type === 'start'
+                            ? 'touchStart'
+                            : step.type === 'move'
+                              ? 'touchMove'
+                              : step.type === 'end'
+                                ? 'touchEnd'
+                                : 'touchCancel',
+                    touchPoints:
+                        step.type === 'cancel'
+                            ? []
+                            : step.points.map((point) => ({
+                                  x: point.x,
+                                  y: point.y,
+                                  id: point.id,
+                              })),
+                    timestamp: base + step.t / 1000,
+                })
+        }
+    )
     await page.exposeFunction('aniLayoutCount', async () => {
         const client = await session()
         const { metrics } = await client.send('Performance.getMetrics')
@@ -527,6 +596,7 @@ async function inspect(
         pageOptions: {},
         knownFailures: {},
         chromiumOnly: [],
+        engineSkips: {},
         productionOnly: [],
         timed: [],
         caseTimeouts: {},
@@ -551,6 +621,10 @@ async function inspect(
                     string
                 >,
                 chromiumOnly: (cases.chromiumOnly ?? []) as string[],
+                engineSkips: (cases.engineSkips ?? {}) as Record<
+                    string,
+                    Partial<Record<BrowserName, string>>
+                >,
                 productionOnly: (cases.productionOnly ?? []) as string[],
                 timed: (cases.timed ?? []) as string[],
                 caseTimeouts: (cases.caseTimeouts ?? {}) as Record<
@@ -675,8 +749,11 @@ async function runCase(
         }
         // without viewport emulation, which would force overlay scrollbars
         context = await (own?.browser ?? shared).newContext(
-            own
-                ? { viewport: null }
+            own || options.hostScreen
+                ? {
+                      viewport: null,
+                      ...(options.hasTouch ? { hasTouch: true } : {}),
+                  }
                 : {
                       ...(options.viewport
                           ? { viewport: options.viewport }
@@ -684,6 +761,7 @@ async function runCase(
                       ...(options.deviceScaleFactor
                           ? { deviceScaleFactor: options.deviceScaleFactor }
                           : {}),
+                      ...(options.hasTouch ? { hasTouch: true } : {}),
                   }
         )
         const markup = options.ssr
@@ -790,6 +868,7 @@ async function findCases(name: ModuleName): Promise<string[]> {
             key !== 'pageOptions' &&
             key !== 'knownFailures' &&
             key !== 'chromiumOnly' &&
+            key !== 'engineSkips' &&
             key !== 'productionOnly' &&
             key !== 'timed' &&
             key !== 'caseTimeouts'
@@ -904,6 +983,12 @@ async function main(): Promise<number> {
                 if (options.list) {
                     const known = module.knownFailures[caseName]
                     writeOut(known === undefined ? id : `${id} (known failure)`)
+                    continue
+                }
+                const lacks = module.engineSkips[caseName]?.[options.browser]
+                if (lacks) {
+                    counts.SKIP += 1
+                    writeOut(`SKIP ${id} (${lacks})`)
                     continue
                 }
                 if (

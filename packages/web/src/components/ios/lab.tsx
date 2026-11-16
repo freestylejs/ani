@@ -18,6 +18,7 @@ import {
     IosSwipeActions,
     IosViewAppStore,
 } from './index'
+import { LabHud } from './lab_hud'
 
 export const IOS_EXAMPLES = [
     {
@@ -99,7 +100,7 @@ export const IOS_EXAMPLES = [
         mode: 'Shared layout · drive',
         light: false,
         version: null,
-        hint: 'Open a photo. Drag it down to dismiss — it shrinks under your finger and flies back with your release velocity. Release early or flick up to keep it.',
+        hint: 'Open a photo. Pinch to zoom about your fingers, pan when zoomed, double-tap to zoom in or out (or press +, - and 0). At full size, drag it down to dismiss: it follows your finger with no jump, a pinch scales it, and it flies back with your release velocity. Release early or flick up to keep it.',
     },
     {
         id: 'messages',
@@ -108,7 +109,7 @@ export const IOS_EXAMPLES = [
         mode: 'Shared layout · gesture',
         light: true,
         version: null,
-        hint: 'Touch and hold a bubble (or press the context-menu key, or Shift+F10). It lifts above a blurred backdrop with reactions and actions. Keep dragging to highlight an item and release on it to choose; release elsewhere, tap the backdrop or press Escape to dismiss.',
+        hint: 'Touch and hold a message (half a second): it shrinks a little, then lifts above a blurred backdrop with reactions and actions. Slide to an item and lift to choose it. Lifting anywhere else keeps the menu open; tap the backdrop or press Escape to dismiss. The context-menu key, Shift+F10, Enter, Space or a mouse right-click open it too.',
     },
     {
         id: 'maps',
@@ -117,7 +118,7 @@ export const IOS_EXAMPLES = [
         mode: 'Layout drive · follower',
         light: true,
         version: null,
-        hint: 'Drag or flick the sheet between its three detents; the release velocity carries into the spring. Tap a place for its card, then flick the card away. The grabber also takes arrow keys.',
+        hint: 'Drag or flick the sheet between its three detents; the release velocity carries into the spring. At the top the list scrolls under the same finger, and pulling the list down past its start hands the drag back to the sheet. Tap the search field to raise the sheet; tap a place for its card, then flick the card away. The grabber also takes arrow keys.',
     },
     {
         id: 'mail',
@@ -174,9 +175,12 @@ function posterUrl(example: (typeof IOS_EXAMPLES)[number]) {
 export function IosLab({
     initial = 'ios-app-folder',
     isolated = false,
+    hud = null,
 }: {
     initial?: string
     isolated?: boolean
+    /** Set for `?hud=1`: the instrument overlay. `null` mounts nothing. */
+    hud?: { canRecord: boolean; revision: string | null } | null
 }) {
     const [selected, setSelected] = useState<IosExampleId>(() =>
         isIosExample(initial) ? initial : 'ios-app-folder'
@@ -268,14 +272,23 @@ export function IosLab({
             {components[selected]()}
         </div>
     )
+    const overlay = hud && (
+        <LabHud
+            bed={selected}
+            canRecord={hud.canRecord}
+            revision={hud.revision}
+        />
+    )
     if (isolated)
         return (
             <main className="ios-lab-isolated" data-ios-lab="isolated">
                 {stage}
+                {overlay}
             </main>
         )
     return (
         <main className="ios-lab" data-ios-lab="full">
+            {overlay}
             <header className="ios-lab-top">
                 <a
                     href="/ios"

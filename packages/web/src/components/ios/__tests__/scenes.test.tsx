@@ -3,6 +3,7 @@ import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../core/src/testing/index'
+import { pointerEvent } from '../../../../../gesture/src/__tests__/pointer'
 
 let host: HTMLDivElement
 let root: Root
@@ -126,6 +127,64 @@ it('folder instances isolate state and shared ids, then restore keyboard focus',
     await act(async () => mc.frames(120, 16))
     expect(change).toHaveBeenLastCalledWith(false)
     expect(host.querySelectorAll('[data-folder-open]')).toHaveLength(2)
+    await render(null)
+    expect(mc.clock.size).toBe(0)
+})
+
+it.each([
+    'touch',
+    'mouse',
+] as const)('%s: a tap on the folder backdrop closes it; a press on the folder or a drag does not', async (kind) => {
+    const { IosAppFolder } = await load()
+    const mc = createManualClock({ reducedMotion: true })
+    const change = vi.fn()
+    await render(
+        <IosAppFolder
+            title="First"
+            items={items}
+            clock={mc.clock}
+            onOpenChange={change}
+        />
+    )
+    await click('[data-folder-open]')
+    expect(change).toHaveBeenLastCalledWith(true)
+    const dialog = host.querySelector<HTMLDialogElement>('[role="dialog"]')!
+    // the open folder's box; a ::backdrop press targets the dialog outside it
+    vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue(
+        new DOMRect(100, 100, 200, 200)
+    )
+    let time = 0
+    const tap = async (
+        target: Element,
+        from: readonly [number, number],
+        to = from
+    ) => {
+        await act(async () => {
+            target.dispatchEvent(
+                pointerEvent('pointerdown', from[0], from[1], (time += 16), {
+                    kind,
+                })
+            )
+            target.dispatchEvent(
+                pointerEvent('pointermove', to[0], to[1], (time += 16), {
+                    kind,
+                })
+            )
+            target.dispatchEvent(
+                pointerEvent('pointerup', to[0], to[1], (time += 16), { kind })
+            )
+        })
+    }
+    // inside the folder's own box: no dismissal; on an app (even at
+    // backdrop coordinates): not received
+    await tap(dialog, [150, 150])
+    await tap(host.querySelector('.ani-ios-folder-app')!, [20, 20])
+    // outside, but dragged past the tap slop: not a tap
+    await tap(dialog, [20, 20], [60, 20])
+    expect(change).toHaveBeenCalledTimes(1)
+    await tap(dialog, [20, 20], [24, 22])
+    expect(change).toHaveBeenLastCalledWith(false)
+    await act(async () => mc.frames(120, 16))
     await render(null)
     expect(mc.clock.size).toBe(0)
 })

@@ -9,6 +9,8 @@ import { describe, expect, it } from 'vitest'
 
 const PACKAGES = fileURLToPath(new URL('../../../', import.meta.url))
 const ERROR_SOURCE = join(PACKAGES, 'core/src/error/ani_error.ts')
+/** The gesture package's own coded errors (it imports nothing from core). */
+const GESTURE_ERROR_SOURCE = join(PACKAGES, 'gesture/src/types.ts')
 const ERRORS_PAGE = join(PACKAGES, 'web/content/docs/errors.mdx')
 /** The one module allowed to print: the channel itself. */
 const CHANNEL = join(PACKAGES, 'core/src/dev.ts')
@@ -97,9 +99,14 @@ describe('development warning channel', () => {
         expect(new Set(devHeadings).size).toBe(devHeadings.length)
     })
 
-    it('every AniErrorCode has one errors.mdx heading, and every other ANI heading is a code', () => {
-        const source = readFileSync(ERROR_SOURCE, 'utf8')
-        const codes = unionMembers(source, 'AniErrorCode')
+    it('every AniErrorCode and GestureErrorCode has one errors.mdx heading, and every other ANI heading is a code', () => {
+        const codes = [
+            ...unionMembers(readFileSync(ERROR_SOURCE, 'utf8'), 'AniErrorCode'),
+            ...unionMembers(
+                readFileSync(GESTURE_ERROR_SOURCE, 'utf8'),
+                'GestureErrorCode'
+            ),
+        ]
         const page = headings(readFileSync(ERRORS_PAGE, 'utf8')).filter(
             (h) => !h.startsWith('ANI_DEV_')
         )

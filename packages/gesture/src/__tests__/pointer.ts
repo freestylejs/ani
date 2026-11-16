@@ -18,6 +18,8 @@ export interface PointerOptions {
     readonly kind?: string
     readonly button?: number
     readonly primary?: boolean
+    /** Defaults to 1 while pressed (down, move) and 0 at up and cancel. */
+    readonly buttons?: number
     readonly coalesced?: readonly CoalescedSample[]
     /** `getCoalescedEvents` throws (an optional capability that failed). */
     readonly failCoalesced?: boolean
@@ -46,6 +48,11 @@ export function pointerEvent(
         pointerId: { value: id },
         pointerType: { value: kind },
         isPrimary: { value: options.primary ?? true },
+        buttons: {
+            value:
+                options.buttons ??
+                (type === 'pointerup' || type === 'pointercancel' ? 0 : 1),
+        },
     })
     if (!options.noCoalesced)
         Object.defineProperty(event, 'getCoalescedEvents', {
@@ -69,7 +76,10 @@ export const captures = new WeakMap<Element, number>()
 
 /** Installs the capture stub around every test of the calling file. */
 export function stubPointerCapture(
-    options: { throwOnSet?: () => boolean } = {}
+    options: {
+        /** `true` throws `NotFoundError`; a string throws a `DOMException` of that name. */
+        throwOnSet?: () => boolean | string
+    } = {}
 ): void {
     const saved = new Map<string, PropertyDescriptor | undefined>()
     beforeEach(() => {
@@ -86,10 +96,13 @@ export function stubPointerCapture(
             setPointerCapture: {
                 configurable: true,
                 value(this: Element, id: number) {
-                    if (options.throwOnSet?.())
+                    const failure = options.throwOnSet?.()
+                    if (failure)
                         throw new DOMException(
-                            'no such pointer',
-                            'NotFoundError'
+                            'capture refused',
+                            typeof failure === 'string'
+                                ? failure
+                                : 'NotFoundError'
                         )
                     captures.set(this, id)
                 },

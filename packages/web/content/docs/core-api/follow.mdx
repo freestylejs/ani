@@ -27,44 +27,28 @@ window.addEventListener("keydown", (event) => {
 });
 ```
 
-Drag and release: follow the pointer with `jump`, then fling with the release velocity.
+Drag and release: a `Pan` from `@freestylejs/ani-gesture` owns the pointer and reports numbers; the follower follows them with `jump`, then flings with the release velocity (`event.velocity`, px/s, the gesture package's one velocity contract).
 
 ```typescript
 import * as a from "@freestylejs/ani-core";
+import { Pan } from "@freestylejs/ani-gesture";
 
-const element = document.createElement("div");
+const element = document.querySelector<HTMLElement>(".card")!;
 const card = a.follow({ x: 0 });
 card.bind(element, {
   resolver: { x: (v) => ({ key: "transform", value: `translateX(${v}px)` }) },
 });
 
-let dragging = false;
-let startX = 0;
-let lastX = 0;
-let lastTime = 0;
-let pointerVelocity = 0; // px per second
-
-element.addEventListener("pointerdown", (event) => {
-  dragging = true;
-  startX = event.clientX;
-  lastX = event.clientX;
-  lastTime = event.timeStamp;
-});
-
-element.addEventListener("pointermove", (event) => {
-  if (!dragging) return;
-  const dt = (event.timeStamp - lastTime) / 1000;
-  if (dt > 0) pointerVelocity = (event.clientX - lastX) / dt;
-  lastX = event.clientX;
-  lastTime = event.timeStamp;
-  card.jump({ x: event.clientX - startX });
-});
-
-element.addEventListener("pointerup", () => {
-  dragging = false;
+const pan = new Pan({
+  // follow the finger: the translation is measured from the press
+  onBegin: (event) => card.jump({ x: event.translation.x }),
+  onChange: (event) => card.jump({ x: event.translation.x }),
   // spring home, starting at the speed of the pointer
-  void card.set({ x: 0 }, { velocity: { x: pointerVelocity } });
+  onEnd: (event) => void card.set({ x: 0 }, { velocity: { x: event.velocity.x } }),
+  // the browser or the page took the touch: no release speed, spring home
+  onCancel: () => void card.set({ x: 0 }),
 });
+pan.attach(element); // pan.attach(null) when the owner goes away
 ```
 
 ### Usage & Concepts

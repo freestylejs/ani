@@ -1,0 +1,65 @@
+export type CancelReason = | 'browser' | 'lost-capture' | 'blur' | 'unmount' | 'input' | 'handler' | 'owner' | 'arbitration'
+export interface Clock { now(): number setTimeout(callback: () => void, ms: number): unknown clearTimeout(handle: unknown): void }
+function createVelocityEstimator(): VelocityEstimator
+function decayPosition(x0: number, v0: number, rate: number, ms: number): number
+function decayVelocity(v0: number, rate: number, ms: number): number
+const DECELERATION_NORMAL: 0.998
+export type DiagnosticSink = ( code: string, detail: Readonly<Record<string, unknown>> ) => void
+export type FailReason = | 'lifted' | 'axis' | 'slop' | 'timeout' | 'pointers' | 'arbitration' | 'browser' | 'blur' | 'unmount' | 'input' | 'handler' | 'owner'
+function finiteClamp(value: number, min: number, max: number): number
+export type GestureErrorCode = | 'ANI_GESTURE_INVALID_OPTIONS' | 'ANI_GESTURE_RELATION_CYCLE'
+export interface GestureEvent { readonly point: Point readonly press: Point readonly translation: Point readonly startTranslation: Point readonly velocity: Velocity readonly pointerType: PointerKind readonly pointers: number readonly target: Element readonly time: number }
+export interface GestureRangeError extends RangeError { readonly code: GestureErrorCode }
+class LongPress
+  constructor(options: LongPressOptions = {})
+export interface LongPressOptions extends RecognizerOptions<GestureEvent> { duration?: number allowableMovement?: number track?: boolean clock?: Clock native?: 'suppress' | 'keep' }
+class Pan
+  constructor(options: PanOptions = {})
+export interface PanOptions extends RecognizerOptions<GestureEvent> { axis?: 'x' | 'y' | null slop?: Slop maxPointers?: number }
+class Pinch
+  constructor(options: PinchOptions = {})
+export interface PinchEvent extends GestureEvent { readonly scale: number readonly startScale: number readonly scaleVelocity: number readonly focal: Point }
+export interface PinchOptions extends RecognizerOptions<PinchEvent> { slop?: number }
+export interface Point { readonly x: number readonly y: number }
+export type PointerKind = 'touch' | 'pen' | 'mouse'
+export interface PointerSample { readonly x: number readonly y: number readonly time: number }
+class PointerTracker
+  static for(document: Document): PointerTracker
+  setDiagnostic(sink: DiagnosticSink | null): void
+function project(velocity: number, rate: number): number
+class Recognizer
+  readonly attach: (element: Element | null) => void
+  get state(): RecognizerState
+  update(options: Partial<O>): void
+  cancel(): void
+export interface RecognizerOptions<E> { enabled?: boolean simultaneousWith?: readonly AnyRecognizer[] requireFailureOf?: readonly AnyRecognizer[] shouldReceive?(target: Element): boolean touchAction?: false onPress?(event: E): void onBegin?(event: E): void onChange?(event: E): void onEnd?(event: E): void onCancel?(event: E, reason: CancelReason): void onFail?(reason: FailReason): void }
+export type RecognizerState = | 'possible' | 'began' | 'changed' | 'ended' | 'cancelled' | 'failed' | 'recognized'
+function recordSample(samples: PointerSample[], sample: PointerSample): void
+class Rotation
+  constructor(options: RotationOptions = {})
+export interface RotationEvent extends GestureEvent { readonly rotation: number readonly startRotation: number readonly rotationVelocity: number readonly focal: Point }
+export interface RotationOptions extends RecognizerOptions<RotationEvent> { slop?: number }
+function rubberBand(distance: number, limit: number): number
+function sampleVelocity(samples: readonly PointerSample[]): Point
+class ScrollModel
+  constructor(options: ScrollModelOptions)
+  get offset(): number
+  get settled(): boolean
+  drag(delta: number, options?: { readonly overscroll?: boolean }): number
+  release(velocity: number, now: number): void
+  stop(): void
+  step(now: number): number
+  set(offset: number): void
+  setBounds(min: number, max: number, now: number, size?: number): void
+export interface ScrollModelOptions { readonly min: number readonly max: number readonly size: number readonly rate?: number readonly bounceMs?: number }
+export type Slop = number | { touch?: number; pen?: number; mouse?: number }
+function snapTarget(position: number, velocity: number, points: readonly number[], rate?: number): number
+class Tap
+  constructor(options: TapOptions = {})
+export interface TapOptions extends RecognizerOptions<GestureEvent> { taps?: number slop?: number maxDuration?: number interval?: number clock?: Clock onRecognize?(event: GestureEvent): void }
+export type Velocity = Point
+const VELOCITY_FALLBACK_MS: 100
+const VELOCITY_MAX_SAMPLES: 32
+const VELOCITY_MIN_SPAN_MS: 8
+const VELOCITY_WINDOW_MS: 32
+export interface VelocityEstimator { add(sample: PointerSample): void reset(): void velocity(): Velocity readonly last: PointerSample | null }

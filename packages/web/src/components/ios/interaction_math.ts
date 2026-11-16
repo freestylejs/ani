@@ -2,7 +2,7 @@
  * The iOS beds' product interaction policy. No DOM, clock or replacement
  * animation engine. The generic gesture math is `@freestylejs/ani-gesture`.
  */
-import { finiteClamp, rubberBand } from '@freestylejs/ani-gesture'
+import { finiteClamp, project, rubberBand } from '@freestylejs/ani-gesture'
 import type { LayoutMotion } from '@freestylejs/ani-layout'
 
 export function sliderPose(raw: number, height: number, maxPull = 20) {
@@ -14,7 +14,19 @@ export function sliderPose(raw: number, height: number, maxPull = 20) {
     return { value, pull, sx: 1 - 0.08 * amount, sy: 1 + 0.08 * amount }
 }
 
-/** Product snap policy, not a recovered private Motion implementation. */
+/**
+ * The beds' release projection rate. The beds' tuning projects a release
+ * 0.12 s ahead (`x + v·0.12`); as a deceleration rest that is
+ * `project(v, r) = −v/(1000·ln r) = 0.12·v`, so `r = e^(−1/120) ≈ 0.991701`
+ * per ms (G-6.3).
+ */
+export const RELEASE_RATE = Math.exp(-1 / 120)
+
+/**
+ * Product snap policy, not a recovered private Motion implementation: a full
+ * swipe acts; otherwise the projected rest opens the side once it passes 45 %
+ * of the reveal (a product threshold, not the midpoint `snapTarget` would use).
+ */
 export function swipeRelease(
     x: number,
     velocity: number,
@@ -38,7 +50,7 @@ export function swipeRelease(
             action: x > 0 ? 'left' : 'right',
         }
     }
-    const projected = x + velocity * 0.12
+    const projected = x + project(velocity, RELEASE_RATE)
     return {
         target:
             Math.abs(projected) > reveal * 0.45
@@ -125,41 +137,6 @@ export function layoutSpring(
         duration: (2 * Math.PI) / omega,
         bounce: zeta <= 1 ? 1 - zeta : 1 / zeta - 1,
     }
-}
-
-/**
- * The Messages bed's touch-and-hold policy (product policy, not a platform
- * constant): a press that stays within `slopPx` for `delayMs` opens the menu;
- * moving past the slop first makes it a drag of something else.
- */
-export const LONG_PRESS = { delayMs: 450, slopPx: 8 } as const
-
-export type LongPressState = 'pending' | 'ready' | 'cancelled'
-
-export function longPress(
-    elapsedMs: number,
-    distance: number,
-    policy: { readonly delayMs: number; readonly slopPx: number } = LONG_PRESS
-): LongPressState {
-    if (
-        ![elapsedMs, distance, policy.delayMs, policy.slopPx].every(
-            Number.isFinite
-        )
-    ) {
-        throw new RangeError('Long press needs finite time and distance.')
-    }
-    if (
-        elapsedMs < 0 ||
-        distance < 0 ||
-        policy.delayMs <= 0 ||
-        policy.slopPx < 0
-    ) {
-        throw new RangeError(
-            'Long press time, distance and policy must not be negative.'
-        )
-    }
-    if (distance > policy.slopPx) return 'cancelled'
-    return elapsedMs >= policy.delayMs ? 'ready' : 'pending'
 }
 
 export interface MenuRect {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { finiteClamp, rubberBand } from '../math'
+import { finiteClamp, rubberBand } from '../kinematics/math'
 
 describe('gesture math', () => {
     it('clamps finite values and rejects a corrupt external range', () => {

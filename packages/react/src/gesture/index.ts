@@ -1,10 +1,21 @@
 export type {
-    GestureCancelReason,
-    GestureFrame,
-    PointerGestureHandlers,
+    CancelReason,
+    FailReason,
+    GestureEvent,
+    LongPress,
+    LongPressOptions,
+    Pan,
+    PanOptions,
+    Pinch,
+    PinchEvent,
+    PinchOptions,
+    Point,
+    PointerKind,
+    Rotation,
+    RotationEvent,
+    RotationOptions,
+    Tap,
+    TapOptions,
     Velocity,
 } from '@freestylejs/ani-gesture'
-export {
-    type PointerDragBindings,
-    usePointerDrag,
-} from './use_pointer_drag'
+export { useLongPress, usePan, usePinch, useRotation, useTap } from './hooks'

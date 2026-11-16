@@ -1,12 +1,15 @@
 # @freestylejs/ani-gesture
 
-Pointer-gesture ownership and the release-velocity contract for Ani. It owns the pointer
-(capture, id, touch axis intent, cancel reasons) and measures the finger; it moves nothing.
-Animation and geometry stay with Ani: feed the frames to a layout drive (`take`, `move`,
-`release`) or to `follow()`.
+Touch, pen and mouse input for Ani, at iOS-native feel: one pointer tracker per document,
+UIKit-equivalent recognizers (`Pan`, `Tap`, `LongPress`, `Pinch`, `Rotation`), one arena that decides who owns each
+finger, `touch-action` ownership that never overrides your CSS, and the kinematics of a release
+(velocity, projection, deceleration, snapping). It moves nothing: feed its numbers to a layout
+drive (`take`, `move`, `release`) or to a core follower.
 
 Framework-free and dependency-free: it imports neither `@freestylejs/ani-core` nor
-`@freestylejs/ani-layout`. React uses it through `@freestylejs/ani-react/gesture`.
+`@freestylejs/ani-layout`. React uses it through `@freestylejs/ani-react/gesture` (`usePan`,
+`useTap`, `useLongPress`, `usePinch`, `useRotation`). The authority for every rule below is
+[`ARCHITECTURE.md`](./ARCHITECTURE.md).
 
 ```sh
 npm install @freestylejs/ani-gesture
@@ -16,7 +19,7 @@ npm install @freestylejs/ani-gesture
 
 ```ts
 import { createLayoutGroup } from '@freestylejs/ani-layout'
-import { createPointerSession } from '@freestylejs/ani-gesture'
+import { Pan } from '@freestylejs/ani-gesture'
 
 const card = document.querySelector<HTMLElement>('#card')!
 
@@ -24,102 +27,260 @@ const group = createLayoutGroup()
 const remove = group.add(card, { layout: true }) // a drive takes registered participants only
 let drive: ReturnType<typeof group.take> | null = null
 
-const session = createPointerSession(card, {
-    onStart() {
-        drive = group.take(card)
-    },
-    onMove(frame) {
-        // client px; convert here if an ancestor of the card is scaled (view-space CSS px)
-        drive?.move({ x: frame.dx, y: frame.dy })
-    },
-    onEnd(frame) {
-        void drive?.release(frame.velocity) // px/s, the value release() takes
-        drive = null
-    },
-    onCancel() {
-        void drive?.cancel()
-        drive = null
-    },
-})
+const follow = (event: { translation: { x: number; y: number } }) => {
+    // client px from the press; convert here if an ancestor of the card is scaled
+    drive?.move(event.translation)
+}
+const handBack = () => {
+    void drive?.cancel()
+    drive = null
+}
 
-// teardown: the session first (a live gesture is cancelled with 'unmount'), then the participant
-session.destroy()
+const pan = new Pan({
+    onPress() {
+        drive = group.take(card) // at touch-down: a moving card is caught where it is
+    },
+    onBegin: follow,
+    onChange: follow,
+    onEnd(event) {
+        void drive?.release(event.velocity) // px/s, the value release() takes
+        drive = null
+    },
+    onCancel: handBack,
+    onFail: handBack, // the press ended before a drag: hand back what onPress took
+})
+pan.attach(card)
+
+// teardown: end a live gesture now, detach, then the participant
+pan.cancel()
+pan.attach(null)
 remove()
 ```
 
-Set `touch-action` on the element yourself (for example `touch-action: pan-y` for a horizontal
-control): CSS stays the browser's scroll authority.
+The library writes `touch-action: none` on the card (a free Pan) because its computed value was
+`auto`. A value you declared yourself is never written over.
 
-## API
+## Recognizers
 
-### `createPointerSession(element, handlers)`
+Every recognizer has `state`, a bound `attach(element | null)` (a valid React callback ref),
+`update(options)` and `cancel()`. Handlers run synchronously in the DOM event that caused them.
+Each press gets `onPress` once, then exactly one of `onEnd`, `onCancel`, `onFail` or `onRecognize`.
 
-Binds a pointer gesture to `element`: its `pointerdown`, `pointermove`, `pointerup`,
-`pointercancel`, `lostpointercapture` and `keydown` events, the window's `blur` and the document's
-`visibilitychange`. Returns `{ active, update(handlers), cancel(reason?), destroy() }`.
-`destroy()` removes every listener and cancels a live gesture with `'unmount'`; it is idempotent.
-
-| Handler | |
+| Handler | When |
 |---|---|
-| `onStart(frame)` | A primary-button press began a gesture (its pointer is captured). Return `false` to decline it. |
-| `onMove(frame)` | The pointer moved (for a touch with `axis`, only once the intent is decided). |
-| `onEnd(frame)` | The pointer was released. `frame.velocity` includes the release event. |
-| `onCancel(frame, reason)` | The gesture ended without a release (reasons below). |
-| `onKey?(event, frame)` | A `keydown` on the element, with the live frame or `null`: the keyboard path of the same control. |
-| `disabled?` | While true no gesture starts, and a live one is cancelled with `'disabled'`. |
-| `axis?` | `'x'` or `'y'`, touch only: the touch must move this way by `TOUCH_SLOP` (4 px) before the gesture claims it; moving across first cancels with `'axis'`. Below the slop a release is a tap. |
+| `onPress(event)` | At touch-down, before recognition: catch a moving element, highlight, swell. |
+| `onBegin(event)` | A continuous recognizer was granted (the arena excluded its rivals). |
+| `onChange(event)` | Every later event while it is live. |
+| `onEnd(event)` | Lift. `event.velocity` includes the up sample. |
+| `onCancel(event, reason)` | Ended after `began`: `'browser'`, `'lost-capture'`, `'blur'`, `'unmount'`, `'input'`, `'handler'`, `'owner'`, `'arbitration'`. |
+| `onFail(reason)` | Ended before `began`: `'lifted'`, `'axis'`, `'slop'`, `'timeout'`, `'pointers'`, `'arbitration'`, or the pointer and owner reasons. |
+| `onRecognize(event)` | Tap only: the taps completed. |
 
-A frame is `{ element, pointerId, x, y, dx, dy, distance, velocity }`: client-pixel position,
-displacement from the press, the largest displacement so far (an out-and-back drag is not a tap)
-and the release velocity in px/s.
+Treat an unknown reason like `'owner'`: new reasons may be added in a minor release.
 
-Cancel reasons: `'cancel'` (the browser cancelled the pointer, its coordinates became non-finite,
-a handler threw, or you called `cancel()`), `'lost-capture'`, `'blur'` (window blur or hidden
-page), `'disabled'`, `'unmount'` (the element left the document, or `destroy()`), `'axis'`.
+An event carries `point` (the centroid of the recognizer's pointers), `press`, `translation`
+(`point − press`), `startTranslation` (the translation when it began; subtract it to absorb the
+slop), `velocity` (px/s), `pointerType`, `pointers`, `target` and `time`.
 
-Every terminal path ends a gesture exactly once, before your handler runs, so a handler that
-re-enters (by releasing capture, or calling `cancel()`) cannot end it twice. A handler's error is
-rethrown after the gesture is cancelled and its capture released; a failure in that cancellation
-never replaces the original error.
+Common options: `enabled`, `simultaneousWith`, `requireFailureOf`, `shouldReceive(target)` and
+`touchAction: false`.
 
-### `createPointerGesture(handlers)`
+### Defaults and where they come from
 
-The same gesture without the bindings, for adapters that already receive the events:
-`down(event, element)`, `move(event)`, `up(event)`, `pointerCancel(event)`, `lostCapture(event)`,
-`cancel(reason?)`, `update(handlers)`, `connect(window)` (returns the disconnect) and `active`.
-`@freestylejs/ani-react/gesture` is built on it.
+| Option | Default | Provenance |
+|---|---|---|
+| `Pan.slop`, touch | 4 px | Measured: 39 drags on iPad Pro; the object jumps at most 3.6 px at `began`. |
+| `Pan.slop`, mouse | 6 px | Provisional: one trackpad click moved 4.87 px; 52 of 54 moved at most 0.7 px. |
+| `Pan.slop`, pen | 4 px | No data: inherits touch. |
+| `Tap.slop` | 10 px | At least every Pan slop, so a small drag never fails both. |
+| `Tap.maxDuration` / `interval` | 500 / 300 ms | UIKit-like; `maxDuration: Infinity` for a highlight that lasts until lift. |
+| `LongPress.duration` / `allowableMovement` | 500 ms / 10 px | UIKit's documented 0.5 s and 10 pt. |
+| `LongPress.native` | `'suppress'` | Callout, selection and context menu belong to the long press (touch and pen). |
+| `Pinch.slop` | 4 px of distance change | Provisional: two recorded pinches ramp ×1.18 per event at most. |
+| `Rotation.slop` | 4 px of relative travel across the fingers' line (`distance · |rotation|`) | Provisional: no rotation recording; the tangential twin of the Pinch slop. |
+| Velocity window | 32 ms, fallback 100 ms | Measured on 39 drags at 120 Hz and subsampled 60/30/20 Hz; provisional until a real 60 Hz touch drag. |
 
-### The release-velocity contract
+Verified on: iPadOS Safari 27 (touch and trackpad, 120 Hz and Low Power 30 Hz), desktop Chromium
+(CDP touch and multi-touch) and WebKit. Not verified: Apple Pencil, Android, Firefox, a recorded rotation.
 
-`createVelocityEstimator()` returns `{ add(sample), reset(), velocity(), last }`;
-`recordSample(samples, sample)` and `sampleVelocity(samples)` are the same rules on a plain array.
+### `Pan(options)`
 
-- **Time domain.** Samples are the input events' own `timeStamp` (ms), never the time a listener
-  ran or a frame time.
-- **Window.** The velocity is the mean between the newest sample and the oldest sample at most
-  `VELOCITY_WINDOW_MS` (80 ms) older and at least `VELOCITY_MIN_SPAN_MS` (8 ms) older. A shorter
-  history reads `{ x: 0, y: 0 }`: no speed is invented from one timer bucket, and a finger that
-  rests before lifting releases at rest.
-- **Coalesced and final-up samples.** A gesture records each event's coalesced samples (of the same
-  pointer, between the previous and the dispatched event) and the release event itself. Samples
-  sharing a timestamp keep the latest position.
-- **Clock discontinuity.** An event older than the previous one resets the speed, never the final
-  position.
-- **Memory.** At most `VELOCITY_MAX_SAMPLES` (32) samples are kept.
-- **Output.** `{ x, y }` in px/s: the value a layout drive's `release(velocity)` and `follow()`'s
-  `set(target, { velocity })` accept.
+A continuous drag of one or more pointers. `axis: 'x' | 'y' | null`, `slop` (a number or
+`{ touch, mouse, pen }`), `maxPointers`. Translation is measured from the press: the slop decides
+when a Pan begins, never where from. Adding or lifting a finger re-anchors, so the content never
+jumps. Needs `touch-action`: `pan-y` for `axis: 'x'`, `pan-x` for `axis: 'y'`, `none` otherwise.
 
-### Math
+### `Tap(options)`
 
-`finiteClamp(value, min, max)` clamps and throws `RangeError` on a non-finite value or an unordered
-range. `rubberBand(distance, limit)` is `limit · d / (limit + |d|)`: odd, monotone, bounded by
-`limit`, slope 1 at the edge; it throws `RangeError` on a non-finite distance or a non-positive
-limit.
-Both functions throw `RangeError` for any argument that is not a finite number, a wrong type (a string)
-included: the package has no core dependency and deliberately keeps its own rule instead of core's
-`TypeError` / `RangeError` split.
+`taps`, `slop`, `maxDuration`, `interval`, `clock`, `onRecognize`. The slop is measured on the
+largest displacement of the press. A Tap never captures and never touches the native `click`:
+keep `onClick` on a `<button>`; use a Tap where `click` cannot do the job (several taps, waiting
+for failure, a surface that is not a control).
+
+### `Pinch(options)` and `Rotation(options)`
+
+Two fingers on the element. `PinchEvent` adds `scale` (the fingers' distance over their distance when the
+second finger landed), `startScale`, `scaleVelocity` (1/s) and `focal` (their centroid); `RotationEvent` adds
+`rotation` (radians, unwrapped across ±π, from the second finger's landing), `startRotation` and
+`rotationVelocity` (rad/s). At `onPress` (one finger) `scale` is 1 and `rotation` 0. A third finger does not
+join. Before `began`, a lift leaves fewer than two fingers and fails with `'pointers'`; after it, ends. Both need
+`touch-action: none`. Combine them, or a Pan with either, through `simultaneousWith`:
+
+```ts
+const pinch = new Pinch({ onChange: (e) => zoomAbout(e.focal, e.scale) })
+const rotate = new Rotation({ simultaneousWith: [pinch], onChange: (e) => turn(e.rotation) })
+```
+
+### `LongPress(options)`
+
+`duration`, `allowableMovement`, `track`, `native`, `clock`. After the hold it is continuous:
+`onChange` on every move, `onEnd` at lift. `track: true` declares a drag after the hold
+(drag-to-select) and needs `touch-action: none`. With `native: 'suppress'` the library sets
+`-webkit-touch-callout`, `-webkit-user-select` and `user-select` to `none` on the element while it
+is attached (only where your CSS left them at their defaults) and cancels `contextmenu` and
+`selectstart` during a touch or pen press. `user-select: text` counts as a default (WebKit reports its
+initial value that way). Text in that element is then not selectable with a mouse either; use
+`native: 'keep'` where it must stay selectable.
+
+### Arbitration
+
+Recognizers on the elements under a pointer take part in it, innermost first. The first one whose
+criteria are met wins and the others sharing that pointer fail or cancel with `'arbitration'`,
+unless they are related by `simultaneousWith`. `requireFailureOf: [other]` holds a recognizer until
+`other` fails (a single tap waiting for a double); a cycle throws `RangeError` with
+`code: 'ANI_GESTURE_RELATION_CYCLE'`.
+
+### The click after a drag
+
+When a Pan, or a LongPress after its hold, ends with `pointerup`, the next pointer `click` inside
+its element is cancelled (UIKit's `cancelsTouchesInView`). Keyboard clicks are never touched, so
+a draggable card can stay a `<button>`.
+
+## Kinematics
+
+- `createVelocityEstimator()`, `recordSample(samples, sample)`, `sampleVelocity(samples)`: the
+  velocity contract. The velocity is the mean between the newest sample and the oldest one 8 to
+  32 ms older; with none in that range, the nearest sample at least 8 ms older is used when it is
+  at most 100 ms older; otherwise 0. Equal timestamps keep the latest position; an older timestamp
+  resets the speed but keeps the position.
+- `project(v, rate)` is the rest offset of a release, `−v / (1000 · ln rate)`; `rate` is per ms
+  (UIScrollView: 0.998 normal, 0.99 fast; `DECELERATION_NORMAL`).
+- `decayPosition(x0, v0, rate, ms)` and `decayVelocity(v0, rate, ms)` are the closed forms.
+- `snapTarget(position, velocity, points, rate?)` picks the point nearest to the projected rest.
+- `rubberBand(distance, limit)` is `limit · d / (limit + |d|)`; UIScrollView's resistance is
+  `0.55 · rubberBand(d, dimension / 0.55)`. `finiteClamp(value, min, max)` clamps.
+- `new ScrollModel({ min, max, size, rate?, bounceMs? })` is one scroll axis as pure numbers: no
+  Pan, no timer, no DOM. `drag(delta, { overscroll? })` applies what fits inside the bounds and
+  returns the rest (with `overscroll`, past a bound through the rubber band); `release(velocity,
+  now)` decelerates on the closed form, and a bound reached on the way bounces back critically
+  damped (0.4 s; this response and the 0.998 rate are provisional until the device calibration of
+  ARCHITECTURE.md G-7.4); `step(now)` is the offset at `now` at any frame rate; `stop()` freezes it (a
+  finger lands); `set(offset)` restores one; `setBounds(min, max, now, size?)` follows a content
+  or viewport resize. `settled` is true at rest and while dragging. See the sheet-plus-list recipe.
+
+Every function throws `RangeError` with `code: 'ANI_GESTURE_INVALID_OPTIONS'` for a non-finite
+argument or one outside its domain; so do the recognizers' constructors and `update()`.
+
+## Diagnostics
+
+The package writes nothing to the console. `PointerTracker.for(document).setDiagnostic(sink)`
+receives development diagnostics as `(code, detail)`; `@freestylejs/ani-react/gesture` routes them
+to Ani's development warnings. Codes: `ANI_DEV_GESTURE_DUPLICATE_COPY`,
+`ANI_DEV_GESTURE_CAPTURE_REFUSED`, `ANI_DEV_GESTURE_TOUCH_ACTION`, `ANI_DEV_GESTURE_BROWSER_CANCEL`,
+`ANI_DEV_GESTURE_SLOP_ORDER`, `ANI_DEV_GESTURE_NATIVE_UI` (see the error reference).
+
+## Reduced motion
+
+The library does not read `prefers-reduced-motion` and runs no animation: while a finger is down it
+only reports numbers, and following the finger is direct manipulation, not decoration. Whatever
+runs after the gesture (a spring, a coast, a snap, a swell on press) is your choice, and for that
+motion `prefers-reduced-motion: reduce` means *land at once*. Read the preference when the
+gesture ends (it can change at any time), keep following the finger as usual, and replace the
+coast with the landing:
+
+```ts
+const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const points = [0, 300, 600]
+
+const pan = new Pan({
+    axis: 'x',
+    onChange: (event) => place(origin + event.translation.x), // direct: unchanged
+    onEnd(event) {
+        const here = origin + event.translation.x
+        if (reduced()) place(snapTarget(here, 0, points)) // no coast: the nearest point, at once
+        else coastTo(snapTarget(here, event.velocity.x, points), event.velocity.x)
+    },
+})
+```
+
+Ani's own release paths already apply the clock's reduced-motion policy (`'jump'` by default): a
+layout drive's `release(velocity)` and a core `follow().set(target, { velocity })` land at once, so
+hand them the velocity as usual.
+
+## Recipes
+
+Each recipe names its non-drag alternative (a gesture is never the only way in) and what it does
+under `prefers-reduced-motion: reduce`.
+
+- **Draggable card** (the quick start).
+  Non-drag alternative: a keyboard path in the card's own `onKeyDown` (arrow keys move it, Enter
+  toggles); keyboard is not a pointer gesture.
+  Reduced motion: the card still follows the finger. `drive.release()` goes through the layout
+  group's policy, so with the default `'jump'` it lands at its slot at once and the velocity is
+  unused. Release-time animation of your own follows the pattern above.
+- **Long-press menu**: `new LongPress({ track: true, onBegin: open, onChange: (e) =>
+  highlight(document.elementFromPoint(e.point.x, e.point.y)), onEnd: choose })`. Under capture the
+  finger's element is found by hit-testing `point`.
+  Non-drag alternative: a menu button that opens the same menu, with the keyboard to choose.
+  Reduced motion: highlighting follows the finger directly; skip the swell in `onPress` and open
+  the menu without its scale or fade (`if (!reduced()) swell(card)`).
+- **Pinch-zoom and rotate**: `const pinch = new Pinch({ onChange: (e) => zoomAbout(e.focal,
+  e.scale) })`, `const rotate = new Rotation({ simultaneousWith: [pinch], onChange: (e) =>
+  turn(e.rotation) })`, both attached to the element (see `Pinch` and `Rotation`).
+  Non-drag alternative: zoom in, zoom out and rotate buttons, or `+`, `-` and `r` keys, calling
+  the same `zoomAbout` and `turn`.
+  Reduced motion: the fingers drive the values directly. The settle after the lift (back inside
+  the zoom limits, or to the nearest quarter turn) lands at once: `if (reduced()) setScale(
+  finiteClamp(scale, min, max)) else springTo(finiteClamp(scale, min, max))`.
+- **Single tap waiting for a double tap**: `const double = new Tap({ taps: 2 })`,
+  `const single = new Tap({ requireFailureOf: [double] })`, both attached to the element.
+  Non-drag alternative: separate controls (a button for each action).
+  Reduced motion: no motion of its own; the action each tap runs follows the policy of whatever
+  animates it (the press highlight from `onPress`, if any, is skipped as above).
+- **Click after a drag**: a draggable `<button>` or link keeps its `click`; the click right after a
+  drag is cancelled for you (see above).
+  Non-drag alternative: the keyboard and assistive technology activate the control with its
+  ordinary `click`, which is never touched.
+  Reduced motion: none to apply; the cancelled click runs no motion.
+- **Sheet plus list (G-7.5)**: the list stays a real `overflow: auto` element whose `touch-action:
+  none` is author CSS on the scroller itself, and one `new Pan()` without an axis sits on the sheet
+  (never a Pan with an `axis` on the scroller). Each `onChange` increment goes to two `ScrollModel`s
+  in the G-7.2 order (finger up: the sheet to its top, then the list; finger down: the list to 0,
+  then the sheet), the last one with `drag(rest, { overscroll: true })`. After the lift the model
+  that took the last part gets `release(velocity, time)`, the other `stop()`, and a frame loop
+  steps it and writes `scrollTop` at most once per frame, clamped to `[0, scrollHeight −
+  clientHeight]`; the overscroll is a transform on the list's one content wrapper. A `scroll` more
+  than 1 px from the last write, a `wheel`, or an arrow, Page, Home, End or Space `keydown` on the
+  list stops the motion (`set(scrollTop)`, or `stop()` for wheel and keys), so native scrolling always wins. The
+  package exports no scroller helper; the reference binding is
+  `packages/web/src/components/ios/scroll_binding`.
+  A sheet with detents never rests between them (G-7.2, D-G50): at the lift it springs to
+  `snapTarget(offset, v, detents)` with its own velocity (0 when the list took the last part),
+  and a press that ends without a drag lets it continue to the detent it was heading to.
+  Non-drag alternative: the list scrolls natively by keyboard (arrows, Page, Home, End and Space
+  when focused), wheel, scrollbar and assistive technology, none of which the binding intercepts;
+  the sheet's grabber is a button that moves the sheet between its positions.
+  Reduced motion: the finger still drives the sheet and the list directly; on the lift skip the
+  momentum (`release(0, time)`) and land a rubber band on its bound at once, as the reference
+  binding does when `matchMedia('(prefers-reduced-motion: reduce)')` matches.
+
+## Does not do
+
+No keyboard handling, no hover gestures, no swipe recognizer (a Pan with `project()` decides a
+swipe), no animation and no DOM writes beyond `touch-action`, the long-press native-UI properties
+and pointer capture.
 
 ## Status
 
-0.x: the API may change in a minor release. Gesture adapters for Vue, Solid and Svelte are not
-provided yet; they can use `createPointerGesture` directly.
+0.x until every release-blocking evidence row of `ARCHITECTURE.md` §12 is closed. Gesture adapters
+for Vue, Solid and Svelte are not provided yet; they can use the recognizers directly.

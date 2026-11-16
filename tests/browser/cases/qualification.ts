@@ -20,6 +20,23 @@ import {
 import { nextFrame, waitFor } from './assert'
 import { mountRoot } from './layout_frames'
 
+/**
+ * WebKit coarsens `performance.now()` and `event.timeStamp` to 1 ms, so a
+ * write made synchronously inside the event can read up to 1 ms before the
+ * event's own stamp. A difference within that resolution is a zero latency;
+ * anything below it is still an invalid measurement. The two stamps are
+ * floating-point offsets from the time origin, so their difference carries
+ * rounding error (WebKit measured −1.000000000001819): a sub-microsecond
+ * tolerance absorbs it.
+ */
+const CLOCK_RESOLUTION_MS = 1
+const FLOAT_TOLERANCE_MS = 1e-6
+function settleClock(latency: number): number {
+    return latency < 0 && latency >= -CLOCK_RESOLUTION_MS - FLOAT_TOLERANCE_MS
+        ? 0
+        : latency
+}
+
 function StatefulSwitch() {
     const [on, setOn] = useState<readonly boolean[]>([false, false, false])
     return h(SwitchFixture, {
@@ -299,7 +316,7 @@ async function clickTrials(bed: ClickBed): Promise<string> {
                 `${bed.bed}: trial ${trial} wrote nothing to the DOM`
             )
         }
-        const latency = first - stamp
+        const latency = settleClock(first - stamp)
         if (!(latency >= 0 && latency < 1000)) {
             throw new Error(
                 `${bed.bed}: invalid event-to-DOM latency ${latency}`
@@ -565,10 +582,13 @@ interface DragSpec {
     readonly notes: readonly string[]
 }
 
+/** A Pan's mouse slop (G-4.1): the first move at this distance begins the drag. */
+const MOUSE_SLOP_PX = 6
+
 /**
  * 30 real-mouse drags (the runner's `aniPointerInput`, Playwright's mouse): the
- * first pointermove's timestamp to the first DOM write, the pointerup's
- * timestamp to the first DOM write after release, and to the first frame at
+ * timestamp of the first pointermove at the Pan's slop to the first DOM write,
+ * the pointerup's timestamp to the first DOM write after release, and to the first frame at
  * which the dragged box differs from the held box (the release's first moving
  * frame: an upper bound, by at most one frame, as the read follows the frame's
  * writes).
@@ -589,14 +609,18 @@ async function dragTrials(spec: DragSpec): Promise<string> {
         await window.aniPointerInput('move', x, y)
         await window.aniPointerInput('down')
 
+        // The input that writes is the first move at the Pan's mouse slop
+        // (6 px, G-4.1): moves inside it are not a drag yet and write nothing.
         let moveStamp = Number.NaN
-        surface.addEventListener(
-            'pointermove',
-            (event) => {
+        const onMove = (event: PointerEvent) => {
+            if (
+                Number.isNaN(moveStamp) &&
+                Math.hypot(event.clientX - x, event.clientY - y) >=
+                    MOUSE_SLOP_PX
+            )
                 moveStamp = inputStamp(event)
-            },
-            { capture: true, once: true }
-        )
+        }
+        surface.addEventListener('pointermove', onMove, { capture: true })
         let firstMove: number | null = null
         const writes = new MutationObserver((records) => {
             if (firstMove === null && records.length > 0)
@@ -612,11 +636,12 @@ async function dragTrials(spec: DragSpec): Promise<string> {
         }
         writes.takeRecords()
         writes.disconnect()
+        surface.removeEventListener('pointermove', onMove, { capture: true })
         if (firstMove === null)
             throw new Error(
                 `${spec.bed} trial ${trial}: the drag wrote nothing (move stamp ${moveStamp}, active ${document.activeElement?.tagName})`
             )
-        const toWrite = firstMove - moveStamp
+        const toWrite = settleClock(firstMove - moveStamp)
         if (!(toWrite >= 0 && toWrite < 1000)) {
             throw new Error(`invalid event-to-DOM latency ${toWrite}`)
         }
@@ -827,11 +852,13 @@ export async function BED_APP_STORE(): Promise<string> {
 /**
  * Bed 8: the Messages context menu. Three input-to-write metrics through one
  * trial: the context-menu key (keyboard open: event to first DOM write), a
- * real-mouse drag onto an item after a real 450 ms hold (the highlight's
+ * real-mouse drag onto an item after a real 600 ms hold (the highlight's
  * event to first DOM write), and the release on an item (release to first DOM
  * write, and to the first frame the bubble leaves the lifted copy's box: the
- * layout handoff's release). The hold is bed policy, a timer, not a measured
- * input: the long press itself has no input event of its own to time.
+ * layout handoff's release). The hold is a timer, not a measured input: the
+ * long press itself has no input event of its own to time. It is 600 ms
+ * against LongPress's default 500 ms: the margin keeps the press from racing
+ * the threshold under load.
  */
 export async function BED_MESSAGES_MENU(): Promise<string> {
     labStage()
@@ -923,7 +950,7 @@ export async function BED_MESSAGES_MENU(): Promise<string> {
                 box.top + box.height / 2
             )
             await window.aniPointerInput('down')
-            await new Promise((done) => setTimeout(done, 520))
+            await new Promise((done) => setTimeout(done, 600))
             await settle(root)
             const copy = action(view, '[data-menu-item="action:copy"]')
             const c = copy.getBoundingClientRect()
@@ -1004,7 +1031,7 @@ export async function BED_MESSAGES_MENU(): Promise<string> {
         }
         return record(
             'messages-menu',
-            'IosMessagesMenu: ContextMenu key; real-mouse hold 520 ms, drag onto Copy, release',
+            'IosMessagesMenu: ContextMenu key; real-mouse hold 600 ms, drag onto Copy, release',
             {
                 event_to_first_dom_write_ms: metric(keyOpen),
                 drag_highlight_to_first_dom_write_ms: metric(highlight),
@@ -1013,7 +1040,7 @@ export async function BED_MESSAGES_MENU(): Promise<string> {
                 frame_interval_ms: metric(intervals),
             },
             [
-                'event_to_first_dom_write=the ContextMenu keydown (synthetic) to the first write; the 450 ms long-press hold is a bed timer and not measured',
+                'event_to_first_dom_write=the ContextMenu keydown (synthetic) to the first write; the 500 ms (library default) long-press hold is a bed timer and not measured',
                 'engine=layout shared element handoff plus presence (no drive): the release metric is the bubble leaving the lifted copy box, not the layout drive source',
             ]
         )

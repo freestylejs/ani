@@ -1,10 +1,12 @@
 'use client'
 
 import { useFollow } from '@freestylejs/ani-react'
+import { useTap } from '@freestylejs/ani-react/gesture'
 import { LayoutGroup, useLayout } from '@freestylejs/ani-react/layout'
 import {
     type CSSProperties,
     type ReactNode,
+    useCallback,
     useId,
     useRef,
     useState,
@@ -212,11 +214,35 @@ function Surface({
     onSelect: (item: IosFolderItem) => void
 } & IosMotionProps) {
     const dialog = useRef<HTMLDialogElement | null>(null)
-    const backdropDown = useRef(false)
+    // A tap on the modal's ::backdrop (it targets the dialog itself, outside
+    // its box) closes the folder; a press on the folder's own content or
+    // padding is not received.
+    const outside = useTap({
+        enabled: open,
+        shouldReceive: (target) => target === dialog.current,
+        onRecognize({ press }) {
+            const r = dialog.current?.getBoundingClientRect()
+            if (
+                r &&
+                (press.x < r.left ||
+                    press.x > r.right ||
+                    press.y < r.top ||
+                    press.y > r.bottom)
+            )
+                change(false)
+        },
+    })
+    const surface = useCallback(
+        (element: HTMLDialogElement | null) => {
+            dialog.current = element
+            outside.attach(element)
+        },
+        [outside]
+    )
     const ref = useLayout<HTMLDialogElement>({
         layoutId: 'surface',
         radius: true,
-        ref: dialog,
+        ref: surface,
     })
     useCommitEffect(() => {
         const element = dialog.current
@@ -251,24 +277,6 @@ function Surface({
                     event.stopPropagation()
                     change(false)
                 }
-            }}
-            onPointerDown={(event) => {
-                const r = event.currentTarget.getBoundingClientRect()
-                backdropDown.current =
-                    event.target === event.currentTarget &&
-                    (event.clientX < r.left ||
-                        event.clientX > r.right ||
-                        event.clientY < r.top ||
-                        event.clientY > r.bottom)
-            }}
-            onPointerCancel={() => {
-                backdropDown.current = false
-            }}
-            onClick={(event) => {
-                const dismiss = backdropDown.current
-                backdropDown.current = false
-                if (open && dismiss && event.target === event.currentTarget)
-                    change(false)
             }}
         >
             <div className="ani-ios-folder-grid">

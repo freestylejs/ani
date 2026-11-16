@@ -2,6 +2,7 @@
 
 import { ani, defaultClock, timing } from '@freestylejs/ani-core'
 import type { LayoutMotion, PresenceMotion } from '@freestylejs/ani-layout'
+import { useLongPress } from '@freestylejs/ani-react/gesture'
 import {
     AnimatePresence,
     LayoutGroup,
@@ -11,6 +12,7 @@ import {
 import {
     type MutableRefObject,
     type ReactNode,
+    useCallback,
     useEffect,
     useId,
     useRef,
@@ -721,7 +723,6 @@ export function IosDynamicIsland({
     const root = useRef<HTMLDivElement | null>(null)
     const stage = useRef<HTMLDivElement | null>(null)
     const hit = useRef<HTMLButtonElement | null>(null)
-    const press = useRef<ReturnType<typeof setTimeout> | null>(null)
     const focusInto = useRef(false)
     const playingRef = useRef(playing)
     playingRef.current = playing
@@ -748,16 +749,21 @@ export function IosDynamicIsland({
         if (state.activity === undefined) setUncontrolled(next)
         state.onActivityChange?.(next)
     }
-    const cancelPress = () => {
-        if (press.current === null) return
-        clearTimeout(press.current)
-        press.current = null
-    }
     const expand = () => {
-        cancelPress()
         focusInto.current = true
         act('music-expanded')
     }
+    // Touch and hold the compact music island to expand it. The hold lives on
+    // the hit button, so a press that outlives the button (or the compact
+    // state) is detached with it and never fires.
+    const press = useLongPress({ duration: LONG_PRESS_MS, onBegin: expand })
+    const hitRef = useCallback(
+        (element: HTMLButtonElement | null) => {
+            hit.current = element
+            press.attach(element)
+        },
+        [press]
+    )
     const api: SceneApi = {
         clock,
         act,
@@ -796,12 +802,6 @@ export function IosDynamicIsland({
         document.addEventListener('keydown', onKey)
         return () => document.removeEventListener('keydown', onKey)
     }, [dismissible])
-
-    // A press that outlives the island (or the compact music state) must not fire.
-    useEffect(() => cancelPress, [])
-    useEffect(() => {
-        if (current !== 'music') cancelPress()
-    }, [current])
 
     // Focus stranded in a departing scene moves to its successor in the same commit.
     const committed = useRef(current)
@@ -869,22 +869,12 @@ export function IosDynamicIsland({
                             hit={
                                 compactMusic ? (
                                     <button
-                                        ref={hit}
+                                        ref={hitRef}
                                         type="button"
                                         className="ani-island-hit"
                                         data-island-expand=""
                                         aria-label={`Now Playing, ${track0.title} by ${track0.artist}. Expand`}
                                         onClick={expand}
-                                        onPointerDown={() => {
-                                            cancelPress()
-                                            press.current = setTimeout(
-                                                expand,
-                                                LONG_PRESS_MS
-                                            )
-                                        }}
-                                        onPointerUp={cancelPress}
-                                        onPointerLeave={cancelPress}
-                                        onPointerCancel={cancelPress}
                                     />
                                 ) : null
                             }

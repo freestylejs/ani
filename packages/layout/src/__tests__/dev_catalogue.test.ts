@@ -500,7 +500,7 @@ describe('development warning catalogue: the registry', () => {
         const rows = loadRegistry().map((row) => row.code)
         expect([...rows].sort()).toEqual([...unionCodes()].sort())
         expect(new Set(rows).size).toBe(rows.length)
-        expect(unionCodes()).toHaveLength(24)
+        expect(unionCodes()).toHaveLength(30)
     })
 
     it('registers literal, development-only text for every row', () => {

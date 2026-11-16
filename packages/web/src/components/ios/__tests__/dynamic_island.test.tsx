@@ -4,9 +4,15 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../core/src/testing/index'
 import {
+    pointerEvent,
+    stubPointerCapture,
+} from '../../../../../gesture/src/__tests__/pointer'
+import {
     IosDynamicIsland,
     type IosDynamicIslandActivity,
 } from '../ios_dynamic_island'
+
+stubPointerCapture()
 
 let host: HTMLDivElement
 let root: Root
@@ -237,27 +243,51 @@ it('tapping outside the expanded music card collapses it', async () => {
     expect(q('[data-island-scrim]')).toBeNull()
 })
 
-it('long-press expands the compact music island and leaves no timer behind', async () => {
+it.each([
+    'touch',
+    'mouse',
+] as const)('%s: long-press expands the compact music island and leaves no timer behind', async (kind) => {
     vi.useFakeTimers()
     const mc = createManualClock({ reducedMotion: true })
     await render(<IosDynamicIsland clock={mc.clock} defaultActivity="music" />)
     const expand = q<HTMLButtonElement>('[data-island-expand]')!
+    const send = (type: string, x: number, time: number) =>
+        expand.dispatchEvent(pointerEvent(type, x, 10, time, { kind }))
+    const idle = vi.getTimerCount()
     await act(async () => {
-        expand.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+        send('pointerdown', 10, 0)
     })
+    expect(vi.getTimerCount()).toBe(idle + 1)
     await act(async () => {
         vi.advanceTimersByTime(200)
     })
     expect(shape()).toBe('music')
     // releasing early cancels the press
     await act(async () => {
-        expand.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }))
+        send('pointerup', 10, 200)
+    })
+    expect(vi.getTimerCount()).toBe(idle)
+    await act(async () => {
+        vi.advanceTimersByTime(1000)
+    })
+    expect(shape()).toBe('music')
+    // moving past the hold's allowable movement (10 px) cancels it too
+    await act(async () => {
+        send('pointerdown', 10, 1300)
+        send('pointermove', 30, 1316)
         vi.advanceTimersByTime(1000)
     })
     expect(shape()).toBe('music')
     await act(async () => {
-        expand.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
-        vi.advanceTimersByTime(500)
+        send('pointerup', 30, 2400)
+    })
+    await act(async () => {
+        send('pointerdown', 10, 2500)
+        vi.advanceTimersByTime(449)
+    })
+    expect(shape()).toBe('music')
+    await act(async () => {
+        vi.advanceTimersByTime(1)
     })
     await settle(mc)
     expect(shape()).toBe('music-expanded')

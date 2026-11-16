@@ -8,7 +8,13 @@ import test from 'node:test'
 import { readBaseline, runGit } from './baseline.ts'
 import { type Budget, entryFor, evaluate, ratchetProblems } from './budget.ts'
 import { injected } from './check.ts'
-import { measure, REPO_ROOT, SCENARIOS, type Size } from './measure.ts'
+import {
+    bundleText,
+    measure,
+    REPO_ROOT,
+    SCENARIOS,
+    type Size,
+} from './measure.ts'
 
 const budget = JSON.parse(
     readFileSync(join(REPO_ROOT, 'bench/size/budget.json'), 'utf8')
@@ -32,6 +38,8 @@ test('the real-consumer entries (O4) and the gesture entries (4.A) are budgeted'
         'core-raf-minimal',
         'everything',
         'gesture',
+        'gesture-pan',
+        'gesture-scroll',
         'layout',
         'react-gesture',
         'react-layout',
@@ -40,6 +48,28 @@ test('the real-consumer entries (O4) and the gesture entries (4.A) are budgeted'
         Object.keys(budget).sort(),
         SCENARIOS.map((s) => s.name).sort()
     )
+})
+
+test('a Pan-only consumer bundles no other recognizer (G-11.2, sideEffects: false)', async () => {
+    const pan = SCENARIOS.find((s) => s.name === 'gesture-pan')
+    assert.ok(pan)
+    const text = await bundleText(pan)
+    // option-validation text that only Tap and LongPress carry survives minification
+    assert.doesNotMatch(text, /onRecognize must be a function/)
+    assert.doesNotMatch(text, /native must be 'suppress' or 'keep'/)
+    // only the Pinch/Rotation two-pointer helper measures an angle
+    assert.doesNotMatch(text, /atan2/)
+    // only ScrollModel validates a pair of bounds
+    assert.doesNotMatch(text, /min must not exceed max/)
+    const scroll = SCENARIOS.find((s) => s.name === 'gesture-scroll')
+    assert.ok(scroll)
+    assert.match(await bundleText(scroll), /min must not exceed max/)
+    // the full entry does carry them, so the probes are live
+    const all = SCENARIOS.find((s) => s.name === 'gesture')
+    assert.ok(all)
+    const full = await bundleText(all)
+    assert.match(full, /native must be 'suppress' or 'keep'/)
+    assert.match(full, /atan2/)
 })
 
 test('every entry fits its gzip and brotli budget', async () => {

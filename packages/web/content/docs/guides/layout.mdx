@@ -656,39 +656,51 @@ const result = await take.release({ x: 0, y: 900 }) // px/s; default 0
 ```
 
 ```tsx
+import type { LayoutDriveHandle } from '@freestylejs/ani-layout'
+import { type GestureEvent, usePan } from '@freestylejs/ani-react/gesture'
 import { useLayout, useLayoutDrive } from '@freestylejs/ani-react/layout'
+import { useCallback, useRef } from 'react'
 
 function Card() {
-    const ref = useLayout<HTMLDivElement>()
     const drive = useLayoutDrive()
-    return (
-        <div
-            ref={ref}
-            onPointerDown={(event) => {
-                const element = event.currentTarget
-                const handle = drive.take(element)
-                const origin = { x: event.clientX, y: event.clientY }
-                const move = (e: PointerEvent) =>
-                    handle.move({ x: e.clientX - origin.x, y: e.clientY - origin.y })
-                const end = () => {
-                    window.removeEventListener('pointermove', move)
-                    window.removeEventListener('pointerup', end)
-                    handle.release()
-                }
-                window.addEventListener('pointermove', move)
-                window.addEventListener('pointerup', end)
-            }}
-        />
+    const card = useRef<HTMLDivElement | null>(null)
+    const held = useRef<LayoutDriveHandle | null>(null)
+    const follow = (event: GestureEvent) => held.current?.move(event.translation)
+    const handBack = () => {
+        void held.current?.cancel()
+        held.current = null
+    }
+    const pan = usePan({
+        // touch-down catches the card where it is drawn
+        onPress: () => {
+            if (card.current) held.current = drive.take(card.current)
+        },
+        onBegin: follow,
+        onChange: follow,
+        onEnd: (event) => {
+            void held.current?.release(event.velocity)
+            held.current = null
+        },
+        onCancel: handBack,
+        onFail: handBack,
+    })
+    const bind = useCallback(
+        (element: HTMLDivElement | null) => {
+            card.current = element
+            pan.attach(element)
+        },
+        [pan]
     )
+    const ref = useLayout<HTMLDivElement>({ ref: bind })
+    return <div ref={ref} />
 }
 ```
 
-The example is only the wiring. Pointer capture, `pointerId`, velocity estimation and cancel reasons
-belong to the gesture, `@freestylejs/ani-gesture` (a framework-agnostic pointer session and a
-numbers-only velocity estimator, with a keyboard hook; the React hook is
-`@freestylejs/ani-react/gesture`) or to your own pointer code. Your component owns `touch-action`,
-key bindings and announcements, and maps the gesture's callbacks to `take`, `move`, `release` and
-`cancel()`; `pointercancel` and `lostpointercapture` must end in `cancel()`.
+The example is only the wiring. The pointer, its capture, its velocity, `touch-action` and the
+cancel reasons belong to the gesture, `@freestylejs/ani-gesture` (the recognizers; the React hooks
+are `@freestylejs/ani-react/gesture`) or to your own pointer code. Your component owns key bindings
+and announcements, and maps the gesture's callbacks to `take`, `move`, `release` and `cancel()`;
+a cancelled or failed gesture must end in `cancel()`.
 
 -   **Completion.** `release()` and `cancel()` return a promise that resolves once and never
     rejects: `'ended'` when the landing settled at the layout (or landed at once under reduced
@@ -761,8 +773,8 @@ key bindings and announcements, and maps the gesture's callbacks to `take`, `mov
 `useLayoutDrive()` returns a dispatcher for the same port. Its `take(element)` routes to the live
 `LayoutGroup` that owns the registered element, otherwise to the implicit root of its document, and
 throws `ANI_INVALID_OPTIONS` when no scope owns it. A StrictMode same-task ref detach and re-attach
-preserves a live hold, just as it preserves registration. The gesture maps `pointercancel`
-and `lostpointercapture` to `cancel()`, so a cancelled gesture never becomes a release; a
+preserves a live hold, just as it preserves registration. The gesture maps its cancel and failure
+to `cancel()`, so a cancelled gesture never becomes a release; a
 box-preserving 180° rotation/zoom shares the documented support residual risk above. `dispose()`,
 abort and the kill switch remove the scope's scroll listeners and clock subscription;
 `setMode('animate')` re-arms them so a later handoff still sees an active scroll. Pointer capture
@@ -895,8 +907,8 @@ Invalid options (an unknown key, a negative duration, an anchor outside 0–1, a
 
 -   The default `'raf'` layout engine runs on the main thread, on Ani's clock, so it does not advance on screen while the main thread is blocked. The optional [WAAPI engine](#compositor-engine) is the gated compositor-smooth exception.
 -   The drive seam ([Direct manipulation](#direct-manipulation)) is layout's side only: pointer
-    capture, `pointerId`, velocity estimation and cancel reasons belong to the gesture
-    (`@freestylejs/ani-gesture` or your own pointer code); `touch-action`, key bindings and announcements
+    capture, `pointerId`, velocity estimation, `touch-action` and cancel reasons belong to the
+    gesture (`@freestylejs/ani-gesture` or your own pointer code); key bindings and announcements
     are your component's. A re-render during a track is not a drive hold.
 -   Capture reads the DOM during render. These are reads only, but when styles changed since the last layout they force one.
 -   A change that renders no participant, `LayoutGroup`, `AnimatePresence` or `useLayoutTrigger()` caller does not animate (see [When a change animates](#when-a-change-animates)).

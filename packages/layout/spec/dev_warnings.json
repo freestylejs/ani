@@ -198,5 +198,41 @@
         "fragments": [
             "update took more than 100ms; load data before starting the transition."
         ]
+    },
+    {
+        "code": "ANI_DEV_GESTURE_DUPLICATE_COPY",
+        "package": "react",
+        "subject": "document",
+        "fragments": ["copies of @freestylejs/ani-gesture run on this page"]
+    },
+    {
+        "code": "ANI_DEV_GESTURE_CAPTURE_REFUSED",
+        "package": "react",
+        "subject": "document and participant",
+        "fragments": ["The browser refused pointer capture"]
+    },
+    {
+        "code": "ANI_DEV_GESTURE_TOUCH_ACTION",
+        "package": "react",
+        "subject": "document and participant",
+        "fragments": ["is less restrictive than its gestures need"]
+    },
+    {
+        "code": "ANI_DEV_GESTURE_BROWSER_CANCEL",
+        "package": "react",
+        "subject": "document and participant",
+        "fragments": ["The browser took a touch from"]
+    },
+    {
+        "code": "ANI_DEV_GESTURE_SLOP_ORDER",
+        "package": "react",
+        "subject": "document and participant",
+        "fragments": ["is smaller than a Pan slop"]
+    },
+    {
+        "code": "ANI_DEV_GESTURE_NATIVE_UI",
+        "package": "react",
+        "subject": "document and participant",
+        "fragments": ["A LongPress cannot suppress"]
     }
 ]

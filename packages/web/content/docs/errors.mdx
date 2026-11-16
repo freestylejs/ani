@@ -150,6 +150,14 @@ const clock = a.createClock({
 });
 ```
 
+## ANI_GESTURE_INVALID_OPTIONS
+
+Thrown by `@freestylejs/ani-gesture` as a `RangeError` whose `code` is `ANI_GESTURE_INVALID_OPTIONS`: a kinematic function received a non-finite argument or one outside its domain (a deceleration rate outside (0, 1), a non-positive rubber-band limit, a negative elapsed time, an empty snap list), or a recognizer's constructor or `update()` received an invalid option (`taps: 0`, a negative slop, `duration <= 0`, `maxPointers < 1`, a handler that is not a function). The gesture package depends on no other Ani package, so this error is a native `RangeError` with a `code`, not an `AniError`: check `error.code`. Nothing changed when it was thrown.
+
+## ANI_GESTURE_RELATION_CYCLE
+
+Thrown by `@freestylejs/ani-gesture` as a `RangeError` whose `code` is `ANI_GESTURE_RELATION_CYCLE`: `requireFailureOf` would make a recognizer wait, directly or through others, for its own failure, so none of them could ever begin. Remove one link of the cycle. The options were not changed.
+
 ## ANI_DEV_CONFLICTING_WRITERS
 
 **Development builds only.** Two different bindings (from any timelines, groups, followers or state machines, through `bind` or `bindAt`) wrote the same CSS property of the same element. The write of the frame's last writer wins, so the property may flicker between the two animations. The warning names the property and is emitted once per element and property.
@@ -255,3 +263,26 @@ Stop using the object after disposing it, or remove the call. Production builds 
 
 **Development builds only.** The `update` callback of `viewTransition` took more than 100 ms. The browser freezes the page during the update, so the user saw a frozen frame for that long. Load data before starting the transition and keep the update a synchronous DOM change. Printed once per update callback.
 
+## ANI_DEV_GESTURE_DUPLICATE_COPY
+
+**Development builds only.** Two copies of `@freestylejs/ani-gesture` run on one page (usually two versions bundled by different dependencies). Each copy has its own tracker and arena, so their recognizers do not arbitrate with each other: a Pan from one copy and a Tap from the other can both claim one finger. Deduplicate the package (one version in the lockfile). Nothing is blocked. Printed once per page.
+
+## ANI_DEV_GESTURE_CAPTURE_REFUSED
+
+**Development builds only.** A recognizer began and the browser refused `setPointerCapture` for its pointer with an error other than `NotFoundError`. The gesture continues on the document's event stream, but events no longer reach its element first, and a `lostpointercapture` cannot end it. Printed once per page and element.
+
+## ANI_DEV_GESTURE_TOUCH_ACTION
+
+**Development builds only.** A gesture's element declares a `touch-action` less restrictive than its recognizers need (for example `pan-y` on a free Pan, which needs `none`), or a scroll container between the touched element and the gesture's element allows native panning. The browser decides who owns a touch at its start, using the intersection of `touch-action` up to the nearest scroll container, so it can take the touch with a `pointercancel`. Remove the author value so the library writes the derived one, or set `touch-action: none` on that scroll container and drive its scroll from the gesture (ARCHITECTURE G-7.5). Printed once per page and element.
+
+## ANI_DEV_GESTURE_BROWSER_CANCEL
+
+**Development builds only.** The browser cancelled a touch (`pointercancel`) that a dragging recognizer needed, on an axis whose native panning the `touch-action` in force had reserved to script. That should not happen: check for a scroll container, a late stylesheet, or a `touch-action` changed after the touch started. A vertical page scroll taken from a horizontal Pan under `pan-y` is expected and reports nothing. Printed once per page and element.
+
+## ANI_DEV_GESTURE_SLOP_ORDER
+
+**Development builds only.** A Tap and a Pan take part in one pointer, and the Tap's slop is smaller than the Pan's for that pointer type. A movement between the two slops then fails the Tap and does not yet begin the Pan, so the press does nothing. Keep each Tap's slop at least every Pan's (the defaults do). Printed once per page and Tap element.
+
+## ANI_DEV_GESTURE_NATIVE_UI
+
+**Development builds only.** A `LongPress` with `native: 'suppress'` is attached to an element whose own CSS sets `-webkit-touch-callout`, `-webkit-user-select` or `user-select` to a value other than `none` or the default (`auto`, or `text`, which WebKit reports as its default). The library never writes over an author's value, so the native callout or text selection can still appear during the hold. Remove that value, or pass `native: 'keep'` to keep the native behaviour on purpose. Printed once per page and element.

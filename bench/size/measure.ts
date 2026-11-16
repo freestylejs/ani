@@ -52,18 +52,31 @@ export const SCENARIOS: readonly SizeScenario[] = [
         entry: use('useAni, useTimeline', '@freestylejs/ani-react'),
     },
     {
+        name: 'gesture-pan',
+        description: 'Pan from ani-gesture (a Pan-only consumer)',
+        entry: use('Pan', '@freestylejs/ani-gesture'),
+    },
+    {
         name: 'gesture',
         description:
-            'createPointerSession, createVelocityEstimator from ani-gesture',
+            'every recognizer, PointerTracker and the kinematics from ani-gesture',
         entry: use(
-            'createPointerSession, createVelocityEstimator',
+            'Pan, Tap, LongPress, Pinch, Rotation, PointerTracker, createVelocityEstimator, project, snapTarget, decayPosition, rubberBand',
             '@freestylejs/ani-gesture'
         ),
     },
     {
+        name: 'gesture-scroll',
+        description: 'ScrollModel alone from ani-gesture (a scroller binding)',
+        entry: use('ScrollModel', '@freestylejs/ani-gesture'),
+    },
+    {
         name: 'react-gesture',
-        description: 'usePointerDrag from @freestylejs/ani-react/gesture',
-        entry: use('usePointerDrag', '@freestylejs/ani-react/gesture'),
+        description: 'every hook of @freestylejs/ani-react/gesture',
+        entry: use(
+            'usePan, useTap, useLongPress, usePinch, useRotation',
+            '@freestylejs/ani-react/gesture'
+        ),
     },
     {
         name: 'everything',

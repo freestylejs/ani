@@ -1,14 +1,12 @@
 'use client'
 
 import { physics } from '@freestylejs/ani-core'
-import { rubberBand } from '@freestylejs/ani-gesture'
 import type {
     LayoutDriveHandle,
     LayoutDriveResult,
     LayoutMotion,
 } from '@freestylejs/ani-layout'
 import { useFollow } from '@freestylejs/ani-react'
-import { usePointerDrag } from '@freestylejs/ani-react/gesture'
 import {
     LayoutGroup,
     useLayout,
@@ -19,13 +17,19 @@ import {
     type CSSProperties,
     type KeyboardEvent as ReactKeyboardEvent,
     type ReactNode,
-    type PointerEvent as ReactPointerEvent,
     useCallback,
     useId,
     useRef,
     useState,
 } from 'react'
 import { Glyph, type GlyphName, IosDevice } from './device'
+import {
+    DetentSheetAxis,
+    NATIVE_SCROLLER_CLASS,
+    NATIVE_SCROLLER_CSS,
+    SheetListBinding,
+    type SheetPress,
+} from './scroll_binding'
 import { BASE_CSS, type IosMotionProps, useCommitEffect } from './shared'
 
 export type MapsDetent = 'collapsed' | 'medium' | 'large'
@@ -126,6 +130,83 @@ export const MAPS_PLACES: readonly MapsPlace[] = [
         hours: 'Open 24 hours',
         address: 'San Francisco, CA',
     },
+    {
+        id: 'coit',
+        name: 'Coit Tower',
+        kind: 'Landmark',
+        distance: '1.2 mi',
+        glyph: 'flag',
+        color: '#ff9f0a',
+        rating: '4.5',
+        hours: 'Open · Closes 6 PM',
+        address: '1 Telegraph Hill Blvd',
+    },
+    {
+        id: 'library',
+        name: 'Main Library',
+        kind: 'Library',
+        distance: '0.8 mi',
+        glyph: 'info',
+        color: '#5e5ce6',
+        rating: '4.3',
+        hours: 'Open · Closes 8 PM',
+        address: '100 Larkin St, San Francisco',
+    },
+    {
+        id: 'dolores',
+        name: 'Dolores Park',
+        kind: 'Park',
+        distance: '2.0 mi',
+        glyph: 'location',
+        color: '#34c759',
+        rating: '4.7',
+        hours: 'Open · Closes 10 PM',
+        address: 'Dolores St & 19th St',
+    },
+    {
+        id: 'chinatown',
+        name: 'Dragon Gate',
+        kind: 'Landmark',
+        distance: '0.7 mi',
+        glyph: 'star',
+        color: '#ff453a',
+        rating: '4.4',
+        hours: 'Open 24 hours',
+        address: 'Grant Ave & Bush St',
+    },
+    {
+        id: 'station',
+        name: 'Caltrain Station',
+        kind: 'Train Station',
+        distance: '1.5 mi',
+        glyph: 'car',
+        color: '#8e8e93',
+        rating: '4.0',
+        hours: 'Open · Closes 1 AM',
+        address: '700 4th St, San Francisco',
+    },
+    {
+        id: 'palace',
+        name: 'Palace of Fine Arts',
+        kind: 'Landmark',
+        distance: '3.4 mi',
+        glyph: 'pin',
+        color: '#bf5af2',
+        rating: '4.8',
+        hours: 'Open 24 hours',
+        address: '3601 Lyon St, San Francisco',
+    },
+    {
+        id: 'crissy',
+        name: 'Crissy Field',
+        kind: 'Beach',
+        distance: '4.1 mi',
+        glyph: 'walk',
+        color: '#64d2ff',
+        rating: '4.7',
+        hours: 'Open 24 hours',
+        address: '1199 E Beach, San Francisco',
+    },
 ]
 
 /** Sheet spring: critically damped like the native sheet, ~0.5 s perceptual. */
@@ -139,8 +220,6 @@ const SHADE_SPRING = {
     ...physics.springConstants({ duration: SHEET_DURATION }),
     tolerance: 0.05,
 }
-/** UIScrollView's normal deceleration rate, used to project a flick. */
-const PROJECTION = 0.998 / (1 - 0.998) / 1000
 
 const CSS = `${BASE_CSS}
 .ani-ios.ani-ios-maps{position:absolute;inset:0;overflow:hidden;background:#f2efe9;color:#000;container-type:size;--top-large:56px;--top-medium:calc(100cqh * .5);--top-collapsed:calc(100cqh - 118px)}
@@ -153,7 +232,8 @@ const CSS = `${BASE_CSS}
 .ani-ios-maps-user::after{content:"";position:absolute;inset:-14px;border-radius:50%;background:#0a84ff33;animation:ani-ios-maps-pulse 2.4s ease-out infinite}
 @keyframes ani-ios-maps-pulse{from{transform:scale(.4);opacity:1}to{transform:scale(1.4);opacity:0}}
 .ani-ios-maps-pin{position:absolute;width:30px;height:30px;margin:-30px 0 0 -15px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--pin);box-shadow:0 2px 6px #0004;border:2px solid #fff;pointer-events:none}
-.ani-ios-sheet{position:absolute;left:0;right:0;height:calc(100cqh - var(--top-large));border-radius:14px 14px 0 0;background:#f9f9f9f2;backdrop-filter:blur(30px) saturate(1.6);-webkit-backdrop-filter:blur(30px) saturate(1.6);box-shadow:0 -1px 0 #0000000d,0 -8px 30px #0000001f;display:flex;flex-direction:column;touch-action:none;overscroll-behavior:contain}
+${NATIVE_SCROLLER_CSS}
+.ani-ios-sheet{position:absolute;left:0;right:0;height:calc(100cqh - var(--top-large));border-radius:14px 14px 0 0;background:#f9f9f9f2;backdrop-filter:blur(30px) saturate(1.6);-webkit-backdrop-filter:blur(30px) saturate(1.6);box-shadow:0 -1px 0 #0000000d,0 -8px 30px #0000001f;display:flex;flex-direction:column}
 .ani-ios-sheet[data-detent="large"]{top:var(--top-large)}
 .ani-ios-sheet[data-detent="medium"]{top:var(--top-medium)}
 .ani-ios-sheet[data-detent="collapsed"]{top:var(--top-collapsed)}
@@ -164,10 +244,12 @@ const CSS = `${BASE_CSS}
 .ani-ios-sheet-grabber{display:block;width:36px;height:5px;margin:0 auto 10px;border:0;padding:0;border-radius:3px;background:#3c3c4352;cursor:pointer}
 .ani-ios-sheet-grabber:focus-visible{outline-offset:3px}
 .ani-ios-sheet-search{display:flex;align-items:center;gap:6px;height:38px;padding:0 10px;border-radius:10px;background:#7676801f;color:#3c3c4399;font-size:17px}
-.ani-ios-sheet-search span{flex:1}
+.ani-ios-sheet-search input{flex:1;min-width:0;height:100%;padding:0;border:0;background:none;color:#000;font:inherit;outline:none;-webkit-appearance:none;appearance:none}
+.ani-ios-sheet-search input::placeholder{color:#3c3c4399}
+.ani-ios-sheet-search:focus-within{box-shadow:0 0 0 2px #0a84ff80}
 .ani-ios-sheet-avatar{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#ff9f0a,#ff375f);color:#fff;display:grid;place-items:center;font-size:12px;font-weight:700}
-.ani-ios-sheet-body{flex:1;min-height:0;overflow:hidden;padding:0 16px 40px}
-.ani-ios-sheet[data-detent="large"] .ani-ios-sheet-body{overflow-y:auto;scrollbar-width:none}
+.ani-ios-sheet-body{flex:1;min-height:0;scrollbar-width:none}
+.ani-ios-sheet-content{padding:0 16px 40px}
 .ani-ios-sheet-section{margin:8px 0 6px;font-size:20px;font-weight:700;letter-spacing:-.3px;display:flex;justify-content:space-between;align-items:baseline}
 .ani-ios-sheet-section small{font-size:15px;font-weight:400;color:#0a84ff}
 .ani-ios-sheet-favs{display:flex;gap:14px;padding:6px 2px 14px}
@@ -264,16 +346,89 @@ function MapArt() {
     )
 }
 
-interface SheetDrag {
-    handle: LayoutDriveHandle
-    startTop: number
+/** What a press on a sheet reads of its latest props. */
+interface SheetLive {
+    readonly drive: ReturnType<typeof useLayoutDrive>
+    readonly detents: readonly (MapsDetent | 'hidden')[]
+    readonly onDetent: (detent: MapsDetent | 'hidden', velocity: number) => void
+    readonly onDismiss?: (() => void) | undefined
+    readonly onLanding?:
+        | ((
+              detent: MapsDetent | 'hidden',
+              landing: Promise<LayoutDriveResult>
+          ) => void)
+        | undefined
+    readonly shade?: { jump(top: number): void } | undefined
 }
 
+const DETENT_ORDER = ['large', 'medium', 'collapsed', 'hidden'] as const
+
 /**
- * One detented sheet. Its top is real CSS (`data-detent`), so the sheet is a
- * position-only layout participant: a detent change is one layout flush. A
- * drag holds it through the drive; the release picks the detent from the
- * projected position and hands the finger's velocity to the layout spring.
+ * A press on a sheet (one layout read): the layout drive holds it where it
+ * is drawn, and its detents become offsets below the top one. A refused take
+ * (for example under an unsupported ancestor) returns `null`: the binding
+ * declines the press, so the touch moves nothing (D-G42).
+ */
+function pressSheet(sheet: HTMLElement, live: SheetLive): SheetPress | null {
+    const stage = sheet.parentElement
+    if (!stage) return null
+    let handle: LayoutDriveHandle
+    try {
+        handle = live.drive.take(sheet)
+    } catch {
+        return null
+    }
+    const tops = detentTops(stage.clientHeight)
+    const names = DETENT_ORDER.filter(
+        (d) => live.detents.includes(d) && (d !== 'hidden' || live.onDismiss)
+    )
+    const top =
+        sheet.getBoundingClientRect().top - stage.getBoundingClientRect().top
+    const start = top - tops.large
+    return {
+        offset: start,
+        detents: names.map((name) => tops[name] - tops.large),
+        hold: {
+            move(offset) {
+                handle.move({ x: 0, y: offset - start })
+                live.shade?.jump(tops.large + offset)
+            },
+            land(index, velocity, from) {
+                let name: MapsDetent | 'hidden' = names[index]!
+                // a flick down past the lowest detent dismisses a sheet that
+                // can be dismissed; a slow one stops at medium
+                if (
+                    name === 'hidden' &&
+                    !(
+                        velocity > DISMISS_FLICK ||
+                        tops.large + from > tops.medium + DISMISS_REACH
+                    )
+                )
+                    name = 'medium'
+                live.onDetent(name, velocity)
+                // the flush inside onDetent already moved the sheet; the
+                // release lands there with the finger's velocity
+                live.onLanding?.(name, handle.release({ x: 0, y: velocity }))
+                return tops[name] - tops.large
+            },
+            cancel: () => handle.cancel(),
+        },
+    }
+}
+
+/** A dismissible sheet flicked down faster than this (px/s) is dismissed. */
+const DISMISS_FLICK = 400
+/** A dismissible sheet dragged this far (px) below medium is dismissed. */
+const DISMISS_REACH = 80
+
+/**
+ * One detented sheet over a real native scroller (G-7.5). Its top is real
+ * CSS (`data-detent`), so the sheet is a position-only layout participant: a
+ * detent change is one layout flush. One axis-free Pan on the sheet hands
+ * the finger to the sheet and its list in the G-7.2 order
+ * (`SheetListBinding`); the layout drive holds the sheet's share, and the
+ * lift lands it on the detent projected with the scroll deceleration
+ * (D-G50), with the finger's velocity entering the layout spring.
  */
 function Sheet({
     detent,
@@ -287,19 +442,8 @@ function Sheet({
     children,
     head,
     sheetRef,
-}: {
+}: Omit<SheetLive, 'drive'> & {
     detent: PlaceDetent | MapsDetent
-    detents: readonly (MapsDetent | 'hidden')[]
-    onDetent: (detent: MapsDetent | 'hidden', velocity: number) => void
-    onDismiss?: (() => void) | undefined
-    /** A drag's release: how the held sheet's landing at `detent` ended. */
-    onLanding?:
-        | ((
-              detent: MapsDetent | 'hidden',
-              landing: Promise<LayoutDriveResult>
-          ) => void)
-        | undefined
-    shade?: { jump(top: number): void } | undefined
     label: string
     className?: string
     children: ReactNode
@@ -307,98 +451,46 @@ function Sheet({
     sheetRef?: ((element: HTMLElement | null) => void) | undefined
 }) {
     const drive = useLayoutDrive()
-    const element = useRef<HTMLDivElement | null>(null)
+    const element = useRef<HTMLElement | null>(null)
+    const scroller = useRef<HTMLDivElement | null>(null)
+    const content = useRef<HTMLDivElement | null>(null)
     const merged = useCallback(
-        (node: HTMLDivElement | null) => {
+        (node: HTMLElement | null) => {
             element.current = node
             sheetRef?.(node)
         },
         [sheetRef]
     )
-    const ref = useLayout<HTMLDivElement>({ layout: 'position', ref: merged })
-    const drag = useRef<SheetDrag | null>(null)
-    const tops = () => detentTops(element.current!.parentElement!.clientHeight)
-    const resting = (name: MapsDetent | 'hidden' | PlaceDetent) => tops()[name]
-    const settle = (state: SheetDrag, velocity: number, top: number) => {
-        // iOS projects the release with the scroll deceleration rate, then
-        // takes the nearest detent; a fast flick down past the lowest
-        // detent dismisses a sheet that can be dismissed.
-        const projected = top + velocity * PROJECTION
-        const candidates = detents.filter((d) => d !== 'hidden' || onDismiss)
-        let best = candidates[0]!
-        for (const d of candidates) {
-            if (
-                Math.abs(resting(d) - projected) <
-                Math.abs(resting(best) - projected)
-            )
-                best = d
-        }
-        if (
-            best === 'hidden' &&
-            !(velocity > 400 || top > resting('medium') + 80)
-        ) {
-            best = 'medium'
-        }
-        onDetent(best, velocity)
-        // the flush inside onDetent already moved A; the release lands there
-        onLanding?.(best, state.handle.release({ x: 0, y: velocity }))
-    }
-    const gesture = usePointerDrag({
-        axis: 'y',
-        onStart() {
-            const el = element.current
-            if (!el) return false
-            const body = el.querySelector<HTMLElement>('[data-sheet-body]')
-            if (body && body.scrollTop > 0) return false
-            try {
-                drag.current = {
-                    handle: drive.take(el),
-                    startTop:
-                        el.getBoundingClientRect().top -
-                        el.parentElement!.getBoundingClientRect().top,
-                }
-            } catch {
-                return false
-            }
-        },
-        onMove(frame) {
-            const state = drag.current
-            if (!state) return
-            const t = tops()
-            const raw = state.startTop + frame.dy
-            const top =
-                raw < t.large
-                    ? t.large - rubberBand(t.large - raw, 70)
-                    : !onDismiss && raw > t.collapsed
-                      ? t.collapsed + rubberBand(raw - t.collapsed, 70)
-                      : raw
-            state.handle.move({ x: 0, y: top - state.startTop })
-            shade?.jump(top)
-        },
-        onEnd(frame) {
-            const state = drag.current
-            drag.current = null
-            if (!state) return
-            if (frame.distance < 6) {
-                state.handle.cancel()
-                return
-            }
-            const el = element.current!
-            const top =
-                el.getBoundingClientRect().top -
-                el.parentElement!.getBoundingClientRect().top
-            settle(state, frame.velocity.y, top)
-        },
-        onCancel() {
-            const state = drag.current
-            drag.current = null
-            state?.handle.cancel()
-        },
+    const ref = useLayout<HTMLElement>({ layout: 'position', ref: merged })
+    // the binding outlives renders: a press reads the latest props
+    const live = useRef<SheetLive>({
+        drive,
+        detents,
+        onDetent,
+        onDismiss,
+        onLanding,
+        shade,
     })
-    const start = (event: ReactPointerEvent<HTMLElement>) => {
-        if ((event.target as Element).closest('button,a,input')) return
-        gesture.onPointerDown(event)
-    }
+    live.current = { drive, detents, onDetent, onDismiss, onLanding, shade }
+    useCommitEffect(() => {
+        const sheet = element.current
+        if (!sheet || !scroller.current || !content.current) return
+        const binding = new SheetListBinding({
+            sheet,
+            scroller: scroller.current,
+            content: content.current,
+            // text entry keeps its own pointer (caret, selection, loupe)
+            shouldReceive: (target) => !target.closest('input,textarea'),
+            sheetAxis: ({ size, createModel }) =>
+                new DetentSheetAxis({
+                    size,
+                    createModel,
+                    press: () => pressSheet(sheet, live.current),
+                }),
+        })
+        binding.attach()
+        return () => binding.detach()
+    }, [])
     const step = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
         const order = detents.filter((d) => d !== 'hidden')
         const at = order.indexOf(detent as MapsDetent)
@@ -416,11 +508,6 @@ function Sheet({
             className={`ani-ios-sheet ${className}`}
             data-detent={detent}
             aria-label={label}
-            onPointerDown={start}
-            onPointerMove={gesture.onPointerMove}
-            onPointerUp={gesture.onPointerUp}
-            onPointerCancel={gesture.onPointerCancel}
-            onLostPointerCapture={gesture.onLostPointerCapture}
         >
             <div className="ani-ios-sheet-head">
                 <button
@@ -437,8 +524,14 @@ function Sheet({
                 />
                 {head}
             </div>
-            <div className="ani-ios-sheet-body" data-sheet-body="">
-                {children}
+            <div
+                ref={scroller}
+                className={`ani-ios-sheet-body ${NATIVE_SCROLLER_CLASS}`}
+                data-sheet-body=""
+            >
+                <div ref={content} className="ani-ios-sheet-content">
+                    {children}
+                </div>
             </div>
         </section>
     )
@@ -451,6 +544,30 @@ function detentTops(height: number) {
         medium: height * 0.5,
         collapsed: height - 118,
         hidden: height,
+    }
+}
+
+/**
+ * The detent tops of the stage, without a layout read per frame: the height
+ * is read once, then kept by a `ResizeObserver` (the shade's resolver runs on
+ * every frame of the sheet).
+ */
+function useStageGeometry(root: { current: HTMLDivElement | null }) {
+    const height = useRef<number | null>(null)
+    useCommitEffect(() => {
+        const element = root.current
+        const Observer = element?.ownerDocument.defaultView?.ResizeObserver
+        if (!element || !Observer) return
+        const observer = new Observer(([entry]) => {
+            if (entry) height.current = entry.contentRect.height
+        })
+        observer.observe(element)
+        return () => observer.disconnect()
+    }, [root])
+    return () => {
+        if (height.current === null)
+            height.current = root.current?.clientHeight ?? null
+        return detentTops(height.current ?? 758)
     }
 }
 
@@ -478,7 +595,7 @@ export function IosMapsSheet({
     const [place, setPlace] = useState<MapsPlace | null>(null)
     const [placeDetent, setPlaceDetent] = useState<PlaceDetent>('hidden')
     const root = useRef<HTMLDivElement | null>(null)
-    const geometry = () => detentTops(root.current?.clientHeight ?? 758)
+    const geometry = useStageGeometry(root)
     const shade = useFollow(
         { top: 1e4 },
         {
@@ -509,7 +626,8 @@ export function IosMapsSheet({
                     geometry={geometry}
                     onDetent={(next) => {
                         setDetent(next)
-                        onDetentChange?.(next)
+                        // a landing on the detent it rests at is no change
+                        if (next !== detent) onDetentChange?.(next)
                     }}
                     onPlace={setPlace}
                     onPlaceDetent={setPlaceDetent}
@@ -555,8 +673,8 @@ function MapsScene({
         void shade.follower.set({ top }, { velocity: { top: velocity } })
     }
     const g = geometry
-    // StrictMode (development) replaces the follower once after mount: the
-    // pose goes onto whichever follower is current, so the effect keys on it
+    // the resting pose goes onto the current follower: a Suspense reveal
+    // re-creates it, so the effect keys on it
     useCommitEffect(() => {
         shade.follower.jump({ top: g()[place ? placeDetent : detent] })
     }, [shade.follower])
@@ -681,15 +799,20 @@ function MapsScene({
                 }}
                 label="Search sheet"
                 head={
-                    <div
-                        className="ani-ios-sheet-search"
-                        style={{ display: 'flex' }}
-                    >
+                    // a real search field: the sheet's Pan refuses it, and
+                    // focusing it raises the sheet, as in Apple Maps
+                    <label className="ani-ios-sheet-search">
                         <Glyph name="search" size={18} />
-                        <span>Search Maps</span>
+                        <input
+                            type="search"
+                            placeholder="Search Maps"
+                            aria-label="Search Maps"
+                            data-sheet-search=""
+                            onFocus={() => mainDetent('large', 0)}
+                        />
                         <Glyph name="mic" size={18} />
                         <i className="ani-ios-sheet-avatar">JA</i>
-                    </div>
+                    </label>
                 }
             >
                 <div className="ani-ios-sheet-section">

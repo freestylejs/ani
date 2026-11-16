@@ -1,8 +1,8 @@
 'use client'
 
-import { finiteClamp } from '@freestylejs/ani-gesture'
+import { finiteClamp, project } from '@freestylejs/ani-gesture'
 import { useFollow } from '@freestylejs/ani-react'
-import { usePointerDrag } from '@freestylejs/ani-react/gesture'
+import { type GestureEvent, usePan } from '@freestylejs/ani-react/gesture'
 import {
     type CSSProperties,
     type KeyboardEvent,
@@ -14,6 +14,7 @@ import {
     exposureBrightness,
     exposureDrag,
     exposureNotch,
+    RELEASE_RATE,
 } from './interaction_math'
 import {
     BASE_CSS,
@@ -79,6 +80,7 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
         null
     )
     const generation = useRef(0)
+    const pressed = useRef(false)
     const [pendingRelease, setPendingRelease] =
         useState<ControlledRelease | null>(null)
     const handledRelease = useRef<ControlledRelease | null>(null)
@@ -149,10 +151,69 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
         void motion.follower.set({ value: accepted, activity: 0 })
         announce()
     }
-    const drag = usePointerDrag({
-        disabled,
+    const move = ({ translation }: GestureEvent) => {
+        const presented = exposureDrag(
+            start.current.value,
+            -translation.x / start.current.pixelsPerStep
+        )
+        const semantic = finiteClamp(presented, -100, 100)
+        pendingDrag.current = { semantic, presented }
+        const accepted = control.request(semantic)
+        motion.follower.jump({
+            value:
+                props.value === undefined || accepted === semantic
+                    ? presented
+                    : accepted,
+            activity: 1,
+        })
+        announce()
+    }
+    /** A release at `dx` px from the press with `vx` px/s: snaps to a whole step. */
+    const release = (dx: number, vx: number) => {
+        pressed.current = false
+        const presented = exposureDrag(
+            start.current.value,
+            -dx / start.current.pixelsPerStep
+        )
+        const speed = -vx / start.current.pixelsPerStep
+        const target = Math.round(
+            finiteClamp(presented + project(speed, RELEASE_RATE), -100, 100)
+        )
+        pendingDrag.current = null
+        if (props.value === undefined) {
+            const accepted = control.request(target)
+            void motion.follower.set(
+                { value: accepted, activity: 0 },
+                {
+                    velocity: {
+                        value: releaseVelocity(accepted, speed),
+                        activity: 0,
+                    },
+                }
+            )
+        } else {
+            const release = {
+                target,
+                velocity: speed,
+                generation: ++generation.current,
+            }
+            // Callback return is not owner acceptance. Freeze this pose;
+            // one release-state update guarantees a commit even when the
+            // owner rejects the proposal without changing any prop.
+            motion.follower.jump(motion.follower.value)
+            control.request(target)
+            setPendingRelease(release)
+        }
+        announce()
+        control.commit(target)
+    }
+    const pan = usePan({
+        enabled: !disabled,
         axis: 'x',
-        onStart({ element }) {
+        onPress() {
+            const element = track.current
+            if (!element) return
+            pressed.current = true
             element.focus({ preventScroll: true })
             start.current = {
                 value: motion.follower.value.value,
@@ -164,73 +225,43 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
             generation.current++
             motion.follower.jump({ activity: 1 })
         },
-        onMove({ dx }) {
-            const presented = exposureDrag(
-                start.current.value,
-                -dx / start.current.pixelsPerStep
-            )
-            const semantic = finiteClamp(presented, -100, 100)
-            pendingDrag.current = { semantic, presented }
-            const accepted = control.request(semantic)
-            motion.follower.jump({
-                value:
-                    props.value === undefined || accepted === semantic
-                        ? presented
-                        : accepted,
-                activity: 1,
-            })
-            announce()
+        onBegin: move,
+        onChange: move,
+        onEnd({ translation, velocity }) {
+            release(translation.x, velocity.x)
         },
-        onEnd({ dx, velocity }) {
-            const presented = exposureDrag(
-                start.current.value,
-                -dx / start.current.pixelsPerStep
-            )
-            const speed = -velocity.x / start.current.pixelsPerStep
-            const target = Math.round(
-                finiteClamp(presented + speed * 0.12, -100, 100)
-            )
-            pendingDrag.current = null
-            if (props.value === undefined) {
-                const accepted = control.request(target)
-                void motion.follower.set(
-                    { value: accepted, activity: 0 },
-                    {
-                        velocity: {
-                            value: releaseVelocity(accepted, speed),
-                            activity: 0,
-                        },
-                    }
-                )
-            } else {
-                const release = {
-                    target,
-                    velocity: speed,
-                    generation: ++generation.current,
-                }
-                // Callback return is not owner acceptance. Freeze this pose;
-                // one release-state update guarantees a commit even when the
-                // owner rejects the proposal without changing any prop.
-                motion.follower.jump(motion.follower.value)
-                control.request(target)
-                setPendingRelease(release)
-            }
-            announce()
-            control.commit(target)
-        },
-        onCancel(_frame, reason) {
+        onCancel(_event, reason) {
+            pressed.current = false
             generation.current++
             pendingDrag.current = null
-            if (reason === 'unmount') return
-            if (reason === 'axis') {
+            if (reason !== 'unmount') set(start.current.accepted)
+        },
+        onFail(reason) {
+            if (!pressed.current) return
+            // A lift inside the slop releases in place.
+            if (reason === 'lifted') {
+                release(0, 0)
+                return
+            }
+            pressed.current = false
+            generation.current++
+            pendingDrag.current = null
+            // No move reached the value before recognition: only the
+            // activity recovers.
+            if (reason !== 'unmount')
                 void motion.follower.set({
                     value: start.current.accepted,
                     activity: 0,
                 })
-            } else set(start.current.accepted)
         },
     })
-    const { active, cancel, ...handlers } = drag
+    const trackRef = useCallback(
+        (element: HTMLDivElement | null) => {
+            track.current = element
+            pan.attach(element)
+        },
+        [pan]
+    )
     useCommitEffect(() => {
         const release =
             pendingRelease !== handledRelease.current &&
@@ -239,7 +270,7 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
                 : null
         if (release) handledRelease.current = release
         if (props.value !== undefined || release) {
-            if (active()) {
+            if (pressed.current) {
                 const pending = pendingDrag.current
                 const presented =
                     pending?.semantic === control.current.current
@@ -291,12 +322,12 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
                           : null
         if (event.key === 'Escape') {
             generation.current++
-            cancel()
+            pan.cancel()
             return
         }
         if (next === null) return
         event.preventDefault()
-        cancel()
+        pan.cancel()
         set(next)
         control.commit(next)
     }
@@ -327,7 +358,7 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
                     data-zero={initial.current === 0}
                     disabled={disabled}
                     onClick={() => {
-                        cancel()
+                        pan.cancel()
                         set(0)
                         control.commit(0)
                     }}
@@ -360,7 +391,7 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
                     <span ref={output}>{Math.round(initial.current)}</span>
                 </button>
                 <div
-                    ref={track}
+                    ref={trackRef}
                     className="ani-ios-exposure-track"
                     role="slider"
                     tabIndex={disabled ? -1 : 0}
@@ -370,7 +401,6 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
                     aria-valuenow={control.current.current}
                     aria-disabled={disabled}
                     onKeyDown={keyDown}
-                    {...handlers}
                 >
                     <div className="ani-ios-exposure-ticks" aria-hidden="true">
                         {TICKS.map((tick) => (

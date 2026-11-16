@@ -161,9 +161,9 @@ function Card() {
             ref={ref}
             onPointerDown={(event) => {
                 const handle = drive.take(event.currentTarget)
-                // your pointer code (usePointerDrag below) owns pointer
-                // capture, velocity and cancel reasons; your component owns
-                // touch-action, key bindings and announcements;
+                // your gesture (usePan below) owns pointer capture,
+                // velocity, touch-action and cancel reasons; your component
+                // owns key bindings and announcements;
                 // layout owns the held styles
                 void handle.release({ x: 0, y: 0 }).then((result) => {
                     // 'ended' | 'interrupted' | 'invalidated' | 'disposed'
@@ -221,49 +221,64 @@ the evidence contract and the bench commands.
 
 ## Pointer gestures
 
-`@freestylejs/ani-react/gesture` exports `usePointerDrag(handlers)`, the React form of
-`@freestylejs/ani-gesture`'s pointer gesture. It needs that optional peer (`^0.1.0`):
+`@freestylejs/ani-react/gesture` exports `usePan`, `useTap`, `useLongPress`, `usePinch` and `useRotation`, one hook per
+recognizer of `@freestylejs/ani-gesture`. It needs that optional peer (`^0.1.0`):
 
 ```sh
 npm install @freestylejs/ani-gesture
 ```
 
 ```tsx
-import { useRef } from 'react'
+import { useCallback, useRef } from 'react'
 import type { LayoutDriveHandle } from '@freestylejs/ani-layout'
 import { useLayout, useLayoutDrive } from '@freestylejs/ani-react/layout'
-import { usePointerDrag } from '@freestylejs/ani-react/gesture'
+import { type GestureEvent, usePan } from '@freestylejs/ani-react/gesture'
 
 function Card() {
-    const ref = useLayout<HTMLDivElement>()
     const drive = useLayoutDrive()
+    const card = useRef<HTMLDivElement | null>(null)
     const held = useRef<LayoutDriveHandle | null>(null)
-    const drag = usePointerDrag({
-        onStart: (frame) => void (held.current = drive.take(frame.element)),
-        onMove: (frame) => held.current?.move({ x: frame.dx, y: frame.dy }),
-        onEnd: (frame) => void held.current?.release(frame.velocity),
-        onCancel: () => void held.current?.cancel(),
+    const follow = (event: GestureEvent) => held.current?.move(event.translation)
+    const handBack = () => {
+        void held.current?.cancel()
+        held.current = null
+    }
+    const pan = usePan({
+        onPress: () => {
+            if (card.current) held.current = drive.take(card.current)
+        },
+        onBegin: follow,
+        onChange: follow,
+        onEnd: (event) => {
+            void held.current?.release(event.velocity)
+            held.current = null
+        },
+        onCancel: handBack,
+        onFail: handBack,
     })
-    return (
-        <div
-            ref={ref}
-            style={{ touchAction: 'none' }}
-            onPointerDown={drag.onPointerDown}
-            onPointerMove={drag.onPointerMove}
-            onPointerUp={drag.onPointerUp}
-            onPointerCancel={drag.onPointerCancel}
-            onLostPointerCapture={drag.onLostPointerCapture}
-        />
+    const bind = useCallback(
+        (element: HTMLDivElement | null) => {
+            card.current = element
+            pan.attach(element)
+        },
+        [pan]
     )
+    const ref = useLayout<HTMLDivElement>({ ref: bind })
+    return <div ref={ref} />
 }
 ```
 
-It returns stable bindings `{ active(), cancel(), onPointerDown, onPointerMove, onPointerUp,
-onPointerCancel, onLostPointerCapture }`; the handlers always read the latest render's callbacks.
-The handler options, frames, cancel reasons and the release-velocity contract are those of
-`@freestylejs/ani-gesture` (see its README). The hook adds the lifecycle: a live drag is cancelled
-with `'disabled'` when `disabled` becomes true, `'blur'` when the window blurs or the page is
-hidden, and `'unmount'` when the component unmounts.
+Each hook creates one recognizer on the first render and passes the latest options to it after
+every render, so handlers always see the latest props. The returned instance is stable:
+`ref={pan.attach}` is a valid callback ref, and React's `ref(null)` at unmount detaches it (a
+live gesture is cancelled with `'unmount'`). Relations are instances:
+`const double = useTap({ taps: 2 })` and `useTap({ requireFailureOf: [double] })`. Several
+recognizers on one element share one callback ref that calls each `attach`.
+
+The library writes `touch-action` for you (a free Pan needs `none`) unless your CSS declares one.
+Handlers, events, reasons, defaults and the velocity contract are those of
+`@freestylejs/ani-gesture` (see its README). In development, gesture diagnostics are printed as
+`ANI_DEV_GESTURE_*` warnings.
 
 ## Documentation
 

@@ -1,8 +1,8 @@
 'use client'
 
-import { finiteClamp } from '@freestylejs/ani-gesture'
+import { finiteClamp, project } from '@freestylejs/ani-gesture'
 import { useFollow } from '@freestylejs/ani-react'
-import { usePointerDrag } from '@freestylejs/ani-react/gesture'
+import { type GestureEvent, usePan } from '@freestylejs/ani-react/gesture'
 import {
     type KeyboardEvent,
     type ReactNode,
@@ -12,7 +12,7 @@ import {
     useState,
 } from 'react'
 import { Glyph, type GlyphName } from './device'
-import { swipeRelease } from './interaction_math'
+import { RELEASE_RATE, swipeRelease } from './interaction_math'
 import {
     ActionIcon,
     type ActionIconName,
@@ -168,7 +168,6 @@ export function IosSwipeActions({
     const left = useRef<HTMLDivElement | null>(null)
     const right = useRef<HTMLDivElement | null>(null)
     const start = useRef({ x: 0, width: 384 })
-    const suppressClick = useRef(false)
     const generation = useRef(0)
     const mounted = useRef(true)
     const [message, setMessage] = useState('')
@@ -178,13 +177,6 @@ export function IosSwipeActions({
             ...(clock !== undefined && { clock }),
             spring: { m: 1, k: 900, c: 80, tolerance: 0.01 },
         }
-    )
-    const ref = useCallback(
-        (next: HTMLDivElement | null) => {
-            surface.current = next
-            motion.ref(next)
-        },
-        [motion.ref]
     )
     const width = () => root.current?.clientWidth || 384
     const reveal = (side: 'left' | 'right') =>
@@ -256,92 +248,93 @@ export function IosSwipeActions({
                 close()
         })
     }
-    const drag = usePointerDrag({
-        disabled,
+    /** The surface position for a drag `dx` from the press; an empty side stays shut. */
+    const dragged = (dx: number) => {
+        const x = finiteClamp(
+            start.current.x + dx,
+            -start.current.width,
+            start.current.width
+        )
+        return (x > 0 && leftActions.length === 0) ||
+            (x < 0 && rightActions.length === 0)
+            ? 0
+            : x
+    }
+    const release = (dx: number, vx: number) => {
+        // The last pointer-up may be the only sample beyond a threshold.
+        // Release the actually reported position, not the last move frame.
+        const x = dragged(dx)
+        motion.follower.jump({ translateX: x })
+        const side = x + project(vx, RELEASE_RATE) > 0 ? 'left' : 'right'
+        const result = swipeRelease(x, vx, start.current.width, reveal(side))
+        if (result.action) {
+            // A full swipe belongs to the actually revealed side, even
+            // when the final sample predicts motion in the other direction.
+            const actions =
+                result.action === 'left' ? leftActions : rightActions
+            const primary = actions.find((action) => action.primary)
+            if (primary) {
+                activate(primary, result.action, true, vx)
+                return
+            }
+            open(result.action)
+            return
+        }
+        // A fling toward an unavailable side cannot reveal an empty
+        // surface. Zero only that forbidden direction's input velocity.
+        const incoming =
+            (vx < 0 && rightActions.length === 0) ||
+            (vx > 0 && leftActions.length === 0)
+                ? 0
+                : vx
+        void motion.follower.set(
+            { translateX: result.target },
+            { velocity: { translateX: incoming } }
+        )
+    }
+    const move = ({ translation }: GestureEvent) =>
+        motion.follower.jump({ translateX: dragged(translation.x) })
+    const pan = usePan({
+        enabled: !disabled,
         axis: 'x',
-        onStart({ element }) {
-            element.focus({ preventScroll: true })
+        onPress() {
+            surface.current?.focus({ preventScroll: true })
             generation.current++
-            suppressClick.current = false
             start.current = {
                 x: motion.follower.value.translateX,
                 width: width(),
             }
             motion.follower.jump({ translateX: start.current.x })
         },
-        onMove({ dx, distance }) {
-            if (distance > 3) suppressClick.current = true
-            const x = finiteClamp(
-                start.current.x + dx,
-                -start.current.width,
-                start.current.width
-            )
-            motion.follower.jump({
-                translateX:
-                    (x > 0 && leftActions.length === 0) ||
-                    (x < 0 && rightActions.length === 0)
-                        ? 0
-                        : x,
-            })
+        onBegin: move,
+        onChange: move,
+        onEnd({ translation, velocity }) {
+            release(translation.x, velocity.x)
         },
-        onEnd({ dx, distance, velocity }) {
-            if (distance > 3) suppressClick.current = true
-            const final = finiteClamp(
-                start.current.x + dx,
-                -start.current.width,
-                start.current.width
-            )
-            const x =
-                (final > 0 && leftActions.length === 0) ||
-                (final < 0 && rightActions.length === 0)
-                    ? 0
-                    : final
-            // The last pointer-up may be the only sample beyond a threshold.
-            // Release the actually reported position, not the last move frame.
-            motion.follower.jump({ translateX: x })
-            const side = x + velocity.x * 0.12 > 0 ? 'left' : 'right'
-            const result = swipeRelease(
-                x,
-                velocity.x,
-                start.current.width,
-                reveal(side)
-            )
-            if (result.action) {
-                // A full swipe belongs to the actually revealed side, even
-                // when the final sample predicts motion in the other direction.
-                const actions =
-                    result.action === 'left' ? leftActions : rightActions
-                const primary = actions.find((action) => action.primary)
-                if (primary) {
-                    activate(primary, result.action, true, velocity.x)
-                    return
-                }
-                open(result.action)
-                return
-            }
-            // A fling toward an unavailable side cannot reveal an empty
-            // surface. Zero only that forbidden direction's input velocity.
-            const incoming =
-                (velocity.x < 0 && rightActions.length === 0) ||
-                (velocity.x > 0 && leftActions.length === 0)
-                    ? 0
-                    : velocity.x
-            void motion.follower.set(
-                { translateX: result.target },
-                { velocity: { translateX: incoming } }
-            )
+        onCancel(_event, reason) {
+            if (reason !== 'unmount') close()
         },
-        onCancel(_frame, reason) {
-            if (reason === 'unmount') return
-            if (reason === 'axis')
+        onFail(reason) {
+            // A lift inside the slop releases in place (the click that
+            // follows opens the row); a cross-axis touch returns the caught
+            // surface where it was.
+            if (reason === 'lifted') release(0, 0)
+            else if (reason === 'axis')
                 void motion.follower.set(
                     { translateX: start.current.x },
                     { velocity: { translateX: 0 } }
                 )
-            else close()
+            else if (reason !== 'unmount') close()
         },
     })
-    const { active: _active, cancel, ...handlers } = drag
+    const ref = useCallback(
+        (next: HTMLDivElement | null) => {
+            surface.current = next
+            motion.ref(next)
+            pan.attach(next)
+        },
+        [motion.ref, pan]
+    )
     useEffect(() => {
         if (disabled) close()
     }, [disabled])
@@ -359,7 +352,7 @@ export function IosSwipeActions({
         )
             return
         event.preventDefault()
-        cancel()
+        pan.cancel()
         if (event.key === 'Escape' || event.key === 'Home') close()
         else open(event.key === 'ArrowRight' ? 'left' : 'right')
     }
@@ -410,12 +403,7 @@ export function IosSwipeActions({
                     aria-expanded="false"
                     aria-disabled={disabled}
                     onKeyDown={keyDown}
-                    {...handlers}
                     onClick={() => {
-                        if (suppressClick.current) {
-                            suppressClick.current = false
-                            return
-                        }
                         if (!disabled) open('right')
                     }}
                 >

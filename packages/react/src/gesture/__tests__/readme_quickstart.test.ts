@@ -2,14 +2,14 @@
 /**
  * The gesture README's quick start, executed as written (CP4-J-001): the
  * snippet is read from the README, transpiled and run against the real
- * `createLayoutGroup` and `createPointerSession`, so the published example
+ * `createLayoutGroup` and `Pan`, so the published example
  * cannot drift from the API again. Only the clock is substituted (a manual
  * clock, so the release can be stepped to its landing).
  */
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createPointerSession } from '@freestylejs/ani-gesture'
+import { Pan } from '@freestylejs/ani-gesture'
 import { createLayoutGroup, type LayoutGroup } from '@freestylejs/ani-layout'
 import ts from 'typescript'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -38,7 +38,7 @@ function quickStart(): { body: string; teardown: string } {
     const imports = lines.filter((line) => line.startsWith('import '))
     expect(imports).toEqual([
         "import { createLayoutGroup } from '@freestylejs/ani-layout'",
-        "import { createPointerSession } from '@freestylejs/ani-gesture'",
+        "import { Pan } from '@freestylejs/ani-gesture'",
     ])
     const code = lines.filter((line) => !line.startsWith('import ')).join('\n')
     const at = code.indexOf(TEARDOWN)
@@ -95,13 +95,10 @@ function runQuickStart(): Running {
     const { body, teardown } = quickStart()
     const scope = new Function(
         'createLayoutGroup',
-        'createPointerSession',
+        'Pan',
         `${body}\nreturn () => { ${teardown} }`
-    ) as (
-        c: typeof createLayoutGroup,
-        p: typeof createPointerSession
-    ) => () => void
-    const end = scope(create as typeof createLayoutGroup, createPointerSession)
+    ) as (c: typeof createLayoutGroup, p: typeof Pan) => () => void
+    const end = scope(create as typeof createLayoutGroup, Pan)
     if (group === null) throw new Error('the quick start made no group')
     running = { group, card, mc, teardown: end }
     return running
