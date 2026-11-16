@@ -5,14 +5,19 @@ import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../core/src/testing/index'
+import {
+    pointerEvent,
+    stubPointerCapture,
+} from '../../../../../gesture/src/__tests__/pointer'
 import { exposureNotch } from '../interaction_math'
 import { IosExposureSlider } from '../ios_exposure_slider'
 import { IosSlider } from '../ios_slider'
 import { IosSwipeActions } from '../ios_swipe_actions'
 
+stubPointerCapture()
+
 let host: HTMLDivElement
 let root: Root
-const descriptors = new Map<string, PropertyDescriptor | undefined>()
 beforeEach(() => {
     ;(
         globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -20,46 +25,10 @@ beforeEach(() => {
     host = document.createElement('div')
     document.body.append(host)
     root = createRoot(host)
-    const captures = new WeakMap<Element, number>()
-    for (const key of [
-        'setPointerCapture',
-        'hasPointerCapture',
-        'releasePointerCapture',
-    ])
-        descriptors.set(
-            key,
-            Object.getOwnPropertyDescriptor(Element.prototype, key)
-        )
-    Object.defineProperties(Element.prototype, {
-        setPointerCapture: {
-            configurable: true,
-            value(this: Element, id: number) {
-                captures.set(this, id)
-            },
-        },
-        hasPointerCapture: {
-            configurable: true,
-            value(this: Element, id: number) {
-                return captures.get(this) === id
-            },
-        },
-        releasePointerCapture: {
-            configurable: true,
-            value(this: Element, id: number) {
-                if (captures.get(this) === id) captures.delete(this)
-            },
-        },
-    })
 })
 afterEach(async () => {
     await act(async () => root.unmount())
     host.remove()
-    for (const [key, descriptor] of descriptors) {
-        if (descriptor)
-            Object.defineProperty(Element.prototype, key, descriptor)
-        else Reflect.deleteProperty(Element.prototype, key)
-    }
-    descriptors.clear()
     vi.restoreAllMocks()
 })
 async function render(node: ReactNode) {
@@ -70,57 +39,16 @@ function q(selector: string): HTMLElement {
     if (!element) throw new Error(`Missing ${selector}`)
     return element
 }
-function pointerEvent(
-    type: string,
-    x: number,
-    y: number,
-    time: number,
-    options: {
-        id?: number
-        kind?: string
-        failCoalesced?: boolean
-        coalesced?: Array<{
-            x: number
-            y: number
-            time: number
-            id?: number
-            kind?: string
-        }>
-    } = {}
-) {
-    const event = new MouseEvent(type, {
-        bubbles: true,
-        cancelable: true,
-        button: 0,
-        buttons: type === 'pointerup' ? 0 : 1,
-    })
-    Object.defineProperties(event, {
-        clientX: { value: x },
-        clientY: { value: y },
-        timeStamp: { value: time },
-        pointerId: { value: options.id ?? 1 },
-        pointerType: { value: options.kind ?? 'mouse' },
-        getCoalescedEvents: {
-            value: () => {
-                if (options.failCoalesced)
-                    throw new Error('Optional coalesced API unavailable')
-                return (options.coalesced ?? []).map((sample) => ({
-                    clientX: sample.x,
-                    clientY: sample.y,
-                    timeStamp: sample.time,
-                    pointerId: sample.id ?? options.id ?? 1,
-                    pointerType: sample.kind ?? options.kind ?? 'mouse',
-                }))
-            },
-        },
-    })
-    return event
-}
+/** Dispatches one pointer event (mouse unless `kind` says otherwise); returns it. */
 async function pointer(
     element: HTMLElement,
     ...args: Parameters<typeof pointerEvent>
 ) {
-    await act(async () => element.dispatchEvent(pointerEvent(...args)))
+    const event = pointerEvent(...args)
+    await act(async () => {
+        element.dispatchEvent(event)
+    })
+    return event
 }
 async function key(element: HTMLElement, name: string) {
     await act(async () => {
@@ -166,7 +94,11 @@ it('a touch vertical-scroll intent neither changes nor commits a horizontal cont
         />
     )
     const slider = q('[role="slider"]')
-    await pointer(slider, 'pointerdown', 100, 50, 100, { kind: 'touch' })
+    const down = await pointer(slider, 'pointerdown', 100, 50, 100, {
+        kind: 'touch',
+    })
+    // touch-action decides for touch: the press is never prevented
+    expect(down.defaultPrevented).toBe(false)
     await pointer(slider, 'pointermove', 92, 130, 130, { kind: 'touch' })
     await pointer(slider, 'pointerup', 90, 160, 150, { kind: 'touch' })
     expect(change).not.toHaveBeenCalled()
@@ -184,11 +116,13 @@ it('Exposure re-catch freezes its displayed value and the next move is one-to-on
     const before = rail()
     expect(before).toBeGreaterThan(0)
     expect(before).toBeLessThan(100)
-    await pointer(slider, 'pointerdown', 100, 50, 100)
+    // a 4 px move: the touch slop (G-4.1), and translation from the press
+    const touch = { kind: 'touch' }
+    await pointer(slider, 'pointerdown', 100, 50, 100, touch)
     expect(rail()).toBeCloseTo(before, 10)
-    await pointer(slider, 'pointermove', 96, 50, 120)
+    await pointer(slider, 'pointermove', 96, 50, 120, touch)
     expect(rail()).toBeCloseTo(before + 2, 8)
-    await pointer(slider, 'pointercancel', 96, 50, 130)
+    await pointer(slider, 'pointercancel', 96, 50, 130, touch)
     await act(async () => mc.frames(200, 16))
     expect(mc.clock.size).toBe(0)
 })
@@ -202,10 +136,11 @@ it('Exposure recatch in elastic overshoot is one-to-one in presented coordinates
     await pointer(slider, 'pointerup', -300, 50, 300)
     const before = rail()
     expect(before).toBeGreaterThan(100)
-    await pointer(slider, 'pointerdown', 100, 50, 400)
+    // the re-catch moves 4 px by touch (the touch slop, G-4.1): two steps
+    await pointer(slider, 'pointerdown', 100, 50, 400, { kind: 'touch' })
     expect(rail()).toBeCloseTo(before, 8)
-    await pointer(slider, 'pointermove', 102, 50, 420)
-    expect(rail()).toBeCloseTo(before - 1, 6)
+    await pointer(slider, 'pointermove', 104, 50, 420, { kind: 'touch' })
+    expect(rail()).toBeCloseTo(before - 2, 6)
 })
 
 it('controlled brightness follows accepted input without elastic recovery while still held', async () => {
@@ -533,8 +468,11 @@ it.each([
     await pointer(slider, 'pointerdown', 100, 50, 100)
     await pointer(slider, 'pointermove', 90, 50, 140)
     expect(rail()).toBe(30)
-    await pointer(slider, 'pointerup', 86, 50, 180)
-    const target = mode === 'quantize' ? 40 : 43
+    // up 20 px from the press (35) at -10 px / 20 ms = -500 px/s (G-6.1):
+    // 250 steps/s, projected 0.12 s = 30 steps, so the proposal is 65; the
+    // quantizing owner takes 70, the disabling owner takes 65 and disables
+    await pointer(slider, 'pointerup', 80, 50, 160)
+    const target = mode === 'quantize' ? 70 : 65
     expect(slider.getAttribute('aria-valuenow')).toBe(String(target))
     const reference = follow(
         { value: 30 },
@@ -629,27 +567,25 @@ it('a later owner update cannot replay a rejected release velocity', async () =>
     }
 })
 
-it.each([
-    'pointer id',
-    'pointer type',
-] as const)('coalesced samples with a foreign %s cannot manufacture velocity', async (foreign) => {
+it('coalesced samples with a foreign pointer id cannot manufacture velocity', async () => {
     const mc = createManualClock()
     const commit = vi.fn()
     await render(<IosExposureSlider clock={mc.clock} onValueCommit={commit} />)
     const slider = q('[role="slider"]')
     await pointer(slider, 'pointerdown', 100, 50, 0)
-    // The real stationary history is outside the 80ms velocity window. An
-    // invalid coalesced sample must not become its new oldest speed sample.
-    await pointer(slider, 'pointerup', 100, 50, 200, {
+    // The real pointer never moves. A foreign coalesced sample 400 px away
+    // must neither meet the slop nor become a speed sample.
+    await pointer(slider, 'pointermove', 100, 50, 200, {
         coalesced: [
             {
                 x: 500,
                 y: 50,
                 time: 180,
-                ...(foreign === 'pointer id' ? { id: 2 } : { kind: 'pen' }),
+                id: 2,
             },
         ],
     })
+    await pointer(slider, 'pointerup', 100, 50, 210)
     expect(commit).toHaveBeenCalledExactlyOnceWith(0)
     expect(slider.hasPointerCapture(1)).toBe(false)
 })
@@ -662,9 +598,14 @@ it('coalesced out-and-back movement cannot turn a brightness drag into a tap', a
     )
     const slider = q('[role="slider"]')
     await pointer(slider, 'pointerdown', 50, 180, 100)
-    await pointer(slider, 'pointerup', 50, 180, 140, {
-        coalesced: [{ x: 50, y: 100, time: 120 }],
+    // only a move carries coalesced samples (G-2.4); the slop sees each one
+    await pointer(slider, 'pointermove', 50, 180, 140, {
+        coalesced: [
+            { x: 50, y: 100, time: 120 },
+            { x: 50, y: 180, time: 140 },
+        ],
     })
+    await pointer(slider, 'pointerup', 50, 180, 150)
     expect(commit).toHaveBeenCalledExactlyOnceWith(0.5)
 })
 
@@ -709,12 +650,14 @@ it('recatching in the release batch invalidates the old pending release', async 
     }
     await render(<Owner />)
     const slider = q('[role="slider"]')
-    await pointer(slider, 'pointerdown', 100, 50, 100)
-    await pointer(slider, 'pointermove', 90, 50, 140)
+    // by touch: the re-catch's 4 px move meets the touch slop (G-4.1)
+    const touch = { kind: 'touch' }
+    await pointer(slider, 'pointerdown', 100, 50, 100, touch)
+    await pointer(slider, 'pointermove', 90, 50, 140, touch)
     await act(async () => {
-        slider.dispatchEvent(pointerEvent('pointerup', 86, 50, 180))
-        slider.dispatchEvent(pointerEvent('pointerdown', 100, 50, 190))
-        slider.dispatchEvent(pointerEvent('pointermove', 96, 50, 210))
+        slider.dispatchEvent(pointerEvent('pointerup', 86, 50, 180, touch))
+        slider.dispatchEvent(pointerEvent('pointerdown', 100, 50, 190, touch))
+        slider.dispatchEvent(pointerEvent('pointermove', 96, 50, 210, touch))
     })
     expect(slider.hasPointerCapture(1)).toBe(true)
     for (let i = 0; i < 10; i++) {
@@ -722,9 +665,47 @@ it('recatching in the release batch invalidates the old pending release', async 
         expect(rail()).toBe(32)
     }
     expect(mc.clock.size).toBe(0)
-    await pointer(slider, 'pointercancel', 96, 50, 230)
+    await pointer(slider, 'pointercancel', 96, 50, 230, touch)
     await act(async () => mc.frames(120, 16))
     expect(rail()).toBe(30)
     expect(slider.hasPointerCapture(1)).toBe(false)
     expect(mc.clock.size).toBe(0)
+})
+
+it.each([
+    'touch',
+    'mouse',
+] as const)("%s: the click after a swipe drag is the library's to cancel; a tap still opens the row", async (kind) => {
+    const mc = createManualClock()
+    await render(<IosSwipeActions clock={mc.clock} />)
+    const row = q('[data-swipe-surface]')
+    const click = async () => {
+        const event = new MouseEvent('click', {
+            bubbles: true,
+            cancelable: true,
+            detail: 1,
+        })
+        await act(async () => {
+            row.dispatchEvent(event)
+        })
+        return event
+    }
+    const down = await pointer(row, 'pointerdown', 100, 50, 100, { kind })
+    // a touch press is never prevented; a mouse press on a Pan is (G-5.5)
+    expect(down.defaultPrevented).toBe(kind === 'mouse')
+    await pointer(row, 'pointermove', 60, 50, 140, { kind })
+    expect(row.hasPointerCapture(1)).toBe(true)
+    await pointer(row, 'pointerup', 60, 50, 400, { kind })
+    expect(row.hasPointerCapture(1)).toBe(false)
+    expect((await click()).defaultPrevented).toBe(true)
+    await act(async () => mc.frames(100, 16))
+    const root = q('[data-swipe-root]')
+    expect(root.getAttribute('data-open')).toBe('none')
+    // a lift inside the slop is a tap: its click opens the row
+    await pointer(row, 'pointerdown', 100, 50, 600, { kind })
+    await pointer(row, 'pointermove', 102, 50, 620, { kind })
+    await pointer(row, 'pointerup', 102, 50, 640, { kind })
+    expect((await click()).defaultPrevented).toBe(false)
+    await act(async () => mc.frames(100, 16))
+    expect(root.getAttribute('data-open')).toBe('right')
 })

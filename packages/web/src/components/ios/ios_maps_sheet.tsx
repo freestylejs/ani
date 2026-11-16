@@ -1,14 +1,18 @@
 'use client'
 
 import { physics } from '@freestylejs/ani-core'
-import { rubberBand } from '@freestylejs/ani-gesture'
+import {
+    DECELERATION_NORMAL,
+    rubberBand,
+    snapTarget,
+} from '@freestylejs/ani-gesture'
 import type {
     LayoutDriveHandle,
     LayoutDriveResult,
     LayoutMotion,
 } from '@freestylejs/ani-layout'
 import { useFollow } from '@freestylejs/ani-react'
-import { usePointerDrag } from '@freestylejs/ani-react/gesture'
+import { type GestureEvent, usePan } from '@freestylejs/ani-react/gesture'
 import {
     LayoutGroup,
     useLayout,
@@ -19,7 +23,6 @@ import {
     type CSSProperties,
     type KeyboardEvent as ReactKeyboardEvent,
     type ReactNode,
-    type PointerEvent as ReactPointerEvent,
     useCallback,
     useId,
     useRef,
@@ -139,8 +142,6 @@ const SHADE_SPRING = {
     ...physics.springConstants({ duration: SHEET_DURATION }),
     tolerance: 0.05,
 }
-/** UIScrollView's normal deceleration rate, used to project a flick. */
-const PROJECTION = 0.998 / (1 - 0.998) / 1000
 
 const CSS = `${BASE_CSS}
 .ani-ios.ani-ios-maps{position:absolute;inset:0;overflow:hidden;background:#f2efe9;color:#000;container-type:size;--top-large:56px;--top-medium:calc(100cqh * .5);--top-collapsed:calc(100cqh - 118px)}
@@ -323,16 +324,14 @@ function Sheet({
         // iOS projects the release with the scroll deceleration rate, then
         // takes the nearest detent; a fast flick down past the lowest
         // detent dismisses a sheet that can be dismissed.
-        const projected = top + velocity * PROJECTION
         const candidates = detents.filter((d) => d !== 'hidden' || onDismiss)
-        let best = candidates[0]!
-        for (const d of candidates) {
-            if (
-                Math.abs(resting(d) - projected) <
-                Math.abs(resting(best) - projected)
-            )
-                best = d
-        }
+        const points = candidates.map(resting)
+        let best =
+            candidates[
+                points.indexOf(
+                    snapTarget(top, velocity, points, DECELERATION_NORMAL)
+                )
+            ]!
         if (
             best === 'hidden' &&
             !(velocity > 400 || top > resting('medium') + 80)
@@ -343,13 +342,42 @@ function Sheet({
         // the flush inside onDetent already moved A; the release lands there
         onLanding?.(best, state.handle.release({ x: 0, y: velocity }))
     }
-    const gesture = usePointerDrag({
+    const move = ({ translation }: GestureEvent) => {
+        const state = drag.current
+        if (!state) return
+        const t = tops()
+        const raw = state.startTop + translation.y
+        const top =
+            raw < t.large
+                ? t.large - rubberBand(t.large - raw, 70)
+                : !onDismiss && raw > t.collapsed
+                  ? t.collapsed + rubberBand(raw - t.collapsed, 70)
+                  : raw
+        state.handle.move({ x: 0, y: top - state.startTop })
+        shade?.jump(top)
+    }
+    /** The press never became a drag, or was taken away: the sheet stays. */
+    const abandon = () => {
+        const state = drag.current
+        drag.current = null
+        state?.handle.cancel()
+    }
+    const pan = usePan({
         axis: 'y',
-        onStart() {
+        shouldReceive(target) {
+            // text entry keeps its own pointer
+            if (target.closest('input,textarea')) return false
+            // a scrolled list keeps the finger (the scroll binding is G3)
+            const body =
+                element.current?.querySelector<HTMLElement>('[data-sheet-body]')
+            return !(body && body.scrollTop > 0)
+        },
+        onPress() {
             const el = element.current
-            if (!el) return false
-            const body = el.querySelector<HTMLElement>('[data-sheet-body]')
-            if (body && body.scrollTop > 0) return false
+            if (!el) {
+                pan.cancel()
+                return
+            }
             try {
                 drag.current = {
                     handle: drive.take(el),
@@ -358,47 +386,33 @@ function Sheet({
                         el.parentElement!.getBoundingClientRect().top,
                 }
             } catch {
-                return false
+                // a refused take leaves the sheet where it is and declines
+                // the gesture, so it holds no pointer in the arena ('owner')
+                pan.cancel()
             }
         },
-        onMove(frame) {
-            const state = drag.current
-            if (!state) return
-            const t = tops()
-            const raw = state.startTop + frame.dy
-            const top =
-                raw < t.large
-                    ? t.large - rubberBand(t.large - raw, 70)
-                    : !onDismiss && raw > t.collapsed
-                      ? t.collapsed + rubberBand(raw - t.collapsed, 70)
-                      : raw
-            state.handle.move({ x: 0, y: top - state.startTop })
-            shade?.jump(top)
-        },
-        onEnd(frame) {
+        onBegin: move,
+        onChange: move,
+        onEnd({ velocity }) {
             const state = drag.current
             drag.current = null
             if (!state) return
-            if (frame.distance < 6) {
-                state.handle.cancel()
-                return
-            }
             const el = element.current!
             const top =
                 el.getBoundingClientRect().top -
                 el.parentElement!.getBoundingClientRect().top
-            settle(state, frame.velocity.y, top)
+            settle(state, velocity.y, top)
         },
-        onCancel() {
-            const state = drag.current
-            drag.current = null
-            state?.handle.cancel()
-        },
+        onCancel: abandon,
+        onFail: abandon,
     })
-    const start = (event: ReactPointerEvent<HTMLElement>) => {
-        if ((event.target as Element).closest('button,a,input')) return
-        gesture.onPointerDown(event)
-    }
+    const sectionRef = useCallback(
+        (node: HTMLDivElement | null) => {
+            ref(node)
+            pan.attach(node)
+        },
+        [ref, pan]
+    )
     const step = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
         const order = detents.filter((d) => d !== 'hidden')
         const at = order.indexOf(detent as MapsDetent)
@@ -412,15 +426,10 @@ function Sheet({
     }
     return (
         <section
-            ref={ref}
+            ref={sectionRef}
             className={`ani-ios-sheet ${className}`}
             data-detent={detent}
             aria-label={label}
-            onPointerDown={start}
-            onPointerMove={gesture.onPointerMove}
-            onPointerUp={gesture.onPointerUp}
-            onPointerCancel={gesture.onPointerCancel}
-            onLostPointerCapture={gesture.onLostPointerCapture}
         >
             <div className="ani-ios-sheet-head">
                 <button

@@ -2,7 +2,7 @@
 
 import { finiteClamp } from '@freestylejs/ani-gesture'
 import { useFollow } from '@freestylejs/ani-react'
-import { usePointerDrag } from '@freestylejs/ani-react/gesture'
+import { type GestureEvent, usePan } from '@freestylejs/ani-react/gesture'
 import { type KeyboardEvent, useCallback, useRef } from 'react'
 import { sliderPose } from './interaction_math'
 import {
@@ -36,7 +36,9 @@ export function IosSlider(props: NumericControlProps) {
         accepted: control.current.current,
         height: 225,
         top: 0,
+        pressY: 0,
     })
+    const pressed = useRef(false)
     const pendingPose = useRef<ReturnType<typeof sliderPose> | null>(null)
     const motion = useFollow(
         { value: control.current.current, translateY: 0, scaleX: 1, scaleY: 1 },
@@ -50,13 +52,6 @@ export function IosSlider(props: NumericControlProps) {
                 }),
             },
         }
-    )
-    const ref = useCallback(
-        (next: HTMLDivElement | null) => {
-            element.current = next
-            motion.ref(next)
-        },
-        [motion.ref]
     )
     const announce = () =>
         element.current?.setAttribute(
@@ -73,10 +68,44 @@ export function IosSlider(props: NumericControlProps) {
         })
         announce()
     }
-    const drag = usePointerDrag({
-        disabled,
+    const move = ({ translation }: GestureEvent) => {
+        const pose = sliderPose(
+            start.current.value - translation.y / start.current.height,
+            start.current.height
+        )
+        pendingPose.current = pose
+        const value = control.request(pose.value)
+        const apply = props.value === undefined || value === pose.value
+        motion.follower.jump({
+            value,
+            translateY: apply ? pose.pull : 0,
+            scaleX: apply ? pose.sx : 1,
+            scaleY: apply ? pose.sy : 1,
+        })
+        announce()
+    }
+    const release = (raw: number) => {
+        pressed.current = false
+        const requested = finiteClamp(raw, 0, 1)
+        pendingPose.current = null
+        control.request(requested)
+        recover()
+        control.commit(requested)
+    }
+    /** The drag ended without committing: the accepted value returns. */
+    const abandon = (restore: boolean) => {
+        pressed.current = false
+        pendingPose.current = null
+        if (restore) control.request(start.current.accepted)
+        recover()
+    }
+    const pan = usePan({
+        enabled: !disabled,
         axis: 'y',
-        onStart({ element: target }) {
+        onPress({ press }) {
+            const target = element.current
+            if (!target) return
+            pressed.current = true
             target.focus({ preventScroll: true })
             const rect = target.getBoundingClientRect()
             const height = target.offsetHeight || rect.height || 225
@@ -90,48 +119,43 @@ export function IosSlider(props: NumericControlProps) {
                 accepted: control.current.current,
                 height,
                 top: rect.top,
+                pressY: press.y,
             }
             pendingPose.current = null
             target.setAttribute('data-dragging', '')
             motion.follower.jump(drawn)
         },
-        onMove({ dy }) {
-            const pose = sliderPose(
-                start.current.value - dy / start.current.height,
-                start.current.height
-            )
-            pendingPose.current = pose
-            const value = control.request(pose.value)
-            const apply = props.value === undefined || value === pose.value
-            motion.follower.jump({
-                value,
-                translateY: apply ? pose.pull : 0,
-                scaleX: apply ? pose.sx : 1,
-                scaleY: apply ? pose.sy : 1,
-            })
-            announce()
+        onBegin: move,
+        onChange: move,
+        onEnd({ translation }) {
+            release(start.current.value - translation.y / start.current.height)
         },
-        onEnd({ distance, dy, y }) {
-            const raw =
-                distance < 3
-                    ? 1 - (y - start.current.top) / start.current.height
-                    : start.current.value - dy / start.current.height
-            const requested = finiteClamp(raw, 0, 1)
-            pendingPose.current = null
-            control.request(requested)
-            recover()
-            control.commit(requested)
+        onCancel(_event, reason) {
+            if (reason !== 'unmount') abandon(true)
         },
-        onCancel(_frame, reason) {
-            if (reason === 'unmount') return
-            pendingPose.current = null
-            if (reason !== 'axis') control.request(start.current.accepted)
-            recover()
+        onFail(reason) {
+            if (!pressed.current || reason === 'unmount') return
+            // A lift inside the slop is a tap: the level jumps to the press.
+            if (reason === 'lifted')
+                release(
+                    1 -
+                        (start.current.pressY - start.current.top) /
+                            start.current.height
+                )
+            // No move reached the value before recognition: nothing to restore.
+            else abandon(false)
         },
     })
-    const { active, cancel, ...handlers } = drag
+    const ref = useCallback(
+        (next: HTMLDivElement | null) => {
+            element.current = next
+            motion.ref(next)
+            pan.attach(next)
+        },
+        [motion.ref, pan]
+    )
     useCommitEffect(() => {
-        if (!active()) {
+        if (!pressed.current) {
             recover()
             return
         }
@@ -164,12 +188,12 @@ export function IosSlider(props: NumericControlProps) {
                           ? value - 0.1
                           : null
         if (event.key === 'Escape') {
-            cancel()
+            pan.cancel()
             return
         }
         if (next === null) return
         event.preventDefault()
-        cancel()
+        pan.cancel()
         const requested = finiteClamp(next, 0, 1)
         control.request(requested)
         recover()
@@ -192,7 +216,6 @@ export function IosSlider(props: NumericControlProps) {
                 aria-disabled={disabled}
                 data-ios-slider=""
                 onKeyDown={keyDown}
-                {...handlers}
             >
                 <div className="ani-ios-slider-clip">
                     <div className="ani-ios-slider-fill" />

@@ -1,7 +1,8 @@
 'use client'
 
 import { useFollow } from '@freestylejs/ani-react'
-import { type PointerEvent, useRef } from 'react'
+import { useTap } from '@freestylejs/ani-react/gesture'
+import { type PointerEvent, useCallback, useRef } from 'react'
 import { ActionIcon, BASE_CSS, type IosMotionProps } from './shared'
 
 export interface IosPointerProps extends IosMotionProps {
@@ -88,6 +89,24 @@ export function IosPointer({
         void dot.follower.set({ opacity: 0 })
         void target.follower.set({ translateX: 0, translateY: 0, scale: 1 })
     }
+    const unswell = () => void target.follower.set({ scale: 1 })
+    // The press phase of a Tap: the button swells down at touch-down and
+    // back at any terminal; a native pan that takes the pointer also hides
+    // the custom pointer. Activation stays the button's own click.
+    const press = useTap({
+        enabled: !disabled,
+        maxDuration: Number.POSITIVE_INFINITY,
+        onPress: () => void target.follower.set({ scale: 0.95 }),
+        onRecognize: unswell,
+        onFail: (reason) => (reason === 'browser' ? leave() : unswell()),
+    })
+    const buttonRef = useCallback(
+        (element: HTMLButtonElement | null) => {
+            target.ref(element)
+            press.attach(element)
+        },
+        [target.ref, press]
+    )
     return (
         <>
             <style>{CSS}</style>
@@ -101,38 +120,12 @@ export function IosPointer({
             >
                 <div ref={anchor} className="ani-ios-pointer-anchor">
                     <button
-                        ref={target.ref}
+                        ref={buttonRef}
                         style={target.style}
                         type="button"
                         disabled={disabled}
                         className="ani-ios-pointer-button"
                         onClick={onPress}
-                        onPointerDown={(event) => {
-                            if (event.button !== 0) return
-                            try {
-                                event.currentTarget.setPointerCapture(
-                                    event.pointerId
-                                )
-                            } catch {
-                                /* Native cancellation is also handled below. */
-                            }
-                            void target.follower.set({ scale: 0.95 })
-                        }}
-                        onPointerUp={(event) => {
-                            if (
-                                event.currentTarget.hasPointerCapture(
-                                    event.pointerId
-                                )
-                            )
-                                event.currentTarget.releasePointerCapture(
-                                    event.pointerId
-                                )
-                            void target.follower.set({ scale: 1 })
-                        }}
-                        onLostPointerCapture={() => {
-                            void target.follower.set({ scale: 1 })
-                        }}
-                        onPointerCancel={leave}
                         onBlur={leave}
                     >
                         <ActionIcon name="back" />

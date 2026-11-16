@@ -3,6 +3,12 @@ import { act, type ReactNode, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../core/src/testing/index'
+import {
+    pointerEvent,
+    stubPointerCapture,
+} from '../../../../../gesture/src/__tests__/pointer'
+
+stubPointerCapture()
 
 let host: HTMLDivElement
 let root: Root
@@ -13,27 +19,6 @@ beforeEach(() => {
     host = document.createElement('div')
     document.body.append(host)
     root = createRoot(host)
-    const captures = new WeakMap<Element, number>()
-    Object.defineProperties(Element.prototype, {
-        setPointerCapture: {
-            configurable: true,
-            value(this: Element, id: number) {
-                captures.set(this, id)
-            },
-        },
-        hasPointerCapture: {
-            configurable: true,
-            value(this: Element, id: number) {
-                return captures.get(this) === id
-            },
-        },
-        releasePointerCapture: {
-            configurable: true,
-            value(this: Element, id: number) {
-                if (captures.get(this) === id) captures.delete(this)
-            },
-        },
-    })
 })
 afterEach(async () => {
     await act(async () => root.unmount())
@@ -54,6 +39,7 @@ async function press(element: Element, key: string) {
         )
     )
 }
+/** One touch pointer event through the document's gesture tracker. */
 async function pointer(
     element: Element,
     type: string,
@@ -62,19 +48,9 @@ async function pointer(
     time: number,
     id = 1
 ) {
-    const event = new MouseEvent(type, {
-        bubbles: true,
-        cancelable: true,
-        clientX: x,
-        clientY: y,
-        button: 0,
-    })
-    Object.defineProperties(event, {
-        pointerId: { value: id },
-        pointerType: { value: 'touch' },
-        timeStamp: { value: time },
-    })
+    const event = pointerEvent(type, x, y, time, { kind: 'touch', id })
     await act(async () => element.dispatchEvent(event))
+    return event
 }
 async function load() {
     const modules = await Promise.all([
@@ -212,6 +188,43 @@ it('pointer is scoped, reusable and never writes document cursor styles', async 
     expect(buttons[1]!.textContent).toContain('Another')
     await render(null)
     expect(document.documentElement.style.cursor).toBe(cursor)
+    expect(mc.clock.size).toBe(0)
+})
+
+it.each([
+    'touch',
+    'mouse',
+] as const)('%s: the pointer button swells for the whole press and back at any end, never capturing', async (kind) => {
+    const { IosPointer } = await load()
+    const mc = createManualClock()
+    const select = vi.fn()
+    await render(<IosPointer clock={mc.clock} onPress={select} />)
+    const button = host.querySelector<HTMLButtonElement>('button')!
+    const scale = () =>
+        Number(/scale\(([^)]+)\)/.exec(button.style.transform)?.[1] ?? 1)
+    const send = (type: string, x: number, time: number) =>
+        act(async () =>
+            button.dispatchEvent(pointerEvent(type, x, 10, time, { kind }))
+        )
+    await send('pointerdown', 10, 0)
+    // a press held past a tap's 500 ms still shows the press (maxDuration ∞)
+    await act(async () => mc.frames(60, 16))
+    expect(scale()).toBeCloseTo(0.95, 3)
+    expect(button.hasPointerCapture(1)).toBe(false)
+    await send('pointerup', 10, 1000)
+    await act(async () => mc.frames(60, 16))
+    expect(scale()).toBeCloseTo(1, 3)
+    // sliding off the button (past the tap slop) ends the press too
+    await send('pointerdown', 10, 2000)
+    await act(async () => mc.frames(60, 16))
+    expect(scale()).toBeCloseTo(0.95, 3)
+    await send('pointermove', 40, 2016)
+    await act(async () => mc.frames(60, 16))
+    expect(scale()).toBeCloseTo(1, 3)
+    await send('pointerup', 40, 2032)
+    // activation is the button's own click, never the press
+    expect(select).not.toHaveBeenCalled()
+    await render(null)
     expect(mc.clock.size).toBe(0)
 })
 

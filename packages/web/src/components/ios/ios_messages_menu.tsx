@@ -1,7 +1,7 @@
 'use client'
 
 import { ani, timing } from '@freestylejs/ani-core'
-import { usePointerDrag } from '@freestylejs/ani-react/gesture'
+import { type GestureEvent, useLongPress } from '@freestylejs/ani-react/gesture'
 import {
     AnimatePresence,
     LayoutGroup,
@@ -12,15 +12,12 @@ import {
     type CSSProperties,
     type KeyboardEvent as ReactKeyboardEvent,
     useCallback,
-    useEffect,
     useId,
     useRef,
     useState,
 } from 'react'
 import { Glyph, type GlyphName, IosDevice } from './device'
 import {
-    LONG_PRESS,
-    longPress,
     type MenuKey,
     menuItemAt,
     menuPlacement,
@@ -104,6 +101,13 @@ const MENU_H = 44 * ACTIONS.length
 const MENU_W = 224
 const LIFT_X = 12
 const LIFT_Y = 6
+/** The bed's touch-and-hold (product policy, not a platform constant). */
+const HOLD_MS = 450
+/**
+ * A release this far from the press after the hold was a drag across the
+ * menu: LongPress's own allowable movement (G-4.3).
+ */
+const DRAG_PX = 10
 
 /** The lifted bubble and the dim backdrop: layout's shared element and presence, no tween. */
 const LIFT = { type: 'spring', duration: 0.38, bounce: 0.14 } as const
@@ -369,7 +373,7 @@ function Sheet({
  * Shift+F10 on a bubble opens it with focus moved to the first item; arrows,
  * Home and End move, Enter chooses, Escape returns focus to the bubble.
  *
- * Pointer ownership is the list's, through `usePointerDrag`: the gesture
+ * Pointer ownership is the list's, through a tracking LongPress: the gesture
  * outlives the bubble that began it, which the handoff replaces.
  */
 export function IosMessagesMenu({
@@ -397,10 +401,9 @@ export function IosMessagesMenu({
     const press = useRef<{
         id: string
         element: HTMLElement
-        distance: number
+        /** The hold turned into a drag across the menu. */
+        dragged: boolean
     } | null>(null)
-    const target = useRef<HTMLElement | null>(null)
-    const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
     const current = messages.find((m) => m.id === open?.id) ?? null
 
     const setOpen = (next: Open | null) => {
@@ -412,18 +415,6 @@ export function IosMessagesMenu({
         highlightRef.current = index
         setHighlightedState(index)
     }
-    const clearTimer = () => {
-        if (timer.current !== null) clearTimeout(timer.current)
-        timer.current = null
-    }
-    useEffect(
-        () => () => {
-            // an unmount mid-press leaves no pending open
-            clearTimer()
-            press.current = null
-        },
-        []
-    )
 
     const openMenu = (
         id: string,
@@ -489,61 +480,52 @@ export function IosMessagesMenu({
         setHighlight(menuItemAt(rects, x, y))
     }
 
-    const gesture = usePointerDrag({
-        onStart() {
-            const element = target.current
-            target.current = null
-            // no bubble under the press, or a menu already open: not ours
-            if (!element || openRef.current) return false
-            const id = element.dataset.messageBubble
-            if (!id) return false
-            press.current = { id, element, distance: 0 }
-            clearTimer()
-            timer.current = setTimeout(() => {
-                timer.current = null
-                const live = press.current
-                if (
-                    live &&
-                    longPress(LONG_PRESS.delayMs, live.distance) === 'ready'
-                ) {
-                    openMenu(live.id, live.element, 'pointer')
-                }
-            }, LONG_PRESS.delayMs)
-            return undefined
+    /** After the hold, the finger slides across the menu (drag-to-select). */
+    const track = ({ point, translation }: GestureEvent) => {
+        const live = press.current
+        if (!live || !openRef.current) return
+        if (Math.hypot(translation.x, translation.y) > DRAG_PX)
+            live.dragged = true
+        highlightAt(point.x, point.y)
+    }
+    const longPress = useLongPress({
+        duration: HOLD_MS,
+        track: true,
+        // a press off every bubble, or with a menu already open, is not ours
+        shouldReceive: (target) =>
+            !openRef.current &&
+            target.closest('[data-message-bubble]') !== null,
+        onPress({ target }) {
+            const element = target.closest<HTMLElement>('[data-message-bubble]')
+            const id = element?.dataset.messageBubble
+            press.current =
+                element && id ? { id, element, dragged: false } : null
         },
-        onMove(frame) {
+        onBegin() {
             const live = press.current
-            if (!live) return
-            live.distance = frame.distance
-            if (openRef.current) {
-                highlightAt(frame.x, frame.y)
-            } else if (longPress(0, frame.distance) === 'cancelled') {
-                // moved past the slop before the hold: not a long press
-                clearTimer()
-            }
+            if (live) openMenu(live.id, live.element, 'pointer')
         },
-        onEnd(frame) {
-            clearTimer()
+        onChange: track,
+        onEnd(event) {
+            track(event)
             const live = press.current
             press.current = null
             if (!live || !openRef.current) return
-            highlightAt(frame.x, frame.y)
             const index = highlightRef.current
-            if (index >= 0) {
-                choose(ITEMS[index] as MenuItem)
-            } else if (longPress(0, frame.distance) === 'cancelled') {
-                // dragged, and released outside every item
-                dismiss()
-            }
+            if (index >= 0) choose(ITEMS[index] as MenuItem)
+            // dragged, and released outside every item
+            else if (live.dragged) dismiss()
             // released in place: the menu stays for a tap
         },
         onCancel() {
-            clearTimer()
             press.current = null
             if (openRef.current?.via === 'pointer') dismiss('Cancelled')
         },
+        onFail() {
+            // lifted or moved before the hold: not a long press
+            press.current = null
+        },
     })
-
     const bubbleKeys = (event: ReactKeyboardEvent<HTMLElement>, id: string) => {
         const contextKey =
             event.key === 'ContextMenu' ||
@@ -612,18 +594,9 @@ export function IosMessagesMenu({
                 >
                     <header className="ani-msg-header">Maya</header>
                     <div
+                        ref={longPress.attach}
                         className="ani-msg-list"
                         aria-label="Conversation"
-                        onPointerDown={(event) => {
-                            target.current = (
-                                event.target as Element
-                            ).closest<HTMLElement>('[data-message-bubble]')
-                            gesture.onPointerDown(event)
-                        }}
-                        onPointerMove={gesture.onPointerMove}
-                        onPointerUp={gesture.onPointerUp}
-                        onPointerCancel={gesture.onPointerCancel}
-                        onLostPointerCapture={gesture.onLostPointerCapture}
                         onContextMenu={(event) => event.preventDefault()}
                     >
                         {messages.map((message) => (

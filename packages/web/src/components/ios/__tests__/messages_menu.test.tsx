@@ -1,64 +1,49 @@
 // @vitest-environment jsdom
 import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../core/src/testing/index'
-import { LONG_PRESS } from '../interaction_math'
+import {
+    captures,
+    pointerEvent,
+    stubPointerCapture,
+} from '../../../../../gesture/src/__tests__/pointer'
 import {
     type IosMessageChoice,
     IosMessagesMenu,
     MESSAGES,
 } from '../ios_messages_menu'
 
-// The Messages context menu's state machine in jsdom: the long press, the
-// drag-highlight, release-to-choose, the dismissals, the keyboard path and an
-// unmount mid-press. jsdom has no layout engine: the menu items get fixed
+// The Messages context menu's state machine in jsdom, driven by real pointer
+// events of each type through the document's gesture tracker: the long press,
+// the drag-highlight, release-to-choose, the dismissals, the keyboard path and
+// an unmount mid-press. jsdom has no layout engine: the menu items get fixed
 // rectangles here, and geometry (the lift, the backdrop) is proven by the real
 // Chromium/WebKit smoke case `ios_beds:Messages` and the FP corpus row.
+
+/** The bed's touch-and-hold (its own policy, README) and LongPress's default movement. */
+const HOLD_MS = 450
+const ALLOWABLE_PX = 10
+
+stubPointerCapture()
 
 let host: HTMLDivElement
 let unmeasured = false
 let root: Root
-const descriptors = new Map<string, PropertyDescriptor | undefined>()
+/** The pointer type of the current test, and the event clock. */
+let kind: 'touch' | 'mouse' = 'touch'
+let time = 0
 beforeEach(() => {
     ;(
         globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
     ).IS_REACT_ACT_ENVIRONMENT = true
     unmeasured = false
+    kind = 'touch'
+    time = 0
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     host = document.createElement('div')
     document.body.append(host)
     root = createRoot(host)
-    const captures = new WeakMap<Element, number>()
-    for (const key of [
-        'setPointerCapture',
-        'hasPointerCapture',
-        'releasePointerCapture',
-    ])
-        descriptors.set(
-            key,
-            Object.getOwnPropertyDescriptor(Element.prototype, key)
-        )
-    Object.defineProperties(Element.prototype, {
-        setPointerCapture: {
-            configurable: true,
-            value(this: Element, id: number) {
-                captures.set(this, id)
-            },
-        },
-        hasPointerCapture: {
-            configurable: true,
-            value(this: Element, id: number) {
-                return captures.get(this) === id
-            },
-        },
-        releasePointerCapture: {
-            configurable: true,
-            value(this: Element, id: number) {
-                if (captures.get(this) === id) captures.delete(this)
-            },
-        },
-    })
     // the platform's default radius longhands (jsdom returns none)
     const computed = window.getComputedStyle.bind(window)
     vi.spyOn(window, 'getComputedStyle').mockImplementation(
@@ -94,12 +79,6 @@ beforeEach(() => {
 afterEach(async () => {
     await act(async () => root.unmount())
     host.remove()
-    for (const [key, descriptor] of descriptors) {
-        if (descriptor)
-            Object.defineProperty(Element.prototype, key, descriptor)
-        else Reflect.deleteProperty(Element.prototype, key)
-    }
-    descriptors.clear()
     vi.useRealTimers()
     vi.restoreAllMocks()
 })
@@ -128,23 +107,10 @@ function q(selector: string): HTMLElement {
 const sheet = () => host.querySelector<HTMLElement>('[data-messages-sheet]')
 const item = (id: string) => q(`[data-menu-item="${id}"]`)
 const bubble = (id = 'm1') => q(`[data-message-bubble="${id}"]`)
+const list = () => q('.ani-msg-list')
 const status = () => q('[role="status"]').textContent
 
-function pointerEvent(type: string, x: number, y: number, id = 1) {
-    const event = new MouseEvent(type, {
-        bubbles: true,
-        cancelable: true,
-        button: 0,
-        buttons: type === 'pointerup' ? 0 : 1,
-    })
-    Object.defineProperties(event, {
-        clientX: { value: x },
-        clientY: { value: y },
-        pointerId: { value: id },
-        pointerType: { value: 'mouse' },
-    })
-    return event
-}
+/** Dispatches one pointer event of the test's pointer type; returns it. */
 async function pointer(
     element: HTMLElement,
     type: string,
@@ -152,9 +118,24 @@ async function pointer(
     y: number,
     id = 1
 ) {
+    time += 16
+    const event = pointerEvent(type, x, y, time, { kind, id })
     await act(async () => {
-        element.dispatchEvent(pointerEvent(type, x, y, id))
+        element.dispatchEvent(event)
     })
+    return event
+}
+/** A click as the browser sends it after a pointer press (`detail` 1). */
+async function click(element: HTMLElement) {
+    const event = new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        detail: 1,
+    })
+    await act(async () => {
+        element.dispatchEvent(event)
+    })
+    return event
 }
 async function hold(ms: number) {
     await act(async () => {
@@ -187,169 +168,280 @@ async function render(node: ReactNode) {
 /** Press a bubble, hold past the threshold: the menu is open. */
 async function longPress(id = 'm1', x = 20, y = 20) {
     await pointer(bubble(id), 'pointerdown', x, y)
-    await hold(LONG_PRESS.delayMs)
+    await hold(HOLD_MS)
 }
 
-it('a hold of the threshold opens the menu, one short of it does not', async () => {
-    const mc = createManualClock()
-    await render(<IosMessagesMenu clock={mc.clock} />)
-    await pointer(bubble(), 'pointerdown', 20, 20)
-    await hold(LONG_PRESS.delayMs - 1)
-    expect(sheet()).toBeNull()
-    await hold(1)
-    expect(sheet()?.dataset.messagesSheet).toBe('m1')
-    expect(status()).toBe('Message options')
-    // the lifted copy of the same bubble, the reactions and the actions
-    q('[data-message-lifted="m1"]')
-    expect(host.querySelectorAll('[data-menu-item]')).toHaveLength(9)
-    expect(q('[role="dialog"]').getAttribute('aria-modal')).toBe('true')
-})
+describe.each(['touch', 'mouse'] as const)('%s', (type) => {
+    beforeEach(() => {
+        kind = type
+    })
 
-it('moving past the slop before the threshold is a drag, not a long press', async () => {
-    const mc = createManualClock()
-    await render(<IosMessagesMenu clock={mc.clock} />)
-    await pointer(bubble(), 'pointerdown', 20, 20)
-    await pointer(bubble(), 'pointermove', 20 + LONG_PRESS.slopPx + 4, 20)
-    await hold(LONG_PRESS.delayMs * 2)
-    expect(sheet()).toBeNull()
-    await pointer(bubble(), 'pointerup', 40, 20)
-    expect(sheet()).toBeNull()
-    // a wobble inside the slop still opens it
-    await pointer(bubble(), 'pointerdown', 20, 20)
-    await pointer(bubble(), 'pointermove', 24, 22)
-    await hold(LONG_PRESS.delayMs)
-    expect(sheet()).not.toBeNull()
-})
+    it('a hold of the threshold opens the menu, one short of it does not', async () => {
+        const mc = createManualClock()
+        await render(<IosMessagesMenu clock={mc.clock} />)
+        const down = await pointer(bubble(), 'pointerdown', 20, 20)
+        // a touch is never prevented (touch-action decides); a mouse press
+        // on a tracking LongPress is, so no text selection starts (G-5.5)
+        expect(down.defaultPrevented).toBe(type === 'mouse')
+        await hold(HOLD_MS - 1)
+        expect(sheet()).toBeNull()
+        // no native menu while held: the LongPress cancels it on touch
+        // (G-5.8); the bed's own list handler still masks it on every type
+        const menu = new MouseEvent('contextmenu', {
+            bubbles: true,
+            cancelable: true,
+        })
+        bubble().dispatchEvent(menu)
+        expect(menu.defaultPrevented).toBe(true)
+        await hold(1)
+        expect(sheet()?.dataset.messagesSheet).toBe('m1')
+        expect(status()).toBe('Message options')
+        // the lifted copy of the same bubble, the reactions and the actions
+        q('[data-message-lifted="m1"]')
+        expect(host.querySelectorAll('[data-menu-item]')).toHaveLength(9)
+        expect(q('[role="dialog"]').getAttribute('aria-modal')).toBe('true')
+    })
 
-it('a stage with nothing measurable opens nothing, and does not throw', async () => {
-    const mc = createManualClock()
-    unmeasured = true
-    await render(<IosMessagesMenu clock={mc.clock} />)
-    await longPress()
-    expect(sheet()).toBeNull()
-    const origin = bubble('m3')
-    origin.focus()
-    await key(origin, 'ContextMenu')
-    expect(sheet()).toBeNull()
-})
+    it('moving past the slop before the threshold is a drag, not a long press', async () => {
+        const mc = createManualClock()
+        await render(<IosMessagesMenu clock={mc.clock} />)
+        await pointer(bubble(), 'pointerdown', 20, 20)
+        await pointer(bubble(), 'pointermove', 20 + ALLOWABLE_PX + 4, 20)
+        await hold(HOLD_MS * 2)
+        expect(sheet()).toBeNull()
+        await pointer(bubble(), 'pointerup', 40, 20)
+        expect(sheet()).toBeNull()
+        // a wobble inside the slop still opens it
+        await pointer(bubble(), 'pointerdown', 20, 20)
+        await pointer(bubble(), 'pointermove', 24, 22)
+        await hold(HOLD_MS)
+        expect(sheet()).not.toBeNull()
+    })
 
-it('a press that is not on a bubble, or a lifted finger before the threshold, opens nothing', async () => {
-    const mc = createManualClock()
-    await render(<IosMessagesMenu clock={mc.clock} />)
-    await pointer(q('.ani-msg-list'), 'pointerdown', 5, 5)
-    await hold(LONG_PRESS.delayMs * 2)
-    expect(sheet()).toBeNull()
-    await pointer(bubble(), 'pointerdown', 20, 20)
-    await hold(LONG_PRESS.delayMs / 2)
-    await pointer(bubble(), 'pointerup', 20, 20)
-    await hold(LONG_PRESS.delayMs * 2)
-    expect(sheet()).toBeNull()
-})
+    it('a stage with nothing measurable opens nothing, and does not throw', async () => {
+        const mc = createManualClock()
+        unmeasured = true
+        await render(<IosMessagesMenu clock={mc.clock} />)
+        await longPress()
+        expect(sheet()).toBeNull()
+        const origin = bubble('m3')
+        origin.focus()
+        await key(origin, 'ContextMenu')
+        expect(sheet()).toBeNull()
+    })
 
-it('dragging across the menu highlights one item at a time; release on an item chooses it', async () => {
-    const mc = createManualClock()
-    const choices: IosMessageChoice[] = []
-    await render(
-        <IosMessagesMenu clock={mc.clock} onChoose={(c) => choices.push(c)} />
-    )
-    await longPress('m2')
-    const list = q('.ani-msg-list')
-    const highlighted = () =>
-        [...host.querySelectorAll('[data-highlighted]')].map(
-            (el) => (el as HTMLElement).dataset.menuItem
+    it('a press that is not on a bubble, or a lifted finger before the threshold, opens nothing', async () => {
+        const mc = createManualClock()
+        await render(<IosMessagesMenu clock={mc.clock} />)
+        await pointer(list(), 'pointerdown', 5, 5)
+        await hold(HOLD_MS * 2)
+        expect(sheet()).toBeNull()
+        await pointer(bubble(), 'pointerdown', 20, 20)
+        await hold(HOLD_MS / 2)
+        await pointer(bubble(), 'pointerup', 20, 20)
+        await hold(HOLD_MS * 2)
+        expect(sheet()).toBeNull()
+    })
+
+    it('dragging across the menu highlights one item at a time; release on an item chooses it', async () => {
+        const mc = createManualClock()
+        const choices: IosMessageChoice[] = []
+        await render(
+            <IosMessagesMenu
+                clock={mc.clock}
+                onChoose={(c) => choices.push(c)}
+            />
         )
-    expect(highlighted()).toEqual([])
-    const love = centre('reaction:love')
-    await pointer(list, 'pointermove', love.x, love.y)
-    expect(highlighted()).toEqual(['reaction:love'])
-    const copy = centre('action:copy')
-    await pointer(list, 'pointermove', copy.x, copy.y)
-    expect(highlighted()).toEqual(['action:copy'])
-    // off every item: nothing is highlighted
-    await pointer(list, 'pointermove', 900, 900)
-    expect(highlighted()).toEqual([])
-    await pointer(list, 'pointermove', copy.x, copy.y)
-    await pointer(list, 'pointerup', copy.x, copy.y)
-    expect(choices).toEqual([{ kind: 'action', id: 'copy', messageId: 'm2' }])
-    expect(status()).toBe('Copy chosen')
-    await frames(mc)
-    expect(sheet()).toBeNull()
-})
+        await longPress('m2')
+        const highlighted = () =>
+            [...host.querySelectorAll('[data-highlighted]')].map(
+                (el) => (el as HTMLElement).dataset.menuItem
+            )
+        expect(highlighted()).toEqual([])
+        const love = centre('reaction:love')
+        await pointer(list(), 'pointermove', love.x, love.y)
+        expect(highlighted()).toEqual(['reaction:love'])
+        const copy = centre('action:copy')
+        await pointer(list(), 'pointermove', copy.x, copy.y)
+        expect(highlighted()).toEqual(['action:copy'])
+        // off every item: nothing is highlighted
+        await pointer(list(), 'pointermove', 900, 900)
+        expect(highlighted()).toEqual([])
+        await pointer(list(), 'pointermove', copy.x, copy.y)
+        expect(captures.get(list())).toBe(1)
+        await pointer(list(), 'pointerup', copy.x, copy.y)
+        expect(choices).toEqual([
+            { kind: 'action', id: 'copy', messageId: 'm2' },
+        ])
+        expect(status()).toBe('Copy chosen')
+        expect(captures.get(list())).toBeUndefined()
+        // the click that follows the drag is the library's to cancel (G-5.6)
+        expect((await click(list())).defaultPrevented).toBe(true)
+        expect(choices).toHaveLength(1)
+        await frames(mc)
+        expect(sheet()).toBeNull()
+    })
 
-it('a reaction is chosen the same way', async () => {
-    const mc = createManualClock()
-    const choices: IosMessageChoice[] = []
-    await render(
-        <IosMessagesMenu clock={mc.clock} onChoose={(c) => choices.push(c)} />
-    )
-    await longPress('m1')
-    const love = centre('reaction:question')
-    await pointer(q('.ani-msg-list'), 'pointermove', love.x, love.y)
-    await pointer(q('.ani-msg-list'), 'pointerup', love.x, love.y)
-    expect(choices).toEqual([
-        { kind: 'reaction', id: 'question', messageId: 'm1' },
-    ])
-})
+    it('a reaction is chosen the same way', async () => {
+        const mc = createManualClock()
+        const choices: IosMessageChoice[] = []
+        await render(
+            <IosMessagesMenu
+                clock={mc.clock}
+                onChoose={(c) => choices.push(c)}
+            />
+        )
+        await longPress('m1')
+        const love = centre('reaction:question')
+        await pointer(list(), 'pointermove', love.x, love.y)
+        await pointer(list(), 'pointerup', love.x, love.y)
+        expect(choices).toEqual([
+            { kind: 'reaction', id: 'question', messageId: 'm1' },
+        ])
+    })
 
-it('releasing outside every item after a drag dismisses without choosing', async () => {
-    const mc = createManualClock()
-    const choose = vi.fn()
-    await render(<IosMessagesMenu clock={mc.clock} onChoose={choose} />)
-    await longPress()
-    const list = q('.ani-msg-list')
-    const copy = centre('action:copy')
-    await pointer(list, 'pointermove', copy.x, copy.y)
-    await pointer(list, 'pointermove', 900, 900)
-    await pointer(list, 'pointerup', 900, 900)
-    expect(choose).not.toHaveBeenCalled()
-    expect(status()).toBe('Menu closed')
-    await frames(mc)
-    expect(sheet()).toBeNull()
-})
+    it('releasing outside every item after a drag dismisses without choosing', async () => {
+        const mc = createManualClock()
+        const choose = vi.fn()
+        await render(<IosMessagesMenu clock={mc.clock} onChoose={choose} />)
+        await longPress()
+        const copy = centre('action:copy')
+        await pointer(list(), 'pointermove', copy.x, copy.y)
+        await pointer(list(), 'pointermove', 900, 900)
+        await pointer(list(), 'pointerup', 900, 900)
+        expect(choose).not.toHaveBeenCalled()
+        expect(status()).toBe('Menu closed')
+        await frames(mc)
+        expect(sheet()).toBeNull()
+    })
 
-it('releasing in place keeps the menu open for a tap, and a tap on an item chooses it', async () => {
-    const mc = createManualClock()
-    const choices: IosMessageChoice[] = []
-    await render(
-        <IosMessagesMenu clock={mc.clock} onChoose={(c) => choices.push(c)} />
-    )
-    await longPress('m4')
-    await pointer(q('.ani-msg-list'), 'pointerup', 20, 20)
-    expect(sheet()).not.toBeNull()
-    expect(choices).toEqual([])
-    await act(async () => item('action:reply').click())
-    expect(choices).toEqual([{ kind: 'action', id: 'reply', messageId: 'm4' }])
-})
+    it('releasing in place keeps the menu open for a tap, and a tap on an item chooses it', async () => {
+        const mc = createManualClock()
+        const choices: IosMessageChoice[] = []
+        await render(
+            <IosMessagesMenu
+                clock={mc.clock}
+                onChoose={(c) => choices.push(c)}
+            />
+        )
+        await longPress('m4')
+        await pointer(list(), 'pointerup', 20, 20)
+        expect(sheet()).not.toBeNull()
+        expect(choices).toEqual([])
+        await act(async () => item('action:reply').click())
+        expect(choices).toEqual([
+            { kind: 'action', id: 'reply', messageId: 'm4' },
+        ])
+    })
 
-it('a pointer cancel dismisses a pointer-opened menu and a pending press', async () => {
-    const mc = createManualClock()
-    await render(<IosMessagesMenu clock={mc.clock} />)
-    await pointer(bubble(), 'pointerdown', 20, 20)
-    await pointer(q('.ani-msg-list'), 'pointercancel', 20, 20)
-    await hold(LONG_PRESS.delayMs * 2)
-    expect(sheet()).toBeNull()
-    await longPress('m3')
-    expect(sheet()).not.toBeNull()
-    await pointer(q('.ani-msg-list'), 'pointercancel', 20, 20)
-    expect(status()).toBe('Cancelled')
-    await frames(mc)
-    expect(sheet()).toBeNull()
-})
+    it('a pointer cancel dismisses a pointer-opened menu and a pending press', async () => {
+        const mc = createManualClock()
+        await render(<IosMessagesMenu clock={mc.clock} />)
+        await pointer(bubble(), 'pointerdown', 20, 20)
+        await pointer(list(), 'pointercancel', 20, 20)
+        await hold(HOLD_MS * 2)
+        expect(sheet()).toBeNull()
+        await longPress('m3')
+        expect(sheet()).not.toBeNull()
+        await pointer(list(), 'pointercancel', 20, 20)
+        expect(status()).toBe('Cancelled')
+        await frames(mc)
+        expect(sheet()).toBeNull()
+    })
 
-it('Escape dismisses and the backdrop dismisses', async () => {
-    const mc = createManualClock()
-    await render(<IosMessagesMenu clock={mc.clock} />)
-    await longPress()
-    await pointer(q('.ani-msg-list'), 'pointerup', 20, 20)
-    await key(q('[role="dialog"]'), 'Escape')
-    expect(status()).toBe('Menu closed')
-    await frames(mc)
-    expect(sheet()).toBeNull()
-    await longPress('m2')
-    await pointer(q('.ani-msg-list'), 'pointerup', 20, 20)
-    await pointer(q('.ani-msg-backdrop'), 'pointerdown', 5, 5)
-    await frames(mc)
-    expect(sheet()).toBeNull()
+    it('Escape dismisses and the backdrop dismisses', async () => {
+        const mc = createManualClock()
+        await render(<IosMessagesMenu clock={mc.clock} />)
+        await longPress()
+        await pointer(list(), 'pointerup', 20, 20)
+        await key(q('[role="dialog"]'), 'Escape')
+        expect(status()).toBe('Menu closed')
+        await frames(mc)
+        expect(sheet()).toBeNull()
+        await longPress('m2')
+        await pointer(list(), 'pointerup', 20, 20)
+        await pointer(q('.ani-msg-backdrop'), 'pointerdown', 5, 5)
+        await frames(mc)
+        expect(sheet()).toBeNull()
+    })
+
+    it('a second press while a menu is open is not a new long press', async () => {
+        const mc = createManualClock()
+        await render(<IosMessagesMenu clock={mc.clock} />)
+        await longPress('m1')
+        await pointer(list(), 'pointerup', 20, 20)
+        await pointer(q('[data-message-lifted]'), 'pointerdown', 20, 20)
+        await hold(HOLD_MS * 2)
+        expect(host.querySelectorAll('[data-messages-sheet]')).toHaveLength(1)
+    })
+
+    it('unmounting mid-press leaves no pending open and no warning', async () => {
+        const mc = createManualClock()
+        const error = vi
+            .spyOn(console, 'error')
+            .mockImplementation(() => undefined)
+        const warn = vi
+            .spyOn(console, 'warn')
+            .mockImplementation(() => undefined)
+        await render(<IosMessagesMenu clock={mc.clock} />)
+        await pointer(bubble(), 'pointerdown', 20, 20)
+        expect(vi.getTimerCount()).toBe(1)
+        await act(async () => root.unmount())
+        expect(vi.getTimerCount()).toBe(0)
+        await hold(HOLD_MS * 2)
+        root = createRoot(host)
+        expect(error).not.toHaveBeenCalled()
+        expect(warn).not.toHaveBeenCalled()
+    })
+
+    it('unmounting with the menu open is clean', async () => {
+        const mc = createManualClock()
+        const error = vi
+            .spyOn(console, 'error')
+            .mockImplementation(() => undefined)
+        await render(<IosMessagesMenu clock={mc.clock} />)
+        await longPress()
+        expect(sheet()).not.toBeNull()
+        await act(async () => root.unmount())
+        await frames(mc, 10)
+        root = createRoot(host)
+        expect(error).not.toHaveBeenCalled()
+    })
+
+    it('instances do not share open state, and bad data is refused', async () => {
+        const mc = createManualClock()
+        await render(
+            <>
+                <div data-instance="a">
+                    <IosMessagesMenu clock={mc.clock} />
+                </div>
+                <div data-instance="b">
+                    <IosMessagesMenu clock={mc.clock} />
+                </div>
+            </>
+        )
+        const first = host.querySelector<HTMLElement>(
+            '[data-instance="a"] [data-message-bubble="m1"]'
+        )!
+        await pointer(first, 'pointerdown', 20, 20)
+        await hold(HOLD_MS)
+        expect(host.querySelectorAll('[data-messages-sheet]')).toHaveLength(1)
+        expect(
+            host.querySelector('[data-instance="b"] [data-messages-sheet]')
+        ).toBeNull()
+        await act(async () => root.unmount())
+        root = createRoot(host)
+        const error = vi
+            .spyOn(console, 'error')
+            .mockImplementation(() => undefined)
+        const [one] = MESSAGES
+        await expect(
+            act(async () =>
+                root.render(<IosMessagesMenu messages={[one!, one!]} />)
+            )
+        ).rejects.toThrow(TypeError)
+        error.mockRestore()
+    })
 })
 
 it('keyboard: the context-menu key opens with focus on the first item; arrows walk, Escape returns focus to the bubble', async () => {
@@ -401,74 +493,4 @@ it('keyboard: Shift+F10 opens, activating an item chooses it and focus returns t
     await frames(mc)
     expect(sheet()).toBeNull()
     expect(document.activeElement).toBe(bubble('m5'))
-})
-
-it('a second press while a menu is open is not a new long press', async () => {
-    const mc = createManualClock()
-    await render(<IosMessagesMenu clock={mc.clock} />)
-    await longPress('m1')
-    await pointer(q('.ani-msg-list'), 'pointerup', 20, 20)
-    await pointer(q('[data-message-lifted]'), 'pointerdown', 20, 20)
-    await hold(LONG_PRESS.delayMs * 2)
-    expect(host.querySelectorAll('[data-messages-sheet]')).toHaveLength(1)
-})
-
-it('unmounting mid-press leaves no pending open and no warning', async () => {
-    const mc = createManualClock()
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    await render(<IosMessagesMenu clock={mc.clock} />)
-    await pointer(bubble(), 'pointerdown', 20, 20)
-    expect(vi.getTimerCount()).toBe(1)
-    await act(async () => root.unmount())
-    expect(vi.getTimerCount()).toBe(0)
-    await hold(LONG_PRESS.delayMs * 2)
-    root = createRoot(host)
-    expect(error).not.toHaveBeenCalled()
-    expect(warn).not.toHaveBeenCalled()
-})
-
-it('unmounting with the menu open is clean', async () => {
-    const mc = createManualClock()
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    await render(<IosMessagesMenu clock={mc.clock} />)
-    await longPress()
-    expect(sheet()).not.toBeNull()
-    await act(async () => root.unmount())
-    await frames(mc, 10)
-    root = createRoot(host)
-    expect(error).not.toHaveBeenCalled()
-})
-
-it('instances do not share open state, and bad data is refused', async () => {
-    const mc = createManualClock()
-    await render(
-        <>
-            <div data-instance="a">
-                <IosMessagesMenu clock={mc.clock} />
-            </div>
-            <div data-instance="b">
-                <IosMessagesMenu clock={mc.clock} />
-            </div>
-        </>
-    )
-    const first = host.querySelector<HTMLElement>(
-        '[data-instance="a"] [data-message-bubble="m1"]'
-    )!
-    await pointer(first, 'pointerdown', 20, 20)
-    await hold(LONG_PRESS.delayMs)
-    expect(host.querySelectorAll('[data-messages-sheet]')).toHaveLength(1)
-    expect(
-        host.querySelector('[data-instance="b"] [data-messages-sheet]')
-    ).toBeNull()
-    await act(async () => root.unmount())
-    root = createRoot(host)
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    const [one] = MESSAGES
-    await expect(
-        act(async () =>
-            root.render(<IosMessagesMenu messages={[one!, one!]} />)
-        )
-    ).rejects.toThrow(TypeError)
-    error.mockRestore()
 })

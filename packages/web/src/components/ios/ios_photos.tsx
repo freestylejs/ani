@@ -4,7 +4,7 @@ import { ani, physics, timing } from '@freestylejs/ani-core'
 import { finiteClamp, rubberBand } from '@freestylejs/ani-gesture'
 import type { LayoutDriveHandle, LayoutMotion } from '@freestylejs/ani-layout'
 import { useFollow } from '@freestylejs/ani-react'
-import { usePointerDrag } from '@freestylejs/ani-react/gesture'
+import { type GestureEvent, usePan } from '@freestylejs/ani-react/gesture'
 import {
     AnimatePresence,
     LayoutGroup,
@@ -280,7 +280,6 @@ const FADE = {
     }),
     exit: ani({ to: { opacity: 0 }, duration: 0.24, timing: timing.easeOut() }),
 }
-const TAP_SLOP = 6
 
 const CSS = `${BASE_CSS}
 .ani-ios.ani-ios-photos{position:absolute;inset:0;background:#000;color:#fff;font-size:15px;container-type:size;user-select:none;-webkit-user-select:none}
@@ -384,7 +383,6 @@ interface DragState {
     /** Grab point as a fraction of the box: it stays under the finger while the photo shrinks. */
     gx: number
     gy: number
-    moved: boolean
 }
 
 function Viewer({
@@ -399,18 +397,6 @@ function Viewer({
     const backdrop = usePresence(FADE, options)
     const fade = usePresence(FADE, options)
     const cropEl = useRef<HTMLDivElement | null>(null)
-    const cropRef = useCallback(
-        (element: HTMLDivElement | null) => {
-            cropEl.current = element
-            hold.ref(element)
-        },
-        [hold.ref]
-    )
-    const crop = useLayout<HTMLDivElement>({
-        layoutId: `crop-${photo.id}`,
-        radius: false,
-        ref: cropRef,
-    })
     const bitmap = useLayout<HTMLImageElement>({
         layoutId: `bitmap-${photo.id}`,
         radius: false,
@@ -444,76 +430,77 @@ function Viewer({
         void dim.follower.set({ opacity: 1 })
         showChrome(true)
     }
-    const gesture = usePointerDrag({
-        onStart(frame) {
+    const move = ({ translation }: GestureEvent) => {
+        const state = drag.current
+        const element = cropEl.current
+        if (!state || !element) return
+        const height = element.parentElement?.clientHeight || 700
+        const down = Math.max(0, translation.y)
+        const progress = finiteClamp(down / (height * 0.55), 0, 1)
+        const s = 1 - 0.42 * progress
+        const dy =
+            translation.y >= 0 ? translation.y : rubberBand(translation.y, 90)
+        const dx = translation.x * (translation.y >= 0 ? 1 : 0.5)
+        element.style.setProperty('--drag-s', s.toFixed(4))
+        const w = state.rect.width * s
+        const h = state.rect.height * s
+        // The drive moves the transform origin (the centre): keep the
+        // grabbed point under the finger while the box shrinks around it.
+        state.handle.move({
+            x:
+                state.startX +
+                dx +
+                (0.5 - state.gx) * w -
+                (state.rect.left + state.rect.width / 2),
+            y:
+                state.startY +
+                dy +
+                (0.5 - state.gy) * h -
+                (state.rect.top + state.rect.height / 2),
+        })
+        dim.follower.jump({ opacity: 1 - 0.92 * progress })
+    }
+    const pan = usePan({
+        // a closing viewer no longer takes the photo
+        shouldReceive: () => !closing.current,
+        onPress({ press }) {
             const element = cropEl.current
-            if (closing.current || !element) return false
+            if (!element) {
+                pan.cancel()
+                return
+            }
             let handle: LayoutDriveHandle
             try {
                 handle = drive.take(element)
             } catch {
                 // A refused take (for example under an unsupported ancestor)
-                // leaves the photo where it is; the gesture does nothing.
-                return false
+                // leaves the photo where it is and declines the gesture, so
+                // it holds no pointer in the arena ('owner').
+                pan.cancel()
+                return
             }
             const rect = element.getBoundingClientRect()
             drag.current = {
                 handle,
                 rect,
-                startX: frame.x,
-                startY: frame.y,
-                gx: (frame.x - rect.left) / rect.width,
-                gy: (frame.y - rect.top) / rect.height,
-                moved: false,
+                startX: press.x,
+                startY: press.y,
+                gx: (press.x - rect.left) / rect.width,
+                gy: (press.y - rect.top) / rect.height,
             }
         },
-        onMove(frame) {
-            const state = drag.current
-            const element = cropEl.current
-            if (!state || !element) return
-            if (!state.moved && frame.distance < TAP_SLOP) return
-            if (!state.moved) {
-                state.moved = true
-                showChrome(false)
-            }
-            const height = element.parentElement?.clientHeight || 700
-            const down = Math.max(0, frame.dy)
-            const progress = finiteClamp(down / (height * 0.55), 0, 1)
-            const s = 1 - 0.42 * progress
-            const dy = frame.dy >= 0 ? frame.dy : rubberBand(frame.dy, 90)
-            const dx = frame.dx * (frame.dy >= 0 ? 1 : 0.5)
-            element.style.setProperty('--drag-s', s.toFixed(4))
-            const w = state.rect.width * s
-            const h = state.rect.height * s
-            // The drive moves the transform origin (the centre): keep the
-            // grabbed point under the finger while the box shrinks around it.
-            state.handle.move({
-                x:
-                    state.startX +
-                    dx +
-                    (0.5 - state.gx) * w -
-                    (state.rect.left + state.rect.width / 2),
-                y:
-                    state.startY +
-                    dy +
-                    (0.5 - state.gy) * h -
-                    (state.rect.top + state.rect.height / 2),
-            })
-            dim.follower.jump({ opacity: 1 - 0.92 * progress })
+        onBegin(event) {
+            if (drag.current) showChrome(false)
+            move(event)
         },
-        onEnd(frame) {
+        onChange: move,
+        onEnd({ translation, velocity: v }) {
             const state = drag.current
             drag.current = null
             if (!state) return
-            if (!state.moved) {
-                state.handle.cancel()
-                showChrome(!chromeVisible.current)
-                return
-            }
-            const v = frame.velocity
             const height = cropEl.current?.parentElement?.clientHeight || 700
             const dismiss =
-                v.y > 320 || (frame.dy > height * 0.16 && v.y > -120)
+                v.y > 320 || (translation.y > height * 0.16 && v.y > -120)
             if (dismiss) {
                 // The landing velocity enters once, through the drive; the
                 // layoutId handoff then carries the released node's motion.
@@ -526,6 +513,29 @@ function Viewer({
             drag.current = null
             if (state) settleBack(state, { x: 0, y: 0 })
         },
+        onFail(reason) {
+            const state = drag.current
+            drag.current = null
+            if (!state) return
+            // A lift inside the slop is a tap: it toggles the chrome.
+            if (reason === 'lifted') {
+                state.handle.cancel()
+                showChrome(!chromeVisible.current)
+            } else settleBack(state, { x: 0, y: 0 })
+        },
+    })
+    const cropRef = useCallback(
+        (element: HTMLDivElement | null) => {
+            cropEl.current = element
+            hold.ref(element)
+            pan.attach(element)
+        },
+        [hold.ref, pan]
+    )
+    const crop = useLayout<HTMLDivElement>({
+        layoutId: `crop-${photo.id}`,
+        radius: false,
+        ref: cropRef,
     })
     const onKeyDown = (event: ReactKeyboardEvent) => {
         if (event.key === 'Escape') {
@@ -576,11 +586,6 @@ function Viewer({
                 }
                 className="ani-ios-photos-crop"
                 data-photo-crop={photo.id}
-                onPointerDown={gesture.onPointerDown}
-                onPointerMove={gesture.onPointerMove}
-                onPointerUp={gesture.onPointerUp}
-                onPointerCancel={gesture.onPointerCancel}
-                onLostPointerCapture={gesture.onLostPointerCapture}
             >
                 <img
                     ref={bitmap}
