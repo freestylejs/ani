@@ -531,8 +531,8 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             const b = rect(bubble)
             await window.aniPointerInput('move', b.x + b.w / 2, b.y + b.h / 2)
             await window.aniPointerInput('down')
-            // the long press is a real timer (bed policy: 450 ms)
-            await new Promise((done) => setTimeout(done, 560))
+            // the long press is a real timer (LongPress's default, 500 ms)
+            await new Promise((done) => setTimeout(done, 600))
             await microtasks()
             const sheet = q(scene, '[data-messages-sheet="m3"]')
             q(sheet, '[data-message-lifted="m3"]')
@@ -856,21 +856,110 @@ export const Maps = () => bed(BEDS.Maps)
 export const Mail = () => bed(BEDS.Mail)
 export const DynamicIsland = () => bed(BEDS.DynamicIsland)
 
-/**
- * Messages by touch (Chromium, DevTools touch; the owner's R3 scenario): touch
- * and hold a bubble, keep holding, slide onto Copy and lift. The hold is a
- * tracking LongPress (G-4.3): the touch press is never prevented (G-5.5), the
- * slide after the hold is the recognizer's (the list's `touch-action: none`
- * leaves no native pan to take it), and the lift chooses the item under the
- * finger. `window.aniTouch` is declared with the gesture module's cases.
- */
-export async function MessagesTouch(): Promise<string> {
+/* ───────────────────── Messages: touch and hold, slide, lift ───────────────────── */
+
+/** The bed mounted as the lab mounts it (StrictMode, the lab CSS), on a manual clock. */
+function mountMessages(chosen: string[]) {
     injectLabCss()
-    const logs = captureLogs()
     const mc = createManualClock()
     const host = document.createElement('div')
     document.body.append(host)
     const root = createRoot(host)
+    let mounted = true
+    flushSync(() =>
+        root.render(
+            h(
+                StrictMode,
+                null,
+                h(IosMessagesMenu, {
+                    clock: mc.clock,
+                    onChoose: (choice) =>
+                        chosen.push(`${choice.kind}:${choice.id}`),
+                })
+            )
+        )
+    )
+    return {
+        mc,
+        host,
+        root,
+        async ready() {
+            await microtasks()
+            await sample(mc, 30, () => 0)
+        },
+        unmount() {
+            if (!mounted) return
+            mounted = false
+            flushSync(() => root.unmount())
+        },
+        dispose() {
+            this.unmount()
+            host.remove()
+        },
+    }
+}
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms))
+/** The scale a press wrapper is drawn at (the transform's `a`; `none` is 1). */
+function drawnScale(element: Element): number {
+    const transform = getComputedStyle(element).transform
+    if (transform === 'none' || transform === '') return 1
+    const match = /^matrix\(\s*([-\d.e]+)/.exec(transform)
+    if (!match) throw new Error(`unreadable press transform ${transform}`)
+    return Number(match[1])
+}
+const centreOf = (element: Element) => {
+    const box = rect(element)
+    return { id: 1, x: box.x + box.w / 2, y: box.y + box.h / 2 }
+}
+/** A point on the open menu's backdrop: bottom-left of the stage, clear of the lifted copy, bar and menu. */
+function backdropPoint(host: HTMLElement) {
+    const stage = rect(q(host, '[data-ios-messages]'))
+    const point = { id: 1, x: stage.x + 14, y: stage.y + stage.h - 56 }
+    const hit = document.elementFromPoint(point.x, point.y)
+    if (!hit?.closest('.ani-msg-backdrop'))
+        throw new Error(
+            `the backdrop point is ${hit?.className ?? 'nothing'}, not the backdrop`
+        )
+    return point
+}
+/** The transitions of `data-pressing` on an element, in order ('press', 'release'). */
+function watchPressing(element: Element) {
+    const seen: string[] = []
+    const observer = new MutationObserver((records) => {
+        for (const record of records)
+            seen.push(record.oldValue === null ? 'press' : 'release')
+    })
+    observer.observe(element, {
+        attributes: true,
+        attributeFilter: ['data-pressing'],
+        attributeOldValue: true,
+    })
+    return {
+        seen,
+        stop() {
+            for (const record of observer.takeRecords())
+                seen.push(record.oldValue === null ? 'press' : 'release')
+            observer.disconnect()
+        },
+    }
+}
+
+/**
+ * Messages by touch (Chromium, DevTools touch; the owner's R3 scenario): touch
+ * and hold a bubble: it shrinks toward 0.95 while held (about 250 ms in it is
+ * below 1 and not below 0.94, the menu is not yet open), and at the 500 ms
+ * default hold the menu opens with the lifted copy at the bubble's REST size.
+ * Keep holding, slide onto Love and Copy and lift: Copy is chosen. A second
+ * run slides, then lifts OUTSIDE every item: the menu stays open with nothing
+ * highlighted, and a CDP touch on the backdrop dismisses on the LIFT, not on
+ * the touch-down. The hold is a tracking LongPress (G-4.3): the touch press is
+ * never prevented (G-5.5), the slide after the hold is the recognizer's (the
+ * list's `touch-action: none` leaves no native pan to take it), and the
+ * highlight is the `elementFromPoint` hit test of the README recipe.
+ * `window.aniTouch` is declared with the gesture module's cases.
+ */
+export async function MessagesTouch(): Promise<string> {
+    const logs = captureLogs()
     const chosen: string[] = []
     const presses: string[] = []
     const onDown = (event: PointerEvent) =>
@@ -878,74 +967,469 @@ export async function MessagesTouch(): Promise<string> {
             `${event.pointerType}${event.defaultPrevented ? ' prevented' : ''}`
         )
     addEventListener('pointerdown', onDown)
-    let mounted = true
+    const bed = mountMessages(chosen)
     try {
-        flushSync(() =>
-            root.render(
-                h(
-                    StrictMode,
-                    null,
-                    h(IosMessagesMenu, {
-                        clock: mc.clock,
-                        onChoose: (choice) =>
-                            chosen.push(`${choice.kind}:${choice.id}`),
-                    })
-                )
-            )
-        )
-        await microtasks()
-        await sample(mc, 30, () => 0)
-        const centre = (element: Element) => {
-            const box = rect(element)
-            return { id: 1, x: box.x + box.w / 2, y: box.y + box.h / 2 }
-        }
+        await bed.ready()
+        const { mc, host } = bed
+        const item = (id: string) => q(host, `[data-menu-item="${id}"]`)
+        const restWidth = rect(q(host, '[data-message-bubble="m3"]')).w
+
+        // run 1: hold, slide Love -> Copy, lift on Copy
         const base = Date.now() / 1000
+        const t0 = Date.now()
         await window.aniTouch(
             [
                 {
                     type: 'start',
-                    points: [centre(q(host, '[data-message-bubble="m3"]'))],
+                    points: [centreOf(q(host, '[data-message-bubble="m3"]'))],
                     t: 0,
                 },
             ],
             base
         )
-        // the hold is a real timer (bed policy: 450 ms)
-        await new Promise((done) => setTimeout(done, 560))
+        const wrapper = q(host, '[data-message-press="m3"]')
+        await sleep(250 - (Date.now() - t0))
+        // the manual clock runs the press spring: 16 frames are ~256 ms of it
+        await sample(mc, 16, () => 0)
+        const mid = drawnScale(wrapper)
+        if (!(mid < 0.99 && mid > 0.94))
+            throw new Error(
+                `the press scale at ~250 ms is ${mid}, want (0.94, 0.99)`
+            )
+        if (!wrapper.hasAttribute('data-pressing'))
+            throw new Error('no data-pressing while held')
+        if (host.querySelector('[data-messages-sheet]'))
+            throw new Error('the menu opened before the hold elapsed')
+        await sleep(560 - (Date.now() - t0))
         await microtasks()
         const sheet = q(host, '[data-messages-sheet="m3"]')
         await sample(mc, 40, () => 0)
-        const item = (id: string) => q(sheet, `[data-menu-item="${id}"]`)
-        for (const [id, t] of [
-            ['reaction:love', 600],
-            ['action:copy', 616],
-        ] as const) {
+        const liftedWidth = rect(q(sheet, '[data-message-lifted="m3"]')).w
+        // reset at begin: the copy is the rest size plus the 12 px lift, not the pressed one
+        expectNear(liftedWidth, restWidth + 12, 1.5, 'lifted copy width')
+        const at = () => Date.now() - t0
+        for (const id of ['reaction:love', 'action:copy'] as const) {
             await window.aniTouch(
-                [{ type: 'move', points: [centre(item(id))], t }],
+                [{ type: 'move', points: [centreOf(item(id))], t: at() }],
                 base
             )
             await macrotask()
             if (!item(id).hasAttribute('data-highlighted'))
                 throw new Error(`the touch slide did not highlight ${id}`)
         }
-        await window.aniTouch([{ type: 'end', points: [], t: 632 }], base)
+        await window.aniTouch([{ type: 'end', points: [], t: at() }], base)
         await microtasks()
         expectState(chosen.join(', '), 'action:copy', 'choice')
         expectState(presses.join(', '), 'touch', 'touch presses')
         await sample(mc, 40, () => 0)
         if (host.querySelector('[data-messages-sheet]'))
             throw new Error('the sheet is still mounted after the choice')
-        flushSync(() => root.unmount())
-        mounted = false
+        if (host.querySelector('[data-pressing]'))
+            throw new Error('a bubble is still pressed after the lift')
+        expectNear(
+            drawnScale(q(host, '[data-message-press="m3"]')),
+            1,
+            0.001,
+            'rest scale after the choice'
+        )
+
+        // run 2: slide, then lift OUTSIDE every item: the menu stays
+        const base2 = Date.now() / 1000
+        const t1 = Date.now()
+        const outside = () => ({
+            id: 1,
+            x: rect(q(host, '[data-ios-messages]')).x + 14,
+            y: rect(q(host, '[data-ios-messages]')).y + 120,
+        })
+        await window.aniTouch(
+            [
+                {
+                    type: 'start',
+                    points: [centreOf(q(host, '[data-message-bubble="m3"]'))],
+                    t: 0,
+                },
+            ],
+            base2
+        )
+        await sleep(560 - (Date.now() - t1))
+        await microtasks()
+        const again = q(host, '[data-messages-sheet="m3"]')
+        await sample(mc, 40, () => 0)
+        await window.aniTouch(
+            [
+                {
+                    type: 'move',
+                    points: [
+                        centreOf(q(again, '[data-menu-item="reaction:love"]')),
+                    ],
+                    t: Date.now() - t1,
+                },
+            ],
+            base2
+        )
+        await macrotask()
+        if (
+            !q(again, '[data-menu-item="reaction:love"]').hasAttribute(
+                'data-highlighted'
+            )
+        )
+            throw new Error('run 2: Love is not highlighted')
+        const away = outside()
+        const hit = document.elementFromPoint(away.x, away.y)
+        if (hit?.closest('[data-menu-item]'))
+            throw new Error('the outside point is on an item')
+        await window.aniTouch(
+            [{ type: 'move', points: [away], t: Date.now() - t1 }],
+            base2
+        )
+        await macrotask()
+        if (again.querySelector('[data-highlighted]'))
+            throw new Error('run 2: an item is still highlighted outside')
+        await window.aniTouch(
+            [{ type: 'end', points: [], t: Date.now() - t1 }],
+            base2
+        )
+        await microtasks()
+        await sample(mc, 40, () => 0)
+        if (!host.querySelector('[data-messages-sheet="m3"]'))
+            throw new Error('a lift outside every item dismissed the menu')
+        expectState(
+            chosen.join(', '),
+            'action:copy',
+            'choices after the outside lift'
+        )
+
+        // a CDP touch on the backdrop: down alone does nothing, the lift dismisses
+        const tap = backdropPoint(host)
+        const base3 = Date.now() / 1000
+        const t2 = Date.now()
+        await window.aniTouch([{ type: 'start', points: [tap], t: 0 }], base3)
+        await sleep(120)
+        await sample(mc, 10, () => 0)
+        if (!host.querySelector('[data-messages-sheet]:not([data-exiting])'))
+            throw new Error('the backdrop dismissed the menu on the touch-down')
+        await window.aniTouch(
+            [{ type: 'end', points: [], t: Date.now() - t2 }],
+            base3
+        )
+        await microtasks()
+        expectState(
+            q(host, '[role="status"]').textContent,
+            'Menu closed',
+            'status after the backdrop tap'
+        )
+        await sample(mc, 40, () => 0)
+        if (host.querySelector('[data-messages-sheet]'))
+            throw new Error('the backdrop tap did not dismiss the menu')
+        bed.unmount()
         await microtasks()
         await macrotask()
         logs.restore()
-        return `touch hold 560 ms, slide over Love to Copy, lift: Copy chosen; the touch press was not prevented; ${expectLogs('MessagesTouch', logs.logged)}`
+        return `touch press scale ${mid.toFixed(3)} at ~250 ms (menu closed), hold 500 ms opens it, lifted copy ${liftedWidth.toFixed(1)} px = rest ${restWidth.toFixed(1)} + 12; slide Love to Copy, lift: Copy chosen; run 2 lifts outside: menu stays, nothing highlighted; backdrop touch-down keeps it, the lift dismisses; touch press not prevented; ${expectLogs('MessagesTouch', logs.logged)}`
     } finally {
         removeEventListener('pointerdown', onDown)
         logs.restore()
-        if (mounted) flushSync(() => root.unmount())
-        host.remove()
+        bed.dispose()
+    }
+}
+
+/**
+ * Messages by a REAL touch tap (every engine, a `hasTouch` context, Playwright
+ * `touchscreen.tap`): a tap on a bubble shows the press and the release and
+ * opens nothing; a menu opened from the keyboard is dismissed by a real tap on
+ * the backdrop (on the lift). This is the WebKit real-input evidence: WebKit
+ * cannot hold or multi-touch (CDP: Chromium only), so the hold, slide and lift
+ * there are the SYNTHETIC `MessagesSynthetic`.
+ */
+export async function MessagesTap(): Promise<string> {
+    const logs = captureLogs()
+    const chosen: string[] = []
+    const bed = mountMessages(chosen)
+    try {
+        await bed.ready()
+        const { mc, host } = bed
+        const wrapper = q(host, '[data-message-press="m3"]')
+        const watch = watchPressing(wrapper)
+        const c = centreOf(q(host, '[data-message-bubble="m3"]'))
+        await window.aniTouchTap(c.x, c.y)
+        await microtasks()
+        await sample(mc, 40, () => 0)
+        watch.stop()
+        expectState(
+            watch.seen.join(','),
+            'press,release',
+            'press transitions of a tap'
+        )
+        expectNear(drawnScale(wrapper), 1, 0.001, 'scale after the tap')
+        await sleep(650)
+        await microtasks()
+        if (host.querySelector('[data-messages-sheet]'))
+            throw new Error('a tap opened the menu')
+        if (chosen.length > 0) throw new Error(`a tap chose ${chosen}`)
+
+        // keyboard open, then a real tap on the backdrop
+        await act(() =>
+            key(q(host, '[data-message-bubble="m2"]'), 'ContextMenu')
+        )
+        await sample(mc, 40, () => 0)
+        q(host, '[data-messages-sheet="m2"]')
+        const point = backdropPoint(host)
+        await window.aniTouchTap(point.x, point.y)
+        await microtasks()
+        expectState(
+            q(host, '[role="status"]').textContent,
+            'Menu closed',
+            'status after the backdrop tap'
+        )
+        await sample(mc, 40, () => 0)
+        if (host.querySelector('[data-messages-sheet]'))
+            throw new Error('the backdrop tap did not dismiss the menu')
+        bed.unmount()
+        await microtasks()
+        await macrotask()
+        logs.restore()
+        return `real touch tap on a bubble: press then release, scale back to 1, nothing opened; keyboard open, real tap on the backdrop dismisses; ${expectLogs('MessagesTap', logs.logged)}`
+    } finally {
+        logs.restore()
+        bed.dispose()
+    }
+}
+
+/**
+ * Messages by SYNTHETIC touch pointer events (every engine). `PointerEvent`s
+ * with `pointerType: 'touch'` and pointerId 41 are dispatched by the page, with
+ * pointer capture stubbed on the list (the engine knows no pointer 41: a real
+ * capture would throw NotFoundError and end the press; the pattern is GN1's in
+ * gesture.ts). This runs the bed's hold, press response, slide (the engine's
+ * own `elementFromPoint`), lift-to-choose and the list's style lease inside
+ * WebKit as well as Chromium; it is NOT real input, and does not prove the
+ * engine's own touch-hold behaviour (selection, callout, context menu).
+ */
+export async function MessagesSynthetic(): Promise<string> {
+    const logs = captureLogs()
+    const chosen: string[] = []
+    const bed = mountMessages(chosen)
+    try {
+        await bed.ready()
+        const { mc, host } = bed
+        const list = q(host, '.ani-msg-list')
+        // pointer 41 does not exist in the engine: capture is not what this tests
+        Object.assign(list, {
+            setPointerCapture: () => undefined,
+            releasePointerCapture: () => undefined,
+            hasPointerCapture: () => false,
+        })
+        const fire = (
+            type: 'pointerdown' | 'pointermove' | 'pointerup',
+            at: Element,
+            x: number,
+            y: number
+        ) =>
+            void at.dispatchEvent(
+                new PointerEvent(type, {
+                    pointerId: 41,
+                    pointerType: 'touch',
+                    isPrimary: true,
+                    button: 0,
+                    buttons: type === 'pointerup' ? 0 : 1,
+                    clientX: x,
+                    clientY: y,
+                    bubbles: true,
+                    cancelable: true,
+                    composed: true,
+                })
+            )
+        const inlineSelect = () =>
+            list.style.getPropertyValue('user-select') ||
+            list.style.getPropertyValue('-webkit-user-select')
+        const selectstart = () => {
+            const event = new Event('selectstart', {
+                bubbles: true,
+                cancelable: true,
+            })
+            q(host, '[data-message-bubble="m3"]').dispatchEvent(event)
+            return event.defaultPrevented
+        }
+        // the lease: written at attach, where the bed styles nothing of its own
+        expectState(inlineSelect(), 'none', 'list user-select while attached')
+        if (selectstart())
+            throw new Error('selectstart cancelled before any press')
+
+        const bubble = q(host, '[data-message-bubble="m3"]')
+        const wrapper = q(host, '[data-message-press="m3"]')
+        const c = centreOf(bubble)
+        const t0 = Date.now()
+        fire('pointerdown', bubble, c.x, c.y)
+        await microtasks()
+        if (!wrapper.hasAttribute('data-pressing'))
+            throw new Error('no data-pressing after the synthetic press')
+        if (!selectstart())
+            throw new Error('selectstart not cancelled during the hold')
+        await sleep(250 - (Date.now() - t0))
+        await sample(mc, 16, () => 0)
+        const mid = drawnScale(wrapper)
+        if (!(mid < 0.99 && mid > 0.94))
+            throw new Error(
+                `the press scale at ~250 ms is ${mid}, want (0.94, 0.99)`
+            )
+        if (host.querySelector('[data-messages-sheet]'))
+            throw new Error('the menu opened before the hold elapsed')
+        await sleep(600 - (Date.now() - t0))
+        await microtasks()
+        const sheet = q(host, '[data-messages-sheet="m3"]')
+        await sample(mc, 40, () => 0)
+        const item = (id: string) => q(sheet, `[data-menu-item="${id}"]`)
+        for (const id of ['reaction:love', 'action:copy'] as const) {
+            const p = centreOf(item(id))
+            fire('pointermove', list, p.x, p.y)
+            await macrotask()
+            if (!item(id).hasAttribute('data-highlighted'))
+                throw new Error(`the synthetic slide did not highlight ${id}`)
+        }
+        const copy = centreOf(item('action:copy'))
+        fire('pointerup', list, copy.x, copy.y)
+        await microtasks()
+        expectState(chosen.join(', '), 'action:copy', 'choice')
+        if (selectstart())
+            throw new Error('selectstart still cancelled after the lift')
+        await sample(mc, 40, () => 0)
+        if (host.querySelector('[data-messages-sheet]'))
+            throw new Error('the sheet is still mounted after the choice')
+        expectState(inlineSelect(), 'none', 'list user-select after the lift')
+
+        // a browser cancel (pointercancel) after the hold keeps the menu open
+        // and clears the highlight; Escape then dismisses it
+        const second = q(host, '[data-message-bubble="m2"]')
+        const c2 = centreOf(second)
+        fire('pointerdown', second, c2.x, c2.y)
+        await sleep(600)
+        await microtasks()
+        const open2 = q(host, '[data-messages-sheet="m2"]')
+        await sample(mc, 40, () => 0)
+        const love = centreOf(q(open2, '[data-menu-item="reaction:love"]'))
+        fire('pointermove', list, love.x, love.y)
+        await macrotask()
+        if (!open2.querySelector('[data-highlighted]'))
+            throw new Error('the second slide did not highlight')
+        list.dispatchEvent(
+            new PointerEvent('pointercancel', {
+                pointerId: 41,
+                pointerType: 'touch',
+                isPrimary: true,
+                bubbles: true,
+                cancelable: true,
+                composed: true,
+            })
+        )
+        await microtasks()
+        await sample(mc, 20, () => 0)
+        if (
+            !host.querySelector(
+                '[data-messages-sheet="m2"]:not([data-exiting])'
+            )
+        )
+            throw new Error('a browser cancel dismissed the menu')
+        if (open2.querySelector('[data-highlighted]'))
+            throw new Error('a browser cancel left an item highlighted')
+        if (host.querySelector('[data-pressing]'))
+            throw new Error('a browser cancel left a bubble pressed')
+        // the library's own development diagnostic for exactly this cancel
+        // (a touch the browser took after moving on an axis touch-action
+        // reserves to script): expected once, and the only log allowed
+        const cancelLog = logs.logged.findIndex((line) =>
+            line.startsWith('[ANI_DEV_GESTURE_BROWSER_CANCEL]')
+        )
+        if (cancelLog < 0)
+            throw new Error('the browser-cancel diagnostic was not logged')
+        logs.logged.splice(cancelLog, 1)
+        await act(() => key(open2 as HTMLElement, 'Escape'))
+        await sample(mc, 40, () => 0)
+        if (host.querySelector('[data-messages-sheet]'))
+            throw new Error('Escape did not dismiss the menu after the cancel')
+
+        // lift OUTSIDE every item: the menu stays; then a backdrop tap (pointer
+        // 42, capture stubbed on the backdrop): the touch-down keeps the menu,
+        // the lift dismisses
+        const third = q(host, '[data-message-bubble="m4"]')
+        const c3 = centreOf(third)
+        fire('pointerdown', third, c3.x, c3.y)
+        await sleep(600)
+        await microtasks()
+        const open3 = q(host, '[data-messages-sheet="m4"]')
+        await sample(mc, 40, () => 0)
+        const pin = centreOf(q(open3, '[data-menu-item="reaction:pin"]'))
+        fire('pointermove', list, pin.x, pin.y)
+        await macrotask()
+        if (!open3.querySelector('[data-highlighted]'))
+            throw new Error('the third slide did not highlight')
+        const away = backdropPoint(host)
+        fire('pointermove', list, away.x, away.y)
+        await macrotask()
+        if (open3.querySelector('[data-highlighted]'))
+            throw new Error('an item is highlighted outside every item')
+        fire('pointerup', list, away.x, away.y)
+        await microtasks()
+        await sample(mc, 20, () => 0)
+        if (
+            !host.querySelector(
+                '[data-messages-sheet="m4"]:not([data-exiting])'
+            )
+        )
+            throw new Error('a lift outside every item dismissed the menu')
+        expectState(
+            chosen.join(', '),
+            'action:copy',
+            'choices after the outside lift'
+        )
+        const backdrop = q(open3, '.ani-msg-backdrop')
+        Object.assign(backdrop, {
+            setPointerCapture: () => undefined,
+            releasePointerCapture: () => undefined,
+            hasPointerCapture: () => false,
+        })
+        const tapEvent = (type: 'pointerdown' | 'pointerup') =>
+            void backdrop.dispatchEvent(
+                new PointerEvent(type, {
+                    pointerId: 42,
+                    pointerType: 'touch',
+                    isPrimary: true,
+                    button: 0,
+                    buttons: type === 'pointerdown' ? 1 : 0,
+                    clientX: away.x,
+                    clientY: away.y,
+                    bubbles: true,
+                    cancelable: true,
+                    composed: true,
+                })
+            )
+        tapEvent('pointerdown')
+        await sleep(100)
+        await sample(mc, 10, () => 0)
+        if (
+            !host.querySelector(
+                '[data-messages-sheet="m4"]:not([data-exiting])'
+            )
+        )
+            throw new Error('the backdrop dismissed the menu on the touch-down')
+        tapEvent('pointerup')
+        await microtasks()
+        expectState(
+            q(host, '[role="status"]').textContent,
+            'Menu closed',
+            'status after the backdrop tap'
+        )
+        await sample(mc, 40, () => 0)
+        if (host.querySelector('[data-messages-sheet]'))
+            throw new Error('the backdrop tap did not dismiss the menu')
+        bed.unmount()
+        await microtasks()
+        expectState(inlineSelect(), '', 'list user-select after unmount')
+        await macrotask()
+        logs.restore()
+        return `SYNTHETIC touch events (capture stubbed): press scale ${mid.toFixed(3)} at ~250 ms, hold opens the menu, slide Love to Copy by elementFromPoint, lift chooses Copy; selectstart cancelled only during the press; a pointercancel after the hold keeps the menu open and clears the highlight, Escape dismisses; a lift outside every item keeps the menu, a backdrop tap keeps it on the touch-down and dismisses on the lift; list user-select none while attached, restored at unmount; ${expectLogs('MessagesSynthetic', logs.logged)}`
+    } finally {
+        logs.restore()
+        bed.dispose()
     }
 }
 
@@ -957,6 +1441,8 @@ export const pageOptions = {
         ])
     ),
     MessagesTouch: { viewport: { width: 1280, height: 900 }, hasTouch: true },
+    MessagesTap: { viewport: { width: 1280, height: 900 }, hasTouch: true },
+    MessagesSynthetic: { viewport: { width: 1280, height: 900 } },
 }
 /** `MessagesTouch` dispatches through Chromium's DevTools protocol. */
 export const chromiumOnly = ['MessagesTouch']

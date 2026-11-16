@@ -852,11 +852,13 @@ export async function BED_APP_STORE(): Promise<string> {
 /**
  * Bed 8: the Messages context menu. Three input-to-write metrics through one
  * trial: the context-menu key (keyboard open: event to first DOM write), a
- * real-mouse drag onto an item after a real 450 ms hold (the highlight's
+ * real-mouse drag onto an item after a real 600 ms hold (the highlight's
  * event to first DOM write), and the release on an item (release to first DOM
  * write, and to the first frame the bubble leaves the lifted copy's box: the
- * layout handoff's release). The hold is bed policy, a timer, not a measured
- * input: the long press itself has no input event of its own to time.
+ * layout handoff's release). The hold is a timer, not a measured input: the
+ * long press itself has no input event of its own to time. It is 600 ms
+ * against LongPress's default 500 ms: the margin keeps the press from racing
+ * the threshold under load.
  */
 export async function BED_MESSAGES_MENU(): Promise<string> {
     labStage()
@@ -948,7 +950,7 @@ export async function BED_MESSAGES_MENU(): Promise<string> {
                 box.top + box.height / 2
             )
             await window.aniPointerInput('down')
-            await new Promise((done) => setTimeout(done, 520))
+            await new Promise((done) => setTimeout(done, 600))
             await settle(root)
             const copy = action(view, '[data-menu-item="action:copy"]')
             const c = copy.getBoundingClientRect()
@@ -1029,7 +1031,7 @@ export async function BED_MESSAGES_MENU(): Promise<string> {
         }
         return record(
             'messages-menu',
-            'IosMessagesMenu: ContextMenu key; real-mouse hold 520 ms, drag onto Copy, release',
+            'IosMessagesMenu: ContextMenu key; real-mouse hold 600 ms, drag onto Copy, release',
             {
                 event_to_first_dom_write_ms: metric(keyOpen),
                 drag_highlight_to_first_dom_write_ms: metric(highlight),
@@ -1038,7 +1040,7 @@ export async function BED_MESSAGES_MENU(): Promise<string> {
                 frame_interval_ms: metric(intervals),
             },
             [
-                'event_to_first_dom_write=the ContextMenu keydown (synthetic) to the first write; the 450 ms long-press hold is a bed timer and not measured',
+                'event_to_first_dom_write=the ContextMenu keydown (synthetic) to the first write; the 500 ms (library default) long-press hold is a bed timer and not measured',
                 'engine=layout shared element handoff plus presence (no drive): the release metric is the bubble leaving the lifted copy box, not the layout drive source',
             ]
         )
