@@ -212,7 +212,8 @@ test holds these names and their `.d.ts` (G-11.2).
   capture.
 - Capture is best-effort for every pointer type: a refused `setPointerCapture` is reported as a diagnostic and
   the gesture continues on the document stream. A `NotFoundError` means the browser no longer has the pointer:
-  the tracker ends it with `'browser'`.
+  the tracker ends it with `'browser'`. Capture is taken when the arena grants, before the state becomes
+  `began`, so that press fails with `'browser'` and no `onCancel` arrives without its `onBegin`.
 - Under capture, events no longer reach elements under the finger. A recognizer reports `point` on every event;
   a drag-to-select consumer hit-tests `point` itself (for example with `document.elementFromPoint`).
 
@@ -238,13 +239,14 @@ test holds these names and their `.d.ts` (G-11.2).
 - A recognizer that tracks several pointers reads their centroid.
 - When a pointer joins or leaves a recognizer, the recognizer re-anchors in this order:
   1. compute the centroid with the old set of pointers;
-  2. compute it with the new set; shift `press`, `startTranslation`, the origin of translation and the centroid's
-     sample history by the difference;
+  2. compute it with the new set; shift `press` (the origin of translation) and the centroid's sample history by
+     the difference. `startTranslation` is a translation, not a position, so it is not shifted: the translation is
+     already continuous;
   3. only then record the new sample. A leaving pointer's final sample is excluded from the centroid.
 - Translation, `translation − startTranslation` and velocity therefore stay continuous: adding or lifting a
   finger never moves the content.
 - **Mandatory fixture test.** Both pinches of `09-51-30` are unit fixtures. With the shift removed, the centroid
-  jumps 132 and 91 px at the first finger's lift (half the distance between the fingers' last `pointermove`
+  jumps 130.2 and 91.4 px at the first finger's lift (92.6 for the second in dispatch order) (half the distance between the fingers' last `pointermove`
   positions at or before the lift's `timeStamp`, the up sample being excluded as in step 3; the lifts come 25 and
   134 ms before the second finger's); the test names that mutation and must fail without the shift. It also
   asserts that `translation − startTranslation` and the centroid velocity are continuous across the lift, and
@@ -261,7 +263,7 @@ test holds these names and their `.d.ts` (G-11.2).
 - The tracker holds a pointer's participants only for that pointer's life, and a recognizer only while it is
   attached. Event objects passed to handlers are not kept by the library.
 - After detach, or when a sequence ends, no element, recognizer, handler or event object stays referenced by the
-  tracker, the arena or a lease.
+  tracker, the arena, a lease or a recognizer (a recognizer keeps its attached element and its options only).
 - **Gate:** a retention test with forced collection that covers recognizers, elements and handler arguments, as
   for layout §9.5 (program lesson DV-P5-3).
 
@@ -354,6 +356,10 @@ every type.
 - **Recognition:** the centroid has moved at least `slop` from the press. With `axis`, the movement along the
   axis must reach `slop` before the cross movement does; otherwise it fails with `'axis'`. A lift before the
   slop fails with `'lifted'`.
+- **When it asks.** The criteria run on every sample of an event (coalesced samples, and the up sample), but the
+  request to the arena waits for the event's last sample, so `onBegin` reports the dispatched position and the
+  event that begins does not also call `onChange`. A movement past the slop that arrives only with the up
+  sample begins and ends the Pan in that event.
 - **Translation from the press (decision D-G18).** `translation = point − press` at every event, including
   `began`. The slop decides when a Pan begins; it never offsets the geometry.
 - `startTranslation` is the translation at the recognizing event. A consumer that wants UIScrollView-style
@@ -365,7 +371,7 @@ every type.
   Pan (the 74 px drag), 49 Taps, and 4 Taps that fail with `'timeout'` (the holds of 749 to 855 ms).
 - Evidence (39 single-finger drags): the first move arrives after a median 41 ms (p90 60, max 400) and is
   min 2.7, median 8.5, p90 12.0 px from the press; 4 of 39 are under 4 px. At slop 4 the extra step beyond the
-  finger's own is median 0, p90 0.5, max 3.6 px; at 6 px max 5.8; at 10 px max 9.8. Recognition origin would
+  finger's own is median 0, p90 2.6, max 3.6 px (replayed in `device_replay.test.ts`: max 3.612); at 6 px max 5.8; at 10 px max 9.8. Recognition origin would
   keep a median 9.4 px (p90 12.0) offset for the whole drag.
 - **Velocity** is the centroid's velocity under §6.1, continuous through `began`.
 - `onEnd` carries the final translation and the release velocity, including the up sample. Lifting one of
@@ -376,7 +382,7 @@ every type.
 |---|---|
 | `taps` | 1 |
 | `slop` | 10 px |
-| `maxDuration` | 500 ms per press |
+| `maxDuration` | 500 ms per press; `Infinity` disables the limit (a press highlight that lasts until lift) |
 | `interval` | 300 ms between taps |
 
 - `recognized` at the last required up, when every press stayed within `slop` and the durations and intervals
@@ -526,7 +532,8 @@ UIKit's reference is `cancelsTouchesInView`.
   fails or cancels with `'browser'`. A `'browser'` cancel after `began` is normal, never an error: up to three
   moves can arrive past about 10 px before the cancel, so a recognizer whose axis the `touch-action` in force
   does not reserve to script can reach `began` first.
-- `ANI_DEV_GESTURE_BROWSER_CANCEL` names a participant only when it is a dragging recognizer and the
+- `ANI_DEV_GESTURE_BROWSER_CANCEL` is reported for touch and pen pointers only (a native pan never takes a
+  mouse). It names a participant only when it is a dragging recognizer and the
   `touch-action` in force (derived, or the author's) reserved the cancelled pan's axis to script. A horizontal
   Pan under `pan-y` that loses a vertical page scroll reports nothing.
 - The browser never returns a pointer to script after a native pan. A touch that must pass between a scroll and a
@@ -539,8 +546,10 @@ UIKit's reference is `cancelsTouchesInView`.
 ### 5.8 LongPress native behaviour (G-5.8)
 - `LongPressOptions.native` is `'suppress'` or `'keep'`, default `'suppress'`.
 - With `'suppress'` the lease reads the computed style once per attach. For each of `-webkit-touch-callout`
-  (default value `default`), `-webkit-user-select` and `user-select` (default value `auto`) whose computed value
-  is the default, it writes `none` inline. At the last detach it restores the previous inline value, only if the
+  (default value `default`), `-webkit-user-select` and `user-select` (default values `auto` and `text`: WebKit
+  reports its initial value as `text`, so both read as the default in every engine) whose computed value is the
+  default, it writes `none` inline. An author's `text` is therefore not distinguishable from the default; text
+  that must stay selectable uses `native: 'keep'`. At the last detach it restores the previous inline value, only if the
   value is still the one it wrote.
 - An author's value is never overwritten. It is reported once as `ANI_DEV_GESTURE_NATIVE_UI`.
 - The inline properties apply to all pointer types: a mouse user cannot select text inside the element while it
@@ -609,7 +618,8 @@ UIScrollView deceleration has rate `r` per ms: 0.998 normal, 0.99 fast. In conti
 
 ### 6.4 Rubber band (G-6.4)
 `rubberBand(d, limit) = limit·d/(limit + |d|)`. UIScrollView's `(1 − 1/(d·c/D + 1))·D`, with `c = 0.55` and
-dimension `D`, equals `rubberBand(d, D/c)`. The identity is documented and tested.
+dimension `D`, equals `c · rubberBand(d, D/c)` (= `rubberBand(c·d, D)`): its slope at the edge is `c`, where
+`rubberBand` alone has slope 1. The identity is documented and tested.
 
 ### 6.5 Validation (G-6.5)
 Every kinematic function throws `RangeError` for a non-finite argument, a wrong type, or a parameter outside
@@ -640,7 +650,7 @@ throw the same `RangeError` (for example `taps: 0`, a negative slop, `duration <
   - finger up: the sheet until its top bound, then the list;
   - finger down: the list until offset 0, then the sheet.
 - **Rubber band.** The last consumer calls `drag(d, { overscroll: true })`. The part past a bound is then added to
-  its offset through `rubberBand(over, size / 0.55)`, and `release` starts the critically damped return from that
+  its offset through `0.55 · rubberBand(over, size / 0.55)` (UIScrollView's resistance, G-6.4), and `release` starts the critically damped return from that
   offset.
 - **Content changes.** `set(offset)` restores an offset, such as a list opened already scrolled. `setBounds`
   follows a content resize.
@@ -743,11 +753,14 @@ scroller helper.
   | Code | `detail` |
   |---|---|
   | `ANI_DEV_GESTURE_DUPLICATE_COPY` | `{ versions }` |
-  | `ANI_DEV_GESTURE_CAPTURE_REFUSED` | `{ pointerType, error }` |
+  | `ANI_DEV_GESTURE_CAPTURE_REFUSED` | `{ participant, pointerType, error }` |
   | `ANI_DEV_GESTURE_TOUCH_ACTION` | `{ participant, scroller, declared, needed }` |
   | `ANI_DEV_GESTURE_BROWSER_CANCEL` | `{ participant, touchAction, movedPx }` |
-  | `ANI_DEV_GESTURE_SLOP_ORDER` | `{ pointerType, tap, pan }` |
-  | `ANI_DEV_GESTURE_NATIVE_UI` | `{ property, value }` |
+  | `ANI_DEV_GESTURE_SLOP_ORDER` | `{ participant, pointerType, tap, pan }` (`participant`: the Tap's element) |
+  | `ANI_DEV_GESTURE_NATIVE_UI` | `{ participant, property, value }` |
+
+  `participant` and `scroller` are short element descriptions (`tag#id.class`). An adapter prints each
+  diagnostic once per document, code and `participant` (once per document for the duplicate copy).
 
 ## 9. Devices, evidence and tests (G-9.1)
 - **Evidence tiers.**
@@ -786,9 +799,21 @@ scroller helper.
   - the scroll position of each chain entry at every `pointermove`;
   - `visualViewport.scale`.
 
-  The reader accepts `@1` and `@2`, ignores unknown fields, and rejects an unknown major version with a coded
-  error. The nine `@1` files stay green. v1 already records the `touch-action` chain at every press and the
-  coalesced samples.
+  The reader accepts `@1` and `@2`, ignores unknown fields, and rejects an unknown major version with the coded
+  error `unsupported-major` (any other malformed trace is `invalid-trace`; the upload route answers
+  `400 { error, code }`). The nine `@1` files stay green and are never relabelled. v1 already records the
+  `touch-action` chain at every press and the coalesced samples.
+- **v2 field encoding (recorder 341efd8).**
+  - `received` is required on every `@2` event; every other v2 field is optional and type-checked, so a
+    recorder fault never turns an irreplaceable recording into a rejected upload.
+  - The press chain at `pointerdown` is filtered (the target, plus the ancestors that set `touch-action`, scroll
+    or are scrolled); its entries carry `scrollLeft` only when non-zero.
+  - `scrollTops` (and `scrollLefts`, only when some entry is non-zero) are index-aligned to that press's chain
+    and recorded on every `pointermove`, `pointerup` and `pointercancel` of a live press. A consumer indexes them
+    by the press chain, so a trimmed fixture keeps the press's `pointerdown`.
+  - `viewportScale` is recorded at every `pointerdown` and on any event where it changed; an event without it
+    carries the value of the closest earlier event that has it.
+  - `hasPointerCapture` is `false` where the API is missing.
 
 ## 10. Adapters (G-10.1)
 - `@freestylejs/ani-react/gesture` has one hook per recognizer: `usePan`, `useTap`, `useLongPress`, `usePinch`,

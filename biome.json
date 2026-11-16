@@ -8,6 +8,7 @@
             "!**/coverage",
             "!**/node_modules",
             "!**/__snapshots__",
+            "!**/__tests__/fixtures/device/**",
             "!**/.*/**",
             "!**/*.d.ts",
             "!**/*.config.*",

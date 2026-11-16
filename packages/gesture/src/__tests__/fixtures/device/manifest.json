@@ -1,0 +1,87 @@
+{
+ "format": "ani-gesture-device-fixtures@1",
+ "note": "Trimmed press windows of the nine ani-device-trace@1 recordings (pointerdown to pointerup/pointercancel; overlapping presses form one window). Rows: d=[d,id,primary,x,y,t], m=[m,id,x,y,t,buttons,coalesced?[[x,y,t]...]], u/c/g/l=[type,id,x,y,t]. Coordinates are rounded to 1e-4 px. Times are the recorded timeStamps (ms); cancel and capture events carry the recorded (0,0).",
+ "fixtures": [
+  {
+   "file": "2026-11-16T09-18-41-photos.json",
+   "source": "2026-11-16T09-18-41.087Z-photos.json",
+   "revision": "a21b36a+g0",
+   "presses": 3,
+   "windows": 3,
+   "bytes": 32160,
+   "sha256": "3c94df4a02515aa8814340e17dccbfe9fe9025fb57520072f8731d07982ddf26"
+  },
+  {
+   "file": "2026-11-16T09-51-30-photos.json",
+   "source": "2026-11-16T09-51-30.039Z-photos.json",
+   "revision": "a21b36a+g0",
+   "presses": 24,
+   "windows": 22,
+   "bytes": 111987,
+   "sha256": "b8cb9c7c4d5ec2b58e9d8022b0442056a2d687370e8912dc91be96620dcb8ee5"
+  },
+  {
+   "file": "2026-11-16T09-52-23-photos.json",
+   "source": "2026-11-16T09-52-23.988Z-photos.json",
+   "revision": "a21b36a+g0",
+   "presses": 41,
+   "windows": 41,
+   "bytes": 65482,
+   "sha256": "27bafc192949c4814f0b98d109699fe9fe58691c02c38661e6664cdc227a1531"
+  },
+  {
+   "file": "2026-11-16T09-53-53-maps.json",
+   "source": "2026-11-16T09-53-53.574Z-maps.json",
+   "revision": "a21b36a+g0",
+   "presses": 5,
+   "windows": 5,
+   "bytes": 2873,
+   "sha256": "25eedf63cc7d8d6268ee1794e944ab189a58e0f233eecb06d793c5f178f21e5d"
+  },
+  {
+   "file": "2026-11-16T09-55-11-messages.json",
+   "source": "2026-11-16T09-55-11.556Z-messages.json",
+   "revision": "a21b36a+g0",
+   "presses": 13,
+   "windows": 13,
+   "bytes": 2281,
+   "sha256": "9f86675db24e2e3debd90542d208144d6bd4c425967541091736c9d034fb9fe1"
+  },
+  {
+   "file": "2026-11-16T09-55-54-ios-app-folder.json",
+   "source": "2026-11-16T09-55-54.583Z-ios-app-folder.json",
+   "revision": "a21b36a+g0",
+   "presses": 4,
+   "windows": 4,
+   "bytes": 811,
+   "sha256": "59c0df0fafa7e5bcfd4a2cc7475fed99e3500f06836693fb7564dfaaed6d7122"
+  },
+  {
+   "file": "2026-11-16T09-56-23-animate-view-app-store.json",
+   "source": "2026-11-16T09-56-23.093Z-animate-view-app-store.json",
+   "revision": "a21b36a+g0",
+   "presses": 4,
+   "windows": 4,
+   "bytes": 581,
+   "sha256": "03c8ff264259fb96064a1c84fb9d5d3f93ab32dfdd620cb0148c75fbd4f5314d"
+  },
+  {
+   "file": "2026-11-16T09-56-52-app-store.json",
+   "source": "2026-11-16T09-56-52.056Z-app-store.json",
+   "revision": "a21b36a+g0",
+   "presses": 21,
+   "windows": 21,
+   "bytes": 3035,
+   "sha256": "76fd83c964be8533c757105a53e81ead61d03f2db1a59f120b5e99bf9c10319e"
+  },
+  {
+   "file": "2026-11-16T09-58-25-app-store.json",
+   "source": "2026-11-16T09-58-25.603Z-app-store.json",
+   "revision": "a21b36a+g0",
+   "presses": 12,
+   "windows": 12,
+   "bytes": 2003,
+   "sha256": "8edc52ac76b2d1f00356e8be98bef31303b714fb8e44114ee2987f0b431f261b"
+  }
+ ]
+}
