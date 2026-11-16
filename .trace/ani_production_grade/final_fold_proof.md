@@ -11,9 +11,10 @@ Line `feat/ani-pg-p5`, from the first FINAL freeze 4ca9052 (merged as 136a551):
 | 2a7ab23 | FINAL-J-002: release note agrees with R7 | `.changeset/layout-sequence-findings.md` (1 line) |
 | a91c325 | FINAL-J-001: key-restore bookkeeping owns no departed participant, with regressions | `packages/layout/src/scope.ts`, `packages/layout/ARCHITECTURE.md` (§9.5), `packages/layout/spec/rows.json` (§9.5-01/02), `tests/browser/cases/layout_soak.ts` (`KEY_RESTORE`), `tests/release/retention_key.test.ts` (new), `package.json` (`test:release`) |
 | 384fe20 | Doc drift found while writing this report: `tests/browser/README.md` listed only the ENGINE/REACT soaks | `tests/browser/README.md` (KEY_RESTORE row, module row) |
+| 5cbd4c8 | REL-FF drift D12-02: the showcase pill named Firefox | `packages/web/src/components/layout_showcase.tsx` (1 string) |
 
-Corrected revision: **384fe20**. 5.A run 4 ran at a91c325. 384fe20 changes only a README table, and after it
-biome (672 files) and spec_check (279/279) pass again.
+Corrected revision: **5cbd4c8**. 5.A run 4 ran at a91c325. 384fe20 changes only a README table and 5cbd4c8 only a
+showcase string. After each, biome (672 files) and spec_check (279/279) pass again.
 
 ## 2. FINAL-J-001: root cause and correction
 **Root cause.** R6 (52c3cb8) added `keyRestored: Set<Participant>`. An idle `set(el, { layoutKey })` restore
@@ -99,7 +100,7 @@ Each log ends `== exit=0` and names `HEAD a91c325`.
 | FINAL gates | §6 |
 | Done means | `final_judgment.md`, re-issued for the new FINAL commit |
 
-## 8. CP3-J-003 (Firefox): continuing BLOCK
+## 8. CP3-J-003 (Firefox): waived by the owner (REL-FF, 2026-11-16)
 - Host: Playwright Firefox closes at launch on this host (`cp3_fix_J003_firefox_probe.log`; the tribunal's own
   launch probe agrees).
 - Not run: the baseline, `FF1.patch`, `FF2.patch` and the restoration.
@@ -110,7 +111,9 @@ Each log ends `== exit=0` and names `HEAD a91c325`.
   ```
 
   Run it clean, then apply FF1 and FF2 separately, then restore and re-run.
-- Per the tribunal's entry criteria, the expected verdict after this fold is **BLOCK, not PASS**.
+- Owner decision REL-FF (01_decisions): Firefox is outside the target set (Chromium, Safari/WebKit).
+  CP3-J-003 is closed by waiver, not by evidence. No record claims a Firefox result, and the nightly job and
+  the fallback code are unchanged. The web showcase's Firefox claim was corrected (5cbd4c8; drift §12 row 6).
 
 ## 9. Residual risks and provenance
 - The unit tier relies on V8's `--expose-gc`, set at runtime. It takes 10 runs per case, and a retaining

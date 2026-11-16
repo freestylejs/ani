@@ -2,8 +2,9 @@
 
 - **Target:** Checkpoint FINAL (`p5_plan.md`): 5.A–5.C, the open tribunal folds (CP4-J-001; CP3-J-003), and the
   program's final goal (`00_plan.md` "최종 목표", "Done means"). 5.D is the CHIEF JUSTICE's run over this record.
-- **Line:** `feat/ani-pg-p5` from the CP4 commit 80e2bb4, head **384fe20**. The FINAL r2 commit merges it into
-  `feat/ani-production-grade` as **5b24559**; its tree equals 384fe20 outside `.trace/`.
+- **Line:** `feat/ani-pg-p5` from the CP4 commit 80e2bb4, head **5cbd4c8**. The FINAL r2 commit merges it into
+  `feat/ani-production-grade` as **eb66737**; its tree equals 5cbd4c8 outside `.trace/`. 5b24559 was an earlier
+  r2 merge at 384fe20.
 - **Re-issue (FINAL r2).** The first freeze (4ca9052, merged as 136a551; records 7bbf007) got TRIBUNAL FAIL in
   `final_trial_result.md`: FINAL-J-001 (S1), FINAL-J-002 (S3), and CP3-J-003 carried as BLOCK. Both defects are
   folded (2a7ab23, a91c325, 384fe20); the proof is in `final_fold_proof.md`. This file is re-issued for r2. Run 3
@@ -12,8 +13,10 @@
   or published (G3).
 
 ## Verdict (self)
-**PASS on every row this host can judge; BLOCK on CP3-J-003 (Firefox) by environment.** Every 5.A gate exits 0 at
-a91c325 (run 4; 384fe20 adds only a README table, with biome and spec_check re-run). Drift is 0, the 5.B delta included. Every rubric row passes or is justified. The changesets are
+**PASS. CP3-J-003 (Firefox) is closed by the owner's waiver REL-FF (01_decisions), not by evidence.** The
+targets are Chromium and WebKit (the Safari engine). Every 5.A gate exits 0 at
+a91c325 (run 4). After it, 384fe20 changes a README table and 5cbd4c8 a web showcase string; biome and
+spec_check were re-run after both. Drift is 0, the 5.B delta included. Every rubric row passes or is justified. The changesets are
 audited (26), and CP4-J-001 (tribunal PASS), FINAL-J-001 and FINAL-J-002 are folded and proven. O8 device qualification stays BLOCK (recorded, not claimed).
 REL-1 stays the owner's decision (config unchanged).
 
@@ -37,7 +40,7 @@ REL-1 stays the owner's decision (config unchanged).
 | whole-tree biome | p5a_gate_biome.log | PASS: 672 files (run 2's unformatted test → d812869) |
 | spec_check + negative controls | p5a_gate_spec.log | PASS: 279 rules, 279 mapped; controls 16/16 |
 | tree clean | p5a_gate_tree.log | PASS |
-| Firefox | 3.A-FF ruling; `cp3_fix_J003_firefox_probe.log` | BLOCK (recorded): no Playwright Firefox launch on this host; `firefox-nightly` job present |
+| Firefox | 3.A-FF ruling; `cp3_fix_J003_firefox_probe.log`; REL-FF | WAIVED by the owner (REL-FF). Not run: no Playwright Firefox launch on this host. The `firefox-nightly` job is unchanged |
 
 **5.A history.**
 - **Run 1** (`p5a_r1/`, at 0fe83ae). Two failures:
@@ -75,28 +78,28 @@ REL-1 stays the owner's decision (config unchanged).
 | CP4-J-001 (S1) | (1) the quick start uses the supported factory and registers its card before take; (2) the exact example typechecks and its gesture-to-drive path executes; (3) the records name the corrected revision; (5) affected checks green, frozen atomically | 638f609 `packages/gesture/README.md` quick start + `packages/react/src/gesture/__tests__/readme_quickstart.test.ts` (reads the README block, transpiles and runs it: take on press, move, release to landing, cancel, teardown unregisters); `cp4_fix_J001.log` (snippet tsc exit 0; old snippet TS2559 control; 3/3, react18 11/11); revision named here; 5.A runs 3 and 4 green | PASS |
 | FINAL-J-001 (S1) | (1) correction at §9.5's boundaries; (2) regression failing on the freeze, passing on the fix, group retained; (3) R6, held-size, nightly, browser/soak pass; (5) gates at the corrected revision | a91c325 (`scope.ts` purge in `releaseDeparted`/`releaseScratch`; ARCH §9.5 clause; rows §9.5-01/02). Two tiers: `layout_soak:KEY_RESTORE` and `tests/release/retention_key.test.ts` (base and mutant FAIL 10/10, fix 0; controls 0). N-R6 6/6, 71 rows, nightly 76/0, C+W `layout:*`/`layout_seq:*`/`layout_drive:*`; run 4 | PASS (`final_fold_proof.md` §2–§4, §6) |
 | FINAL-J-002 (S3) | (4) reconciled release note | 2a7ab23 `layout-sequence-findings.md:16`, mapped to ARCH `:950`; `p5b_drift_matrix.md` §12 | PASS (`final_fold_proof.md` §5) |
-| CP3-J-003 (S2) | (4) Firefox baseline + FF1/FF2 mutation/restoration evidence | Not producible on this host (`cp3_fix_J003_firefox_probe.log`); venue: nightly `firefox-nightly` after an owner push, or the owner's terminal | **BLOCK (environment)** |
+| CP3-J-003 (S2) | (4) Firefox baseline + FF1/FF2 mutation/restoration evidence | Not run; it cannot be produced on this host (`cp3_fix_J003_firefox_probe.log`). Owner decision REL-FF (2026-11-16) removes Firefox from the target set | **WAIVED (owner, REL-FF)**: closed without evidence; no Firefox claim is made |
 
 ## FINAL gate
 | Gate | Result |
 |---|---|
 | Inventory 5.A–5.C + open folds | above |
-| 5.A full list | PASS at a91c325, run 4 (Firefox BLOCK recorded) |
-| drift 0 | PASS (incl. §12: D12-01 resolved 384fe20) |
+| 5.A full list | PASS at a91c325, run 4 (Firefox waived, REL-FF) |
+| drift 0 | PASS (incl. §12: D12-01 resolved 384fe20, D12-02 resolved 5cbd4c8) |
 | rubric PASS | PASS |
 | changesets audited | PASS |
 | `final_judgment.md` | this file |
-| atomic commits | P5: `git log --oneline 80e2bb4..384fe20` (each commit one concern; merges of p5n carry no edits) |
+| atomic commits | P5: `git log --oneline 80e2bb4..5cbd4c8` (each commit one concern; merges of p5n carry no edits) |
 | `03_progress.md` final state; open items O8, REL-1 | updated with the FINAL commit |
 
 ## "Done means" (00_plan)
 | Clause | Evidence | Result |
 |---|---|---|
-| Every task PASS in its checkpoint tribunal | CP0–CP4 trial results each FAIL with folds; each fold re-judged PASS at the next checkpoint (cp*_fold_proof.md; CP4 tribunal: CP3-J-001/002/004 pass), CP4-J-001 (FINAL tribunal: PASS); FINAL-J-001/002 above; CP3-J-003 BLOCK | PASS except CP3-J-003 BLOCK |
+| Every task PASS in its checkpoint tribunal (CP3-J-003 waived) | CP0–CP4 trial results each FAIL with folds; each fold re-judged PASS at the next checkpoint (cp*_fold_proof.md; CP4 tribunal: CP3-J-001/002/004 pass), CP4-J-001 (FINAL tribunal: PASS); FINAL-J-001/002 above; CP3-J-003 waived by the owner (REL-FF) | PASS (CP3-J-003 waived, REL-FF) |
 | Full suites green on Chromium and WebKit | 5.A run 4 | PASS |
 | Drift re-run finds zero unresolved drift | 5.B incl. §11, §12 | PASS |
 | Final review rubric passes | 5.C | PASS |
-| Remaining BLOCKs explicit (O8) | NATIVE_QUALITY device record DQ-1..DQ-3; 01_decisions O8; CP3-J-003 above | PASS (explicit) |
+| Remaining BLOCKs explicit (O8) | NATIVE_QUALITY device record DQ-1..DQ-3; 01_decisions O8; the CP3-J-003 waiver above | PASS (explicit) |
 
 ## Deviations and residual risks
 - **DV-P5-1:** an engine change ran only its touched browser module before commit. This let 52c3cb8's J32B regression through to run 2. Rule now in force: a layout engine change runs `layout:*`, `layout_seq:*` and `layout_drive:*` on C+W before commit.

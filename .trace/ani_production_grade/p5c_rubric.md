@@ -61,4 +61,4 @@ proxies stay advisory (G4); Firefox and device evidence remain outside this host
 | Test completeness | 5.A run 4 at a91c325: every gate exit 0 (node_tests 64/64 with `retention_key`; C 343/0/5 incl. `layout_soak:KEY_RESTORE`; W 330/0/18) | `p5a_gate_*.log`, `p5a_r4/` |
 | Changesets | FINAL-J-002: `layout-sequence-findings.md:16` now states the R7 size continuation (2a7ab23). No changeset for FINAL-J-001, because the defect existed only in unreleased P5 code whose changeset (`layout-nightly-sequence-fixes`) already describes R6. Still 26 | 2a7ab23; `final_fold_proof.md` §5, §7 |
 | Docs | `tests/browser/README.md` lists KEY_RESTORE (384fe20) | `p5b_drift_matrix.md` §12 |
-| Release readiness | Unchanged in kind: ready for the owner's decision at 384fe20, not released; CP3-J-003 Firefox BLOCK, O8 BLOCK, REL-1 owner | `final_judgment.md` |
+| Release readiness | Ready for the owner's release decision at 5cbd4c8; not released. CP3-J-003 is waived by the owner (REL-FF; targets Chromium and WebKit). O8 is BLOCK; REL-1 is the owner's | `final_judgment.md`; 01_decisions REL-FF |

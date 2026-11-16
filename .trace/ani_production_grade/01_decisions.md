@@ -338,3 +338,18 @@ its rationale. A later decision may only supersede an earlier one by a dated ent
   - No changeset: the defect existed only in unreleased P5 code (52c3cb8), whose changeset already describes R6.
   - Doc drift D12-01: the browser README case table did not list the new case. Fixed in 384fe20.
   - FINAL r2 = merge 5b24559.
+
+### REL-FF: owner decision on Firefox (2026-11-16)
+- Owner, verbatim: "Firefox는 제 권한으로 무시합니다. (Chromium, safari)가 타겟입니다." ("By my authority,
+  Firefox is ignored. The targets are Chromium and Safari.")
+- **CP3-J-003 is closed by owner waiver, not by evidence.** The Firefox baseline and FF1/FF2 were never run, and
+  no record may claim they passed.
+- Program acceptance targets Chromium and WebKit. WebKit is the Safari engine under Playwright.
+- O8 (real iOS/Safari device qualification) is not covered by this waiver and stays BLOCK.
+- The code and the CI stay unchanged:
+  - The Firefox scroll-anchoring fallback (§11.4 S2) and the `firefox-nightly` job remain.
+  - The authority docs (ARCH §11.1, tests/browser README, layout README, the layout guide) describe that job
+    truthfully, so they stay.
+- Changed: the web showcase pill claimed frame checks "in Chromium, Firefox and WebKit". That contradicted
+  ARCH §11 ("Firefox advisory") and now names Chromium and WebKit only (5cbd4c8).
+- If the owner later wants Firefox removed from CI or from the docs, that is a separate change.

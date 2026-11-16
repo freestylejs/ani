@@ -1,11 +1,12 @@
 # 03 — Progress ledger (crash-safe; update after every task/checkpoint)
 
 ## Current state
-- Branch: feat/ani-production-grade @ 5b24559 (FINAL r2: merge of feat/ani-pg-p5 @ 384fe20) + the FINAL r2
+- Branch: feat/ani-production-grade @ eb66737 (FINAL r2: merge of feat/ani-pg-p5 @ 5cbd4c8) + the FINAL r2
   records commit. Earlier: FINAL 136a551 + records 7bbf007 (TRIBUNAL FAIL, final_trial_result.md).
-- Phase: FINAL r2 frozen, self-judged PASS with CP3-J-003 BLOCK (final_judgment.md, final_fold_proof.md);
+- Phase: FINAL r2 frozen, self-judged PASS with CP3-J-003 waived by the owner (REL-FF) (final_judgment.md, final_fold_proof.md);
   CHIEF JUSTICE re-judgment → final_trial_result_r2.md.
-- Open by design: CP3-J-003 Firefox (BLOCK, environment), O8 device qualification (BLOCK), REL-1 versions (owner).
+- Open by design: O8 device qualification (BLOCK) and REL-1 versions (owner). CP3-J-003 Firefox is waived by the
+  owner (REL-FF, 2026-11-16).
 - Nothing pushed or published (G3).
 - Helpers: H-high (ad3ed4415d65f3689) and H-mid (a439355a93635db78), both idle.
 - Tribunal venue: worktree ../ani-wt/cp3, detached at the records commit, with its dists rebuilt.
@@ -292,3 +293,8 @@
   - FINAL r2: merge 5b24559.
     - Records: final_fold_proof.md; final_judgment.md re-issued; p5c_rubric §6; p5b_drift_matrix §12.
     - Next: the CHIEF JUSTICE re-judgment. Expected verdict: BLOCK (Firefox) if all else passes.
+  - 2026-11-16 owner: Firefox ignored; the targets are Chromium and Safari.
+    - REL-FF recorded; CP3-J-003 waived.
+    - Showcase pill corrected in 5cbd4c8 (drift D12-02).
+    - The first r2 tribunal launch was stopped before it reported, so it could be re-briefed with the waiver.
+    - FINAL r2 re-merged as eb66737.

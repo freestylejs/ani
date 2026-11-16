@@ -30,29 +30,39 @@ sandbox's temp directory. Your final message IS the tribunal report (it is saved
   - CP4-J-001: PASS.
 - Re-judge FINAL-J-001 and FINAL-J-002 against that report's "Re-Judgment Entry Criteria" (its lines 411–424).
   The fixer's proof report is `final_fold_proof.md`.
-- Re-judge CP3-J-003 against cp3/cp4 criteria (Firefox baseline + FF1/FF2), and re-check the whole FINAL gate set
-  at the new revision: the folds touched the engine (`packages/layout/src/scope.ts`).
+- CP3-J-003 (Firefox) is **closed by the owner's waiver**: 01_decisions "REL-FF" (2026-11-16). The owner's own
+  words: "Firefox는 제 권한으로 무시합니다. (Chromium, safari)가 타겟입니다." ("By my authority, Firefox is ignored.
+  The targets are Chromium and Safari.") Program acceptance targets Chromium and WebKit.
+  - Do not require Firefox evidence, and do not rule BLOCK for its absence.
+  - Do check that no record or user-facing doc claims a Firefox result that was never produced, and that the
+    waiver is recorded as a waiver, not as a pass.
+  - O8 (real iOS/Safari device qualification) is not waived; it stays a recorded BLOCK by design, as in earlier
+    tribunals.
+- Re-check the whole FINAL gate set at the new revision: the folds touched the engine
+  (`packages/layout/src/scope.ts`).
 - Program authority order (G2): `packages/layout/ARCHITECTURE.md` > `NATIVE_QUALITY.md` > READMEs / API.md / docs >
   comments. `packages/layout/spec/rows.json` / `findings.json` are checked against ARCHITECTURE by
   `scripts/spec_check.ts`.
 
 ## Execution evidence
 - Commits: this worktree is detached at HEAD (`git rev-parse HEAD`), the FINAL r2 trace-records commit, on top of
-  FINAL r2 **5b24559**. 5b24559 is the merge of `feat/ani-pg-p5` @ 384fe20 onto the program line. That line holds
+  FINAL r2 **eb66737**. eb66737 is the merge of `feat/ani-pg-p5` @ 5cbd4c8 onto the program line (5b24559 is
+  an intermediate merge at 384fe20). That line holds
   the first FINAL 136a551 and its records 7bbf007; its CP4 commit is 80e2bb4.
-  - List P5 with `git log --oneline 80e2bb4..5b24559^2`.
-  - Inspect the folds with `git diff 4ca9052 384fe20`. They are 2a7ab23 (FINAL-J-002), a91c325 (FINAL-J-001:
+  - List P5 with `git log --oneline 80e2bb4..eb66737^2`.
+  - Inspect the folds with `git diff 4ca9052 5cbd4c8`. They are 2a7ab23 (FINAL-J-002), a91c325 (FINAL-J-001:
     scope.ts purge, ARCH §9.5, rows, `layout_soak:KEY_RESTORE`, `tests/release/retention_key.test.ts`) and
-    384fe20 (browser README row). P5 contains:
+    384fe20 (browser README row), and 5cbd4c8 (web showcase pill: Firefox removed from its claim, REL-FF). P5 contains:
   5.C removals (75ce8ad, ce6a027, 65bfce9), 5.B drift edits (84af95b..818a208), class-B spec tests (1a1898a,
   a9093fb, 5944853), E1 (9b44188, c195e77, 098d7b6) and E1R (541c9ea), the CP4-J-001 fold (638f609), the GT
   timed-replay fix (f826dce), the nightly sequence fixes (4e2acc5, 52c3cb8, merged 6a5fa09), the run-2 fixes
-  (d812869, 8d1b71d, 7bfe3e9, 97b04e0, merged 4ca9052), then the FINAL folds above. The FINAL r2 tree equals 384fe20
+  (d812869, 8d1b71d, 7bfe3e9, 97b04e0, merged 4ca9052), then the FINAL folds above. The FINAL r2 tree equals 5cbd4c8
   outside `.trace/`.
 - The director's self-judgment `.trace/ani_production_grade/final_judgment.md` and the 5.C rubric `p5c_rubric.md`.
   They are EVIDENCE, not truth: re-check every row they claim.
 - Logs in `.trace/ani_production_grade/`:
-  - `p5a_gate_*.log`: run 4, the full suites at a91c325. 384fe20 adds only a README table.
+  - `p5a_gate_*.log`: run 4, the full suites at a91c325. 384fe20 (README table) and 5cbd4c8 (showcase string)
+    are text-only.
   - Earlier runs, with their summaries: `p5a_r4/` (a copy of run 4), `p5a_r3/` (run 3 at 4ca9052, the freeze the
     first FINAL tribunal judged), `p5a_r1/` and `p5a_r2/`.
   - The FINAL-J-001 fold: `p5a_nightly_fix.log` (section "FINAL-J-001") and `p5a_nightly_fix/final_j001/` (base,
@@ -60,9 +70,10 @@ sandbox's temp directory. Your final message IS the tribunal report (it is saved
   - Also: `p5a_nightly_diagnosis.md`, `p5a_nightly_fix.log`, `p5a_gt_flake.log`,
   `p5b_drift_matrix.md`, `p5b_e1_recheck.md`, `p5c_*` (code scan, changesets, tests, E1 logs), `cp4_fix_J001.log`.
   Mutants are hand-written patches restored by shasum.
-- Open by design: O8 device qualification (BLOCK, recorded); REL-1 release versions (owner decision, config
-  unchanged); CP3-J-003 Firefox evidence (Playwright Firefox cannot launch on this host; venue = the nightly job after
-  an owner push, or the owner's terminal). Nothing was pushed or published (G3).
+- Open by design:
+  - O8 device qualification: BLOCK, recorded.
+  - REL-1 release versions: the owner's decision; the config is unchanged.
+- CP3-J-003 (Firefox) is waived by the owner (REL-FF). Nothing was pushed or published (G3).
 
 ## Environment facts for independent re-checks
 - Dists are built in this worktree; `node_modules` is linked. Vitest: `npx vitest run` from the repo root

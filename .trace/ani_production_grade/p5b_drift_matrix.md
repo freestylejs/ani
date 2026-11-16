@@ -371,4 +371,6 @@ Section 10's P5B-15 row ("drafted, not applied") was applied by the director in 
 | 4 | `spec/rows.json` §9.5-01/02 | map `layout_soak:KEY_RESTORE` | spec_check 279/279 | match |
 | 5 | `tests/browser/README.md:167-169,211` | case table and module row | listed only ENGINE/REACT → D12-01 (S3, Partial), resolved in 384fe20 (KEY_RESTORE row, module row) | resolved |
 
+| 6 | `packages/web/src/components/layout_showcase.tsx:732` | "every frame checked in Chromium, Firefox and WebKit" | ARCH §11 frame scoring: "Chromium and WebKit; Firefox advisory"; REL-FF → D12-02 (S3, Doc stale) | resolved: 5cbd4c8 |
+
 Drift after §12: 0.
