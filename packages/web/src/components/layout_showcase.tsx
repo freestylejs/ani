@@ -729,7 +729,7 @@ export function LayoutShowcase() {
                 <div className={styles.heroMeta}>
                     <span className={styles.metaPill}>15 examples</span>
                     <span className={styles.metaPill}>
-                        every frame checked in Chromium, Firefox and WebKit
+                        every frame checked in Chromium and WebKit
                     </span>
                     <span className={styles.metaPill}>
                         interrupt anything mid-flight
