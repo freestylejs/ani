@@ -945,6 +945,17 @@ function watchPressing(element: Element) {
 }
 
 /**
+ * A highlight is React state set from a `pointermove`: React commits it at
+ * continuous priority in its scheduler's task, which a loaded machine can
+ * split over several macrotasks. Waits for the commit, bounded by a count of
+ * macrotasks (no wall-clock bound), and reports whether it came.
+ */
+async function committed(check: () => boolean, tasks = 50): Promise<boolean> {
+    for (let i = 0; i < tasks && !check(); i++) await macrotask()
+    return check()
+}
+
+/**
  * Messages by touch (Chromium, DevTools touch; the owner's R3 scenario): touch
  * and hold a bubble: it shrinks toward 0.95 while held (about 250 ms in it is
  * below 1 and not below 0.94, the menu is not yet open), and at the 500 ms
@@ -1013,8 +1024,11 @@ export async function MessagesTouch(): Promise<string> {
                 [{ type: 'move', points: [centreOf(item(id))], t: at() }],
                 base
             )
-            await macrotask()
-            if (!item(id).hasAttribute('data-highlighted'))
+            if (
+                !(await committed(() =>
+                    item(id).hasAttribute('data-highlighted')
+                ))
+            )
                 throw new Error(`the touch slide did not highlight ${id}`)
         }
         await window.aniTouch([{ type: 'end', points: [], t: at() }], base)
@@ -1282,8 +1296,11 @@ export async function MessagesSynthetic(): Promise<string> {
         for (const id of ['reaction:love', 'action:copy'] as const) {
             const p = centreOf(item(id))
             fire('pointermove', list, p.x, p.y)
-            await macrotask()
-            if (!item(id).hasAttribute('data-highlighted'))
+            if (
+                !(await committed(() =>
+                    item(id).hasAttribute('data-highlighted')
+                ))
+            )
                 throw new Error(`the synthetic slide did not highlight ${id}`)
         }
         const copy = centreOf(item('action:copy'))
@@ -1525,8 +1542,11 @@ export async function MessagesMultiTouch(): Promise<string> {
                 ],
                 base
             )
-            await macrotask()
-            if (!item(scope, id).hasAttribute('data-highlighted'))
+            if (
+                !(await committed(() =>
+                    item(scope, id).hasAttribute('data-highlighted')
+                ))
+            )
                 throw new Error(
                     `the first finger's slide did not highlight ${id}`
                 )
@@ -1589,8 +1609,11 @@ export async function MessagesMultiTouch(): Promise<string> {
                 ],
                 base2
             )
-            await macrotask()
-            if (!item(sheet2, id).hasAttribute('data-highlighted'))
+            if (
+                !(await committed(() =>
+                    item(sheet2, id).hasAttribute('data-highlighted')
+                ))
+            )
                 throw new Error(`run 2: ${id} is not highlighted`)
         }
         await move1('reaction:love')
@@ -1736,8 +1759,11 @@ export async function MessagesMultiSynthetic(): Promise<string> {
         const item = (id: string) => q(sheet, `[data-menu-item="${id}"]`)
         const love = centreOf(item('reaction:love'))
         fire(41, 'pointermove', list, love.x, love.y)
-        await macrotask()
-        if (!item('reaction:love').hasAttribute('data-highlighted'))
+        if (
+            !(await committed(() =>
+                item('reaction:love').hasAttribute('data-highlighted')
+            ))
+        )
             throw new Error('the first finger did not highlight Love')
         // the second finger taps the backdrop while the first is down
         const backdrop = q(sheet, '.ani-msg-backdrop')
