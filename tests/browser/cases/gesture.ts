@@ -167,6 +167,36 @@ async function until(time: number): Promise<void> {
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+/**
+ * Whether the document selection is collapsed (G-5.5, G-5.8): no range, or a
+ * collapsed one. The selected string is not enough: a range around an image
+ * is selected while its string is empty.
+ */
+function selectionCollapsed(): boolean {
+    const selection = getSelection()
+    return !selection || selection.rangeCount === 0 || selection.isCollapsed
+}
+
+/**
+ * The oracle's negative control: a range around `image` (an empty string,
+ * not collapsed) must read as not collapsed. Leaves no selection behind.
+ */
+function assertSelectionOracle(image: Element): void {
+    const selection = getSelection()
+    if (!selection) throw new Error('no Selection API')
+    const range = document.createRange()
+    range.selectNode(image)
+    selection.removeAllRanges()
+    selection.addRange(range)
+    const text = selection.toString()
+    const collapsed = selectionCollapsed()
+    selection.removeAllRanges()
+    if (text !== '' || collapsed)
+        throw new Error(
+            `selection oracle: an image range read "${text}", collapsed ${collapsed}`
+        )
+}
+
 /** A fixed surface; removed by the caller. */
 function surface(css: string): HTMLDivElement {
     const element = document.createElement('div')
@@ -751,8 +781,11 @@ export async function GM1(): Promise<string> {
         await window.aniPointerInput('up')
     }
     try {
+        assertSelectionOracle(document.getElementById('gm1-img')!)
         await drag(110, 115)
-        const selected = getSelection()?.toString() ?? ''
+        const selected = selectionCollapsed()
+            ? ''
+            : getSelection()?.toString() || '(a non-collapsed range)'
         const link = document
             .getElementById('gm1-link')!
             .getBoundingClientRect()
@@ -1348,6 +1381,7 @@ async function nativeUi(hold: Hold): Promise<string> {
     )
     const lines: string[] = []
     try {
+        assertSelectionOracle(document.getElementById('nu-img')!)
         const before = userSelect(root)
 
         // suppress: text, a link and an image
@@ -1358,10 +1392,12 @@ async function nativeUi(hold: Hold): Promise<string> {
             log.length = 0
             const firstSeen = seen.length
             const point = centre(target)
+            getSelection()?.removeAllRanges()
             await hold.down(point.x, point.y)
             await wait(650)
             const during = {
                 ...probes(target),
+                collapsed: selectionCollapsed(),
                 selection: getSelection()?.toString() ?? '',
             }
             const style = userSelect(root)
@@ -1375,8 +1411,10 @@ async function nativeUi(hold: Hold): Promise<string> {
                 throw new Error(
                     `${target.id} during the hold: contextmenu ${during.menu}, selectstart ${during.select}`
                 )
-            if (during.selection !== '')
-                throw new Error(`${target.id}: selected "${during.selection}"`)
+            if (!during.collapsed)
+                throw new Error(
+                    `${target.id}: a non-collapsed selection "${during.selection}"`
+                )
             if (style !== 'none')
                 throw new Error(
                     `${target.id}: user-select ${style} during the hold`
@@ -1391,7 +1429,7 @@ async function nativeUi(hold: Hold): Promise<string> {
                     `${target.id}: the engine's own ${loose.map((e) => e.type)} was not cancelled`
                 )
             lines.push(
-                `${target.id}: ${engine.length} engine event${engine.length === 1 ? '' : 's'} (${engine.map((e) => e.type).join(', ') || 'none fired'}), all cancelled; probes cancelled during, not after; selection empty`
+                `${target.id}: ${engine.length} engine event${engine.length === 1 ? '' : 's'} (${engine.map((e) => e.type).join(', ') || 'none fired'}), all cancelled; probes cancelled during, not after; selection collapsed`
             )
         }
         press.attach(null)
