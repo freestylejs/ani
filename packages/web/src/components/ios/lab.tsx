@@ -18,6 +18,7 @@ import {
     IosSwipeActions,
     IosViewAppStore,
 } from './index'
+import { LabHud } from './lab_hud'
 
 export const IOS_EXAMPLES = [
     {
@@ -174,9 +175,12 @@ function posterUrl(example: (typeof IOS_EXAMPLES)[number]) {
 export function IosLab({
     initial = 'ios-app-folder',
     isolated = false,
+    hud = null,
 }: {
     initial?: string
     isolated?: boolean
+    /** Set for `?hud=1`: the instrument overlay. `null` mounts nothing. */
+    hud?: { canSend: boolean; revision: string | null } | null
 }) {
     const [selected, setSelected] = useState<IosExampleId>(() =>
         isIosExample(initial) ? initial : 'ios-app-folder'
@@ -268,14 +272,19 @@ export function IosLab({
             {components[selected]()}
         </div>
     )
+    const overlay = hud && (
+        <LabHud bed={selected} canSend={hud.canSend} revision={hud.revision} />
+    )
     if (isolated)
         return (
             <main className="ios-lab-isolated" data-ios-lab="isolated">
                 {stage}
+                {overlay}
             </main>
         )
     return (
         <main className="ios-lab" data-ios-lab="full">
+            {overlay}
             <header className="ios-lab-top">
                 <a
                     href="/ios"
