@@ -99,7 +99,7 @@ pnpm --filter=@freestylejs/ani-core dev
 
 ### Development loop
 
-`next dev` of `@freestylejs/ani-web` is linked to the library **sources**: `@freestylejs/ani-core`, `@freestylejs/ani-layout` and `@freestylejs/ani-react` (every subpath the app imports) resolve to `packages/*/src`, compiled by Next (Turbopack aliases, webpack aliases for `next dev --webpack`, and `transpilePackages`). Editing a library file hot-reloads the page; there is no `tsup --watch`, no `dist` rebuild and no dev-server restart.
+`next dev` of `@freestylejs/ani-web` is linked to the library **sources**: `@freestylejs/ani-core`, `@freestylejs/ani-gesture`, `@freestylejs/ani-layout` and `@freestylejs/ani-react` (every subpath the app imports) resolve to `packages/*/src`, compiled by Next (Turbopack aliases, webpack aliases for `next dev --webpack`, and `transpilePackages`). Editing a library file hot-reloads the page; there is no `tsup --watch`, no `dist` rebuild and no dev-server restart.
 
 ```bash
 pnpm --filter=@freestylejs/ani-web dev          # Turbopack (default)
@@ -112,7 +112,7 @@ pnpm --filter=@freestylejs/ani-web exec next dev --webpack
 - The source link lives in `scripts/source_link.mjs`; it is applied only when `NODE_ENV` is `development`. When the web app starts importing a new workspace specifier (a new package or subpath), add it to `SOURCE_ENTRIES` there: `node --test scripts/source_link.test.mjs` fails until you do.
 - Published manifests are untouched: no `exports` or `main` field points at `src`.
 - Editor types for the web app still come from `dist/*.d.ts`; rebuild (`pnpm --filter=@freestylejs/ani-react build`) to refresh them after changing a public type.
-- One difference between the two graphs: the built `dist/layout.js` carries a `'use client'` banner (`packages/react/tsup.config.ts`), the source `packages/react/src/layout` does not. Import `@freestylejs/ani-react/layout` from client components (the web app does), so dev and build agree.
+- One difference between the two graphs: the built `dist/layout.js` and `dist/gesture.js` carry a `'use client'` banner (`packages/react/tsup.config.ts`), the sources `packages/react/src/layout` and `packages/react/src/gesture` do not. Import `@freestylejs/ani-react/layout` and `@freestylejs/ani-react/gesture` from client components (the web app does), so dev and build agree.
 
 ### CI parity
 
