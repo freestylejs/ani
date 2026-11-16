@@ -3,6 +3,7 @@ import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../core/src/testing/index'
+import { Finger } from '../../../../../gesture/src/__tests__/harness'
 import {
     pointerEvent,
     stubPointerCapture,
@@ -189,7 +190,7 @@ it.each([
 it.each([
     'touch',
     'mouse',
-] as const)('%s: a refused take declines the drag: no capture, no detent, and the click is not cancelled', async (kind) => {
+] as const)('%s: a refused take leaves the sheet where it is: no detent from the drag, the finger goes to the list', async (kind) => {
     const mc = createManualClock()
     const change = vi.fn()
     // jsdom's zero-sized boxes: the layout drive refuses to take the sheet
@@ -203,21 +204,136 @@ it.each([
     await send('pointerdown', 420, 0)
     await send('pointermove', 460, 16)
     await send('pointermove', 520, 32)
-    // the Pan failed at the press ('owner'): it never began, so it holds and
-    // captures nothing, and arms no click canceller
-    expect(sheet.hasPointerCapture(1)).toBe(false)
+    expect(sheet.style.translate).toBe('')
     await send('pointerup', 540, 48)
+    await act(async () => mc.frames(90, 16))
+    expect(change).not.toHaveBeenCalled()
+    expect(detents()).toEqual(['medium'])
+})
+
+/* ─────────── the G-7.5 binding in the bed: geometry stubbed per box ─────────── */
+
+/**
+ * An 800 px stage: detents large 56, medium 400, collapsed 682 (offsets 0,
+ * 344, 626 below large). The sheet reports its detent's top; its list a
+ * 600 px viewport over `content` px. Counts the layout reads.
+ */
+function stubGeometry(content = 1400) {
+    const reads = { count: 0 }
+    const tops: Record<string, number> = {
+        large: 56,
+        medium: 400,
+        collapsed: 682,
+    }
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(
+        function (this: HTMLElement) {
+            reads.count++
+            return this.matches('[data-sheet-body]') ? 600 : 800
+        }
+    )
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(
+        function (this: HTMLElement) {
+            return this.matches('[data-sheet-body]') ? content : 800
+        }
+    )
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(390)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(744)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+        function (this: HTMLElement) {
+            reads.count++
+            const detent = this.dataset.detent
+            return detent && detent in tops
+                ? new DOMRect(0, tops[detent]!, 390, 744)
+                : new DOMRect(0, 0, 390, 800)
+        }
+    )
+    return reads
+}
+
+it('touch: a drag on the search field never moves the sheet; focusing it raises the sheet (mutation: no-shouldReceive)', async () => {
+    const mc = createManualClock()
+    const change = vi.fn()
+    stubGeometry()
+    await render(<IosMapsSheet clock={mc.clock} onDetentChange={change} />)
+    const field = host.querySelector<HTMLInputElement>('[data-sheet-search]')!
+    const sheet = sheets()[0]!
+    const f = new Finger('touch', 1)
+    await act(async () => {
+        f.down(field, 200, 420, 0)
+        f.move(field, 200, 450, 16)
+        f.move(field, 200, 500, 32)
+    })
+    // the sheet's Pan never received the pointer: no capture, no hold
+    expect(sheet.hasPointerCapture(1)).toBe(false)
+    await act(async () => f.up(field, 200, 520, 48))
+    await act(async () => mc.frames(60, 16))
+    expect(change).not.toHaveBeenCalled()
+    await act(async () => field.focus())
+    expect(change).toHaveBeenCalledExactlyOnceWith('large')
+    await act(async () => mc.frames(90, 16))
+})
+
+it('touch: a drag that starts on a row moves the sheet and cancels the row click; a tap on a row opens the place; the moves read no layout (mutations: row-exclusion, per-move layout read)', async () => {
+    const mc = createManualClock()
+    const change = vi.fn()
+    const reads = stubGeometry()
+    await render(<IosMapsSheet clock={mc.clock} onDetentChange={change} />)
+    const row = host.querySelector<HTMLButtonElement>('[data-place="coffee"]')!
+    const sheet = sheets()[0]!
+    const f = new Finger('touch', 1)
+    // finger up from medium: the sheet takes it (the list waits at large)
+    await act(async () => {
+        f.down(row, 200, 500, 0)
+        const pressed = reads.count
+        for (let i = 1; i <= 6; i++) f.move(row, 200, 500 - 30 * i, 16 * i)
+        expect(reads.count).toBe(pressed)
+        expect(sheet.hasPointerCapture(1)).toBe(true)
+        // the drive draws the held sheet in the next frame
+        mc.frame(16)
+        expect(sheet.style.translate).not.toBe('')
+        f.up(row, 200, 320, 112)
+    })
     const click = new MouseEvent('click', {
         bubbles: true,
         cancelable: true,
         detail: 1,
     })
     await act(async () => {
-        grabber.dispatchEvent(click)
+        row.dispatchEvent(click)
     })
-    expect(click.defaultPrevented).toBe(false)
-    await act(async () => mc.frames(2, 16))
-    // only the grabber's own click stepped the detent
+    expect(click.defaultPrevented).toBe(true)
+    // 180 px up at about 1900 px/s from medium: large
     expect(change).toHaveBeenCalledExactlyOnceWith('large')
+    await act(async () => mc.frames(90, 16))
+    // a tap: the Pan fails, the row's own click opens the place
+    await act(async () => {
+        f.down(row, 200, 300, 1000)
+        f.up(row, 200, 301, 1040)
+    })
+    const tap = new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        detail: 1,
+    })
+    await act(async () => {
+        row.dispatchEvent(tap)
+    })
+    expect(tap.defaultPrevented).toBe(false)
+    expect(sheets()).toHaveLength(2)
+    await act(async () => mc.frames(90, 16))
+})
+
+it('the list is a native scroller with a constant touch-action at every detent (mutation: per-detent overflow)', async () => {
+    const mc = createManualClock()
+    await render(<IosMapsSheet clock={mc.clock} defaultDetent="collapsed" />)
+    const grabber = host.querySelector<HTMLElement>('[data-sheet-grabber]')!
+    const body = host.querySelector<HTMLElement>('[data-sheet-body]')!
+    for (const step of ['collapsed', 'medium', 'large']) {
+        expect(detents()).toEqual([step])
+        const style = getComputedStyle(body)
+        expect(style.overflowY).toBe('auto')
+        expect(style.touchAction).toBe('none')
+        await key(grabber, 'ArrowUp')
+    }
     await act(async () => mc.frames(90, 16))
 })
