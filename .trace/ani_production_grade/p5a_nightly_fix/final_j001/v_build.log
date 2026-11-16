@@ -1,0 +1,348 @@
+
+> @freestylejs/ani-monorepo@1.0.0 build /Users/june/Documents/project/freestylejs/ani-wt/p5
+> pnpm reset:dist && turbo run build --no-cache --force
+
+
+> @freestylejs/ani-monorepo@1.0.0 reset:dist /Users/june/Documents/project/freestylejs/ani-wt/p5
+> pnpm -r --parallel exec rimraf dist .turbo .source
+
+ WARNING  --no-cache is deprecated and will be removed in a future major version. Use --cache=local:r,remote:r
+• turbo 2.8.21
+ WARNING  no caches are enabled
+
+   • Packages in scope: @freestylejs/ani-codemod, @freestylejs/ani-core, @freestylejs/ani-gesture, @freestylejs/ani-layout, @freestylejs/ani-react, @freestylejs/ani-solid, @freestylejs/ani-svelte, @freestylejs/ani-vue, @freestylejs/ani-web
+   • Running build in 9 packages
+   • Remote caching disabled, using shared worktree cache
+
+@freestylejs/ani-gesture:build: cache bypass, force executing a6253efc76630293
+@freestylejs/ani-core:build: cache bypass, force executing 20700010becf0b3e
+@freestylejs/ani-codemod:build: cache bypass, force executing ddd93253f6d958c6
+@freestylejs/ani-gesture:build: 
+@freestylejs/ani-gesture:build: > @freestylejs/ani-gesture@0.1.0 build /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/gesture
+@freestylejs/ani-gesture:build: > tsup
+@freestylejs/ani-gesture:build: 
+@freestylejs/ani-codemod:build: 
+@freestylejs/ani-codemod:build: > @freestylejs/ani-codemod@1.0.0 build /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/codemod
+@freestylejs/ani-codemod:build: > tsup
+@freestylejs/ani-codemod:build: 
+@freestylejs/ani-core:build: 
+@freestylejs/ani-core:build: > @freestylejs/ani-core@2.0.0 build /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/core
+@freestylejs/ani-core:build: > tsup
+@freestylejs/ani-core:build: 
+@freestylejs/ani-gesture:build: CLI Building entry: {"index":"src/index.ts"}
+@freestylejs/ani-codemod:build: CLI Building entry: {"index":"src/index.ts","cli":"src/cli.ts"}
+@freestylejs/ani-core:build: CLI Building entry: {"index":"src/index.ts","values":"src/values/index.ts","testing":"src/testing/index.ts"}
+@freestylejs/ani-gesture:build: CLI Using tsconfig: tsconfig.json
+@freestylejs/ani-gesture:build: CLI tsup v8.5.1
+@freestylejs/ani-gesture:build: CLI Using tsup config: /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/gesture/tsup.config.ts
+@freestylejs/ani-core:build: CLI Using tsconfig: tsconfig.json
+@freestylejs/ani-codemod:build: CLI Using tsconfig: tsconfig.json
+@freestylejs/ani-codemod:build: CLI tsup v8.5.1
+@freestylejs/ani-codemod:build: CLI Using tsup config: /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/codemod/tsup.config.ts
+@freestylejs/ani-core:build: CLI Building entry: {"index":"src/index.ts","values":"src/values/index.ts","testing":"src/testing/index.ts"}
+@freestylejs/ani-core:build: CLI Using tsconfig: tsconfig.json
+@freestylejs/ani-core:build: CLI tsup v8.5.1
+@freestylejs/ani-core:build: CLI Using tsup config: /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/core/tsup.config.ts
+@freestylejs/ani-core:build: CLI tsup v8.5.1
+@freestylejs/ani-core:build: CLI Using tsup config: /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/core/tsup.config.ts
+@freestylejs/ani-codemod:build: CLI Target: es2022
+@freestylejs/ani-gesture:build: CLI Target: esnext
+@freestylejs/ani-codemod:build: ESM Build start
+@freestylejs/ani-core:build: CLI Target: esnext
+@freestylejs/ani-core:build: CJS Build start
+@freestylejs/ani-core:build: ESM Build start
+@freestylejs/ani-gesture:build: CLI Cleaning output folder
+@freestylejs/ani-gesture:build: CJS Build start
+@freestylejs/ani-gesture:build: ESM Build start
+@freestylejs/ani-core:build: CLI Target: esnext
+@freestylejs/ani-core:build: CLI Cleaning output folder
+@freestylejs/ani-core:build: CJS Build start
+@freestylejs/ani-core:build: ESM Build start
+@freestylejs/ani-codemod:build: ESM dist/cli.js            2.52 KB
+@freestylejs/ani-codemod:build: ESM dist/index.js          123.00 B
+@freestylejs/ani-codemod:build: ESM dist/chunk-C33YUVKR.js 27.25 KB
+@freestylejs/ani-codemod:build: ESM ⚡️ Build success in 17ms
+@freestylejs/ani-gesture:build: ESM dist/index.js 10.08 KB
+@freestylejs/ani-gesture:build: ESM ⚡️ Build success in 64ms
+@freestylejs/ani-gesture:build: CJS dist/index.cjs 10.38 KB
+@freestylejs/ani-gesture:build: CJS ⚡️ Build success in 65ms
+@freestylejs/ani-core:build: CJS dist/chunk-GPZP6IUA.cjs 1.36 KB
+@freestylejs/ani-core:build: CJS dist/values.cjs         18.24 KB
+@freestylejs/ani-core:build: CJS dist/testing.cjs        2.21 KB
+@freestylejs/ani-core:build: CJS dist/index.cjs          164.30 KB
+@freestylejs/ani-core:build: CJS dist/chunk-OUXHCAXX.cjs 18.65 KB
+@freestylejs/ani-core:build: CJS ⚡️ Build success in 178ms
+@freestylejs/ani-core:build: CJS dist/dev/values.cjs         19.99 KB
+@freestylejs/ani-core:build: CJS dist/dev/testing.cjs        2.39 KB
+@freestylejs/ani-core:build: CJS dist/dev/chunk-JVQO6ZSU.cjs 1.48 KB
+@freestylejs/ani-core:build: CJS dist/dev/chunk-A7VSIS7D.cjs 21.29 KB
+@freestylejs/ani-core:build: CJS dist/dev/index.cjs          194.13 KB
+@freestylejs/ani-core:build: CJS ⚡️ Build success in 183ms
+@freestylejs/ani-core:build: ESM dist/dev/chunk-K3W5WY4X.js 20.02 KB
+@freestylejs/ani-core:build: ESM dist/dev/chunk-P2FU4QNN.js 1.32 KB
+@freestylejs/ani-core:build: ESM dist/dev/testing.js        2.06 KB
+@freestylejs/ani-core:build: ESM dist/dev/index.js          185.80 KB
+@freestylejs/ani-core:build: ESM dist/dev/values.js         19.31 KB
+@freestylejs/ani-core:build: ESM ⚡️ Build success in 183ms
+@freestylejs/ani-core:build: ESM dist/testing.js        1.89 KB
+@freestylejs/ani-core:build: ESM dist/index.js          156.04 KB
+@freestylejs/ani-core:build: ESM dist/values.js         17.56 KB
+@freestylejs/ani-core:build: ESM dist/chunk-DR33C2ZQ.js 1.21 KB
+@freestylejs/ani-core:build: ESM dist/chunk-CKYVNMJN.js 17.38 KB
+@freestylejs/ani-core:build: ESM ⚡️ Build success in 178ms
+@freestylejs/ani-gesture:build: DTS Build start
+@freestylejs/ani-codemod:build: DTS Build start
+@freestylejs/ani-core:build: DTS Build start
+@freestylejs/ani-gesture:build: DTS ⚡️ Build success in 724ms
+@freestylejs/ani-gesture:build: DTS dist/index.d.cts 8.84 KB
+@freestylejs/ani-gesture:build: DTS dist/index.d.ts  8.84 KB
+@freestylejs/ani-codemod:build: DTS ⚡️ Build success in 1495ms
+@freestylejs/ani-codemod:build: DTS dist/cli.d.ts   20.00 B
+@freestylejs/ani-codemod:build: DTS dist/index.d.ts 911.00 B
+@freestylejs/ani-core:build: DTS ⚡️ Build success in 2120ms
+@freestylejs/ani-core:build: DTS dist/index.d.cts          53.31 KB
+@freestylejs/ani-core:build: DTS dist/values.d.cts         3.22 KB
+@freestylejs/ani-core:build: DTS dist/testing.d.cts        1.91 KB
+@freestylejs/ani-core:build: DTS dist/clock-CGV_gM3Z.d.cts 7.43 KB
+@freestylejs/ani-core:build: DTS dist/index.d.ts           53.30 KB
+@freestylejs/ani-core:build: DTS dist/values.d.ts          3.22 KB
+@freestylejs/ani-core:build: DTS dist/testing.d.ts         1.91 KB
+@freestylejs/ani-core:build: DTS dist/clock-CGV_gM3Z.d.ts  7.43 KB
+@freestylejs/ani-vue:build: cache bypass, force executing 39bf5fc27624a336
+@freestylejs/ani-solid:build: cache bypass, force executing 0a71cc21aa7041ee
+@freestylejs/ani-layout:build: cache bypass, force executing 740a9c1ea8ea37df
+@freestylejs/ani-svelte:build: cache bypass, force executing bfff7a6a2809fa37
+@freestylejs/ani-vue:build: 
+@freestylejs/ani-vue:build: > @freestylejs/ani-vue@2.0.0 build /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/vue
+@freestylejs/ani-vue:build: > tsup
+@freestylejs/ani-vue:build: 
+@freestylejs/ani-svelte:build: 
+@freestylejs/ani-svelte:build: > @freestylejs/ani-svelte@2.0.0 build /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/svelte
+@freestylejs/ani-svelte:build: > tsup
+@freestylejs/ani-svelte:build: 
+@freestylejs/ani-layout:build: 
+@freestylejs/ani-layout:build: > @freestylejs/ani-layout@0.2.0 build /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/layout
+@freestylejs/ani-layout:build: > tsup
+@freestylejs/ani-layout:build: 
+@freestylejs/ani-solid:build: 
+@freestylejs/ani-solid:build: > @freestylejs/ani-solid@2.0.0 build /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/solid
+@freestylejs/ani-solid:build: > tsup
+@freestylejs/ani-solid:build: 
+@freestylejs/ani-layout:build: CLI Building entry: {"index":"src/index.ts"}
+@freestylejs/ani-layout:build: CLI Using tsconfig: tsconfig.json
+@freestylejs/ani-layout:build: CLI Building entry: {"index":"src/index.ts"}
+@freestylejs/ani-layout:build: CLI Using tsconfig: tsconfig.json
+@freestylejs/ani-layout:build: CLI tsup v8.5.1
+@freestylejs/ani-layout:build: CLI Using tsup config: /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/layout/tsup.config.ts
+@freestylejs/ani-layout:build: CLI tsup v8.5.1
+@freestylejs/ani-layout:build: CLI Using tsup config: /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/layout/tsup.config.ts
+@freestylejs/ani-solid:build: CLI Building entry: {"index":"src/index.ts"}
+@freestylejs/ani-vue:build: CLI Building entry: {"index":"src/index.ts"}
+@freestylejs/ani-svelte:build: CLI Building entry: {"index":"src/index.ts"}
+@freestylejs/ani-solid:build: CLI Using tsconfig: tsconfig.json
+@freestylejs/ani-solid:build: CLI tsup v8.5.1
+@freestylejs/ani-solid:build: CLI Using tsup config: /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/solid/tsup.config.ts
+@freestylejs/ani-vue:build: CLI Using tsconfig: tsconfig.json
+@freestylejs/ani-vue:build: CLI tsup v8.5.1
+@freestylejs/ani-vue:build: CLI Using tsup config: /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/vue/tsup.config.ts
+@freestylejs/ani-svelte:build: CLI Using tsconfig: tsconfig.json
+@freestylejs/ani-svelte:build: CLI tsup v8.5.1
+@freestylejs/ani-svelte:build: CLI Using tsup config: /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/svelte/tsup.config.ts
+@freestylejs/ani-layout:build: CLI Target: esnext
+@freestylejs/ani-vue:build: CLI Target: esnext
+@freestylejs/ani-layout:build: CJS Build start
+@freestylejs/ani-layout:build: ESM Build start
+@freestylejs/ani-solid:build: CLI Target: esnext
+@freestylejs/ani-solid:build: CJS Build start
+@freestylejs/ani-solid:build: ESM Build start
+@freestylejs/ani-vue:build: CJS Build start
+@freestylejs/ani-vue:build: ESM Build start
+@freestylejs/ani-svelte:build: CLI Target: esnext
+@freestylejs/ani-layout:build: CLI Target: esnext
+@freestylejs/ani-svelte:build: CJS Build start
+@freestylejs/ani-svelte:build: ESM Build start
+@freestylejs/ani-layout:build: CLI Cleaning output folder
+@freestylejs/ani-layout:build: CJS Build start
+@freestylejs/ani-layout:build: ESM Build start
+@freestylejs/ani-solid:build: ESM dist/index.js 4.33 KB
+@freestylejs/ani-solid:build: ESM ⚡️ Build success in 19ms
+@freestylejs/ani-solid:build: CJS dist/index.cjs 5.70 KB
+@freestylejs/ani-solid:build: CJS ⚡️ Build success in 19ms
+@freestylejs/ani-vue:build: ESM dist/index.js 5.79 KB
+@freestylejs/ani-vue:build: ESM ⚡️ Build success in 22ms
+@freestylejs/ani-svelte:build: ESM dist/index.js 4.58 KB
+@freestylejs/ani-svelte:build: ESM ⚡️ Build success in 20ms
+@freestylejs/ani-svelte:build: CJS dist/index.cjs 5.94 KB
+@freestylejs/ani-svelte:build: CJS ⚡️ Build success in 20ms
+@freestylejs/ani-vue:build: CJS dist/index.cjs 6.88 KB
+@freestylejs/ani-vue:build: CJS ⚡️ Build success in 24ms
+@freestylejs/ani-layout:build: ESM dist/dev/index.js 313.67 KB
+@freestylejs/ani-layout:build: ESM ⚡️ Build success in 63ms
+@freestylejs/ani-layout:build: CJS dist/dev/index.cjs 315.56 KB
+@freestylejs/ani-layout:build: CJS ⚡️ Build success in 64ms
+@freestylejs/ani-solid:build: DTS Build start
+@freestylejs/ani-vue:build: DTS Build start
+@freestylejs/ani-svelte:build: DTS Build start
+@freestylejs/ani-layout:build: "noteOwnedWrite" and "devWarn" are imported from external module "@freestylejs/ani-core" but never used in "dist/index.js".
+@freestylejs/ani-layout:build: DTS Build start
+@freestylejs/ani-layout:build: "noteOwnedWrite" and "devWarn" are imported from external module "@freestylejs/ani-core" but never used in "dist/index.cjs".
+@freestylejs/ani-layout:build: ESM dist/index.js 260.78 KB
+@freestylejs/ani-layout:build: ESM ⚡️ Build success in 441ms
+@freestylejs/ani-layout:build: CJS dist/index.cjs 261.21 KB
+@freestylejs/ani-layout:build: CJS ⚡️ Build success in 441ms
+@freestylejs/ani-svelte:build: DTS ⚡️ Build success in 654ms
+@freestylejs/ani-svelte:build: DTS dist/index.d.cts 4.29 KB
+@freestylejs/ani-svelte:build: DTS dist/index.d.ts  4.29 KB
+@freestylejs/ani-solid:build: DTS ⚡️ Build success in 737ms
+@freestylejs/ani-solid:build: DTS dist/index.d.cts 3.85 KB
+@freestylejs/ani-solid:build: DTS dist/index.d.ts  3.85 KB
+@freestylejs/ani-vue:build: DTS ⚡️ Build success in 823ms
+@freestylejs/ani-vue:build: DTS dist/index.d.cts 3.93 KB
+@freestylejs/ani-vue:build: DTS dist/index.d.ts  3.93 KB
+@freestylejs/ani-layout:build: DTS ⚡️ Build success in 1237ms
+@freestylejs/ani-layout:build: DTS dist/index.d.cts 17.36 KB
+@freestylejs/ani-layout:build: DTS dist/index.d.ts  17.36 KB
+@freestylejs/ani-react:build: cache bypass, force executing 85fc3eea731c65df
+@freestylejs/ani-react:build: 
+@freestylejs/ani-react:build: > @freestylejs/ani-react@2.0.0 build /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/react
+@freestylejs/ani-react:build: > tsup
+@freestylejs/ani-react:build: 
+@freestylejs/ani-react:build: CLI Building entry: {"index":"src/index.ts"}
+@freestylejs/ani-react:build: CLI Using tsconfig: tsconfig.json
+@freestylejs/ani-react:build: CLI Building entry: {"layout":"src/layout/index.ts"}
+@freestylejs/ani-react:build: CLI Using tsconfig: tsconfig.json
+@freestylejs/ani-react:build: CLI Building entry: {"gesture":"src/gesture/index.ts"}
+@freestylejs/ani-react:build: CLI Using tsconfig: tsconfig.json
+@freestylejs/ani-react:build: CLI Building entry: {"index":"src/index.ts"}
+@freestylejs/ani-react:build: CLI Using tsconfig: tsconfig.json
+@freestylejs/ani-react:build: CLI Building entry: {"layout":"src/layout/index.ts"}
+@freestylejs/ani-react:build: CLI Using tsconfig: tsconfig.json
+@freestylejs/ani-react:build: CLI Building entry: {"gesture":"src/gesture/index.ts"}
+@freestylejs/ani-react:build: CLI Using tsconfig: tsconfig.json
+@freestylejs/ani-react:build: CLI tsup v8.5.1
+@freestylejs/ani-react:build: CLI Using tsup config: /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/react/tsup.config.ts
+@freestylejs/ani-react:build: CLI tsup v8.5.1
+@freestylejs/ani-react:build: CLI Using tsup config: /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/react/tsup.config.ts
+@freestylejs/ani-react:build: CLI tsup v8.5.1
+@freestylejs/ani-react:build: CLI Using tsup config: /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/react/tsup.config.ts
+@freestylejs/ani-react:build: CLI tsup v8.5.1
+@freestylejs/ani-react:build: CLI Using tsup config: /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/react/tsup.config.ts
+@freestylejs/ani-react:build: CLI tsup v8.5.1
+@freestylejs/ani-react:build: CLI Using tsup config: /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/react/tsup.config.ts
+@freestylejs/ani-react:build: CLI tsup v8.5.1
+@freestylejs/ani-react:build: CLI Using tsup config: /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/react/tsup.config.ts
+@freestylejs/ani-react:build: CLI Target: esnext
+@freestylejs/ani-react:build: CJS Build start
+@freestylejs/ani-react:build: ESM Build start
+@freestylejs/ani-react:build: CLI Target: esnext
+@freestylejs/ani-react:build: CJS Build start
+@freestylejs/ani-react:build: ESM Build start
+@freestylejs/ani-react:build: CLI Target: esnext
+@freestylejs/ani-react:build: CJS Build start
+@freestylejs/ani-react:build: ESM Build start
+@freestylejs/ani-react:build: CLI Target: esnext
+@freestylejs/ani-react:build: CJS Build start
+@freestylejs/ani-react:build: ESM Build start
+@freestylejs/ani-react:build: CLI Target: esnext
+@freestylejs/ani-react:build: CJS Build start
+@freestylejs/ani-react:build: ESM Build start
+@freestylejs/ani-react:build: CLI Target: esnext
+@freestylejs/ani-react:build: CJS Build start
+@freestylejs/ani-react:build: ESM Build start
+@freestylejs/ani-react:build: CJS dist/gesture.cjs 2.22 KB
+@freestylejs/ani-react:build: CJS ⚡️ Build success in 19ms
+@freestylejs/ani-react:build: CJS dist/dev/gesture.cjs 2.28 KB
+@freestylejs/ani-react:build: CJS ⚡️ Build success in 20ms
+@freestylejs/ani-react:build: ESM dist/gesture.js 1.15 KB
+@freestylejs/ani-react:build: ESM ⚡️ Build success in 20ms
+@freestylejs/ani-react:build: ESM dist/dev/gesture.js 1.18 KB
+@freestylejs/ani-react:build: ESM ⚡️ Build success in 21ms
+@freestylejs/ani-react:build: ESM dist/dev/index.js 6.25 KB
+@freestylejs/ani-react:build: ESM ⚡️ Build success in 28ms
+@freestylejs/ani-react:build: CJS dist/dev/index.cjs 7.62 KB
+@freestylejs/ani-react:build: CJS ⚡️ Build success in 28ms
+@freestylejs/ani-react:build: CJS dist/index.cjs 7.08 KB
+@freestylejs/ani-react:build: CJS ⚡️ Build success in 23ms
+@freestylejs/ani-react:build: ESM dist/layout.js 30.84 KB
+@freestylejs/ani-react:build: ESM ⚡️ Build success in 28ms
+@freestylejs/ani-react:build: ESM dist/index.js 5.76 KB
+@freestylejs/ani-react:build: ESM ⚡️ Build success in 24ms
+@freestylejs/ani-react:build: CJS dist/layout.cjs 33.21 KB
+@freestylejs/ani-react:build: CJS ⚡️ Build success in 29ms
+@freestylejs/ani-react:build: ESM dist/dev/layout.js 34.43 KB
+@freestylejs/ani-react:build: ESM ⚡️ Build success in 27ms
+@freestylejs/ani-react:build: CJS dist/dev/layout.cjs 36.90 KB
+@freestylejs/ani-react:build: CJS ⚡️ Build success in 27ms
+@freestylejs/ani-react:build: DTS Build start
+@freestylejs/ani-react:build: DTS Build start
+@freestylejs/ani-react:build: DTS Build start
+@freestylejs/ani-react:build: DTS ⚡️ Build success in 561ms
+@freestylejs/ani-react:build: DTS dist/gesture.d.cts 1.31 KB
+@freestylejs/ani-react:build: DTS dist/gesture.d.ts  1.31 KB
+@freestylejs/ani-react:build: DTS ⚡️ Build success in 599ms
+@freestylejs/ani-react:build: DTS dist/index.d.cts 4.96 KB
+@freestylejs/ani-react:build: DTS dist/index.d.ts  4.96 KB
+@freestylejs/ani-react:build: DTS ⚡️ Build success in 746ms
+@freestylejs/ani-react:build: DTS dist/layout.d.cts 5.21 KB
+@freestylejs/ani-react:build: DTS dist/layout.d.ts  5.21 KB
+@freestylejs/ani-web:build: cache bypass, force executing ee321b2e096d1138
+@freestylejs/ani-web:build: 
+@freestylejs/ani-web:build: > @freestylejs/ani-web@0.3.1 prebuild /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/web
+@freestylejs/ani-web:build: > node ../../scripts/assert_fresh_dist.mjs
+@freestylejs/ani-web:build: 
+@freestylejs/ani-web:build: 
+@freestylejs/ani-web:build: > @freestylejs/ani-web@0.3.1 build /Users/june/Documents/project/freestylejs/ani-wt/p5/packages/web
+@freestylejs/ani-web:build: > next build
+@freestylejs/ani-web:build: 
+@freestylejs/ani-web:build: [baseline-browser-mapping] The data in this module is over two months old.  To ensure accurate Baseline data, please update: `npm i baseline-browser-mapping@latest -D`
+@freestylejs/ani-web:build:    ▲ Next.js 16.0.7 (Turbopack)
+@freestylejs/ani-web:build: 
+@freestylejs/ani-web:build: [MDX] generated files in 13.63270900000009ms
+@freestylejs/ani-web:build:    Creating an optimized production build ...
+@freestylejs/ani-web:build: [baseline-browser-mapping] The data in this module is over two months old.  To ensure accurate Baseline data, please update: `npm i baseline-browser-mapping@latest -D`
+@freestylejs/ani-web:build: 
+@freestylejs/ani-web:build: -----
+@freestylejs/ani-web:build: [1m[31mFATAL[39m[0m: An unexpected Turbopack error occurred. A panic log has been written to /var/folders/x6/l7qs54m50blbxn2wj8_dbm8m0000gn/T/next-panic-ec0628fcbfa3c0c01d953bcf63e7f7b8.log.
+@freestylejs/ani-web:build: 
+@freestylejs/ani-web:build: To help make Turbopack better, report this error by ]8;;https://github.com/vercel/next.js/discussions/new?category=turbopack-error-report&title=Turbopack%20Error%3A%20Symlink%20node_modules%20is%20invalid%2C%20it%20points%20out%20of%20the%20filesystem%20root&body=Turbopack%20version%3A%20%60v16.0.6-1-gb1a04a84e%60%0ANext.js%20version%3A%20%600.0.0%60%0A%0AError%20message%3A%0A%60%60%60%0ASymlink%20node_modules%20is%20invalid%2C%20it%20points%20out%20of%20the%20filesystem%20root%0A%0ADebug%20info%3A%0A-%20Execution%20of%20get_all_written_entrypoints_with_issues_operation%20failed%0A-%20Execution%20of%20EntrypointsOperation%3A%3Anew%20failed%0A-%20Execution%20of%20all_entrypoints_write_to_disk_operation%20failed%0A-%20Execution%20of%20Project%3A%3Aemit_all_output_assets%20failed%0A-%20Execution%20of%20%2Aemit_assets%20failed%0A-%20Execution%20of%20all_assets_from_entries_operation%20failed%0A-%20Execution%20of%20%2Aall_assets_from_entries%20failed%0A-%20Execution%20of%20output_assets_operation%20failed%0A-%20Execution%20of%20Project%3A%3Aget_all_endpoints%20failed%0A-%20Execution%20of%20Project%3A%3Aget_all_endpoint_groups%20failed%0A-%20Execution%20of%20Project%3A%3Aentrypoints%20failed%0A-%20Execution%20of%20AppProject%3A%3Aroutes%20failed%0A-%20Execution%20of%20directory_tree_to_entrypoints_internal%20failed%0A-%20Execution%20of%20directory_tree_to_loader_tree%20failed%0A-%20Execution%20of%20try_get_next_package%20failed%0A-%20Execution%20of%20%2AResolveResult%3A%3Afirst_source%20failed%0A-%20Execution%20of%20resolve%20failed%0A-%20Execution%20of%20resolve_internal%20failed%0A-%20Execution%20of%20find_package%20failed%0A-%20Symlink%20node_modules%20is%20invalid%2C%20it%20points%20out%20of%20the%20filesystem%20root%0A%60%60%60&labels=Turbopack,Turbopack%20Panic%20Backtrace\clicking here.]8;;\
+@freestylejs/ani-web:build: -----
+@freestylejs/ani-web:build: 
+@freestylejs/ani-web:build: 
+@freestylejs/ani-web:build: > Build error occurred
+@freestylejs/ani-web:build: Error [TurbopackInternalError]: Symlink node_modules is invalid, it points out of the filesystem root
+@freestylejs/ani-web:build: 
+@freestylejs/ani-web:build: Debug info:
+@freestylejs/ani-web:build: - Execution of get_all_written_entrypoints_with_issues_operation failed
+@freestylejs/ani-web:build: - Execution of EntrypointsOperation::new failed
+@freestylejs/ani-web:build: - Execution of all_entrypoints_write_to_disk_operation failed
+@freestylejs/ani-web:build: - Execution of Project::emit_all_output_assets failed
+@freestylejs/ani-web:build: - Execution of *emit_assets failed
+@freestylejs/ani-web:build: - Execution of all_assets_from_entries_operation failed
+@freestylejs/ani-web:build: - Execution of *all_assets_from_entries failed
+@freestylejs/ani-web:build: - Execution of output_assets_operation failed
+@freestylejs/ani-web:build: - Execution of Project::get_all_endpoints failed
+@freestylejs/ani-web:build: - Execution of Project::get_all_endpoint_groups failed
+@freestylejs/ani-web:build: - Execution of Project::entrypoints failed
+@freestylejs/ani-web:build: - Execution of AppProject::routes failed
+@freestylejs/ani-web:build: - Execution of directory_tree_to_entrypoints_internal failed
+@freestylejs/ani-web:build: - Execution of directory_tree_to_loader_tree failed
+@freestylejs/ani-web:build: - Execution of try_get_next_package failed
+@freestylejs/ani-web:build: - Execution of *ResolveResult::first_source failed
+@freestylejs/ani-web:build: - Execution of resolve failed
+@freestylejs/ani-web:build: - Execution of resolve_internal failed
+@freestylejs/ani-web:build: - Execution of find_package failed
+@freestylejs/ani-web:build: - Symlink node_modules is invalid, it points out of the filesystem root
+@freestylejs/ani-web:build:     at ignore-listed frames {
+@freestylejs/ani-web:build:   type: 'TurbopackInternalError',
+@freestylejs/ani-web:build:   location: undefined
+@freestylejs/ani-web:build: }
+@freestylejs/ani-web:build:  ELIFECYCLE  Command failed with exit code 1.
+ ERROR  @freestylejs/ani-web#build: command (/Users/june/Documents/project/freestylejs/ani-wt/p5/packages/web) /Users/june/Library/pnpm/pnpm run build exited (1)
+
+ Tasks:    8 successful, 9 total
+Cached:    0 cached, 9 total
+  Time:    8.58s 
+Failed:    @freestylejs/ani-web#build
+
+ ERROR  run failed: command  exited (1)
+ ELIFECYCLE  Command failed with exit code 1.

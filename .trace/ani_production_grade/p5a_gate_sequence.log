@@ -1,5 +1,5 @@
 == sequence: ANI_SEQUENCE_GATE_OUT=$T/${LABEL}_seq_findings.jsonl npx vitest run packages/layout/src/__tests__/sequence packages/react/src/layout/__tests__/seq_react.test.tsx
-== HEAD 4ca9052
+== HEAD a91c325
 npm warn Unknown project config "shamefully-hoist". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
 npm warn Unknown project config "strict-peer-dependencies". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
 npm warn Unknown project config "auto-install-peers". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
@@ -13,7 +13,7 @@ The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths r
 
  Test Files  7 passed (7)
       Tests  76 passed (76)
-   Start at  00:25:02
-   Duration  7.64s (transform 3.35s, setup 0ms, import 5.11s, tests 25.19s, environment 2.48s)
+   Start at  01:33:33
+   Duration  5.53s (transform 2.24s, setup 0ms, import 2.86s, tests 18.39s, environment 2.47s)
 
 == exit=0

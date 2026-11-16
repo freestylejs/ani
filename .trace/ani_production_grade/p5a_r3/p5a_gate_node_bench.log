@@ -1,0 +1,40 @@
+== node --test bench/size/*.test.ts bench/perf/*.test.ts
+== HEAD 4ca9052
+✔ median and coefficient of variation (0.514ms)
+✔ the generator is seeded: a decision replays exactly (8.98575ms)
+✔ the statistic is the median of paired ratios, not a ratio of medians (4.59ms)
+✔ an unchanged head passes (4.53575ms)
+✔ a synthetic 1.3× slowdown fails (4.697542ms)
+✔ fail needs both: ratio > 1.15 and lower bound > 1.05 (12.279833ms)
+✔ non-finite ratios are an error, not a verdict (0.223667ms)
+✔ a calm attempt decides; a loaded one is advisory and retried up to three times (0.169792ms)
+✔ the envelope is the largest N up to which every animating row fits (× throttle) (0.81975ms)
+✔ curve.json: every size, per engine, with both variants past the default (0.13375ms)
+✔ curve.json: the 300 → 301 cliff snaps the whole flush, with its diagnostics (0.680875ms)
+✔ curve.json: past maxParticipants the commit reads nothing and snaps (1.100458ms)
+✔ the default maxNodes stays within the throttled budget the curve measured (0.571208ms)
+✔ CP3-J-001: raising measured and budget together, unapproved, fails against the baseline (0.878375ms)
+✔ unchanged and lowered budgets pass (0.32025ms)
+✔ an approved raise (a changeset with the size budget line) passes; a missing file or line fails (0.438959ms)
+✔ a new entry passes at measured + 3 %; with no baseline every entry is new (0.4965ms)
+✔ a brotli-only raise fails, and so does a gzip-only raise (0.34125ms)
+✔ a removed entry is no ratchet problem here (the measured-set check fails it) (0.149041ms)
+✔ the baseline is read at ANI_SIZE_BASE; an unresolvable ref is an error, never a pass (0.522959ms)
+✔ a baseline file missing at the ref makes every entry new, with a notice (0.087958ms)
+✔ CI without ANI_SIZE_BASE is an error; locally the default is the merge base with origin/main, else HEAD (0.105708ms)
+✔ an unparseable baseline is an error (0.1175ms)
+✔ the real-consumer entries (O4) and the gesture entries (4.A) are budgeted (0.683959ms)
+✔ every entry fits its gzip and brotli budget (817.846791ms)
+✔ the budgets are measured + 3 % and no higher than the merge base accepted, or an approved raise (ratchet) (23.259291ms)
+ℹ size baseline: bench/size/budget.json does not exist at 492305c411e2050ec1ac07cfc40f412a167015b2; every entry is new (measured + 3 % only)
+✔ a budget raised by hand without an approving changeset line fails the ratchet (0.198292ms)
+✔ mutant: a +4 % injected payload fails the gate; +2 % stays inside the headroom (148.500042ms)
+ℹ tests 28
+ℹ suites 0
+ℹ pass 28
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1074.592333
+== exit=0

@@ -318,3 +318,23 @@ its rationale. A later decision may only supersede an earlier one by a dated ent
   geometry gives 0 distance); the browser seed batch is the row. 97b04e0. Merged into feat/ani-pg-p5 at 4ca9052.
 - ani-web `pnpm build` in a worktree fails (Turbopack: `node_modules` symlink out of the filesystem root):
   environment of linked worktrees, not a gate (5.A builds the eight library packages; web is typechecked).
+
+### FINAL tribunal (2026-11-15, final_trial_result.md: TRIBUNAL FAIL)
+- CP4-J-001 PASS on re-judgment. CP3-J-003 S2 BLOCK carried (environment).
+- FINAL-J-001 (S1) upheld: R6's `keyRestored` strong Set retains departed/disposed participants until a clock step
+  that an idle or disposed scope never takes (§9.5). Ruling: purge at the ownership boundaries (departure,
+  releaseScratch for the empty scope and dispose), never by forcing a frame; R6 behaviour preserved; regression in
+  the §9.5 soak facility (+ unit-tier probe if feasible); full layout browser suites C+W before commit. H-high.
+- FINAL-J-002 (S3) upheld: `.changeset/layout-sequence-findings.md` held-size clause reconciled with R7 (2a7ab23).
+- Lesson: a new engine data structure holding participants gets an ownership check against §9.5 at review time
+  (the soak covers only the paths it drives).
+- FINAL-J-001 outcome (a91c325):
+  - Fix: a departure drops its key-restore mark. The departed participant's registered descendants inherit the
+    mark, because the restore changed what they present until the next frame, so their take still baselines
+    from their own read. `releaseScratch` clears the set.
+  - Live holds rely on `keyRebase`, which is set at the restore itself.
+  - Regression tiers: browser soak `KEY_RESTORE` (Chromium) and unit `tests/release/retention_key.test.ts`
+    (forced GC, production dist, in `test:release`).
+  - No changeset: the defect existed only in unreleased P5 code (52c3cb8), whose changeset already describes R6.
+  - Doc drift D12-01: the browser README case table did not list the new case. Fixed in 384fe20.
+  - FINAL r2 = merge 5b24559.

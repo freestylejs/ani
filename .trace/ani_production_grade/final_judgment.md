@@ -2,18 +2,22 @@
 
 - **Target:** Checkpoint FINAL (`p5_plan.md`): 5.A–5.C, the open tribunal folds (CP4-J-001; CP3-J-003), and the
   program's final goal (`00_plan.md` "최종 목표", "Done means"). 5.D is the CHIEF JUSTICE's run over this record.
-- **Line:** `feat/ani-pg-p5` from the CP4 commit 80e2bb4, head **4ca9052**. The FINAL commit merges it into
-  `feat/ani-production-grade` as **136a551**; its tree equals 4ca9052 outside `.trace/`.
+- **Line:** `feat/ani-pg-p5` from the CP4 commit 80e2bb4, head **384fe20**. The FINAL r2 commit merges it into
+  `feat/ani-production-grade` as **5b24559**; its tree equals 384fe20 outside `.trace/`.
+- **Re-issue (FINAL r2).** The first freeze (4ca9052, merged as 136a551; records 7bbf007) got TRIBUNAL FAIL in
+  `final_trial_result.md`: FINAL-J-001 (S1), FINAL-J-002 (S3), and CP3-J-003 carried as BLOCK. Both defects are
+  folded (2a7ab23, a91c325, 384fe20); the proof is in `final_fold_proof.md`. This file is re-issued for r2. Run 3
+  rows are replaced by run 4 (`p5a_r3/` keeps run 3).
 - **Stance:** a helper's PASS is evidence, not truth; every row cites an inspectable artifact. Nothing was pushed
   or published (G3).
 
 ## Verdict (self)
 **PASS on every row this host can judge; BLOCK on CP3-J-003 (Firefox) by environment.** Every 5.A gate exits 0 at
-4ca9052 (run 3). Drift is 0, the 5.B delta included. Every rubric row passes or is justified. The changesets are
-audited (26), and CP4-J-001 is folded and proven. O8 device qualification stays BLOCK (recorded, not claimed).
+a91c325 (run 4; 384fe20 adds only a README table, with biome and spec_check re-run). Drift is 0, the 5.B delta included. Every rubric row passes or is justified. The changesets are
+audited (26), and CP4-J-001 (tribunal PASS), FINAL-J-001 and FINAL-J-002 are folded and proven. O8 device qualification stays BLOCK (recorded, not claimed).
 REL-1 stays the owner's decision (config unchanged).
 
-## Judgment matrix: 5.A full suites (run 3 at 4ca9052; `p5a_gate_*.log`, each ends `== exit=0`)
+## Judgment matrix: 5.A full suites (run 4 at a91c325; `p5a_gate_*.log`, archived in `p5a_r4/`, each ends `== exit=0`)
 | Requirement | Log | Result |
 |---|---|---|
 | build of all eight packages | p5a_gate_build.log | PASS (tsup ok ×8) |
@@ -22,15 +26,15 @@ REL-1 stays the owner's decision (config unchanged).
 | property tier at 500 runs | p5a_gate_property500.log | PASS: 44/44 |
 | sequence PR budget | p5a_gate_sequence.log | PASS: 76/76 |
 | sequence nightly (`ANI_SEQUENCE_SEEDS=10000`, recorded) | p5a_gate_sequence_nightly.log | PASS: 76/76, 0 failing (run 1: 41 cases → fixed, see below) |
-| browser Chromium, full, development | p5a_gate_browser_chromium.log | PASS: 342 passed, 0 failed, 0 known, 5 skipped |
-| browser WebKit, full, development | p5a_gate_browser_webkit.log | PASS: 330 passed, 0 failed, 0 known, 17 skipped |
-| production `tier0:*` C / W | p5a_gate_prod_tier0_{chromium,webkit}.log | PASS: C 5/0, W 3/0 (+2 CDP-only skips); read counts identical to CP4 on both (scene-by-scene compare); ALLOC_300 commit 1589.4 KiB ≤ 1765, frame 290.5 KiB ≤ 316 |
+| browser Chromium, full, development | p5a_gate_browser_chromium.log | PASS: 343 passed, 0 failed, 0 known, 5 skipped (incl. `layout_soak:KEY_RESTORE`) |
+| browser WebKit, full, development | p5a_gate_browser_webkit.log | PASS: 330 passed, 0 failed, 0 known, 18 skipped (KEY_RESTORE: CDP-only) |
+| production `tier0:*` C / W | p5a_gate_prod_tier0_{chromium,webkit}.log | PASS: C 5/0, W 3/0 (+2 CDP-only skips); read lines byte-identical to run 3 (and so to CP4) on both (cmp); ALLOC_300 commit 1570.1 KiB ≤ 1765, frame 290.9 KiB ≤ 316 |
 | production `qualification:*` C / W | p5a_gate_prod_qualification_{chromium,webkit}.log | PASS: C 10/0, W 10/0 |
-| packed-artifact + size + release node tests (Node 24 + engines floor) | p5a_gate_node_tests.log | PASS: 63/63 |
+| packed-artifact + size + release node tests (Node 24 + engines floor) | p5a_gate_node_tests.log | PASS: 64/64 (new: `retention_key`, §9.5 FINAL-J-001) |
 | bench node tests (size ratchet, perf rules) | p5a_gate_node_bench.log | PASS: 28/28 |
 | typecheck: every package, tests/browser, bench/layout | p5a_gate_typecheck.log | PASS |
 | typecheck full, uncached, incl. web's own TS after `fumadocs-mdx` + `next typegen`, bench/perf | p5a_gate_typecheck_full.log | PASS: turbo 13/13 (run 2's web TS2339 did not reproduce: `p5a_r2/summary.txt`) |
-| whole-tree biome | p5a_gate_biome.log | PASS: 671 files (run 2's unformatted test → d812869) |
+| whole-tree biome | p5a_gate_biome.log | PASS: 672 files (run 2's unformatted test → d812869) |
 | spec_check + negative controls | p5a_gate_spec.log | PASS: 279 rules, 279 mapped; controls 16/16 |
 | tree clean | p5a_gate_tree.log | PASS |
 | Firefox | 3.A-FF ruling; `cp3_fix_J003_firefox_probe.log` | BLOCK (recorded): no Playwright Firefox launch on this host; `firefox-nightly` job present |
@@ -42,6 +46,9 @@ REL-1 stays the owner's decision (config unchanged).
 - **Run 2** (`p5a_r2/`, at 6a5fa09). Two regressions of 52c3cb8 in the full browser suites, fixed and merged at 4ca9052 (01_decisions "5.A run 2 regressions"):
   - `layout:J32B`, Chromium and WebKit: fixed in 7bfe3e9, with row J32B-R.
   - WebKit K2 seed 97: an oracle threshold, fixed in 97b04e0.
+- **Run 3** (`p5a_r3/`, at 4ca9052): every gate exit 0. It was judged by the FINAL tribunal, whose own retention
+  probe found FINAL-J-001. No gate exercised an idle `layoutKey` change before a departure or a dispose.
+- **Run 4** (`p5a_r4/`, at a91c325): every gate exit 0, with the two FINAL-J-001 regressions included.
 
 ## Judgment matrix: 5.B documentation drift = 0
 | Requirement | Evidence | Result |
@@ -65,33 +72,38 @@ REL-1 stays the owner's decision (config unchanged).
 ## Open folds
 | ID | Re-judgment entry criteria (cp4_trial_result.md:285-297) | Evidence | Result |
 |---|---|---|---|
-| CP4-J-001 (S1) | (1) the quick start uses the supported factory and registers its card before take; (2) the exact example typechecks and its gesture-to-drive path executes; (3) the records name the corrected revision; (5) affected checks green, frozen atomically | 638f609 `packages/gesture/README.md` quick start + `packages/react/src/gesture/__tests__/readme_quickstart.test.ts` (reads the README block, transpiles and runs it: take on press, move, release to landing, cancel, teardown unregisters); `cp4_fix_J001.log` (snippet tsc exit 0; old snippet TS2559 control; 3/3, react18 11/11); revision named here; 5.A run 3 green | PASS |
+| CP4-J-001 (S1) | (1) the quick start uses the supported factory and registers its card before take; (2) the exact example typechecks and its gesture-to-drive path executes; (3) the records name the corrected revision; (5) affected checks green, frozen atomically | 638f609 `packages/gesture/README.md` quick start + `packages/react/src/gesture/__tests__/readme_quickstart.test.ts` (reads the README block, transpiles and runs it: take on press, move, release to landing, cancel, teardown unregisters); `cp4_fix_J001.log` (snippet tsc exit 0; old snippet TS2559 control; 3/3, react18 11/11); revision named here; 5.A runs 3 and 4 green | PASS |
+| FINAL-J-001 (S1) | (1) correction at §9.5's boundaries; (2) regression failing on the freeze, passing on the fix, group retained; (3) R6, held-size, nightly, browser/soak pass; (5) gates at the corrected revision | a91c325 (`scope.ts` purge in `releaseDeparted`/`releaseScratch`; ARCH §9.5 clause; rows §9.5-01/02). Two tiers: `layout_soak:KEY_RESTORE` and `tests/release/retention_key.test.ts` (base and mutant FAIL 10/10, fix 0; controls 0). N-R6 6/6, 71 rows, nightly 76/0, C+W `layout:*`/`layout_seq:*`/`layout_drive:*`; run 4 | PASS (`final_fold_proof.md` §2–§4, §6) |
+| FINAL-J-002 (S3) | (4) reconciled release note | 2a7ab23 `layout-sequence-findings.md:16`, mapped to ARCH `:950`; `p5b_drift_matrix.md` §12 | PASS (`final_fold_proof.md` §5) |
 | CP3-J-003 (S2) | (4) Firefox baseline + FF1/FF2 mutation/restoration evidence | Not producible on this host (`cp3_fix_J003_firefox_probe.log`); venue: nightly `firefox-nightly` after an owner push, or the owner's terminal | **BLOCK (environment)** |
 
 ## FINAL gate
 | Gate | Result |
 |---|---|
 | Inventory 5.A–5.C + open folds | above |
-| 5.A full list | PASS (Firefox BLOCK recorded) |
-| drift 0 | PASS |
+| 5.A full list | PASS at a91c325, run 4 (Firefox BLOCK recorded) |
+| drift 0 | PASS (incl. §12: D12-01 resolved 384fe20) |
 | rubric PASS | PASS |
 | changesets audited | PASS |
 | `final_judgment.md` | this file |
-| atomic commits | P5: `git log --oneline 80e2bb4..4ca9052` (each commit one concern; merges of p5n carry no edits) |
+| atomic commits | P5: `git log --oneline 80e2bb4..384fe20` (each commit one concern; merges of p5n carry no edits) |
 | `03_progress.md` final state; open items O8, REL-1 | updated with the FINAL commit |
 
 ## "Done means" (00_plan)
 | Clause | Evidence | Result |
 |---|---|---|
-| Every task PASS in its checkpoint tribunal | CP0–CP4 trial results each FAIL with folds; each fold re-judged PASS at the next checkpoint (cp*_fold_proof.md; CP4 tribunal: CP3-J-001/002/004 pass), CP4-J-001 above; CP3-J-003 BLOCK | PASS except CP3-J-003 BLOCK |
-| Full suites green on Chromium and WebKit | 5.A run 3 | PASS |
-| Drift re-run finds zero unresolved drift | 5.B incl. §11 | PASS |
+| Every task PASS in its checkpoint tribunal | CP0–CP4 trial results each FAIL with folds; each fold re-judged PASS at the next checkpoint (cp*_fold_proof.md; CP4 tribunal: CP3-J-001/002/004 pass), CP4-J-001 (FINAL tribunal: PASS); FINAL-J-001/002 above; CP3-J-003 BLOCK | PASS except CP3-J-003 BLOCK |
+| Full suites green on Chromium and WebKit | 5.A run 4 | PASS |
+| Drift re-run finds zero unresolved drift | 5.B incl. §11, §12 | PASS |
 | Final review rubric passes | 5.C | PASS |
 | Remaining BLOCKs explicit (O8) | NATIVE_QUALITY device record DQ-1..DQ-3; 01_decisions O8; CP3-J-003 above | PASS (explicit) |
 
 ## Deviations and residual risks
 - **DV-P5-1:** an engine change ran only its touched browser module before commit. This let 52c3cb8's J32B regression through to run 2. Rule now in force: a layout engine change runs `layout:*`, `layout_seq:*` and `layout_drive:*` on C+W before commit.
 - **DV-P5-2:** my first R9 condition ("compose through the parent's map") contradicted the pinned H18-B contract. It was withdrawn after measurement, and the engine was fixed to H18-B on every axis (01_decisions "R9 re-ruled").
+- **DV-P5-3:** R6 added a data structure that holds participants without a §9.5 ownership check, and no gate
+  covered its lifecycle; the tribunal found it (FINAL-J-001). Rule now in force (01_decisions "FINAL tribunal"):
+  a new engine structure that holds participants gets the §9.5 ownership check at review.
 - **Risk:** `rect_model.ts` defaults `transform-origin` to `0 0`, where CSS uses `50% 50%`. The default is documented and 19 test files depend on it. That is why plain-div runs hid the R9 defect. Origin-sensitive rows set the origin explicitly (kept_compose runs both). It also models inline `matrix()` transforms only on opt-in (J32B-R).
 - **Risk:** `frameJump` credits a parent-frame jump only to a parent that changed size in place. A centred parent whose box moves takes path 3, which restarts continuously (invariant 5's exception) instead of keeping the track. This is accepted, and stated in §5.7.
 - **Environment:** ani-web `pnpm build` cannot run in a linked worktree (Turbopack: `node_modules` symlink out of the root). Web is typechecked, not built, by the gates. Wall-clock proxies are advisory (G4).

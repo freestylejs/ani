@@ -1,22 +1,22 @@
 == spec: node scripts/spec_check.ts && node --test scripts/spec_check.test.ts
-== HEAD 4ca9052
-spec_check: 279 rules, 279 mapped, 0 finding-only, 13 findings, 42 ms
-✔ positive control: the checked-in spec is consistent (28.263208ms)
-✔ the inventory is not trivial (2.17525ms)
-✔ a deleted mapping fails, naming the rule (20.209292ms)
-✔ a missing rows entry fails (20.396708ms)
-✔ a deleted rule leaves its normative unit uncovered (19.299625ms)
-✔ a drifted quote fails, naming the rule (20.014666ms)
-✔ a renamed test title fails, naming the rule (19.644875ms)
-✔ a missing vitest file fails, naming the rule (20.395334ms)
-✔ a missing browser case fails, naming the rule (19.657666ms)
-✔ a browser case that never existed fails (19.745458ms)
-✔ a re-exported browser case is found through the re-export (0.500333ms)
-✔ duplicate and out-of-order ids fail (38.18375ms)
-✔ an empty rule is allowed only when a finding lists it (38.902167ms)
-✔ a quote shorter than 40 characters fails (19.898709ms)
-✔ a finding without a dated ruling fails (21.122458ms)
-✔ a resolved finding whose rule has no rows fails (19.495875ms)
+== HEAD a91c325
+spec_check: 279 rules, 279 mapped, 0 finding-only, 13 findings, 25 ms
+✔ positive control: the checked-in spec is consistent (24.66575ms)
+✔ the inventory is not trivial (2.107833ms)
+✔ a deleted mapping fails, naming the rule (20.510416ms)
+✔ a missing rows entry fails (20.347292ms)
+✔ a deleted rule leaves its normative unit uncovered (19.530959ms)
+✔ a drifted quote fails, naming the rule (19.915875ms)
+✔ a renamed test title fails, naming the rule (19.852834ms)
+✔ a missing vitest file fails, naming the rule (20.669667ms)
+✔ a missing browser case fails, naming the rule (19.340291ms)
+✔ a browser case that never existed fails (20.456834ms)
+✔ a re-exported browser case is found through the re-export (0.510334ms)
+✔ duplicate and out-of-order ids fail (39.302666ms)
+✔ an empty rule is allowed only when a finding lists it (37.82975ms)
+✔ a quote shorter than 40 characters fails (19.385792ms)
+✔ a finding without a dated ruling fails (19.93575ms)
+✔ a resolved finding whose rule has no rows fails (19.129959ms)
 ℹ tests 16
 ℹ suites 0
 ℹ pass 16
@@ -24,5 +24,5 @@ spec_check: 279 rules, 279 mapped, 0 finding-only, 13 findings, 42 ms
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 406.874084
+ℹ duration_ms 401.674917
 == exit=0

@@ -1,0 +1,1 @@
+Run 4 at a91c325 (FINAL-J-001 fix + FINAL-J-002 changeset): every gate exit 0. vitest 213/2589; node_tests 64 (incl. retention_key); browser C 343/0/5 skipped (incl. layout_soak:KEY_RESTORE), W 330/0/18 skipped (KEY_RESTORE CDP-only skip); tier0 reads identical to run 3 (cmp); ALLOC_300 commit 1570.1 KiB, frame 290.9 KiB.

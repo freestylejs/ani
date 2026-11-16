@@ -1,5 +1,5 @@
 == react18: pnpm test:react18
-== HEAD 4ca9052
+== HEAD a91c325
 
 > @freestylejs/ani-monorepo@1.0.0 test:react18 /Users/june/Documents/project/freestylejs/ani-wt/p5
 > vitest run --config packages/react/vitest.react18.config.mts packages/react/
@@ -231,7 +231,7 @@ RangeError: [ANI_INVALID_OPTIONS] [ani-layout] a spring motion needs a duration 
 
  Test Files  21 passed | 1 skipped (22)
       Tests  185 passed | 4 skipped (189)
-   Start at  00:24:49
-   Duration  4.84s (transform 3.94s, setup 288ms, import 6.80s, tests 7.66s, environment 9.66s)
+   Start at  01:33:20
+   Duration  4.69s (transform 3.81s, setup 218ms, import 6.33s, tests 7.45s, environment 8.64s)
 
 == exit=0

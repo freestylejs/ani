@@ -361,3 +361,14 @@ Observations (not drift): O-1 `packages/layout/src/__tests__/sequence/model.ts:3
 | D11-02 | Resolved: `tests/browser/README.md` `layout_soak:ENGINE`/`REACT` rows state §9.5's end-point rule | 8d1b71d |
 | Obs. `sequence/model.ts:318` | Comment corrected (resting or moving leaf) | 8d1b71d |
 Section 10's P5B-15 row ("drafted, not applied") was applied by the director in 818a208.
+
+## 12. Delta after the FINAL tribunal (2a7ab23, a91c325, 384fe20)
+| # | Document:line | Claim | Evidence | Result |
+|---|---|---|---|---|
+| 1 | `.changeset/layout-sequence-findings.md:16` (FINAL-J-002) | a kept nested node taken while held keeps animating its size toward its layout from its presented size and size rate; its hold reads one rect a frame | ARCH §5.10 take row (`:950`); `layout-nightly-sequence-fixes.md:8`; `drive_held.test.ts:230,254-262` | match (2a7ab23) |
+| 2 | ARCH §9.5 lead-in | an idle `layoutKey` restore's mark ends with the participant, and its registered descendants inherit it | `scope.ts` `releaseDeparted` → `forgetKeyRestored`, `releaseScratch` → `keyRestored.clear()` | match |
+| 3 | ARCH §9.5 gate sentence | `KEY_RESTORE`: three end points after an idle key change, with unchanged-key controls; unit tier `tests/release/retention_key.test.ts` against the production build | `tests/browser/cases/layout_soak.ts` `KEY_RESTORE`; `retention_key.test.ts`; `package.json` `test:release` | match |
+| 4 | `spec/rows.json` §9.5-01/02 | map `layout_soak:KEY_RESTORE` | spec_check 279/279 | match |
+| 5 | `tests/browser/README.md:167-169,211` | case table and module row | listed only ENGINE/REACT → D12-01 (S3, Partial), resolved in 384fe20 (KEY_RESTORE row, module row) | resolved |
+
+Drift after §12: 0.

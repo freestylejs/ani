@@ -1,5 +1,5 @@
 == property500: ANI_PROPERTY_RUNS=500 npx vitest run packages/core/src/__tests__/property
-== HEAD 4ca9052
+== HEAD a91c325
 npm warn Unknown project config "shamefully-hoist". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
 npm warn Unknown project config "strict-peer-dependencies". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
 npm warn Unknown project config "auto-install-peers". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
@@ -11,9 +11,9 @@ The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths r
  RUN  v4.1.2 /Users/june/Documents/project/freestylejs/ani-wt/p5/packages
 
 [property] loop_equivalence: seeds 0xa47001 + 0..N, cases 1500 / 750 / 250 (ANI_PROPERTY_RUNS=500)
-[property] interruption_continuity: seeds 0xa46001 + 0..N, cases 1000 (ANI_PROPERTY_RUNS=500)
 [property] seek_determinism: seeds 0xa41001 + 0..N, cases 1000 (ANI_PROPERTY_RUNS=500)
 [property] boundaries: seeds 0xa43001 + 0..N, cases 1000 (ANI_PROPERTY_RUNS=500)
+[property] interruption_continuity: seeds 0xa46001 + 0..N, cases 1000 (ANI_PROPERTY_RUNS=500)
 [property] compile_purity: seeds 0xa45001 + 0..N, cases 1000 (ANI_PROPERTY_RUNS=500)
 [property] engine_agreement: seeds 0xa44001 + 0..N, cases 500 (ANI_PROPERTY_RUNS=500)
 [property] physics: seeds 0x5a1e01 + 0..N, cases 20000 / 300 / 2000 / 3000 (ANI_PROPERTY_RUNS=500)
@@ -21,7 +21,7 @@ The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths r
 
  Test Files  10 passed (10)
       Tests  44 passed (44)
-   Start at  00:24:54
-   Duration  6.81s (transform 1.49s, setup 0ms, import 1.98s, tests 15.56s, environment 1ms)
+   Start at  01:33:25
+   Duration  6.76s (transform 1.31s, setup 0ms, import 1.89s, tests 14.74s, environment 1ms)
 
 == exit=0

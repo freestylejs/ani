@@ -1,0 +1,19 @@
+== ANI_SEQUENCE_SEEDS=10000 ANI_SEQUENCE_GATE_OUT=$T/p5a_seq_nightly_findings.jsonl npx vitest run packages/layout/src/__tests__/sequence packages/react/src/layout/__tests__/seq_react.test.tsx
+== HEAD a91c325
+npm warn Unknown project config "shamefully-hoist". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "strict-peer-dependencies". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "auto-install-peers". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "ignore-workspace-root-check". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "link-workspace-packages". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "prefer-workspace-packages". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v4.1.2 /Users/june/Documents/project/freestylejs/ani-wt/p5/packages
+
+
+ Test Files  7 passed (7)
+      Tests  76 passed (76)
+   Start at  01:34:25
+   Duration  36.69s (transform 2.24s, setup 0ms, import 2.83s, tests 159.46s, environment 2.32s)
+
+== exit=0

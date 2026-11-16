@@ -327,3 +327,62 @@ Verification:
     2/2; ALLOC_300 1611.5/289.3 KiB)
   - WebKit 3 pass, 2 skipped (N30 flush 60 computed, N300 600 - same as
     p5a_r2/p5a_gate_prod_tier0_webkit.log)
+
+## FINAL-J-001 (worktree ../ani-wt/p5 @2a7ab23, uncommitted; logs p5a_nightly_fix/final_j001/)
+
+Defect: `keyRestored` (5.A R6, 52c3cb8) is a strong Set<Participant>. It is cleared only by a clock
+frame, so after an idle `set(el, { layoutKey })` change it kept a departed participant (and its
+element) after a departure, after the last departure and after dispose() of a group the app holds.
+This violates §9.5.
+
+Fix (scope.ts, at the ownership boundary; no frame forced, no read added). sha 5f59a45a ->
+f4949122.
+- `releaseDeparted(p)` (called by every identity end: remove and document mismatch) now calls
+  `forgetKeyRestored(p)`. That deletes p; if p was marked, it marks p's registered descendants
+  instead, because the restore changed what they present until the next frame (R6). So a take of a
+  descendant still baselines from its own read, and `chainOf` never needs the departed participant.
+- `releaseScratch()` (empty scope and dispose) clears the set.
+- Live holds are untouched: their `keyRebase` flag is set at the restore itself.
+
+Regressions (failing on 2a7ab23's scope.ts, passing after; the group stays referenced):
+- Browser (heap snapshot, detached by id): layout_soak:KEY_RESTORE (Chromium; the soak module is
+  chromiumOnly). An idle key change, then (a) a departure with the scope live, (b) the last
+  departure, (c) dispose() of a held group; each also with the key unchanged as the control.
+  - base: FAIL, held via `… → .keyRestored Set → … → <div id="ksoak-2">` (soak_base.log)
+  - fixed: PASS (soak_fix.log)
+  - First draft: the case's own suspended async frame held the element, and the control failed
+    (held by `Generator … <div>`). The operations now run in their own frame.
+- Unit tier, PR CI: tests/release/retention_key.test.ts. Node `node:test`, jsdom, gc exposed via
+  v8.setFlagsFromString + vm, WeakRef over 10 runs per case, public operations against the
+  production dist (packages/layout/dist/index.js). Wired into `pnpm test:release`, which test:ci
+  runs after `pnpm build`.
+  - base dist: [departure, last, dispose] key changed = 10/10 each, controls 0 (probe_base.log;
+    this reproduces the tribunal)
+  - fixed: all 0 (probe_fix.log)
+- Mutant: only the purge reverted (the `forgetKeyRestored(p)` call and `keyRestored.clear()`
+  removed; mutant sha 941c09f5…).
+  - soak: FAIL (soak_mutant.log)
+  - unit probe on the mutant's dist: FAIL, 10/10 (probe_mutant.log)
+  - scope.ts restored by shasum (f4949122).
+- rows.json: layout_soak:KEY_RESTORE mapped to §9.5-01 and §9.5-02.
+- ARCH §9.5: one clause ("including after an idle layoutKey restore, whose mark … ends with the
+  participant (its registered descendants inherit it)") and the gate sentence naming KEY_RESTORE
+  and the unit tier.
+
+Verification (final code):
+- seq_rows (N-R6 6/6) + drive_held + kept_compose: 71 pass
+- layout+react coverage: 885 pass; layout/src 95.56 / 89.35 / 97.17 / 97.11, no layout/react floor
+  error
+- nightly ANI_SEQUENCE_SEEDS=10000: 76 pass, 0 failing
+- spec_check: 279/279, 0 failures
+- biome check: 0 errors after one import-order fix in retention_key.test.ts (re-ran it: pass)
+- tsc: layout 0; tests/browser 0
+- pnpm build: 8 library dists built; only @freestylejs/ani-web failed (the Turbopack node_modules
+  symlink panic, as in p5n)
+- pnpm test:release: 25/25, including retention_key
+- Browsers after the build:
+  - Chromium: layout:* 55/55, layout_seq:* 29/29, layout_drive:* 12/12, layout_soak:* 3/3
+    (ENGINE, REACT, KEY_RESTORE)
+  - WebKit: layout:* 55/55, layout_seq:* 29/29, layout_drive:* 12/12, layout_soak:* 3 skipped
+    (Chromium-only by design)
+- Prod tier0: Chromium 5/5, WebKit 3 pass, 2 skipped. Read counts identical to the p5a baselines.

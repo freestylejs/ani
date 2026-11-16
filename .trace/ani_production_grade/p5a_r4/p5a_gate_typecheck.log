@@ -1,0 +1,3 @@
+== typecheck: for p in core layout gesture react; do [ -d packages/$p ] || continue; (cd packages/$p && ../../node_modules/.bin/tsc --noEmit -p .) || exit 1; done; ./node_modules/.bin/tsc -p tests/browser/tsconfig.json --noEmit && ./node_modules/.bin/tsc -p bench/layout/tsconfig.json --noEmit
+== HEAD a91c325
+== exit=0

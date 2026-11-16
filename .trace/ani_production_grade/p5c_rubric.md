@@ -5,7 +5,7 @@
 |---|---|---|---|
 | Goal alignment | Output satisfies 00_plan "최종 목표" and constraints | PASS | CP0–CP4 trial results (CP4 FAIL folded 638f609); 5.A run 3 at 4ca9052 all exit 0; 5.B drift 0 (incl. §11 delta, D11-01/02 resolved 8d1b71d) |
 | Boundary discipline | No unauthorized files/modules changed (ui-kit, node_modules, history rewrite, push/publish) | PASS | `git diff --stat main...feat/ani-pg-p5 -- '*ui-kit*'` empty; no remote ref updated (G3); every phase's boundary judged at its CP |
-| Correctness | Normal, edge and error paths | PASS | 5.A run 3: vitest+coverage 213 files / 2589 tests, all floors; property 500 44/44; sequence PR 76/76 and nightly 10000 76/76; browsers C 342/0, W 330/0; prod tier0 C 5/0, W 3/0 (+2 CDP-only skips); prod qualification C 10/0, W 10/0. Nightly found 41 cases at 0fe83ae: fixed 52c3cb8/4e2acc5, run-2 regressions fixed 7bfe3e9/97b04e0 |
+| Correctness | Normal, edge and error paths | PASS (after the FINAL fold, §6) | FINAL-J-001 (a retention regression of R6 that run 3 did not exercise) fixed in a91c325, see §6; 5.A run 3: vitest+coverage 213 files / 2589 tests, all floors; property 500 44/44; sequence PR 76/76 and nightly 10000 76/76; browsers C 342/0, W 330/0; prod tier0 C 5/0, W 3/0 (+2 CDP-only skips); prod qualification C 10/0, W 10/0. Nightly found 41 cases at 0fe83ae: fixed 52c3cb8/4e2acc5, run-2 regressions fixed 7bfe3e9/97b04e0 |
 | Test completeness | Required tests ran and passed | PASS | p5a_gate_*.log (run 3); p5a_r1/, p5a_r2/ kept with their dispositions |
 | Compatibility | Engines ≥ 18 (Node 24 + floor), CJS/ESM parity, React 18.3 tier, svelte CJS Node ≥ 22.12 (documented) | PASS | p5a_gate_node_tests.log 63/63 (packed consumer Node 24 + engines floor, publint/attw, size, sentinel); react18 185 passed / 4 skipped; typecheck_full turbo 13/13 uncached |
 | Reliability | Cancel/unmount/dispose idempotence, completion promises never reject, watchdogs in generated tiers | PASS (by CP rows) | §5.10 rows, sequence harness watchdog, b019cc5 |
@@ -53,3 +53,12 @@ and the two regressions that fix caused in the full browser suites were fixed an
 matches the code (5.B, delta included). Residual risks: the rect model's documented `transform-origin` default
 `0 0` differs from CSS (`50% 50%`), so origin-sensitive rows must set the origin (kept_compose does both); wall-clock
 proxies stay advisory (G4); Firefox and device evidence remain outside this host.
+
+## 6. FINAL tribunal fold (post-tribunal addendum; `final_trial_result.md`, `final_fold_proof.md`)
+| Rubric row | Change | Evidence |
+|---|---|---|
+| Correctness / lifecycle (§9.5) | FINAL-J-001: a strong `keyRestored` set kept a departed participant after an idle `layoutKey` change. Purged at the ownership boundaries (`releaseDeparted`, `releaseScratch`); R6 preserved | a91c325; `final_fold_proof.md` §2–§4 (base/mutant FAIL, fix PASS at both tiers) |
+| Test completeness | 5.A run 4 at a91c325: every gate exit 0 (node_tests 64/64 with `retention_key`; C 343/0/5 incl. `layout_soak:KEY_RESTORE`; W 330/0/18) | `p5a_gate_*.log`, `p5a_r4/` |
+| Changesets | FINAL-J-002: `layout-sequence-findings.md:16` now states the R7 size continuation (2a7ab23). No changeset for FINAL-J-001, because the defect existed only in unreleased P5 code whose changeset (`layout-nightly-sequence-fixes`) already describes R6. Still 26 | 2a7ab23; `final_fold_proof.md` §5, §7 |
+| Docs | `tests/browser/README.md` lists KEY_RESTORE (384fe20) | `p5b_drift_matrix.md` §12 |
+| Release readiness | Unchanged in kind: ready for the owner's decision at 384fe20, not released; CP3-J-003 Firefox BLOCK, O8 BLOCK, REL-1 owner | `final_judgment.md` |

@@ -1,389 +1,390 @@
 == node tests/browser/run.ts --browser webkit
-== HEAD 4ca9052
-qualification provenance; revision=4ca90525d12888020ec86647d80957afaf8fe216+source-sha256:8a1108a5f7e11ec4d02dfdb8dadc816c70842fa3451d560356912af26c524e08; artifact=tests/browser source bundle; mode=development; frame_rate=native browser rAF; browser=webkit 26.0; os=darwin arm64; load1=2.3232421875
+== HEAD a91c325
+qualification provenance; revision=a91c325f4d1676e7f644e451ec8a49227539ba58+source-sha256:9c416641990307065600654632f62f142ef9ae8500801ee1a59ac4424eeaae3a; artifact=tests/browser source bundle; mode=development; frame_rate=native browser rAF; browser=webkit 26.0; os=darwin arm64; load1=1.22900390625
 SKIP core:C1 (CDP: Chromium only)
 SKIP core:C2 (CDP: Chromium only)
-PASS react:B1 (536 ms)
-PASS react:B2 (554 ms)
-PASS react:B3 (334 ms)
-PASS react:B4 (434 ms)
-PASS react:B5 (866 ms)
-PASS react:B6 (332 ms)
-PASS react:B7 (344 ms)
-PASS react:OwnerAbortedRender (232 ms)
+PASS react:B1 (535 ms)
+PASS react:B2 (532 ms)
+PASS react:B3 (318 ms)
+PASS react:B4 (433 ms)
+PASS react:B5 (867 ms)
+PASS react:B6 (341 ms)
+PASS react:B7 (333 ms)
+PASS react:OwnerAbortedRender (233 ms)
     Aborted dependency render preserves active owner/progress; committed replacement and StrictMode dispose once; discarded constructors stay inert
-PASS vue:B1 (518 ms)
-PASS vue:B2 (518 ms)
-PASS vue:B3 (317 ms)
+PASS vue:B1 (503 ms)
+PASS vue:B2 (517 ms)
+PASS vue:B3 (300 ms)
 PASS vue:B4 (416 ms)
-PASS vue:B5 (834 ms)
-PASS vue:B6 (316 ms)
-PASS vue:B7 (341 ms)
-PASS solid:B1 (499 ms)
+PASS vue:B5 (833 ms)
+PASS vue:B6 (325 ms)
+PASS vue:B7 (334 ms)
+PASS solid:B1 (503 ms)
 PASS solid:B2 (500 ms)
-PASS solid:B3 (300 ms)
-PASS solid:B4 (400 ms)
-PASS solid:B5 (841 ms)
-PASS solid:B6 (324 ms)
-PASS svelte:B1 (504 ms)
+PASS solid:B3 (299 ms)
+PASS solid:B4 (401 ms)
+PASS solid:B5 (835 ms)
+PASS solid:B6 (315 ms)
+PASS svelte:B1 (516 ms)
 PASS svelte:B2 (517 ms)
-PASS svelte:B3 (308 ms)
+PASS svelte:B3 (300 ms)
 PASS svelte:B4 (400 ms)
-PASS svelte:B5 (841 ms)
-PASS svelte:B6 (317 ms)
-PASS layout:CAUSES (220 ms)
+PASS svelte:B5 (842 ms)
+PASS svelte:B6 (325 ms)
+PASS layout:CAUSES (219 ms)
     8 causes snap 'unsupported' and name themselves in the warning; 4 look-alikes animate
-PASS layout:J16 (231 ms)
+PASS layout:J16 (233 ms)
     23 flushes with equivalent options (defaults, inherited fields, spring key order; inside the delay too); on the oracle, max error 0.0000 px; omitted ↔ explicit ease-out 16× on the oracle within 0.0000 px, ended; easeIn interrupts
-PASS layout:J17 (235 ms)
+PASS layout:J17 (233 ms)
     retarget at 0.48 s: asymmetric opacity within 0.000000, coverage within 0.000000; pair on the oracle within 0.0002 px; release and lead opacity at 1.008 s
-PASS layout:J18 (216 ms)
+PASS layout:J18 (217 ms)
     flush 3 reads before 3 writes; 14 frame writes all in commit (2 settle removals)
-PASS layout:J19 (216 ms)
+PASS layout:J19 (217 ms)
     toggle at 0.19 s: the active and the delayed track re-planned clamped, on the oracle every frame within 0.0000 px, end within 7 frames (≤ 0.1 s); restored, unsubscribed
-PASS layout:J20 (300 ms)
+PASS layout:J20 (299 ms)
     handoff at x = 38.4 with 200 px/s on the oracle every frame; captured before a parent layer change (0.8 → 1) at x = 130.72, w = 41.216 with 160 / 48 px/s, max error 0.0000 px; none after retain
-PASS layout:J21 (234 ms)
+PASS layout:J21 (217 ms)
     radius turned on mid-run: on the oracle every frame within 0.0001 px, drawn corners 8 px within 0.0000 px; restored after settle, finish, dispose
-PASS layout:J22 (216 ms)
+PASS layout:J22 (217 ms)
     inline translate 4px → 20px and scale 1 → 1.5 mid-run: the run keeps its frozen composition, on the oracle every frame within 0.0000 px; applied after settle, finish, dispose
-PASS layout:J23 (215 ms)
+PASS layout:J23 (217 ms)
     sole removal: 'disposed', restored at once, unsubscribed before the next frame; partial removal: the rest on the oracle (0.0000 px), 'ended' once; disconnected: 'disposed'
-PASS layout:J25 (235 ms)
+PASS layout:J25 (234 ms)
     after scale 0.8 → 1: B = (138.4, w 40); continuous, on the oracle within 0.0000 px; own scale 0.8 → 1 under a parent moving 200 px/s: B = (38.4, w 40) with vx 200, 63 frames on the oracle within 0.0000 px, identity settle
 PASS layout:J32 (216 ms)
     child retargeted under a kept parent after scaleX 0.8 → 1: B = (40.0, w 40) with vx 200; layer back to 0.8 mid-run and a no-op flush (both kept); 63 frames: child on its track with the layers since its flush within 0.0000 px, parent within 0.0000 px; identity settle
-PASS layout:J32B (233 ms)
+PASS layout:J32B (217 ms)
     parent retargeted after scaleX 0.8 → 1 moves the child's CSS box: the measured jump retargets the child from (60.0, w 40) at 300 px/s; 63 frames: child within 0.0000 px, parent within 0.0000 px; no-op flush kept both; identity settle
-PASS layout:J35 (232 ms)
+PASS layout:J35 (217 ms)
     parent layer 0.8 → 1, centred child 40 → 60 wide: B = (120.0, w 40); 63 frames centred on the parent's visual centre within 0.0001 px; no-op flush kept every track; identity settle
-PASS layout:J35B (235 ms)
+PASS layout:J35B (216 ms)
     grandparent layer 0.8 → 1, centred child 40 → 60 wide: B = (120.0, w 40); 63 frames centred on the parent's visual centre within 0.0001 px; no-op flush kept every track; identity settle
-PASS layout:J37 (232 ms)
+PASS layout:J37 (233 ms)
     noop: pair at (140.0, w 52.0) after the layer change and the no-op flush; 50 frames on x = 100 + 200τ, w = 40 + 60τ within 0.0000 px; opacities within 0.0000; release at τ 1.000; zero subscribers
 PASS layout:J37Control (217 ms)
     control: pair at (140.0, w 52.0) after the layer change; 50 frames on x = 100 + 200τ, w = 40 + 60τ within 0.0000 px; opacities within 0.0000; release at τ 1.000; zero subscribers
-PASS layout:J37Moving (234 ms)
+PASS layout:J37Moving (233 ms)
     moving: pair at (160.0, w 52.0) after the layer change and the no-op flush; 50 frames on x = 100 + 300τ, w = 40 + 60τ within 0.0000 px; opacities within 0.0000; release at τ 1.000; zero subscribers
 PASS layout:J37Retarget (233 ms)
     retarget: pair at (140.0, w 52.0) after the layer change and the lead retarget; 63 frames on the retargeted lead track (vx 200, vw 60 → 350, w 100) within 0.0001 px; opacities within 0.0000; release at τ 1.000; zero subscribers
 PASS layout:J38 (233 ms)
     external: pair at B (120, w 40) at the handoff; 63 frames on the track from B at vx 100 to (400, w 100) within 0.0001 px; opacities within 0.0000; release at τ 1.008; zero subscribers
-PASS layout:J38Shared (232 ms)
+PASS layout:J38Shared (233 ms)
     shared: pair at B (120, w 40) at the handoff; 63 frames on the track from B at vx 100 to (400, w 100) within 0.0001 px; opacities within 0.0000; release at τ 1.008; zero subscribers
-PASS layout:J38Unchanged (235 ms)
+PASS layout:J38Unchanged (233 ms)
     unchanged: pair at B (120, w 32) at the handoff; 63 frames on the track from B at vx 100 to (400, w 100) within 0.0001 px; opacities within 0.0000; release at τ 1.008; zero subscribers
-PASS layout:JOIN (216 ms)
+PASS layout:JOIN (217 ms)
     handoff 10 ms into a frame: the next frame advances 3.28 px (a full frame), the run on the oracle within 0.0000 px; a lone removal unsubscribes before the next frame
 PASS layout:OPTIONS (217 ms)
     17 invalid group options throw ANI_INVALID_OPTIONS; boundaries accepted; re-add replaces options, either remove removes once
-PASS layout:ORIGINPCT (200 ms)
+PASS layout:ORIGINPCT (199 ms)
     7 origins: percentages read from the Typed OM
-PASS layout:P2RadiusCaptureAccuracy (234 ms)
+PASS layout:P2RadiusCaptureAccuracy (217 ms)
     style-only resting radius captured for retained and live handoffs within 0.0000 px
-PASS layout:P2RadiusCrossfade (233 ms)
+PASS layout:P2RadiusCrossfade (216 ms)
     live shared radius 20×12 → 8×24 on both layers within 0.0000 px
-PASS layout:P2RadiusOptOut (216 ms)
+PASS layout:P2RadiusOptOut (217 ms)
     radius: false on one side does not blend; lead stays 8×24 within 0.0000 px
 PASS layout:P2RadiusReadDiscipline (217 ms)
     capture 5 rects then 3 styles; no-op flush 5 rects/0 styles; unrelated flush 5 rects/1 style; frames 0 reads
-PASS layout:P2RadiusRetained (217 ms)
+PASS layout:P2RadiusRetained (216 ms)
     retained %/elliptical radius 40×10 → 20×50 within 0.0000 px
-PASS layout:P2RadiusRetarget (233 ms)
+PASS layout:P2RadiusRetarget (218 ms)
     34 frames across retarget, shared radius continuous and lead settles byte-identically within 0.0000 px
-PASS layout:P2ReducedMidCrossfade (216 ms)
+PASS layout:P2ReducedMidCrossfade (217 ms)
     reduced mid-crossfade holds follower at 0, releases presence, restores byte-identically on unmount
-PASS layout:PRESENCE_LAYER (234 ms)
+PASS layout:PRESENCE_LAYER (217 ms)
     a no-op flush while the presence animates: trajectory identical to the run without it (scaleX 0.0000 px, scaleX + translateY 0.0000 px); the track is kept
-PASS layout:RADIUS_AUTHOR_CHANGE (215 ms)
+PASS layout:RADIUS_AUTHOR_CHANGE (217 ms)
     32 frames, new authored corner from next flush; radius within 0.0000 px
-PASS layout:RADIUS_CROSSFADE_REVERSAL (234 ms)
+PASS layout:RADIUS_CROSSFADE_REVERSAL (216 ms)
     34 frames across reversal, shared radius continuous and lead settles byte-identically within 0.0000 px
-PASS layout:RADIUS_NOOP_FLUSH (215 ms)
+PASS layout:RADIUS_NOOP_FLUSH (217 ms)
     noop: 32 frames, radius within 0.0000 px
-PASS layout:RADIUS_RETARGET_FLUSH (218 ms)
+PASS layout:RADIUS_RETARGET_FLUSH (216 ms)
     retarget: 41 frames, radius within 0.0000 px
-PASS layout:RADIUS_SIBLING_FLUSH (217 ms)
+PASS layout:RADIUS_SIBLING_FLUSH (216 ms)
     sibling: 41 frames, radius within 0.0000 px
-PASS layout:RADIUS_VALUE_KINDS (250 ms)
+PASS layout:RADIUS_VALUE_KINDS (234 ms)
     32 frames × 4 value kinds within 0.0000 px; calc 32 frames within 0.0000 px
-PASS layout:REFBOX (234 ms)
+PASS layout:REFBOX (216 ms)
     13 frames × 5 fractional boxes, max error 0.0002 px
 PASS layout:RadiusSharedDefault (217 ms)
     omitted radius on both sides blends 20×12 → 8×24 within 0.0000 px
-PASS layout:SCALE (1633 ms)
-    50 (50 moving): commit 2.00 ms, frame p50 0.100 / p95 0.200 ms; 300 (300 moving): commit 5.00 ms, frame p50 0.600 / p95 0.600 ms; 1000 (1000 moving): commit 14.00 ms, frame p50 1.700 / p95 1.900 ms
-PASS layout:T1 (215 ms)
+PASS layout:SCALE (1567 ms)
+    50 (50 moving): commit 1.00 ms, frame p50 0.100 / p95 0.100 ms; 300 (300 moving): commit 5.00 ms, frame p50 0.500 / p95 0.600 ms; 1000 (1000 moving): commit 14.00 ms, frame p50 1.700 / p95 1.800 ms
+PASS layout:T1 (208 ms)
     13 frames, max error 0.0001 px
-PASS layout:T10 (218 ms)
+PASS layout:T10 (198 ms)
     culled, capped, unsupported (rotate, scaled ancestor, transition), stale; 7 development warnings
-PASS layout:T11 (217 ms)
+PASS layout:T11 (218 ms)
     jump: 0 writes, 0 subscribers; maxDuration 0.1 s: 7 frames; ignore: 13 frames; toggle: the active run finished at the next flush
-PASS layout:T12 (216 ms)
+PASS layout:T12 (217 ms)
     finish: ended + restored; dispose: disposed + restored; update rethrows
-PASS layout:T13 (218 ms)
+PASS layout:T13 (217 ms)
     25 frames with a re-render every 3rd; max error 0.0000 px
-PASS layout:T2 (233 ms)
+PASS layout:T2 (215 ms)
     22 frames × 3 nodes, max error 0.0002 px
-PASS layout:T3 (216 ms)
+PASS layout:T3 (218 ms)
     centre error ≤ 0.0000 px; size starts at 0.816 s
 PASS layout:T4 (216 ms)
     retarget at 120.0 px; first step 567 px/s; max error 0.0000 px
-PASS layout:T5 (216 ms)
+PASS layout:T5 (217 ms)
     crossfade opacity within 0.000000, coverage within 0.000000; max error 0.0001 px; release at 0.304 s
-PASS layout:T6 (217 ms)
+PASS layout:T6 (216 ms)
     child x at the parent-halfway frame 40.000 px; max error 0.0000 px
 PASS layout:T7 (217 ms)
     19 frames under a changing presence scale; max error 0.0000 px
-PASS layout:T8 (216 ms)
+PASS layout:T8 (217 ms)
     capture 10 rects + 10 sizes + 0 styles; flush 10 rects + 10 sizes + 3 styles + 3 Typed OM before 3 writes; 0 reads in 5 steady frames
-PASS layout:T9 (217 ms)
+PASS layout:T9 (216 ms)
     max error 0.0000 px; radius within 0.0000 px
-PASS layout:VT1 (467 ms)
+PASS layout:VT1 (468 ms)
     view transition: finished
-PASS layout_spring:L_SPRING_1 (467 ms)
+PASS layout_spring:L_SPRING_1 (439 ms)
     60Hz b=-0.8: 391 frames ≤ 0.077 px; 60Hz b=-0.3: 99 frames ≤ 0.076 px; 60Hz b=0: 52 frames ≤ 0.066 px; 60Hz b=0.2: 48 frames ≤ 0.061 px; 60Hz b=0.4: 69 frames ≤ 0.005 px; 60Hz b=0.9: 402 frames ≤ 0.027 px; 120Hz b=-0.8: 781 frames ≤ 0.078 px; 120Hz b=-0.3: 198 frames ≤ 0.076 px; 120Hz b=0: 104 frames ≤ 0.066 px; 120Hz b=0.2: 95 frames ≤ 0.057 px; 120Hz b=0.4: 137 frames ≤ 0.011 px; 120Hz b=0.9: 803 frames ≤ 0.021 px; retarget ≤ 0.045 px (20.2 px from a rest restart)
-PASS layout_spring:L_SPRING_2 (216 ms)
+PASS layout_spring:L_SPRING_2 (199 ms)
     max 0.026 px; opacity 4.7e-7; radius 0.0000; release 0.304 s; settle 0.592 s
-PASS layout_spring:L_SPRING_3 (216 ms)
+PASS layout_spring:L_SPRING_3 (200 ms)
     waapi rejects springs; validation before any state change; duration keeps the spring kind; settle cap snaps unsupported
-PASS layout_spring:L_SPRING_4 (218 ms)
+PASS layout_spring:L_SPRING_4 (206 ms)
     b=0.5 max 0.4: factor 0.2, 0.384 s, ≤ 0.000 px; b=0 max 0.25: factor 0.1, 0.208 s, ≤ 0.000 px; b=-0.3 max 0.6: factor 0.1, 0.368 s, ≤ 0.000 px; max 0.02: jump
-PASS layout_meas:L_DOC_1 (216 ms)
+PASS layout_meas:L_DOC_1 (215 ms)
     foreign add/set throw; adoption ends the run 'disposed' with styles restored; re-added card animates ≤ 0.000 px
 PASS layout_meas:L_HAND_1 (233 ms)
     forward 20 and back 20 frames; pair ≤ 0.000 px, coverage within 0.0e+0
-PASS layout_meas:L_HAND_2 (332 ms)
+PASS layout_meas:L_HAND_2 (317 ms)
     an inner scroller: active: no flight; no scrollend in this browser: the second handoff degrades too; ≤ 0.000 px; the document, a viewport-fixed lead: active: no flight; no scrollend in this browser: the second handoff degrades too; ≤ 0.000 px; a scroller in an open root that holds no participant, around a slot: active: no flight; no scrollend in this browser: the second handoff degrades too; ≤ 0.000 px; a scroller in an outer root, around the root that holds the items: active: no flight; no scrollend in this browser: the second handoff degrades too; ≤ 0.000 px; an inner scroller, the new lead with a presence: active: no flight; no scrollend in this browser: the second handoff degrades too; ≤ 0.000 px; a reparent into a viewport-fixed sheet while the document scrolls: active: no flight; no scrollend in this browser: the second reparent degrades too; ≤ 0.000 px
-PASS layout_meas:L_KEY_1 (217 ms)
+PASS layout_meas:L_KEY_1 (216 ms)
     fresh baselines at rest and mid-run, no interpolation; ≤ 0.000 px
-PASS layout_meas:L_MEAS_1 (251 ms)
+PASS layout_meas:L_MEAS_1 (262 ms)
     panel scroller: 11 messages held ≤ 0.000 px for 25 frames (app anchoring); page scroller: 11 messages held ≤ 0.000 px for 25 frames (app anchoring)
-PASS layout_meas:L_MEAS_10 (250 ms)
+PASS layout_meas:L_MEAS_10 (253 ms)
     open root (i), path 1: path 1 under the panel's live scale 1.371, ended at frame 20; shadow and slotted children exact ≤ 0.000 px; open root (ii), path 3: path 3 under the panel's live scale 1.371; shadow and slotted children exact ≤ 0.000 px; closed root (i), path 1: path 1 under the panel's live scale 1.371, ended at frame 20; shadow and slotted children exact ≤ 0.000 px; closed root (ii), path 3: path 3 under the panel's live scale 1.371; shadow and slotted children exact ≤ 0.000 px; (b) moved from the document into a closed root: 20 frames, panel and slotted child on the oracle ≤ 0.000 px; (b) moved from one closed root into another: 20 frames, panel and slotted child on the oracle ≤ 0.000 px
-PASS layout_meas:L_MEAS_11 (215 ms)
+PASS layout_meas:L_MEAS_11 (218 ms)
     capture-less flush: ρ = 308.0, |δ| = 0.005000000000000001 px → |δ|·ρ = 1.54 px reported; snapped exactly [amplified: stale, driven above: stale, newly registered: stale, undriven moved: stale]; aged capture: ρ = 308.0, |δ| = 0.005000000000000001 px → |δ|·ρ = 1.54 px reported; snapped exactly [amplified: stale, driven above: stale, newly registered: stale, undriven moved: stale]
-PASS layout_meas:L_MEAS_11_LATE (216 ms)
+PASS layout_meas:L_MEAS_11_LATE (200 ms)
     fresh capture + late participant: status 'stale', snapped [late: stale]
-PASS layout_meas:L_MEAS_11_LATE_HANDOFF (217 ms)
+PASS layout_meas:L_MEAS_11_LATE_HANDOFF (200 ms)
     late retained handoff: 0px → no-change, 0.5px → no-change
-PASS layout_meas:L_MEAS_12 (218 ms)
+PASS layout_meas:L_MEAS_12 (215 ms)
     (a) added mid-run: subtree snapped unsupported at A (run 1 ended); ≤ 0.000 px before; (b) present at capture, removed by the commit: subtree snapped unsupported at A ≤ 0.000 px; (c) 180° removed by the commit: box moves exactly, 20 frames ≤ 0.000 px
-PASS layout_meas:L_MEAS_13 (267 ms)
+PASS layout_meas:L_MEAS_13 (268 ms)
     aged at once; card at A (200), never at the intermediate 80 (uncaptured change reported ×1)
-PASS layout_meas:L_MEAS_14 (382 ms)
+PASS layout_meas:L_MEAS_14 (367 ms)
     (a) a commit that also scrolls: 7 cards, 24 frames ≤ 0.000 px, scroll offsets held at 0, 120; (a) overflow: hidden cards: 7 cards, 24 frames ≤ 0.000 px, scroll offsets held at 0, 120; (a) the WAAPI engine: 7 cards, 24 frames ≤ 0.017 px, scroll offsets held at 0, 120; (b) a banner grows, non-driven content visible: 6 cards ≤ 0.000 px; the 40 px shift presented uncompensated, cards followed content (scroll held at 150) (uncaptured change reported ×6); (b) a banner grows, only driven cards visible: 8 cards ≤ 0.000 px; the 40 px shift presented uncompensated, cards followed content (scroll held at 170) (uncaptured change reported ×8); (c) a deletion above, non-driven content visible: 6 cards ≤ 0.000 px; the -50 px shift presented uncompensated, cards followed content (scroll held at 150) (uncaptured change reported ×6); (c) a deletion above, only driven cards visible: 8 cards ≤ 0.000 px; the -50 px shift presented uncompensated, cards followed content (scroll held at 170) (uncaptured change reported ×8)
-PASS layout_meas:L_MEAS_14_CLASSIC (218 ms)
+PASS layout_meas:L_MEAS_14_CLASSIC (216 ms)
     7 cards, 24 frames ≤ 0.000 px, scroll offsets held at 0, 120
-PASS layout_meas:L_MEAS_2 (216 ms)
+PASS layout_meas:L_MEAS_2 (217 ms)
     7 cards from their presented boxes, 20 frames ≤ 0.000 px
 PASS layout_meas:L_MEAS_3 (217 ms)
     scrollY 550; participants glide from their presented boxes, 20 frames ≤ 0.000 px
 PASS layout_meas:L_MEAS_4 (250 ms)
     (i) parent at rest, path 1: path 1 (inner J = (0.0000, 0.0000, 0.0000, 0.0000)): kept on the original timeline, ended at frame 20; ≤ 0.000 px; (i) live parent scale 0.5, path 1: path 1 (J = (0.0000, 0.0000, 0.0000, 0.0000)) under the parent's live scale 0.815: kept on the original timeline, ended at frame 20; ≤ 0.000 px; (i) live parent scale 2, path 1: path 1 (J = (0.0000, 0.0000, 0.0000, 0.0000)) under the parent's live scale 1.371: kept on the original timeline, ended at frame 20; ≤ 0.000 px; (ii) parent at rest, path 2: path 2 (inner J = (5.0000, 0.0000, 0.0000, 0.0000)): kept on the original timeline, ended at frame 20; ≤ 0.000 px; (ii) live parent scale 0.5, path 3: path 3 (J = (4.0733, 0.0000, 0.0000, 0.0000)) under the parent's live scale 0.815: retarget from (B, v) ≤ 0.000 px (a dropped velocity would be 4.6 px off); (ii) live parent scale 2, path 3: path 3 (J = (6.8534, 0.0000, 0.0000, 0.0000)) under the parent's live scale 1.371: retarget from (B, v) ≤ 0.000 px (a dropped velocity would be 4.6 px off); (iii) amplified ρ ≈ 300, path 3: ρ = 308.0 (pose 15.40 × inner 20), |δ| = 0.005000000000000001 px, measured |J| = 1.540 px; path 3 ≤ 0.001 px (path 1 would be 121 px off)
-PASS layout_meas:L_MEAS_6 (215 ms)
+PASS layout_meas:L_MEAS_6 (217 ms)
     (a) no later commit: sticky offset -68.00 px; ended at frame 20; ≤ 0.000 px; (b) a later commit: sticky offset -68.00 px; ended at frame 20; ≤ 0.000 px
-PASS layout_meas:L_MEAS_7 (234 ms)
+PASS layout_meas:L_MEAS_7 (233 ms)
     flat, presented: path 1: path 1 (J = (0.0000, 0.0000, 0.0000, 0.0000)): kept on the original timeline, ended at frame 20; ≤ 0.000 px (uncaptured change reported ×1); flat, in the commit's task: from (B, v): from (B, v) (J = (0.0000, 60.0000, 0.0000, 0.0000)) ≤ 0.000 px (a dropped velocity would be 15.2 px off); nested under a live scale, presented: path 1: path 1 under the parent's live scale 1.371 (child J = (0.0000, 0.0000, 0.0000, 0.0000)): kept on the original timeline, ended at frame 20; ≤ 0.000 px (uncaptured change reported ×2); nested under a live scale, in the commit's task: from (B, v): parent and child from (B, v) under the parent's live scale 1.371 ≤ 0.000 px (a dropped velocity would be 12.7 px off)
-PASS layout_meas:L_MEAS_8 (216 ms)
+PASS layout_meas:L_MEAS_8 (217 ms)
     page scrolls 100 → 380 → 620 → 900 → 150 → 400 move nothing; 20 frames ≤ 0.000 px
-PASS layout_meas:L_MEAS_9 (217 ms)
+PASS layout_meas:L_MEAS_9 (216 ms)
     (a) fresh capture: both from (B, v), 20 frames ≤ 0.000 px; (b) aged capture: aged: both kept and reported, no rewind; ended at frame 20; ≤ 0.000 px
-PASS layout_ops:CAPS (255 ms)
+PASS layout_ops:CAPS (233 ms)
     participant cap and mover cap: no reads over the cap, typed diagnostics
-PASS layout_ops:CAPS_STATUS (267 ms)
+PASS layout_ops:CAPS_STATUS (250 ms)
     CAPS_STATUS: participant cap at 2: animates; participant cap over 2: capped, zero reads; disabled precedes capped; failed precedes capped; participant cap with a live follower: held until dispose; capped flush with a follower + fault: abort restored; mover cap at 1: animates; mover cap over 1: capped
-PASS layout_ops:FUZZ (392 ms)
+PASS layout_ops:FUZZ (375 ms)
     FUZZ: 16 seeds × 10–14 events; per-node B, per-document read/write, owned properties, exact fault/disabled/reduced outcomes, handoff-scroll degradation, every report and handle terminal, styles/inert restored
-PASS layout_ops:L_A11Y_1 (316 ms)
+PASS layout_ops:L_A11Y_1 (300 ms)
     L-A11Y-1: absent inert: first frame, held, unmount restored; authored inert preserved; reversal swaps inert ownership; focus in follower: no crossfade, no inert, focus kept; focus through a closed shadow root; focus through two nested closed shadow roots; continuing follower focus: pair ended, focus kept; held invisible follower focus: settled, focus kept; held follower -> focus-skipped lead under a moving ancestor; authored inert present/absent through reversal, abort, dispose; keyed reorder and held re-render keep activeElement and attributes
-PASS layout_ops:L_OPS_1 (265 ms)
+PASS layout_ops:L_OPS_1 (267 ms)
     L-OPS-1: explicit mid-run: restored, disabled, no subscription; implicit root: restored, disabled, re-enabled; mid-crossfade: follower held at 0, lead restored; P3 crossfade/presence hold: stays invisible, no false event
-PASS layout_ops:L_OPS_2 (252 ms)
+PASS layout_ops:L_OPS_2 (250 ms)
     L-OPS-2: measure: failed, restored; write mid-flush: failed, restored; write mid-frame: failed, restored; animate: failed, no animation left; OPS-03: throwing cancel still cleans up; onSnap: callback-error, state unchanged; diagnostic listener: callback-error to the others only
 PASS layout_ops:L_OPS_MAXP (250 ms)
     React maxParticipants: 1 → capped, 0 → capped
-PASS layout_ops:L_OPS_MAXP_LATE (261 ms)
+PASS layout_ops:L_OPS_MAXP_LATE (250 ms)
     React late add over maxParticipants: capped, reads 0, metric 0
-PASS layout_ops:L_OPS_RELEASE_RESIDUAL (266 ms)
+PASS layout_ops:L_OPS_RELEASE_RESIDUAL (250 ms)
     zero and short parent landings preserve longer descendant motion on real DOM
-PASS layout_ops:L_OPS_VT_POLICY_NATIVE (416 ms)
+PASS layout_ops:L_OPS_VT_POLICY_NATIVE (385 ms)
     native effect policy: default:finished/10 effects; explicit:finished/10 effects; zero cap skips
-PASS layout_ops:L_OPS_ZERO_SYNC (272 ms)
+PASS layout_ops:L_OPS_ZERO_SYNC (255 ms)
     RAF/WAAPI zero jumps restore synchronously on running/frozen/paused clocks
-PASS layout_ops:MUTATION (266 ms)
+PASS layout_ops:MUTATION (268 ms)
     MUTATION: M1 aged capture -> L-MEAS-11 (checker: aged B reused); M2 frame marker -> L-MEAS-13 (real clock mutation); M3 predicted box -> L-MEAS-4 (real mutated capture); M4 size check -> §9.1 size-limit (synthetic); M5 scrollend -> L-HAND-2 (no scrollend: conservative fallback); M6 abort cleanup -> L-OPS-2 (real blocked removal); M7 first update at dt = 0 regardless of its origin -> L-DRIVE-1; M8 field-by-field motion -> L-SPRING-3 (synthetic)
-PASS layout_ops:ONE_WRITER (268 ms)
+PASS layout_ops:ONE_WRITER (250 ms)
     ONE_WRITER: one write per element/property per flush and frame; only owned names; inert once; authored translate restored
-PASS layout_drive:L_DRIVE_1 (225 ms)
+PASS layout_drive:L_DRIVE_1 (217 ms)
     held origin exact, worst 0.0000 px; reorder keeps the offset, worst 0.0000 px; release path on the oracle, worst 0.0000 px; snap-back from {"x":140,"y":150,"w":80,"h":80}; release velocity 1000 on the oracle, worst 0.0000 px
-PASS layout_drive:L_DRIVE_2 (217 ms)
+PASS layout_drive:L_DRIVE_2 (216 ms)
     caught at 0.032s: v = 566.7 px/s (oracle 566.7); size kept its track while held, worst 0.0001 px; release kept the size continuation, worst 0.0001 px
-PASS layout_drive:L_DRIVE_3 (233 ms)
+PASS layout_drive:L_DRIVE_3 (216 ms)
     scroll H error ≤ 0.0000 px; scale 1→2 H error ≤ 0.0000 px; sticky H error ≤ 0.0000 px; sticky ancestor H error ≤ 0.0000 px
-PASS layout_drive:L_DRIVE_4 (216 ms)
+PASS layout_drive:L_DRIVE_4 (217 ms)
     unmount invalidated and stopped the read; drive-hold kill switch invalidated synchronously; released landing kill switch invalidated; cancelled landing kill switch invalidated
-PASS layout_drive:L_DRIVE_5 (234 ms)
+PASS layout_drive:L_DRIVE_5 (233 ms)
     jump: held {"x":70,"y":20,"w":80,"h":80} then landed at once; policy toggled while held; hold stayed at {"x":40,"y":10,"w":80,"h":80}; maxDuration 0.1 s landed on the clamped oracle, worst 0.0000 px; ignore played the full 0.6 s, worst 0.0000 px; nonzero no-layout-change release sprang back; effective jump policy applied at release; reduced no-fit mapped to released + jump; spring refusal emitted spring-timeout and snapped; jump flush settled the descendant residual at A; capture-less jump settled the descendant residual; landing policy change finished at A
-PASS layout_drive:L_DRIVE_6 (217 ms)
+PASS layout_drive:L_DRIVE_6 (216 ms)
     held residuals ride h, worst 0.0000 px; release residuals ride h, worst 0.0000 px; velocity residual+ḣ, worst 0.00 px/s
-PASS layout_drive:L_DRIVE_EDGES (250 ms)
+PASS layout_drive:L_DRIVE_EDGES (237 ms)
     take preconditions and non-finite input; descendant animated-owned probe; released abort invalidated the handle; cancelled abort invalidated the handle; retake write fault aborted cleanly; fault-related listener cleanup; refused size track snapped and kept the hold; animated-owned take/hold refusal
-PASS layout_drive:L_DRIVE_FIX (250 ms)
+PASS layout_drive:L_DRIVE_FIX (247 ms)
     cancel child offset ≤ 0.0000 px; size 0.4 px tolerated and settled; size 0.5 px tolerated and settled; size 1.5 px tolerated and settled; landing + size flush kept the origin and finished; re-take from {"x":64.23551940917969,"y":19.937280654907227,"w":80,"h":80} at {"x":64.23551940917969,"y":19.937280654907227,"w":80,"h":80}; failed re-takes leave the old landing intact; supported 6 px held re-layout kept the hold; take-read size re-layout landed on A; parented take-read size re-layout landed on A; pure position re-layout landed on the new A; mover cap counted the hold + rider and snapped; kept-timeline child relative 26.40 -> 29.51; static child take carried ancestor velocity; trackless static child take: v -250.0, -250.0 px/s (ancestor origin -250.0, -250.0); reflowing child width take: v -250.0 px/s (oracle −250); driven width take: v -500.0, 300.0 px/s; refused residual re-plan jumped to A; take before a flush used take reads; anchored child relative 34.28..80.00; moving-parent take: v 400.0 px/s, residual position 0.0000 px, velocity 0.0 px/s; cross-scope nested hold is an explicit limitation
-PASS layout_drive:L_DRIVE_GESTURE (248 ms)
+PASS layout_drive:L_DRIVE_GESTURE (233 ms)
     G1 size ≤ 0.012 px, origin ≤ 0.797 px; G2 lead v=(101, 1338) px/s for (150, 1400); G3 v crop 1452 bitmap 1452 px/s, top gap ≤ 0.000 px
-PASS layout_drive:L_DRIVE_ORDER (216 ms)
+PASS layout_drive:L_DRIVE_ORDER (217 ms)
     open capture: one warning, interrupted, lands at new A; commit first: no warning, ended, oracle worst 0.0000 px
-PASS layout_drive:L_DRIVE_RELEASE_STEP (218 ms)
+PASS layout_drive:L_DRIVE_RELEASE_STEP (208 ms)
     60 Hz: v -400.0 px/s, step -6.6667 px, v·dt -6.6667 px; 120 Hz: v -400.0 px/s, step -3.3333 px, v·dt -3.3333 px
-PASS layout_drive:X_ENGINE (234 ms)
+PASS layout_drive:X_ENGINE (233 ms)
     16 ms frames, mid-interval: worst 0.0755 px; 16 ms frames, frame-aligned: worst 0.0755 px; 8 ms frames, mid-interval: worst 0.0834 px; 8 ms frames, frame-aligned: worst 0.0834 px
-PASS layout_s4:S4_DPR1 (204 ms)
+PASS layout_s4:S4_DPR1 (199 ms)
     DPR 1; drawn ≤ 0.2656 px (bound 1); integer read ≤ 0.4688 px; parent-relative candidate ≤ 0.0000 px (flat parent); inner scroll 2.0000 px: engine 0.0000 px, candidate misreads 2.0000 px as layout
-PASS layout_s4:S4_DPR2 (208 ms)
+PASS layout_s4:S4_DPR2 (199 ms)
     DPR 2; drawn ≤ 0.2656 px (bound 1); integer read ≤ 0.4688 px; parent-relative candidate ≤ 0.0000 px (flat parent); inner scroll 2.0000 px: engine 0.0000 px, candidate misreads 2.0000 px as layout
-PASS layout_s4:S4_DPR3 (217 ms)
+PASS layout_s4:S4_DPR3 (200 ms)
     DPR 3; drawn ≤ 0.2656 px (bound 1); integer read ≤ 0.4688 px; parent-relative candidate ≤ 0.0000 px (flat parent); inner scroll 2.0000 px: engine 0.0000 px, candidate misreads 2.0000 px as layout
 SKIP layout_alloc:ALLOC_RAF (CDP: Chromium only)
 SKIP layout_soak:ENGINE (CDP: Chromium only)
+SKIP layout_soak:KEY_RESTORE (CDP: Chromium only)
 SKIP layout_soak:REACT (CDP: Chromium only)
 SKIP tier0:ALLOC_300 (CDP: Chromium only)
 SKIP tier0:N2000 (production build only)
 SKIP tier0:N30 (production build only)
 SKIP tier0:N300 (production build only)
 SKIP tier0:REACT_COMMIT (CDP: Chromium only)
-PASS react_layout:E5 (1304 ms)
+PASS react_layout:E5 (1328 ms)
     5 adds 80 ms apart: every enter (spring, 0.4 s, centre-bottom) and every layout track (6 interrupted with their velocity) on the expectation every frame, max error 0.0000 px; exit (y 10, scaleX 0.9, 0.2 s spring) on the expectation every frame, bottom edge within 0.0000 px, released at 0.208 s; siblings final at t = 0 and on their tracks, max error 0.0000 px
-PASS react_layout:J16 (288 ms)
+PASS react_layout:J16 (282 ms)
     {} → {"duration":1}: x 40.000/44.000/48.000 (error 0.0000 px); {} → {"delay":0}: x 40.000/44.000/48.000 (error 0.0000 px); spring {m,k,c} → {c,k,m}: x 141.264/154.129/165.416 (error 0.0000 px); every frame on the first track; {} → {"duration":0.5} retargets
 PASS react_layout:J26 (266 ms)
     equal { maxDuration: 0.1 }: x 40.000/44.000/48.000 at 0.2/0.22/0.24 s, every frame on the first track (error 0.0000 px), one subscriber; { maxDuration: 0.2 } re-creates: x 200.000, 0 subscribers
 PASS react_layout:J27 (284 ms)
     mid-enter exit: lifted to 50px/80px 100px × 50px, drawn (50, 94, 80, 40) until the release at 0.208 s (error 0.0000 px); mid-layout exit: lifted to top 30px, on its track through 0.680 s (error 0.0000 px)
-PASS react_layout:J28 (1061 ms)
+PASS react_layout:J28 (1053 ms)
     mid-enter reorder: opacity/scaleX/width 0.20/0.84/84.00 kept, then on the enter every frame (max error 0.0000); mid-exit reorder: b kept opacity 0.8, on its exit every frame, released once at 1.000 s (max error 0.0000); nothing subscribed after the settle
-PASS react_layout:J29 (921 ms)
+PASS react_layout:J29 (930 ms)
     main document y 50 (translate 0px 50px), iframe y 50 (translate 0px 50px) at t = 0 with the default clock paused; both settled at y 0; the main root animates after the iframe root left
-PASS react_layout:L_MEAS_5_COALESCE (826 ms)
+PASS react_layout:L_MEAS_5_COALESCE (834 ms)
     two commits and a scroll in one task, one flush: first frame = last presented, then on the oracle to the last commit's layout (max error 0.0000 px)
-PASS react_layout:L_MEAS_5_SUSPENSE (2469 ms)
+PASS react_layout:L_MEAS_5_SUSPENSE (2472 ms)
     late fallback measured: first frame = last presented, then on the oracle (max error 0.0000 px); late reveal measured: first frame = last presented, then on the oracle (max error 0.0000 px); quick fallback measured: first frame = last presented, then on the oracle (max error 0.0000 px); quick reveal measured: first frame = last presented, then on the oracle (max error 0.0000 px)
-PASS react_layout:L_MEAS_5_URGENT (1123 ms)
+PASS react_layout:L_MEAS_5_URGENT (1120 ms)
     the urgent update committed inside the transition: first frame = last presented, then on the oracle (max error 0.0000 px); the transition measured: first frame = last presented, then on the oracle (max error 0.0000 px)
-PASS react_layout:L_MEAS_5a (958 ms)
-    slices over 7 frames, scrolled 30 px between chunks: first frame = last presented, then on the oracle (max error 0.0000 px); restored
+PASS react_layout:L_MEAS_5a (989 ms)
+    slices over 6 frames, scrolled 30 px between chunks: first frame = last presented, then on the oracle (max error 0.0000 px); restored
 PASS react_layout:L_MEAS_5b (808 ms)
     aged after 5 frames: every participant at its layout box; 'stale' exactly zyacdebf (the moved ones and the scrolled list)
-PASS react_layout:RL1 (425 ms)
+PASS react_layout:RL1 (416 ms)
     reorder: 4 items on the oracle every frame, max error 0.0000 px; styles restored
-PASS react_layout:RL2 (618 ms)
+PASS react_layout:RL2 (630 ms)
     StrictMode: two reorders on the oracle, max error 0.0000 px
-PASS react_layout:RL3 (991 ms)
-    113 checks over 4 DOM mutations, picture unmoved; 6 nodes animated and settled (detailefbcad)
-PASS react_layout:RL3_AGED (682 ms)
+PASS react_layout:RL3 (1014 ms)
+    112 checks over 4 DOM mutations, picture unmoved; 6 nodes animated and settled (detailefbcad)
+PASS react_layout:RL3_AGED (701 ms)
     advanced aged commit: 'stale' cdeb
-PASS react_layout:RL4 (1094 ms)
-    103 checks over 1 DOM mutations, picture unmoved; 6 nodes animated and settled (detailefbcad)
-PASS react_layout:RL5 (1056 ms)
-    115 checks over 3 DOM mutations, picture unmoved; 6 nodes animated and settled (detailacdebf)
-PASS react_layout:RL6 (2918 ms)
+PASS react_layout:RL4 (1092 ms)
+    104 checks over 1 DOM mutations, picture unmoved; 6 nodes animated and settled (detailefbcad)
+PASS react_layout:RL5 (1065 ms)
+    114 checks over 3 DOM mutations, picture unmoved; 6 nodes animated and settled (detailacdebf)
+PASS react_layout:RL6 (3004 ms)
     memoized subtree: snapped with one warning per moved item; update(fn) on the oracle, max error 0.0000 px; rendered class: animated, 0 warnings, memoized class: b (0, 50) → (40, 0) with 2 warnings, rendered style: animated, 0 warnings, memoized style: b (0, 50) → (40, 0) with 2 warnings
-PASS react_layout:RL7 (533 ms)
+PASS react_layout:RL7 (517 ms)
     30 frames, a re-render every 3rd: trajectories differ by 0.0000 px
-PASS react_layout:RL8 (884 ms)
-    implicit root: mid-run at 21.1 between 4 and 42; settled and restored
-PASS react_layout:RL9 (265 ms)
+PASS react_layout:RL8 (915 ms)
+    implicit root: mid-run at 21.8 between 4 and 42; settled and restored
+PASS react_layout:RL9 (267 ms)
     reorder from the old box as one WAAPI animation per item; no inline style; released at the end (4 → 38)
-PASS react_layout:RL_DRIVE (435 ms)
+PASS react_layout:RL_DRIVE (434 ms)
     dispatcher routes to the explicit group and the implicit root; no-owner take throws
-PASS react_layout:RL_DRIVE_FOLLOWER (273 ms)
+PASS react_layout:RL_DRIVE_FOLLOWER (269 ms)
     exiting follower rejected with ANI_INVALID_OPTIONS + drive-rejected
-PASS react_layout:RL_DRIVE_STRICT (350 ms)
+PASS react_layout:RL_DRIVE_STRICT (355 ms)
     StrictMode same-task replay kept the hold and its finger offset; release landed on the new slot
-PASS acceptance:E1Anchor (666 ms)
+PASS acceptance:E1Anchor (638 ms)
     parent on the oracle (0.0630 px); child and crosshair centred within 0.0000 px; child size starts at 0.816 s
-PASS acceptance:E2Create (724 ms)
+PASS acceptance:E2Create (701 ms)
     crossfade coverage within 0.000000; glyph height within 0.000 px; reversal commit opacity jump 0.000000; no geometry jump at a toggle (0.0001 px)
-PASS acceptance:E3Folder (1659 ms)
+PASS acceptance:E3Folder (1675 ms)
     tiles: first frame within 0.0000 px, on the oracle every frame (max 0.0874 px), final within 0.0000 px; surface on the oracle within 0.0402 px, no foreign occluder, radius bounds within 0.0000 px, descendant aspect ratio within 0.000000; items: first frame at scale 0.2 on the folder origin within 0.0001 px, on their enter paths every frame (max 0.0001 px), starts open 0.016/0.048/0.096/0.128/0.176; reopen after close 0.016/0.048/0.096/0.128/0.176; reopen 0.016/0.048/0.096/0.128/0.176 s, stagger within 0.008 s; open and reopen settle; close/reopen without a jump (0.0004 px)
-PASS acceptance:E4Card (1116 ms)
+PASS acceptance:E4Card (1108 ms)
     nested ids from their own boxes; title 48.328 px wide in the grid, 48.328 px in the detail, same text styles; image coverage within 0.0001 px; nested opacity coverage within 0.000000; title size pinned within 0.0001 px; close/reopen without a jump (0.0004 px)
-PASS acceptance:E5Toasts (800 ms)
+PASS acceptance:E5Toasts (813 ms)
     5 adds 80 ms apart: enter first frames exact, no jump (0.0000 px); bottom edge within 0.000 px under scaleX; exit released at 0.224 s; siblings on the oracle within 0.0946 px; settled toasts disjoint
-PASS acceptance:Gallery (2283 ms)
+PASS acceptance:Gallery (2389 ms)
     16 tiles grid ↔ list on the oracle every frame (max 0.0418 px); detail from tile 5 and back on the oracle every frame (max 0.0002 px); grid/list detail radius bounds within 0.0000 px
-PASS acceptance:Honest (1043 ms)
+PASS acceptance:Honest (1056 ms)
     E2: wrapper/icon/label in button and menu; E3: four shared tiles in folder and panel; E4: bounded crop surface + nested image + position-only title in every card/detail
-PASS showcase:Accordion (1272 ms)
+PASS showcase:Accordion (1289 ms)
     accordion: 3 runs, 27 element tracks over 126 frames on the oracle (worst 0.0947 px at accordion-1); 3 mid-flight changes: 7 element chains over 56 frames on the oracle, velocity carried (worst 0.2085 px at accordion-0, 0 tracks kept)
-PASS showcase:Dialog (1843 ms)
+PASS showcase:Dialog (1916 ms)
     family dialog: 3 runs, 9 element tracks over 142 frames on the oracle (worst 0.0833 px at dialog); 3 mid-flight changes: 3 element chains over 60 frames on the oracle, velocity carried (worst 0.1739 px at dialog-action, 0 tracks kept); next-step sheet/button radii over 44 frames within 0.0000 px
 PASS showcase:DragGestureOwnership (391 ms)
     pointer identity/capture + LayoutDrive-only move + idempotent cancel
-PASS showcase:DragKeyboardAndReducedMotion (500 ms)
+PASS showcase:DragKeyboardAndReducedMotion (485 ms)
     keyboard take/move/release announcements + reduced-motion direct hold
-PASS showcase:DragLifecycle (383 ms)
+PASS showcase:DragLifecycle (389 ms)
     lost capture; runtime invalidation is immediate in layout and cleared locally on terminal input or unmount
-PASS showcase:DragRejectedReorderRelease (399 ms)
+PASS showcase:DragRejectedReorderRelease (409 ms)
     rejected reorder releases against latest accepted layout
-PASS showcase:DragReorder (675 ms)
+PASS showcase:DragReorder (658 ms)
     drag to reorder: hold survives reorder (sibling oracle worst 0.0946 px); zero-speed release oracle worst 0.1631 px
-PASS showcase:DragVelocityAndRecatch (767 ms)
+PASS showcase:DragVelocityAndRecatch (793 ms)
     coalesced/final-up velocity, zero release, and moving re-catch
-PASS showcase:Folder (1475 ms)
+PASS showcase:Folder (1505 ms)
     iOS folder: 3 runs, 15 element tracks over 153 frames on the oracle (worst 0.0874 px at folder-tile-0); 3 mid-flight changes: 5 element chains over 60 frames on the oracle, velocity carried (worst 0.1581 px at folder-tile-0, 0 tracks kept)
-PASS showcase:Gallery (1917 ms)
+PASS showcase:Gallery (1810 ms)
     gallery: 4 runs, 64 element tracks over 202 frames on the oracle (worst 0.0418 px at gallery-15); 4 mid-flight changes: 16 element chains over 63 frames on the oracle, velocity carried (worst 0.2323 px at gallery-3, 30 tracks kept)
-PASS showcase:Nav (1073 ms)
+PASS showcase:Nav (1034 ms)
     smooth tabs: 2 runs, 2 element tracks over 97 frames on the oracle (worst 0.0658 px at nav-highlight); 7 mid-flight changes: 1 element chains over 65 frames on the oracle, velocity carried (worst 0.0000 px at nav-highlight, 0 tracks kept)
-PASS showcase:PhysicalMotionProfiles (234 ms)
+PASS showcase:PhysicalMotionProfiles (223 ms)
     native layout profiles are explicit physical springs
-PASS showcase:Shuffle (1135 ms)
+PASS showcase:Shuffle (1085 ms)
     shuffle: 2 runs, 24 element tracks over 96 frames on the oracle (worst 0.0834 px at shuffle-6); 3 mid-flight changes: 12 element chains over 63 frames on the oracle, velocity carried (worst 0.2864 px at shuffle-9, 1 tracks kept)
-PASS showcase:Stack (1775 ms)
+PASS showcase:Stack (1683 ms)
     stacked notifications: 5 runs, 38 element tracks over 222 frames on the oracle (worst 0.1507 px at stack-3); 3 mid-flight changes: 6 element chains over 58 frames on the oracle, velocity carried (worst 0.2133 px at stack-4, 0 tracks kept)
-PASS showcase:Switch (823 ms)
+PASS showcase:Switch (767 ms)
     switch: 2 runs, 6 element tracks over 70 frames on the oracle (worst 0.0000 px at switch-0); 3 mid-flight changes: 1 element chains over 43 frames on the oracle, velocity carried (worst 0.0054 px at switch-0, 0 tracks kept)
-PASS showcase:Tabs (917 ms)
+PASS showcase:Tabs (932 ms)
     tabs: 2 runs, 2 element tracks over 92 frames on the oracle (worst 0.0812 px at tab-underline); 3 mid-flight changes: 1 element chains over 45 frames on the oracle, velocity carried (worst 0.2863 px at tab-underline, 0 tracks kept)
-PASS showcase:TodoList (1117 ms)
+PASS showcase:TodoList (1084 ms)
     to-do list: 3 runs, 10 element tracks over 126 frames on the oracle (worst 0.0845 px at todo-c); 3 mid-flight changes: 2 element chains over 42 frames on the oracle, velocity carried (worst 0.0845 px at todo-a, 4 tracks kept)
-PASS qualification:BED_APP_FOLDER (60364 ms)
-    bed=ios-app-folder; scene=IosAppFolder: open the folder preview (Escape returns it to rest); tier=production proxy: wall clock, advisory (G4); not input-to-photon, not display presentation; refresh=native browser rAF (not a display refresh rate); event_to_first_dom_write_ms: samples=30 p50=3.00 p95=10.00 max=13.00; frame_interval_ms: samples=390 p50=17.00 p95=18.00 max=19.00; event_p95_vs_2_intervals=within (tentative target, informational); input_timestamp=event.timeStamp; dpr=1; json={"bed":"ios-app-folder","scene":"IosAppFolder: open the folder preview (Escape returns it to rest)","tier":"production-proxy","refresh":"native","metrics":{"event_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":3,"p95":10.000000000007276,"max":12.999999999996362},"frame_interval_ms":{"unit":"ms","samples":390,"p50":17,"p95":18,"max":19}}}
-PASS qualification:BED_APP_STORE (55479 ms)
-    bed=app-store; scene=IosAppStore: open the first card (its close button returns it to rest); tier=production proxy: wall clock, advisory (G4); not input-to-photon, not display presentation; refresh=native browser rAF (not a display refresh rate); event_to_first_dom_write_ms: samples=30 p50=4.00 p95=15.00 max=17.00; frame_interval_ms: samples=390 p50=17.00 p95=18.00 max=19.00; event_p95_vs_2_intervals=within (tentative target, informational); input_timestamp=event.timeStamp; dpr=1; json={"bed":"app-store","scene":"IosAppStore: open the first card (its close button returns it to rest)","tier":"production-proxy","refresh":"native","metrics":{"event_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":4,"p95":15.000000000003638,"max":17},"frame_interval_ms":{"unit":"ms","samples":390,"p50":17,"p95":18,"max":19}}}
-PASS qualification:BED_CARD (27834 ms)
-    bed=card; scene=CardFixture open/close (App Store card, nested ids); tier=production proxy: wall clock, advisory (G4); not input-to-photon, not display presentation; refresh=native browser rAF (not a display refresh rate); event_to_first_dom_write_ms: samples=30 p50=4.00 p95=9.00 max=10.00; frame_interval_ms: samples=390 p50=17.00 p95=18.00 max=19.00; event_p95_vs_2_intervals=within (tentative target, informational); input_timestamp=event.timeStamp; dpr=1; json={"bed":"card","scene":"CardFixture open/close (App Store card, nested ids)","tier":"production-proxy","refresh":"native","metrics":{"event_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":4,"p95":9,"max":10},"frame_interval_ms":{"unit":"ms","samples":390,"p50":17,"p95":18,"max":19}}}
-PASS qualification:BED_DRAG_REORDER (24858 ms)
-    bed=drag-reorder; scene=DragFixture (useLayoutDrive take/move/release): drag a row 24 px, release; tier=production proxy: wall clock, advisory (G4); not input-to-photon, not display presentation; refresh=native browser rAF (not a display refresh rate); event_to_first_dom_write_ms: samples=30 p50=9.00 p95=13.00 max=14.00; release_to_first_dom_write_ms: samples=30 p50=1.00 p95=2.00 max=3.00; release_to_first_moving_frame_ms: samples=30 p50=17.00 p95=18.00 max=18.00; frame_interval_ms: samples=390 p50=16.00 p95=19.00 max=19.00; event_p95_vs_2_intervals=within (tentative target, informational); input=scripted real mouse (Playwright), timestamped by the page; first_moving_frame=first rAF frame whose box differs from the held box (upper bound, at most one frame late); release_to_first_dom_write is the first write of any kind; engine=layout drive (take/move/release): the authoritative release_to_first_moving_frame source; input_timestamp=listener time (event.timeStamp is not in performance.now() time); dpr=1; json={"bed":"drag-reorder","scene":"DragFixture (useLayoutDrive take/move/release): drag a row 24 px, release","tier":"production-proxy","refresh":"native","metrics":{"event_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":9,"p95":13,"max":14},"release_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":1,"p95":2,"max":3},"release_to_first_moving_frame_ms":{"unit":"ms","samples":30,"p50":16.99999999999818,"p95":18,"max":18},"frame_interval_ms":{"unit":"ms","samples":390,"p50":16,"p95":19,"max":19}}}
-PASS qualification:BED_FOLDER (27692 ms)
-    bed=folder; scene=FolderFixture open/close (shared surface, nested icons); tier=production proxy: wall clock, advisory (G4); not input-to-photon, not display presentation; refresh=native browser rAF (not a display refresh rate); event_to_first_dom_write_ms: samples=30 p50=2.00 p95=4.00 max=9.00; frame_interval_ms: samples=390 p50=17.00 p95=18.00 max=20.00; event_p95_vs_2_intervals=within (tentative target, informational); input_timestamp=event.timeStamp; dpr=1; json={"bed":"folder","scene":"FolderFixture open/close (shared surface, nested icons)","tier":"production-proxy","refresh":"native","metrics":{"event_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":2,"p95":4,"max":9},"frame_interval_ms":{"unit":"ms","samples":390,"p50":17,"p95":18,"max":20}}}
-PASS qualification:BED_MESSAGES_MENU (67663 ms)
-    bed=messages-menu; scene=IosMessagesMenu: ContextMenu key; real-mouse hold 520 ms, drag onto Copy, release; tier=production proxy: wall clock, advisory (G4); not input-to-photon, not display presentation; refresh=native browser rAF (not a display refresh rate); event_to_first_dom_write_ms: samples=30 p50=3.00 p95=11.00 max=12.00; drag_highlight_to_first_dom_write_ms: samples=30 p50=2.00 p95=3.00 max=4.00; release_to_first_dom_write_ms: samples=30 p50=2.00 p95=3.00 max=4.00; release_to_first_moving_frame_ms: samples=30 p50=16.00 p95=28.00 max=29.00; frame_interval_ms: samples=780 p50=17.00 p95=18.00 max=19.00; event_p95_vs_2_intervals=within (tentative target, informational); event_to_first_dom_write=the ContextMenu keydown (synthetic) to the first write; the 450 ms long-press hold is a bed timer and not measured; engine=layout shared element handoff plus presence (no drive): the release metric is the bubble leaving the lifted copy box, not the layout drive source; input_timestamp=event.timeStamp | listener time (event.timeStamp is not in performance.now() time); dpr=1; json={"bed":"messages-menu","scene":"IosMessagesMenu: ContextMenu key; real-mouse hold 520 ms, drag onto Copy, release","tier":"production-proxy","refresh":"native","metrics":{"event_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":3,"p95":11,"max":12},"drag_highlight_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":1.999999999992724,"p95":3,"max":3.999999999998181},"release_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":2,"p95":3,"max":4},"release_to_first_moving_frame_ms":{"unit":"ms","samples":30,"p50":16,"p95":28,"max":28.99999999999818},"frame_interval_ms":{"unit":"ms","samples":780,"p50":17,"p95":18,"max":19}}}
-PASS qualification:BED_SWIPE_RELEASE (33367 ms)
-    bed=swipe-actions; scene=IosSwipeActions: drag 72 px with the real mouse, release; tier=production proxy: wall clock, advisory (G4); not input-to-photon, not display presentation; refresh=native browser rAF (not a display refresh rate); event_to_first_dom_write_ms: samples=30 p50=0.00 p95=1.00 max=1.00; release_to_first_dom_write_ms: samples=30 p50=0.00 p95=1.00 max=1.00; release_to_first_moving_frame_ms: samples=30 p50=16.00 p95=17.00 max=17.00; frame_interval_ms: samples=390 p50=17.00 p95=18.00 max=26.00; event_p95_vs_2_intervals=within (tentative target, informational); input=scripted real mouse (Playwright), timestamped by the page; first_moving_frame=first rAF frame whose box differs from the held box (upper bound, at most one frame late); release_to_first_dom_write is the first write of any kind; engine=core follow (useFollow spring), not the layout drive: the release metric here is the follower, not layout take/move/release; input_timestamp=listener time (event.timeStamp is not in performance.now() time); dpr=1; json={"bed":"swipe-actions","scene":"IosSwipeActions: drag 72 px with the real mouse, release","tier":"production-proxy","refresh":"native","metrics":{"event_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":0,"p95":0.9999999999990905,"max":1},"release_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":0,"p95":1.000000000001819,"max":1.000000000003638},"release_to_first_moving_frame_ms":{"unit":"ms","samples":30,"p50":16,"p95":17,"max":17},"frame_interval_ms":{"unit":"ms","samples":390,"p50":17,"p95":18,"max":26}}}
-PASS qualification:EVENT_DOM_RESPONSE_PROXY (20435 ms)
-    bed=switch; scene=SwitchFixture toggle; tier=production proxy: wall clock, advisory (G4); not input-to-photon, not display presentation; refresh=native browser rAF (not a display refresh rate); event_to_first_dom_write_ms: samples=30 p50=1.00 p95=4.00 max=4.00; frame_interval_ms: samples=390 p50=17.00 p95=19.00 max=20.00; event_p95_vs_2_intervals=within (tentative target, informational); input_timestamp=event.timeStamp; dpr=1; json={"bed":"switch","scene":"SwitchFixture toggle","tier":"production-proxy","refresh":"native","metrics":{"event_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":1,"p95":4,"max":4.000000000000028},"frame_interval_ms":{"unit":"ms","samples":390,"p50":17,"p95":19,"max":20}}}
-PASS qualification:PRODUCT_SCENE_COVERAGE_OBSERVATION (332 ms)
+PASS qualification:BED_APP_FOLDER (60348 ms)
+    bed=ios-app-folder; scene=IosAppFolder: open the folder preview (Escape returns it to rest); tier=production proxy: wall clock, advisory (G4); not input-to-photon, not display presentation; refresh=native browser rAF (not a display refresh rate); event_to_first_dom_write_ms: samples=30 p50=6.00 p95=11.00 max=11.00; frame_interval_ms: samples=390 p50=17.00 p95=18.00 max=21.00; event_p95_vs_2_intervals=within (tentative target, informational); input_timestamp=event.timeStamp; dpr=1; json={"bed":"ios-app-folder","scene":"IosAppFolder: open the folder preview (Escape returns it to rest)","tier":"production-proxy","refresh":"native","metrics":{"event_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":6,"p95":11,"max":11},"frame_interval_ms":{"unit":"ms","samples":390,"p50":17,"p95":18,"max":21}}}
+PASS qualification:BED_APP_STORE (55684 ms)
+    bed=app-store; scene=IosAppStore: open the first card (its close button returns it to rest); tier=production proxy: wall clock, advisory (G4); not input-to-photon, not display presentation; refresh=native browser rAF (not a display refresh rate); event_to_first_dom_write_ms: samples=30 p50=5.00 p95=15.00 max=16.00; frame_interval_ms: samples=390 p50=17.00 p95=18.00 max=20.00; event_p95_vs_2_intervals=within (tentative target, informational); input_timestamp=event.timeStamp; dpr=1; json={"bed":"app-store","scene":"IosAppStore: open the first card (its close button returns it to rest)","tier":"production-proxy","refresh":"native","metrics":{"event_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":5,"p95":15,"max":16},"frame_interval_ms":{"unit":"ms","samples":390,"p50":17,"p95":18,"max":20}}}
+PASS qualification:BED_CARD (28008 ms)
+    bed=card; scene=CardFixture open/close (App Store card, nested ids); tier=production proxy: wall clock, advisory (G4); not input-to-photon, not display presentation; refresh=native browser rAF (not a display refresh rate); event_to_first_dom_write_ms: samples=30 p50=7.00 p95=10.00 max=11.00; frame_interval_ms: samples=390 p50=17.00 p95=18.00 max=19.00; event_p95_vs_2_intervals=within (tentative target, informational); input_timestamp=event.timeStamp; dpr=1; json={"bed":"card","scene":"CardFixture open/close (App Store card, nested ids)","tier":"production-proxy","refresh":"native","metrics":{"event_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":6.999999999996362,"p95":10,"max":10.99999999999909},"frame_interval_ms":{"unit":"ms","samples":390,"p50":17,"p95":18,"max":19}}}
+PASS qualification:BED_DRAG_REORDER (24875 ms)
+    bed=drag-reorder; scene=DragFixture (useLayoutDrive take/move/release): drag a row 24 px, release; tier=production proxy: wall clock, advisory (G4); not input-to-photon, not display presentation; refresh=native browser rAF (not a display refresh rate); event_to_first_dom_write_ms: samples=30 p50=9.00 p95=15.00 max=15.00; release_to_first_dom_write_ms: samples=30 p50=1.00 p95=3.00 max=3.00; release_to_first_moving_frame_ms: samples=30 p50=15.00 p95=18.00 max=18.00; frame_interval_ms: samples=390 p50=17.00 p95=19.00 max=19.00; event_p95_vs_2_intervals=within (tentative target, informational); input=scripted real mouse (Playwright), timestamped by the page; first_moving_frame=first rAF frame whose box differs from the held box (upper bound, at most one frame late); release_to_first_dom_write is the first write of any kind; engine=layout drive (take/move/release): the authoritative release_to_first_moving_frame source; input_timestamp=listener time (event.timeStamp is not in performance.now() time); dpr=1; json={"bed":"drag-reorder","scene":"DragFixture (useLayoutDrive take/move/release): drag a row 24 px, release","tier":"production-proxy","refresh":"native","metrics":{"event_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":9,"p95":15,"max":15},"release_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":1,"p95":3,"max":3.000000000000057},"release_to_first_moving_frame_ms":{"unit":"ms","samples":30,"p50":15,"p95":18,"max":18},"frame_interval_ms":{"unit":"ms","samples":390,"p50":17,"p95":19,"max":19}}}
+PASS qualification:BED_FOLDER (27657 ms)
+    bed=folder; scene=FolderFixture open/close (shared surface, nested icons); tier=production proxy: wall clock, advisory (G4); not input-to-photon, not display presentation; refresh=native browser rAF (not a display refresh rate); event_to_first_dom_write_ms: samples=30 p50=3.00 p95=10.00 max=12.00; frame_interval_ms: samples=390 p50=17.00 p95=18.00 max=20.00; event_p95_vs_2_intervals=within (tentative target, informational); input_timestamp=event.timeStamp; dpr=1; json={"bed":"folder","scene":"FolderFixture open/close (shared surface, nested icons)","tier":"production-proxy","refresh":"native","metrics":{"event_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":3,"p95":10.000000000003638,"max":12},"frame_interval_ms":{"unit":"ms","samples":390,"p50":17,"p95":18,"max":20}}}
+PASS qualification:BED_MESSAGES_MENU (67443 ms)
+    bed=messages-menu; scene=IosMessagesMenu: ContextMenu key; real-mouse hold 520 ms, drag onto Copy, release; tier=production proxy: wall clock, advisory (G4); not input-to-photon, not display presentation; refresh=native browser rAF (not a display refresh rate); event_to_first_dom_write_ms: samples=30 p50=10.00 p95=11.00 max=13.00; drag_highlight_to_first_dom_write_ms: samples=30 p50=2.00 p95=7.00 max=9.00; release_to_first_dom_write_ms: samples=30 p50=2.00 p95=6.00 max=8.00; release_to_first_moving_frame_ms: samples=30 p50=16.00 p95=28.00 max=32.00; frame_interval_ms: samples=780 p50=17.00 p95=18.00 max=40.00; event_p95_vs_2_intervals=within (tentative target, informational); event_to_first_dom_write=the ContextMenu keydown (synthetic) to the first write; the 450 ms long-press hold is a bed timer and not measured; engine=layout shared element handoff plus presence (no drive): the release metric is the bubble leaving the lifted copy box, not the layout drive source; input_timestamp=event.timeStamp | listener time (event.timeStamp is not in performance.now() time); dpr=1; json={"bed":"messages-menu","scene":"IosMessagesMenu: ContextMenu key; real-mouse hold 520 ms, drag onto Copy, release","tier":"production-proxy","refresh":"native","metrics":{"event_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":10,"p95":11.000000000001819,"max":13},"drag_highlight_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":2,"p95":7,"max":9},"release_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":2.000000000007276,"p95":6,"max":8},"release_to_first_moving_frame_ms":{"unit":"ms","samples":30,"p50":16,"p95":28,"max":32},"frame_interval_ms":{"unit":"ms","samples":780,"p50":17,"p95":18,"max":40}}}
+PASS qualification:BED_SWIPE_RELEASE (33071 ms)
+    bed=swipe-actions; scene=IosSwipeActions: drag 72 px with the real mouse, release; tier=production proxy: wall clock, advisory (G4); not input-to-photon, not display presentation; refresh=native browser rAF (not a display refresh rate); event_to_first_dom_write_ms: samples=30 p50=0.00 p95=1.00 max=1.00; release_to_first_dom_write_ms: samples=30 p50=0.00 p95=1.00 max=1.00; release_to_first_moving_frame_ms: samples=30 p50=16.00 p95=18.00 max=18.00; frame_interval_ms: samples=390 p50=17.00 p95=18.00 max=19.00; event_p95_vs_2_intervals=within (tentative target, informational); input=scripted real mouse (Playwright), timestamped by the page; first_moving_frame=first rAF frame whose box differs from the held box (upper bound, at most one frame late); release_to_first_dom_write is the first write of any kind; engine=core follow (useFollow spring), not the layout drive: the release metric here is the follower, not layout take/move/release; input_timestamp=listener time (event.timeStamp is not in performance.now() time); dpr=1; json={"bed":"swipe-actions","scene":"IosSwipeActions: drag 72 px with the real mouse, release","tier":"production-proxy","refresh":"native","metrics":{"event_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":0,"p95":1,"max":1.000000000003638},"release_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":0,"p95":1,"max":1},"release_to_first_moving_frame_ms":{"unit":"ms","samples":30,"p50":16,"p95":18,"max":18},"frame_interval_ms":{"unit":"ms","samples":390,"p50":17,"p95":18,"max":19}}}
+PASS qualification:EVENT_DOM_RESPONSE_PROXY (20419 ms)
+    bed=switch; scene=SwitchFixture toggle; tier=production proxy: wall clock, advisory (G4); not input-to-photon, not display presentation; refresh=native browser rAF (not a display refresh rate); event_to_first_dom_write_ms: samples=30 p50=4.00 p95=6.00 max=7.00; frame_interval_ms: samples=390 p50=17.00 p95=19.00 max=19.00; event_p95_vs_2_intervals=within (tentative target, informational); input_timestamp=event.timeStamp; dpr=1; json={"bed":"switch","scene":"SwitchFixture toggle","tier":"production-proxy","refresh":"native","metrics":{"event_to_first_dom_write_ms":{"unit":"ms","samples":30,"p50":4,"p95":6,"max":7.0000000000009095},"frame_interval_ms":{"unit":"ms","samples":390,"p50":17,"p95":19,"max":19}}}
+PASS qualification:PRODUCT_SCENE_COVERAGE_OBSERVATION (321 ms)
     bounded product-scene observation; not full native-scene certification; reuses FolderFixture and CardFixture from the web showcase fixtures; scene=FolderFixture + CardFixture; folder_style_mutations=224; card_style_mutations=19; no performance threshold applied
 PASS qualification:RAF_CADENCE_PROXY (1819 ms)
-    bed=switch; scene=SwitchFixture toggle (cadence while it animates); tier=production proxy: wall clock, advisory (G4); not input-to-photon, not display presentation; refresh=native browser rAF (not a display refresh rate); frame_interval_ms: samples=90 p50=16.00 p95=19.00 max=20.00; product_style_mutations=98; dpr=1; json={"bed":"switch","scene":"SwitchFixture toggle (cadence while it animates)","tier":"production-proxy","refresh":"native","metrics":{"frame_interval_ms":{"unit":"ms","samples":90,"p50":16,"p95":19,"max":20}}}
-PASS gesture:G0 (188 ms)
+    bed=switch; scene=SwitchFixture toggle (cadence while it animates); tier=production proxy: wall clock, advisory (G4); not input-to-photon, not display presentation; refresh=native browser rAF (not a display refresh rate); frame_interval_ms: samples=90 p50=17.00 p95=19.00 max=22.00; product_style_mutations=98; dpr=1; json={"bed":"switch","scene":"SwitchFixture toggle (cadence while it animates)","tier":"production-proxy","refresh":"native","metrics":{"frame_interval_ms":{"unit":"ms","samples":90,"p50":17,"p95":19,"max":22}}}
+PASS gesture:G0 (180 ms)
     7 traces, 7 cases
-PASS gesture:G1 (433 ms)
-    steady-60hz-x: 17 events, v=(641.0, 0.0) px/s = contract on observed events; trace law (625.0, 0.0) [proxy, paced replay]
-PASS gesture:G2 (400 ms)
-    steady-8ms-diagonal: 27 events, v=(305.6, -388.9) px/s = contract on observed events; trace law (300.0, -400.0) [proxy, paced replay]
-PASS gesture:G3 (418 ms)
-    accelerate-into-lift: 22 events, v=(3240.5, 0.0) px/s = contract on observed events; trace law (3200.0, 0.0) [proxy, paced replay]
-PASS gesture:G4 (467 ms)
+PASS gesture:G1 (439 ms)
+    steady-60hz-x: 17 events, v=(615.4, 0.0) px/s = contract on observed events; trace law (625.0, 0.0) [proxy, paced replay]
+PASS gesture:G2 (411 ms)
+    steady-8ms-diagonal: 27 events, v=(289.5, -368.4) px/s = contract on observed events; trace law (300.0, -400.0) [proxy, paced replay]
+PASS gesture:G3 (408 ms)
+    accelerate-into-lift: 22 events, v=(3080.0, 0.0) px/s = contract on observed events; trace law (3200.0, 0.0) [proxy, paced replay]
+PASS gesture:G4 (491 ms)
     rest-before-lift: 12 events, v=(0.0, 0.0) px/s = contract on observed events; trace law (0.0, 0.0) [proxy, paced replay]
-PASS gesture:G5 (424 ms)
-    reversal-before-lift: 27 events, v=(-324.3, 0.0) px/s = contract on observed events; trace law (-500.0, 0.0) [proxy, paced replay]
-PASS gesture:G6 (325 ms)
-    final-up-same-bucket: 12 events, v=(1552.2, 0.0) px/s = contract on observed events; trace law (1556.3, 0.0) [proxy, paced replay]
-PASS gesture:G7 (199 ms)
+PASS gesture:G5 (425 ms)
+    reversal-before-lift: 27 events, v=(-342.9, 0.0) px/s = contract on observed events; trace law (-500.0, 0.0) [proxy, paced replay]
+PASS gesture:G6 (324 ms)
+    final-up-same-bucket: 12 events, v=(1529.4, 0.0) px/s = contract on observed events; trace law (1556.3, 0.0) [proxy, paced replay]
+PASS gesture:G7 (200 ms)
     too-short: 3 events, v=(0.0, 0.0) px/s = contract on observed events; trace law (0.0, 0.0) [proxy, paced replay]
 PASS gesture:G8 (200 ms)
     start,move,cancel:cancel; capture released at cancel()
@@ -394,131 +395,131 @@ SKIP gesture:GT4 (CDP: Chromium only)
 SKIP gesture:GT5 (CDP: Chromium only)
 SKIP gesture:GT6 (CDP: Chromium only)
 SKIP gesture:GT7 (CDP: Chromium only)
-PASS ios_quality:Exposure (732 ms)
+PASS ios_quality:Exposure (734 ms)
     40px zero / signed notch collapse / progress arc / bounded value / no clock leak
-PASS ios_quality:ExposureControlledRelease (3765 ms)
+PASS ios_quality:ExposureControlledRelease (3732 ms)
     [{"mode":"reject","trustedUp":true,"commit":85,"minimum":25,"maximum":25,"final":25,"samples":150},{"mode":"accept","trustedUp":true,"commit":85,"minimum":50.74489642493847,"maximum":85.01191629812351,"final":85,"samples":150},{"mode":"quantize","trustedUp":true,"commit":85,"minimum":51.853264267587114,"maximum":90.25971290391216,"final":90.25,"samples":150},{"mode":"disable","trustedUp":true,"commit":85,"minimum":46.603264267587114,"maximum":85.00971290391216,"final":85,"samples":150},{"mode":"uncontrolled","trustedUp":true,"commit":85,"minimum":50.74489642493847,"maximum":85.01191629812351,"final":85,"samples":150}]
-PASS ios_quality:Folder (1168 ms)
+PASS ios_quality:Folder (1140 ms)
     Pages exit is finished by 200ms; shared surface may settle independently
-PASS ios_quality:FolderInvariantLabels (1430 ms)
+PASS ios_quality:FolderInvariantLabels (1393 ms)
     All labels invariant during 5 reversals; worst size error 0.00012px
-PASS ios_quality:FolderModal (317 ms)
+PASS ios_quality:FolderModal (315 ms)
     Native modal blocks trusted external pointer/focus/hit targeting; close and unmount restore host interaction
-PASS ios_quality:FolderNarrow (4209 ms)
+PASS ios_quality:FolderNarrow (4075 ms)
     1/4/5/6/8/12 apps, 36 rapid reversals, persistent unique identities, worst first-frame error 0.0001px, no clock leak
-PASS ios_quality:FolderReversal (4217 ms)
+PASS ios_quality:FolderReversal (4093 ms)
     1/4/5/6/8/12 apps, 36 rapid reversals, persistent unique identities, worst first-frame error 0.0002px, no clock leak
-PASS ios_quality:FolderStrictModeInstances (299 ms)
+PASS ios_quality:FolderStrictModeInstances (283 ms)
     StrictMode replay, distinct namespaces, stacked native modal focus, isolated close and complete host/clock restoration
-PASS ios_quality:Store (1060 ms)
+PASS ios_quality:Store (1025 ms)
     Store initial errors surface 0.0001px crop 0.0000px bitmap 0.0005px; every-frame aligned edges 0.0001px
-PASS ios_quality:StoreNarrow (3778 ms)
+PASS ios_quality:StoreNarrow (3692 ms)
     4 cards, open/close/reopen; 696 layer frames; worst continuity 0.0005px, attached edges 0.0648px, exact image aspects, modal/clock cleanup
-PASS ios_quality:StoreReversal (3813 ms)
+PASS ios_quality:StoreReversal (3649 ms)
     4 cards, open/close/reopen; 696 layer frames; worst continuity 0.0009px, attached edges 0.0002px, exact image aspects, modal/clock cleanup
-PASS regressions:Crossfade (839 ms)
+PASS regressions:Crossfade (815 ms)
     51 frames (31 crossfading) re-rendered from above every third frame: boxes within 0.0004 px, opacities within 0.0e+0; opacity 1 and unowned after
-PASS regressions:Fuzz (557 ms)
+PASS regressions:Fuzz (542 ms)
     24 seeds × 60 steps (3609 engine operations): no read after a write, finite values, translate/scale only !important, transform never written; byte-identical styles and no subscription at the end; the §4.4 warning only, once in 24 of 24 scopes
-PASS regressions:Jank (250 ms)
+PASS regressions:Jank (249 ms)
     after janky frames: 104.1 px/s, 20.7 px/s → 103.8, 20.8 across the retarget (0.435 %)
-PASS regressions:LateStart (1167 ms)
-    first painted frame after a 120 ms block at 0.75 % (then 9.50 %)
-PASS regressions:Unrelated (966 ms)
+PASS regressions:LateStart (1150 ms)
+    first painted frame after a 120 ms block at 1.00 % (then 6.25 %)
+PASS regressions:Unrelated (950 ms)
     16 tiles over 51 frames, re-rendered from above every third frame: identical within 0.0000 px
-PASS waapi:W1 (253 ms)
+PASS waapi:W1 (249 ms)
     RAF vs WAAPI every frame: max 0.0322 px (linear 0.0000, linear +delay 0.0000, ease-out 0.0193, ease-out +delay 0.0170, spring 0.0143, spring +delay 0.0322); no inline style written
-PASS waapi:W2 (235 ms)
+PASS waapi:W2 (237 ms)
     retarget from (243.45, 20) at 0.16 s: on the oracle within 0.0076 px; ended, nothing left
-PASS waapi:W3 (970 ms)
+PASS waapi:W3 (966 ms)
     first painted frame after a 120 ms block at 4.17 %
-PASS waapi:W4 (266 ms)
+PASS waapi:W4 (255 ms)
     7 add and 6 set invalid shapes throw ANI_INVALID_OPTIONS; radius false is allowed; later nesting and missing CSS linear() snap unsupported
-PASS waapi:W5 (238 ms)
+PASS waapi:W5 (233 ms)
     finish, removal, reduced motion and dispose cancel their animations with exact reports; no inline style written
-PASS waapi:W6 (367 ms)
-    clock timeScale 0; document timeline advanced to x = 94.50 px; reduced motion is covered by W5
-PASS waapi:W_ORIGIN (866 ms)
-    first frame started 12.00 ms into the track = ts − t₀ (12.00 ms, ≤ one frame)
-PASS ios_beds:AppFolder (1000 ms)
+PASS waapi:W6 (366 ms)
+    clock timeScale 0; document timeline advanced to x = 96.00 px; reduced motion is covered by W5
+PASS waapi:W_ORIGIN (860 ms)
+    first frame started 3.00 ms into the track = ts − t₀ (3.00 ms, ≤ one frame)
+PASS ios_beds:AppFolder (977 ms)
     drawn 1280×900, 34 visible; surface width 100.0→388.0 (frame 1 between); no logs
-PASS ios_beds:AppStore (1147 ms)
+PASS ios_beds:AppStore (1167 ms)
     drawn 990×1224, 32 visible; sheet width 574.0→700.0 (frame 1 between); no logs
-PASS ios_beds:DynamicIsland (976 ms)
+PASS ios_beds:DynamicIsland (995 ms)
     drawn 353×758, 75 visible; pill width 126.0→216.0 (frame 1 between); no logs
-PASS ios_beds:Exposure (932 ms)
+PASS ios_beds:Exposure (979 ms)
     drawn 500×462, 48 visible; --ani-rail-value 0.0→100.0 (frame 1 between); no logs
-PASS ios_beds:Mail (1427 ms)
+PASS ios_beds:Mail (1500 ms)
     drawn 353×758, 92 visible; second row top 361.0→265.0 (frame 1 between); no logs
-PASS ios_beds:Maps (1134 ms)
+PASS ios_beds:Maps (1166 ms)
     drawn 353×758, 92 visible; sheet top 450.0→127.0 (frame 1 between); no logs
-PASS ios_beds:Messages (1482 ms)
+PASS ios_beds:Messages (1524 ms)
     drawn 353×758, 18 visible; backdrop opacity % 0.0→100.0 (frame 1 between); reaction + action highlight; Copy chosen; keyboard open/ArrowDown/Escape; no logs
-PASS ios_beds:Notifications (1133 ms)
+PASS ios_beds:Notifications (1158 ms)
     drawn 353×758, 35 visible; last of 5 top 281.0→721.0 (frame 1 between); no logs
-PASS ios_beds:Photos (1141 ms)
+PASS ios_beds:Photos (1152 ms)
     drawn 353×758, 71 visible; crop width 116.3→353.0 (frame 1 between); no logs
-PASS ios_beds:Pointer (1067 ms)
+PASS ios_beds:Pointer (1030 ms)
     drawn 1280×900, 4 visible; dot width 16.0→137.5 (frame 1 between); no logs
-PASS ios_beds:Slider (933 ms)
+PASS ios_beds:Slider (967 ms)
     drawn 100×225, 5 visible; --ani-level 50.0→99.9 (frame 1 between); no logs
-PASS ios_beds:Swipe (933 ms)
+PASS ios_beds:Swipe (983 ms)
     drawn 384×96, 10 visible; surface x 448.0→544.0 (frame 1 between); no logs
-PASS ios_beds:Table (233 ms)
+PASS ios_beds:Table (249 ms)
     13 examples, 13 probes
-PASS ios_beds:ViewAppStore (1051 ms)
+PASS ios_beds:ViewAppStore (1052 ms)
     drawn 990×1224, 32 visible; result finished; sheet 574→700 px; no logs
-PASS fp_corpus:FollowerSiblingWidth (766 ms)
+PASS fp_corpus:FollowerSiblingWidth (769 ms)
     chip 40 → 139 px by follower frames: no warning; control warned once
-PASS fp_corpus:HeldOnlyBatchThenPaint (733 ms)
+PASS fp_corpus:HeldOnlyBatchThenPaint (749 ms)
     held-only batches: no warning after the hold; the genuine miss warned once
-PASS fp_corpus:L4SsrStyleReserialization (299 ms)
+PASS fp_corpus:L4SsrStyleReserialization (304 ms)
     "top:0;width:150%;height:40px" → "top: 0px; width: 150%; height: 40px; translate: 4px !important;": no warning; control warned once
-PASS fp_corpus:L5GestureStyleOnHeldElement (709 ms)
+PASS fp_corpus:L5GestureStyleOnHeldElement (720 ms)
     held style frames: no warning; control warned once
-PASS fp_corpus:L7PaintOnlyFrames (282 ms)
+PASS fp_corpus:L7PaintOnlyFrames (297 ms)
     filter/box-shadow/color/backdrop-filter frames: no warning; control warned once per moved participant
-PASS fp_corpus:L8PresenceBeforeFirstParticipant (284 ms)
+PASS fp_corpus:L8PresenceBeforeFirstParticipant (283 ms)
     inside/before: no capture-less flush, no warning; control diagnosed
 PASS fp_corpus:MessagesHighlightIsPaintOnly (549 ms)
     9-step highlight sweep: no warning; control warned once
-PASS fp_corpus:PresenceFilterOpacity (385 ms)
+PASS fp_corpus:PresenceFilterOpacity (359 ms)
     13 filter frames: no warning; control warned once per moved participant
-PASS fp_corpus:S3CustomPropertyFeedingPaint (283 ms)
+PASS fp_corpus:S3CustomPropertyFeedingPaint (282 ms)
     --progress frames: no warning; control warned once per moved participant
-PASS fp_corpus:TickingTextInFixedBox (333 ms)
+PASS fp_corpus:TickingTextInFixedBox (317 ms)
     12 ticks: no warning; control warned once
-PASS fp_corpus:UncapturedClassReact (300 ms)
+PASS fp_corpus:UncapturedClassReact (283 ms)
     class change: warned once
-PASS fp_corpus:UncapturedClassVanilla (316 ms)
+PASS fp_corpus:UncapturedClassVanilla (266 ms)
     class change: one warning per moved participant, once
-PASS fp_corpus:UncapturedTextReact (410 ms)
+PASS fp_corpus:UncapturedTextReact (282 ms)
     text commit: warned once
-PASS fp_corpus:UncapturedTextVanilla (452 ms)
+PASS fp_corpus:UncapturedTextVanilla (268 ms)
     text change: warned once
-PASS layout_seq:SEQ_PAIRS_K1_A (331 ms)
+PASS layout_seq:SEQ_PAIRS_K1_A (317 ms)
     41 sequences, I1–I8 hold
-PASS layout_seq:SEQ_PAIRS_K1_B (334 ms)
+PASS layout_seq:SEQ_PAIRS_K1_B (300 ms)
     40 sequences, I1–I8 hold
-PASS layout_seq:SEQ_PAIRS_K1_C (332 ms)
+PASS layout_seq:SEQ_PAIRS_K1_C (316 ms)
     40 sequences, I1–I8 hold
 PASS layout_seq:SEQ_PAIRS_K2_A (334 ms)
     41 sequences, I1–I8 hold
-PASS layout_seq:SEQ_PAIRS_K2_B (349 ms)
+PASS layout_seq:SEQ_PAIRS_K2_B (332 ms)
     40 sequences, I1–I8 hold
-PASS layout_seq:SEQ_PAIRS_K2_C (351 ms)
+PASS layout_seq:SEQ_PAIRS_K2_C (333 ms)
     40 sequences, I1–I8 hold
-PASS layout_seq:SEQ_PAIRS_K3_A (399 ms)
+PASS layout_seq:SEQ_PAIRS_K3_A (393 ms)
     32 sequences, I1–I8 hold
-PASS layout_seq:SEQ_PAIRS_K3_B (409 ms)
+PASS layout_seq:SEQ_PAIRS_K3_B (375 ms)
     31 sequences, I1–I8 hold
-PASS layout_seq:SEQ_PAIRS_K3_C (390 ms)
+PASS layout_seq:SEQ_PAIRS_K3_C (366 ms)
     31 sequences, I1–I8 hold
-PASS layout_seq:SEQ_SEEDS_001 (266 ms)
+PASS layout_seq:SEQ_SEEDS_001 (241 ms)
     10 sequences, I1–I8 hold
-PASS layout_seq:SEQ_SEEDS_011 (267 ms)
+PASS layout_seq:SEQ_SEEDS_011 (241 ms)
     10 sequences, I1–I8 hold
-PASS layout_seq:SEQ_SEEDS_021 (268 ms)
+PASS layout_seq:SEQ_SEEDS_021 (267 ms)
     10 sequences, I1–I8 hold
 PASS layout_seq:SEQ_SEEDS_031 (250 ms)
     10 sequences, I1–I8 hold
@@ -526,132 +527,132 @@ PASS layout_seq:SEQ_SEEDS_041 (267 ms)
     10 sequences, I1–I8 hold
 PASS layout_seq:SEQ_SEEDS_051 (250 ms)
     10 sequences, I1–I8 hold
-PASS layout_seq:SEQ_SEEDS_061 (265 ms)
+PASS layout_seq:SEQ_SEEDS_061 (267 ms)
     10 sequences, I1–I8 hold
-PASS layout_seq:SEQ_SEEDS_071 (284 ms)
+PASS layout_seq:SEQ_SEEDS_071 (261 ms)
     10 sequences, I1–I8 hold
-PASS layout_seq:SEQ_SEEDS_081 (266 ms)
+PASS layout_seq:SEQ_SEEDS_081 (239 ms)
     10 sequences, I1–I8 hold
-PASS layout_seq:SEQ_SEEDS_091 (267 ms)
+PASS layout_seq:SEQ_SEEDS_091 (250 ms)
     10 sequences, I1–I8 hold
-PASS layout_seq:SEQ_SEEDS_101 (266 ms)
+PASS layout_seq:SEQ_SEEDS_101 (265 ms)
     10 sequences, I1–I8 hold
-PASS layout_seq:SEQ_SEEDS_111 (266 ms)
+PASS layout_seq:SEQ_SEEDS_111 (268 ms)
     10 sequences, I1–I8 hold
-PASS layout_seq:SEQ_SEEDS_121 (268 ms)
+PASS layout_seq:SEQ_SEEDS_121 (266 ms)
     10 sequences, I1–I8 hold
-PASS layout_seq:SEQ_SEEDS_131 (265 ms)
+PASS layout_seq:SEQ_SEEDS_131 (267 ms)
     10 sequences, I1–I8 hold
-PASS layout_seq:SEQ_SEEDS_141 (251 ms)
+PASS layout_seq:SEQ_SEEDS_141 (250 ms)
     10 sequences, I1–I8 hold
-PASS layout_seq:SEQ_SEEDS_151 (266 ms)
+PASS layout_seq:SEQ_SEEDS_151 (233 ms)
     10 sequences, I1–I8 hold
-PASS layout_seq:SEQ_SEEDS_161 (284 ms)
+PASS layout_seq:SEQ_SEEDS_161 (250 ms)
     10 sequences, I1–I8 hold
-PASS layout_seq:SEQ_SEEDS_171 (267 ms)
+PASS layout_seq:SEQ_SEEDS_171 (261 ms)
     10 sequences, I1–I8 hold
-PASS layout_seq:SEQ_SEEDS_181 (249 ms)
+PASS layout_seq:SEQ_SEEDS_181 (248 ms)
     10 sequences, I1–I8 hold
-PASS layout_seq:SEQ_SEEDS_191 (285 ms)
+PASS layout_seq:SEQ_SEEDS_191 (267 ms)
     10 sequences, I1–I8 hold
-PASS layout_seq_r18:SEQ_K6_PAIRS_A (374 ms)
+PASS layout_seq_r18:SEQ_K6_PAIRS_A (350 ms)
     47 hydrated React 18.3 sequences, I4–I8 hold
-PASS layout_seq_r18:SEQ_K6_PAIRS_B (378 ms)
+PASS layout_seq_r18:SEQ_K6_PAIRS_B (350 ms)
     47 hydrated React 18.3 sequences, I4–I8 hold
-PASS layout_seq_r18:SEQ_K6_SEEDS (425 ms)
+PASS layout_seq_r18:SEQ_K6_SEEDS (365 ms)
     40 hydrated React 18.3 sequences, I4–I8 hold
-PASS react_layout_r18:E5 (1292 ms)
+PASS react_layout_r18:E5 (1302 ms)
     5 adds 80 ms apart: every enter (spring, 0.4 s, centre-bottom) and every layout track (6 interrupted with their velocity) on the expectation every frame, max error 0.0000 px; exit (y 10, scaleX 0.9, 0.2 s spring) on the expectation every frame, bottom edge within 0.0000 px, released at 0.208 s; siblings final at t = 0 and on their tracks, max error 0.0000 px
-PASS react_layout_r18:J16 (267 ms)
+PASS react_layout_r18:J16 (297 ms)
     {} → {"duration":1}: x 40.000/44.000/48.000 (error 0.0000 px); {} → {"delay":0}: x 40.000/44.000/48.000 (error 0.0000 px); spring {m,k,c} → {c,k,m}: x 141.264/154.129/165.416 (error 0.0000 px); every frame on the first track; {} → {"duration":0.5} retargets
-PASS react_layout_r18:J26 (266 ms)
+PASS react_layout_r18:J26 (260 ms)
     equal { maxDuration: 0.1 }: x 40.000/44.000/48.000 at 0.2/0.22/0.24 s, every frame on the first track (error 0.0000 px), one subscriber; { maxDuration: 0.2 } re-creates: x 200.000, 0 subscribers
-PASS react_layout_r18:J27 (318 ms)
+PASS react_layout_r18:J27 (281 ms)
     mid-enter exit: lifted to 50px/80px 100px × 50px, drawn (50, 94, 80, 40) until the release at 0.208 s (error 0.0000 px); mid-layout exit: lifted to top 30px, on its track through 0.680 s (error 0.0000 px)
-PASS react_layout_r18:J28 (1049 ms)
+PASS react_layout_r18:J28 (1053 ms)
     mid-enter reorder: opacity/scaleX/width 0.20/0.84/84.00 kept, then on the enter every frame (max error 0.0000); mid-exit reorder: b kept opacity 0.8, on its exit every frame, released once at 1.000 s (max error 0.0000); nothing subscribed after the settle
-PASS react_layout_r18:J29 (899 ms)
+PASS react_layout_r18:J29 (922 ms)
     main document y 50 (translate 0px 50px), iframe y 50 (translate 0px 50px) at t = 0 with the default clock paused; both settled at y 0; the main root animates after the iframe root left
-PASS react_layout_r18:L_MEAS_5_COALESCE (817 ms)
+PASS react_layout_r18:L_MEAS_5_COALESCE (853 ms)
     two commits and a scroll in one task, one flush: first frame = last presented, then on the oracle to the last commit's layout (max error 0.0000 px)
-PASS react_layout_r18:L_MEAS_5_SUSPENSE (2570 ms)
+PASS react_layout_r18:L_MEAS_5_SUSPENSE (2606 ms)
     late fallback committed 6 frames after its render: aged, 'stale' exactly abcdef; late reveal measured: first frame = last presented, then on the oracle (max error 0.0000 px); quick fallback committed 7 frames after its render: aged, 'stale' exactly abcdef; quick reveal measured: first frame = last presented, then on the oracle (max error 0.0000 px)
-PASS react_layout_r18:L_MEAS_5_URGENT (1108 ms)
+PASS react_layout_r18:L_MEAS_5_URGENT (1115 ms)
     the urgent update committed inside the transition: first frame = last presented, then on the oracle (max error 0.0000 px); the transition measured: first frame = last presented, then on the oracle (max error 0.0000 px)
-PASS react_layout_r18:L_MEAS_5a (994 ms)
-    slices over 8 frames, scrolled 30 px between chunks: first frame = last presented, then on the oracle (max error 0.0000 px); restored
-PASS react_layout_r18:L_MEAS_5b (841 ms)
-    aged after 5 frames: every participant at its layout box; 'stale' exactly zyacdebf (the moved ones and the scrolled list)
-PASS react_layout_r18:OwnerAbortedRender (291 ms)
+PASS react_layout_r18:L_MEAS_5a (990 ms)
+    slices over 6 frames, scrolled 30 px between chunks: first frame = last presented, then on the oracle (max error 0.0000 px); restored
+PASS react_layout_r18:L_MEAS_5b (833 ms)
+    aged after 6 frames: every participant at its layout box; 'stale' exactly zyacdebf (the moved ones and the scrolled list)
+PASS react_layout_r18:OwnerAbortedRender (277 ms)
     Aborted dependency render preserves active owner/progress; committed replacement and StrictMode dispose once; discarded constructors stay inert
-PASS react_layout_r18:RL1 (434 ms)
+PASS react_layout_r18:RL1 (401 ms)
     reorder: 4 items on the oracle every frame, max error 0.0000 px; styles restored
-PASS react_layout_r18:RL2 (601 ms)
+PASS react_layout_r18:RL2 (642 ms)
     StrictMode: two reorders on the oracle, max error 0.0000 px
-PASS react_layout_r18:RL3 (1003 ms)
-    116 checks over 4 DOM mutations, picture unmoved; 6 nodes animated and settled (detailefbcad)
-PASS react_layout_r18:RL3_AGED (720 ms)
+PASS react_layout_r18:RL3 (1025 ms)
+    113 checks over 4 DOM mutations, picture unmoved; 6 nodes animated and settled (detailefbcad)
+PASS react_layout_r18:RL3_AGED (682 ms)
     advanced aged commit: 'stale' cdeb
-PASS react_layout_r18:RL4 (1087 ms)
-    108 checks over 1 DOM mutations, picture unmoved; 6 nodes animated and settled (detailefbcad)
-PASS react_layout_r18:RL5 (1034 ms)
-    115 checks over 1 DOM mutations, picture unmoved; 4 nodes animated and settled (detailacdebf)
-PASS react_layout_r18:RL6 (2884 ms)
+PASS react_layout_r18:RL4 (1103 ms)
+    102 checks over 1 DOM mutations, picture unmoved; 6 nodes animated and settled (detailefbcad)
+PASS react_layout_r18:RL5 (1057 ms)
+    111 checks over 1 DOM mutations, picture unmoved; 4 nodes animated and settled (detailacdebf)
+PASS react_layout_r18:RL6 (3004 ms)
     memoized subtree: snapped with one warning per moved item; update(fn) on the oracle, max error 0.0000 px; rendered class: animated, 0 warnings, memoized class: b (0, 50) → (40, 0) with 2 warnings, rendered style: animated, 0 warnings, memoized style: b (0, 50) → (40, 0) with 2 warnings
-PASS react_layout_r18:RL7 (574 ms)
+PASS react_layout_r18:RL7 (524 ms)
     30 frames, a re-render every 3rd: trajectories differ by 0.0000 px
-PASS react_layout_r18:RL8 (901 ms)
-    implicit root: mid-run at 22.6 between 4 and 42; settled and restored
-PASS react_layout_r18:RL9 (282 ms)
+PASS react_layout_r18:RL8 (910 ms)
+    implicit root: mid-run at 21.1 between 4 and 42; settled and restored
+PASS react_layout_r18:RL9 (271 ms)
     reorder from the old box as one WAAPI animation per item; no inline style; released at the end (4 → 38)
-PASS react_layout_r18:RL_DRIVE (451 ms)
+PASS react_layout_r18:RL_DRIVE (418 ms)
     dispatcher routes to the explicit group and the implicit root; no-owner take throws
-PASS react_layout_r18:RL_DRIVE_FOLLOWER (284 ms)
+PASS react_layout_r18:RL_DRIVE_FOLLOWER (266 ms)
     exiting follower rejected with ANI_INVALID_OPTIONS + drive-rejected
-PASS react_layout_r18:RL_DRIVE_STRICT (383 ms)
+PASS react_layout_r18:RL_DRIVE_STRICT (350 ms)
     StrictMode same-task replay kept the hold and its finger offset; release landed on the new slot
-PASS acceptance_r18:E1Anchor (653 ms)
+PASS acceptance_r18:E1Anchor (628 ms)
     parent on the oracle (0.0630 px); child and crosshair centred within 0.0000 px; child size starts at 0.816 s
-PASS acceptance_r18:E2Create (693 ms)
+PASS acceptance_r18:E2Create (691 ms)
     crossfade coverage within 0.000000; glyph height within 0.000 px; reversal commit opacity jump 0.000000; no geometry jump at a toggle (0.0001 px)
-PASS acceptance_r18:E3Folder (1625 ms)
+PASS acceptance_r18:E3Folder (1691 ms)
     tiles: first frame within 0.0000 px, on the oracle every frame (max 0.0874 px), final within 0.0000 px; surface on the oracle within 0.0402 px, no foreign occluder, radius bounds within 0.0000 px, descendant aspect ratio within 0.000000; items: first frame at scale 0.2 on the folder origin within 0.0001 px, on their enter paths every frame (max 0.0001 px), starts open 0.016/0.048/0.096/0.128/0.176; reopen after close 0.016/0.048/0.096/0.128/0.176; reopen 0.016/0.048/0.096/0.128/0.176 s, stagger within 0.008 s; open and reopen settle; close/reopen without a jump (0.0004 px)
-PASS acceptance_r18:E4Card (1108 ms)
+PASS acceptance_r18:E4Card (1106 ms)
     nested ids from their own boxes; title 48.328 px wide in the grid, 48.328 px in the detail, same text styles; image coverage within 0.0001 px; nested opacity coverage within 0.000000; title size pinned within 0.0001 px; close/reopen without a jump (0.0004 px)
-PASS acceptance_r18:E5Toasts (787 ms)
+PASS acceptance_r18:E5Toasts (767 ms)
     5 adds 80 ms apart: enter first frames exact, no jump (0.0000 px); bottom edge within 0.000 px under scaleX; exit released at 0.224 s; siblings on the oracle within 0.0946 px; settled toasts disjoint
-PASS acceptance_r18:Gallery (2241 ms)
+PASS acceptance_r18:Gallery (2150 ms)
     16 tiles grid ↔ list on the oracle every frame (max 0.0418 px); detail from tile 5 and back on the oracle every frame (max 0.0002 px); grid/list detail radius bounds within 0.0000 px
-PASS acceptance_r18:Honest (1017 ms)
+PASS acceptance_r18:Honest (1015 ms)
     E2: wrapper/icon/label in button and menu; E3: four shared tiles in folder and panel; E4: bounded crop surface + nested image + position-only title in every card/detail
-PASS acceptance_rc:E1Anchor (635 ms)
+PASS acceptance_rc:E1Anchor (640 ms)
     parent on the oracle (0.0630 px); child and crosshair centred within 0.0000 px; child size starts at 0.816 s
-PASS acceptance_rc:E2Create (692 ms)
+PASS acceptance_rc:E2Create (684 ms)
     crossfade coverage within 0.000000; glyph height within 0.000 px; reversal commit opacity jump 0.000000; no geometry jump at a toggle (0.0001 px)
-PASS acceptance_rc:E3Folder (1666 ms)
+PASS acceptance_rc:E3Folder (1600 ms)
     tiles: first frame within 0.0000 px, on the oracle every frame (max 0.0874 px), final within 0.0000 px; surface on the oracle within 0.0402 px, no foreign occluder, radius bounds within 0.0000 px, descendant aspect ratio within 0.000000; items: first frame at scale 0.2 on the folder origin within 0.0001 px, on their enter paths every frame (max 0.0001 px), starts open 0.016/0.048/0.096/0.128/0.176; reopen after close 0.016/0.048/0.096/0.128/0.176; reopen 0.016/0.048/0.096/0.128/0.176 s, stagger within 0.008 s; open and reopen settle; close/reopen without a jump (0.0004 px)
-PASS acceptance_rc:E4Card (1109 ms)
+PASS acceptance_rc:E4Card (1091 ms)
     nested ids from their own boxes; title 48.328 px wide in the grid, 48.328 px in the detail, same text styles; image coverage within 0.0001 px; nested opacity coverage within 0.000000; title size pinned within 0.0001 px; close/reopen without a jump (0.0004 px)
-PASS acceptance_rc:E5Toasts (775 ms)
+PASS acceptance_rc:E5Toasts (766 ms)
     5 adds 80 ms apart: enter first frames exact, no jump (0.0000 px); bottom edge within 0.000 px under scaleX; exit released at 0.224 s; siblings on the oracle within 0.0946 px; settled toasts disjoint
-PASS acceptance_rc:Gallery (2238 ms)
+PASS acceptance_rc:Gallery (2182 ms)
     16 tiles grid ↔ list on the oracle every frame (max 0.0418 px); detail from tile 5 and back on the oracle every frame (max 0.0002 px); grid/list detail radius bounds within 0.0000 px
-PASS acceptance_rc:Honest (1049 ms)
+PASS acceptance_rc:Honest (1018 ms)
     E2: wrapper/icon/label in button and menu; E3: four shared tiles in folder and panel; E4: bounded crop surface + nested image + position-only title in every card/detail
-PASS acceptance_r18c:E1Anchor (621 ms)
+PASS acceptance_r18c:E1Anchor (637 ms)
     parent on the oracle (0.0630 px); child and crosshair centred within 0.0000 px; child size starts at 0.816 s
-PASS acceptance_r18c:E2Create (668 ms)
+PASS acceptance_r18c:E2Create (665 ms)
     crossfade coverage within 0.000000; glyph height within 0.000 px; reversal commit opacity jump 0.000000; no geometry jump at a toggle (0.0001 px)
-PASS acceptance_r18c:E3Folder (1590 ms)
+PASS acceptance_r18c:E3Folder (1585 ms)
     tiles: first frame within 0.0000 px, on the oracle every frame (max 0.0874 px), final within 0.0000 px; surface on the oracle within 0.0402 px, no foreign occluder, radius bounds within 0.0000 px, descendant aspect ratio within 0.000000; items: first frame at scale 0.2 on the folder origin within 0.0001 px, on their enter paths every frame (max 0.0001 px), starts open 0.016/0.048/0.096/0.128/0.176; reopen after close 0.016/0.048/0.096/0.128/0.176; reopen 0.016/0.048/0.096/0.128/0.176 s, stagger within 0.008 s; open and reopen settle; close/reopen without a jump (0.0004 px)
-PASS acceptance_r18c:E4Card (1084 ms)
+PASS acceptance_r18c:E4Card (1083 ms)
     nested ids from their own boxes; title 48.328 px wide in the grid, 48.328 px in the detail, same text styles; image coverage within 0.0001 px; nested opacity coverage within 0.000000; title size pinned within 0.0001 px; close/reopen without a jump (0.0004 px)
-PASS acceptance_r18c:E5Toasts (792 ms)
+PASS acceptance_r18c:E5Toasts (767 ms)
     5 adds 80 ms apart: enter first frames exact, no jump (0.0000 px); bottom edge within 0.000 px under scaleX; exit released at 0.224 s; siblings on the oracle within 0.0946 px; settled toasts disjoint
-PASS acceptance_r18c:Gallery (2229 ms)
+PASS acceptance_r18c:Gallery (2183 ms)
     16 tiles grid ↔ list on the oracle every frame (max 0.0418 px); detail from tile 5 and back on the oracle every frame (max 0.0002 px); grid/list detail radius bounds within 0.0000 px
-PASS acceptance_r18c:Honest (1062 ms)
+PASS acceptance_r18c:Honest (1007 ms)
     E2: wrapper/icon/label in button and menu; E3: four shared tiles in folder and panel; E4: bounded crop surface + nested image + position-only title in every card/detail
 
-330 passed, 0 failed, 0 known failures, 17 skipped (524.2 s)
+330 passed, 0 failed, 0 known failures, 18 skipped (521.2 s)
 == exit=0

@@ -1,0 +1,1 @@
+Run 3 at 4ca9052: every gate exit 0 (judged by FINAL tribunal; FINAL-J-001 found by its retention probe, not by these gates).

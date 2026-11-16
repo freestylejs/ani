@@ -1,16 +1,14 @@
 # 03 — Progress ledger (crash-safe; update after every task/checkpoint)
 
 ## Current state
-- Branch: feat/ani-production-grade @ 830900a (CP0 code complete; `.trace/` committed as the CP0 record)
-- Phase: CP0 frozen, self-judged PASS (cp0_judgment.md); tribunal pending → cp0_trial_result.md. P1 running.
-- Integrated P1 line: ../ani-wt/p1a (feat/ani-pg-p1a from 830900a): P1.A core/layout/browser + 1.E cherry-picked.
-- Integrated P1 line p1a @ cc2b2cf: P1.A + 1.E + bench + 1.G + 1.D + 1.B/1.C merges + J-001 docs (0bde766) +
-  1.H (9cdf1ed) + p1r merge (J-003 563c079, J-004 83acd63).
-- Running helpers: H-high (ad3ed4415d65f3689) P2 2.A design note (read-only) → p2a_design.md;
-  H-mid (a439355a93635db78) CP1 drift re-check (read-only) → cp1_drift_recheck.md.
-- Running: full browser suites on p1a (bg bvl4502y1; started before the p1f merge: early signal only).
-- Running tribunals: none. CP0 trial: **FAIL** (cp0_trial_result.md: J-001–J-008), folded into P1 (p1_plan "CP0 folds").
-- Evidence worktree: ../ani-wt/evidence @ a7427c9 (removable).
+- Branch: feat/ani-production-grade @ 5b24559 (FINAL r2: merge of feat/ani-pg-p5 @ 384fe20) + the FINAL r2
+  records commit. Earlier: FINAL 136a551 + records 7bbf007 (TRIBUNAL FAIL, final_trial_result.md).
+- Phase: FINAL r2 frozen, self-judged PASS with CP3-J-003 BLOCK (final_judgment.md, final_fold_proof.md);
+  CHIEF JUSTICE re-judgment → final_trial_result_r2.md.
+- Open by design: CP3-J-003 Firefox (BLOCK, environment), O8 device qualification (BLOCK), REL-1 versions (owner).
+- Nothing pushed or published (G3).
+- Helpers: H-high (ad3ed4415d65f3689) and H-mid (a439355a93635db78), both idle.
+- Tribunal venue: worktree ../ani-wt/cp3, detached at the records commit, with its dists rebuilt.
 
 ## Log
 - 2026-11-14 program opened; strategy docs copied into strategy/; 00_common, 00_plan, 01_decisions written.
@@ -276,3 +274,21 @@
     CP3-J-003 BLOCK by environment; O8 BLOCK; REL-1 owner).
   - Final state: open items O8 device qualification (BLOCK), REL-1 versions (owner), CP3-J-003 Firefox (BLOCK,
     environment). Nothing pushed or published. Next: FINAL commit (merge p5), records commit, CHIEF JUSTICE.
+  - FINAL commit 136a551 + records 7bbf007. CHIEF JUSTICE (codex, on cp3): **TRIBUNAL FAIL**.
+    - FINAL-J-001 S1: `keyRestored` retention after an idle `layoutKey` change.
+    - FINAL-J-002 S3: changeset wording.
+    - CP3-J-003: BLOCK, carried.
+    - CP4-J-001: PASS.
+  - Folds on p5:
+    - 2a7ab23: J-002 changeset.
+    - a91c325: J-001 purge in `releaseDeparted`/`releaseScratch`; KEY_RESTORE soak; `retention_key` unit tier;
+      ARCH §9.5; rows. Base and mutant FAIL, fix PASS.
+    - 384fe20: browser README KEY_RESTORE row (drift §12, D12-01).
+  - **5.A run 4 at a91c325: every gate exit 0.**
+    - node 64, with `retention_key`.
+    - C 343/0/5, incl. KEY_RESTORE; W 330/0/18.
+    - tier0 reads = run 3 (cmp); ALLOC_300 1570.1/290.9 KiB.
+    - Archived in p5a_r4/.
+  - FINAL r2: merge 5b24559.
+    - Records: final_fold_proof.md; final_judgment.md re-issued; p5c_rubric §6; p5b_drift_matrix §12.
+    - Next: the CHIEF JUSTICE re-judgment. Expected verdict: BLOCK (Firefox) if all else passes.
