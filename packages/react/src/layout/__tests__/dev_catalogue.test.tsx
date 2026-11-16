@@ -9,8 +9,14 @@ import {
     defineCatalogue,
     type Recipe,
 } from '../../../../core/src/__tests__/dev_catalogue_kit'
+import { stubPointerCapture } from '../../../../gesture/src/__tests__/pointer'
 import { mount } from '../../__tests__/helpers'
+import { capture, gestureRecipes } from '../../gesture/__tests__/dev_recipes'
 import { AnimatePresence, LayoutGroup } from '..'
+
+stubPointerCapture({
+    throwOnSet: () => (capture.refuse ? 'InvalidStateError' : false),
+})
 
 afterEach(() => {
     document.body.innerHTML = ''
@@ -54,6 +60,6 @@ const recipes: Record<string, Recipe> = {
     },
 }
 
-describe('development warning catalogue: ani-react/layout', () => {
-    defineCatalogue('react', recipes)
+describe('development warning catalogue: ani-react (layout and gesture)', () => {
+    defineCatalogue('react', { ...recipes, ...gestureRecipes })
 })
