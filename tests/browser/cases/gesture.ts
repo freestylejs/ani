@@ -17,6 +17,14 @@
 // - GX1–GX4 (Chromium, CDP touch): two-finger re-anchoring, `pointercancel`
 //   after a native pan, a touch drag under `touch-action: none`, and the
 //   LongPress native-UI guard during a touch press.
+// - GX7 (Chromium, real CDP touch hold) and GN1 (every engine, SYNTHETIC
+//   pointer events): the LongPress native-UI contract of G-5.8 on text, a link
+//   and an image: `contextmenu` and `selectstart` cancelled during the hold and
+//   not after, `native: 'keep'` and an author's value left alone, everything
+//   restored at detach (also in the middle of a hold). Playwright's WebKit can
+//   tap but not hold or multi-touch (`touchscreen.tap` only), so GX7 is skipped
+//   there and GN1 is the WebKit evidence: it proves the library's side in
+//   WebKit with synthetic events, not the engine's own touch-hold behaviour.
 //
 // The traces' closed forms are the unit tests'; real dispatch times drift with
 // load, so the paced replay reports the closed form as a proxy, never gated.
@@ -25,7 +33,7 @@ import type {
     FailReason,
     GestureEvent,
 } from '@freestylejs/ani-gesture'
-import { LongPress, Pan, Tap } from '@freestylejs/ani-gesture'
+import { LongPress, Pan, Pinch, Rotation, Tap } from '@freestylejs/ani-gesture'
 import {
     type PointerTrace,
     TRACES,
@@ -56,7 +64,11 @@ declare global {
         ) => Promise<void>
         /** A real touch tap (a `hasTouch` page). */
         aniTouchTap: (x: number, y: number) => Promise<void>
-        /** Chromium only: a multi-touch sequence with its own event times. */
+        /**
+         * Chromium only: a multi-touch sequence with its own event times.
+         * 'end' lifts the points it lists (all when it lists none); a point
+         * left out of a 'move' stays down.
+         */
         aniTouch: (
             steps: {
                 type: 'start' | 'move' | 'end' | 'cancel'
@@ -75,6 +87,9 @@ export const pageOptions = {
     GX2: TOUCH,
     GX3: TOUCH,
     GX4: TOUCH,
+    GX5: TOUCH,
+    GX6: TOUCH,
+    GX7: TOUCH,
 }
 export const knownFailures: Record<string, string> = {}
 /** The timed replays and the multi-touch rows dispatch through Chromium's DevTools protocol. */
@@ -90,6 +105,9 @@ export const chromiumOnly = [
     'GX2',
     'GX3',
     'GX4',
+    'GX5',
+    'GX6',
+    'GX7',
 ]
 
 /** Where trace coordinate (0, 0) lands in the viewport. */
@@ -815,7 +833,7 @@ export async function GX1(): Promise<string> {
                 { type: 'start', points: [a(220), b(400)], t: 48 },
                 { type: 'move', points: [a(230), b(410)], t: 64 },
                 { type: 'move', points: [a(240), b(420)], t: 80 },
-                { type: 'move', points: [a(240)], t: 96 },
+                { type: 'end', points: [b(420)], t: 96 }, // b lifts
                 { type: 'move', points: [a(250)], t: 112 },
                 { type: 'end', points: [], t: 128 },
             ],
@@ -1003,6 +1021,466 @@ export async function GX4(): Promise<string> {
         return `LongPress ${log.join(',')}; contextmenu and selectstart cancelled during the touch press only`
     } finally {
         press.attach(null)
+        element.remove()
+    }
+}
+
+/**
+ * How a native-UI case presses the element for a hold: with real touch input
+ * (Chromium's DevTools protocol, `aniTouch`) or with SYNTHETIC `PointerEvent`s
+ * (`pointerType: 'touch'`, dispatched by the page; every engine). The synthetic
+ * variant exercises the library inside the engine, not the engine's own
+ * long-press behaviour (selection, callout, context menu), which only real
+ * input starts.
+ */
+interface Hold {
+    readonly label: string
+    /** Prepares an element a recognizer will be attached to (the synthetic hold stubs capture on it). */
+    adopt(element: Element): void
+    down(x: number, y: number): Promise<void>
+    up(): Promise<void>
+}
+
+const realTouchHold: Hold = {
+    label: 'real touch (CDP)',
+    adopt: () => undefined,
+    down: (x, y) =>
+        window.aniTouch(
+            [{ type: 'start', points: [{ id: 1, x, y }], t: 0 }],
+            Date.now() / 1000
+        ),
+    up: () =>
+        window.aniTouch([{ type: 'end', points: [], t: 0 }], Date.now() / 1000),
+}
+
+function syntheticTouchHold(): Hold {
+    let target: Element | null = null
+    let at = { x: 0, y: 0 }
+    const fire = (type: 'pointerdown' | 'pointerup') =>
+        void target?.dispatchEvent(
+            new PointerEvent(type, {
+                pointerId: 41,
+                pointerType: 'touch',
+                isPrimary: true,
+                button: 0,
+                buttons: type === 'pointerdown' ? 1 : 0,
+                clientX: at.x,
+                clientY: at.y,
+                bubbles: true,
+                cancelable: true,
+                composed: true,
+            })
+        )
+    return {
+        label: 'SYNTHETIC pointer events (pointer capture stubbed: the engine has no pointer 41)',
+        adopt(element) {
+            // The engine knows no pointer 41, so a real capture would throw
+            // NotFoundError and end the press; capture is not what this case tests.
+            Object.assign(element, {
+                setPointerCapture: () => undefined,
+                releasePointerCapture: () => undefined,
+                hasPointerCapture: () => false,
+            })
+        },
+        async down(x, y) {
+            at = { x, y }
+            target = document.elementFromPoint(x, y)
+            fire('pointerdown')
+        },
+        async up() {
+            fire('pointerup')
+            target = null
+        },
+    }
+}
+
+/**
+ * The LongPress native-UI contract (G-5.8) during a touch hold, with `hold`
+ * as the input:
+ *
+ * - `native: 'suppress'`: on text, a link and an image, `contextmenu` and
+ *   `selectstart` are cancelled during the hold (probed with synthetic events
+ *   dispatched at the element; with real touch every trusted event the engine
+ *   itself fires meanwhile is also checked), the selection stays empty, and
+ *   they are not cancelled after the lift;
+ * - `native: 'keep'` leaves both alone and changes no style;
+ * - an author's `user-select` is kept (the guard still cancels the events);
+ * - detach, in the middle of a hold and after it, restores the style and
+ *   stops cancelling.
+ */
+async function nativeUi(hold: Hold): Promise<string> {
+    const userSelect = (element: Element) => {
+        const computed = getComputedStyle(element)
+        return (
+            computed.getPropertyValue('user-select') ||
+            computed.getPropertyValue('-webkit-user-select')
+        )
+    }
+    const settle = async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+    }
+    const root = surface(
+        'position:fixed;left:100px;top:100px;width:360px;height:240px;font:20px sans-serif'
+    )
+    root.innerHTML =
+        '<p id="nu-text" style="margin:8px">Some text to hold, long enough to select</p>' +
+        '<p style="margin:8px"><a id="nu-link" href="#nu-link">a link to hold</a></p>' +
+        '<p style="margin:8px"><img id="nu-img" width="60" height="60" alt="" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22%3E%3Crect width=%2260%22 height=%2260%22 fill=%22%23888%22/%3E%3C/svg%3E"></p>'
+    const authored = surface(
+        'position:fixed;left:500px;top:100px;width:200px;height:100px;font:20px sans-serif;user-select:all;-webkit-user-select:all'
+    )
+    authored.textContent = 'author select all'
+    const seen: { type: string; trusted: boolean; prevented: boolean }[] = []
+    const record = (event: Event) =>
+        void seen.push({
+            type: event.type,
+            trusted: event.isTrusted,
+            prevented: event.defaultPrevented,
+        })
+    hold.adopt(root)
+    hold.adopt(authored)
+    document.addEventListener('contextmenu', record)
+    document.addEventListener('selectstart', record)
+    const probe = (element: Element, type: 'contextmenu' | 'selectstart') => {
+        const event = new Event(type, { bubbles: true, cancelable: true })
+        element.dispatchEvent(event)
+        return event.defaultPrevented
+    }
+    const probes = (element: Element) => ({
+        menu: probe(element, 'contextmenu'),
+        select: probe(element, 'selectstart'),
+    })
+    const centre = (element: Element) => {
+        const box = element.getBoundingClientRect()
+        return {
+            x: box.left + Math.min(12, box.width / 2),
+            y: box.top + box.height / 2,
+        }
+    }
+    const targets = ['nu-text', 'nu-link', 'nu-img'].map(
+        (id) => document.getElementById(id)!
+    )
+    const lines: string[] = []
+    try {
+        const before = userSelect(root)
+
+        // suppress: text, a link and an image
+        const { log, handlers } = journal()
+        const press = new LongPress(handlers)
+        press.attach(root)
+        for (const target of targets) {
+            log.length = 0
+            const firstSeen = seen.length
+            const point = centre(target)
+            await hold.down(point.x, point.y)
+            await wait(650)
+            const during = {
+                ...probes(target),
+                selection: getSelection()?.toString() ?? '',
+            }
+            const style = userSelect(root)
+            await hold.up()
+            await wait(50)
+            const after = probes(target)
+            const engine = seen.slice(firstSeen).filter((e) => e.trusted)
+            if (!log.includes('begin touch'))
+                throw new Error(`${target.id}: LongPress ${log.join(',')}`)
+            if (!during.menu || !during.select)
+                throw new Error(
+                    `${target.id} during the hold: contextmenu ${during.menu}, selectstart ${during.select}`
+                )
+            if (during.selection !== '')
+                throw new Error(`${target.id}: selected "${during.selection}"`)
+            if (style !== 'none')
+                throw new Error(
+                    `${target.id}: user-select ${style} during the hold`
+                )
+            if (after.menu || after.select)
+                throw new Error(
+                    `${target.id} after the lift: contextmenu ${after.menu}, selectstart ${after.select}`
+                )
+            const loose = engine.filter((e) => !e.prevented)
+            if (loose.length > 0)
+                throw new Error(
+                    `${target.id}: the engine's own ${loose.map((e) => e.type)} was not cancelled`
+                )
+            lines.push(
+                `${target.id}: ${engine.length} engine event${engine.length === 1 ? '' : 's'} (${engine.map((e) => e.type).join(', ') || 'none fired'}), all cancelled; probes cancelled during, not after; selection empty`
+            )
+        }
+        press.attach(null)
+        await settle()
+        const restored = userSelect(root)
+        if (restored !== before)
+            throw new Error(
+                `detach left user-select ${restored}, was ${before}`
+            )
+
+        // keep: nothing cancelled, no style written
+        const keepLog = journal()
+        const keep = new LongPress({ ...keepLog.handlers, native: 'keep' })
+        keep.attach(root)
+        const keepAt = centre(targets[0]!)
+        await hold.down(keepAt.x, keepAt.y)
+        await wait(650)
+        const kept = { ...probes(targets[0]!), style: userSelect(root) }
+        await hold.up()
+        await wait(50)
+        getSelection()?.removeAllRanges()
+        keep.attach(null)
+        await settle()
+        if (!keepLog.log.includes('begin touch'))
+            throw new Error(`keep: LongPress ${keepLog.log.join(',')}`)
+        if (kept.menu || kept.select)
+            throw new Error(
+                `keep cancelled contextmenu ${kept.menu}, selectstart ${kept.select}`
+            )
+        if (kept.style !== before)
+            throw new Error(`keep changed user-select to ${kept.style}`)
+
+        // an author's value is kept, the events are still cancelled
+        const authorLog = journal()
+        const author = new LongPress(authorLog.handlers)
+        author.attach(authored)
+        const authorAt = centre(authored)
+        await hold.down(authorAt.x, authorAt.y)
+        await wait(650)
+        const authorDuring = {
+            ...probes(authored),
+            style: userSelect(authored),
+        }
+        await hold.up()
+        await wait(50)
+        getSelection()?.removeAllRanges()
+        author.attach(null)
+        await settle()
+        const authorAfter = userSelect(authored)
+        if (authorDuring.style !== 'all' || authorAfter !== 'all')
+            throw new Error(
+                `the author's user-select all became ${authorDuring.style} / ${authorAfter}`
+            )
+        if (!authorDuring.menu || !authorDuring.select)
+            throw new Error('an author user-select stopped the guard')
+
+        // detach in the middle of a hold restores the style and stops cancelling
+        const midLog = journal()
+        const mid = new LongPress(midLog.handlers)
+        mid.attach(root)
+        const midAt = centre(targets[0]!)
+        await hold.down(midAt.x, midAt.y)
+        await wait(650)
+        const midStyle = userSelect(root)
+        const midDuring = probes(targets[0]!)
+        mid.attach(null)
+        await settle()
+        const midAfter = { ...probes(targets[0]!), style: userSelect(root) }
+        await hold.up()
+        await wait(50)
+        if (midStyle !== 'none' || !midDuring.menu || !midDuring.select)
+            throw new Error(
+                `mid-hold: user-select ${midStyle}, contextmenu ${midDuring.menu}, selectstart ${midDuring.select}`
+            )
+        if (midAfter.style !== before || midAfter.menu || midAfter.select)
+            throw new Error(
+                `detach mid-hold: user-select ${midAfter.style} (was ${before}), contextmenu ${midAfter.menu}, selectstart ${midAfter.select}`
+            )
+        if (midLog.log.at(-1) !== 'cancel unmount')
+            throw new Error(`mid-hold detach: ${midLog.log.join(',')}`)
+        return `${hold.label}: ${lines.join('; ')}; keep: nothing cancelled, user-select ${before} untouched; author user-select all kept and events still cancelled; detach (after and in the middle of a hold) restores ${before} and stops cancelling`
+    } finally {
+        document.removeEventListener('contextmenu', record)
+        document.removeEventListener('selectstart', record)
+        getSelection()?.removeAllRanges()
+        root.remove()
+        authored.remove()
+    }
+}
+
+/**
+ * GX7 (Chromium, REAL touch hold over CDP, G-5.8): the native-UI contract on
+ * text, a link and an image. Skipped on WebKit: Playwright's WebKit can tap but
+ * not hold or multi-touch (`touchscreen.tap` only); GN1 covers it there with
+ * synthetic events.
+ */
+export const GX7 = (): Promise<string> => nativeUi(realTouchHold)
+
+/**
+ * GN1 (every engine, SYNTHETIC pointer events, G-5.8): the same contract with
+ * dispatched `PointerEvent`s. It proves the library's side in the engine
+ * (listeners, the guard, the style writes and their restoration); it does not
+ * prove the engine's own touch-hold behaviour, which only GX7 (real input,
+ * Chromium) and the device record can.
+ */
+export const GN1 = (): Promise<string> => nativeUi(syntheticTouchHold())
+
+/**
+ * GX5 (Chromium, CDP multi-touch, G-4.4, G-2.5): a Pinch and a simultaneous Pan
+ * on one element through the real tracker and arena: one grant each, no
+ * 'arbitration'; `scale` is the fingers' distance over their distance at the
+ * second finger's landing; the Pan's `translation − startTranslation` stays
+ * continuous across the first lift.
+ */
+export async function GX5(): Promise<string> {
+    const element = surface(
+        'position:fixed;left:0;top:0;width:800px;height:600px'
+    )
+    const log: string[] = []
+    const scales: number[] = []
+    const offsets: number[] = []
+    const pinch = new Pinch({
+        onBegin: () => void log.push('pinch.begin'),
+        onChange: (e) => void scales.push(e.scale),
+        onEnd: (e) => {
+            scales.push(e.scale)
+            log.push('pinch.end')
+        },
+        onCancel: (_e, r) => void log.push(`pinch.cancel ${r}`),
+        onFail: (r) => void log.push(`pinch.fail ${r}`),
+    })
+    const track = (e: GestureEvent) =>
+        void offsets.push(e.translation.x - e.startTranslation.x)
+    const pan = new Pan({
+        simultaneousWith: [pinch],
+        onBegin: (e) => {
+            track(e)
+            log.push('pan.begin')
+        },
+        onChange: track,
+        onEnd: (e) => {
+            track(e)
+            log.push('pan.end')
+        },
+        onCancel: (_e, r) => void log.push(`pan.cancel ${r}`),
+        onFail: (r) => void log.push(`pan.fail ${r}`),
+    })
+    pinch.attach(element)
+    pan.attach(element)
+    const a = (x: number) => ({ id: 1, x, y: 300 })
+    const b = (x: number) => ({ id: 2, x, y: 300 })
+    try {
+        const steps: {
+            type: 'start' | 'move' | 'end'
+            points: TouchPoint[]
+            t: number
+        }[] = [
+            { type: 'start', points: [a(300)], t: 0 },
+            { type: 'start', points: [a(300), b(400)], t: 8 },
+        ]
+        // spread to 300 px apart (scale 3), drifting right by 40 px
+        for (let i = 1; i <= 10; i++)
+            steps.push({
+                type: 'move',
+                points: [a(300 - 8 * i + 4 * i), b(400 + 12 * i + 4 * i)],
+                t: 8 + i * 8,
+            })
+        steps.push({ type: 'end', points: [a(260)], t: 100 }) // a lifts
+        steps.push({ type: 'move', points: [b(600)], t: 104 })
+        steps.push({ type: 'move', points: [b(620)], t: 108 })
+        steps.push({ type: 'end', points: [], t: 116 })
+        await window.aniTouch(steps, Date.now() / 1000)
+        await wait(50)
+        // one grant each, in either order (whichever criterion the first move
+        // crosses), then the Pinch ends at the first lift and the Pan at the last
+        const order = log.filter((entry) => !entry.endsWith('change'))
+        const begins = order.slice(0, 2).sort().join(',')
+        const want = 'pan.begin,pinch.begin'
+        if (
+            log.some((entry) => entry.includes('arbitration')) ||
+            begins !== want ||
+            order.slice(2).join(',') !== 'pinch.end,pan.end'
+        )
+            throw new Error(`log ${log.join(',')}`)
+        const last = scales.at(-1) ?? Number.NaN
+        if (!(Math.abs(last - 3) < 1e-9))
+            throw new Error(`final scale ${last}, want 3 (300 px / 100 px)`)
+        // two fingers: each step is half one finger's step (≤ 8 px); after a's
+        // lift the offset follows b alone, by exactly b's own travel (40, then 20):
+        // the lift itself moves nothing (G-2.5)
+        const before = offsets.slice(0, -3)
+        const [afterLift, next, atEnd] = offsets.slice(-3)
+        const lifted = before.at(-1) ?? Number.NaN
+        const twoFinger = before
+            .slice(1)
+            .map((v, i) => Math.abs(v - before[i]!))
+        if (
+            twoFinger.some((d) => d > 8 + 1e-9) ||
+            afterLift !== lifted + 40 ||
+            next !== lifted + 60 ||
+            atEnd !== next
+        )
+            throw new Error(
+                `translation − startTranslation: ${offsets.join(', ')}`
+            )
+        return `${order.join(',')}; scale ${scales.map((v) => v.toFixed(2)).join(' ')}; Pan offset ${lifted} before a's lift, then +40 and +60 with b alone: the lift moves nothing`
+    } finally {
+        pinch.attach(null)
+        pan.attach(null)
+        element.remove()
+    }
+}
+
+/**
+ * GX6 (Chromium, CDP multi-touch, G-4.5): a Rotation follows two fingers
+ * turning a half turn and more, unwrapped across ±π.
+ */
+export async function GX6(): Promise<string> {
+    const element = surface(
+        'position:fixed;left:0;top:0;width:800px;height:600px'
+    )
+    const turns: number[] = []
+    const log: string[] = []
+    const rotation = new Rotation({
+        onBegin: () => void log.push('begin'),
+        onChange: (e) => void turns.push(e.rotation),
+        onEnd: (e) => {
+            turns.push(e.rotation)
+            log.push('end')
+        },
+        onFail: (r) => void log.push(`fail ${r}`),
+        onCancel: (_e, r) => void log.push(`cancel ${r}`),
+    })
+    rotation.attach(element)
+    const center = { x: 400, y: 300 }
+    const at = (id: number, angle: number) => ({
+        id,
+        x: center.x + 100 * Math.cos(angle),
+        y: center.y + 100 * Math.sin(angle),
+    })
+    try {
+        // the fingers start on a horizontal line (b on the left: angle π between them)
+        const steps: {
+            type: 'start' | 'move' | 'end'
+            points: TouchPoint[]
+            t: number
+        }[] = [
+            { type: 'start', points: [at(1, 0)], t: 0 },
+            { type: 'start', points: [at(1, 0), at(2, Math.PI)], t: 8 },
+        ]
+        const n = 18 // 3/4 of a turn in 15° steps
+        for (let i = 1; i <= n; i++) {
+            const turn = (i * Math.PI) / 12
+            steps.push({
+                type: 'move',
+                points: [at(1, turn), at(2, Math.PI + turn)],
+                t: 8 + i * 8,
+            })
+        }
+        steps.push({ type: 'end', points: [], t: 8 + (n + 1) * 8 })
+        await window.aniTouch(steps, Date.now() / 1000)
+        await wait(50)
+        const last = turns.at(-1) ?? Number.NaN
+        const want = (n * Math.PI) / 12
+        if (log[0] !== 'begin' || log.at(-1) !== 'end')
+            throw new Error(`log ${log.join(',')}`)
+        if (!(Math.abs(last - want) < 1e-6))
+            throw new Error(`final rotation ${last}, want ${want}`)
+        for (let i = 1; i < turns.length; i++)
+            if (turns[i]! < turns[i - 1]! - 1e-9)
+                throw new Error(`rotation went back: ${turns.join(', ')}`)
+        return `rotation ${(last / Math.PI).toFixed(3)}π over ${turns.length} events, monotonic across ±π`
+    } finally {
+        rotation.attach(null)
         element.remove()
     }
 }

@@ -24,11 +24,17 @@ import { mountRoot } from './layout_frames'
  * WebKit coarsens `performance.now()` and `event.timeStamp` to 1 ms, so a
  * write made synchronously inside the event can read up to 1 ms before the
  * event's own stamp. A difference within that resolution is a zero latency;
- * anything below it is still an invalid measurement.
+ * anything below it is still an invalid measurement. The two stamps are
+ * floating-point offsets from the time origin, so their difference carries
+ * rounding error (WebKit measured −1.000000000001819): a sub-microsecond
+ * tolerance absorbs it.
  */
 const CLOCK_RESOLUTION_MS = 1
+const FLOAT_TOLERANCE_MS = 1e-6
 function settleClock(latency: number): number {
-    return latency < 0 && latency >= -CLOCK_RESOLUTION_MS ? 0 : latency
+    return latency < 0 && latency >= -CLOCK_RESOLUTION_MS - FLOAT_TOLERANCE_MS
+        ? 0
+        : latency
 }
 
 function StatefulSwitch() {

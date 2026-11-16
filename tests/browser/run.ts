@@ -447,9 +447,10 @@ async function openPage(
         await page.touchscreen.tap(x, y)
     })
     // A multi-touch sequence with its own event times (Chromium, DevTools
-    // protocol). Each step lists the active touch points after it: a point
-    // that appears is pressed, one that disappears is lifted ('end' and
-    // 'cancel' lift every point and carry none).
+    // protocol). 'start' and 'move' list the active points: a new id is
+    // pressed, a listed one moves; a point left out of a 'move' is NOT
+    // lifted. 'end' lifts exactly the points it lists, or every point when it
+    // lists none (probed on Chromium); 'cancel' cancels every point.
     await page.exposeFunction(
         'aniTouch',
         async (
@@ -472,7 +473,7 @@ async function openPage(
                                 ? 'touchEnd'
                                 : 'touchCancel',
                     touchPoints:
-                        step.type === 'end' || step.type === 'cancel'
+                        step.type === 'cancel'
                             ? []
                             : step.points.map((point) => ({
                                   x: point.x,
