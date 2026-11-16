@@ -1,0 +1,24 @@
+✔ CP3-J-001: raising measured and budget together, unapproved, fails against the baseline (1.3145ms)
+✔ unchanged and lowered budgets pass (0.099625ms)
+✔ an approved raise (a changeset with the size budget line) passes; a missing file or line fails (0.244125ms)
+✔ a new entry passes at measured + 3 %; with no baseline every entry is new (0.087125ms)
+✔ a brotli-only raise fails, and so does a gzip-only raise (0.107625ms)
+✔ a removed entry is no ratchet problem here (the measured-set check fails it) (0.059958ms)
+✔ the baseline is read at ANI_SIZE_BASE; an unresolvable ref is an error, never a pass (0.237958ms)
+✔ a baseline file missing at the ref makes every entry new, with a notice (0.061042ms)
+✔ CI without ANI_SIZE_BASE is an error; locally the default is the merge base with origin/main, else HEAD (0.479375ms)
+✔ an unparseable baseline is an error (0.250542ms)
+✔ the real-consumer entries (O4) and the gesture entries (4.A) are budgeted (2.479125ms)
+✔ every entry fits its gzip and brotli budget (9104.584584ms)
+✔ the budgets are measured + 3 % and no higher than the merge base accepted, or an approved raise (ratchet) (96.212458ms)
+ℹ size baseline: bench/size/budget.json does not exist at 492305c411e2050ec1ac07cfc40f412a167015b2; every entry is new (measured + 3 % only)
+✔ a budget raised by hand without an approving changeset line fails the ratchet (0.256291ms)
+✔ mutant: a +4 % injected payload fails the gate; +2 % stays inside the headroom (414.39425ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10040.846542

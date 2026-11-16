@@ -1,0 +1,23 @@
+probe marker devloop_probe_1794813174
+before: packages/gesture/src/index.ts b1f90ca145cc425eb8dc5573f23f9b5760ff1474; packages/react/src/gesture/index.ts 681c73c387ec55ec588513669df9fa1a5f0b68da; dist mtimes 
+chunks with marker before edit:        0
+after edit: GET /ios 200
+chunks with devloop_probe_1794813174_gesture:        0
+chunks with devloop_probe_1794813174_react:        0
+restored: b1f90ca145cc425eb8dc5573f23f9b5760ff1474 681c73c387ec55ec588513669df9fa1a5f0b68da
+dist mtimes after  (unchanged: yes)
+
+== attempt 2 (side-effect marker; attempt 1 used an unused export, which the dev bundle drops)
+dist present: gesture 0 files, react 8 files
+marker devloop_probe_1794813194; before b1f90ca145cc425eb8dc5573f23f9b5760ff1474 681c73c387ec55ec588513669df9fa1a5f0b68da
+after edit: GET /ios 200 (no dist rebuild, no server restart)
+dev output files with devloop_probe_1794813194_gesture: 0
+dev output files with devloop_probe_1794813194_react: 0
+restored: b1f90ca145cc425eb8dc5573f23f9b5760ff1474 681c73c387ec55ec588513669df9fa1a5f0b68da (match: yes)
+
+== attempt 3 (side-effect marker in the leaf modules the chunks carry: Turbopack resolves the index.ts barrels away, so attempts 1-2 edited files absent from the output)
+marker devloop_probe_1794813232; before packages/gesture/src/math.ts ed97fcd5f14b819c61688f2b534d6f23621288e5; packages/react/src/gesture/use_pointer_drag.ts 1b25a7fa118664b1bad9f66d8bdbc763dcb71b1f
+after edit: GET /ios 200 (no dist rebuild, no server restart); served page chunks carrying a marker: 1
+dev output files with devloop_probe_1794813232_gesture: 4
+dev output files with devloop_probe_1794813232_react: 4
+restored: ed97fcd5f14b819c61688f2b534d6f23621288e5 1b25a7fa118664b1bad9f66d8bdbc763dcb71b1f (match: yes)

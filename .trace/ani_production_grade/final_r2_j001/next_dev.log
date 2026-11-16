@@ -1,0 +1,17 @@
+   ▲ Next.js 16.0.7 (Turbopack)
+   - Local:         http://localhost:3420
+   - Network:       http://192.168.0.3:3420
+
+ ✓ Starting...
+[baseline-browser-mapping] The data in this module is over two months old.  To ensure accurate Baseline data, please update: `npm i baseline-browser-mapping@latest -D`
+[MDX] generated files in 30.531332999999904ms
+[MDX] started dev server
+ ✓ Ready in 5.8s
+ ○ Compiling /ios ...
+ GET /ios 200 in 10.3s (compile: 9.2s, render: 1114ms)
+ GET /ios 200 in 57ms (compile: 4ms, render: 53ms)
+ GET /ios 200 in 131ms (compile: 9ms, render: 122ms)
+ GET /ios 200 in 101ms (compile: 8ms, render: 93ms)
+ GET /ios 200 in 703ms (compile: 81ms, render: 622ms)
+[MDX] closing dev server
+[?25h

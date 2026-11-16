@@ -1,10 +1,10 @@
 # 03 — Progress ledger (crash-safe; update after every task/checkpoint)
 
 ## Current state
-- Branch: feat/ani-production-grade @ eb66737 (FINAL r2: merge of feat/ani-pg-p5 @ 5cbd4c8) + the FINAL r2
-  records commit. Earlier: FINAL 136a551 + records 7bbf007 (TRIBUNAL FAIL, final_trial_result.md).
-- Phase: FINAL r2 frozen, self-judged PASS with CP3-J-003 waived by the owner (REL-FF) (final_judgment.md, final_fold_proof.md);
-  CHIEF JUSTICE re-judgment → final_trial_result_r2.md.
+- Branch: feat/ani-production-grade @ 76122e3 (FINAL r3: merge of feat/ani-pg-p5 @ 72466e9) + the FINAL r3
+  records commit. Earlier: FINAL r2 eb66737 + records 8ebbbd6 (TRIBUNAL FAIL, final_trial_result_r2.md). Earlier: FINAL 136a551 + records 7bbf007 (TRIBUNAL FAIL, final_trial_result.md).
+- Phase: FINAL r3 frozen, self-judged PASS with CP3-J-003 waived by the owner (REL-FF) (final_judgment.md, final_fold_proof.md);
+  CHIEF JUSTICE re-judgment → final_trial_result_r3.md.
 - Open by design: O8 device qualification (BLOCK) and REL-1 versions (owner). CP3-J-003 Firefox is waived by the
   owner (REL-FF, 2026-11-16).
 - Nothing pushed or published (G3).
@@ -298,3 +298,13 @@
     - Showcase pill corrected in 5cbd4c8 (drift D12-02).
     - The first r2 tribunal launch was stopped before it reported, so it could be re-briefed with the waiver.
     - FINAL r2 re-merged as eb66737.
+  - FINAL r2 tribunal (final_trial_result_r2.md): **FAIL**.
+    - FINAL-J-001/002 PASS, CP4-J-001 PASS, CP3-J-003 waived.
+    - New: FINAL-R2-J-001 S1. The dev source link lacked gesture, and `test:source-link` failed 2/5.
+  - Fix: 72466e9 (source_link.mjs, CONTRIBUTING), 5/5 (base 3/2).
+    - Dev loop verified on the main tree with `next dev :3420`; the server was stopped afterwards.
+    - Affected checks at 72466e9 green.
+    - `cp_gates.sh` gained `ci_node` (DV-P5-4).
+  - FINAL r3: merge 76122e3.
+    - Records: final_fold_proof_r2.md; drift §13; rubric; final_judgment re-issued.
+    - Next: CHIEF JUSTICE r3.

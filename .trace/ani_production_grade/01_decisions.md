@@ -353,3 +353,23 @@ its rationale. A later decision may only supersede an earlier one by a dated ent
 - Changed: the web showcase pill claimed frame checks "in Chromium, Firefox and WebKit". That contradicted
   ARCH §11 ("Firefox advisory") and now names Chromium and WebKit only (5cbd4c8).
 - If the owner later wants Firefox removed from CI or from the docs, that is a separate change.
+
+### FINAL r2 tribunal (2026-11-16, final_trial_result_r2.md: TRIBUNAL FAIL)
+- **Accepted:**
+  - FINAL-J-001 and FINAL-J-002: PASS on re-judgment, with retention independently reproduced before and after.
+  - CP4-J-001: PASS maintained.
+  - CP3-J-003: closed by the waiver REL-FF; no Firefox result is credited.
+  - O8: still a recorded BLOCK.
+- **FINAL-R2-J-001 (S1) upheld.** It is a 0.C omission inherited from the gesture migration (600a513), not
+  caused by the r2 folds:
+  - `scripts/source_link.mjs` did not source-link `@freestylejs/ani-gesture` or `@freestylejs/ani-react/gesture`;
+  - `scripts/source_link.test.mjs` failed 2/5, and that suite is part of `test:ci`.
+- **Ruling:**
+  - Extend the existing registry: two `SOURCE_ENTRIES`, plus gesture in `SOURCE_PACKAGES`.
+  - Do not narrow the test, and keep production on `dist`.
+  - Update the CONTRIBUTING development loop, including the `'use client'` note for `/gesture`.
+- **Outcome:** 72466e9, merged as 76122e3. The suite is 5/5 (base 3/2, `final_r2_j001/`), and the dev loop was
+  verified on the main tree (`final_r2_j001/devloop.log`).
+- **DV-P5-4, rule now in force:** a gate list must cover every step of `pnpm test:ci`. `cp_gates.sh` gained
+  `ci_node` (test:spec, source-link, bench-layout, browser-harness, release, size). The earlier hand-picked
+  subset is how the omission went unseen from 4.A to FINAL.

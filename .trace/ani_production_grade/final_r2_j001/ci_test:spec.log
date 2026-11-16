@@ -1,0 +1,24 @@
+✔ positive control: the checked-in spec is consistent (652.56525ms)
+✔ the inventory is not trivial (7.136209ms)
+✔ a deleted mapping fails, naming the rule (309.854334ms)
+✔ a missing rows entry fails (243.194375ms)
+✔ a deleted rule leaves its normative unit uncovered (519.254709ms)
+✔ a drifted quote fails, naming the rule (867.43225ms)
+✔ a renamed test title fails, naming the rule (558.57775ms)
+✔ a missing vitest file fails, naming the rule (395.134417ms)
+✔ a missing browser case fails, naming the rule (187.692666ms)
+✔ a browser case that never existed fails (379.803125ms)
+✔ a re-exported browser case is found through the re-export (4.652334ms)
+✔ duplicate and out-of-order ids fail (867.772708ms)
+✔ an empty rule is allowed only when a finding lists it (680.547959ms)
+✔ a quote shorter than 40 characters fails (375.578375ms)
+✔ a finding without a dated ruling fails (253.027792ms)
+✔ a resolved finding whose rule has no rows fails (49.591125ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6632.049125

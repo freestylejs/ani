@@ -2,9 +2,12 @@
 
 - **Target:** Checkpoint FINAL (`p5_plan.md`): 5.A–5.C, the open tribunal folds (CP4-J-001; CP3-J-003), and the
   program's final goal (`00_plan.md` "최종 목표", "Done means"). 5.D is the CHIEF JUSTICE's run over this record.
-- **Line:** `feat/ani-pg-p5` from the CP4 commit 80e2bb4, head **5cbd4c8**. The FINAL r2 commit merges it into
-  `feat/ani-production-grade` as **eb66737**; its tree equals 5cbd4c8 outside `.trace/`. 5b24559 was an earlier
-  r2 merge at 384fe20.
+- **Line:** `feat/ani-pg-p5` from the CP4 commit 80e2bb4, head **72466e9**. The FINAL r3 commit merges it into
+  `feat/ani-production-grade` as **76122e3**; its tree equals 72466e9 outside `.trace/`.
+- **Earlier FINAL r2 merges:** eb66737 at 5cbd4c8, judged in `final_trial_result_r2.md`, and 5b24559 at 384fe20.
+- **Re-issue (FINAL r3).** The r2 tribunal accepted FINAL-J-001 and FINAL-J-002. It found FINAL-R2-J-001 (S1):
+  the dev source link lacked gesture, and `test:source-link` failed 2/5. That fold is 72466e9, with its proof in
+  `final_fold_proof_r2.md`.
 - **Re-issue (FINAL r2).** The first freeze (4ca9052, merged as 136a551; records 7bbf007) got TRIBUNAL FAIL in
   `final_trial_result.md`: FINAL-J-001 (S1), FINAL-J-002 (S3), and CP3-J-003 carried as BLOCK. Both defects are
   folded (2a7ab23, a91c325, 384fe20); the proof is in `final_fold_proof.md`. This file is re-issued for r2. Run 3
@@ -15,8 +18,9 @@
 ## Verdict (self)
 **PASS. CP3-J-003 (Firefox) is closed by the owner's waiver REL-FF (01_decisions), not by evidence.** The
 targets are Chromium and WebKit (the Safari engine). Every 5.A gate exits 0 at
-a91c325 (run 4). After it, 384fe20 changes a README table and 5cbd4c8 a web showcase string; biome and
-spec_check were re-run after both. Drift is 0, the 5.B delta included. Every rubric row passes or is justified. The changesets are
+a91c325 (run 4). The four files changed after it are text and development-config only: a README table, a
+showcase string, `scripts/source_link.mjs` and CONTRIBUTING. At 72466e9, biome, spec_check, every `test:ci`
+node step and the web typecheck were re-run (`final_r2_j001/affected.log`; `final_fold_proof_r2.md` §6). Drift is 0, the 5.B delta included. Every rubric row passes or is justified. The changesets are
 audited (26), and CP4-J-001 (tribunal PASS), FINAL-J-001 and FINAL-J-002 are folded and proven. O8 device qualification stays BLOCK (recorded, not claimed).
 REL-1 stays the owner's decision (config unchanged).
 
@@ -36,6 +40,7 @@ REL-1 stays the owner's decision (config unchanged).
 | packed-artifact + size + release node tests (Node 24 + engines floor) | p5a_gate_node_tests.log | PASS: 64/64 (new: `retention_key`, §9.5 FINAL-J-001) |
 | bench node tests (size ratchet, perf rules) | p5a_gate_node_bench.log | PASS: 28/28 |
 | typecheck: every package, tests/browser, bench/layout | p5a_gate_typecheck.log | PASS |
+| every node step of `pnpm test:ci` at 72466e9: test:spec, source-link, bench-layout, browser-harness, release, size (DV-P5-4) | `final_r2_j001/affected.log`, `final_r2_j001/ci_*.log` | PASS: 16, 5, 169, 11, 25, 15. `test:source-link` was not in the gate list before FINAL-R2-J-001: base 3/2, fix 5/5 |
 | typecheck full, uncached, incl. web's own TS after `fumadocs-mdx` + `next typegen`, bench/perf | p5a_gate_typecheck_full.log | PASS: turbo 13/13 (run 2's web TS2339 did not reproduce: `p5a_r2/summary.txt`) |
 | whole-tree biome | p5a_gate_biome.log | PASS: 672 files (run 2's unformatted test → d812869) |
 | spec_check + negative controls | p5a_gate_spec.log | PASS: 279 rules, 279 mapped; controls 16/16 |
@@ -78,6 +83,7 @@ REL-1 stays the owner's decision (config unchanged).
 | CP4-J-001 (S1) | (1) the quick start uses the supported factory and registers its card before take; (2) the exact example typechecks and its gesture-to-drive path executes; (3) the records name the corrected revision; (5) affected checks green, frozen atomically | 638f609 `packages/gesture/README.md` quick start + `packages/react/src/gesture/__tests__/readme_quickstart.test.ts` (reads the README block, transpiles and runs it: take on press, move, release to landing, cancel, teardown unregisters); `cp4_fix_J001.log` (snippet tsc exit 0; old snippet TS2559 control; 3/3, react18 11/11); revision named here; 5.A runs 3 and 4 green | PASS |
 | FINAL-J-001 (S1) | (1) correction at §9.5's boundaries; (2) regression failing on the freeze, passing on the fix, group retained; (3) R6, held-size, nightly, browser/soak pass; (5) gates at the corrected revision | a91c325 (`scope.ts` purge in `releaseDeparted`/`releaseScratch`; ARCH §9.5 clause; rows §9.5-01/02). Two tiers: `layout_soak:KEY_RESTORE` and `tests/release/retention_key.test.ts` (base and mutant FAIL 10/10, fix 0; controls 0). N-R6 6/6, 71 rows, nightly 76/0, C+W `layout:*`/`layout_seq:*`/`layout_drive:*`; run 4 | PASS (`final_fold_proof.md` §2–§4, §6) |
 | FINAL-J-002 (S3) | (4) reconciled release note | 2a7ab23 `layout-sequence-findings.md:16`, mapped to ARCH `:950`; `p5b_drift_matrix.md` §12 | PASS (`final_fold_proof.md` §5) |
+| FINAL-R2-J-001 (S1) | `final_trial_result_r2.md` entry criteria 1–6: atomic correction; the unchanged suite 5/5; both entries in the alias maps and gesture in `transpilePackages`; production and manifest checks pass; records; the earlier folds still hold | 72466e9 (`source_link.mjs`, CONTRIBUTING). `source_link_base.log` 3/2 → `source_link_fix.log` 5/5, incl. "next build keeps dist" and "no published manifest points at src". Dev loop on the main tree: `devloop.log`. Test:release 25/25 (retention), drift §13 | PASS (`final_fold_proof_r2.md`) |
 | CP3-J-003 (S2) | (4) Firefox baseline + FF1/FF2 mutation/restoration evidence | Not run; it cannot be produced on this host (`cp3_fix_J003_firefox_probe.log`). Owner decision REL-FF (2026-11-16) removes Firefox from the target set | **WAIVED (owner, REL-FF)**: closed without evidence; no Firefox claim is made |
 
 ## FINAL gate
@@ -89,7 +95,7 @@ REL-1 stays the owner's decision (config unchanged).
 | rubric PASS | PASS |
 | changesets audited | PASS |
 | `final_judgment.md` | this file |
-| atomic commits | P5: `git log --oneline 80e2bb4..5cbd4c8` (each commit one concern; merges of p5n carry no edits) |
+| atomic commits | P5: `git log --oneline 80e2bb4..72466e9` (each commit one concern; merges of p5n carry no edits) |
 | `03_progress.md` final state; open items O8, REL-1 | updated with the FINAL commit |
 
 ## "Done means" (00_plan)
@@ -107,6 +113,9 @@ REL-1 stays the owner's decision (config unchanged).
 - **DV-P5-3:** R6 added a data structure that holds participants without a §9.5 ownership check, and no gate
   covered its lifecycle; the tribunal found it (FINAL-J-001). Rule now in force (01_decisions "FINAL tribunal"):
   a new engine structure that holds participants gets the §9.5 ownership check at review.
+- **DV-P5-4:** the gate script `cp_gates.sh` ran a hand-picked subset of the node steps of `test:ci`, which
+  omitted `test:source-link`. The gesture migration's source-link omission therefore went unseen from 4.A to
+  the FINAL r2 tribunal (FINAL-R2-J-001). `cp_gates.sh` now runs every node step of `test:ci` (`ci_node`).
 - **Risk:** `rect_model.ts` defaults `transform-origin` to `0 0`, where CSS uses `50% 50%`. The default is documented and 19 test files depend on it. That is why plain-div runs hid the R9 defect. Origin-sensitive rows set the origin explicitly (kept_compose runs both). It also models inline `matrix()` transforms only on opt-in (J32B-R).
 - **Risk:** `frameJump` credits a parent-frame jump only to a parent that changed size in place. A centred parent whose box moves takes path 3, which restarts continuously (invariant 5's exception) instead of keeping the track. This is accepted, and stated in §5.7.
 - **Environment:** ani-web `pnpm build` cannot run in a linked worktree (Turbopack: `node_modules` symlink out of the root). Web is typechecked, not built, by the gates. Wall-clock proxies are advisory (G4).

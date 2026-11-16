@@ -27,4 +27,6 @@ run typecheck 'for p in core layout gesture react; do [ -d packages/$p ] || cont
 # the whole tree, not only changed files (scope.ts import order slipped past the changed-file lint)
 run biome 'node_modules/.bin/biome check --diagnostic-level=error .'
 run node_tests 'node --test tests/release/*.test.ts tests/browser/bundle.test.ts bench/size/size.test.ts'
+# FINAL-R2-J-001: every node step of `pnpm test:ci` (the gate list had missed test:source-link)
+run ci_node 'pnpm -s test:spec && pnpm -s test:source-link && pnpm -s test:bench-layout && pnpm -s test:browser-harness && pnpm -s test:release && pnpm -s test:size'
 run tree 'git status --short | grep -v "^?? node_modules$" | grep -v "^?? .trace/" | grep -v "^ M .trace/" | grep -v "next-env.d.ts"; true'

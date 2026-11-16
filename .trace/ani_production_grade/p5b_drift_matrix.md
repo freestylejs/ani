@@ -374,3 +374,12 @@ Section 10's P5B-15 row ("drafted, not applied") was applied by the director in 
 | 6 | `packages/web/src/components/layout_showcase.tsx:732` | "every frame checked in Chromium, Firefox and WebKit" | ARCH §11 frame scoring: "Chromium and WebKit; Firefox advisory"; REL-FF → D12-02 (S3, Doc stale) | resolved: 5cbd4c8 |
 
 Drift after §12: 0.
+
+## 13. Delta for FINAL-R2-J-001 (72466e9)
+| # | Document:line | Claim | Evidence | Result |
+|---|---|---|---|---|
+| 1 | `CONTRIBUTING.md` "Development loop" | `next dev` links core, gesture, layout and react (every subpath the app imports) to `packages/*/src` | `scripts/source_link.mjs` `SOURCE_ENTRIES`/`SOURCE_PACKAGES`; `source_link.test.mjs` 5/5; `final_r2_j001/devloop.log` | match (before 72466e9: Code stale, S1 = FINAL-R2-J-001) |
+| 2 | `CONTRIBUTING.md` `'use client'` note | `dist/layout.js` and `dist/gesture.js` carry the banner and the sources do not; import both from client components | `packages/react/tsup.config.ts:36-38` (every non-index entry); `dist/gesture.js` begins `'use client';`; the 6 web importers of `/gesture` are `'use client'` | match |
+| 3 | `scripts/source_link.mjs` doc comment | subpath keys mirror each `exports` map (gesture: `.` only) | `packages/gesture/package.json` `exports` | match |
+
+Drift after §13: 0.
