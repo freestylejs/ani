@@ -8,7 +8,13 @@ import test from 'node:test'
 import { readBaseline, runGit } from './baseline.ts'
 import { type Budget, entryFor, evaluate, ratchetProblems } from './budget.ts'
 import { injected } from './check.ts'
-import { measure, REPO_ROOT, SCENARIOS, type Size } from './measure.ts'
+import {
+    bundleText,
+    measure,
+    REPO_ROOT,
+    SCENARIOS,
+    type Size,
+} from './measure.ts'
 
 const budget = JSON.parse(
     readFileSync(join(REPO_ROOT, 'bench/size/budget.json'), 'utf8')
@@ -32,6 +38,7 @@ test('the real-consumer entries (O4) and the gesture entries (4.A) are budgeted'
         'core-raf-minimal',
         'everything',
         'gesture',
+        'gesture-pan',
         'layout',
         'react-gesture',
         'react-layout',
@@ -40,6 +47,19 @@ test('the real-consumer entries (O4) and the gesture entries (4.A) are budgeted'
         Object.keys(budget).sort(),
         SCENARIOS.map((s) => s.name).sort()
     )
+})
+
+test('a Pan-only consumer bundles no other recognizer (G-11.2, sideEffects: false)', async () => {
+    const pan = SCENARIOS.find((s) => s.name === 'gesture-pan')
+    assert.ok(pan)
+    const text = await bundleText(pan)
+    // option-validation text that only Tap and LongPress carry survives minification
+    assert.doesNotMatch(text, /onRecognize must be a function/)
+    assert.doesNotMatch(text, /native must be 'suppress' or 'keep'/)
+    // the full entry does carry them, so the probe is live
+    const all = SCENARIOS.find((s) => s.name === 'gesture')
+    assert.ok(all)
+    assert.match(await bundleText(all), /native must be 'suppress' or 'keep'/)
 })
 
 test('every entry fits its gzip and brotli budget', async () => {

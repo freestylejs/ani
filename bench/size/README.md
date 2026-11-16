@@ -2,11 +2,12 @@
 
 Decision O4: size gates real consumer bundles, ratchet-only.
 
-Seven entries (`measure.ts`): `core-raf-minimal` (`ani`, `rafTimeline`), `layout`
+Eight entries (`measure.ts`): `core-raf-minimal` (`ani`, `rafTimeline`), `layout`
 (`createLayoutGroup`, `createPresence`), `react-layout` (`@freestylejs/ani-react/layout`),
-`adapter-react` (`useAni`, `useTimeline`), `gesture` (`createPointerSession`,
-`createVelocityEstimator`), `react-gesture` (`@freestylejs/ani-react/gesture`) and `everything`
-(core, layout and react/layout).
+`adapter-react` (`useAni`, `useTimeline`), `gesture-pan` (a Pan-only consumer), `gesture` (`Pan`,
+`Tap`, `LongPress`, `PointerTracker` and the kinematics), `react-gesture` (`usePan`, `useTap`,
+`useLongPress`) and `everything` (core, layout and react/layout). `size.test.ts` also checks that
+the Pan-only bundle carries no other recognizer (gesture ARCHITECTURE G-11.2).
 Each is bundled by esbuild from the built packages (`pnpm build` first), minified, browser
 platform, the production condition (no `development`), React external. gzip (level 9) and
 brotli (quality 11) are measured; both must fit the entry's budget in `budget.json`.
