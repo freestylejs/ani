@@ -15,7 +15,7 @@ import { NativeUiGuard } from './native_guard'
 import {
     elementPath,
     kindOf,
-    movesOf,
+    MoveSampler,
     type PointerEnd,
     PointerRecord,
     sampleOf,
@@ -51,6 +51,8 @@ const COPY = Object.freeze({ version: PACKAGE_VERSION })
 export class TrackerCore {
     private sink: ArenaSink | null = null
     private readonly pointers = new Map<number, PointerRecord>()
+    /** The reused sample buffers of `pointermove` (G-11.2). */
+    private readonly moves = new MoveSampler()
     private retained = 0
     private readonly clicks: ClickCanceller
     readonly nativeUi: NativeUiGuard
@@ -176,22 +178,29 @@ export class TrackerCore {
         Dispatch.run(() => this.down(event))
     }
 
+    /** The hot path (G-11.2): no closure, no sample array; see {@link MoveSampler}. */
     private readonly onMove = (event: PointerEvent): void => {
+        Dispatch.call(this.move, this, event)
+    }
+
+    private move(event: PointerEvent): void {
         const record = this.pointers.get(event.pointerId)
         if (!record) return
         if (record.kind === 'mouse' && event.buttons === 0) return
-        Dispatch.run(() => {
-            const samples = movesOf(event)
-            if (!samples) {
-                this.end(record, 'input', null)
-                return
-            }
+        const samples = this.moves.take(event)
+        if (!samples) {
+            this.end(record, 'input', null)
+            return
+        }
+        try {
             const last = samples[samples.length - 1]!
             record.x = last.x
             record.y = last.y
             record.time = last.time
             this.sink?.move(record, samples)
-        })
+        } finally {
+            this.moves.release()
+        }
     }
 
     private readonly onUp = (event: PointerEvent): void => {

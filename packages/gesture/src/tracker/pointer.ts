@@ -69,31 +69,96 @@ export function sampleOf(event: PointerEvent): PointerSample | null {
     return finite(x, y, time) ? { x, y, time } : null
 }
 
-/**
- * The position samples of a `pointermove`: its coalesced events (when the
- * browser provides them), then the dispatched event itself, which is the
- * pointer's position (G-2.4). Coalesced samples later than the dispatched
- * event are dropped. `null` means unusable input (a non-finite value).
- */
-export function movesOf(event: PointerEvent): PointerSample[] | null {
-    const dispatched = sampleOf(event)
-    if (!dispatched) return null
-    const samples: PointerSample[] = []
-    let coalesced: readonly PointerEvent[] = []
+/** A position sample the move buffers rewrite in place. */
+interface SampleSlot {
+    x: number
+    y: number
+    time: number
+}
+
+const NO_COALESCED: readonly PointerEvent[] = Object.freeze([])
+
+/** The coalesced events of `event`, feature-detected; a throwing capability reads as none. */
+function coalescedOf(event: PointerEvent): readonly PointerEvent[] {
     try {
-        coalesced = event.getCoalescedEvents?.() ?? []
+        return event.getCoalescedEvents?.() ?? NO_COALESCED
     } catch {
-        coalesced = []
+        return NO_COALESCED
     }
-    for (const c of coalesced) {
-        if (c.pointerId !== event.pointerId) continue
-        const sample = sampleOf(c)
-        if (!sample) return null
-        if (sample.time > dispatched.time) continue
-        samples.push(sample)
+}
+
+/**
+ * The position samples of `pointermove`s (G-2.4): an event's coalesced events
+ * of the same pointer (when the browser provides them), then the dispatched
+ * event itself, which is the pointer's position. Coalesced samples later than
+ * the dispatched event are dropped; a non-finite value makes the whole event
+ * unusable.
+ *
+ * The samples are written in place into arrays allocated once per sample
+ * count and delivery depth, so a move allocates nothing but the browser's
+ * coalesced array (G-11.2, "Hot path"). An array returned by {@link take} is
+ * valid until the matching {@link release}: a recognizer reads it during the
+ * delivery and never keeps it. A move delivered from inside another move's
+ * handlers gets buffers of its own depth.
+ */
+export class MoveSampler {
+    /** `buffers[depth][count]`: an array of exactly `count` slots. */
+    private readonly buffers: SampleSlot[][][] = []
+    private depth = 0
+
+    /**
+     * The samples of `event`, oldest first, or `null` when it is unusable (a
+     * non-finite value). A non-null result is paired with {@link release}.
+     */
+    take(event: PointerEvent): readonly PointerSample[] | null {
+        const { clientX: x, clientY: y, timeStamp: time, pointerId } = event
+        if (!finite(x, y, time)) return null
+        const coalesced = coalescedOf(event)
+        let count = 1
+        for (let i = 0; i < coalesced.length; i++) {
+            const c = coalesced[i]!
+            if (c.pointerId !== pointerId) continue
+            if (!finite(c.clientX, c.clientY, c.timeStamp)) return null
+            if (c.timeStamp <= time) count += 1
+        }
+        const samples = this.buffer(count)
+        let n = 0
+        for (let i = 0; i < coalesced.length; i++) {
+            const c = coalesced[i]!
+            if (c.pointerId !== pointerId || c.timeStamp > time) continue
+            const slot = samples[n++]!
+            slot.x = c.clientX
+            slot.y = c.clientY
+            slot.time = c.timeStamp
+        }
+        const last = samples[n]!
+        last.x = x
+        last.y = y
+        last.time = time
+        this.depth += 1
+        return samples
     }
-    samples.push(dispatched)
-    return samples
+
+    /** Ends the delivery of the samples the last {@link take} returned. */
+    release(): void {
+        this.depth -= 1
+    }
+
+    private buffer(count: number): SampleSlot[] {
+        let byCount = this.buffers[this.depth]
+        if (!byCount) {
+            byCount = []
+            this.buffers[this.depth] = byCount
+        }
+        let samples = byCount[count]
+        if (!samples) {
+            samples = []
+            for (let i = 0; i < count; i++)
+                samples.push({ x: 0, y: 0, time: 0 })
+            byCount[count] = samples
+        }
+        return samples
+    }
 }
 
 /** The elements of an event's composed path, innermost first. */

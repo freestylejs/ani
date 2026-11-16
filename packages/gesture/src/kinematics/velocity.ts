@@ -19,6 +19,11 @@
  *
  * The three constants are provisional until a real 60 Hz touch drag is
  * recorded (ARCHITECTURE.md §12).
+ *
+ * The package's own histories are {@link SampleRing}s: fixed typed storage, so
+ * recording a sample allocates nothing (G-11.2, "Hot path"). The array helpers
+ * below apply the same rules to a caller's array (the public
+ * {@link recordSample} and {@link sampleVelocity}).
  */
 import type { Point, Velocity } from '../types'
 
@@ -66,27 +71,42 @@ export function recordTimed<T extends Timed>(samples: T[], sample: T): void {
     if (drop > 0) samples.splice(0, drop)
 }
 
+/** A time-ordered history, oldest first: an array of samples or a {@link SampleRing}. */
+interface TimeSeries {
+    readonly length: number
+    timeAt(index: number): number
+}
+
 /**
  * The index of the sample the newest one is measured against, or −1 when the
- * contract reads 0 (window first, then the fallback).
+ * contract reads 0 (window first, then the fallback). The one implementation
+ * of the window and fallback rules, for arrays and rings alike.
  */
-export function baseIndex(samples: readonly Timed[]): number {
-    const newest = samples.length - 1
+function windowBase(series: TimeSeries): number {
+    const newest = series.length - 1
     if (newest < 1) return -1
-    const now = samples[newest]!.time
+    const now = series.timeAt(newest)
     let windowed = -1
     let nearest = -1
     for (let i = newest - 1; i >= 0; i--) {
-        const span = now - samples[i]!.time
+        const span = now - series.timeAt(i)
         if (span < VELOCITY_MIN_SPAN_MS) continue
         if (nearest < 0) nearest = i
         if (span > VELOCITY_WINDOW_MS) break
         windowed = i
     }
     if (windowed >= 0) return windowed
-    if (nearest >= 0 && now - samples[nearest]!.time <= VELOCITY_FALLBACK_MS)
+    if (nearest >= 0 && now - series.timeAt(nearest) <= VELOCITY_FALLBACK_MS)
         return nearest
     return -1
+}
+
+/** {@link windowBase} of an array of timed samples. */
+export function baseIndex(samples: readonly Timed[]): number {
+    return windowBase({
+        length: samples.length,
+        timeAt: (index) => samples[index]!.time,
+    })
 }
 
 /** Appends a position sample (non-finite coordinates are ignored). */
@@ -108,11 +128,132 @@ export function sampleVelocity(samples: readonly PointerSample[]): Velocity {
     return { x: (last.x - first.x) / seconds, y: (last.y - first.y) / seconds }
 }
 
-/** Shifts every sample by `delta` in place (re-anchoring, G-2.5). */
-export function shiftSamples(samples: PointerSample[], delta: Point): void {
-    for (let i = 0; i < samples.length; i++) {
-        const s = samples[i]!
-        samples[i] = { x: s.x + delta.x, y: s.y + delta.y, time: s.time }
+/**
+ * A fixed-capacity sample history under the contract's rules (G-6.1), the
+ * package's own storage (G-11.2, "Hot path"): {@link VELOCITY_MAX_SAMPLES}
+ * positions and times in typed arrays, oldest first from `head`. Recording,
+ * shifting and reading a rate allocate nothing; only {@link velocity} returns
+ * a new {@link Velocity}. A scalar history (scale, angle) uses `x` alone.
+ *
+ * It keeps exactly what {@link recordSample} keeps in an array: a non-finite
+ * sample is ignored; an equal time replaces the newest; an older time is a
+ * clock discontinuity that forgets the speed and keeps the new position;
+ * samples older than {@link VELOCITY_FALLBACK_MS} before the newest are
+ * dropped, always keeping the newest; at capacity the oldest goes.
+ */
+export class SampleRing implements TimeSeries {
+    private readonly xs = new Float64Array(VELOCITY_MAX_SAMPLES)
+    private readonly ys = new Float64Array(VELOCITY_MAX_SAMPLES)
+    private readonly times = new Float64Array(VELOCITY_MAX_SAMPLES)
+    /** The slot of the oldest sample. */
+    private head = 0
+    private count = 0
+
+    /** The number of samples kept. */
+    get length(): number {
+        return this.count
+    }
+
+    /** The slot of the `index`-th sample, oldest first. */
+    private slot(index: number): number {
+        const slot = this.head + index
+        return slot < VELOCITY_MAX_SAMPLES ? slot : slot - VELOCITY_MAX_SAMPLES
+    }
+
+    timeAt(index: number): number {
+        return this.times[this.slot(index)]!
+    }
+
+    xAt(index: number): number {
+        return this.xs[this.slot(index)]!
+    }
+
+    yAt(index: number): number {
+        return this.ys[this.slot(index)]!
+    }
+
+    /** Forgets every sample. */
+    clear(): void {
+        this.head = 0
+        this.count = 0
+    }
+
+    /** Records one sample under the contract's rules (see the class comment). */
+    record(x: number, y: number, time: number): void {
+        if (
+            !Number.isFinite(x) ||
+            !Number.isFinite(y) ||
+            !Number.isFinite(time)
+        )
+            return
+        if (this.count > 0) {
+            const newest = this.slot(this.count - 1)
+            const last = this.times[newest]!
+            if (time === last) {
+                this.xs[newest] = x
+                this.ys[newest] = y
+                return
+            }
+            if (time < last) this.clear()
+        }
+        if (this.count === VELOCITY_MAX_SAMPLES) this.dropOldest()
+        const slot = this.slot(this.count)
+        this.xs[slot] = x
+        this.ys[slot] = y
+        this.times[slot] = time
+        this.count += 1
+        // times rise strictly, so the stale samples are the oldest ones
+        while (
+            this.count > 1 &&
+            this.times[this.head]! < time - VELOCITY_FALLBACK_MS
+        )
+            this.dropOldest()
+    }
+
+    private dropOldest(): void {
+        this.head = this.slot(1)
+        this.count -= 1
+    }
+
+    /** Moves every kept position by (`dx`, `dy`) in place (re-anchoring, G-2.5). */
+    shift(dx: number, dy: number): void {
+        for (let i = 0; i < this.count; i++) {
+            const slot = this.slot(i)
+            this.xs[slot] = this.xs[slot]! + dx
+            this.ys[slot] = this.ys[slot]! + dy
+        }
+    }
+
+    /**
+     * Whether the history is empty or its newest sample is more than
+     * {@link VELOCITY_FALLBACK_MS} before `now`: a stopped pointer, which
+     * reads 0.
+     */
+    isStaleAt(now: number): boolean {
+        return (
+            this.count === 0 ||
+            now - this.timeAt(this.count - 1) > VELOCITY_FALLBACK_MS
+        )
+    }
+
+    /** The `x` rate per second (a scalar history's rate); 0 when the contract reads 0. */
+    rateX(): number {
+        const base = windowBase(this)
+        return base < 0 ? 0 : this.rate(this.xs, base)
+    }
+
+    /** The velocity in px/s under the contract ({@link sampleVelocity}). */
+    velocity(): Velocity {
+        const base = windowBase(this)
+        if (base < 0) return ZERO
+        return { x: this.rate(this.xs, base), y: this.rate(this.ys, base) }
+    }
+
+    /** The mean rate per second of `values` from the `base`-th sample to the newest. */
+    private rate(values: Float64Array, base: number): number {
+        const newest = this.count - 1
+        const seconds = (this.timeAt(newest) - this.timeAt(base)) / 1000
+        return (values[this.slot(newest)]! - values[this.slot(base)]!) / seconds
     }
 }
 
@@ -129,22 +270,28 @@ export interface VelocityEstimator {
 }
 
 class SampleHistory implements VelocityEstimator {
-    private readonly samples: PointerSample[] = []
+    private readonly ring = new SampleRing()
 
     get last(): PointerSample | null {
-        return this.samples[this.samples.length - 1] ?? null
+        const newest = this.ring.length - 1
+        if (newest < 0) return null
+        return {
+            x: this.ring.xAt(newest),
+            y: this.ring.yAt(newest),
+            time: this.ring.timeAt(newest),
+        }
     }
 
     add(sample: PointerSample): void {
-        recordSample(this.samples, sample)
+        this.ring.record(sample.x, sample.y, sample.time)
     }
 
     reset(): void {
-        this.samples.length = 0
+        this.ring.clear()
     }
 
     velocity(): Velocity {
-        return sampleVelocity(this.samples)
+        return this.ring.velocity()
     }
 }
 

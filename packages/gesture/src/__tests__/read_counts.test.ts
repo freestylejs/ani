@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
- * The hot path reads nothing (G-9.1 "allocation and read count", the unit part):
- * a live press costs no `getComputedStyle` and no layout read per event. An
- * allocation count is not practical in a unit test; the browser tier holds it.
+ * The hot path reads and writes nothing (G-9.1 "allocation and read count",
+ * G-11.2 "Hot path", the unit part): a live press costs no `getComputedStyle`,
+ * no layout read and no DOM write per event. Its allocation is counted in
+ * `hot_path.test.ts`.
  */
 import { describe, expect, it, vi } from 'vitest'
 import { LongPress, Pan, Tap } from '../index'
@@ -60,6 +61,18 @@ function spies() {
         for (const s of layout) s.mockClear()
     }
     return { style, layoutCalls, reset }
+}
+
+/** Every DOM write under the document: attributes (style too), children, text. */
+function writes(): MutationObserver {
+    const observer = new MutationObserver(() => undefined)
+    observer.observe(document, {
+        subtree: true,
+        attributes: true,
+        childList: true,
+        characterData: true,
+    })
+    return observer
 }
 
 function setup() {
@@ -120,6 +133,24 @@ describe('a live press reads no style and no layout (G-5.4, G-9.1)', () => {
         window.dispatchEvent(new Event('blur'))
         expect(read.style).not.toHaveBeenCalled()
         expect(read.layoutCalls()).toBe(0)
+    })
+
+    it('a press writes nothing to the DOM, from the down to the up', () => {
+        const { child, el, log } = setup()
+        const dom = writes()
+        const f = new Finger('touch')
+        f.down(child, 100, 100, 0)
+        for (let i = 1; i <= 30; i++) {
+            f.move(child, 100 + i * 3, 100, i * 8)
+            expect(dom.takeRecords()).toEqual([])
+        }
+        f.up(child, 200, 100, 248)
+        expect(log.length).toBeGreaterThan(10)
+        expect(dom.takeRecords()).toEqual([])
+        // control: the observer sees a style write
+        el.style.touchAction = 'pan-y'
+        expect(dom.takeRecords()).toHaveLength(1)
+        dom.disconnect()
     })
 
     it('the spies see a read when there is one (control)', () => {

@@ -6,7 +6,6 @@ import {
     recordSample,
     recordTimed,
     sampleVelocity,
-    shiftSamples,
     VELOCITY_FALLBACK_MS,
     VELOCITY_MAX_SAMPLES,
     VELOCITY_MIN_SPAN_MS,
@@ -210,17 +209,6 @@ describe('sample rules: equal time, older time, non-finite', () => {
         const timed = [{ time: 0 }]
         recordTimed(timed, { time: Number.NaN })
         expect(timed).toEqual([{ time: 0 }])
-    })
-
-    it('shiftSamples moves positions in place and leaves times (re-anchoring, G-2.5)', () => {
-        const samples = history([at(0, 0), at(16, 16)])
-        const before = sampleVelocity(samples)
-        shiftSamples(samples, { x: 100, y: -5 })
-        expect(samples).toEqual([
-            { x: 100, y: -5, time: 0 },
-            { x: 116, y: -5, time: 16 },
-        ])
-        expect(sampleVelocity(samples).x).toBeCloseTo(before.x, 9)
     })
 
     it('an estimator wraps the same rules and resets to an empty history', () => {

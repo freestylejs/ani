@@ -16,6 +16,8 @@ export interface LongPressOptions extends RecognizerOptions<GestureEvent> { dura
 class Pan
   constructor(options: PanOptions = {})
 export interface PanOptions extends RecognizerOptions<GestureEvent> { axis?: 'x' | 'y' | null slop?: Slop maxPointers?: number }
+class Pinch
+  constructor(options: PinchOptions = {})
 export interface PinchEvent extends GestureEvent { readonly scale: number readonly startScale: number readonly scaleVelocity: number readonly focal: Point }
 export interface PinchOptions extends RecognizerOptions<PinchEvent> { slop?: number }
 export interface Point { readonly x: number readonly y: number }
@@ -33,6 +35,8 @@ class Recognizer
 export interface RecognizerOptions<E> { enabled?: boolean simultaneousWith?: readonly AnyRecognizer[] requireFailureOf?: readonly AnyRecognizer[] shouldReceive?(target: Element): boolean touchAction?: false onPress?(event: E): void onBegin?(event: E): void onChange?(event: E): void onEnd?(event: E): void onCancel?(event: E, reason: CancelReason): void onFail?(reason: FailReason): void }
 export type RecognizerState = | 'possible' | 'began' | 'changed' | 'ended' | 'cancelled' | 'failed' | 'recognized'
 function recordSample(samples: PointerSample[], sample: PointerSample): void
+class Rotation
+  constructor(options: RotationOptions = {})
 export interface RotationEvent extends GestureEvent { readonly rotation: number readonly startRotation: number readonly rotationVelocity: number readonly focal: Point }
 export interface RotationOptions extends RecognizerOptions<RotationEvent> { slop?: number }
 function rubberBand(distance: number, limit: number): number

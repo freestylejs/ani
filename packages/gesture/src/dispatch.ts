@@ -1,12 +1,26 @@
 /**
  * Handler isolation (G-3.2). Every entry into the package (a DOM listener, a
- * timer, a public method) runs inside {@link Dispatch.run}; every user handler
- * runs inside {@link Dispatch.isolate}. A throwing handler does not stop the
- * other recognizers' events or terminals: its error is kept, and the first one
- * is rethrown when the outermost entry returns, so the host reports it.
+ * timer, a public method) runs inside {@link Dispatch.run} or
+ * {@link Dispatch.call}; every user handler runs inside
+ * {@link Dispatch.isolate} or {@link Dispatch.call}. A throwing handler does
+ * not stop the other recognizers' events or terminals: its error is kept, and
+ * the first one is rethrown when the outermost entry returns, so the host
+ * reports it.
+ *
+ * {@link Dispatch.call} takes the function, its `this` and its argument
+ * rather than a closure, so the pointermove path allocates nothing for
+ * isolation (G-11.2, "Hot path").
  */
 let depth = 0
 let first: { error: unknown } | null = null
+
+/** Outside every entry, rethrows the first kept error. */
+function settle(): void {
+    if (depth > 0 || !first) return
+    const { error } = first
+    first = null
+    throw error
+}
 
 export const Dispatch = {
     run<T>(entry: () => T): T {
@@ -20,30 +34,36 @@ export const Dispatch = {
         } finally {
             depth -= 1
         }
-        if (depth === 0 && first) {
-            const { error } = first
-            first = null
-            throw error
-        }
+        settle()
         return result
     },
 
     /** Runs `handler`; returns whether it threw (the error is kept for {@link run}). */
     isolate(handler: () => void): boolean {
-        if (depth === 0) {
-            // Outside any entry: still keep the remaining work going, then rethrow.
-            let threw = false
-            Dispatch.run(() => {
-                threw = Dispatch.isolate(handler)
-            })
-            return threw
-        }
+        return Dispatch.call(handler, undefined, undefined)
+    },
+
+    /**
+     * Calls `fn` (when there is one) on `self` with `arg`, isolated; returns
+     * whether it threw. Outside every entry it is the entry: the error is
+     * rethrown once the call is done.
+     */
+    call<S, A>(
+        fn: ((this: S, arg: A) => void) | undefined,
+        self: S,
+        arg: A
+    ): boolean {
+        depth += 1
+        let threw = false
         try {
-            handler()
-            return false
+            fn?.call(self, arg)
         } catch (error) {
             first ??= { error }
-            return true
+            threw = true
+        } finally {
+            depth -= 1
         }
+        settle()
+        return threw
     },
 }

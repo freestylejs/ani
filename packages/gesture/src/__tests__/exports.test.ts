@@ -86,8 +86,10 @@ describe('public surface (G-11.2)', () => {
             'DECELERATION_NORMAL',
             'LongPress',
             'Pan',
+            'Pinch',
             'PointerTracker',
             'Recognizer',
+            'Rotation',
             'Tap',
             'VELOCITY_FALLBACK_MS',
             'VELOCITY_MAX_SAMPLES',
@@ -106,8 +108,6 @@ describe('public surface (G-11.2)', () => {
     })
 
     it('names, kinds, class members and type declarations match the committed snapshot', async () => {
-        await expect(surface()).toMatchFileSnapshot(
-            './surface/exports.txt'
-        )
+        await expect(surface()).toMatchFileSnapshot('./surface/exports.txt')
     })
 })

@@ -8,13 +8,7 @@
 import { type ArenaMember, GestureArena } from '../arena/arena'
 import { Dispatch } from '../dispatch'
 import { relationCycle } from '../errors'
-import {
-    type PointerSample,
-    recordSample,
-    sampleVelocity,
-    shiftSamples,
-    VELOCITY_FALLBACK_MS,
-} from '../kinematics/velocity'
+import { type PointerSample, SampleRing } from '../kinematics/velocity'
 import { type LeaseMember, TouchActionLease } from '../lease/lease'
 import type { TouchActionNeed } from '../lease/touch_action'
 import type { PointerEnd, TrackedPointer } from '../tracker/pointer'
@@ -39,6 +33,9 @@ export type RecognizerState =
     | 'recognized'
 
 const ZERO: Point = Object.freeze({ x: 0, y: 0 })
+
+/** The live handlers {@link RecognizerCore} emits through. */
+type LiveHandler = 'onPress' | 'onBegin' | 'onChange'
 
 interface PointerState {
     readonly pointer: TrackedPointer
@@ -92,8 +89,13 @@ export abstract class RecognizerCore<
     protected startTranslation: Point = ZERO
     protected lastTime = 0
     /** The newest recorded centroid: an event built after the last pointer left reports it. */
-    private lastPoint: Point = ZERO
-    private readonly history: PointerSample[] = []
+    private lastX = 0
+    private lastY = 0
+    /** The centroid {@link measureCentroid} computed last (scratch, never exposed). */
+    private centroidX = 0
+    private centroidY = 0
+    /** The centroid's velocity history (G-6.1), fixed storage (G-11.2). */
+    private readonly history = new SampleRing()
     /** `onPress` already ran in this sequence (or series). */
     protected pressed = false
     /** A terminal was reached; the recognizer waits for its pointers to end. */
@@ -145,6 +147,17 @@ export abstract class RecognizerCore<
     protected seriesOpen(): boolean {
         return false
     }
+    /**
+     * A centroid sample was recorded at `time` (a pointer joined, moved or
+     * lifted): two-pointer recognizers derive their scalar values here.
+     */
+    protected recorded(_time: number): void {
+        // a hook: no default behaviour
+    }
+    /** The recognizer is about to report `began` (its start values are taken here). */
+    protected beginning(): void {
+        // a hook: no default behaviour
+    }
     /** Discrete recognizers report through `onRecognize`. */
     protected emitRecognize(_event: E): void {
         // continuous recognizers have no onRecognize
@@ -193,6 +206,8 @@ export abstract class RecognizerCore<
         if (this.settled || !this.accepts(pointer)) return false
         if (this.pointers.size === 0) this.startPress(pointer)
         else this.addPointer(pointer)
+        // an end delivered from inside `onPress` already closed this press
+        if (!this.holds(pointer)) return false
         if (!this.settled) this.joined(pointer)
         return true
     }
@@ -204,24 +219,32 @@ export abstract class RecognizerCore<
         if (!this.holds(pointer)) return
         const wasLive = this.isLive()
         this.sampling = true
+        this.criteriaMet = false
         try {
-            for (const sample of samples) {
-                this.apply(pointer, sample)
-                if (!this.settled && this.state === 'possible')
+            for (let i = 0; i < samples.length; i++) {
+                this.apply(pointer, samples[i]!)
+                // the first sample that meets the criteria decides: a later
+                // sample of the same event cannot fail them (G-4.1)
+                if (
+                    !this.settled &&
+                    this.state === 'possible' &&
+                    !this.criteriaMet
+                )
                     this.evaluate(pointer)
             }
         } finally {
             this.sampling = false
         }
+        const met = this.criteriaMet
+        this.criteriaMet = false
         if (this.settled) return
-        if (this.criteriaMet) {
-            this.criteriaMet = false
+        if (met) {
             if (this.state === 'possible') this.meet()
             return
         }
         if (!wasLive || !this.isLive()) return
         this.state = 'changed'
-        this.emit((handlers, event) => handlers.onChange?.(event), 'cancel')
+        this.emit('onChange', 'cancel')
     }
 
     pointerEnd(
@@ -233,13 +256,8 @@ export abstract class RecognizerCore<
         if (reason === 'up' && sample && this.pointers.size === 1) {
             this.apply(pointer, sample)
             // The up position is a sample: the criteria see it too (G-2.4).
-            if (!this.settled && this.state === 'possible') {
+            if (!this.settled && this.state === 'possible')
                 this.evaluate(pointer)
-                if (this.criteriaMet && !this.settled) {
-                    this.criteriaMet = false
-                    this.meet()
-                }
-            }
         }
         if (this.settled) {
             this.removePointer(pointer)
@@ -343,8 +361,9 @@ export abstract class RecognizerCore<
         if (this.settled || this.pointers.size === 0) return
         this.state = 'began'
         this.startTranslation = this.translation()
+        this.beginning()
         this.arena?.markLive(this)
-        this.emit((handlers, event) => handlers.onBegin?.(event), 'cancel')
+        this.emit('onBegin', 'cancel')
     }
 
     protected end(): void {
@@ -377,12 +396,12 @@ export abstract class RecognizerCore<
     }
 
     /** Runs a live handler; a throw cancels (or fails, before `began`) with `'handler'`. */
-    private emit(
-        call: (handlers: O, event: E) => void,
-        onThrow: 'cancel' | 'fail'
-    ): void {
+    private emit(handler: LiveHandler, onThrow: 'cancel' | 'fail'): void {
+        // no handler, no event: a move then allocates nothing (G-11.2)
+        const fn = this.options[handler]
+        if (!fn) return
         const event = this.event(this.lastTime)
-        const threw = Dispatch.isolate(() => call(this.options, event))
+        const threw = Dispatch.call(fn, this.options, event)
         if (!threw) return
         if (onThrow === 'cancel' && this.isLive()) this.cancel('handler')
         else this.fail('handler')
@@ -405,10 +424,12 @@ export abstract class RecognizerCore<
         this.settled = false
         this.pressed = false
         this.holding = false
+        this.criteriaMet = false
         this.pointers.clear()
-        this.history.length = 0
+        this.history.clear()
         this.startTranslation = ZERO
-        this.lastPoint = ZERO
+        this.lastX = 0
+        this.lastY = 0
         // the pressed element is not kept past its sequence (G-2.7)
         this.target = null
         this.cleared()
@@ -425,13 +446,14 @@ export abstract class RecognizerCore<
             y: pointer.down.y,
         })
         this.press = { x: pointer.down.x, y: pointer.down.y }
-        this.lastPoint = this.press
-        this.history.length = 0
-        recordSample(this.history, pointer.down)
+        this.lastX = this.press.x
+        this.lastY = this.press.y
+        this.history.clear()
+        this.history.record(pointer.down.x, pointer.down.y, pointer.down.time)
         this.lastTime = pointer.down.time
         if (this.pressed) return
         this.pressed = true
-        this.emit((handlers, event) => handlers.onPress?.(event), 'fail')
+        this.emit('onPress', 'fail')
     }
 
     /** A pointer joins: re-anchor first, then record (G-2.5). */
@@ -459,7 +481,7 @@ export abstract class RecognizerCore<
         const delta = { x: after.x - before.x, y: after.y - before.y }
         if (delta.x === 0 && delta.y === 0) return
         this.press = { x: this.press.x + delta.x, y: this.press.y + delta.y }
-        shiftSamples(this.history, delta)
+        this.history.shift(delta.x, delta.y)
     }
 
     private apply(pointer: TrackedPointer, sample: PointerSample): void {
@@ -470,22 +492,38 @@ export abstract class RecognizerCore<
         this.record(sample.time)
     }
 
+    /** Records the centroid at `time`; per sample, so it allocates nothing (G-11.2). */
     private record(time: number): void {
-        const { x, y } = this.centroid()
-        this.lastPoint = { x, y }
-        recordSample(this.history, { x, y, time })
+        this.measureCentroid()
+        this.lastX = this.centroidX
+        this.lastY = this.centroidY
+        this.history.record(this.lastX, this.lastY, time)
         this.lastTime = time
+        this.recorded(time)
+    }
+
+    /**
+     * Computes the centroid into `centroidX`, `centroidY`. `forEach` with a
+     * callback made once, not an iterator: a per-sample read allocates
+     * nothing (G-11.2).
+     */
+    private measureCentroid(): void {
+        this.centroidX = 0
+        this.centroidY = 0
+        this.pointers.forEach(this.addToCentroid)
+        const n = this.pointers.size || 1
+        this.centroidX /= n
+        this.centroidY /= n
+    }
+
+    private readonly addToCentroid = (state: PointerState): void => {
+        this.centroidX += state.x
+        this.centroidY += state.y
     }
 
     protected centroid(): Point {
-        let x = 0
-        let y = 0
-        for (const state of this.pointers.values()) {
-            x += state.x
-            y += state.y
-        }
-        const n = this.pointers.size || 1
-        return { x: x / n, y: y / n }
+        this.measureCentroid()
+        return { x: this.centroidX, y: this.centroidY }
     }
 
     /**
@@ -493,7 +531,9 @@ export abstract class RecognizerCore<
      * pointer left (a Tap recognizing at lift) the newest recorded centroid.
      */
     protected point(): Point {
-        return this.pointers.size > 0 ? this.centroid() : this.lastPoint
+        return this.pointers.size > 0
+            ? this.centroid()
+            : { x: this.lastX, y: this.lastY }
     }
 
     protected translation(): Point {
@@ -503,9 +543,7 @@ export abstract class RecognizerCore<
 
     /** The velocity at `now`: 0 once the newest sample is older than the fallback span. */
     protected velocityAt(now: number): Velocity {
-        const newest = this.history[this.history.length - 1]
-        if (!newest || now - newest.time > VELOCITY_FALLBACK_MS) return ZERO
-        return sampleVelocity(this.history)
+        return this.history.isStaleAt(now) ? ZERO : this.history.velocity()
     }
 
     /** The common event fields (G-1.4). */

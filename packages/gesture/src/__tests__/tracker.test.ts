@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { GestureArena } from '../arena/arena'
-import { LongPress, Pan, Tap } from '../index'
+import { LongPress, Pan, Pinch, Rotation, Tap } from '../index'
 import type { TrackedPointer } from '../tracker/pointer'
 import { PointerTracker } from '../tracker/tracker'
 import { PACKAGE_VERSION } from '../version'
@@ -203,6 +203,48 @@ describe('press origin, translation and startTranslation (D-G18)', () => {
         f.move(el, 104, 100, 8, { failCoalesced: true })
         f.move(el, 110, 100, 16, { noCoalesced: true })
         expect(log).toEqual(['press', 'begin 4,0', 'change 10,0'])
+    })
+
+    it('a move dispatched from a handler does not overwrite the samples still being delivered (G-11.2 reuse)', () => {
+        // The samples of a move live in reused buffers; a nested move (here
+        // another pointer's, from inside an onChange) gets buffers of its own,
+        // so the members after the handler still read the outer move's samples.
+        const outer = mount()
+        const other = mount()
+        const second = new Finger('touch', 2, false)
+        const log: string[] = []
+        const a = use(
+            new Pan({
+                onChange: () => {
+                    log.push('a')
+                    if (log.length > 1) return
+                    second.move(other, 900, 900, 30, {
+                        coalesced: [{ x: 800, y: 800, time: 28 }],
+                    })
+                },
+            })
+        )
+        const b = use(
+            new Pan({
+                onChange: (e) => log.push(`b ${e.point.x},${e.point.y}`),
+                simultaneousWith: [a],
+            })
+        )
+        const c = use(new Pan({ onBegin: (e) => log.push(`c ${e.point.x}`) }))
+        a.attach(outer)
+        b.attach(outer)
+        c.attach(other)
+        const first = new Finger('touch', 1)
+        first.down(outer, 100, 100, 0)
+        second.down(other, 0, 0, 0) // after: a primary down ends other touches
+        first.move(outer, 110, 100, 8)
+        first.move(outer, 130, 100, 24, {
+            coalesced: [{ x: 120, y: 100, time: 16 }],
+        })
+        // a's handler ran the nested move (c began on it) before b read the
+        // outer move's samples
+        expect(log).toEqual(['a', 'c 900', 'b 130,100'])
+        expect(b.state).toBe('changed')
     })
 })
 
@@ -1060,7 +1102,10 @@ describe('property: exactly one terminal per press, in every path (seeded)', () 
             .join('')
     }
 
-    async function script(seed: number, strict: boolean): Promise<void> {
+    /** How many scripts reached `began` for each recognizer: the property must not be vacuous. */
+    const reached: Record<string, number> = {}
+
+    async function script(seed: number): Promise<void> {
         const rng = seeded(seed)
         const pick = <T>(items: readonly T[]): T =>
             items[Math.floor(rng() * items.length)]!
@@ -1072,6 +1117,8 @@ describe('property: exactly one terminal per press, in every path (seeded)', () 
             tap: [] as string[],
             double: [] as string[],
             hold: [] as string[],
+            pinch: [] as string[],
+            rotation: [] as string[],
         }
         const double = new Tap({
             ...handlers(logs.double),
@@ -1083,7 +1130,6 @@ describe('property: exactly one terminal per press, in every path (seeded)', () 
             ...handlers(logs.pan),
             axis: pick([null, 'x', 'y'] as const),
             maxPointers: pick([1, 2, Number.POSITIVE_INFINITY]),
-            simultaneousWith: rng() < 0.3 ? [double] : [],
         })
         const tap = new Tap({
             ...handlers(logs.tap),
@@ -1097,10 +1143,27 @@ describe('property: exactly one terminal per press, in every path (seeded)', () 
             duration: 120,
             track: rng() < 0.5,
         })
+        const pinch = new Pinch({ ...handlers(logs.pinch) })
+        const rotation = new Rotation({ ...handlers(logs.rotation) })
+        // a random relation graph, acyclic by construction (requireFailureOf only points
+        // at the Pinch, and the Pinch waits for nobody)
+        pan.update({
+            simultaneousWith: [
+                ...(rng() < 0.3 ? [double] : []),
+                ...(rng() < 0.5 ? [pinch] : []),
+                ...(rng() < 0.3 ? [rotation] : []),
+            ],
+            ...(rng() < 0.2 && { requireFailureOf: [pinch] }),
+        })
+        pinch.update({ simultaneousWith: rng() < 0.4 ? [rotation] : [] })
+        rotation.update({ requireFailureOf: rng() < 0.25 ? [pinch] : [] })
+        const all = [pan, tap, hold, double, pinch, rotation]
         pan.attach(outer)
         double.attach(outer)
         tap.attach(inner)
         hold.attach(inner)
+        pinch.attach(rng() < 0.5 ? outer : inner)
+        rotation.attach(rng() < 0.5 ? outer : inner)
 
         const arena = GestureArena.for(document)
         const taken: TrackedPointer[] = []
@@ -1117,12 +1180,18 @@ describe('property: exactly one terminal per press, in every path (seeded)', () 
             return end(pointer, reason, sample)
         })
 
-        const kinds = { 1: 'touch', 2: 'touch', 3: 'mouse', 4: 'pen' } as const
+        const kinds = {
+            1: 'touch',
+            2: 'touch',
+            3: 'mouse',
+            4: 'pen',
+            5: 'touch',
+        } as const
         const fingers = new Map<number, Finger>()
         const down_ = new Set<number>()
         const position = new Map<number, { x: number; y: number }>()
         let time = 1000
-        const finger = (id: 1 | 2 | 3 | 4, primary: boolean) => {
+        const finger = (id: 1 | 2 | 3 | 4 | 5, primary: boolean) => {
             const key = id * 2 + (primary ? 1 : 0)
             if (!fingers.has(key))
                 fingers.set(key, new Finger(kinds[id], id, primary))
@@ -1131,9 +1200,9 @@ describe('property: exactly one terminal per press, in every path (seeded)', () 
         const steps = 10 + Math.floor(rng() * 30)
         for (let i = 0; i < steps; i++) {
             time += Math.floor(rng() * 30)
-            const id = pick([1, 2, 3, 4] as const)
+            const id = pick([1, 1, 2, 2, 2, 3, 4, 5] as const)
             const where = pick([outer, inner])
-            const f = finger(id, id === 1 || id === 3 || rng() < 0.5)
+            const f = finger(id, id === 1 || id === 3 || rng() < 0.3)
             const at = position.get(id) ?? { x: 100, y: 100 }
             switch (
                 pick([
@@ -1151,8 +1220,40 @@ describe('property: exactly one terminal per press, in every path (seeded)', () 
                     'toggle',
                     'tap',
                     'tap',
+                    'pinch',
+                    'pinch',
                 ] as const)
             ) {
+                case 'pinch': {
+                    // a two-finger spread and turn, lifts in either order (ids 1 and 2)
+                    const one = finger(1, true)
+                    const two = finger(2, false)
+                    one.down(where, 100, 100, time)
+                    two.down(
+                        where,
+                        100 + rng() * 120,
+                        100 + (rng() - 0.5) * 60,
+                        time
+                    )
+                    for (let k = 1; k <= 4; k++) {
+                        two.move(
+                            where,
+                            160 + k * 15,
+                            100 + k * rng() * 10,
+                            time + k * 8
+                        )
+                        if (rng() < 0.4)
+                            one.move(where, 100 - k * 5, 100, time + k * 8)
+                    }
+                    time += 40
+                    for (const f of rng() < 0.5 ? [one, two] : [two, one])
+                        f.up(where, 150, 100, time)
+                    down_.delete(1)
+                    down_.delete(2)
+                    position.set(1, { x: 100, y: 100 })
+                    position.set(2, { x: 160, y: 100 })
+                    break
+                }
                 case 'tap':
                     position.set(id, { x: 100, y: 100 })
                     f.down(where, 100, 100, time)
@@ -1215,10 +1316,10 @@ describe('property: exactly one terminal per press, in every path (seeded)', () 
                     clock.advance(Math.floor(rng() * 400))
                     break
                 case 'owner':
-                    pick([pan, tap, hold, double]).cancel()
+                    pick(all).cancel()
                     break
                 case 'toggle': {
-                    const target = pick([pan, tap, hold, double])
+                    const target = pick(all)
                     target.update({ enabled: rng() < 0.5 })
                     break
                 }
@@ -1227,7 +1328,7 @@ describe('property: exactly one terminal per press, in every path (seeded)', () 
             }
         }
         // release everything, then let every timer run out
-        for (const id of [1, 2, 3, 4] as const) {
+        for (const id of [1, 2, 3, 4, 5] as const) {
             finger(id, true).up(inner, 100, 100, time + 1)
             finger(id, false).up(inner, 100, 100, time + 1)
         }
@@ -1236,11 +1337,13 @@ describe('property: exactly one terminal per press, in every path (seeded)', () 
 
         for (const [name, log] of Object.entries(logs))
             expect(
-                strict ? tokens(log) : tokens(log).replace(/FF/g, 'F'),
+                tokens(log),
                 `seed ${seed} ${name}: ${log.join(' | ')}`
             ).toMatch(GRAMMAR)
-        for (const r of [pan, tap, hold, double])
-            expect(r.state, `seed ${seed}`).toBe('possible')
+        for (const [name, log] of Object.entries(logs))
+            if (log.some((l) => l.startsWith('begin')))
+                reached[name] = (reached[name] ?? 0) + 1
+        for (const r of all) expect(r.state, `seed ${seed}`).toBe('possible')
         expect(clock.pending, `seed ${seed}: timers left`).toBe(0)
         for (const pointer of taken)
             expect(
@@ -1261,7 +1364,7 @@ describe('property: exactly one terminal per press, in every path (seeded)', () 
             false
         )
 
-        for (const r of [pan, tap, hold, double]) r.attach(null)
+        for (const r of all) r.attach(null)
         await Promise.resolve()
         vi.restoreAllMocks()
         document.body.innerHTML = ''
@@ -1270,15 +1373,15 @@ describe('property: exactly one terminal per press, in every path (seeded)', () 
 
     // ARCH G-3.2 "One terminal per press", G-5.2: a recognizer that reached its
     // terminal earlier in the same pointerup is not excluded again by a later grant.
-    it(`strictly holds over ${propertyRuns()} random event scripts (ANI_PROPERTY_RUNS)`, async () => {
+    // The scripts include Pinch and Rotation (at most two pointers each), random
+    // relation graphs among Pan, Pinch and Rotation, up to five touch fingers and
+    // two-finger spreads.
+    it(`holds over ${propertyRuns()} random event scripts (ANI_PROPERTY_RUNS)`, async () => {
         vi.useFakeTimers()
-        for (let seed = 1; seed <= propertyRuns(); seed++)
-            await script(seed, true)
-    })
-
-    it(`holds over ${propertyRuns()} random event scripts, tolerating the one known duplicate fail (ANI_PROPERTY_RUNS)`, async () => {
-        vi.useFakeTimers()
-        for (let seed = 1; seed <= propertyRuns(); seed++)
-            await script(seed, false)
+        for (let seed = 1; seed <= propertyRuns(); seed++) await script(seed)
+        // the two-pointer recognizers did begin, in a fair share of the scripts
+        expect(reached.pinch ?? 0).toBeGreaterThan(propertyRuns() / 20)
+        expect(reached.rotation ?? 0).toBeGreaterThan(propertyRuns() / 20)
+        expect(reached.pan ?? 0).toBeGreaterThan(propertyRuns() / 4)
     })
 })

@@ -70,6 +70,45 @@ export type Grant = 'granted' | 'held' | 'denied'
 
 const arenas = new WeakMap<Document, GestureArena>()
 
+/** Whether every member's element has left the document (G-2.1). */
+function noneConnected(members: readonly ArenaMember[]): boolean {
+    for (let i = 0; i < members.length; i++)
+        if (members[i]!.element?.isConnected) return false
+    return true
+}
+
+/**
+ * Reused member snapshots for the move delivery (G-3.2, G-11.2): one array per
+ * open delivery depth, filled from the participants at the start and emptied
+ * at the end, so a move allocates no copy and no member outlives its delivery
+ * in the pool (G-2.7). A snapshot holds its members first, then `null`s.
+ */
+class Snapshots {
+    private readonly arrays: (ArenaMember | null)[][] = []
+    private depth = 0
+
+    take(members: readonly ArenaMember[]): readonly (ArenaMember | null)[] {
+        let array = this.arrays[this.depth]
+        if (!array) {
+            array = []
+            this.arrays[this.depth] = array
+        }
+        this.depth += 1
+        for (let i = 0; i < members.length; i++) array[i] = members[i]!
+        return array
+    }
+
+    release(array: readonly (ArenaMember | null)[]): void {
+        const slots = array as (ArenaMember | null)[]
+        for (let i = 0; i < slots.length; i++) slots[i] = null
+        this.depth -= 1
+    }
+}
+
+function arm(armed: Element[], element: Element): void {
+    if (!armed.includes(element)) armed.push(element)
+}
+
 function isScrollContainer(style: CSSStyleDeclaration): boolean {
     const scrolls = (value: string) => value === 'auto' || value === 'scroll'
     return scrolls(style.overflowX) || scrolls(style.overflowY)
@@ -83,6 +122,9 @@ export class GestureArena implements ArenaSink {
     /** Depth of pointer dispatches in progress: grants made inside one wait for its end. */
     private dispatching = 0
     private readonly deferred: ArenaMember[] = []
+    private readonly snapshots = new Snapshots()
+    /** The `pointerup` being delivered and the elements it arms (G-5.6). */
+    private release: { pointer: TrackedPointer; armed: Element[] } | null = null
     private readonly reported = new WeakMap<Element, Set<Element | null>>()
 
     private constructor(readonly tracker: TrackerCore) {
@@ -125,37 +167,61 @@ export class GestureArena implements ArenaSink {
     // ArenaSink ------------------------------------------------------------
 
     down(pointer: TrackedPointer): { preventDefault: boolean } | null {
+        // The participants are published before admission, and a member is
+        // listed before its `pointerDown`: an end delivered from inside an
+        // admission callback (a blur in `onPress`) reaches every member
+        // admitted so far, and an ended pointer is never admitted (G-2.1).
         const joined: ArenaMember[] = []
-        for (const element of pointer.path) {
+        this.participants.set(pointer.id, joined)
+        admission: for (const element of pointer.path) {
             const members = this.byElement.get(element)
             if (!members) continue
             for (const member of members.slice()) {
+                if (pointer.ended) break admission
                 if (!member.isEnabled() || joined.includes(member)) continue
                 let receives = false
                 Dispatch.isolate(() => {
                     receives = member.receives(pointer.target)
                 })
-                if (receives && member.pointerDown(pointer)) joined.push(member)
+                if (!receives || pointer.ended) continue
+                joined.push(member)
+                if (!member.pointerDown(pointer))
+                    joined.splice(joined.indexOf(member), 1)
             }
         }
-        if (joined.length === 0) return null
+        if (pointer.ended) return null
+        if (joined.length === 0) {
+            this.participants.delete(pointer.id)
+            return null
+        }
+        // a member detached during admission may have dropped the entry
         this.participants.set(pointer.id, joined)
         if (Diagnostics.active(this.tracker.document))
             this.validate(pointer, joined)
         return { preventDefault: joined.some((member) => member.isDragging()) }
     }
 
+    /**
+     * The hot path (G-11.2): the members are delivered from a reused snapshot
+     * (G-3.2), with no closure and no copy allocated per move.
+     */
     move(pointer: TrackedPointer, samples: readonly PointerSample[]): void {
         const members = this.participants.get(pointer.id)
         if (!members) return
-        this.dispatch(() => {
-            for (const member of members.slice())
+        const snapshot = this.snapshots.take(members)
+        this.dispatching += 1
+        try {
+            for (let i = 0; i < snapshot.length; i++) {
+                const member = snapshot[i]
+                if (!member) break
                 member.pointerMove(pointer, samples)
-        })
-        if (
-            !pointer.ended &&
-            members.every((member) => !member.element?.isConnected)
-        )
+            }
+        } finally {
+            this.dispatching -= 1
+            this.snapshots.release(snapshot)
+        }
+        this.grantDeferred()
+        if (!pointer.ended && noneConnected(members))
             this.tracker.endPointer(pointer, 'unmount')
     }
 
@@ -166,19 +232,38 @@ export class GestureArena implements ArenaSink {
     ): readonly Element[] {
         const members = this.participants.get(pointer.id)
         if (!members) return []
+        // Disconnection is checked at every event of the pointer (G-2.1): when
+        // every participating element left the document, its pointer event
+        // ends the press with 'unmount', not a release or a browser cancel.
+        if (
+            (reason === 'up' ||
+                reason === 'browser' ||
+                reason === 'lost-capture') &&
+            noneConnected(members)
+        ) {
+            reason = 'unmount'
+            sample = null
+        }
         const armed: Element[] = []
         if (reason === 'up')
             for (const member of members)
                 if (member.element && member.armsClickFor(pointer))
-                    if (!armed.includes(member.element))
-                        armed.push(member.element)
+                    arm(armed, member.element)
         if (reason === 'browser') this.reportBrowserCancel(pointer, members)
-        // The pointer stays a shared pointer while its members end, so a grant
-        // at this release (a Tap) still excludes the others (G-5.2).
-        this.dispatch(() => {
-            for (const member of members.slice())
-                member.pointerEnd(pointer, reason, sample)
-        })
+        // A member that begins at the up sample (G-2.4) arms too: `markLive`
+        // records it while this release is delivered.
+        const outer = this.release
+        this.release = reason === 'up' ? { pointer, armed } : null
+        try {
+            // The pointer stays a shared pointer while its members end, so a
+            // grant at this release (a Tap) still excludes the others (G-5.2).
+            this.dispatch(() => {
+                for (const member of members.slice())
+                    member.pointerEnd(pointer, reason, sample)
+            })
+        } finally {
+            this.release = outer
+        }
         this.participants.delete(pointer.id)
         return armed
     }
@@ -216,6 +301,9 @@ export class GestureArena implements ArenaSink {
     /** Records a granted continuous member as live. */
     markLive(member: ArenaMember): void {
         this.live.add(member)
+        const release = this.release
+        if (release && member.element && member.holds(release.pointer))
+            arm(release.armed, member.element)
     }
 
     private blocked(member: ArenaMember): boolean {
@@ -276,6 +364,11 @@ export class GestureArena implements ArenaSink {
         } finally {
             this.dispatching -= 1
         }
+        this.grantDeferred()
+    }
+
+    /** Once no delivery is open, the grants deferred to its end (G-5.3). */
+    private grantDeferred(): void {
         if (this.dispatching > 0) return
         while (this.deferred.length > 0) this.deferred.shift()!.granted()
     }

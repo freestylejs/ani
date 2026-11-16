@@ -61,6 +61,9 @@ export function snapTarget(
     rate = DECELERATION_NORMAL
 ): number {
     assertFiniteArgs(position, velocity)
+    // validated before any read: a wrong type is a coded error too (G-6.5)
+    if (!Array.isArray(points))
+        throw invalidOptions('snapTarget needs an array of points.')
     if (points.length === 0)
         throw invalidOptions('snapTarget needs at least one point.')
     for (const point of points) assertFiniteArgs(point)

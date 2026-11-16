@@ -9,48 +9,15 @@
  * a function of its own, so only the weak references outlive it; the controls
  * (a recognizer the test still holds) prove the collector would show a leak.
  */
-import { setFlagsFromString } from 'node:v8'
-import { runInNewContext } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
 import { LongPress, Pan, Tap } from '../index'
 import { PointerTracker } from '../tracker/tracker'
+import { alive, collect, type Refs, Seen } from './gc'
 import { Finger, installDomCleanup, ManualClock, mount } from './harness'
 import { stubPointerCapture } from './pointer'
 
-setFlagsFromString('--expose_gc')
-const gc = runInNewContext('gc') as () => void
-
 stubPointerCapture()
 installDomCleanup(() => PointerTracker.for(document).setDiagnostic(null))
-
-const tasks = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
-
-/** A weak reference is only collectable after the job that made it, so yield between collections. */
-async function collect(): Promise<void> {
-    for (let i = 0; i < 4; i++) {
-        await tasks()
-        gc()
-    }
-}
-
-type Refs = Record<string, WeakRef<object>>
-
-const alive = (refs: Refs): string[] =>
-    Object.entries(refs)
-        .filter(([, ref]) => ref.deref() !== undefined)
-        .map(([name]) => name)
-        .sort()
-
-/** Weak references to every argument a handler received (events are objects the library built). */
-class Seen {
-    readonly refs: WeakRef<object>[] = []
-    record(value: object): void {
-        this.refs.push(new WeakRef(value))
-    }
-    get alive(): number {
-        return this.refs.filter((ref) => ref.deref() !== undefined).length
-    }
-}
 
 /** What the page holds on to for a whole test: the controls. */
 const held: unknown[] = []

@@ -428,14 +428,20 @@ Evidence: in `09-55-11` a touch hold settled 6.1 px from the press 17 ms after d
   than two pointers remained before `began`. When a pointer leaves and two or more remain, it re-anchors. When
   fewer than two remain after `began`, it ends.
 - Evidence (`09-51-30`): both fingers of each pinch went down on one timestamp; the first finger's first move
-  came 117 ms later and the distance then rose in a ramp of four events, at most ×1.18 per event, to ×3.25 and
-  ×3.56. `touch-action: none` held both fingers: no `pointercancel`. Page zoom is not observable in v1 traces
+  came 117 ms later and the distance then rose in a ramp of four events, at most ×1.18 per event, to peaks of
+  ×3.15 and ×3.56 against the distance at the join (`pinch_fixture.test.ts`). `touch-action: none` held both fingers: no `pointercancel`. Page zoom is not observable in v1 traces
   (recorder v2 adds `visualViewport.scale`, §9).
 
 ### 4.5 Rotation (G-4.5)
+- **Options:** `slop`, a 4 px relative travel of the fingers across their line, `distance · |rotation|`
+  (*provisional*): the tangential twin of Pinch's radial `|Δdistance|`, so both thresholds are finger travel in
+  px (D-G43).
 - **Values:** `rotation` in radians, unwrapped across ±π, measured from the second pointer's join;
   `startRotation`, the rotation at the recognizing event; and `rotationVelocity` in rad/s.
-- **Pointers:** the same rules as Pinch. Pinch and Rotation share one private two-pointer helper.
+- **Pointers:** the same rules as Pinch. Pinch and Rotation share one private two-pointer helper: it reads the
+  first two pointers of the press (a third does not join), takes the base distance and angle at the second
+  pointer's join (coincident fingers wait for a distance), and keeps `scale` and `rotation` at their last
+  two-pointer values once a finger has left.
 - Combine Pinch and Rotation by declaring them simultaneous (G-5.2).
 - No rotation recording exists (§12): the rule is proved by property tests only.
 

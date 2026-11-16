@@ -34,7 +34,9 @@ export type {
     TapOptions,
 } from './recognizers/options'
 export { Pan } from './recognizers/pan'
+export { Pinch } from './recognizers/pinch'
 export { Recognizer } from './recognizers/recognizer'
+export { Rotation } from './recognizers/rotation'
 export { Tap } from './recognizers/tap'
 export { PointerTracker } from './tracker/tracker'
 export type {
