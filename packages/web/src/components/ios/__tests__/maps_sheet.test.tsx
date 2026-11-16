@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+
+import { Pan } from '@freestylejs/ani-gesture'
 import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -190,23 +192,38 @@ it.each([
 it.each([
     'touch',
     'mouse',
-] as const)('%s: a refused take leaves the sheet where it is: no detent from the drag, the finger goes to the list', async (kind) => {
+] as const)('%s: a sheet that cannot be held declines the press (D-G42): one failure, no capture, no click suppressed, nothing moves (mutation: refusal-continues)', async (kind) => {
     const mc = createManualClock()
     const change = vi.fn()
     // jsdom's zero-sized boxes: the layout drive refuses to take the sheet
     await render(<IosMapsSheet clock={mc.clock} onDetentChange={change} />)
     const grabber = host.querySelector<HTMLElement>('[data-sheet-grabber]')!
+    const body = host.querySelector<HTMLElement>('[data-sheet-body]')!
     const sheet = sheets()[0]!
+    const declines = vi.spyOn(Pan.prototype, 'cancel')
+    const capture = vi.spyOn(Element.prototype, 'setPointerCapture')
     const send = (type: string, y: number, time: number) =>
         act(async () => {
             grabber.dispatchEvent(pointerEvent(type, 200, y, time, { kind }))
         })
     await send('pointerdown', 420, 0)
+    // declined at the press, before any slop
+    expect(declines).toHaveBeenCalledTimes(1)
     await send('pointermove', 460, 16)
     await send('pointermove', 520, 32)
-    expect(sheet.style.translate).toBe('')
     await send('pointerup', 540, 48)
+    expect(capture).not.toHaveBeenCalled()
+    const click = new MouseEvent('click', {
+        detail: 1,
+        bubbles: true,
+        cancelable: true,
+    })
+    sheet.dispatchEvent(click)
+    expect(click.defaultPrevented).toBe(false)
     await act(async () => mc.frames(90, 16))
+    expect(declines).toHaveBeenCalledTimes(1)
+    expect(sheet.style.translate).toBe('')
+    expect(body.scrollTop).toBe(0)
     expect(change).not.toHaveBeenCalled()
     expect(detents()).toEqual(['medium'])
 })

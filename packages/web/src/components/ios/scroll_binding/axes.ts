@@ -31,8 +31,12 @@ export type ModelFactory = (
 
 /** What a consumer's frame loop and press need. */
 export interface BoundAxis extends Consumer {
-    /** A finger lands: stop, and resync from the DOM (bounds, external position). */
-    press(now: number): void
+    /**
+     * A finger lands: stop, and resync from the DOM (bounds, external
+     * position). `false` declines the press (a sheet that cannot be held):
+     * the binding then cancels its Pan before it recognizes (D-G42).
+     */
+    press(now: number): boolean
     /** Writes the model's current offset (only what changed). */
     render(): void
     /** The lift (G-7.2): a plain axis hands it to its model; a detented sheet lands on a detent. */
@@ -96,13 +100,14 @@ export class ListAxis implements BoundAxis {
         this.resize?.observe(content)
     }
 
-    press(now: number): void {
+    press(now: number): boolean {
         this.model.stop()
         // a touch never starts from a stale offset
         const read = this.scroller.scrollTop
         if (isExternalScroll(read, this.lastWrite, this.echoPx))
             this.model.set(read)
         this.follow(now)
+        return true
     }
 
     render(): void {
@@ -228,8 +233,9 @@ export class SheetAxis implements BoundAxis {
         this.model.set(options.offset ?? 0)
     }
 
-    press(): void {
+    press(): boolean {
         this.model.stop()
+        return true
     }
 
     render(): void {

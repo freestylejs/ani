@@ -6,6 +6,7 @@
  *
  * - **Press.** The sheet is held where it is drawn (a sheet still landing is
  *   caught there): one layout read per press, and the model is `set` to it.
+ *   A sheet that cannot be held declines the press (D-G42).
  * - **Lift.** The sheet never rests between detents. A drag lands on
  *   `snapTarget(offset, v, detents)`, with `v` the finger's velocity when the
  *   sheet took the last part of the drag and 0 when the list did (it was
@@ -63,23 +64,19 @@ export class DetentSheetAxis implements BoundAxis {
         )
     }
 
-    press(now: number): void {
+    /** `false` when the sheet cannot be held: the binding declines the press (D-G42). */
+    press(now: number): boolean {
         this.held?.cancel()
         this.held = null
         this.dragged = false
         const press = this.options.press()
-        if (!press) {
-            // not held: the sheet takes nothing, the list still scrolls
-            const offset = this.model.offset
-            this.model.setBounds(offset, offset, now)
-            this.model.set(offset)
-            return
-        }
+        if (!press) return false
         this.held = press.hold
         this.detents = press.detents
         this.drawn = press.offset
         this.model.setBounds(0, press.detents.at(-1) ?? 0, now)
         this.model.set(press.offset)
+        return true
     }
 
     render(): void {

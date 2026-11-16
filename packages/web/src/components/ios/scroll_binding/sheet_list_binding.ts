@@ -257,11 +257,19 @@ export class SheetListBinding {
         return axes ? [axes.sheet, axes.list] : []
     }
 
-    /** A finger lands: motion stops, and the list resyncs from the DOM. */
+    /**
+     * A finger lands: motion stops, and the list resyncs from the DOM. A
+     * consumer that declines (a sheet that cannot be held) declines the whole
+     * press: the Pan fails with `'owner'` before it recognizes, so it never
+     * captures nor arms the click canceller (D-G42).
+     */
     private press(now: number): void {
         this.loop?.stop()
-        for (const axis of this.consumers) axis.press(now)
+        let accepted = true
+        for (const axis of this.consumers)
+            if (!axis.press(now)) accepted = false
         this.taker = -1
+        if (!accepted) this.pan?.cancel()
     }
 
     private begin(translation: number): void {

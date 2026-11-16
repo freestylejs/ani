@@ -366,7 +366,8 @@ const DETENT_ORDER = ['large', 'medium', 'collapsed', 'hidden'] as const
 /**
  * A press on a sheet (one layout read): the layout drive holds it where it
  * is drawn, and its detents become offsets below the top one. A refused take
- * (for example under an unsupported ancestor) leaves the sheet where it is.
+ * (for example under an unsupported ancestor) returns `null`: the binding
+ * declines the press, so the touch moves nothing (D-G42).
  */
 function pressSheet(sheet: HTMLElement, live: SheetLive): SheetPress | null {
     const stage = sheet.parentElement
@@ -672,8 +673,8 @@ function MapsScene({
         void shade.follower.set({ top }, { velocity: { top: velocity } })
     }
     const g = geometry
-    // StrictMode (development) replaces the follower once after mount: the
-    // pose goes onto whichever follower is current, so the effect keys on it
+    // the resting pose goes onto the current follower: a Suspense reveal
+    // re-creates it, so the effect keys on it
     useCommitEffect(() => {
         shade.follower.jump({ top: g()[place ? placeDetent : detent] })
     }, [shade.follower])

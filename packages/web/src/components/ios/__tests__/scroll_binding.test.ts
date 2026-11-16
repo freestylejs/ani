@@ -10,10 +10,13 @@
  * optionally rounded as an engine rounds. The real engines' side is
  * `tests/browser/cases/scroll_binding.ts`.
  */
-import { ScrollModel } from '@freestylejs/ani-gesture'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { Pan, ScrollModel } from '@freestylejs/ani-gesture'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Finger } from '../../../../../gesture/src/__tests__/harness'
-import { stubPointerCapture } from '../../../../../gesture/src/__tests__/pointer'
+import {
+    captures,
+    stubPointerCapture,
+} from '../../../../../gesture/src/__tests__/pointer'
 import {
     allocate,
     type Consumer,
@@ -193,7 +196,7 @@ describe('a detented sheet (G-7.2 detents, D-G50)', () => {
         const list = new ScrollModel({ min: 0, max: 1000, size: 600 })
         list.set(listAt)
         const consumers: Consumer[] = [sheet, { model: list, sign: -1 }]
-        sheet.press(0)
+        const pressed = sheet.press(0)
         let taker = -1
         const drag = (delta: number) => {
             const share = allocate(consumers, delta)
@@ -204,6 +207,7 @@ describe('a detented sheet (G-7.2 detents, D-G50)', () => {
             sheet.lift(liftsOf(consumers, taker, velocity)[0]!)
         return {
             sheet,
+            pressed,
             list,
             drag,
             lift,
@@ -267,13 +271,9 @@ describe('a detented sheet (G-7.2 detents, D-G50)', () => {
         expect(r.lands).toEqual([])
     })
 
-    it('a sheet that cannot be held takes nothing: the list keeps the finger', () => {
-        const r = rig(null)
-        r.drag(-40)
-        expect(r.moves).toEqual([])
-        expect(r.list.offset).toBe(40)
-        r.lift(-900)
-        expect(r.lands).toEqual([])
+    it('a sheet that cannot be held declines the press; one that can accepts it', () => {
+        expect(rig(null).pressed).toBe(false)
+        expect(rig({ offset: 344 }).pressed).toBe(true)
     })
 })
 
@@ -407,9 +407,59 @@ beforeEach(() => {
 afterEach(() => {
     binding?.detach()
     fixture.remove()
+    vi.restoreAllMocks()
 })
 
 describe('the binding (G-7.5)', () => {
+    it.each([
+        ['the grabber, no list travel', () => fixture.grabber],
+        ['the list', () => fixture.scroller],
+    ] as const)('a sheet that cannot be held declines the press on %s (D-G42): the Pan fails before it begins; nothing captures, scrolls or cancels the click (mutation: refusal-continues)', (_, target) => {
+        const port = stubScroller(fixture.scroller)
+        let presses = 0
+        binding = new SheetListBinding({
+            sheet: fixture.sheet,
+            scroller: fixture.scroller,
+            content: fixture.content,
+            frames,
+            observer,
+            sheetAxis: ({ size, createModel }) =>
+                new DetentSheetAxis({
+                    size,
+                    createModel,
+                    press: () => {
+                        presses++
+                        return null
+                    },
+                }),
+        })
+        binding.attach()
+        const declines = vi.spyOn(Pan.prototype, 'cancel')
+        const finger = new Finger('touch', 1)
+        const t = frames.now
+        finger.down(target(), 100, 400, t)
+        expect(presses).toBe(1)
+        expect(declines).toHaveBeenCalledTimes(1)
+        finger.move(target(), 100, 395, t + 16)
+        finger.move(target(), 100, 300, t + 32)
+        expect(captures.get(fixture.sheet)).toBeUndefined()
+        finger.up(target(), 100, 300, t + 48)
+        frames.now = t + 48
+        settle()
+        // the list never moved (its first render may write the 0 it shows)
+        expect(port.writes.filter((value) => value !== 0)).toEqual([])
+        expect(fixture.scroller.scrollTop).toBe(0)
+        expect(fixture.sheet.style.transform).toBe('')
+        const click = new MouseEvent('click', {
+            detail: 1,
+            bubbles: true,
+            cancelable: true,
+        })
+        target().dispatchEvent(click)
+        expect(click.defaultPrevented).toBe(false)
+        expect(declines).toHaveBeenCalledTimes(1)
+    })
+
     it('refuses a scroller without its author touch-action: none', () => {
         fixture.remove()
         fixture = mountSheetList({ withoutBindingCss: true })
