@@ -12,6 +12,10 @@ export {
 } from './kinematics/decay'
 export { finiteClamp, rubberBand } from './kinematics/math'
 export {
+    ScrollModel,
+    type ScrollModelOptions,
+} from './kinematics/scroll_model'
+export {
     createVelocityEstimator,
     type PointerSample,
     recordSample,

@@ -90,6 +90,7 @@ describe('public surface (G-11.2)', () => {
             'PointerTracker',
             'Recognizer',
             'Rotation',
+            'ScrollModel',
             'Tap',
             'VELOCITY_FALLBACK_MS',
             'VELOCITY_MAX_SAMPLES',

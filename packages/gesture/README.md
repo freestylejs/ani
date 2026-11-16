@@ -169,6 +169,13 @@ a draggable card can stay a `<button>`.
 - `snapTarget(position, velocity, points, rate?)` picks the point nearest to the projected rest.
 - `rubberBand(distance, limit)` is `limit · d / (limit + |d|)`; UIScrollView's resistance is
   `0.55 · rubberBand(d, dimension / 0.55)`. `finiteClamp(value, min, max)` clamps.
+- `new ScrollModel({ min, max, size, rate?, bounceMs? })` is one scroll axis as pure numbers: no
+  Pan, no timer, no DOM. `drag(delta, { overscroll? })` applies what fits inside the bounds and
+  returns the rest (with `overscroll`, past a bound through the rubber band); `release(velocity,
+  now)` decelerates on the closed form, and a bound reached on the way bounces back critically
+  damped (0.4 s); `step(now)` is the offset at `now` at any frame rate; `stop()` freezes it (a
+  finger lands); `set(offset)` restores one; `setBounds(min, max, now, size?)` follows a content
+  or viewport resize. `settled` is true at rest and while dragging. See the sheet-plus-list recipe.
 
 Every function throws `RangeError` with `code: 'ANI_GESTURE_INVALID_OPTIONS'` for a non-finite
 argument or one outside its domain; so do the recognizers' constructors and `update()`.
@@ -244,6 +251,24 @@ under `prefers-reduced-motion: reduce`.
   Non-drag alternative: the keyboard and assistive technology activate the control with its
   ordinary `click`, which is never touched.
   Reduced motion: none to apply; the cancelled click runs no motion.
+- **Sheet plus list (G-7.5)**: the list stays a real `overflow: auto` element whose `touch-action:
+  none` is author CSS on the scroller itself, and one `new Pan()` without an axis sits on the sheet
+  (never a Pan with an `axis` on the scroller). Each `onChange` increment goes to two `ScrollModel`s
+  in the G-7.2 order (finger up: the sheet to its top, then the list; finger down: the list to 0,
+  then the sheet), the last one with `drag(rest, { overscroll: true })`. After the lift the model
+  that took the last part gets `release(velocity, time)`, the other `stop()`, and a frame loop
+  steps it and writes `scrollTop` at most once per frame, clamped to `[0, scrollHeight −
+  clientHeight]`; the overscroll is a transform on the list's one content wrapper. A `scroll` more
+  than 1 px from the last write, a `wheel`, or an arrow, Page, Home, End or Space `keydown` on the
+  list stops the motion (`set(scrollTop)`, or `stop()` for wheel and keys), so native scrolling always wins. The
+  package exports no scroller helper; the reference binding is
+  `packages/web/src/components/ios/scroll_binding`.
+  Non-drag alternative: the list scrolls natively by keyboard (arrows, Page, Home, End and Space
+  when focused), wheel, scrollbar and assistive technology, none of which the binding intercepts;
+  the sheet's grabber is a button that moves the sheet between its positions.
+  Reduced motion: the finger still drives the sheet and the list directly; on the lift skip the
+  momentum (`release(0, time)`) and land a rubber band on its bound at once, as the reference
+  binding does when `matchMedia('(prefers-reduced-motion: reduce)')` matches.
 
 ## Does not do
 

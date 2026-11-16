@@ -41,6 +41,17 @@ export interface RotationEvent extends GestureEvent { readonly rotation: number 
 export interface RotationOptions extends RecognizerOptions<RotationEvent> { slop?: number }
 function rubberBand(distance: number, limit: number): number
 function sampleVelocity(samples: readonly PointerSample[]): Point
+class ScrollModel
+  constructor(options: ScrollModelOptions)
+  get offset(): number
+  get settled(): boolean
+  drag(delta: number, options?: { readonly overscroll?: boolean }): number
+  release(velocity: number, now: number): void
+  stop(): void
+  step(now: number): number
+  set(offset: number): void
+  setBounds(min: number, max: number, now: number, size?: number): void
+export interface ScrollModelOptions { readonly min: number readonly max: number readonly size: number readonly rate?: number readonly bounceMs?: number }
 export type Slop = number | { touch?: number; pen?: number; mouse?: number }
 function snapTarget(position: number, velocity: number, points: readonly number[], rate?: number): number
 class Tap

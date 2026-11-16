@@ -154,8 +154,9 @@ export function sampleVelocity(samples: readonly PointerSample[]): Velocity
 export const VELOCITY_WINDOW_MS: number, VELOCITY_MIN_SPAN_MS: number, VELOCITY_FALLBACK_MS: number, VELOCITY_MAX_SAMPLES: number
 
 // scroll model (pure, §7)
+export interface ScrollModelOptions { readonly min: number; readonly max: number; readonly size: number; readonly rate?: number; readonly bounceMs?: number }
 export class ScrollModel {
-  constructor(options: { min: number; max: number; size: number; rate?: number; bounceMs?: number })
+  constructor(options: ScrollModelOptions)
   get offset(): number
   get settled(): boolean
   drag(delta: number, options?: { overscroll?: boolean }): number // applies what fits; returns the unconsumed delta
@@ -163,7 +164,7 @@ export class ScrollModel {
   stop(): void                     // a finger lands during deceleration
   step(now: number): number        // the offset at `now`, closed form; no DOM
   set(offset: number): void        // a restored offset; stops any motion
-  setBounds(min: number, max: number, now: number): void // content resized; past a bound starts the bounce at `now`
+  setBounds(min: number, max: number, now: number, size?: number): void // content or viewport resized; past a bound starts the bounce at `now`
 }
 ```
 
@@ -646,11 +647,41 @@ throw the same `RangeError` (for example `taps: 0`, a negative slop, `duration <
 - Paging is not provided; no bed needs it.
 - **Options.** `rate` defaults to 0.998 and `bounceMs` to 400 (*provisional*); `size` is the viewport extent used
   by the rubber band; `drag()` implies `stop()`. The constructor, `set` and `setBounds` throw a `RangeError` with
-  `.code` `ANI_GESTURE_INVALID_OPTIONS` for a non-finite value or `min > max`.
+  `.code` `ANI_GESTURE_INVALID_OPTIONS` for a non-finite value or `min > max`; the constructor and `setBounds` also for `size ≤ 0`,
+  `rate` outside `(0, 1)` or `bounceMs ≤ 0`, and `drag`, `release` and `step` for a non-finite argument. The
+  initial offset is `min`.
+- **Exact motion (D-G47).** Units: offsets in px, velocities in px/s, times in ms of the caller's clock.
+  - *Drag.* While dragging the model keeps the finger's unresisted position `raw`; the offset is `raw` inside the
+    bounds and `bound ± 0.55 · rubberBand(|raw − bound|, size / 0.55)` past one. `drag(d)` without `overscroll`
+    moves `raw` toward `raw + d` within `[min(min, raw), max(max, raw)]`: not past a bound, except that an offset
+    already past a bound moves back toward it, and through it into the content in the same call; it returns the
+    part of `d` it did not take. `drag(d, { overscroll: true })` takes all of `d`.
+    Since `raw` holds the finger's travel, a reversal returns to the offset it left exactly.
+  - *Release.* `release(v, now)` from inside the bounds decelerates with the closed form of §6.2 from
+    `(offset, v, now)`; from past a bound it bounces at once. A deceleration that reaches a bound continues as a
+    bounce from that bound, starting at the exact crossing time with the velocity of the closed form there.
+  - *Bounce.* With `y` the offset past the bound and `ω = 2π / bounceMs`, `y(t) = (y₀ + (v₀ + ω·y₀)·t)·e^(−ωt)`
+    (critically damped, the bound as rest). It rests at the bound at the first `step` where `|y| ≤ 0.5` px and the
+    speed is at most 1 px/s. A slow bounce can meet that band near its peak and leave it again, so the moment of
+    rest (never the offset before it, and never by more than 0.5 px) depends on the step times.
+  - *Rest.* A deceleration rests at the time its speed falls to 1 px/s, at the closed form's offset there (at the
+    default rate the travel left is under 0.5 px); a release below 1 px/s rests at once.
+  - *Frames.* `step(now)` is a function of `now` alone between transitions: stepping at any rate gives the same
+    offset at the same time, up to the bounce's rest above; a `now` before the segment's start reads the start.
+  - *Interruption.* `stop()` freezes the offset at the last value `step` returned (the one the caller wrote), so it
+    needs no time, and the model is at rest; a later `drag` continues from it, past a bound through the rubber
+    band's inverse. The band never shows `size` or more past a bound: an offset left there (a fast bounce, `set`
+    or a shrinking bound) is taken as the band's edge. `set(offset)` stops and restores the offset as given, also
+    past a bound. `setBounds(min, max, now, size?)` re-bases a deceleration at `now` against the new
+    bounds; an offset at rest, decelerating or frozen that lies past a new bound starts a bounce at `now` (with the
+    current velocity); while dragging, the offset is recomputed from `raw` and the new bounds. A given `size`
+    replaces the rubber band's extent from then on (a viewport resize, such as an iPad rotation).
+  - `settled` is true at rest and while dragging (nothing for a frame loop to step).
 
 ### 7.2 Handoff (G-7.2)
 - **Deltas.** Per Pan `onChange`, the caller takes the finger's increment `d`, the difference of consecutive
-  translations. `d` is continuous under G-2.5.
+  translations, starting from the translation `onBegin` reports. The slop therefore never moves content (as
+  UIScrollView hides its hysteresis). `d` is continuous under G-2.5.
 - **Allocation.** The caller offers `d` to its consumers in a fixed order chosen by direction. Each consumer's
   `drag(d)` applies what fits and returns the rest to the next. For a sheet with a list:
   - finger up: the sheet until its top bound, then the list;
@@ -660,12 +691,16 @@ throw the same `RangeError` (for example `taps: 0`, a negative slop, `duration <
   offset.
 - **Content changes.** `set(offset)` restores an offset, such as a list opened already scrolled. `setBounds`
   follows a content resize.
-- **Release.** `release(v)` goes to the consumer that took the last non-zero delta; the others `stop()`.
+- **Release.** `release(v)` goes to the consumer that took the last non-zero delta (when one increment was shared,
+  the later consumer in that increment's order); the others `stop()`. A press that ends without a drag releases
+  every consumer at 0, so a consumer left past a bound still returns.
   Deceleration of the content never moves its partner.
 - **Properties, tested as pure functions:**
   1. consumed plus overscroll equals the finger's travel at every event;
   2. offsets are monotone in the delta sum within a phase;
-  3. a reversal inside the bounds returns to the state it left;
+  3. a reversal inside the bounds returns to the state it left, when the consumer served first in the reversal
+     has no travel of its own to give back (the list at 0 for a finger moving up, the sheet at its top for a
+     finger moving down); otherwise the reversal takes that consumer's earlier travel first;
   4. the release velocity equals the Pan's end velocity.
 - **Unconsumed delta.** A delta no consumer takes is dropped: a touch never chains to the page.
 
@@ -700,17 +735,19 @@ scroller helper.
   itself.
 - **Overscroll.** Offset beyond `[0, max]` is a transform on one content wrapper, never in `scrollTop`.
 - **External scroll wins, and the binding never cancels itself.**
-  - Engines round a written `scrollTop` to device or CSS pixels, so the value read back differs from the value
-    written by up to 0.5 CSS px at DPR 2 and 3, and by up to 1 px where an engine snaps to whole CSS pixels.
+  - Engines snap a written `scrollTop` to whole CSS px (rounded in Chromium, truncated in WebKit; measured at
+    DPR 1, 2 and 3 by (b′): at most 0.5 px in Chromium, 0.978 px in WebKit), so the value read back differs from
+    the value written by less than 1 px.
   - A `scroll` event counts as external only when its `scrollTop` differs from the last written value by more
     than `SCROLL_ECHO_PX` = 1 CSS px (a constant of the reference binding, not a package export). The comparison is always against the last write, never against an earlier
     read, so rounding cannot accumulate.
   - Wheel and scroll keys during deceleration are attributed directly: a `wheel` event, or a `keydown` of an
     arrow, Page, Home, End or Space key on the scroller, calls `stop()` at once, before any value comparison.
   - An external scroll (scrollbar, find-in-page, `scrollIntoView`, focus, assistive scrolling, a content resize
-    the `ResizeObserver` has not yet reported) calls `model.set(scrollTop)` and `stop()`. A touch never starts
-    from a stale offset.
-- **Bounds.** `setBounds` follows `scrollHeight − clientHeight`, read once per press and on `ResizeObserver`.
+    the `ResizeObserver` has not yet reported) calls `model.set(scrollTop)`, which stops the model, and drops a
+    shown overscroll; it never writes `scrollTop` back. A touch never starts from a stale offset.
+- **Bounds.** `setBounds` follows `scrollHeight − clientHeight`, with `clientHeight` as the band's `size`, read
+  once at attach, per press and on `ResizeObserver`.
   There is no per-frame layout read.
 - **Native paths stay native:** wheel and trackpad, keyboard, scrollbars, find-in-page, `scrollIntoView`, focus
   scrolling and assistive scrolling act on the real scroll position.
@@ -720,11 +757,12 @@ scroller helper.
   event-to-update latency is 50 to 52 ms (against 3 ms at 120 Hz).
 - **Browser case** (Chromium CDP touch and WebKit single touch; one Maps-like fixture):
   - (a) with `touch-action: auto` a `pointercancel` arrives within 100 ms; with the binding there are 0 cancels
-    and the Pan receives every move;
+    and the Pan receives every move (Chromium: Playwright's WebKit has no touch drag, so the WebKit evidence for
+    (a) is the device recording of G-7.4);
   - (b) after 60 frames written by script, `scrollTop` equals the clamped model within `SCROLL_ECHO_PX`;
   - (b′) **no self-cancel:** at DPR 1, 2 and 3 (Chromium device-metrics emulation; WebKit at the host's DPR),
     120 frames of momentum with fractional offsets (fractions .13, .37, .5, .77) produce 0 `set` or `stop`
-    calls, and one external 2 px `scrollTop` change produces exactly one. Mutation: strict equality
+    calls, and one external 2 px `scrollTop` change produces exactly one `set`. Mutation: strict equality
     (`SCROLL_ECHO_PX` = 0) must fail this case;
   - (c) `wheel` and PageDown still scroll the element natively, and the next touch resyncs with no jump;
   - (d) property: at every event, sheet delta + scroll delta + overscroll = finger travel within 0.5 px, and a
@@ -887,7 +925,7 @@ zero-drift gate:
   `sideEffects: false` is asserted by the Pan-only bundle check.
 - **Size.** At the end of G1, three ratchet entries (program rule O4, with a changeset line): a Pan-only consumer,
   all recognizers, and `ScrollModel` alone. The Pan-only bundle is checked to exclude `ScrollModel`, Pinch,
-  Rotation and LongPress. Today's entry is 1781 B gz against a 1835 budget.
+  Rotation and LongPress. `ScrollModel` alone (`gesture-scroll`) measures 1736 B gz against a 1770 budget.
 - **Hot path.** A `pointermove` performs no `getComputedStyle`, no layout read and no DOM write, and its
   allocation does not grow with history length: samples live in a fixed ring, and the only allocations are the
   handler's event with its `Point` values and the browser's coalesced array. A Tier-0 test counts reads and
