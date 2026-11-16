@@ -11,7 +11,9 @@
  *   and the list in the G-7.2 order (finger up: sheet, then list; finger
  *   down: list, then sheet); the last one takes the rest through its rubber
  *   band. The release goes to the consumer of the last non-zero part; the
- *   other stops. Motion is stepped from one frame loop that writes at most
+ *   other stops. The sheet is a transform ({@link SheetAxis}) unless the
+ *   caller brings its own axis (`sheetAxis`), such as a detented sheet that
+ *   lands on a detent (G-7.2, D-G50). Motion is stepped from one frame loop that writes at most
  *   once per frame, and nothing is scheduled or written while idle.
  * - **Native paths stay native.** Wheel, keys, scrollbars, find-in-page,
  *   `scrollIntoView`, focus and assistive scrolling move the real
@@ -29,7 +31,7 @@ import {
     SheetAxis,
 } from './axes'
 import { animationFrames, FrameLoop, type FrameScheduler } from './frame_loop'
-import { type Allocation, allocate, releaseConsumers } from './handoff'
+import { type Allocation, allocate, liftsOf } from './handoff'
 
 /** The class that makes an element a native scroller of the recipe. */
 export const NATIVE_SCROLLER_CLASS = 'ani-native-scroller'
@@ -63,17 +65,54 @@ export interface SheetListObserver {
     interrupted?(cause: ListInterruption, scrollTop: number): void
 }
 
-export interface SheetListBindingOptions {
-    /** The sheet: the Pan's element and the transform target. Contains the scroller. */
+/** What a caller's own sheet axis is made with. */
+export interface SheetAxisContext {
+    /** The stage's height (px), read at attach: the rubber band's extent. */
+    readonly size: number
+    readonly createModel: ModelFactory
+}
+
+/** The recipe's default sheet: a transform on the sheet ({@link SheetAxis}). */
+export interface TransformSheetOptions {
+    /** The sheet's travel (px) from its top bound down to its lowest position. */
+    readonly travel: number
+    /** The sheet's starting offset below its top bound (default 0). */
+    readonly sheetOffset?: number
+    /**
+     * The non-drag path: a button whose click moves the sheet between its top
+     * bound and its lowest position (keyboard and assistive technology click
+     * it like any button).
+     */
+    readonly grabber?: HTMLElement
+    readonly sheetAxis?: undefined
+}
+
+/**
+ * A sheet axis of the caller's: the binding hands it the finger's share and
+ * the lift (a detented sheet held by a layout drive lands on a detent).
+ */
+export interface CustomSheetOptions {
+    readonly sheetAxis: (context: SheetAxisContext) => BoundAxis
+    readonly travel?: undefined
+    readonly sheetOffset?: undefined
+    readonly grabber?: undefined
+}
+
+export type SheetListBindingOptions = (
+    | TransformSheetOptions
+    | CustomSheetOptions
+) & {
+    /** The sheet: the Pan's element. Contains the scroller. */
     readonly sheet: HTMLElement
     /** The list: `overflow: auto` with the {@link NATIVE_SCROLLER_CLASS}. */
     readonly scroller: HTMLElement
     /** The scroller's one content wrapper. */
     readonly content: HTMLElement
-    /** The sheet's travel (px) from its top bound down to its lowest position. */
-    readonly travel: number
-    /** The sheet's starting offset below its top bound (default 0). */
-    readonly sheetOffset?: number
+    /**
+     * Whether a press on `target` may drive the sheet (the Pan's
+     * `shouldReceive`, G-5.1): text entry keeps its own pointer.
+     */
+    readonly shouldReceive?: (target: Element) => boolean
     /** The frame source (default: the window's `requestAnimationFrame`). */
     readonly frames?: FrameScheduler
     /** The models (default `new ScrollModel(options)`); a test may script one. */
@@ -88,12 +127,6 @@ export interface SheetListBindingOptions {
      * the drag directly.
      */
     readonly reducedMotion?: () => boolean
-    /**
-     * The non-drag path: a button whose click moves the sheet between its top
-     * bound and its lowest position (keyboard and assistive technology click
-     * it like any button).
-     */
-    readonly grabber?: HTMLElement
 }
 
 /** Far enough past a release for every closed-form motion to have rested. */
@@ -109,7 +142,7 @@ const createScrollModel: ModelFactory = (options) => new ScrollModel(options)
 
 export class SheetListBinding {
     private readonly options: SheetListBindingOptions
-    private axes: { sheet: SheetAxis; list: ListAxis } | null = null
+    private axes: { sheet: BoundAxis; list: ListAxis } | null = null
     private pan: Pan | null = null
     private loop: FrameLoop | null = null
     /** The consumer that took the last non-zero part of the current drag. */
@@ -157,19 +190,26 @@ export class SheetListBinding {
             echoPx: this.options.echoPx,
         })
         const stage = sheet.offsetParent ?? sheet.parentElement ?? sheet
-        const sheetAxis = new SheetAxis({
-            sheet,
-            travel: this.options.travel,
-            size: Math.max(1, stage.clientHeight),
-            offset: this.options.sheetOffset,
-            createModel,
-        })
+        const size = Math.max(1, stage.clientHeight)
+        const { options } = this
+        const sheetAxis = options.sheetAxis
+            ? options.sheetAxis({ size, createModel })
+            : new SheetAxis({
+                  sheet,
+                  travel: options.travel,
+                  size,
+                  offset: options.sheetOffset,
+                  createModel,
+              })
         this.axes = { sheet: sheetAxis, list }
         this.loop = new FrameLoop(
             this.options.frames ?? animationFrames(view),
             this.tick
         )
         this.pan = new Pan({
+            ...(options.shouldReceive && {
+                shouldReceive: options.shouldReceive,
+            }),
             onPress: (event) => this.press(event.time),
             onBegin: (event) => this.begin(event.translation.y),
             onChange: (event) => this.move(event.translation.y, event.time),
@@ -205,8 +245,8 @@ export class SheetListBinding {
     /** The grabber: the sheet to its other end, at once (no drag to continue). */
     private readonly toggle = (): void => {
         const sheet = this.axes?.sheet
-        if (!sheet) return
         const { travel } = this.options
+        if (!sheet || travel === undefined) return
         sheet.model.set(sheet.model.offset < travel / 2 ? travel : 0)
         sheet.render()
     }
@@ -251,12 +291,12 @@ export class SheetListBinding {
     private release(velocity: number, now: number, lifted = true): void {
         const consumers = this.consumers
         const reduced = this.reduced()
-        releaseConsumers(
+        const lifts = liftsOf(
             consumers,
             lifted ? this.taker : -1,
-            reduced ? 0 : velocity,
-            now
+            reduced ? 0 : velocity
         )
+        consumers.forEach((axis, index) => axis.lift(lifts[index]!, now))
         this.taker = -1
         // reduced motion: the return from past a bound lands at once
         if (reduced)

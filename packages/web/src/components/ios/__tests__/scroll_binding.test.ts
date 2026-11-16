@@ -17,10 +17,12 @@ import { stubPointerCapture } from '../../../../../gesture/src/__tests__/pointer
 import {
     allocate,
     type Consumer,
+    DetentSheetAxis,
     type FrameScheduler,
     handoffOrder,
     isExternalScroll,
     isScrollKey,
+    liftsOf,
     mountSheetList,
     placeScroll,
     releaseConsumers,
@@ -161,6 +163,117 @@ describe('the handoff (G-7.2) over ScrollModel', () => {
         expect(list.settled).toBe(false)
         // the finger moved up at 900 px/s: the list scrolls forward
         expect(list.step(1100)).toBeGreaterThan(120)
+    })
+})
+
+describe('a detented sheet (G-7.2 detents, D-G50)', () => {
+    const DETENTS = [0, 344, 626]
+    /** A detented sheet over a list, as the binding hands them the finger. */
+    const rig = (press: { offset: number } | null, listAt = 0) => {
+        const moves: number[] = []
+        const lands: [number, number, number][] = []
+        let cancels = 0
+        const sheet = new DetentSheetAxis({
+            size: 800,
+            createModel: (options) => new ScrollModel(options),
+            press: () =>
+                press && {
+                    offset: press.offset,
+                    detents: DETENTS,
+                    hold: {
+                        move: (offset) => void moves.push(offset),
+                        land: (index, velocity, from) => {
+                            lands.push([index, velocity, from])
+                            return DETENTS[index]!
+                        },
+                        cancel: () => void cancels++,
+                    },
+                },
+        })
+        const list = new ScrollModel({ min: 0, max: 1000, size: 600 })
+        list.set(listAt)
+        const consumers: Consumer[] = [sheet, { model: list, sign: -1 }]
+        sheet.press(0)
+        let taker = -1
+        const drag = (delta: number) => {
+            const share = allocate(consumers, delta)
+            if (share.taker >= 0) taker = share.taker
+            sheet.render()
+        }
+        const lift = (velocity: number) =>
+            sheet.lift(liftsOf(consumers, taker, velocity)[0]!)
+        return {
+            sheet,
+            list,
+            drag,
+            lift,
+            moves,
+            lands,
+            get cancels() {
+                return cancels
+            },
+        }
+    }
+
+    it('never rests between detents: stopped because the list took the last part, it lands on the nearest one (mutation: taker-only-landing)', () => {
+        // a list scrolled by wheel at medium; up 50 (the sheet), then down 30 (the list)
+        const r = rig({ offset: 344 }, 200)
+        r.drag(-50)
+        expect(r.moves).toEqual([294])
+        r.drag(30)
+        expect(r.list.offset).toBe(170)
+        r.lift(500)
+        expect(r.lands).toEqual([[1, 0, 294]])
+        expect(r.sheet.model.offset).toBe(344)
+    })
+
+    it('a fling lands on the detent its projection is nearest to (mutation: no-projection)', () => {
+        const r = rig({ offset: 100 })
+        r.drag(10)
+        // 1500 px/s down projects 750 px at 0.998: from 110, collapsed
+        r.lift(1500)
+        expect(r.lands).toEqual([[2, 1500, 110]])
+    })
+
+    it('rubber-bands past the outer detents', () => {
+        const r = rig({ offset: 0 })
+        r.drag(-60)
+        // the list takes a finger up at large; down past collapsed, the band
+        const low = rig({ offset: 626 })
+        low.drag(40)
+        const limit = 800 / 0.55
+        expect(low.moves.at(-1)).toBeCloseTo(
+            626 + (0.55 * (limit * 40)) / (limit + 40),
+            9
+        )
+        expect(r.list.offset).toBe(60)
+    })
+
+    it('caught mid-landing while the list takes the drag, it lands on the nearest detent at 0', () => {
+        // drawn at 300 on its way to medium; the finger scrolls the list only
+        const r = rig({ offset: 300 }, 200)
+        r.drag(20)
+        expect(r.moves).toEqual([])
+        expect(r.list.offset).toBe(180)
+        r.lift(900)
+        expect(r.lands).toEqual([[1, 0, 300]])
+        expect(r.cancels).toBe(0)
+    })
+
+    it('a press that ends without a drag gives it back to where it was heading', () => {
+        const r = rig({ offset: 344 })
+        r.lift(0)
+        expect(r.cancels).toBe(1)
+        expect(r.lands).toEqual([])
+    })
+
+    it('a sheet that cannot be held takes nothing: the list keeps the finger', () => {
+        const r = rig(null)
+        r.drag(-40)
+        expect(r.moves).toEqual([])
+        expect(r.list.offset).toBe(40)
+        r.lift(-900)
+        expect(r.lands).toEqual([])
     })
 })
 

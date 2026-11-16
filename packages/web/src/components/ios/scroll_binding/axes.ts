@@ -5,13 +5,15 @@
  * - {@link ListAxis}: a real `overflow: auto` scroller. Its offset becomes a
  *   clamped `scrollTop` plus an overscroll transform on its one content
  *   wrapper; external scrolls, wheel and scroll keys win over the model.
- * - {@link SheetAxis}: the sheet's position, a transform on the sheet.
+ * - {@link SheetAxis}: the sheet's position, a transform on the sheet (the
+ *   recipe's default; a caller may bring its own sheet axis, such as a
+ *   detented sheet held by a layout drive).
  *
  * Both write only when the written value changes, so nothing writes while
  * idle; neither reads layout per frame.
  */
 import type { ScrollModelOptions } from '@freestylejs/ani-gesture'
-import type { Consumer, ScrollAxis } from './handoff'
+import { type Consumer, type Lift, liftModel, type ScrollAxis } from './handoff'
 import {
     isExternalScroll,
     isScrollKey,
@@ -33,6 +35,8 @@ export interface BoundAxis extends Consumer {
     press(now: number): void
     /** Writes the model's current offset (only what changed). */
     render(): void
+    /** The lift (G-7.2): a plain axis hands it to its model; a detented sheet lands on a detent. */
+    lift(lift: Lift, now: number): void
     /** Restores everything it wrote and removes its listeners. */
     detach(): void
 }
@@ -118,6 +122,10 @@ export class ListAxis implements BoundAxis {
                     ? this.contentTransform
                     : `translateY(${-overscroll}px)`
         }
+    }
+
+    lift(lift: Lift, now: number): void {
+        liftModel(this.model, lift, now)
     }
 
     detach(): void {
@@ -229,6 +237,10 @@ export class SheetAxis implements BoundAxis {
         if (offset === this.written) return
         this.written = offset
         this.sheet.style.transform = `translateY(${offset}px)`
+    }
+
+    lift(lift: Lift, now: number): void {
+        liftModel(this.model, lift, now)
     }
 
     detach(): void {

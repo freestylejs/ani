@@ -85,21 +85,55 @@ export function allocate(
     return { taken, overscroll, taker }
 }
 
+/** How one consumer leaves a drag at the lift (G-7.2). */
+export type Lift =
+    /** It took the last non-zero part: the finger's velocity, in its own units. */
+    | { readonly kind: 'fling'; readonly velocity: number }
+    /** Another consumer took the last part. */
+    | { readonly kind: 'stop' }
+    /** No consumer took anything (a press without a drag, or a cancel). */
+    | { readonly kind: 'rest' }
+
+const STOP: Lift = Object.freeze({ kind: 'stop' })
+const REST: Lift = Object.freeze({ kind: 'rest' })
+
 /**
- * The release (G-7.2): the consumer that took the last non-zero delta of the
- * drag gets the finger's velocity (px/s, positive down) in its own units; the
- * others stop. With no taker, every consumer is released at rest, so one left
- * past a bound still returns.
+ * The lift of each consumer (G-7.2): the consumer that took the last
+ * non-zero delta of the drag flings with the finger's velocity (px/s,
+ * positive down) in its own units; the others stop. With no taker, every
+ * consumer rests.
  */
+export function liftsOf(
+    consumers: readonly Consumer[],
+    taker: number,
+    velocity: number
+): Lift[] {
+    return consumers.map(({ sign }, index) =>
+        taker < 0
+            ? REST
+            : index === taker
+              ? { kind: 'fling', velocity: sign * velocity }
+              : STOP
+    )
+}
+
+/**
+ * A scroll model's lift: a fling releases it with the velocity, a stop
+ * freezes it, a rest releases it at 0 so one left past a bound still returns.
+ */
+export function liftModel(model: ScrollAxis, lift: Lift, now: number): void {
+    if (lift.kind === 'stop') model.stop()
+    else model.release(lift.kind === 'fling' ? lift.velocity : 0, now)
+}
+
+/** The release (G-7.2) of plain scroll models: {@link liftsOf}, each applied by {@link liftModel}. */
 export function releaseConsumers(
     consumers: readonly Consumer[],
     taker: number,
     velocity: number,
     now: number
 ): void {
-    consumers.forEach(({ model, sign }, index) => {
-        if (taker < 0) model.release(0, now)
-        else if (index === taker) model.release(sign * velocity, now)
-        else model.stop()
-    })
+    liftsOf(consumers, taker, velocity).forEach((lift, index) =>
+        liftModel(consumers[index]!.model, lift, now)
+    )
 }

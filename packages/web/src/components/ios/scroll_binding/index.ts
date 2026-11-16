@@ -7,6 +7,12 @@ export {
     SheetAxis,
 } from './axes'
 export {
+    DetentSheetAxis,
+    type DetentSheetAxisOptions,
+    type SheetHold,
+    type SheetPress,
+} from './detent_sheet_axis'
+export {
     mountSheetList,
     type SheetListFixture,
     type SheetListFixtureOptions,
@@ -17,6 +23,9 @@ export {
     allocate,
     type Consumer,
     handoffOrder,
+    type Lift,
+    liftModel,
+    liftsOf,
     releaseConsumers,
     type ScrollAxis,
 } from './handoff'
@@ -28,10 +37,13 @@ export {
     type ScrollPlacement,
 } from './rules'
 export {
+    type CustomSheetOptions,
     type HandoffRecord,
     NATIVE_SCROLLER_CLASS,
     NATIVE_SCROLLER_CSS,
+    type SheetAxisContext,
     SheetListBinding,
     type SheetListBindingOptions,
     type SheetListObserver,
+    type TransformSheetOptions,
 } from './sheet_list_binding'
