@@ -5,6 +5,7 @@
  * supplies a rect model, the browser real layout (`Platform`).
  */
 import { ani, timing } from '@freestylejs/ani-core'
+import { createManualClock } from '../../../../core/src/testing/index'
 import {
     createLayoutGroup,
     createPresence,
@@ -13,8 +14,7 @@ import {
     type LayoutGroup,
     layoutRuntime,
     type PresenceHandle,
-} from '@freestylejs/ani-layout'
-import { createManualClock } from '../../../../core/src/testing/index'
+} from '../../index'
 import { settleOracle } from '../oracle'
 import { EventLedger } from './events'
 import {
