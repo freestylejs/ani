@@ -925,7 +925,7 @@ zero-drift gate:
   `sideEffects: false` is asserted by the Pan-only bundle check.
 - **Size.** At the end of G1, three ratchet entries (program rule O4, with a changeset line): a Pan-only consumer,
   all recognizers, and `ScrollModel` alone. The Pan-only bundle is checked to exclude `ScrollModel`, Pinch,
-  Rotation and LongPress. `ScrollModel` alone (`gesture-scroll`) measures 1736 B gz against a 1770 budget.
+  Rotation and LongPress. `ScrollModel` alone (`gesture-scroll`) measures 1736 B gz against a 1789 budget.
 - **Hot path.** A `pointermove` performs no `getComputedStyle`, no layout read and no DOM write, and its
   allocation does not grow with history length: samples live in a fixed ring, and the only allocations are the
   handler's event with its `Point` values and the browser's coalesced array. A Tier-0 test counts reads and

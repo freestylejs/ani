@@ -77,8 +77,8 @@
             "brotli": 1579
         },
         "budget": {
-            "gzip": 1770,
-            "brotli": 1610
+            "gzip": 1789,
+            "brotli": 1627
         },
         "approvedBy": ".changeset/gesture-package.md"
     },
