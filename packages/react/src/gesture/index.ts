@@ -6,10 +6,16 @@ export type {
     LongPressOptions,
     Pan,
     PanOptions,
+    Pinch,
+    PinchEvent,
+    PinchOptions,
     Point,
     PointerKind,
+    Rotation,
+    RotationEvent,
+    RotationOptions,
     Tap,
     TapOptions,
     Velocity,
 } from '@freestylejs/ani-gesture'
-export { useLongPress, usePan, useTap } from './hooks'
+export { useLongPress, usePan, usePinch, useRotation, useTap } from './hooks'

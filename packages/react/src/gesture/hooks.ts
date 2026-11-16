@@ -9,7 +9,11 @@ import {
     type LongPressOptions,
     Pan,
     type PanOptions,
+    Pinch,
+    type PinchOptions,
     type Recognizer,
+    Rotation,
+    type RotationOptions,
     Tap,
     type TapOptions,
 } from '@freestylejs/ani-gesture'
@@ -47,4 +51,14 @@ export function useTap(options: TapOptions = {}): Tap {
 /** A LongPress (G-4.3). */
 export function useLongPress(options: LongPressOptions = {}): LongPress {
     return useRecognizer((o: LongPressOptions) => new LongPress(o), options)
+}
+
+/** A Pinch (G-4.4); combine with a Pan or Rotation through `simultaneousWith`. */
+export function usePinch(options: PinchOptions = {}): Pinch {
+    return useRecognizer((o: PinchOptions) => new Pinch(o), options)
+}
+
+/** A Rotation (G-4.5). */
+export function useRotation(options: RotationOptions = {}): Rotation {
+    return useRecognizer((o: RotationOptions) => new Rotation(o), options)
 }

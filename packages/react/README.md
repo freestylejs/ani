@@ -221,7 +221,7 @@ the evidence contract and the bench commands.
 
 ## Pointer gestures
 
-`@freestylejs/ani-react/gesture` exports `usePan`, `useTap` and `useLongPress`, one hook per
+`@freestylejs/ani-react/gesture` exports `usePan`, `useTap`, `useLongPress`, `usePinch` and `useRotation`, one hook per
 recognizer of `@freestylejs/ani-gesture`. It needs that optional peer (`^0.1.0`):
 
 ```sh
