@@ -169,9 +169,16 @@ export class TraceRecorder {
 
     /** The finished trace. Call after {@link TraceRecorder.stop}. */
     build(owner: TraceOwner, hud: TraceHud): DeviceTrace {
-        const times = [...this.events.map((event) => event.t), ...this.frames]
-        const durationMs =
-            times.length === 0 ? 0 : Math.max(...times) - Math.min(...times)
+        // one pass, no argument spread: the buffers reach their caps (100 000)
+        let min = Number.POSITIVE_INFINITY
+        let max = Number.NEGATIVE_INFINITY
+        const span = (time: number) => {
+            if (time < min) min = time
+            if (time > max) max = time
+        }
+        for (const event of this.events) span(event.t)
+        for (const time of this.frames) span(time)
+        const durationMs = min <= max ? max - min : 0
         return {
             format: TRACE_FORMAT,
             bed: this.bed,
@@ -229,7 +236,7 @@ export class TraceRecorder {
             bed: this.host.bedOf(raw.target),
             received,
             ...(coalesced.length > 0 && { coalesced }),
-            ...(type === 'pointerdown' && { chain: press?.entries }),
+            ...(type === 'pointerdown' && press && { chain: press.entries }),
             ...((type === 'gotpointercapture' ||
                 type === 'lostpointercapture') && {
                 captureTarget: this.host.describe(raw.target),

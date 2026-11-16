@@ -180,7 +180,7 @@ export function IosLab({
     initial?: string
     isolated?: boolean
     /** Set for `?hud=1`: the instrument overlay. `null` mounts nothing. */
-    hud?: { canSend: boolean; revision: string | null } | null
+    hud?: { canRecord: boolean; revision: string | null } | null
 }) {
     const [selected, setSelected] = useState<IosExampleId>(() =>
         isIosExample(initial) ? initial : 'ios-app-folder'
@@ -273,7 +273,11 @@ export function IosLab({
         </div>
     )
     const overlay = hud && (
-        <LabHud bed={selected} canSend={hud.canSend} revision={hud.revision} />
+        <LabHud
+            bed={selected}
+            canRecord={hud.canRecord}
+            revision={hud.revision}
+        />
     )
     if (isolated)
         return (

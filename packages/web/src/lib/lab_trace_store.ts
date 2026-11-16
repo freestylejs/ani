@@ -123,7 +123,7 @@ export async function handleLabTrace(
     try {
         value = JSON.parse(raw)
     } catch {
-        return json(400, { error: 'body is not JSON' })
+        return json(400, { error: 'body is not JSON', code: 'invalid-trace' })
     }
     const parsed = parseDeviceTrace(value)
     if (!parsed.ok) return json(400, { error: parsed.error, code: parsed.code })

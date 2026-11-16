@@ -13,7 +13,7 @@ import {
     pressChainOf,
     readIdentity,
 } from '../lab_instruments/dom_reader'
-import { TraceRecorder } from '../lab_instruments/recorder'
+import { DEFAULT_LIMITS, TraceRecorder } from '../lab_instruments/recorder'
 import {
     type DeviceTrace,
     EMPTY_OWNER,
@@ -441,6 +441,28 @@ describe('TraceRecorder', () => {
         expect(trace.frames).toEqual([1])
         expect(trace.truncated).toBe(true)
         recorder.stop()
+    })
+
+    // CP-G0 J-004: the duration is found without spreading the buffers into
+    // arguments, so a recording at its caps still builds.
+    it('builds a recording at the default caps, and an empty one', () => {
+        const full = new TraceRecorder(host())
+        full.start('maps', new Date(0))
+        for (let i = 0; i <= DEFAULT_LIMITS.frames; i += 1) full.recordFrame(i)
+        const trace = full.build(EMPTY_OWNER, HUD)
+        expect(trace.frames).toHaveLength(DEFAULT_LIMITS.frames)
+        expect(trace.truncated).toBe(true)
+        expect(trace.durationMs).toBe(DEFAULT_LIMITS.frames - 1)
+        full.stop()
+        const wide = new TraceRecorder(host(), { events: 1, frames: 250_000 })
+        wide.start('maps', new Date(0))
+        for (let i = 0; i < 250_000; i += 1) wide.recordFrame(i / 2)
+        expect(wide.build(EMPTY_OWNER, HUD).durationMs).toBe(124_999.5)
+        wide.stop()
+        const empty = new TraceRecorder(host())
+        empty.start('maps', new Date(0))
+        empty.stop()
+        expect(empty.build(EMPTY_OWNER, HUD).durationMs).toBe(0)
     })
 
     it('records with the capture phase and passively', () => {

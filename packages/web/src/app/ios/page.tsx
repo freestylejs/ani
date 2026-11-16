@@ -10,11 +10,12 @@ export default async function IosPage({
     const example =
         typeof params.example === 'string' ? params.example : 'ios-app-folder'
     // `?hud=1` mounts the instrument overlay; without it the lab carries none.
-    // Upload is offered only when the server runs with ANI_LAB_RECORD=1.
+    // The recorder exists only when the server runs with ANI_LAB_RECORD=1 (D-G7);
+    // without it the HUD measures and records nothing.
     const hud =
         params.hud === '1'
             ? {
-                  canSend: labRecordEnabled(process.env),
+                  canRecord: labRecordEnabled(process.env),
                   revision:
                       process.env.ANI_BUILD_REVISION ??
                       process.env.VERCEL_GIT_COMMIT_SHA ??

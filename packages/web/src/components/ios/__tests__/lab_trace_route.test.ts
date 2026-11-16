@@ -175,7 +175,13 @@ describe('/api/lab-trace', () => {
     })
 
     it('answers 400 for malformed JSON and for a body that is not a device trace', async () => {
-        expect((await handleLabTrace(post('{nope'), deps())).status).toBe(400)
+        // CP-G0 J-002: every malformed body carries a code
+        const malformed = await handleLabTrace(post('{nope'), deps())
+        expect(malformed.status).toBe(400)
+        expect(await malformed.json()).toEqual({
+            error: 'body is not JSON',
+            code: 'invalid-trace',
+        })
         const wrong = await handleLabTrace(
             post(JSON.stringify({ ...trace(), format: 'x' })),
             deps()

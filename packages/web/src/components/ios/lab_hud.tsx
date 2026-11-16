@@ -22,8 +22,12 @@ import {
 export interface LabHudProps {
     /** The bed on screen (the lab's selected example id). */
     readonly bed: string
-    /** The server accepts uploads (`ANI_LAB_RECORD=1`); otherwise Download only. */
-    readonly canSend: boolean
+    /**
+     * The server runs with `ANI_LAB_RECORD=1` (D-G7): only then does the HUD
+     * create a recorder and offer Record, Send and (after a refused send)
+     * Download. Otherwise it only measures.
+     */
+    readonly canRecord: boolean
     /** The page build or revision, when the server exposes one. */
     readonly revision: string | null
 }
@@ -120,10 +124,10 @@ function download(name: string, text: string): void {
  * recorder of the pointer stream. All logic is in `lab_instruments/`; this is
  * the thin view. It listens and animates nothing until mounted.
  */
-export function LabHud({ bed, canSend, revision }: LabHudProps) {
+export function LabHud({ bed, canRecord, revision }: LabHudProps) {
     const instruments = useRef<{
         meter: HudMeter
-        recorder: TraceRecorder
+        recorder: TraceRecorder | null
     } | null>(null)
     const bedRef = useRef(bed)
     bedRef.current = bed
@@ -142,28 +146,30 @@ export function LabHud({ bed, canSend, revision }: LabHudProps) {
             target: document,
             ignore: insideHud,
         })
-        const recorder = new TraceRecorder(
-            domRecorderHost(document, window, revision)
-        )
-        const off = meter.subscribeFrames((time) => recorder.recordFrame(time))
+        const recorder = canRecord
+            ? new TraceRecorder(domRecorderHost(document, window, revision))
+            : null
+        const off = recorder
+            ? meter.subscribeFrames((time) => recorder.recordFrame(time))
+            : null
         instruments.current = { meter, recorder }
         meter.start()
         const id = setInterval(() => {
             setSnapshot(meter.snapshot())
-            setEvents(recorder.eventCount)
+            if (recorder) setEvents(recorder.eventCount)
         }, READOUT_MS)
         return () => {
             clearInterval(id)
-            off()
-            recorder.stop()
+            off?.()
+            recorder?.stop()
             meter.stop()
             instruments.current = null
         }
-    }, [revision])
+    }, [revision, canRecord])
 
     const record = () => {
         const current = instruments.current
-        if (!current) return
+        if (!current?.recorder) return
         current.meter.reset()
         current.recorder.start(bedRef.current, new Date())
         stopped.current = null
@@ -173,16 +179,21 @@ export function LabHud({ bed, canSend, revision }: LabHudProps) {
     }
     const stop = () => {
         const current = instruments.current
-        if (!current) return
+        if (!current?.recorder) return
         current.recorder.stop()
         stopped.current = toTraceHud(current.meter.snapshot())
         setEvents(current.recorder.eventCount)
         setPhase('stopped')
     }
+    // a recording is a fixture only with its device identity (D-G7, NATIVE_QUALITY)
+    const identified =
+        owner.deviceModel.trim() !== '' && owner.osVersion.trim() !== ''
     const build = () => {
         const current = instruments.current
         const hud = stopped.current
-        return current && hud ? current.recorder.build(owner, hud) : null
+        return current?.recorder && hud && identified
+            ? current.recorder.build(owner, hud)
+            : null
     }
     const save = () => {
         const trace = build()
@@ -224,7 +235,7 @@ export function LabHud({ bed, canSend, revision }: LabHudProps) {
 
     const frame = snapshot?.frame
     const latency = snapshot?.latency
-    const offerDownload = !canSend || sendFailed
+    const offerDownload = sendFailed
     return (
         <aside
             className="ani-hud"
@@ -248,7 +259,12 @@ export function LabHud({ bed, canSend, revision }: LabHudProps) {
                     </span>
                 ))}
             </div>
-            <div className="ani-hud-ctl">
+            {!canRecord && (
+                <div className="ani-hud-msg">
+                    measuring only (recording needs ANI_LAB_RECORD=1)
+                </div>
+            )}
+            <div className="ani-hud-ctl" hidden={!canRecord}>
                 <button
                     type="button"
                     data-rec={phase === 'recording' ? 'on' : 'off'}
@@ -264,13 +280,13 @@ export function LabHud({ bed, canSend, revision }: LabHudProps) {
                 >
                     Stop
                 </button>
-                {phase === 'stopped' && canSend && (
-                    <button type="button" onClick={send}>
+                {phase === 'stopped' && (
+                    <button type="button" disabled={!identified} onClick={send}>
                         Send
                     </button>
                 )}
                 {phase === 'stopped' && offerDownload && (
-                    <button type="button" onClick={save}>
+                    <button type="button" disabled={!identified} onClick={save}>
                         Download JSON
                     </button>
                 )}
@@ -315,6 +331,9 @@ export function LabHud({ bed, canSend, revision }: LabHudProps) {
                         onChange={field('notes')}
                     />
                     <div>{events} events recorded</div>
+                    {!identified && (
+                        <div>device model and OS version are required</div>
+                    )}
                 </div>
             )}
             {message !== '' && <div className="ani-hud-msg">{message}</div>}
