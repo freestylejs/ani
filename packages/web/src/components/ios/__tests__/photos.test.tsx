@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../core/src/testing/index'
 import { Finger } from '../../../../../gesture/src/__tests__/harness'
-import { stubPointerCapture } from '../../../../../gesture/src/__tests__/pointer'
+import {
+    captures,
+    stubPointerCapture,
+} from '../../../../../gesture/src/__tests__/pointer'
 import { IosPhotos } from '../ios_photos'
-import { DOUBLE_TAP_SCALE } from '../photo_gesture'
+import { DOUBLE_TAP_SCALE, ViewerGesture } from '../photo_gesture'
 
 // The Photos viewer's gestures in jsdom, wired through the bed: the stage
 // takes a Pan and a Pinch (simultaneous), a double tap and a single tap that
@@ -283,23 +286,145 @@ it('touch: two fingers pinch the photo about their focal; the keyboard zooms in,
 it.each([
     'touch',
     'mouse',
-] as const)('%s: a refused take never dismisses: the drag rubber-bands the fitted photo and it returns', async (kind) => {
+] as const)('%s: a photo that cannot be held declines the press (D-G42): no Pan, no capture, no click suppressed, nothing moves (mutation: refusal-continues)', async (kind) => {
     const { mc, change } = await open()
     // the viewer's transform stays unparseable: the drive refuses the take
     drivable = false
+    const fails = vi.spyOn(ViewerGesture.prototype, 'panFail')
+    const begins = vi.spyOn(ViewerGesture.prototype, 'panBegin')
     const f = new Finger(kind, 1)
     await act(async () => {
         f.down(stage(), 200, 300, 0)
         f.move(stage(), 200, 360, 16)
         f.move(stage(), 200, 420, 32)
     })
-    const pulled = zoomOf()
-    expect(pulled.y).toBeGreaterThan(0)
-    expect(pulled.y).toBeLessThan(120)
+    // the press failed once, before recognition: nothing captured it
+    expect(fails).toHaveBeenCalledTimes(1)
+    expect(begins).not.toHaveBeenCalled()
+    expect(captures.get(stage())).toBeUndefined()
+    expect(zoomOf()).toEqual({ x: 0, y: 0, scale: 1 })
     await act(async () => f.up(stage(), 200, 480, 48))
+    // the click that follows the lift reaches the page
+    const click = new MouseEvent('click', {
+        detail: 1,
+        bubbles: true,
+        cancelable: true,
+    })
+    stage().dispatchEvent(click)
+    expect(click.defaultPrevented).toBe(false)
     await act(async () => mc.frames(120, 16))
+    expect(fails).toHaveBeenCalledTimes(1)
     expect(viewer()).not.toBeNull()
     expect(change).toHaveBeenCalledTimes(1)
-    expect(zoomOf().y).toBeCloseTo(0, 3)
+    expect(zoomOf()).toEqual({ x: 0, y: 0, scale: 1 })
     expect(chromeOpacity()).toBeCloseTo(1, 2)
+})
+
+type Clock = ReturnType<typeof createManualClock>
+
+/** Dispatches a viewer key and runs the landing. */
+async function key(mc: Clock, name: string) {
+    await act(async () =>
+        viewer()!.dispatchEvent(
+            new KeyboardEvent('keydown', { key: name, bubbles: true })
+        )
+    )
+    await act(async () => mc.frames(120, 16))
+}
+
+const DURING: ReadonlyArray<readonly [string, (mc: Clock) => Promise<void>]> = [
+    [
+        'a zoomed overscroll',
+        async (mc) => {
+            await key(mc, '+')
+            const f = new Finger('touch', 1)
+            await act(async () => {
+                f.down(stage(), 200, 300, 0)
+                f.move(stage(), 205, 300, 10)
+                f.move(stage(), 705, 300, 20)
+            })
+            expect(zoomOf().x).toBeGreaterThan(0)
+        },
+    ],
+    [
+        'a pinch',
+        async () => {
+            const a = new Finger('touch', 1)
+            const b = new Finger('touch', 2, false)
+            await act(async () => {
+                a.down(stage(), 150, 300, 0)
+                b.down(stage(), 250, 300, 0)
+                for (let i = 1; i <= 20; i++) {
+                    a.move(stage(), 150 - 6 * i, 300, 10 * i)
+                    b.move(stage(), 250 + 6 * i, 300, 10 * i)
+                }
+            })
+            expect(zoomOf().scale).toBeGreaterThan(2)
+        },
+    ],
+    [
+        'zoomed momentum',
+        async (mc) => {
+            await key(mc, '+')
+            const f = new Finger('touch', 1)
+            await act(async () => {
+                f.down(stage(), 200, 300, 1000)
+                for (let i = 1; i <= 10; i++)
+                    f.move(stage(), 200 - 5 * i, 300, 1000 + 10 * i)
+                f.up(stage(), 150, 300, 1100)
+                mc.frames(3, 16)
+            })
+            const coasting = zoomOf().x
+            await act(async () => mc.frame(16))
+            expect(zoomOf().x).toBeLessThan(coasting)
+        },
+    ],
+    [
+        'a dismiss drag (a live hold)',
+        async () => {
+            const f = new Finger('touch', 1)
+            await act(async () => {
+                f.down(stage(), 200, 300, 0)
+                f.move(stage(), 200, 360, 16)
+                f.move(stage(), 200, 420, 32)
+            })
+            // the hold is live: the drag is drawing the photo
+            expect(crop().style.getPropertyValue('--drag-s')).not.toBe('')
+        },
+    ],
+]
+
+describe('unmount is terminal (CP4-D04, mutation: dispose-not-terminal)', () => {
+    it.each(
+        DURING
+    )('during %s: after the detach microtasks and the clock, nothing subscribes, writes or warns', async (_, during) => {
+        const { mc } = await open()
+        await during(mc)
+        const warnings = [vi.spyOn(console, 'error'), vi.spyOn(console, 'warn')]
+        const detached = host.firstElementChild!
+        await act(async () => root.unmount())
+        root = createRoot(host)
+        const writes: MutationRecord[] = []
+        const observer = new MutationObserver((records) =>
+            writes.push(...records)
+        )
+        observer.observe(detached, {
+            attributes: true,
+            subtree: true,
+            childList: true,
+        })
+        // the recognizers' deferred detach delivers their terminals now
+        await act(async () => {
+            await Promise.resolve()
+            await Promise.resolve()
+        })
+        await act(async () => mc.frames(120, 16))
+        await act(async () => {
+            await Promise.resolve()
+        })
+        observer.disconnect()
+        expect(mc.clock.size).toBe(0)
+        expect(writes).toEqual([])
+        for (const warning of warnings) expect(warning).not.toHaveBeenCalled()
+    })
 })

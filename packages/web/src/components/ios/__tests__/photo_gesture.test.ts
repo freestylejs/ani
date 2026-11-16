@@ -75,6 +75,7 @@ function rig({
     const ends: { outcome: string; velocity: Point }[] = []
     const log: Logged[] = []
     let measures = 0
+    const zoomed: boolean[] = []
     let chrome = 0
     const gesture = new ViewerGesture({
         measure: () => {
@@ -90,7 +91,7 @@ function rig({
                   }
                 : null,
         zoom,
-        zoomed: () => undefined,
+        zoomed: (on) => void zoomed.push(on),
         clock: mc.clock,
     })
     const pose = () => ({
@@ -118,7 +119,10 @@ function rig({
     const pan = use(
         new Pan({
             simultaneousWith: [pinch],
-            onPress: () => gesture.press(),
+            // as the bed: a photo that cannot be held declines the press (D-G42)
+            onPress: () => {
+                if (!gesture.press()) pan.cancel()
+            },
             onBegin: (e) => {
                 gesture.panBegin(e)
                 record('pan', e)
@@ -153,6 +157,9 @@ function rig({
         recognizer.attach(element)
     return {
         box,
+        pan,
+        pinch,
+        zoomed,
         mc,
         taps,
         zoom,
@@ -633,5 +640,249 @@ describe('replay: the recorded iPad pinches (09-51-30)', () => {
             previous = entry
         }
         expect(checked).toBeGreaterThan(0)
+    })
+})
+
+/** A flick left at ×2.5: the models coast (in range, inside the bounds). */
+function coast(r: Rig, t: number) {
+    zoomIn(r)
+    const f = new Finger('touch', 1)
+    f.down(r.element, 200, 400, t)
+    for (let i = 1; i <= 10; i++)
+        f.move(r.element, 200 - 5 * i, 400, t + 10 * i)
+    f.up(r.element, 150, 400, t + 100)
+    r.mc.frames(3, 16)
+    const a = r.pose().x
+    r.mc.frame(16)
+    expect(r.pose().x).toBeLessThan(a)
+}
+
+describe('keyboard commands take the motion over (CP4-D01)', () => {
+    it.each([
+        ['0', 1],
+        ['+', MAX_ZOOM],
+        ['-', DOUBLE_TAP_SCALE / 2],
+    ] as const)('%s during momentum lands on its target, and the momentum writes no more (mutation: keyboard-loses-to-momentum)', async (key, target) => {
+        const r = rig()
+        coast(r, 2000)
+        if (key === '0') r.gesture.fit()
+        else r.gesture.zoomBy(key === '+' ? 2 : 0.5)
+        const commanded = r.pose()
+        r.mc.frame(16)
+        // the spring moved it toward the target: no frame writer put it back
+        expect(Math.abs(r.pose().scale - target)).toBeLessThan(
+            Math.abs(commanded.scale - target)
+        )
+        r.mc.frames(180, 16)
+        expect(r.pose().scale).toBeCloseTo(target, 5)
+        // landed: nothing left on the clock
+        expect(r.mc.clock.size).toBe(0)
+        if (target === 1) {
+            // the landing's promise reports the unzoom
+            await Promise.resolve()
+            await Promise.resolve()
+            expect(r.pose()).toEqual({ scale: 1, x: 0, y: 0 })
+            expect(r.zoomed.at(-1)).toBe(false)
+        }
+    })
+
+    it('repeated commands during their landing compose from where the zoom is heading', () => {
+        const r = rig()
+        coast(r, 2000)
+        r.gesture.zoomBy(2) // ×2.5 → MAX_ZOOM
+        r.mc.frames(5, 16)
+        r.gesture.zoomBy(0.5) // from MAX_ZOOM (the target), not the drawn scale
+        r.mc.frames(5, 16)
+        r.gesture.zoomBy(0.5) // ×2 → ×1: back to fit
+        r.mc.frames(180, 16)
+        expect(r.pose()).toEqual({ scale: 1, x: 0, y: 0 })
+        expect(r.mc.clock.size).toBe(0)
+        const s = rig()
+        coast(s, 2000)
+        s.gesture.fit()
+        s.mc.frames(4, 16)
+        s.gesture.zoomBy(2)
+        s.mc.frames(180, 16)
+        expect(s.pose().scale).toBeCloseTo(2, 5)
+        expect(s.mc.clock.size).toBe(0)
+    })
+})
+
+/** A symmetric pinch: the centroid stays, so the Pan never begins. */
+function symmetric(r: Rig, steps: number) {
+    const a = new Finger('touch', 1)
+    const b = new Finger('touch', 2, false)
+    a.down(r.element, 185, 350, 0)
+    b.down(r.element, 205, 350, 0)
+    for (let i = 1; i <= steps; i++) {
+        a.move(r.element, 185 - 2 * i, 350, 10 * i)
+        b.move(r.element, 205 + 2 * i, 350, 10 * i)
+    }
+    expect(r.pinch.state).toBe('changed')
+    expect(r.pan.state).toBe('possible')
+    return { a, b, ax: 185 - 2 * steps, bx: 205 + 2 * steps, t: 10 * steps }
+}
+
+describe('a pinch the Pan never joined (CP4-D02)', () => {
+    it.each([
+        ['out of range, second finger first', 22, 'b'],
+        ['out of range, first finger first', 22, 'a'],
+        ['in range, second finger first', 8, 'b'],
+        ['in range, first finger first', 8, 'a'],
+    ] as const)('%s: the first lift holds the pose while a finger remains; it moves the photo; the last lift releases (mutation: release-on-pinch-end)', (_, steps, first) => {
+        const r = rig()
+        const { a, b, ax, bx, t } = symmetric(r, steps)
+        const lifted = first === 'a' ? a : b
+        const stays = first === 'a' ? b : a
+        const liftedX = first === 'a' ? ax : bx
+        let x = first === 'a' ? bx : ax
+        lifted.up(r.element, liftedX, 350, t + 10)
+        const held = r.pose()
+        r.mc.frames(20, 16)
+        expect(r.pose()).toEqual(held)
+        // the remaining finger drags the photo: the Pan begins now and
+        // carries it from where it is, with no step at its begin
+        x += 10
+        stays.move(r.element, x, 350, t + 30)
+        expect(r.pose()).toEqual(held)
+        x += 6
+        stays.move(r.element, x, 350, t + 40)
+        expect(r.pose().scale).toBe(held.scale)
+        const moved = r.pose().x - held.x
+        expect(moved).toBeGreaterThan(0)
+        expect(moved).toBeLessThanOrEqual(6 + 1e-9)
+        // the last lift, held still: out of range settles to MAX_ZOOM, in
+        // range rests (within its bounds)
+        stays.up(r.element, x, 350, t + 400)
+        r.mc.frames(180, 16)
+        if (held.scale > MAX_ZOOM)
+            expect(r.pose().scale).toBeCloseTo(MAX_ZOOM, 5)
+        else expect(r.pose().scale).toBe(held.scale)
+        const range = panRange(r.pose().scale, BOX.width, BOX.left, STAGE.width)
+        expect(r.pose().x).toBeLessThanOrEqual(range.max + 1e-6)
+        expect(r.pose().x).toBeGreaterThanOrEqual(range.min - 1e-6)
+        expect(r.mc.clock.size).toBe(0)
+    })
+
+    it('a pinch the Pan never joined, both fingers lifted still: the last lift settles', () => {
+        const r = rig()
+        const { a, b, ax, bx, t } = symmetric(r, 22)
+        b.up(r.element, bx, 350, t + 10)
+        r.mc.frames(10, 16)
+        expect(r.pose().scale).toBeGreaterThan(MAX_ZOOM)
+        a.up(r.element, ax, 350, t + 200)
+        r.mc.frames(180, 16)
+        expect(r.pose().scale).toBeCloseTo(MAX_ZOOM, 5)
+        expect(r.mc.clock.size).toBe(0)
+    })
+})
+
+describe('a press that catches motion and lifts without a drag (CP4-D03)', () => {
+    /** Zoomed, dragged 200 px past a bound on `axis`, released still: the bounce runs. */
+    function bounce(r: Rig, axis: 'x' | 'y') {
+        zoomIn(r)
+        const f = new Finger('touch', 1)
+        const dx = axis === 'x' ? 1 : 0
+        const dy = axis === 'y' ? 1 : 0
+        f.down(r.element, 100, 300, 2000)
+        f.move(r.element, 100 + 5 * dx, 300 + 5 * dy, 2010)
+        for (let i = 1; i <= 20; i++)
+            f.move(
+                r.element,
+                105 * dx + 100 * (1 - dx) + 20 * i * dx,
+                305 * dy + 300 * (1 - dy) + 20 * i * dy,
+                2010 + 10 * i
+            )
+        f.up(r.element, 100 + 405 * dx, 300 + 405 * dy, 2400)
+        r.mc.frames(4, 16)
+    }
+
+    it.each([
+        ['x', 'lifted'],
+        ['y', 'lifted'],
+        ['x', 'cancelled'],
+        ['y', 'cancelled'],
+    ] as const)('a bounce past the %s bound, caught and %s: it settles on the bound and the clock goes idle (mutation: no-drag-abandons)', (axis, end) => {
+        const r = rig()
+        bounce(r, axis)
+        const scale = r.pose().scale
+        const range =
+            axis === 'x'
+                ? panRange(scale, BOX.width, BOX.left, STAGE.width)
+                : panRange(scale, BOX.height, BOX.top, STAGE.height)
+        expect(r.pose()[axis]).toBeGreaterThan(range.max + 1)
+        const f = new Finger('touch', 1)
+        f.down(r.element, 200, 400, 3000)
+        if (end === 'lifted') f.up(r.element, 200, 400, 3600)
+        else f.cancel(r.element, 3600)
+        r.mc.frames(240, 16)
+        expect(r.pose()[axis]).toBeCloseTo(range.max, 5)
+        expect(r.mc.clock.size).toBe(0)
+    })
+
+    it('a scale settle, caught and lifted without a drag: it still lands on MAX_ZOOM', () => {
+        const r = rig()
+        const { a, b, ax, bx, t } = symmetric(r, 22)
+        b.up(r.element, bx, 350, t + 10)
+        a.up(r.element, ax, 350, t + 20)
+        r.mc.frames(3, 16)
+        expect(r.pose().scale).toBeGreaterThan(MAX_ZOOM)
+        const f = new Finger('touch', 1)
+        f.down(r.element, 200, 400, 3000)
+        f.up(r.element, 200, 400, 3600)
+        r.mc.frames(240, 16)
+        expect(r.pose().scale).toBeCloseTo(MAX_ZOOM, 5)
+        expect(r.mc.clock.size).toBe(0)
+    })
+
+    it('momentum caught in range stays where it was caught: no fling is restored', () => {
+        const r = rig()
+        coast(r, 2000)
+        const f = new Finger('touch', 1)
+        f.down(r.element, 200, 400, 3000)
+        const caught = r.pose()
+        f.up(r.element, 200, 400, 3600)
+        r.mc.frames(120, 16)
+        expect(r.pose()).toEqual(caught)
+        expect(r.mc.clock.size).toBe(0)
+    })
+})
+
+describe('teardown and refusal', () => {
+    it('dispose is terminal: a deferred recognizer terminal after it moves and schedules nothing (mutation: dispose-not-terminal)', async () => {
+        const r = rig()
+        zoomIn(r)
+        const f = new Finger('touch', 1)
+        f.down(r.element, 100, 400, 2000)
+        f.move(r.element, 105, 400, 2010)
+        f.move(r.element, 305, 400, 2020)
+        const drawn = r.pose()
+        r.gesture.dispose()
+        // the bed's unmount: the recognizers detach on a microtask and
+        // deliver their terminals then
+        r.pan.attach(null)
+        r.pinch.attach(null)
+        await Promise.resolve()
+        r.mc.frames(60, 16)
+        expect(r.mc.clock.size).toBe(0)
+        expect(r.pose()).toEqual(drawn)
+        r.gesture.zoomBy(2)
+        r.gesture.fit()
+        r.mc.frames(10, 16)
+        expect(r.pose()).toEqual(drawn)
+        expect(r.mc.clock.size).toBe(0)
+    })
+
+    it('a photo that cannot be held declines the press: the Pan fails before it begins, and nothing moves (D-G42, mutation: refusal-continues)', () => {
+        const r = rig({ hold: false })
+        const f = new Finger('touch', 1)
+        f.down(r.element, 195, 350, 0)
+        expect(r.pan.state).toBe('failed')
+        f.move(r.element, 205, 360, 10)
+        f.move(r.element, 260, 420, 20)
+        f.up(r.element, 260, 420, 30)
+        expect(r.log.filter((l) => l.kind === 'pan')).toEqual([])
+        expect(r.pose()).toEqual({ scale: 1, x: 0, y: 0 })
+        expect(r.mc.clock.size).toBe(0)
     })
 })

@@ -16,7 +16,6 @@ import {
     type CSSProperties,
     type KeyboardEvent as ReactKeyboardEvent,
     useCallback,
-    useEffect,
     useId,
     useRef,
     useState,
@@ -440,8 +439,8 @@ function Viewer({
     })
     const chromeVisible = useRef(true)
     const closing = useRef(false)
-    // StrictMode (development) replaces a follower once after mount: the
-    // gesture reaches whichever is current
+    // the gesture outlives renders: it reads the latest drive, group and
+    // followers (a Suspense reveal re-creates a follower)
     const live = useRef({ drive, group, zoom: zoom.follower, dim, clock })
     live.current = { drive, group, zoom: zoom.follower, dim, clock }
     const showChrome = (visible: boolean) => {
@@ -450,30 +449,36 @@ function Viewer({
     }
     const showChromeRef = useRef(showChrome)
     showChromeRef.current = showChrome
-    const [gesture] = useState(
-        () =>
-            new ViewerGesture({
-                measure: () => ({
-                    box: rectOf(cropEl.current),
-                    stage: rectOf(stageEl.current),
-                }),
-                hold: () => holdPhoto(),
-                get zoom() {
-                    return live.current.zoom
-                },
-                zoomed: (on) =>
-                    cropEl.current?.toggleAttribute('data-zoomed', on),
-                get clock() {
-                    return live.current.clock ?? defaultClock
-                },
-            })
-    )
-    useEffect(() => () => gesture.dispose(), [gesture])
+    /**
+     * One controller per mounted viewer: made in the commit and disposed at
+     * unmount. Disposal is terminal, so a recognizer terminal that a deferred
+     * detach delivers afterwards moves nothing; StrictMode's effect replay
+     * makes a fresh controller.
+     */
+    const gesture = useRef<ViewerGesture | null>(null)
+    useCommitEffect(() => {
+        const controller = new ViewerGesture({
+            measure: () => ({
+                box: rectOf(cropEl.current),
+                stage: rectOf(stageEl.current),
+            }),
+            hold: () => holdPhoto(),
+            get zoom() {
+                return live.current.zoom
+            },
+            zoomed: (on) => cropEl.current?.toggleAttribute('data-zoomed', on),
+            get clock() {
+                return live.current.clock ?? defaultClock
+            },
+        })
+        gesture.current = controller
+        return () => controller.dispose()
+    }, [])
     const close = () => {
         if (closing.current) return
         closing.current = true
         // the photo flies home from its fitted box
-        gesture.reset()
+        gesture.current?.reset()
         onClose()
     }
     const closeRef = useRef(close)
@@ -483,7 +488,7 @@ function Viewer({
      * under the grip while the drag shrinks its real CSS size, so the return
      * handoff starts from the box actually drawn, with the release velocity.
      * A refused take (for example under an unsupported ancestor) leaves the
-     * photo where it is.
+     * photo where it is, and the press declines the Pan (D-G42).
      */
     function holdPhoto(): DismissHold | null {
         const element = cropEl.current
@@ -538,25 +543,29 @@ function Viewer({
     const receive = () => !closing.current
     const pinch = usePinch({
         shouldReceive: receive,
-        onBegin: (event) => gesture.pinchBegin(event),
-        onChange: (event) => gesture.pinchChange(event),
-        onEnd: (event) => gesture.pinchEnd(event),
-        onCancel: () => gesture.pinchCancel(),
+        onBegin: (event) => gesture.current?.pinchBegin(event),
+        onChange: (event) => gesture.current?.pinchChange(event),
+        onEnd: (event) => gesture.current?.pinchEnd(event),
+        onCancel: () => gesture.current?.pinchCancel(),
     })
     const pan = usePan({
         simultaneousWith: [pinch],
         shouldReceive: receive,
-        onPress: () => gesture.press(),
-        onBegin: (event) => gesture.panBegin(event),
-        onChange: (event) => gesture.panChange(event),
-        onEnd: (event) => gesture.panEnd(event),
-        onCancel: () => gesture.panCancel(),
-        onFail: () => gesture.panFail(),
+        onPress() {
+            // a photo that cannot be held declines the press: one 'owner'
+            // failure, no capture, no click suppression (D-G42)
+            if (gesture.current?.press() === false) pan.cancel()
+        },
+        onBegin: (event) => gesture.current?.panBegin(event),
+        onChange: (event) => gesture.current?.panChange(event),
+        onEnd: (event) => gesture.current?.panEnd(event),
+        onCancel: () => gesture.current?.panCancel(),
+        onFail: () => gesture.current?.panFail(),
     })
     const doubleTap = useTap({
         taps: 2,
         shouldReceive: receive,
-        onRecognize: (event) => gesture.doubleTap(event.point),
+        onRecognize: (event) => gesture.current?.doubleTap(event.point),
     })
     // a single tap toggles the chrome once it is not the first of a double
     const singleTap = useTap({
@@ -594,8 +603,8 @@ function Viewer({
         if (act === 'close') {
             event.stopPropagation()
             close()
-        } else if (act === 'fit') gesture.fit()
-        else gesture.zoomBy(act === 'in' ? KEY_ZOOM : 1 / KEY_ZOOM)
+        } else if (act === 'fit') gesture.current?.fit()
+        else gesture.current?.zoomBy(act === 'in' ? KEY_ZOOM : 1 / KEY_ZOOM)
     }
     const back = useRef<HTMLButtonElement | null>(null)
     // Focus enters the viewer in the opening commit, also when a closing

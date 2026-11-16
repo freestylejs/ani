@@ -12,10 +12,14 @@
  *   own last translation, so the result does not depend on the order of their
  *   callbacks within one event, and a finger lift hands the grip back with no
  *   jump.
- * - **Release.** Zoom momentum is the two `ScrollModel`s stepped from the ani
- *   clock and written with `jump` (nothing is scheduled at rest); a scale out
- *   of range, or reduced motion, springs the follower. A finger landing stops
- *   both at the pose drawn.
+ * - **Release** comes at the end of the touch, which the Pan owns from the
+ *   press to its terminal (a pinch's first lift leaves a finger down). Zoom
+ *   momentum is the two `ScrollModel`s stepped from the ani clock and
+ *   written with `jump` (nothing is scheduled at rest); a scale out of range,
+ *   or reduced motion, springs the follower. A press that never drags settles
+ *   what it caught at rest. A finger landing, or a keyboard command, takes
+ *   the motion over where it is drawn.
+ * - **Lifetime.** `dispose` is terminal: nothing moves or writes after it.
  */
 import type { Animatable, Clock } from '@freestylejs/ani-core'
 import type { GestureEvent, PinchEvent, Point } from '@freestylejs/ani-gesture'
@@ -88,28 +92,47 @@ export class ViewerGesture {
     private drag: DismissDrag | null = null
     private panLive = false
     private pinchLive = false
+    /**
+     * The Pan still owns the touch: from the press until its terminal. It
+     * outlives a Pinch, so a pinch's first lift never releases a photo that
+     * a remaining finger still holds, even before the Pan has begun.
+     */
+    private panTracking = false
     /** The Pan's translation at its last event, applied or not. */
     private panLast: Point = NO_VELOCITY
     /** Milliseconds of momentum stepped since the release. */
     private elapsed = 0
     private running = false
     private moving = false
+    /** Torn down: every later call, including a deferred recognizer terminal, is ignored. */
+    private disposed = false
 
     constructor(private readonly surface: ViewerSurface) {}
 
-    /** The Pan's press: motion stops where it is drawn, and the press is measured. */
-    press(): void {
+    /**
+     * The Pan's press: motion stops where it is drawn, and the press is
+     * measured. Returns `false` when the unzoomed photo cannot be held: the
+     * caller then declines the Pan (`pan.cancel()`, D-G42), before it
+     * recognizes, captures or arms the click canceller.
+     */
+    press(): boolean {
+        if (this.disposed) return false
         this.halt()
         this.measure()
         this.zoom.jump(poseOf(this.surface.zoom.value))
         this.mode = 'pressed'
         this.panLive = false
         this.pinchLive = false
+        this.panTracking = true
         this.drag = null
-        this.hold = this.zoom.zoomed ? null : this.surface.hold()
+        this.hold = null
+        if (this.zoom.zoomed) return true
+        this.hold = this.surface.hold()
+        return this.hold !== null
     }
 
     panBegin(event: GestureEvent): void {
+        if (this.disposed) return
         this.panLive = true
         this.panLast = event.translation
         if (this.mode === 'idle') {
@@ -138,6 +161,7 @@ export class ViewerGesture {
     }
 
     panChange(event: GestureEvent): void {
+        if (this.disposed) return
         const dx = event.translation.x - this.panLast.x
         const dy = event.translation.y - this.panLast.y
         this.panLast = event.translation
@@ -151,27 +175,27 @@ export class ViewerGesture {
         }
     }
 
+    /** The Pan ended: the touch is over unless a Pinch still runs. */
     panEnd(event: GestureEvent): void {
-        this.panLive = false
-        if (!this.pinchLive) this.finish(event.velocity, false)
+        this.panTerminal(event.velocity, false)
     }
 
     /** The Pan was cancelled (`'browser'`, `'blur'`...): what it held returns, still. */
     panCancel(): void {
-        this.panLive = false
-        if (!this.pinchLive) this.finish(NO_VELOCITY, true)
+        this.panTerminal(NO_VELOCITY, true)
     }
 
-    /** The Pan failed: a press that never dragged leaves the photo as it was. */
+    /**
+     * The Pan failed: the touch ended without a drag of its own (a tap, a
+     * refusal, or a pinch the Pan never joined). What it caught settles at
+     * rest: a pose left out of range returns, an in-range one stays.
+     */
     panFail(): void {
-        this.panLive = false
-        if (this.pinchLive || this.mode !== 'pressed') return
-        this.hold?.end('abandon', NO_VELOCITY)
-        this.hold = null
-        this.mode = 'idle'
+        this.panTerminal(NO_VELOCITY, true)
     }
 
     pinchBegin(event: PinchEvent): void {
+        if (this.disposed) return
         this.pinchLive = true
         if (this.mode === 'pressed' || this.mode === 'idle') {
             this.hold?.end('abandon', NO_VELOCITY)
@@ -183,6 +207,7 @@ export class ViewerGesture {
     }
 
     pinchChange(event: PinchEvent): void {
+        if (this.disposed) return
         const factor = event.scale / event.startScale
         if (this.mode === 'zoom') {
             this.zoom.pinchTo(this.local(event.focal), factor)
@@ -203,65 +228,106 @@ export class ViewerGesture {
 
     /** A double tap at `point` (client px): zoomed returns to fit, else zooms toward it. */
     doubleTap(point: Point): void {
+        if (this.disposed) return
         this.halt()
         this.measure()
         this.zoom.jump(poseOf(this.surface.zoom.value))
         this.spring(this.zoom.toggle(this.local(point)))
     }
 
-    /** The keyboard: zoom in or out by `factor` about the centre, from where the zoom is heading. */
+    /**
+     * The keyboard: zoom in or out by `factor` about the centre, from where
+     * the zoom is heading. A command takes the motion over: momentum stops
+     * at the pose drawn, and a landing spring is retargeted, so repeated
+     * commands compose.
+     */
     zoomBy(factor: number): void {
+        if (this.disposed) return
+        this.stopMomentum()
         this.measure()
         this.spring(this.zoom.zoomBy(poseOf(this.surface.zoom.target), factor))
     }
 
-    /** Back to fit, animated (the keyboard's `0`). */
+    /** Back to fit, animated (the keyboard's `0`); it takes the motion over as `zoomBy` does. */
     fit(): void {
+        if (this.disposed) return
+        this.stopMomentum()
         this.spring(IDENTITY)
     }
 
     /** Back to fit at once: the viewer closes, and its photo flies home unzoomed. */
     reset(): void {
+        if (this.disposed) return
         this.halt()
         this.zoom.jump(IDENTITY)
         this.surface.zoom.jump(zoomValues(IDENTITY))
         this.surface.zoomed(false)
     }
 
-    /** Stops the momentum (unmount). */
+    /**
+     * Teardown (unmount): motion stops, a held photo is let go, and the
+     * controller ignores every later call, such as the terminal a deferred
+     * recognizer detach delivers after it.
+     */
     dispose(): void {
+        if (this.disposed) return
         this.halt()
+        this.hold?.end('abandon', NO_VELOCITY)
+        this.hold = null
+        this.drag = null
+        this.mode = 'idle'
+        this.disposed = true
+    }
+
+    private panTerminal(velocity: Point, cancelled: boolean): void {
+        if (this.disposed) return
+        this.panLive = false
+        this.panTracking = false
+        if (!this.pinchLive) this.finish(velocity, cancelled)
     }
 
     private pinchEnded(velocity: Point, cancelled: boolean): void {
+        if (this.disposed) return
         this.pinchLive = false
         if (this.mode === 'dismiss') this.drag?.pinchEnd()
-        if (this.panLive) {
-            if (this.mode === 'zoom') this.zoom.panStart()
+        // a finger is still down: the photo stays held, and the Pan
+        // releases it at its own terminal
+        if (this.panTracking) {
+            if (this.mode === 'zoom' && this.panLive) this.zoom.panStart()
             return
         }
         this.finish(velocity, cancelled)
     }
 
     private finish(velocity: Point, cancelled: boolean): void {
-        if (this.mode === 'zoom') {
-            const lift = cancelled ? NO_VELOCITY : velocity
-            const release = this.zoom.release(
-                lift,
-                this.surface.clock.reducedMotion
-            )
-            if (release.kind === 'momentum') this.run()
-            else if (release.kind === 'spring') this.spring(release.target)
-        } else if (this.mode === 'dismiss' && this.drag && this.hold) {
+        if (this.mode === 'idle') return
+        if (this.mode === 'dismiss' && this.drag && this.hold) {
             const dismissed = !cancelled && this.drag.dismisses(velocity)
             this.hold.end(
                 dismissed ? 'dismiss' : 'return',
                 cancelled ? NO_VELOCITY : velocity
             )
-        } else this.hold?.end('abandon', NO_VELOCITY)
+        } else {
+            this.hold?.end('abandon', NO_VELOCITY)
+            // the zoom settles: with the lift's velocity after a zoom
+            // gesture, at rest after a press that never dragged
+            this.settle(
+                this.mode === 'zoom' && !cancelled ? velocity : NO_VELOCITY
+            )
+        }
         this.mode = 'idle'
         this.hold = null
         this.drag = null
+    }
+
+    /** The release of the zoom: momentum, a spring, or nothing to do. */
+    private settle(velocity: Point): void {
+        const release = this.zoom.release(
+            velocity,
+            this.surface.clock.reducedMotion
+        )
+        if (release.kind === 'momentum') this.run()
+        else if (release.kind === 'spring') this.spring(release.target)
     }
 
     private measure(): void {
@@ -294,18 +360,22 @@ export class ViewerGesture {
             target.scale > 1 || this.surface.zoom.value.scale > 1
         )
         void this.surface.zoom.set(zoomValues(target)).then((result) => {
-            if (result === 'ended' && target.scale <= 1)
+            if (!this.disposed && result === 'ended' && target.scale <= 1)
                 this.surface.zoomed(false)
         })
     }
 
+    /** Stops the momentum where it is drawn: the models freeze, the frame writer leaves the clock. */
+    private stopMomentum(): void {
+        if (!this.running) return
+        this.running = false
+        this.surface.clock.unsubscribe(this.frame)
+        this.zoom.stop()
+    }
+
     /** Stops the momentum and any spring at the pose drawn now. */
     private halt(): void {
-        if (this.running) {
-            this.running = false
-            this.surface.clock.unsubscribe(this.frame)
-            this.zoom.stop()
-        }
+        this.stopMomentum()
         const { value, target } = this.surface.zoom
         if (
             value.scale !== target.scale ||
