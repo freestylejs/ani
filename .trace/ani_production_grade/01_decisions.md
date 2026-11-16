@@ -373,3 +373,12 @@ its rationale. A later decision may only supersede an earlier one by a dated ent
 - **DV-P5-4, rule now in force:** a gate list must cover every step of `pnpm test:ci`. `cp_gates.sh` gained
   `ci_node` (test:spec, source-link, bench-layout, browser-harness, release, size). The earlier hand-picked
   subset is how the omission went unseen from 4.A to FINAL.
+
+### FINAL r3 tribunal (2026-11-16, final_trial_result_r3.md: TRIBUNAL PASS)
+- **FINAL is accepted** at FINAL r3 76122e3 (tree = 72466e9), records 3a048f5.
+- FINAL-R2-J-001 is closed. FINAL-J-001, FINAL-J-002 and CP4-J-001 remain accepted.
+- CP3-J-003 is closed by the waiver REL-FF.
+- O8 is still a recorded BLOCK, and REL-1 is still the owner's decision.
+- FINAL-R3-N-001 (S3, accepted, nonblocking): the summary comment at `tests/browser/cases/gesture.ts:277` still
+  says "closed form" for timed replay. The detailed comment at `:89` and the assertions follow the GT ruling.
+  It is left as judged, so that the accepted freeze stays the judged revision. Optional wording follow-up.

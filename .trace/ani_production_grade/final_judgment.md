@@ -15,6 +15,13 @@
 - **Stance:** a helper's PASS is evidence, not truth; every row cites an inspectable artifact. Nothing was pushed
   or published (G3).
 
+## Tribunal outcome
+FINAL r3 was judged by the CHIEF JUSTICE in `final_trial_result_r3.md` (2026-11-16): **TRIBUNAL PASS**.
+- No S0, S1 or S2 defect remains.
+- There is one accepted S3 note, FINAL-R3-N-001, about a test comment.
+- Earlier rounds: `final_trial_result.md` (FAIL: FINAL-J-001, FINAL-J-002) and `final_trial_result_r2.md` (FAIL:
+  FINAL-R2-J-001). Both were folded.
+
 ## Verdict (self)
 **PASS. CP3-J-003 (Firefox) is closed by the owner's waiver REL-FF (01_decisions), not by evidence.** The
 targets are Chromium and WebKit (the Safari engine). Every 5.A gate exits 0 at

@@ -3,7 +3,7 @@
 ## Current state
 - Branch: feat/ani-production-grade @ 76122e3 (FINAL r3: merge of feat/ani-pg-p5 @ 72466e9) + the FINAL r3
   records commit. Earlier: FINAL r2 eb66737 + records 8ebbbd6 (TRIBUNAL FAIL, final_trial_result_r2.md). Earlier: FINAL 136a551 + records 7bbf007 (TRIBUNAL FAIL, final_trial_result.md).
-- Phase: FINAL r3 frozen, self-judged PASS with CP3-J-003 waived by the owner (REL-FF) (final_judgment.md, final_fold_proof.md);
+- Phase: **PROGRAM COMPLETE. FINAL r3 accepted: TRIBUNAL PASS (final_trial_result_r3.md).** FINAL r3 frozen, self-judged PASS with CP3-J-003 waived by the owner (REL-FF) (final_judgment.md, final_fold_proof.md);
   CHIEF JUSTICE re-judgment → final_trial_result_r3.md.
 - Open by design: O8 device qualification (BLOCK) and REL-1 versions (owner). CP3-J-003 Firefox is waived by the
   owner (REL-FF, 2026-11-16).
@@ -308,3 +308,8 @@
   - FINAL r3: merge 76122e3.
     - Records: final_fold_proof_r2.md; drift §13; rubric; final_judgment re-issued.
     - Next: CHIEF JUSTICE r3.
+  - **FINAL r3 tribunal: TRIBUNAL PASS** (final_trial_result_r3.md). No S0/S1/S2.
+    - One accepted S3 note: FINAL-R3-N-001, a test comment at `gesture.ts:277`.
+    - Program complete.
+    - Open by design: O8 (device BLOCK) and REL-1 (owner).
+    - Nothing pushed or published.
