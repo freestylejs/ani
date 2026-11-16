@@ -1,14 +1,14 @@
 # @freestylejs/ani-gesture
 
 Touch, pen and mouse input for Ani, at iOS-native feel: one pointer tracker per document,
-UIKit-equivalent recognizers (`Pan`, `Tap`, `LongPress`), one arena that decides who owns each
+UIKit-equivalent recognizers (`Pan`, `Tap`, `LongPress`, `Pinch`, `Rotation`), one arena that decides who owns each
 finger, `touch-action` ownership that never overrides your CSS, and the kinematics of a release
 (velocity, projection, deceleration, snapping). It moves nothing: feed its numbers to a layout
 drive (`take`, `move`, `release`) or to a core follower.
 
 Framework-free and dependency-free: it imports neither `@freestylejs/ani-core` nor
 `@freestylejs/ani-layout`. React uses it through `@freestylejs/ani-react/gesture` (`usePan`,
-`useTap`, `useLongPress`). The authority for every rule below is
+`useTap`, `useLongPress`, `usePinch`, `useRotation`). The authority for every rule below is
 [`ARCHITECTURE.md`](./ARCHITECTURE.md).
 
 ```sh
@@ -96,10 +96,12 @@ Common options: `enabled`, `simultaneousWith`, `requireFailureOf`, `shouldReceiv
 | `Tap.maxDuration` / `interval` | 500 / 300 ms | UIKit-like; `maxDuration: Infinity` for a highlight that lasts until lift. |
 | `LongPress.duration` / `allowableMovement` | 500 ms / 10 px | UIKit's documented 0.5 s and 10 pt. |
 | `LongPress.native` | `'suppress'` | Callout, selection and context menu belong to the long press (touch and pen). |
+| `Pinch.slop` | 4 px of distance change | Provisional: two recorded pinches ramp ×1.18 per event at most. |
+| `Rotation.slop` | 4 px of relative travel across the fingers' line (`distance · |rotation|`) | Provisional: no rotation recording; the tangential twin of the Pinch slop. |
 | Velocity window | 32 ms, fallback 100 ms | Measured on 39 drags at 120 Hz and subsampled 60/30/20 Hz; provisional until a real 60 Hz touch drag. |
 
 Verified on: iPadOS Safari 27 (touch and trackpad, 120 Hz and Low Power 30 Hz), desktop Chromium
-(CDP touch) and WebKit. Not verified: Apple Pencil, Android, Firefox.
+(CDP touch and multi-touch) and WebKit. Not verified: Apple Pencil, Android, Firefox, a recorded rotation.
 
 ### `Pan(options)`
 
@@ -114,6 +116,20 @@ jumps. Needs `touch-action`: `pan-y` for `axis: 'x'`, `pan-x` for `axis: 'y'`, `
 largest displacement of the press. A Tap never captures and never touches the native `click`:
 keep `onClick` on a `<button>`; use a Tap where `click` cannot do the job (several taps, waiting
 for failure, a surface that is not a control).
+
+### `Pinch(options)` and `Rotation(options)`
+
+Two fingers on the element. `PinchEvent` adds `scale` (the fingers' distance over their distance when the
+second finger landed), `startScale`, `scaleVelocity` (1/s) and `focal` (their centroid); `RotationEvent` adds
+`rotation` (radians, unwrapped across ±π, from the second finger's landing), `startRotation` and
+`rotationVelocity` (rad/s). At `onPress` (one finger) `scale` is 1 and `rotation` 0. A third finger does not
+join. Before `began`, a lift leaves fewer than two fingers and fails with `'pointers'`; after it, ends. Both need
+`touch-action: none`. Combine them, or a Pan with either, through `simultaneousWith`:
+
+```ts
+const pinch = new Pinch({ onChange: (e) => zoomAbout(e.focal, e.scale) })
+const rotate = new Rotation({ simultaneousWith: [pinch], onChange: (e) => turn(e.rotation) })
+```
 
 ### `LongPress(options)`
 
@@ -165,16 +181,69 @@ to Ani's development warnings. Codes: `ANI_DEV_GESTURE_DUPLICATE_COPY`,
 `ANI_DEV_GESTURE_CAPTURE_REFUSED`, `ANI_DEV_GESTURE_TOUCH_ACTION`, `ANI_DEV_GESTURE_BROWSER_CANCEL`,
 `ANI_DEV_GESTURE_SLOP_ORDER`, `ANI_DEV_GESTURE_NATIVE_UI` (see the error reference).
 
+## Reduced motion
+
+The library does not read `prefers-reduced-motion` and runs no animation: while a finger is down it
+only reports numbers, and following the finger is direct manipulation, not decoration. Whatever
+runs after the gesture (a spring, a coast, a snap, a swell on press) is your choice, and for that
+motion `prefers-reduced-motion: reduce` means *land at once*. Read the preference when the
+gesture ends (it can change at any time), keep following the finger as usual, and replace the
+coast with the landing:
+
+```ts
+const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const points = [0, 300, 600]
+
+const pan = new Pan({
+    axis: 'x',
+    onChange: (event) => place(origin + event.translation.x), // direct: unchanged
+    onEnd(event) {
+        const here = origin + event.translation.x
+        if (reduced()) place(snapTarget(here, 0, points)) // no coast: the nearest point, at once
+        else coastTo(snapTarget(here, event.velocity.x, points), event.velocity.x)
+    },
+})
+```
+
+Ani's own release paths already apply the clock's reduced-motion policy (`'jump'` by default): a
+layout drive's `release(velocity)` and a core `follow().set(target, { velocity })` land at once, so
+hand them the velocity as usual.
+
 ## Recipes
 
-- **Draggable card** (the quick start). Non-drag alternative: give the card a keyboard path
-  (arrow keys move it, Enter toggles) in its own `onKeyDown`; keyboard is not a pointer gesture.
+Each recipe names its non-drag alternative (a gesture is never the only way in) and what it does
+under `prefers-reduced-motion: reduce`.
+
+- **Draggable card** (the quick start).
+  Non-drag alternative: a keyboard path in the card's own `onKeyDown` (arrow keys move it, Enter
+  toggles); keyboard is not a pointer gesture.
+  Reduced motion: the card still follows the finger. `drive.release()` goes through the layout
+  group's policy, so with the default `'jump'` it lands at its slot at once and the velocity is
+  unused. Release-time animation of your own follows the pattern above.
 - **Long-press menu**: `new LongPress({ track: true, onBegin: open, onChange: (e) =>
   highlight(document.elementFromPoint(e.point.x, e.point.y)), onEnd: choose })`. Under capture the
-  finger's element is found by hit-testing `point`. Non-drag alternative: a menu button.
+  finger's element is found by hit-testing `point`.
+  Non-drag alternative: a menu button that opens the same menu, with the keyboard to choose.
+  Reduced motion: highlighting follows the finger directly; skip the swell in `onPress` and open
+  the menu without its scale or fade (`if (!reduced()) swell(card)`).
+- **Pinch-zoom and rotate**: `const pinch = new Pinch({ onChange: (e) => zoomAbout(e.focal,
+  e.scale) })`, `const rotate = new Rotation({ simultaneousWith: [pinch], onChange: (e) =>
+  turn(e.rotation) })`, both attached to the element (see `Pinch` and `Rotation`).
+  Non-drag alternative: zoom in, zoom out and rotate buttons, or `+`, `-` and `r` keys, calling
+  the same `zoomAbout` and `turn`.
+  Reduced motion: the fingers drive the values directly. The settle after the lift (back inside
+  the zoom limits, or to the nearest quarter turn) lands at once: `if (reduced()) setScale(
+  finiteClamp(scale, min, max)) else springTo(finiteClamp(scale, min, max))`.
 - **Single tap waiting for a double tap**: `const double = new Tap({ taps: 2 })`,
   `const single = new Tap({ requireFailureOf: [double] })`, both attached to the element.
-  Non-drag alternative: separate controls.
+  Non-drag alternative: separate controls (a button for each action).
+  Reduced motion: no motion of its own; the action each tap runs follows the policy of whatever
+  animates it (the press highlight from `onPress`, if any, is skipped as above).
+- **Click after a drag**: a draggable `<button>` or link keeps its `click`; the click right after a
+  drag is cancelled for you (see above).
+  Non-drag alternative: the keyboard and assistive technology activate the control with its
+  ordinary `click`, which is never touched.
+  Reduced motion: none to apply; the cancelled click runs no motion.
 
 ## Does not do
 

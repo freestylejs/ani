@@ -140,6 +140,17 @@ describe('P3B: every docs code example is a test', () => {
                     '@freestylejs/ani-layout': [
                         resolve(repoRoot, 'packages/layout/src/index.ts'),
                     ],
+                    // the gesture package and its React hooks, from source like the rest
+                    // (an example that imports the recognizers is checked against them)
+                    '@freestylejs/ani-gesture': [
+                        resolve(repoRoot, 'packages/gesture/src/index.ts'),
+                    ],
+                    '@freestylejs/ani-react/gesture': [
+                        resolve(
+                            repoRoot,
+                            'packages/react/src/gesture/index.ts'
+                        ),
+                    ],
                     '@freestylejs/ani-vue': [
                         resolve(repoRoot, 'packages/vue/src/index.ts'),
                     ],
