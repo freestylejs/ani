@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, type ReactNode } from 'react'
+import { act, type ReactNode, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../core/src/testing/index'
@@ -121,11 +121,12 @@ const zoomOf = () => parseZoom(q('[data-photo-crop] img')!.style.transform)!
 const chromeOpacity = () =>
     Number(q('.ani-ios-photos-chrome-inner')!.style.opacity || 1)
 
-/** Renders the bed and opens the first photo on a manual clock. */
-async function open() {
+/** Renders the bed (optionally under StrictMode) and opens the first photo on a manual clock. */
+async function open(strict = false) {
     const mc = createManualClock()
     const change = vi.fn()
-    await render(<IosPhotos clock={mc.clock} onOpenChange={change} />)
+    const bed = <IosPhotos clock={mc.clock} onOpenChange={change} />
+    await render(strict ? <StrictMode>{bed}</StrictMode> : bed)
     await act(async () => q<HTMLButtonElement>('[data-photo-thumb]')!.click())
     await act(async () => mc.frames(60, 16))
     expect(viewer()?.dataset.photoViewer).toBe(change.mock.calls[0]![0])
@@ -393,6 +394,72 @@ const DURING: ReadonlyArray<readonly [string, (mc: Clock) => Promise<void>]> = [
         },
     ],
 ]
+
+describe('a keyboard command supersedes a live touch (CP4-R2-D01)', () => {
+    it.each(
+        [false, true].flatMap((strict) =>
+            (['pan', 'pinch'] as const).flatMap((kind) =>
+                (['0', '+', '-'] as const).map(
+                    (key) => [strict, kind, key] as const
+                )
+            )
+        )
+    )('StrictMode %s, a live %s, key %s: the next samples, zero-travel or small, never write back the replaced pose; the lift settles nothing', async (strict, kind, key) => {
+        const { mc } = await open(strict)
+        const press = async (name: string) =>
+            act(async () =>
+                viewer()!.dispatchEvent(
+                    new KeyboardEvent('keydown', { key: name, bubbles: true })
+                )
+            )
+        await press('+')
+        await act(async () => mc.frames(120, 16))
+        expect(zoomOf().scale).toBeCloseTo(2, 4)
+        const fingers =
+            kind === 'pan'
+                ? [{ f: new Finger('touch', 1), x: 200, y: 300 }]
+                : [
+                      { f: new Finger('touch', 1), x: 150, y: 300 },
+                      { f: new Finger('touch', 2, false), x: 250, y: 300 },
+                  ]
+        let time = 1000
+        const step = (dx: number, spread: number) => {
+            time += 16
+            fingers.forEach((p, i) => {
+                p.x += dx + (i === 0 ? -spread : spread)
+                p.y += dx
+                p.f.move(stage(), p.x, p.y, time)
+            })
+        }
+        await act(async () => {
+            for (const p of fingers) p.f.down(stage(), p.x, p.y, time)
+            for (let i = 0; i < 6; i++)
+                if (kind === 'pan') step(6, 0)
+                else step(0, 3)
+        })
+        const stale = zoomOf()
+        await press(key)
+        await act(async () => mc.frames(4, 16))
+        const landing = zoomOf()
+        await act(async () => step(0, 0))
+        expect(zoomOf()).toEqual(landing)
+        await act(async () => mc.frames(120, 16))
+        const landed = zoomOf()
+        expect(landed.scale).not.toBeCloseTo(stale.scale, 2)
+        await act(async () => {
+            step(0, 0)
+            step(3, 0)
+        })
+        expect(zoomOf()).toEqual(landed)
+        await act(async () => {
+            time += 16
+            for (const p of fingers) p.f.up(stage(), p.x, p.y, time)
+        })
+        await act(async () => mc.frames(120, 16))
+        expect(zoomOf()).toEqual(landed)
+        expect(viewer()).not.toBeNull()
+    })
+})
 
 describe('unmount is terminal (CP4-D04, mutation: dispose-not-terminal)', () => {
     it.each(

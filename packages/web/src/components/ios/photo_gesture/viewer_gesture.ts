@@ -19,6 +19,11 @@
  *   or reduced motion, springs the follower. A press that never drags settles
  *   what it caught at rest. A finger landing, or a keyboard command, takes
  *   the motion over where it is drawn.
+ * - **A command supersedes the touch.** A keyboard zoom, a double tap or the
+ *   viewer's reset during a live touch ends that touch's hold on the photo
+ *   (a dismissing photo returns, still): its later samples and its terminal
+ *   move nothing, so no pose the command replaced is written back. The next
+ *   press grips the photo where it is drawn.
  * - **Lifetime.** `dispose` is terminal: nothing moves or writes after it.
  */
 import type { Animatable, Clock } from '@freestylejs/ani-core'
@@ -63,7 +68,11 @@ export interface ViewerSurface {
     readonly clock: Pick<Clock, 'subscribe' | 'unsubscribe' | 'reducedMotion'>
 }
 
-type Mode = 'idle' | 'pressed' | 'zoom' | 'dismiss'
+/**
+ * `superseded`: a command took the photo from a touch that is still down;
+ * the touch is inert until its terminal.
+ */
+type Mode = 'idle' | 'pressed' | 'zoom' | 'dismiss' | 'superseded'
 
 const NO_VELOCITY: Point = Object.freeze({ x: 0, y: 0 })
 const EMPTY: ZoomGeometry = {
@@ -203,7 +212,7 @@ export class ViewerGesture {
             this.mode = 'zoom'
         }
         if (this.mode === 'zoom') this.zoom.pinchStart(this.local(event.focal))
-        else this.drag?.pinchStart(event.focal)
+        else if (this.mode === 'dismiss') this.drag?.pinchStart(event.focal)
     }
 
     pinchChange(event: PinchEvent): void {
@@ -229,6 +238,7 @@ export class ViewerGesture {
     /** A double tap at `point` (client px): zoomed returns to fit, else zooms toward it. */
     doubleTap(point: Point): void {
         if (this.disposed) return
+        this.supersede()
         this.halt()
         this.measure()
         this.zoom.jump(poseOf(this.surface.zoom.value))
@@ -239,10 +249,11 @@ export class ViewerGesture {
      * The keyboard: zoom in or out by `factor` about the centre, from where
      * the zoom is heading. A command takes the motion over: momentum stops
      * at the pose drawn, and a landing spring is retargeted, so repeated
-     * commands compose.
+     * commands compose. A live touch is superseded: it writes nothing more.
      */
     zoomBy(factor: number): void {
         if (this.disposed) return
+        this.supersede()
         this.stopMomentum()
         this.measure()
         this.spring(this.zoom.zoomBy(poseOf(this.surface.zoom.target), factor))
@@ -251,6 +262,7 @@ export class ViewerGesture {
     /** Back to fit, animated (the keyboard's `0`); it takes the motion over as `zoomBy` does. */
     fit(): void {
         if (this.disposed) return
+        this.supersede()
         this.stopMomentum()
         this.spring(IDENTITY)
     }
@@ -258,6 +270,7 @@ export class ViewerGesture {
     /** Back to fit at once: the viewer closes, and its photo flies home unzoomed. */
     reset(): void {
         if (this.disposed) return
+        this.supersede()
         this.halt()
         this.zoom.jump(IDENTITY)
         this.surface.zoom.jump(zoomValues(IDENTITY))
@@ -300,24 +313,40 @@ export class ViewerGesture {
     }
 
     private finish(velocity: Point, cancelled: boolean): void {
-        if (this.mode === 'idle') return
-        if (this.mode === 'dismiss' && this.drag && this.hold) {
-            const dismissed = !cancelled && this.drag.dismisses(velocity)
-            this.hold.end(
+        const { mode, hold, drag } = this
+        // cleared first: a dismiss closes the viewer, whose reset re-enters
+        this.mode = 'idle'
+        this.hold = null
+        this.drag = null
+        // a superseded touch ends inert: the command owns the photo
+        if (mode === 'idle' || mode === 'superseded') return
+        if (mode === 'dismiss' && drag && hold) {
+            const dismissed = !cancelled && drag.dismisses(velocity)
+            hold.end(
                 dismissed ? 'dismiss' : 'return',
                 cancelled ? NO_VELOCITY : velocity
             )
         } else {
-            this.hold?.end('abandon', NO_VELOCITY)
+            hold?.end('abandon', NO_VELOCITY)
             // the zoom settles: with the lift's velocity after a zoom
             // gesture, at rest after a press that never dragged
-            this.settle(
-                this.mode === 'zoom' && !cancelled ? velocity : NO_VELOCITY
-            )
+            this.settle(mode === 'zoom' && !cancelled ? velocity : NO_VELOCITY)
         }
-        this.mode = 'idle'
+    }
+
+    /**
+     * A command takes the photo from a live touch: what the touch held is let
+     * go (a dismissing photo returns, still) and the touch turns inert until
+     * its terminal, so its retained pose is never written back.
+     */
+    private supersede(): void {
+        const { mode, hold, drag } = this
+        if (mode === 'idle' || mode === 'superseded') return
         this.hold = null
         this.drag = null
+        this.mode = this.panTracking || this.pinchLive ? 'superseded' : 'idle'
+        if (mode === 'dismiss' && drag) hold?.end('return', NO_VELOCITY)
+        else hold?.end('abandon', NO_VELOCITY)
     }
 
     /** The release of the zoom: momentum, a spring, or nothing to do. */

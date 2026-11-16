@@ -708,6 +708,218 @@ describe('keyboard commands take the motion over (CP4-D01)', () => {
     })
 })
 
+type Key = '0' | '+' | '-'
+/** Where a key lands from a resting scale: `0` fits, `+`/`-` double or halve within [1, MAX_ZOOM]. */
+function keyTarget(key: Key, scale: number) {
+    if (key === '0') return 1
+    return Math.min(MAX_ZOOM, Math.max(1, key === '+' ? scale * 2 : scale / 2))
+}
+function command(r: Rig, key: Key) {
+    if (key === '0') r.gesture.fit()
+    else r.gesture.zoomBy(key === '+' ? 2 : 0.5)
+}
+
+/**
+ * A live touch on the photo, still down: a one-finger Pan, or a two-finger
+ * Pinch (a symmetric spread, so the Pan tracks the touch without beginning).
+ */
+function liveTouch(r: Rig, kind: 'pan' | 'pinch', t: number) {
+    const fingers =
+        kind === 'pan'
+            ? [{ f: new Finger('touch', 1), x: 200, y: 355 }]
+            : [
+                  { f: new Finger('touch', 1), x: 150, y: 355 },
+                  { f: new Finger('touch', 2, false), x: 250, y: 355 },
+              ]
+    let time = t
+    for (const p of fingers) p.f.down(r.element, p.x, p.y, time)
+    const step = (dx: number, dy: number, spread: number) => {
+        time += 16
+        fingers.forEach((p, i) => {
+            p.x += dx + (i === 0 ? -spread : spread)
+            p.y += dy
+            p.f.move(r.element, p.x, p.y, time)
+        })
+    }
+    for (let i = 0; i < 6; i++)
+        if (kind === 'pan') step(6, 4, 0)
+        else step(0, 0, 3)
+    if (kind === 'pan') expect(r.pan.state).toBe('changed')
+    else expect(r.pinch.state).toBe('changed')
+    return {
+        /** A sample `travel` px from the last one (0: the same coordinates). */
+        sample: (travel: number) => step(travel, travel, 0),
+        end(how: 'lift' | 'cancel') {
+            time += 16
+            for (const p of fingers)
+                if (how === 'lift') p.f.up(r.element, p.x, p.y, time)
+                else p.f.cancel(r.element, time)
+        },
+    }
+}
+
+describe('a command supersedes a live touch (CP4-R2-D01)', () => {
+    it.each(
+        (['0', '+', '-'] as const).flatMap((key) =>
+            (['pan', 'pinch'] as const).flatMap((kind) =>
+                (['lift', 'cancel'] as const).map(
+                    (how) => [key, kind, how] as const
+                )
+            )
+        )
+    )('%s during a live %s, then %s: the touch never writes back the pose the command replaced; the next press grips the photo where it is drawn (mutation: command-keeps-touch)', (key, kind, how) => {
+        const r = rig()
+        zoomIn(r)
+        const touch = liveTouch(r, kind, 5000)
+        const stale = r.pose()
+        const target = keyTarget(key, stale.scale)
+        expect(stale.scale).not.toBeCloseTo(target, 2)
+        const ended = r.ends.length
+        command(r, key)
+        // during the landing: a zero-travel and a small sample write nothing
+        r.mc.frames(5, 16)
+        const landing = r.pose()
+        touch.sample(0)
+        expect(r.pose()).toEqual(landing)
+        touch.sample(3)
+        expect(r.pose()).toEqual(landing)
+        r.mc.frame(16)
+        expect(r.pose().scale).not.toBeCloseTo(stale.scale, 2)
+        // landed: still nothing from the touch
+        r.mc.frames(180, 16)
+        const landed = r.pose()
+        expect(landed.scale).toBeCloseTo(target, 5)
+        touch.sample(0)
+        touch.sample(3)
+        expect(r.pose()).toEqual(landed)
+        // the terminal settles nothing: no fling, no spring, an idle clock
+        touch.end(how)
+        r.mc.frames(60, 16)
+        expect(r.pose()).toEqual(landed)
+        expect(r.mc.clock.size).toBe(0)
+        // the touch held no photo (it was zoomed): nothing was let go
+        expect(r.ends).toHaveLength(ended)
+        // the next press
+        const f = new Finger('touch', 1)
+        f.down(r.element, 200, 300, 9000)
+        if (landed.scale > 1) {
+            let last = r.pose()
+            let moved = 0
+            for (let i = 1; i <= 5; i++) {
+                f.move(r.element, 200 + 10 * i, 300, 9000 + 16 * i)
+                const now = r.pose()
+                expect(now.scale).toBe(landed.scale)
+                // no jump: each step at most the finger's
+                expect(Math.abs(now.x - last.x)).toBeLessThanOrEqual(10 + 1e-9)
+                moved += Math.abs(now.x - last.x)
+                last = now
+            }
+            expect(moved).toBeGreaterThan(0)
+        } else {
+            // at fit, a one-finger drag is a dismiss again
+            for (let i = 1; i <= 5; i++)
+                f.move(r.element, 200, 300 + 10 * i, 9000 + 16 * i)
+            expect(r.frames.length).toBeGreaterThan(0)
+            expect(r.pose()).toEqual(landed)
+        }
+        f.up(r.element, 200, 350, 9400)
+    })
+
+    it('during a dismiss drag: the photo returns, still, once; the touch, and a pinch joining it, move nothing; its flick dismisses nothing', () => {
+        const r = rig()
+        const a = new Finger('touch', 1)
+        a.down(r.element, 200, 300, 0)
+        for (let i = 1; i <= 4; i++)
+            a.move(r.element, 200, 300 + 10 * i, 16 * i)
+        const placed = r.frames.length
+        expect(placed).toBeGreaterThan(0)
+        r.gesture.zoomBy(2)
+        expect(r.ends).toEqual([
+            { outcome: 'return', velocity: { x: 0, y: 0 } },
+        ])
+        r.mc.frames(3, 16)
+        const landing = r.pose()
+        a.move(r.element, 200, 360, 80)
+        const b = new Finger('touch', 2, false)
+        b.down(r.element, 260, 360, 90)
+        for (let i = 1; i <= 4; i++) {
+            a.move(r.element, 200 - 5 * i, 360 + 20 * i, 90 + 16 * i)
+            b.move(r.element, 260 + 5 * i, 360 + 20 * i, 90 + 16 * i)
+        }
+        expect(r.pose()).toEqual(landing)
+        expect(r.frames.length).toBe(placed)
+        b.up(r.element, 280, 440, 160)
+        a.up(r.element, 180, 460, 170)
+        expect(r.ends).toHaveLength(1)
+        r.mc.frames(180, 16)
+        expect(r.pose().scale).toBeCloseTo(2, 5)
+        expect(r.mc.clock.size).toBe(0)
+    })
+
+    it('a press not yet dragging: the held photo is let go; the drag that follows moves nothing', () => {
+        const r = rig()
+        const f = new Finger('touch', 1)
+        f.down(r.element, 200, 300, 0)
+        r.gesture.fit()
+        expect(r.ends).toEqual([
+            { outcome: 'abandon', velocity: { x: 0, y: 0 } },
+        ])
+        for (let i = 1; i <= 5; i++)
+            f.move(r.element, 200, 300 + 20 * i, 16 * i)
+        expect(r.pan.state).toBe('changed')
+        expect(r.frames).toEqual([])
+        f.up(r.element, 200, 420, 96)
+        expect(r.ends).toHaveLength(1)
+        expect(r.pose()).toEqual({ scale: 1, x: 0, y: 0 })
+        expect(r.mc.clock.size).toBe(0)
+    })
+
+    it.each([
+        'lift',
+        'cancel',
+    ] as const)('a touch left out of range, superseded, then %s: its terminal springs nothing back to the replaced pose (mutation: superseded-terminal-settles)', (how) => {
+        const r = rig()
+        zoomIn(r)
+        const a = new Finger('touch', 1)
+        const b = new Finger('touch', 2, false)
+        a.down(r.element, 150, 355, 5000)
+        b.down(r.element, 250, 355, 5000)
+        for (let i = 1; i <= 8; i++) {
+            a.move(r.element, 150 - 8 * i, 355, 5000 + 16 * i)
+            b.move(r.element, 250 + 8 * i, 355, 5000 + 16 * i)
+        }
+        // pinched past MAX_ZOOM: a release here would spring back to it
+        expect(r.pose().scale).toBeGreaterThan(MAX_ZOOM)
+        r.gesture.fit()
+        r.mc.frames(180, 16)
+        expect(r.pose().scale).toBeCloseTo(1, 5)
+        if (how === 'lift') {
+            a.up(r.element, 86, 355, 5200)
+            b.up(r.element, 314, 355, 5200)
+        } else {
+            a.cancel(r.element, 5200)
+            b.cancel(r.element, 5200)
+        }
+        r.mc.frames(120, 16)
+        expect(r.pose().scale).toBeCloseTo(1, 5)
+        expect(r.mc.clock.size).toBe(0)
+    })
+
+    it('the viewer reset during a live pinch: fit at once, and the pinch writes nothing after it', () => {
+        const r = rig()
+        zoomIn(r)
+        const touch = liveTouch(r, 'pinch', 5000)
+        r.gesture.reset()
+        expect(r.pose()).toEqual({ scale: 1, x: 0, y: 0 })
+        touch.sample(0)
+        touch.sample(3)
+        touch.end('lift')
+        r.mc.frames(60, 16)
+        expect(r.pose()).toEqual({ scale: 1, x: 0, y: 0 })
+        expect(r.mc.clock.size).toBe(0)
+    })
+})
+
 /** A symmetric pinch: the centroid stays, so the Pan never begins. */
 function symmetric(r: Rig, steps: number) {
     const a = new Finger('touch', 1)
