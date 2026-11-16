@@ -763,7 +763,8 @@ scroller helper.
 - **Cost.** JS momentum is main-thread, native momentum is compositor-driven. At Low Power 30 Hz the script-side
   event-to-update latency is 50 to 52 ms (against 3 ms at 120 Hz).
 - **Browser case** (Chromium CDP touch and WebKit single touch; one Maps-like fixture):
-  - (a) with `touch-action: auto` a `pointercancel` arrives within 100 ms; with the binding there are 0 cancels
+  - (a) with `touch-action: auto` one `pointercancel` arrives during the drag (its latency, 77 to 120 ms in
+    headless Chromium, is reported and advisory, never a wall-clock gate); with the binding there are 0 cancels
     and the Pan receives every move (Chromium: Playwright's WebKit has no touch drag, so the WebKit evidence for
     (a) is the device recording of G-7.4);
   - (b) after 60 frames written by script, `scrollTop` equals the clamped model within `SCROLL_ECHO_PX`;

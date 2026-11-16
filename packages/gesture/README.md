@@ -264,6 +264,9 @@ under `prefers-reduced-motion: reduce`.
   list stops the motion (`set(scrollTop)`, or `stop()` for wheel and keys), so native scrolling always wins. The
   package exports no scroller helper; the reference binding is
   `packages/web/src/components/ios/scroll_binding`.
+  A sheet with detents never rests between them (G-7.2, D-G50): at the lift it springs to
+  `snapTarget(offset, v, detents)` with its own velocity (0 when the list took the last part),
+  and a press that ends without a drag lets it continue to the detent it was heading to.
   Non-drag alternative: the list scrolls natively by keyboard (arrows, Page, Home, End and Space
   when focused), wheel, scrollbar and assistive technology, none of which the binding intercepts;
   the sheet's grabber is a button that moves the sheet between its positions.
