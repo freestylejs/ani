@@ -680,11 +680,20 @@ scroller helper.
   event.
 - **Drive.** Per `onChange` the caller splits the finger delta between the sheet and `scroller.scrollTop`
   (G-7.2). After release the caller steps `ScrollModel` from its frame loop and writes `scrollTop` at most once
-  per frame.
+  per frame. Every write is clamped to the current `[0, max]` first, so the browser never clamps a write
+  itself.
 - **Overscroll.** Offset beyond `[0, max]` is a transform on one content wrapper, never in `scrollTop`.
-- **External scroll wins.** A `scroll` event whose `scrollTop` differs from the last written value by more than
-  0.5 px (wheel, keyboard, scrollbar, find-in-page, `scrollIntoView`, focus, assistive scrolling) calls
-  `model.set(scrollTop)` and `stop()`. A touch never starts from a stale offset.
+- **External scroll wins, and the binding never cancels itself.**
+  - Engines round a written `scrollTop` to device or CSS pixels, so the value read back differs from the value
+    written by up to 0.5 CSS px at DPR 2 and 3, and by up to 1 px where an engine snaps to whole CSS pixels.
+  - A `scroll` event counts as external only when its `scrollTop` differs from the last written value by more
+    than `SCROLL_ECHO_PX` = 1 CSS px (a constant of the reference binding, not a package export). The comparison is always against the last write, never against an earlier
+    read, so rounding cannot accumulate.
+  - Wheel and scroll keys during deceleration are attributed directly: a `wheel` event, or a `keydown` of an
+    arrow, Page, Home, End or Space key on the scroller, calls `stop()` at once, before any value comparison.
+  - An external scroll (scrollbar, find-in-page, `scrollIntoView`, focus, assistive scrolling, a content resize
+    the `ResizeObserver` has not yet reported) calls `model.set(scrollTop)` and `stop()`. A touch never starts
+    from a stale offset.
 - **Bounds.** `setBounds` follows `scrollHeight − clientHeight`, read once per press and on `ResizeObserver`.
   There is no per-frame layout read.
 - **Native paths stay native:** wheel and trackpad, keyboard, scrollbars, find-in-page, `scrollIntoView`, focus
@@ -696,7 +705,11 @@ scroller helper.
 - **Browser case** (Chromium CDP touch and WebKit single touch; one Maps-like fixture):
   - (a) with `touch-action: auto` a `pointercancel` arrives within 100 ms; with the binding there are 0 cancels
     and the Pan receives every move;
-  - (b) after 60 frames written by script, `scrollTop` equals the model within 0.5 px;
+  - (b) after 60 frames written by script, `scrollTop` equals the clamped model within `SCROLL_ECHO_PX`;
+  - (b′) **no self-cancel:** at DPR 1, 2 and 3 (Chromium device-metrics emulation; WebKit at the host's DPR),
+    120 frames of momentum with fractional offsets (fractions .13, .37, .5, .77) produce 0 `set` or `stop`
+    calls, and one external 2 px `scrollTop` change produces exactly one. Mutation: strict equality
+    (`SCROLL_ECHO_PX` = 0) must fail this case;
   - (c) `wheel` and PageDown still scroll the element natively, and the next touch resyncs with no jump;
   - (d) property: at every event, sheet delta + scroll delta + overscroll = finger travel within 0.5 px, and a
     reversal returns to the start;
@@ -793,7 +806,17 @@ scroller helper.
 ## 11. Migration (G-11.1)
 There is no compatibility layer (program decision G1). `createPointerGesture`, `createPointerSession`,
 `usePointerDrag`, `TOUCH_SLOP` and `onKey` are removed. Every private gesture path in the beds and the showcase
-moves onto the recognizers (D-G17).
+moves onto the recognizers (D-G17). There is one structure, with no second path.
+- **What counts as a gesture path.** Any code that follows a pointer after `pointerdown`: it reads later moves,
+  holds a timer, captures the pointer, or pairs a down with a later up or click. Every such path uses a
+  recognizer.
+- **What does not count.** A one-shot `pointerdown` action with no follow-up (a scrim that dismisses on touch,
+  a demo that plays on press), and hover tracking (`pointermove` with no press). These stay as DOM handlers.
+- **Gate (G1, kept in CI).** A repo test fails on any removed symbol. It also fails on any `setPointerCapture`,
+  `releasePointerCapture`, `pointerup`/`onPointerUp`, `pointercancel`/`onPointerCancel` or
+  `lostpointercapture`/`onLostPointerCapture` outside `packages/gesture/src`. The only allow-listed file is the
+  lab recorder, which observes and recognizes nothing. Mutation: re-adding one `onPointerUp` to a bed must fail
+  the test.
 
 | Removed | Replacement |
 |---|---|
@@ -804,6 +827,10 @@ moves onto the recognizers (D-G17).
 | `onKey` | the element's own `keydown` (keyboard is not a pointer gesture) |
 | beds' `suppressClick` and `closest('button,a,input')` | G-5.6 and `shouldReceive` |
 | beds' `v·0.12` and 0.998 projections | `project()` and `snapTarget()` |
+| beds' long-press timers (`LONG_PRESS`, `longPress()`, the Island's `setTimeout`) | a LongPress |
+| beds' press feedback with manual capture (`ios_pointer`) | the press phase (`onPress`, G-3.2) of a Tap |
+| down/click pairing for a click outside (App Folder backdrop) | a Tap on the backdrop, with `shouldReceive` |
+| the layout examples' hand-rolled reorder drag | a Pan |
 
 **Other authorities.** G1 amends the following to this file's ownership (D-G10, D-G15, G-5.4) under the
 zero-drift gate:
@@ -846,7 +873,7 @@ zero-drift gate:
 | Messages: press, hold and slide (drag after the hold) | G-2.3: target stability when the pressed bubble unmounts | 1.0 |
 | Messages on unmasked text, a link and an image, with `'suppress'` and `'keep'` | G-4.3, G-5.8 | 1.0 |
 | A Pencil session | pen slop (G-4.1), G-5.5 | – |
-| Android (unavailable: a stated gap) | touch-action and scroll chaining on Chromium Android | – |
+| Android (unavailable: a stated gap). Chromium touch evidence is CDP-synthetic only, so a Blink device trace is the first cross-engine recording to take | touch slop, `pointercancel` timing, `touch-action` boundaries and scroll chaining on Chromium Android | – |
 | Rotation on any device | G-4.5 | – |
 | A pinch whose second finger lands outside the element; a Pan plus Pinch bed | G-4.4, G-5.4: second-finger `touch-action`, page zoom | – |
 | Browser cases for click retargeting under capture (Chromium, WebKit) | G-2.3, G-5.6 | 1.0 |
