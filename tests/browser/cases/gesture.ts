@@ -14,6 +14,12 @@
 //   written and read back from the engine's computed style (G-5.4, G-5.8).
 // - GM1: mouse default prevention (G-5.5): no text selection, no `dragstart`.
 // - GW1: a real touch tap (every engine): Tap recognizes, a Pan fails.
+// - GW2: a real touch tap (every engine) on a Pinch, a Rotation and a Tap:
+//   one finger fails both two-pointer recognizers with 'pointers'; the lease's
+//   `touch-action: none` read back and restored.
+// - GN2 (every engine, SYNTHETIC two pointers): a simultaneous Pinch and
+//   Rotation report scale ×3 and rotation 3π/4 exactly; the WebKit evidence
+//   for G2 (GX5/GX6 are Chromium's real multi-touch).
 // - GX1–GX4 (Chromium, CDP touch): two-finger re-anchoring, `pointercancel`
 //   after a native pan, a touch drag under `touch-action: none`, and the
 //   LongPress native-UI guard during a touch press.
@@ -38,6 +44,7 @@ import {
     type PointerTrace,
     TRACES,
 } from '../../../packages/gesture/src/__tests__/traces'
+import { nextFrame } from './assert'
 
 interface TouchPoint {
     readonly id: number
@@ -83,6 +90,7 @@ declare global {
 const TOUCH = { hasTouch: true }
 export const pageOptions = {
     GW1: TOUCH,
+    GW2: TOUCH,
     GX1: TOUCH,
     GX2: TOUCH,
     GX3: TOUCH,
@@ -793,6 +801,183 @@ export async function GW1(): Promise<string> {
     } finally {
         tap.attach(null)
         pan.attach(null)
+        element.remove()
+    }
+}
+
+/**
+ * GW2 (every engine, real touch, G-4.4, G-4.5, G-5.4): one finger is not a
+ * two-finger gesture. A real touch tap on an element with a Pinch, a Rotation
+ * and a Tap: the Tap recognizes, the Pinch and the Rotation fail with
+ * 'pointers' (fewer than two pointers before `began`), each exactly once. The
+ * two-pointer recognizers need `touch-action: none` (G-5.4: `none` beats the
+ * Tap's `manipulation`): the lease writes it over the default `auto`, the
+ * engine reads it back, and detach restores `auto`.
+ */
+export async function GW2(): Promise<string> {
+    const element = surface(
+        'position:fixed;left:100px;top:100px;width:120px;height:120px'
+    )
+    const log: string[] = []
+    const tap = new Tap({ onRecognize: () => void log.push('tap') })
+    const pinch = new Pinch({
+        onBegin: () => void log.push('pinch.begin'),
+        onFail: (reason) => void log.push(`pinch.fail ${reason}`),
+    })
+    const rotation = new Rotation({
+        simultaneousWith: [pinch],
+        onBegin: () => void log.push('rotation.begin'),
+        onFail: (reason) => void log.push(`rotation.fail ${reason}`),
+    })
+    // participation follows attach order (D-G39): the two-pointer
+    // recognizers see the lift first and fail with 'pointers'; a Tap attached
+    // first would be granted first and exclude them with 'arbitration' (GW1)
+    pinch.attach(element)
+    rotation.attach(element)
+    tap.attach(element)
+    let inForce = ''
+    try {
+        inForce = getComputedStyle(element).touchAction
+        if (inForce !== 'none')
+            throw new Error(`touch-action in force ${inForce}, expected none`)
+        await window.aniTouchTap(160, 160)
+        await wait(50)
+        const sorted = [...log].sort().join(',')
+        if (sorted !== 'pinch.fail pointers,rotation.fail pointers,tap')
+            throw new Error(`log ${log.join(',')}`)
+    } finally {
+        tap.attach(null)
+        pinch.attach(null)
+        rotation.attach(null)
+    }
+    // detach is deferred to a microtask (G-3.5)
+    await wait(0)
+    const restored = getComputedStyle(element).touchAction
+    element.remove()
+    if (restored !== 'auto')
+        throw new Error(`touch-action after detach ${restored}, expected auto`)
+    return `real touch tap: ${log.join(', ')}; touch-action ${inForce} while attached, ${restored} after detach`
+}
+
+/**
+ * GN2 (every engine, SYNTHETIC pointer events, G-4.4, G-4.5, G-5.2): two
+ * fingers spread and turn about their midpoint through the engine's own event
+ * dispatch; a Pinch and a Rotation declared simultaneous both begin once and
+ * report the geometry exactly: scale = distance / distance at the join, the
+ * rotation unwrapped from the join, the focal point at the centroid. The first
+ * lift ends both. Playwright's WebKit cannot multi-touch, so these are
+ * synthetic `PointerEvent`s (capture stubbed: the engine has no pointers 51
+ * and 52); Chromium's real multi-touch is GX5 and GX6.
+ */
+export async function GN2(): Promise<string> {
+    const element = surface(
+        'position:fixed;left:0;top:0;width:800px;height:600px'
+    )
+    Object.assign(element, {
+        setPointerCapture: () => undefined,
+        releasePointerCapture: () => undefined,
+        hasPointerCapture: () => false,
+    })
+    const log: string[] = []
+    const scales: number[] = []
+    const turns: number[] = []
+    let focal = { x: 0, y: 0 }
+    const pinch = new Pinch({
+        onBegin: () => void log.push('pinch.begin'),
+        onChange: (event) => {
+            scales.push(event.scale)
+            focal = event.focal
+        },
+        onEnd: () => void log.push('pinch.end'),
+        onCancel: (_e, reason) => void log.push(`pinch.cancel ${reason}`),
+        onFail: (reason) => void log.push(`pinch.fail ${reason}`),
+    })
+    const rotation = new Rotation({
+        simultaneousWith: [pinch],
+        onBegin: () => void log.push('rotation.begin'),
+        onChange: (event) => void turns.push(event.rotation),
+        onEnd: () => void log.push('rotation.end'),
+        onCancel: (_e, reason) => void log.push(`rotation.cancel ${reason}`),
+        onFail: (reason) => void log.push(`rotation.fail ${reason}`),
+    })
+    pinch.attach(element)
+    rotation.attach(element)
+    const center = { x: 400, y: 300 }
+    const fire = (
+        type: 'pointerdown' | 'pointermove' | 'pointerup',
+        id: number,
+        x: number,
+        y: number
+    ) =>
+        void element.dispatchEvent(
+            new PointerEvent(type, {
+                pointerId: id,
+                pointerType: 'touch',
+                isPrimary: id === 51,
+                button: type === 'pointermove' ? -1 : 0,
+                buttons: type === 'pointerup' ? 0 : 1,
+                clientX: x,
+                clientY: y,
+                bubbles: true,
+                cancelable: true,
+                composed: true,
+            })
+        )
+    // finger a at angle θ, finger b opposite, both at radius r
+    const place = (r: number, theta: number) => ({
+        a: {
+            x: center.x + r * Math.cos(theta),
+            y: center.y + r * Math.sin(theta),
+        },
+        b: {
+            x: center.x - r * Math.cos(theta),
+            y: center.y - r * Math.sin(theta),
+        },
+    })
+    try {
+        const start = place(50, 0)
+        fire('pointerdown', 51, start.a.x, start.a.y)
+        fire('pointerdown', 52, start.b.x, start.b.y)
+        const steps = 12
+        for (let i = 1; i <= steps; i++) {
+            // radius 50 → 150 (×3), angle 0 → 3π/4
+            const p = place(
+                50 + (100 * i) / steps,
+                ((3 * Math.PI) / 4) * (i / steps)
+            )
+            fire('pointermove', 51, p.a.x, p.a.y)
+            fire('pointermove', 52, p.b.x, p.b.y)
+            await nextFrame()
+        }
+        const last = place(150, (3 * Math.PI) / 4)
+        fire('pointerup', 51, last.a.x, last.a.y)
+        fire('pointerup', 52, last.b.x, last.b.y)
+        await wait(20)
+        const expected = 'pinch.begin,rotation.begin,pinch.end,rotation.end'
+        const sorted = [...log].sort().join(',')
+        if (sorted !== [...expected.split(',')].sort().join(','))
+            throw new Error(`log ${log.join(',')}`)
+        const scale = scales.at(-1) ?? Number.NaN
+        const turn = turns.at(-1) ?? Number.NaN
+        if (Math.abs(scale - 3) > 1e-6)
+            throw new Error(`scale ${scale}, expected 3`)
+        if (Math.abs(turn - (3 * Math.PI) / 4) > 1e-6)
+            throw new Error(`rotation ${turn}, expected 3π/4`)
+        for (let i = 1; i < turns.length; i++)
+            if (!(turns[i]! > turns[i - 1]!))
+                throw new Error(
+                    `rotation not monotonic at ${i}: ${turns.join(',')}`
+                )
+        // the last change moved both fingers about the same center
+        if (
+            Math.abs(focal.x - center.x) > 1e-6 ||
+            Math.abs(focal.y - center.y) > 1e-6
+        )
+            throw new Error(`focal ${focal.x},${focal.y}, expected 400,300`)
+        return `SYNTHETIC two pointers: ${log.join(', ')}; scale ${scale.toFixed(6)}, rotation ${turn.toFixed(6)} rad (3π/4), focal (${focal.x}, ${focal.y})`
+    } finally {
+        pinch.attach(null)
+        rotation.attach(null)
         element.remove()
     }
 }
