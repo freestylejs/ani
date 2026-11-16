@@ -66,6 +66,11 @@ export const SCENARIOS: readonly SizeScenario[] = [
         ),
     },
     {
+        name: 'gesture-scroll',
+        description: 'ScrollModel alone from ani-gesture (a scroller binding)',
+        entry: use('ScrollModel', '@freestylejs/ani-gesture'),
+    },
+    {
         name: 'react-gesture',
         description: 'every hook of @freestylejs/ani-react/gesture',
         entry: use(

@@ -71,6 +71,17 @@
         },
         "approvedBy": ".changeset/gesture-package.md"
     },
+    "gesture-scroll": {
+        "measured": {
+            "gzip": 1736,
+            "brotli": 1579
+        },
+        "budget": {
+            "gzip": 1770,
+            "brotli": 1610
+        },
+        "approvedBy": ".changeset/gesture-package.md"
+    },
     "react-gesture": {
         "measured": {
             "gzip": 10360,

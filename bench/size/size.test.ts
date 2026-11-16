@@ -39,6 +39,7 @@ test('the real-consumer entries (O4) and the gesture entries (4.A) are budgeted'
         'everything',
         'gesture',
         'gesture-pan',
+        'gesture-scroll',
         'layout',
         'react-gesture',
         'react-layout',
@@ -58,6 +59,11 @@ test('a Pan-only consumer bundles no other recognizer (G-11.2, sideEffects: fals
     assert.doesNotMatch(text, /native must be 'suppress' or 'keep'/)
     // only the Pinch/Rotation two-pointer helper measures an angle
     assert.doesNotMatch(text, /atan2/)
+    // only ScrollModel validates a pair of bounds
+    assert.doesNotMatch(text, /min must not exceed max/)
+    const scroll = SCENARIOS.find((s) => s.name === 'gesture-scroll')
+    assert.ok(scroll)
+    assert.match(await bundleText(scroll), /min must not exceed max/)
     // the full entry does carry them, so the probes are live
     const all = SCENARIOS.find((s) => s.name === 'gesture')
     assert.ok(all)

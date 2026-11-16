@@ -10,3 +10,4 @@
 size budget: gesture the entry now measures the release-grade gesture structure (tracker, arena, lease, Pan, Tap, LongPress, Pinch, Rotation and the kinematics) instead of the former single drag helper, with the zero-allocation pointermove path (fixed sample ring, reused move buffers; ARCHITECTURE.md G-11.2) (10791 B gzip).
 size budget: react-gesture the hooks `usePan`, `useTap`, `useLongPress`, `usePinch` and `useRotation` replace `usePointerDrag` and carry the same structure (10360 B gzip).
 size budget: gesture-pan a Pan-only consumer carries the CP-G1 lifecycle fixes and the zero-allocation pointermove path (fixed sample ring, reused move buffers, closure-free dispatch; ARCHITECTURE.md G-11.2): 0 B per move against about 1.9 KB before (8935 B gzip).
+size budget: gesture-scroll a new entry: `ScrollModel` alone, the pure scroll-axis model a scroller binding imports (G-7.1, G-11.2) (1736 B gzip).
