@@ -1,10 +1,9 @@
 'use client'
 
-import { ani, physics, timing } from '@freestylejs/ani-core'
-import { finiteClamp, rubberBand } from '@freestylejs/ani-gesture'
+import { ani, defaultClock, physics, timing } from '@freestylejs/ani-core'
 import type { LayoutDriveHandle, LayoutMotion } from '@freestylejs/ani-layout'
 import { useFollow } from '@freestylejs/ani-react'
-import { type GestureEvent, usePan } from '@freestylejs/ani-react/gesture'
+import { usePan, usePinch, useTap } from '@freestylejs/ani-react/gesture'
 import {
     AnimatePresence,
     LayoutGroup,
@@ -17,11 +16,22 @@ import {
     type CSSProperties,
     type KeyboardEvent as ReactKeyboardEvent,
     useCallback,
+    useEffect,
     useId,
     useRef,
     useState,
 } from 'react'
 import { Glyph, IosDevice } from './device'
+import {
+    DISMISS,
+    type DismissBox,
+    type DismissHold,
+    IDENTITY,
+    ViewerGesture,
+    ZOOM_SETTLE_SECONDS,
+    type ZoomValues,
+    zoomValues,
+} from './photo_gesture'
 import { BASE_CSS, type IosMotionProps, useCommitEffect } from './shared'
 
 export interface IosPhoto {
@@ -305,9 +315,11 @@ const CSS = `${BASE_CSS}
 .ani-ios-photos-viewer[data-exiting] *{pointer-events:none!important}
 .ani-ios-photos-backdrop,.ani-ios-photos-dim{position:absolute;inset:0}
 .ani-ios-photos-dim{background:#000}
-.ani-ios-photos-crop{--fit-w:min(100cqw,calc(100cqh * var(--a)));--fit-h:calc(var(--fit-w) / var(--a));position:absolute;left:calc(50% - var(--fit-w) * var(--drag-s,1) / 2);top:calc(50% - var(--fit-h) * var(--drag-s,1) / 2);width:calc(var(--fit-w) * var(--drag-s,1));height:calc(var(--fit-h) * var(--drag-s,1));overflow:hidden;touch-action:none;cursor:grab;background:#1c1c1e}
-.ani-ios-photos-crop:active{cursor:grabbing}
-.ani-ios-photos-crop .ani-ios-photos-bitmap{left:0;top:0;width:100%;height:100%}
+.ani-ios-photos-stage{position:absolute;inset:0;cursor:grab}
+.ani-ios-photos-stage:active{cursor:grabbing}
+.ani-ios-photos-crop{--fit-w:min(100cqw,calc(100cqh * var(--a)));--fit-h:calc(var(--fit-w) / var(--a));position:absolute;left:calc(50% - var(--fit-w) * var(--drag-s,1) / 2);top:calc(50% - var(--fit-h) * var(--drag-s,1) / 2);width:calc(var(--fit-w) * var(--drag-s,1));height:calc(var(--fit-h) * var(--drag-s,1));overflow:hidden;background:#1c1c1e}
+.ani-ios-photos-crop[data-zoomed]{overflow:visible;background:none}
+.ani-ios-photos-crop .ani-ios-photos-bitmap{left:0;top:0;width:100%;height:100%;transform-origin:0 0}
 .ani-ios-photos-chrome,.ani-ios-photos-chrome-inner{position:absolute;inset:0;pointer-events:none}
 .ani-ios-photos-topbar,.ani-ios-photos-toolbar{pointer-events:auto}
 .ani-ios-photos-topbar{position:absolute;left:0;right:0;top:0;padding:52px 12px 12px;display:grid;grid-template-columns:44px 1fr 44px;align-items:center;background:linear-gradient(#000c,#0000)}
@@ -316,7 +328,7 @@ const CSS = `${BASE_CSS}
 .ani-ios-photos-title strong{display:block;font-size:15px;font-weight:600}
 .ani-ios-photos-title span{font-size:12px;color:#ffffffa8}
 .ani-ios-photos-toolbar{position:absolute;left:0;right:0;bottom:0;padding:14px 18px 36px;display:flex;justify-content:space-between;background:linear-gradient(#0000,#000c)}
-@media (prefers-reduced-motion:reduce){.ani-ios-photos-crop{cursor:default}}
+@media (prefers-reduced-motion:reduce){.ani-ios-photos-stage{cursor:default}}
 `
 
 function coverStyle(photo: IosPhoto): CSSProperties {
@@ -375,14 +387,30 @@ function Thumb({
     )
 }
 
-interface DragState {
-    handle: LayoutDriveHandle
-    rect: DOMRect
-    startX: number
-    startY: number
-    /** Grab point as a fraction of the box: it stays under the finger while the photo shrinks. */
-    gx: number
-    gy: number
+/** The zoom's settle: the viewer's 0.42 s, critically damped (UIScrollView's zoom bounce does not overshoot). */
+const ZOOM_SPRING = {
+    ...physics.springConstants({
+        duration: ZOOM_SETTLE_SECONDS,
+        bounce: 0,
+    }),
+    tolerance: 0.001,
+}
+
+/** One `+` or `-` key press zooms by this factor. */
+const KEY_ZOOM = 2
+const VIEWER_KEYS: Readonly<Record<string, 'close' | 'in' | 'out' | 'fit'>> = {
+    Escape: 'close',
+    '+': 'in',
+    '=': 'in',
+    '-': 'out',
+    '0': 'fit',
+}
+
+function rectOf(element: Element | null): DismissBox {
+    const { left, top, width, height } = element
+        ? element.getBoundingClientRect()
+        : { left: 0, top: 0, width: 1, height: 1 }
+    return { left, top, width, height }
 }
 
 function Viewer({
@@ -396,153 +424,178 @@ function Viewer({
     const hold = usePresence(HOLD, options)
     const backdrop = usePresence(FADE, options)
     const fade = usePresence(FADE, options)
+    const stageEl = useRef<HTMLDivElement | null>(null)
     const cropEl = useRef<HTMLDivElement | null>(null)
-    const bitmap = useLayout<HTMLImageElement>({
-        layoutId: `bitmap-${photo.id}`,
-        radius: false,
-    })
     const follow = { ...(clock && { clock }), spring: DIM_SPRING }
     const dim = useFollow({ opacity: 1 }, follow)
     const chrome = useFollow({ opacity: 1 }, follow)
+    const zoom = useFollow<ZoomValues>(zoomValues(IDENTITY), {
+        ...(clock && { clock }),
+        spring: ZOOM_SPRING,
+    })
+    const bitmap = useLayout<HTMLImageElement>({
+        layoutId: `bitmap-${photo.id}`,
+        radius: false,
+        ref: zoom.ref,
+    })
     const chromeVisible = useRef(true)
-    const drag = useRef<DragState | null>(null)
     const closing = useRef(false)
-    const close = () => {
-        if (closing.current) return
-        closing.current = true
-        onClose()
-    }
+    // StrictMode (development) replaces a follower once after mount: the
+    // gesture reaches whichever is current
+    const live = useRef({ drive, group, zoom: zoom.follower, dim, clock })
+    live.current = { drive, group, zoom: zoom.follower, dim, clock }
     const showChrome = (visible: boolean) => {
         chromeVisible.current = visible
         void chrome.follower.set({ opacity: visible ? 1 : 0 })
     }
-    /** Not dismissed: the size returns through a layout flush, the origin lands with the release velocity. */
-    const settleBack = (
-        state: DragState,
-        velocity: { x: number; y: number }
-    ) => {
+    const showChromeRef = useRef(showChrome)
+    showChromeRef.current = showChrome
+    const [gesture] = useState(
+        () =>
+            new ViewerGesture({
+                measure: () => ({
+                    box: rectOf(cropEl.current),
+                    stage: rectOf(stageEl.current),
+                }),
+                hold: () => holdPhoto(),
+                get zoom() {
+                    return live.current.zoom
+                },
+                zoomed: (on) =>
+                    cropEl.current?.toggleAttribute('data-zoomed', on),
+                get clock() {
+                    return live.current.clock ?? defaultClock
+                },
+            })
+    )
+    useEffect(() => () => gesture.dispose(), [gesture])
+    const close = () => {
+        if (closing.current) return
+        closing.current = true
+        // the photo flies home from its fitted box
+        gesture.reset()
+        onClose()
+    }
+    const closeRef = useRef(close)
+    closeRef.current = close
+    /**
+     * Holds the unzoomed photo for a dismiss drag: the drive keeps the box
+     * under the grip while the drag shrinks its real CSS size, so the return
+     * handoff starts from the box actually drawn, with the release velocity.
+     * A refused take (for example under an unsupported ancestor) leaves the
+     * photo where it is.
+     */
+    function holdPhoto(): DismissHold | null {
         const element = cropEl.current
-        if (element && element.style.getPropertyValue('--drag-s') !== '') {
-            void group.update(() => element.style.removeProperty('--drag-s'))
+        if (!element) return null
+        let handle: LayoutDriveHandle
+        try {
+            handle = live.current.drive.take(element)
+        } catch {
+            return null
         }
-        if (velocity.x === 0 && velocity.y === 0) state.handle.cancel()
-        else state.handle.release(velocity)
-        void dim.follower.set({ opacity: 1 })
-        showChrome(true)
+        let dragged = false
+        return {
+            place(frame) {
+                if (!dragged) {
+                    dragged = true
+                    showChromeRef.current(false)
+                }
+                element.style.setProperty('--drag-s', frame.scale.toFixed(4))
+                handle.move(frame.offset)
+                live.current.dim.follower.jump({
+                    opacity: 1 - DISMISS.dim * frame.progress,
+                })
+            },
+            end(outcome, velocity) {
+                if (outcome === 'abandon') {
+                    handle.cancel()
+                    return
+                }
+                if (outcome === 'dismiss') {
+                    // The landing velocity enters once, through the drive;
+                    // the layoutId handoff then carries the released node's
+                    // motion.
+                    handle.release(velocity)
+                    closeRef.current()
+                    return
+                }
+                // Not dismissed: the size returns through a layout flush, the
+                // origin lands with the release velocity.
+                if (element.style.getPropertyValue('--drag-s') !== '') {
+                    void live.current.group.update(() =>
+                        element.style.removeProperty('--drag-s')
+                    )
+                }
+                if (velocity.x === 0 && velocity.y === 0) handle.cancel()
+                else handle.release(velocity)
+                void live.current.dim.follower.set({ opacity: 1 })
+                showChromeRef.current(true)
+            },
+        }
     }
-    const move = ({ translation }: GestureEvent) => {
-        const state = drag.current
-        const element = cropEl.current
-        if (!state || !element) return
-        const height = element.parentElement?.clientHeight || 700
-        const down = Math.max(0, translation.y)
-        const progress = finiteClamp(down / (height * 0.55), 0, 1)
-        const s = 1 - 0.42 * progress
-        const dy =
-            translation.y >= 0 ? translation.y : rubberBand(translation.y, 90)
-        const dx = translation.x * (translation.y >= 0 ? 1 : 0.5)
-        element.style.setProperty('--drag-s', s.toFixed(4))
-        const w = state.rect.width * s
-        const h = state.rect.height * s
-        // The drive moves the transform origin (the centre): keep the
-        // grabbed point under the finger while the box shrinks around it.
-        state.handle.move({
-            x:
-                state.startX +
-                dx +
-                (0.5 - state.gx) * w -
-                (state.rect.left + state.rect.width / 2),
-            y:
-                state.startY +
-                dy +
-                (0.5 - state.gy) * h -
-                (state.rect.top + state.rect.height / 2),
-        })
-        dim.follower.jump({ opacity: 1 - 0.92 * progress })
-    }
-    const pan = usePan({
-        // a closing viewer no longer takes the photo
-        shouldReceive: () => !closing.current,
-        onPress({ press }) {
-            const element = cropEl.current
-            if (!element) {
-                pan.cancel()
-                return
-            }
-            let handle: LayoutDriveHandle
-            try {
-                handle = drive.take(element)
-            } catch {
-                // A refused take (for example under an unsupported ancestor)
-                // leaves the photo where it is and declines the gesture, so
-                // it holds no pointer in the arena ('owner').
-                pan.cancel()
-                return
-            }
-            const rect = element.getBoundingClientRect()
-            drag.current = {
-                handle,
-                rect,
-                startX: press.x,
-                startY: press.y,
-                gx: (press.x - rect.left) / rect.width,
-                gy: (press.y - rect.top) / rect.height,
-            }
-        },
-        onBegin(event) {
-            if (drag.current) showChrome(false)
-            move(event)
-        },
-        onChange: move,
-        onEnd({ translation, velocity: v }) {
-            const state = drag.current
-            drag.current = null
-            if (!state) return
-            const height = cropEl.current?.parentElement?.clientHeight || 700
-            const dismiss =
-                v.y > 320 || (translation.y > height * 0.16 && v.y > -120)
-            if (dismiss) {
-                // The landing velocity enters once, through the drive; the
-                // layoutId handoff then carries the released node's motion.
-                state.handle.release({ x: v.x, y: v.y })
-                close()
-            } else settleBack(state, { x: v.x, y: v.y })
-        },
-        onCancel() {
-            const state = drag.current
-            drag.current = null
-            if (state) settleBack(state, { x: 0, y: 0 })
-        },
-        onFail(reason) {
-            const state = drag.current
-            drag.current = null
-            if (!state) return
-            // A lift inside the slop is a tap: it toggles the chrome.
-            if (reason === 'lifted') {
-                state.handle.cancel()
-                showChrome(!chromeVisible.current)
-            } else settleBack(state, { x: 0, y: 0 })
-        },
+    // a closing viewer no longer takes the photo
+    const receive = () => !closing.current
+    const pinch = usePinch({
+        shouldReceive: receive,
+        onBegin: (event) => gesture.pinchBegin(event),
+        onChange: (event) => gesture.pinchChange(event),
+        onEnd: (event) => gesture.pinchEnd(event),
+        onCancel: () => gesture.pinchCancel(),
     })
+    const pan = usePan({
+        simultaneousWith: [pinch],
+        shouldReceive: receive,
+        onPress: () => gesture.press(),
+        onBegin: (event) => gesture.panBegin(event),
+        onChange: (event) => gesture.panChange(event),
+        onEnd: (event) => gesture.panEnd(event),
+        onCancel: () => gesture.panCancel(),
+        onFail: () => gesture.panFail(),
+    })
+    const doubleTap = useTap({
+        taps: 2,
+        shouldReceive: receive,
+        onRecognize: (event) => gesture.doubleTap(event.point),
+    })
+    // a single tap toggles the chrome once it is not the first of a double
+    const singleTap = useTap({
+        requireFailureOf: [doubleTap],
+        shouldReceive: receive,
+        onRecognize: () => showChrome(!chromeVisible.current),
+    })
+    const stageRef = useCallback(
+        (element: HTMLDivElement | null) => {
+            stageEl.current = element
+            pan.attach(element)
+            pinch.attach(element)
+            doubleTap.attach(element)
+            singleTap.attach(element)
+        },
+        [pan, pinch, doubleTap, singleTap]
+    )
     const cropRef = useCallback(
         (element: HTMLDivElement | null) => {
             cropEl.current = element
             hold.ref(element)
-            pan.attach(element)
         },
-        [hold.ref, pan]
+        [hold.ref]
     )
     const crop = useLayout<HTMLDivElement>({
         layoutId: `crop-${photo.id}`,
         radius: false,
         ref: cropRef,
     })
+    /** The non-drag path: Escape closes; `+` (or `=`), `-` and `0` zoom about the centre. */
     const onKeyDown = (event: ReactKeyboardEvent) => {
-        if (event.key === 'Escape') {
-            event.preventDefault()
+        const act = VIEWER_KEYS[event.key]
+        if (!act) return
+        event.preventDefault()
+        if (act === 'close') {
             event.stopPropagation()
             close()
-        }
+        } else if (act === 'fit') gesture.fit()
+        else gesture.zoomBy(act === 'in' ? KEY_ZOOM : 1 / KEY_ZOOM)
     }
     const back = useRef<HTMLButtonElement | null>(null)
     // Focus enters the viewer in the opening commit, also when a closing
@@ -577,26 +630,33 @@ function Viewer({
                 />
             </div>
             <div
-                ref={crop}
-                style={
-                    {
-                        ...hold.style,
-                        '--a': photo.width / photo.height,
-                    } as CSSProperties
-                }
-                className="ani-ios-photos-crop"
-                data-photo-crop={photo.id}
+                ref={stageRef}
+                className="ani-ios-photos-stage"
+                data-photo-stage=""
             >
-                <img
-                    ref={bitmap}
-                    className="ani-ios-photos-bitmap"
-                    src={photo.src}
-                    alt={photo.alt}
-                    width={photo.width}
-                    height={photo.height}
-                    decoding="sync"
-                    draggable={false}
-                />
+                <div
+                    ref={crop}
+                    style={
+                        {
+                            ...hold.style,
+                            '--a': photo.width / photo.height,
+                        } as CSSProperties
+                    }
+                    className="ani-ios-photos-crop"
+                    data-photo-crop={photo.id}
+                >
+                    <img
+                        ref={bitmap}
+                        style={zoom.style}
+                        className="ani-ios-photos-bitmap"
+                        src={photo.src}
+                        alt={photo.alt}
+                        width={photo.width}
+                        height={photo.height}
+                        decoding="sync"
+                        draggable={false}
+                    />
+                </div>
             </div>
             <div
                 ref={fade.ref}
@@ -652,9 +712,13 @@ function Viewer({
 /**
  * Photos grid → viewer. One decoded bitmap per photo travels between a
  * square crop and its aspect-fit box (crop and bitmap are separate shared
- * participants). The viewer is dismissed by dragging: the drive holds the
- * crop under the finger while the gesture shrinks its real CSS size, so the
- * return handoff starts from the box actually drawn, with the release velocity.
+ * participants). In the viewer, a full-screen stage takes the gestures
+ * (`photo_gesture`): a pinch zooms about its focal, a zoomed photo pans with
+ * UIScrollView's band and momentum, a double tap zooms toward the tapped
+ * point, a single tap toggles the chrome, and a drag of the unzoomed photo
+ * dismisses it: the drive holds the crop under the grip while the drag
+ * shrinks its real CSS size, so the return handoff starts from the box
+ * actually drawn, with the release velocity.
  */
 export function IosPhotos({
     clock,
