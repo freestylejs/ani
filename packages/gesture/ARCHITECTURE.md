@@ -4,9 +4,10 @@ This document is the authority for input in Ani: touch, pen and mouse pointers. 
 this file outranks the README, the docs site and comments. `packages/layout/ARCHITECTURE.md` §5.10 stays the
 authority for the drive seam that a gesture's values feed.
 
-The rules were finalized in a two-architect debate against the owner's iPad Pro 120 Hz trace
-(`.trace/ani_native_gesture/arch_debate/verdict.md`). Values marked *provisional* are thresholds under decision
-D-G4: they are replaced by measured values when the recording named in §12 arrives.
+Values marked *provisional* are thresholds under decision D-G4: they are replaced by measured values when the
+recording named in §12 arrives. A rule's evidence note cites the owner's recordings in
+`.trace/ani_native_gesture/device/` by the time in the file name (for example `09-51-30`, the Photos session
+with two pinches). "Measured" means computed from those recordings; "UIKit" means UIKit's documented value.
 
 ## 1. Purpose and boundaries
 
@@ -23,7 +24,8 @@ arbitrates them.
 - **Kinematics (§6):** release velocity, projection, deceleration over time, snap selection and rubber band, as
   pure functions.
 - **The scroll model (§7):** a pure numeric model of UIScrollView physics, for the one case where a single
-  touch must pass between scrolling content and an enclosing drag.
+  touch must pass between scrolling content and an enclosing drag. Its binding to a native scroller is a recipe
+  (G-7.5), not an export.
 
 **It moves nothing (G-1.1).**
 - A recognizer reports numbers: translation, scale, rotation, velocity. Motion stays with
@@ -34,8 +36,9 @@ arbitrates them.
 **It is framework-free and dependency-free (G-1.2).**
 - It imports no core, layout or framework type, and it declares no ports.
 - The only injected collaborators are a `Clock` (timers, for tests) and a diagnostic sink (§8).
-- Its only side effects are: document listeners, pointer capture, the `touch-action` lease, the one-shot click
-  canceller, and timers.
+- Its only side effects are: document listeners, pointer capture, the lease's inline styles (`touch-action`, and
+  a LongPress's native-UI properties), the one-shot click canceller, the `contextmenu` and `selectstart` cancel
+  during a LongPress press, and timers.
 - Adapters (§10) bind it to a framework and add no gesture logic.
 
 ### 1.3 Object model (G-1.3)
@@ -55,9 +58,9 @@ kinematics + ScrollModel            pure functions and one pure class         (n
 
 | Owner | Owns | Testable with |
 |---|---|---|
-| `PointerTracker` | document listeners, one record per live pointer, exactly-once pointer end, explicit capture, stale reaping, the click canceller | jsdom `PointerEvent`s, a spied `setPointerCapture`, replayed traces |
+| `PointerTracker` | document listeners, one record per live pointer, exactly-once pointer end, explicit capture, stale reaping, the click canceller, the LongPress `contextmenu`/`selectstart` cancel | jsdom `PointerEvent`s, a spied `setPointerCapture`, replayed traces |
 | `GestureArena` | participation lists, grants, `simultaneousWith`, `requireFailureOf`, held requests | fake recognizers with scripted requests |
-| `TouchActionLease` | the element's `touch-action` while recognizers are attached | jsdom computed style, and a browser for the effective value |
+| `TouchActionLease` | the element's `touch-action`, and a LongPress's native-UI properties, while recognizers are attached | jsdom computed style, and a browser for the effective value |
 | `Recognizer` and subclasses | the state machine, handler dispatch, one terminal per press, criteria and values | a fake arena, synthetic frames, a fake clock |
 | kinematics, `ScrollModel` | every formula of §6 and §7 | nothing: pure |
 
@@ -65,6 +68,7 @@ kinematics + ScrollModel            pure functions and one pure class         (n
 ```ts
 export interface Point { readonly x: number; readonly y: number }
 export type PointerKind = 'touch' | 'pen' | 'mouse'
+// CancelReason and FailReason may gain members in a minor release: treat an unknown reason like 'owner'.
 export type CancelReason = 'browser' | 'lost-capture' | 'blur' | 'unmount' | 'input' | 'handler' | 'owner' | 'arbitration'
 export type FailReason =
   | 'lifted' | 'axis' | 'slop' | 'timeout' | 'pointers' | 'arbitration'             // criteria and the arena
@@ -72,6 +76,7 @@ export type FailReason =
 export type Velocity = Point
 export interface Clock { now(): number; setTimeout(callback: () => void, ms: number): unknown; clearTimeout(handle: unknown): void }
 export type DiagnosticSink = (code: string, detail: Readonly<Record<string, unknown>>) => void
+export type GestureErrorCode = 'ANI_GESTURE_INVALID_OPTIONS' | 'ANI_GESTURE_RELATION_CYCLE' // `.code` of a thrown RangeError (G-5.3, G-6.5)
 
 export interface GestureEvent {
   readonly point: Point            // centroid, client px, latest dispatched position
@@ -81,11 +86,17 @@ export interface GestureEvent {
   readonly velocity: Velocity      // px/s, §6.1
   readonly pointerType: PointerKind
   readonly pointers: number
-  readonly target: Element         // composedPath()[0] of the pointerdown when it is an Element, else event.target
+  readonly target: Element         // composedPath()[0] of the pointerdown when an Element, else the nearest Element ancestor of event.target
   readonly time: number            // the event's timeStamp
 }
-export interface PinchEvent extends GestureEvent { readonly scale: number; readonly scaleVelocity: number; readonly focal: Point }
-export interface RotationEvent extends GestureEvent { readonly rotation: number; readonly rotationVelocity: number; readonly focal: Point }
+export interface PinchEvent extends GestureEvent {
+  readonly scale: number; readonly startScale: number        // startScale: scale at the recognizing event
+  readonly scaleVelocity: number; readonly focal: Point
+}
+export interface RotationEvent extends GestureEvent {
+  readonly rotation: number; readonly startRotation: number  // startRotation: rotation at the recognizing event
+  readonly rotationVelocity: number; readonly focal: Point
+}
 
 export interface RecognizerOptions<E> {
   enabled?: boolean
@@ -106,10 +117,14 @@ export interface TapOptions extends RecognizerOptions<GestureEvent> {
   taps?: number; slop?: number; maxDuration?: number; interval?: number; clock?: Clock
   onRecognize?(e: GestureEvent): void
 }
-export interface LongPressOptions extends RecognizerOptions<GestureEvent> { duration?: number; allowableMovement?: number; track?: boolean; clock?: Clock }
+export interface LongPressOptions extends RecognizerOptions<GestureEvent> {
+  duration?: number; allowableMovement?: number; track?: boolean; clock?: Clock
+  native?: 'suppress' | 'keep'                    // G-5.8; default 'suppress'
+}
 export interface PinchOptions extends RecognizerOptions<PinchEvent> { slop?: number }
 export interface RotationOptions extends RecognizerOptions<RotationEvent> { slop?: number }
 
+// Exported for typing: subclassing is unsupported (G-11.2).
 export abstract class Recognizer<E, O extends RecognizerOptions<E> = RecognizerOptions<E>> {
   get state(): 'possible' | 'began' | 'changed' | 'ended' | 'cancelled' | 'failed' | 'recognized'
   readonly attach: (element: Element | null) => void   // a bound property: ref={pan.attach} is valid; null detaches (G-3.5)
@@ -121,7 +136,8 @@ export class Tap extends Recognizer<GestureEvent, TapOptions> { constructor(opti
 export class LongPress extends Recognizer<GestureEvent, LongPressOptions> { constructor(options?: LongPressOptions) }
 export class Pinch extends Recognizer<PinchEvent, PinchOptions> { constructor(options?: PinchOptions) }
 export class Rotation extends Recognizer<RotationEvent, RotationOptions> { constructor(options?: RotationOptions) }
-export class PointerTracker { static for(document: Document): PointerTracker; setDiagnostic(sink: DiagnosticSink | null): void }
+// Opaque: `for()` and `setDiagnostic()` are its whole surface.
+export declare class PointerTracker { private constructor(); static for(document: Document): PointerTracker; setDiagnostic(sink: DiagnosticSink | null): void }
 
 // kinematics (pure, §6)
 export function project(velocity: number, rate: number): number
@@ -130,7 +146,12 @@ export function decayVelocity(v0: number, rate: number, ms: number): number
 export function snapTarget(position: number, velocity: number, points: readonly number[], rate?: number): number // rate 0.998
 export function rubberBand(distance: number, limit: number): number
 export function finiteClamp(value: number, min: number, max: number): number
-export function createVelocityEstimator(): VelocityEstimator   // with recordSample, sampleVelocity, VELOCITY_* constants
+export interface PointerSample { readonly x: number; readonly y: number; readonly time: number }
+export interface VelocityEstimator { add(sample: PointerSample): void; reset(): void; velocity(): Velocity; readonly last: PointerSample | null }
+export function createVelocityEstimator(): VelocityEstimator
+export function recordSample(samples: PointerSample[], sample: PointerSample): void
+export function sampleVelocity(samples: readonly PointerSample[]): Velocity
+export const VELOCITY_WINDOW_MS: number, VELOCITY_MIN_SPAN_MS: number, VELOCITY_FALLBACK_MS: number, VELOCITY_MAX_SAMPLES: number
 
 // scroll model (pure, §7)
 export class ScrollModel {
@@ -146,13 +167,17 @@ export class ScrollModel {
 }
 ```
 
-Construction has no side effects. Importing the package touches no global (G-3.5).
+Construction has no side effects. Importing the package touches no global (G-3.5). A committed export snapshot
+test holds these names and their `.d.ts` (G-11.2).
 
 ## 2. Pointer tracking
 
 ### 2.1 Touch sequence and pointer end (G-2.1)
 - A touch sequence starts at the first `pointerdown` of a document with no live pointers, and ends when the last
   of its pointers ends.
+- A press runs from `pointerdown` to `pointerup` or `pointercancel` of one `pointerId`. A mouse reuses
+  `pointerId` 1 and sends hover moves with `buttons === 0`: a hover `pointermove` is not a press sample and
+  starts nothing.
 - **A pointer ends at:**
   - `pointerup`;
   - `pointercancel` (reason `'browser'`: the browser took the touch for a native pan or zoom);
@@ -164,13 +189,15 @@ Construction has no side effects. Importing the package touches no global (G-3.5
   - unusable input (`'input'`: a non-finite coordinate or time, or a stale pointer, G-2.6).
 - **Exactly once.** Each pointer ends exactly once. Its terminal state is recorded before any handler runs, so a
   re-entrant handler cannot end it again.
+- Evidence: a mouse reuses `pointerId` 1 and sends hover moves between presses (`09-53-53`, `09-56-52`).
 
 ### 2.2 The tracker (G-2.2)
 - `PointerTracker` is an explicit class. `PointerTracker.for(document)` returns the document's one instance from
   a `WeakMap`. A recognizer's `attach` obtains it from `element.ownerDocument`.
 - **Listeners:** one set per document, in the capture phase: `pointerdown`, `pointermove`, `pointerup`,
-  `pointercancel`, `lostpointercapture`, `click` (only while armed, G-5.6), plus window `blur` and
-  `visibilitychange`. Bound elements add no listener of their own.
+  `pointercancel`, `lostpointercapture`, `click` (only while armed, G-5.6), `contextmenu` and `selectstart`
+  (only while a touch or pen LongPress press is live, G-5.8), plus window `blur` and `visibilitychange`. Bound
+  elements add no listener of their own.
 - Because the tracker listens in the capture phase on the document, it sees `pointerdown` before any element's
   own handler. A bed that needs the pressed element reads `GestureEvent.target`.
 - **Idle cost:** a document with no attached recognizer has no listener and no timer.
@@ -190,10 +217,22 @@ Construction has no side effects. Importing the package touches no global (G-3.5
   a drag-to-select consumer hit-tests `point` itself (for example with `document.elementFromPoint`).
 
 ### 2.4 Samples (G-2.4)
-- Each pointer keeps its own sample history under the velocity contract (§6.1): the events' own `timeStamp`s,
-  the coalesced samples of the dispatched event, the final-up sample, equal-time samples keeping the latest
-  position, and a clock discontinuity that resets the speed but never the position.
-- The latest dispatched position is the pointer's position.
+- **Position samples.** Only `pointerdown`, `pointermove` (with its `getCoalescedEvents()`, feature-detected) and
+  `pointerup` carry a position. `pointercancel`, `gotpointercapture` and `lostpointercapture` carry (0, 0) on
+  iPadOS Safari, which is finite and so not caught by the `'input'` rule: they are never read for a position, a
+  velocity or a slop. `onCancel` reports the last sample. A mouse hover `pointermove` (`buttons === 0`) is not a
+  sample (G-2.1).
+- **History.** Each pointer keeps a history under the velocity contract (§6.1): the events' own `timeStamp`s, the
+  coalesced samples, the final-up sample, and a clock discontinuity that resets the speed but never the position.
+  The velocity history **collapses equal-time samples**; the latest position wins.
+- **Criteria use every position.** Recognition criteria (Pan `slop`, Tap and LongPress displacement, Pinch
+  distance, Rotation angle) use the position of every dispatched and coalesced event, not the collapsed history.
+  The latest dispatched position is the pointer's position.
+- Evidence: all 157 `pointercancel`, `gotpointercapture` and `lostpointercapture` events in the nine recordings
+  carry (0, 0). In `09-51-30` the second finger of each pinch delivered 8 and 4 `pointermove`s stamped with its
+  own `pointerdown` time while its position advanced (633 to 643 px). Timestamps are whole milliseconds on
+  iPadOS. At 120 Hz a touch move carries one coalesced sample (3,650 of 3,652); at 30 Hz 37 to 58 % of mouse
+  moves carry two samples, about 17 ms apart.
 
 ### 2.5 Centroid and re-anchoring (G-2.5)
 - A recognizer that tracks several pointers reads their centroid.
@@ -204,6 +243,13 @@ Construction has no side effects. Importing the package touches no global (G-3.5
   3. only then record the new sample. A leaving pointer's final sample is excluded from the centroid.
 - Translation, `translation − startTranslation` and velocity therefore stay continuous: adding or lifting a
   finger never moves the content.
+- **Mandatory fixture test.** Both pinches of `09-51-30` are unit fixtures. With the shift removed, the centroid
+  jumps 132 and 91 px at the first finger's lift (half the distance between the fingers' last `pointermove`
+  positions at or before the lift's `timeStamp`, the up sample being excluded as in step 3; the lifts come 25 and
+  134 ms before the second finger's); the test names that mutation and must fail without the shift. It also
+  asserts that `translation − startTranslation` and the centroid velocity are continuous across the lift, and
+  that a Pan (simultaneous) with a Pinch through the real tracker and arena gets one grant each, with no
+  `'arbitration'` and no lost event.
 
 ### 2.6 Stale pointers and pointer types (G-2.6)
 - A `pointerdown` with `isPrimary === true` ends every tracked pointer of the same `pointerType` first
@@ -233,17 +279,24 @@ Construction has no side effects. Importing the package touches no global (G-3.5
   participating pointer, before recognition. It exists for work that cannot wait: catching a moving element (a
   layout `take`), a highlight, a swell. A second finger does not call it again. For a Tap with `taps > 1`,
   `onPress` runs at the first press of the series only, and the series ends in one terminal. For Pinch and
-  Rotation, `onPress` runs at the first pointer with `scale` 1, `rotation` 0, `focal` at that pointer and
-  `pointers` 1.
+  Rotation, `onPress` runs at the first pointer with `scale` 1, `startScale` 1, `rotation` 0, `startRotation` 0,
+  `focal` at that pointer and `pointers` 1.
 - **One terminal per press.** After `onPress`, exactly one of `onEnd`, `onCancel`, `onFail` or `onRecognize`
   follows. Anything acquired in `onPress` is therefore always released, including when arbitration fails the
   recognizer.
 - **Synchronous.** Handlers run synchronously inside the DOM event that caused them. The only deferred calls are
-  timers (the LongPress hold, the Tap interval and duration) and the detach microtask of G-3.5. This keeps layout's "commit before release" rule
-  possible in one task.
+  timers (the LongPress hold, the Tap interval and duration) and the detach microtask of G-3.5. This keeps
+  layout's "commit before release" rule possible in one task.
 - **Isolation.** Dispatch iterates a snapshot of the participants. Each handler runs in its own `try`/`catch`. A
   throwing handler cancels its recognizer with `'handler'`. The other recognizers still get their events and
   terminals. After the loop, the first error is rethrown, so the host reports it.
+- **No criterion on silence.** Criteria evaluate on events. The only timers are LongPress `duration` and Tap
+  `maxDuration` and `interval`, so a delivery hold (iPadOS held the first moves of a pinch for 117 ms) can fail
+  nothing.
+- **Two pointers, one frame.** A two-pointer recognizer's `onChange` runs once per pointer event, so a handler
+  can see half a step. The events of one frame are assumed to be dispatched before its rendering update. Frame
+  grouping would break synchrony, so there is none; the Photos Pan plus Pinch bed asserts that no painted frame
+  differs from the final state, which tests the assumption.
 - **Freshness.** Handlers and options are read at call time, so `update()` takes effect on the next event.
 
 ### 3.3 Enabled (G-3.3)
@@ -288,19 +341,32 @@ Every threshold is an option with a documented default (D-G4).
 |---|---|
 | `axis` | `null`, `'x'` or `'y'` |
 | `maxPointers` | ∞ |
-| `slop`, touch | 4 px, *provisional* |
-| `slop`, pen | 2 px |
-| `slop`, mouse | 3 px |
+| `slop`, touch | 4 px |
+| `slop`, mouse | 6 px, *provisional* |
+| `slop`, pen | 4 px, *no data* |
+
+Provenance of the slops: touch is measured (39 drags: the extra step at `began` is at most 3.6 px). Mouse: one
+trackpad tap-to-click moved 4.87 px in 28 ms (`09-56-52`) while 52 of the 54 mouse presses moved at most 0.7 px;
+at 3 px that click would become a Pan and the click canceller would swallow it, and 6 px matches the beds' own Tap
+thresholds. Pen inherits touch until a Pencil session exists. Tap's `slop` (10 px) stays at least every Pan's, for
+every type.
 
 - **Recognition:** the centroid has moved at least `slop` from the press. With `axis`, the movement along the
   axis must reach `slop` before the cross movement does; otherwise it fails with `'axis'`. A lift before the
   slop fails with `'lifted'`.
-- **Translation from the press (decision D-G18, amending D-G3).** `translation = point − press` at every event,
-  including `began`. The slop decides when a Pan begins; it never offsets the geometry. On the iPad trace the
-  first delivered move is already 7.8 and 10.3 px from the press, with a step equal to the following steps, so
-  the object stays under the finger with no visible step.
+- **Translation from the press (decision D-G18).** `translation = point − press` at every event, including
+  `began`. The slop decides when a Pan begins; it never offsets the geometry.
 - `startTranslation` is the translation at the recognizing event. A consumer that wants UIScrollView-style
   absorption subtracts it. There is no origin option.
+- **Bound at `began`.** The object's step in the recognizing event exceeds the finger's own step in that event by
+  at most `slop`, and the object-to-finger offset is 0 at every event after it. A property test holds both over
+  every recorded drag.
+- **Test.** All 54 recorded mouse presses, with a Pan (6 px) and a Tap (10 px) on one element, give exactly one
+  Pan (the 74 px drag), 49 Taps, and 4 Taps that fail with `'timeout'` (the holds of 749 to 855 ms).
+- Evidence (39 single-finger drags): the first move arrives after a median 41 ms (p90 60, max 400) and is
+  min 2.7, median 8.5, p90 12.0 px from the press; 4 of 39 are under 4 px. At slop 4 the extra step beyond the
+  finger's own is median 0, p90 0.5, max 3.6 px; at 6 px max 5.8; at 10 px max 9.8. Recognition origin would
+  keep a median 9.4 px (p90 12.0) offset for the whole drag.
 - **Velocity** is the centroid's velocity under §6.1, continuous through `began`.
 - `onEnd` carries the final translation and the release velocity, including the up sample. Lifting one of
   several fingers re-anchors (G-2.5) and does not end the Pan.
@@ -324,9 +390,14 @@ Every threshold is an option with a documented default (D-G4).
 ### 4.3 LongPress (G-4.3)
 | Option | Default |
 |---|---|
-| `duration` | 450 ms, *provisional* (UIKit: 500 ms) |
-| `allowableMovement` | 8 px, *provisional* (UIKit: 10 pt) |
+| `duration` | 500 ms |
+| `allowableMovement` | 10 px |
 | `track` | `false` |
+| `native` | `'suppress'` (G-5.8) |
+
+`duration` and `allowableMovement` are UIKit's documented defaults (0.5 s, 10 pt); a bed passes its own values.
+Evidence: in `09-55-11` a touch hold settled 6.1 px from the press 17 ms after down and then drifted 4.0 to
+5.6 px, which leaves 3.9 px of margin under 10 px (1.9 under 8).
 
 - `onPress` fires at touch-down (G-3.2), so an element can swell immediately.
 - `began` fires when the duration elapses with the movement within bounds. Movement past `allowableMovement`
@@ -335,26 +406,32 @@ Every threshold is an option with a documented default (D-G4).
 - `track: true` declares a drag after the hold (drag-to-select). It derives `touch-action: none` (G-5.4), so the
   slide is not taken by a native pan.
 - Timers use the injectable clock.
-- On touch, the element must set `user-select: none` and `-webkit-touch-callout: none` itself. The library writes
-  neither and does not handle `contextmenu` (see §12).
+- `native` makes the library own the native long-press behaviour on touch and pen (G-5.8).
 - Islandcn's "decided even if lifted" (`commitOnLift`) is reserved for P7, where the Dynamic Island needs it.
 
 ### 4.4 Pinch (G-4.4)
 - **Options:** `slop`, a 4 px change in pointer distance (*provisional*).
 - **Values:**
   - `scale` = the pointers' distance divided by their distance when the second pointer joined;
+  - `startScale` = `scale` at the recognizing event; a consumer that wants to ease the first step uses it, as
+    with `startTranslation`;
   - `focal` = their centroid, re-anchored per G-2.5;
   - `scaleVelocity` (1/s) from the distance history, under §6.1's window rules.
 - **Pointers:** Pinch needs two pointers on its element (G-5.1). A second pointer that lands outside the element
   does not join: the Pinch stays `possible`, and the page may zoom (open evidence, §12). `'pointers'` means fewer
   than two pointers remained before `began`. When a pointer leaves and two or more remain, it re-anchors. When
   fewer than two remain after `began`, it ends.
+- Evidence (`09-51-30`): both fingers of each pinch went down on one timestamp; the first finger's first move
+  came 117 ms later and the distance then rose in a ramp of four events, at most ×1.18 per event, to ×3.25 and
+  ×3.56. `touch-action: none` held both fingers: no `pointercancel`. Page zoom is not observable in v1 traces
+  (recorder v2 adds `visualViewport.scale`, §9).
 
 ### 4.5 Rotation (G-4.5)
-- **Values:** `rotation` in radians, unwrapped across ±π, measured from the second pointer's join, and
-  `rotationVelocity` in rad/s.
+- **Values:** `rotation` in radians, unwrapped across ±π, measured from the second pointer's join;
+  `startRotation`, the rotation at the recognizing event; and `rotationVelocity` in rad/s.
 - **Pointers:** the same rules as Pinch. Pinch and Rotation share one private two-pointer helper.
 - Combine Pinch and Rotation by declaring them simultaneous (G-5.2).
+- No rotation recording exists (§12): the rule is proved by property tests only.
 
 ## 5. Arbitration
 
@@ -362,6 +439,8 @@ Every threshold is an option with a documented default (D-G4).
 - A pointer's participants are the enabled recognizers attached to the elements on its composed path at
   `pointerdown`.
 - They are ordered innermost first. Recognizers on the same element are ordered by attach order.
+- Participation never depends on timestamps. Pointers are processed in dispatch order, and two `pointerdown`s
+  with equal `timeStamp` are two events (both pinch fingers in `09-51-30` went down on one timestamp).
 - `shouldReceive(target)` runs once per participant at `pointerdown`. A refused pointer never joins that
   recognizer: no `onPress` and no terminal. Example: the Maps sheet refuses `input` and `textarea` targets.
 - A further pointer of a live sequence also joins a recognizer that is tracking pointers and whose element
@@ -382,11 +461,14 @@ Every threshold is an option with a documented default (D-G4).
 - `requireFailureOf: [other]` holds a request while `other` is `possible`. The request is granted when `other`
   fails, and fails with `'arbitration'` when `other` begins or recognizes.
 - A held continuous recognizer keeps sampling, so its translation and velocity are intact at the grant.
-- A `requireFailureOf` cycle is a programmer error: `update()` throws `RangeError`.
+- A `requireFailureOf` cycle is a programmer error: `update()` throws a `RangeError` with `.code`
+  `ANI_GESTURE_RELATION_CYCLE`.
 - A related recognizer that is detached or disabled does not hold anyone.
 
 ### 5.4 `touch-action` (G-5.4)
-- **Derivation.** A pure function `touchActionFor(recognizers)` gives the value each attached set needs:
+- **Derivation.** A pure function `touchActionFor(needs)` over `TouchActionNeed` values (`'none' |
+  'manipulation' | 'pan-x' | 'pan-y'`, a structural type the lease declares) gives the value an attached set
+  needs; each recognizer exposes its `need`, as in this table. The function is internal, not exported:
 
   | Recognizer | Needs |
   |---|---|
@@ -413,10 +495,12 @@ Every threshold is an option with a documented default (D-G4).
   - At the last detach it restores the previous inline value, but only if the inline value is still the one the
     lease wrote.
   - `touchAction: false` on a recognizer leaves it out of the derivation.
-- **Validation (development).** When an author value is less restrictive than the derived one, a diagnostic
-  names the element. The effective value stops at the nearest scroll container. A development walk from the
-  element to the first scroll container reports when a participant's value cannot take effect under it (the
-  Maps R4 case). The library does not claim to compute the browser's effective value.
+- **Validation (development).** At `pointerdown` the tracker walks the composed path it already holds, from the
+  target up to each participant; it reads computed style there and never on a move. When a scroll container lies
+  on that path and its own `touch-action` is not at least as restrictive as the participant's derived value, it
+  reports `ANI_DEV_GESTURE_TOUCH_ACTION` with `{ participant, scroller, declared, needed }`. An author value less
+  restrictive than the derived one is reported the same way. The library does not claim to compute the
+  browser's effective value.
 - The table uses only `auto`, `none`, `manipulation`, `pan-x` and `pan-y`, which WebKit is believed to support.
   This is an assumption until a WebKit browser case writes each value and reads it back.
 
@@ -439,34 +523,72 @@ UIKit's reference is `cancelsTouchesInView`.
 
 ### 5.7 Native scroll (G-5.7)
 - When the browser starts a native pan or zoom it sends `pointercancel`, and every participant of that pointer
-  fails or cancels with `'browser'`.
-- A diagnostic names the participant only when it is a dragging recognizer and either:
-  - its derived `touch-action` reserved every native pan to script, as for a free Pan or a Pinch; or
-  - an author value is in force.
+  fails or cancels with `'browser'`. A `'browser'` cancel after `began` is normal, never an error: up to three
+  moves can arrive past about 10 px before the cancel, so a recognizer whose axis the `touch-action` in force
+  does not reserve to script can reach `began` first.
+- `ANI_DEV_GESTURE_BROWSER_CANCEL` names a participant only when it is a dragging recognizer and the
+  `touch-action` in force (derived, or the author's) reserved the cancelled pan's axis to script. A horizontal
+  Pan under `pan-y` that loses a vertical page scroll reports nothing.
+- The browser never returns a pointer to script after a native pan. A touch that must pass between a scroll and a
+  drag is therefore owned by script from its first event, through a native scroller whose `touch-action` is a
+  constant `none` (G-7.5).
+- Evidence: the 3 recorded cancels (`09-51-30`, `09-52-23`) are touches on a `touch-action: auto` thumbnail
+  inside the native Photos scroller, 52 to 86 ms after down, with 1 or 2 more moves delivered after the first
+  move past 10 px (up to 33.5 px). They are the negative fixtures of the diagnostic.
 
-  A horizontal Pan under `pan-y` that loses a vertical page scroll is expected and reports nothing.
-- The browser never returns a pointer to script after a native pan. Passing one touch between a scroll and a
-  drag therefore needs the scroll model (§7) inside a `touch-action: none` region. Decision D-G5 is still a
-  hypothesis until a Maps device trace confirms it.
+### 5.8 LongPress native behaviour (G-5.8)
+- `LongPressOptions.native` is `'suppress'` or `'keep'`, default `'suppress'`.
+- With `'suppress'` the lease reads the computed style once per attach. For each of `-webkit-touch-callout`
+  (default value `default`), `-webkit-user-select` and `user-select` (default value `auto`) whose computed value
+  is the default, it writes `none` inline. At the last detach it restores the previous inline value, only if the
+  value is still the one it wrote.
+- An author's value is never overwritten. It is reported once as `ANI_DEV_GESTURE_NATIVE_UI`.
+- The inline properties apply to all pointer types: a mouse user cannot select text inside the element while it
+  is attached. Use `native: 'keep'` where text must stay selectable. A property the engine does not report in
+  computed style is skipped.
+- While a LongPress press of type touch or pen is live (`possible` within `allowableMovement`, or after
+  `began`), `contextmenu` and `selectstart` are cancelled in the capture phase. A mouse's right-click menu stays
+  native.
+- `'keep'` writes and cancels nothing.
+- Browser test, on both engines: on text, a link and an image inside the element, `getSelection()` stays
+  collapsed, `contextmenu` is `defaultPrevented`, and the values are restored after detach.
+- Device proof (§12): Messages with the bed's own masks removed, using `'suppress'` and `'keep'` as controls.
+- Evidence: no recording exercises it. The Messages bed masks selection and callout in its own CSS, and its three
+  touch holds of 793 to 950 ms ended in `pointerup` with no cancel (`09-55-11`). Until the device proof exists
+  the rule is unverified on device.
 
 ## 6. Kinematics (pure functions)
 
 ### 6.1 Velocity contract (G-6.1)
 - **Time:** samples use the events' own `timeStamp` (ms).
-- **Window:** the velocity is the mean between the newest sample and the oldest sample at most
-  `VELOCITY_WINDOW_MS` = **40 ms** older and at least `VELOCITY_MIN_SPAN_MS` = 8 ms older. A shorter history
-  reads 0.
-  - 40 ms is a measured threshold (D-G4), *provisional* until a 60 Hz recording; it replaces the former 80 ms.
-  - On the 120 Hz iPad trace it cuts the one-step prediction error of 80 ms by 42 % (1.97 against 3.40 px). On a
-    60 Hz subsample of the same trace it cuts it by 35 % (4.44 against 6.78 px).
-  - It normally holds two 60 Hz intervals, so a 33 ms gap from one dropped frame still reads. A single interval
-    longer than 40 ms reads 0 for that event.
-  - A rest longer than 40 ms falls out of the window by itself, so the press sample after a rest no longer
-    drags a flick down.
-- **Memory:** at most `VELOCITY_MAX_SAMPLES` = 32 samples.
-- **Samples:** coalesced and final-up samples are included. Equal times keep the latest position. A clock
-  discontinuity resets the speed.
+- **Window:** the velocity is the mean between the newest sample and the oldest sample at least
+  `VELOCITY_MIN_SPAN_MS` = 8 ms and at most `VELOCITY_WINDOW_MS` = **32 ms** older.
+- **Fallback:** if no sample is in that range, the nearest sample at least 8 ms older is used when it is at most
+  `VELOCITY_FALLBACK_MS` = **100 ms** older. Otherwise the velocity is 0: the pointer stopped, or its timestamps
+  cannot be trusted.
+- **Memory:** the history keeps every sample within 100 ms of the newest, at most `VELOCITY_MAX_SAMPLES` = 32.
+- **Samples:** coalesced and final-up samples are included; equal times keep the latest position; a clock
+  discontinuity resets the speed (G-2.4).
 - **Output:** px/s. A scale or angle velocity applies the same rules to its scalar history.
+- All three constants are *provisional* until a real 60 Hz touch drag is recorded (§12).
+- **Contract tests:** the closed-form traces re-derived from their laws; timestamp jitter of ±4 ms; 5 % dropped
+  events; 20, 30 and 60 Hz subsamples; rests of 100 ms and more; equal-time bursts. With the fallback the rule
+  fails by under-reading, never by reading 0 while the pointer moves. The named mutation `VELOCITY_WINDOW_MS` = 80
+  must fail a test.
+- Evidence (39 single-finger drags, coalesced samples used; derivation and definitions in Appendix A):
+
+  | Window + fallback | 120 Hz error / release ratio / roughness | 60 Hz error / release ratio / roughness |
+  |---|---|---|
+  | 24 ms | 1.22 px / 0.95 / 0.094 | 2.37 / 1.00 / 0.152 |
+  | **32 ms** | **1.34 / 0.90 / 0.073** | **2.37 / 1.00 / 0.152** |
+  | 40 ms | 1.54 / 0.86 / 0.072 | 3.11 / 0.90 / 0.130 |
+  | 80 ms, no fallback (comparison) | 2.43 / 0.73 / – | 4.55 / 0.78 / – |
+
+  At 120 Hz, 32 ms is as smooth as 40 ms and 29 % smoother than 24 ms, with lower error and a lower release
+  under-read than 40 ms. At 60 Hz it holds one interval and equals 24 ms: error 2.37 against 3.11 px and
+  release ratio 1.00 against 0.90, but roughness 0.152 against 0.130 and release jitter 0.21 against 0.18.
+  Release jitter at 120 Hz is 0.103 to 0.107 for all three. On real 30 Hz hover streams 40 ms alone reads 0
+  while moving in 12.6 % of dispatched-only events, and 0.2 % with the fallback.
 
 ### 6.2 Deceleration (G-6.2)
 UIScrollView deceleration has rate `r` per ms: 0.998 normal, 0.99 fast. In continuous form:
@@ -491,7 +613,9 @@ dimension `D`, equals `rubberBand(d, D/c)`. The identity is documented and teste
 
 ### 6.5 Validation (G-6.5)
 Every kinematic function throws `RangeError` for a non-finite argument, a wrong type, or a parameter outside
-its domain (`r ∉ (0, 1)`, `limit ≤ 0`).
+its domain (`r ∉ (0, 1)`, `limit ≤ 0`). Every thrown `RangeError` carries `.code`
+`ANI_GESTURE_INVALID_OPTIONS` (§8). Constructors and `update()` of every recognizer validate their options and
+throw the same `RangeError` (for example `taps: 0`, a negative slop, `duration <= 0`, `maxPointers < 1`).
 
 ## 7. Scroll model (G3)
 
@@ -504,6 +628,9 @@ its domain (`r ∉ (0, 1)`, `limit ≤ 0`).
   - inside the bounds, `step(now)` is the closed form of §6.2;
   - past a bound, it is a closed-form critically damped return with a 0.4 s response (*provisional*).
 - Paging is not provided; no bed needs it.
+- **Options.** `rate` defaults to 0.998 and `bounceMs` to 400 (*provisional*); `size` is the viewport extent used
+  by the rubber band; `drag()` implies `stop()`. The constructor, `set` and `setBounds` throw a `RangeError` with
+  `.code` `ANI_GESTURE_INVALID_OPTIONS` for a non-finite value or `min > max`.
 
 ### 7.2 Handoff (G-7.2)
 - **Deltas.** Per Pan `onChange`, the caller takes the finger's increment `d`, the difference of consecutive
@@ -524,48 +651,131 @@ its domain (`r ∉ (0, 1)`, `limit ≤ 0`).
   2. offsets are monotone in the delta sum within a phase;
   3. a reversal inside the bounds returns to the state it left;
   4. the release velocity equals the Pan's end velocity.
-- **What a JS-owned region loses.** Inside a `touch-action: none` region with no native scroller, wheel, keyboard
-  scrolling, scrollbars and find-in-page scrolling are absent unless the caller adds them. This is documented
-  for every user of the model.
+- **Unconsumed delta.** A delta no consumer takes is dropped: a touch never chains to the page.
 
 ### 7.3 Native default (G-7.3)
 Native overflow scrolling stays the default wherever no handoff is needed. The model is never a blanket
 replacement.
 
-### 7.4 Timing (G-7.4)
-The model ships in G3, after a Maps device trace confirms D-G5 (the count of `pointercancel` events when the
-sheet's list scrolls natively).
+### 7.4 Gate (G-7.4)
+`ScrollModel` and its binding ship in G3. Any claim about the Maps bed waits for this device recording:
+- iPad, touch, at 120 Hz and in Low Power at 30 Hz, about 20 touches, with recorder v2.
+- 0 `pointercancel`, and the `html` scroll position does not change.
+- A slow down-drag across the top of the list into the sheet, with each step at most the finger's step + 1 px.
+- Release velocity into the sheet within 10 % of the Pan's end velocity.
+- rAF deltas during JS momentum.
+- A trackpad wheel pass afterwards: the list still scrolls natively.
+- A native-scroll calibration pass: flicks on an unbound copy of the list, recording `scroll` events, so that the
+  0.998 deceleration is fitted rather than assumed.
+- What stays open afterwards is listed in §12.
 
-## 8. Diagnostics (G-8.1)
+### 7.5 Native scroller binding (G-7.5)
+A normative recipe, with a reference binding in the web package as a tested harness. The package exports no
+scroller helper.
+- **Shape.** The list stays a real `overflow: auto` element. `touch-action: none` sits on that scroller itself as
+  author CSS, which is the recipe's only supported form (the reference binding ships it in its own stylesheet).
+  The effective value is the intersection from the touched element up to and including the nearest scroller,
+  and a constant value means nothing changes mid-touch. A recognizer attached to the scroller derives its own
+  value (G-5.4), so the recipe forbids attaching a Pan with an `axis` to it. Script owns the touch from its first
+  event.
+- **Drive.** Per `onChange` the caller splits the finger delta between the sheet and `scroller.scrollTop`
+  (G-7.2). After release the caller steps `ScrollModel` from its frame loop and writes `scrollTop` at most once
+  per frame.
+- **Overscroll.** Offset beyond `[0, max]` is a transform on one content wrapper, never in `scrollTop`.
+- **External scroll wins.** A `scroll` event whose `scrollTop` differs from the last written value by more than
+  0.5 px (wheel, keyboard, scrollbar, find-in-page, `scrollIntoView`, focus, assistive scrolling) calls
+  `model.set(scrollTop)` and `stop()`. A touch never starts from a stale offset.
+- **Bounds.** `setBounds` follows `scrollHeight − clientHeight`, read once per press and on `ResizeObserver`.
+  There is no per-frame layout read.
+- **Native paths stay native:** wheel and trackpad, keyboard, scrollbars, find-in-page, `scrollIntoView`, focus
+  scrolling and assistive scrolling act on the real scroll position.
+- **Unsupported inside the binding:** CSS `scroll-snap`, and nested native scrollers (their own `overflow` resets
+  the `touch-action` boundary again).
+- **Cost.** JS momentum is main-thread, native momentum is compositor-driven. At Low Power 30 Hz the script-side
+  event-to-update latency is 50 to 52 ms (against 3 ms at 120 Hz).
+- **Browser case** (Chromium CDP touch and WebKit single touch; one Maps-like fixture):
+  - (a) with `touch-action: auto` a `pointercancel` arrives within 100 ms; with the binding there are 0 cancels
+    and the Pan receives every move;
+  - (b) after 60 frames written by script, `scrollTop` equals the model within 0.5 px;
+  - (c) `wheel` and PageDown still scroll the element natively, and the next touch resyncs with no jump;
+  - (d) property: at every event, sheet delta + scroll delta + overscroll = finger travel within 0.5 px, and a
+    reversal returns to the start;
+  - (e) the per-event output step at a handoff is at most the finger's step + 1 px;
+  - (f) a wheel during deceleration stops it;
+  - (g) the lease restores on detach, and nothing writes while idle.
+- Evidence: the only Maps recording (`09-53-53`) is a mouse. Its press chain is sheet head `auto`, sheet `none`,
+  then the lab scroller `auto` with a scroll range of 323 to 393 px. The 3 recorded cancels (G-5.7) are the
+  control for (a). The iPad trackpad scrolls by `wheel`, which a transform-driven region would break.
+
+## 8. Diagnostics and errors (G-8.1)
 - The package has no development build of its own and writes nothing to the console. It reports through a sink:
   `PointerTracker.for(document).setDiagnostic(sink)`, where `sink(code, detail)` receives a stable code and a
   plain object.
 - `@freestylejs/ani-react/gesture` wires the sink to its development warning channel.
-- **Codes** follow the program's `ANI_DEV_*` convention, and each gets an `errors.mdx` anchor:
+- **Diagnostic codes** follow the program's `ANI_DEV_*` convention:
   - `ANI_DEV_GESTURE_DUPLICATE_COPY`: G-2.2;
   - `ANI_DEV_GESTURE_CAPTURE_REFUSED`: G-2.3;
-  - `ANI_DEV_GESTURE_TOUCH_ACTION`: an author value that is too permissive, or a scroll container under a
-    participant (G-5.4);
+  - `ANI_DEV_GESTURE_TOUCH_ACTION`: an author value less restrictive than the derived one, or a scroll
+    container on the path to a participant whose own `touch-action` is less restrictive (G-5.4);
   - `ANI_DEV_GESTURE_BROWSER_CANCEL`: G-5.7;
-  - `ANI_DEV_GESTURE_SLOP_ORDER`: G-5.1.
-- A diagnostic never changes behaviour.
+  - `ANI_DEV_GESTURE_SLOP_ORDER`: G-5.1;
+  - `ANI_DEV_GESTURE_NATIVE_UI`: an author value in the way of a LongPress's native suppression (G-5.8).
+- **Thrown errors.** Every thrown `RangeError` carries `.code`: `ANI_GESTURE_INVALID_OPTIONS` (G-6.5) or
+  `ANI_GESTURE_RELATION_CYCLE` (G-5.3).
+- Every code, thrown or diagnostic, has an `errors.mdx` anchor, a fixed `detail` shape (below), a test that fires
+  it, and a false-positive corpus (for `BROWSER_CANCEL`, the 3 recorded cancels of G-5.7).
+- A diagnostic never changes behaviour. A test holds that the package writes no raw `console` output.
+- The fixed `detail` shapes:
 
-## 9. Devices and evidence (G-9.1)
+  | Code | `detail` |
+  |---|---|
+  | `ANI_DEV_GESTURE_DUPLICATE_COPY` | `{ versions }` |
+  | `ANI_DEV_GESTURE_CAPTURE_REFUSED` | `{ pointerType, error }` |
+  | `ANI_DEV_GESTURE_TOUCH_ACTION` | `{ participant, scroller, declared, needed }` |
+  | `ANI_DEV_GESTURE_BROWSER_CANCEL` | `{ participant, touchAction, movedPx }` |
+  | `ANI_DEV_GESTURE_SLOP_ORDER` | `{ pointerType, tap, pan }` |
+  | `ANI_DEV_GESTURE_NATIVE_UI` | `{ property, value }` |
+
+## 9. Devices, evidence and tests (G-9.1)
 - **Evidence tiers.**
   - Pure functions, recognizers and the arena are proved in unit tiers with fakes and a fake clock.
   - Capture and click retargeting, the effective `touch-action`, `pointercancel` after a native pan, multi-touch
     delivery and default prevention are proved in browser cases. Chromium covers multi-touch through CDP
     `Input.dispatchTouchEvent`; WebKit covers single touch.
   - Feel is proved only by a recorded device session (the NATIVE_QUALITY device record).
-- **Recorded traces as tests.** Lab-recorded traces are replayed through the real tracker with a manual clock.
-  Tests assert recognition points and velocities under §6.1, not pixel paths.
-- **Recorder v2** (`ani-device-trace@2`, before CP-G1) also records:
+- **Test matrix.** Every rule family has a row in each tier that can prove it. A row run on mouse input never
+  satisfies a touch row (D-G8).
+
+  | Rule family | Unit (jsdom, fake clock) | Property (seeded, counted) | Trace replay (real tracker) | Chromium | WebKit | Device |
+  |---|---|---|---|---|---|---|
+  | Kinematics and velocity (G-6) | formulas, constants | jitter, drops, rests | all recordings | – | – | – |
+  | Samples, tracker (G-2) | exactly-once, retention | event orders | cancel (0, 0), bursts | capture and click retargeting | the same | Photos |
+  | Recognizers, arena (G-3 to G-5.3) | state tables | random relation graphs | pinch fixtures, 54 mouse presses | multi-touch (CDP) | single touch | Photos pinch |
+  | Lease, native UI (G-5.4, G-5.8) | computed-style reads | – | – | write and read back | write and read back | Messages unmasked |
+  | Click after drag (G-5.6) | arm, disarm | – | – | drag across a button | the same | – |
+  | Scroller binding (G-7) | `ScrollModel` | conservation, reversal | – | cases (a) to (g) | single touch, wheel | Maps touch |
+  | Adapters (G-3.5, G-10) | lifecycle, StrictMode, inline-ref re-render | – | – | – | – | – |
+  | Mouse default prevention (G-5.5) | – | – | 54 presses | selection, `dragstart` | the same | – |
+  | Native-pan cancel (G-5.7) | – | – | 3 recorded cancels | CDP touch scroll | – | Maps touch |
+  | Release (G-11.2) | export snapshot | – | – | allocation and read count | packed ESM and CJS | – |
+
+  Not covered, and stated so in the README: Android, Firefox (waived), pen.
+- **Named mutations.** Each must fail a test: delete the re-anchoring shift; read the cancel coordinates;
+  `VELOCITY_WINDOW_MS` = 80; mouse slop 3; collapse equal-time positions in displacement; capture at press;
+  remove the click canceller.
+- **Recorded traces as tests.** All nine recordings are replayed through the real tracker with a manual clock.
+  Tests assert recognition points and velocities under §6.1, not pixel paths. Fixtures are trimmed press windows
+  listed in a manifest with a checksum and the recorded revision; full traces never enter the package.
+- **Trace format.** `ani-device-trace@2` is additive. Recorder v2 also records:
+  - `received`, the `performance.now()` in the listener, for each event;
   - the capture target of each `gotpointercapture` and `lostpointercapture`;
   - `hasPointerCapture` at down and at every move;
-  - the scroll position of each chain entry at every `pointermove`, to see a scroll container take the touch.
+  - the scroll position of each chain entry at every `pointermove`;
+  - `visualViewport.scale`.
 
-  v1 already records the `touch-action` chain at every press, and the coalesced samples. In v1 every iPad move
-  carried exactly one coalesced sample (577 of 577), so coalescing adds nothing at 120 Hz on that device.
+  The reader accepts `@1` and `@2`, ignores unknown fields, and rejects an unknown major version with a coded
+  error. The nine `@1` files stay green. v1 already records the `touch-action` chain at every press and the
+  coalesced samples.
 
 ## 10. Adapters (G-10.1)
 - `@freestylejs/ani-react/gesture` has one hook per recognizer: `usePan`, `useTap`, `useLongPress`, `usePinch`,
@@ -602,16 +812,61 @@ zero-drift gate:
 - `NATIVE_QUALITY.md`, on the release proxy;
 - the layout README's seam text.
 
-**Size.** The gesture entry's budget (1835 B gz today) is re-declared at the end of G1 with a changeset line
-(program rule O4). A Pan-only consumer bundle is checked to exclude `ScrollModel`, Pinch and Rotation.
+### 11.2 Release requirements (G-11.2)
+- **API freeze.** §1.4 is the surface. A committed export snapshot test covers the names and the `.d.ts`.
+  `PointerTracker` is an opaque type with `for()` and `setDiagnostic()` only, and `Recognizer` is not
+  subclassable. `CancelReason` and `FailReason` may gain members in a minor release, and the README says to treat
+  an unknown reason like `'owner'`. Changing a default constant is a minor release with a changelog row.
+- **Version.** The package stays 0.x while a row of §12 that blocks 1.0 is open, and the README lists the
+  provisional rules. The first release is the owner's call. A peer range between `@freestylejs/ani-react` and
+  ani-gesture goes in the same changeset (D-G13).
+- **Docs.** The README is rewritten for the final API and its quick start runs as a test. It has a defaults table
+  with a provenance column (UIKit documentation, a recording file, or *no data*) and a "verified on" line
+  (iPadOS Safari touch and trackpad; Chromium and WebKit desktop; Pencil and Android unverified). Recipes: sheet
+  plus list (G-7.5), pinch-zoom, long-press menu, click after drag. Every recipe shows the non-drag alternative
+  (keyboard or buttons) and the `prefers-reduced-motion` behaviour. The README also has a "does not do" list.
+- **Packaging.** The package joins the packed-artifact gate (ESM, CJS and SSR import of every export).
+  `sideEffects: false` is asserted by the Pan-only bundle check.
+- **Size.** At the end of G1, three ratchet entries (program rule O4, with a changeset line): a Pan-only consumer,
+  all recognizers, and `ScrollModel` alone. The Pan-only bundle is checked to exclude `ScrollModel`, Pinch,
+  Rotation and LongPress. Today's entry is 1781 B gz against a 1835 budget.
+- **Hot path.** A `pointermove` performs no `getComputedStyle`, no layout read and no DOM write, and its
+  allocation does not grow with history length: samples live in a fixed ring, and the only allocations are the
+  handler's event with its `Point` values and the browser's coalesced array. A Tier-0 test counts reads and
+  writes and asserts that the allocation per event is constant over 1, 100 and 10,000 events.
+- **Support floor.** The evidence is iPadOS Safari 27. The `touch-action` tokens are limited to `none`,
+  `manipulation`, `pan-x` and `pan-y`. `getCoalescedEvents` is feature-detected. A stylesheet that arrives after
+  attach is not seen under the lease's inline write: the contract is attach after styles, or `touchAction: false`.
 
 ## 12. Open evidence (what can still change a rule)
-| Recording needed | Can change |
-|---|---|
-| At least 20 iPad drags with slow starts | G-4.1: whether iPadOS always delivers its first move past the slop (two drags so far) |
-| A 60 Hz session | G-6.1: the 40 ms window |
-| A pinch on Photos (R2a) | G-4.4 and G-5.4: second-finger `touch-action`, and page zoom |
-| Maps with a native-pan cancel (R4) | G-5.7 and §7: decision D-G5 |
-| Messages long-press then drag (R3) | G-2.3: target stability when the pressed bubble unmounts |
-| Messages long-press on text, a link or an image | G-4.3: whether the library must own the callout, selection and `contextmenu` |
-| Browser cases for click retargeting under capture (Chromium, WebKit) | G-2.3 and G-5.6 |
+| Recording or work needed | Can change | Blocks |
+|---|---|---|
+| A real 60 Hz and a real 30 Hz touch drag (Photos under Low Power) | G-6.1: the 32 ms window, the 100 ms fallback; G-2.4 coalescing at low rate | 1.0 |
+| Maps, touch, as G-7.4 lists | G-5.7, G-7.5, the binding's feel | 1.0, G3, and any Maps-bed claim |
+| Messages: press, hold and slide (drag after the hold) | G-2.3: target stability when the pressed bubble unmounts | 1.0 |
+| Messages on unmasked text, a link and an image, with `'suppress'` and `'keep'` | G-4.3, G-5.8 | 1.0 |
+| A Pencil session | pen slop (G-4.1), G-5.5 | – |
+| Android (unavailable: a stated gap) | touch-action and scroll chaining on Chromium Android | – |
+| Rotation on any device | G-4.5 | – |
+| A pinch whose second finger lands outside the element; a Pan plus Pinch bed | G-4.4, G-5.4: second-finger `touch-action`, page zoom | – |
+| Browser cases for click retargeting under capture (Chromium, WebKit) | G-2.3, G-5.6 | 1.0 |
+| A WebKit browser case: write and read back each `touch-action` token | G-5.4 table | 1.0 |
+| Open scroll items: fractional `scrollTop` at DPR 2; main-thread writes against compositor smoothness (needs the O8 camera); sticky headers and scroll anchoring under the wrapper; status-bar scroll-to-top; URL-bar collapse; virtualized lists; Android scroll chaining; VoiceOver | G-7.5 | – |
+
+## Appendix A. Velocity window derivation (G-6.1)
+Method: the 40 touch presses with at least 4 moves in the nine recordings (the 39 single-finger drags plus one
+pinch finger), each as a sample history with coalesced samples,
+equal-time collapse and the final-up sample. Scripts: `load.py`, `velocity_rough.py`, `velocity_release.py`, `velocity_rule_check.py`,
+copied to `packages/gesture/src/__tests__/fixtures/` with the manifest (G-9.1). The 24, 32 and 40 ms rows use
+the 100 ms fallback; the 80 ms row is the comparison without it.
+`velocity_rule_check.py` re-runs every row under the final G-6.1 fallback (the nearest sample at least 8 ms
+older) and reproduces the table exactly.
+- **Error:** the mean distance between the next sample and the position predicted from the estimate.
+- **Release ratio:** on the releases whose last step is above 300 px/s, the median of
+  |estimate| / |last-step speed|. The reference is local, so it favours short windows.
+- **Roughness:** the median per-event |Δv| / |v| while the pointer moves faster than 300 px/s. It is the cost
+  that next-sample error does not show.
+- **60 Hz** is every second sample of the 120 Hz data. 30 and 20 Hz thin it further and drop the coalesced
+  samples, so they are worst cases; real 30 Hz delivery carries 60 Hz coalesced samples.
+- A window below 32 ms buys accuracy at 120 Hz with roughness (24 ms is 29 % rougher); 40 ms and above
+  under-reads the release. The table in G-6.1 is the result.
