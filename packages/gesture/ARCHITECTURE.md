@@ -703,6 +703,13 @@ throw the same `RangeError` (for example `taps: 0`, a negative slop, `duration <
      finger moving down); otherwise the reversal takes that consumer's earlier travel first;
   4. the release velocity equals the Pan's end velocity.
 - **Unconsumed delta.** A delta no consumer takes is dropped: a touch never chains to the page.
+- **Resting points (D-G50).** A consumer with resting points (a detented sheet) never rests between them. At
+  the lift it lands on `snapTarget(offset, v, points, rate)`, where `v` is its own release velocity: `sign · v` if
+  it took the last non-zero delta, otherwise 0 (it was stopped). The caller animates the landing with a spring
+  that starts at `v`. A press that ends without a drag returns it to the point it was heading to. Its
+  `ScrollModel` supplies the drag only (bounds = the outermost points, the rubber band past them) and is `set` to
+  the shown offset at each press. Without this rule a consumer stopped by the handoff could rest between two
+  points (a finger that moves the sheet up, then the list down, then lifts).
 
 ### 7.3 Native default (G-7.3)
 Native overflow scrolling stays the default wherever no handoff is needed. The model is never a blanket
@@ -938,7 +945,7 @@ zero-drift gate:
 | Recording or work needed | Can change | Blocks |
 |---|---|---|
 | A real 60 Hz and a real 30 Hz touch drag (Photos under Low Power) | G-6.1: the 32 ms window, the 100 ms fallback; G-2.4 coalescing at low rate | 1.0 |
-| Maps, touch, as G-7.4 lists | G-5.7, G-7.5, the binding's feel | 1.0, G3, and any Maps-bed claim |
+| Maps, touch, as G-7.4 lists | G-5.7, G-7.5, the binding's feel | 1.0 and any Maps-bed claim (recorded after G4 wires the binding into the bed; CP-G3 passed on browser evidence, D-G51) |
 | Messages: press, hold and slide (drag after the hold) | G-2.3: target stability when the pressed bubble unmounts | 1.0 |
 | Messages on unmasked text, a link and an image, with `'suppress'` and `'keep'` | G-4.3, G-5.8 | 1.0 |
 | A Pencil session | pen slop (G-4.1), G-5.5 | – |

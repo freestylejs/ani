@@ -173,7 +173,8 @@ a draggable card can stay a `<button>`.
   Pan, no timer, no DOM. `drag(delta, { overscroll? })` applies what fits inside the bounds and
   returns the rest (with `overscroll`, past a bound through the rubber band); `release(velocity,
   now)` decelerates on the closed form, and a bound reached on the way bounces back critically
-  damped (0.4 s); `step(now)` is the offset at `now` at any frame rate; `stop()` freezes it (a
+  damped (0.4 s; this response and the 0.998 rate are provisional until the device calibration of
+  ARCHITECTURE.md G-7.4); `step(now)` is the offset at `now` at any frame rate; `stop()` freezes it (a
   finger lands); `set(offset)` restores one; `setBounds(min, max, now, size?)` follows a content
   or viewport resize. `settled` is true at rest and while dragging. See the sheet-plus-list recipe.
 
