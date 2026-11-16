@@ -36,6 +36,16 @@
 //                    and the list takes the rest, then coasts.
 // - MapsSearchField  a drag that starts on the search field never moves the
 //                    sheet.
+// Maps, overlapping fingers (D-G8; CP4-D06):
+// - MapsJoinSheet    from medium a finger drags the sheet down; a second
+//                    finger joins mid-drag (90 px right, 60 px up: the
+//                    centroid steps 30 px), both move, it lifts, the first
+//                    goes on: every step moves the sheet by the finger's step
+//                    (± 1 px), nothing lands while a finger is down, and the
+//                    last lift lands it once (one detent change, then still).
+// - MapsJoinList     at large a finger scrolls the list; a second joins and
+//                    lifts: the list follows each step (± 1 px), the sheet
+//                    never moves nor lands, and the last lift ends it.
 import type { Clock } from '@freestylejs/ani-core'
 import {
     createManualClock,
@@ -85,6 +95,8 @@ export const pageOptions = {
     MapsHandoffDown: VIEW,
     MapsFlickUp: VIEW,
     MapsSearchField: VIEW,
+    MapsJoinSheet: VIEW,
+    MapsJoinList: VIEW,
 }
 export const knownFailures: Record<string, string> = {}
 
@@ -846,3 +858,144 @@ export const MapsSearchField = () =>
             throw new Error(`detent ${s.sheet.dataset.detent}`)
         return `${s.driver.label}: 150 px on the search field, the sheet stayed`
     })
+
+/* ────────────────────── Maps, overlapping fingers ────────────────────── */
+
+/** The sheet bed, reporting every detent it lands on into `landed`. */
+const mapsReporting =
+    (defaultDetent: 'medium' | 'large', landed: string[]) =>
+    (clock: Clock): ReactNode =>
+        h(IosMapsSheet, {
+            clock,
+            defaultDetent,
+            onDetentChange: (detent: string) => void landed.push(detent),
+        })
+
+/**
+ * One finger, a second joining and lifting mid-drag, then the first alone:
+ * every step moves `output` by the finger's step (`sign` maps the finger's
+ * y to the output's direction), the join and the lift move nothing, and
+ * while the first finger is still down after the lift nothing lands.
+ */
+async function joinAndLift(
+    s: Sheet,
+    output: () => number,
+    sign: 1 | -1,
+    landed: readonly string[],
+    start: Point,
+    dy: number
+): Promise<{ worst: number; travelled: number }> {
+    const { x } = start
+    // 90 px right and 60 px up: the centroid steps 30 px in y at the join and
+    // back at the lift, which the Pan's re-anchoring (G-2.5) must absorb
+    const second = (y: number): TouchPoint => ({ id: 2, x: x + 90, y: y - 60 })
+    let y = start.y
+    let worst = 0
+    let last = 0
+    const settled = async (expected: number) => {
+        await frame(s.bed.mc)
+        const now = output()
+        worst = Math.max(worst, Math.abs(now - last - sign * expected))
+        last = now
+    }
+    await step(s.driver, 'start', [{ id: 1, x, y }])
+    // past the 4 px slop: the Pan begins, absorbing it
+    y += Math.sign(dy) * 8
+    await step(s.driver, 'move', [{ id: 1, x, y }])
+    await frame(s.bed.mc)
+    last = output()
+    const first = last
+    for (let i = 0; i < 5; i++) {
+        y += dy
+        await step(s.driver, 'move', [{ id: 1, x, y }])
+        await settled(dy)
+    }
+    // the second finger joins: nothing moves
+    await step(s.driver, 'start', [{ id: 1, x, y }, second(y)])
+    await settled(0)
+    for (let i = 0; i < 5; i++) {
+        y += dy
+        await step(s.driver, 'move', [{ id: 1, x, y }, second(y)])
+        await settled(dy)
+    }
+    // it lifts: nothing moves, and the first finger still owns the drag
+    await step(s.driver, 'end', [second(y)])
+    await settled(0)
+    await frames(s.bed.mc, 30)
+    for (let i = 0; i < 10; i++) await nextFrame()
+    await settled(0)
+    if (landed.length > 0)
+        throw new Error(`landed ${landed.join(', ')} with a finger down`)
+    for (let i = 0; i < 4; i++) {
+        y += dy
+        await step(s.driver, 'move', [{ id: 1, x, y }])
+        await settled(dy)
+    }
+    return { worst, travelled: Math.abs(last - first) }
+}
+
+export const MapsJoinSheet = () => {
+    const landed: string[] = []
+    return withBed('maps', mapsReporting('medium', landed), async (bed) => {
+        const s = await openMaps(bed)
+        const page = watchPage()
+        const list = rect(s.body)
+        const { worst, travelled } = await joinAndLift(
+            s,
+            s.top,
+            1,
+            landed,
+            { x: list.x + list.w / 2 - 45, y: list.y + 100 },
+            10
+        )
+        // lifted still, past the midpoint toward collapsed: one landing
+        await wait(150)
+        await step(s.driver, 'end', [])
+        await frames(bed.mc, 90)
+        const rest = s.top()
+        await frames(bed.mc, 30)
+        page.stop()
+        near(s.top(), rest, 0.5, 'still after the landing')
+        if (worst > 1)
+            throw new Error(`a step differed from the finger by ${worst} px`)
+        if (landed.length !== 1 || landed[0] !== 'collapsed')
+            throw new Error(`landings: [${landed.join(', ')}]`)
+        if (s.sheet.dataset.detent !== 'collapsed')
+            throw new Error(`detent ${s.sheet.dataset.detent}`)
+        if (page.cancels !== 0) throw new Error(`${page.cancels} pointercancel`)
+        return `${s.driver.label}: sheet ${travelled.toFixed(0)} px with a second finger joining and lifting, each step within ${worst.toFixed(2)} px, nothing landed while a finger was down, one landing (collapsed)`
+    })
+}
+
+export const MapsJoinList = () => {
+    const landed: string[] = []
+    return withBed('maps', mapsReporting('large', landed), async (bed) => {
+        const s = await openMaps(bed)
+        const page = watchPage()
+        const top = s.top()
+        const list = rect(s.body)
+        const { worst, travelled } = await joinAndLift(
+            s,
+            () => s.body.scrollTop,
+            -1,
+            landed,
+            { x: list.x + list.w / 2 - 45, y: list.y + list.h - 40 },
+            -10
+        )
+        await wait(150)
+        await step(s.driver, 'end', [])
+        await frames(bed.mc, 60)
+        const rest = s.body.scrollTop
+        for (let i = 0; i < 10; i++) await nextFrame()
+        page.stop()
+        near(s.body.scrollTop, rest, 0.5, 'the list at rest after the lift')
+        near(s.top(), top, 0.5, 'sheet top')
+        if (worst > 1)
+            throw new Error(`a step differed from the finger by ${worst} px`)
+        if (landed.length !== 0 || s.sheet.dataset.detent !== 'large')
+            throw new Error(`landings: [${landed.join(', ')}]`)
+        if (page.cancels !== 0) throw new Error(`${page.cancels} pointercancel`)
+        near(page.scrolled(), 0, 0, 'page scroll')
+        return `${s.driver.label}: list +${travelled.toFixed(0)} px with a second finger joining and lifting, each step within ${worst.toFixed(2)} px, the sheet still, no landing`
+    })
+}

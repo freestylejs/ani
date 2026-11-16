@@ -1433,6 +1433,352 @@ export async function MessagesSynthetic(): Promise<string> {
     }
 }
 
+/**
+ * The Messages bed's second-finger policy (CP4-D06), documented in the bed's
+ * doc comment: the FIRST finger owns the press. LongPress follows its first
+ * pointer and ignores a second one (it neither fails nor restarts the hold and
+ * its moves move nothing, G-4.3), so (1) a second finger landing during the
+ * hold changes nothing: the menu still opens at 500 ms for the first finger's
+ * bubble and the second finger's bubble is never pressed; (2) while the first
+ * finger is still down on the open menu, a second finger's tap on the backdrop
+ * does not dismiss it, and the first finger's slide and lift still choose; (3)
+ * nothing is left behind: no `data-pressing`, scale 1, the list's user-select
+ * lease intact, no second sheet.
+ */
+function expectClean(host: HTMLElement, label: string): void {
+    if (host.querySelector('[data-pressing]'))
+        throw new Error(`${label}: a bubble is still pressed`)
+    for (const wrapper of host.querySelectorAll('[data-message-press]'))
+        expectNear(
+            drawnScale(wrapper),
+            1,
+            0.001,
+            `${label}: ${wrapper.getAttribute('data-message-press')} scale`
+        )
+    const list = q(host, '.ani-msg-list')
+    const lease =
+        list.style.getPropertyValue('user-select') ||
+        list.style.getPropertyValue('-webkit-user-select')
+    expectState(lease, 'none', `${label}: the list's user-select lease`)
+    if (host.querySelectorAll('[data-messages-sheet]').length > 1)
+        throw new Error(`${label}: more than one sheet`)
+}
+
+/**
+ * Messages with TWO fingers at once (Chromium, CDP multi-touch, CP4-D06):
+ * run 1 lands a second finger on another bubble 200 ms into the hold; run 2
+ * lands a second finger on the backdrop while the first slides on the open
+ * menu. Sequential presses with new pointer ids are not this case: the fingers
+ * overlap. See `expectClean` for the policy.
+ */
+export async function MessagesMultiTouch(): Promise<string> {
+    const logs = captureLogs()
+    const chosen: string[] = []
+    const bed = mountMessages(chosen)
+    try {
+        await bed.ready()
+        const { mc, host } = bed
+        const item = (scope: ParentNode, id: string) =>
+            q(scope, `[data-menu-item="${id}"]`)
+        const rest = (id: string) =>
+            centreOf(q(host, `[data-message-bubble="${id}"]`))
+
+        // run 1: a second finger on another bubble, 200 ms into the hold
+        const base = Date.now() / 1000
+        const t0 = Date.now()
+        const at = () => Date.now() - t0
+        const f1 = { ...rest('m3'), id: 1 }
+        const f2 = { ...rest('m5'), id: 2 }
+        const watch5 = watchPressing(q(host, '[data-message-press="m5"]'))
+        await window.aniTouch([{ type: 'start', points: [f1], t: 0 }], base)
+        await sleep(200 - at())
+        await window.aniTouch(
+            [{ type: 'start', points: [f1, f2], t: at() }],
+            base
+        )
+        await sample(mc, 6, () => 0)
+        if (!q(host, '[data-message-press="m3"]').hasAttribute('data-pressing'))
+            throw new Error('run 1: the first finger is no longer pressing')
+        if (q(host, '[data-message-press="m5"]').hasAttribute('data-pressing'))
+            throw new Error('run 1: the second finger pressed its bubble')
+        if (host.querySelector('[data-messages-sheet]'))
+            throw new Error('run 1: the menu opened before the hold elapsed')
+        await sleep(600 - at())
+        await microtasks()
+        const sheet1 = q(host, '[data-messages-sheet="m3"]')
+        await sample(mc, 40, () => 0)
+        if (host.querySelectorAll('[data-messages-sheet]').length !== 1)
+            throw new Error('run 1: not exactly one sheet')
+        watch5.stop()
+        if (watch5.seen.length > 0)
+            throw new Error(
+                `run 1: the second bubble was pressed (${watch5.seen})`
+            )
+        const slideTo = async (id: string, scope: ParentNode) => {
+            await window.aniTouch(
+                [
+                    {
+                        type: 'move',
+                        points: [{ ...centreOf(item(scope, id)), id: 1 }, f2],
+                        t: at(),
+                    },
+                ],
+                base
+            )
+            await macrotask()
+            if (!item(scope, id).hasAttribute('data-highlighted'))
+                throw new Error(
+                    `the first finger's slide did not highlight ${id}`
+                )
+        }
+        await slideTo('reaction:love', sheet1)
+        await slideTo('action:copy', sheet1)
+        // the first finger lifts on Copy while the second is still down
+        await window.aniTouch(
+            [
+                {
+                    type: 'end',
+                    points: [
+                        { ...centreOf(item(sheet1, 'action:copy')), id: 1 },
+                    ],
+                    t: at(),
+                },
+            ],
+            base
+        )
+        await microtasks()
+        expectState(chosen.join(', '), 'action:copy', 'run 1 choice')
+        await sample(mc, 40, () => 0)
+        if (host.querySelector('[data-messages-sheet]'))
+            throw new Error(
+                'run 1: the sheet is still mounted after the choice'
+            )
+        await window.aniTouch([{ type: 'end', points: [], t: at() }], base)
+        await microtasks()
+        await sample(mc, 20, () => 0)
+        if (host.querySelector('[data-messages-sheet]'))
+            throw new Error(
+                'run 1: the second finger lifting opened or kept a menu'
+            )
+        expectClean(host, 'run 1')
+
+        // run 2: a second finger on the backdrop while the first slides
+        const base2 = Date.now() / 1000
+        const u0 = Date.now()
+        const at2 = () => Date.now() - u0
+        const g1 = { ...rest('m3'), id: 1 }
+        await window.aniTouch([{ type: 'start', points: [g1], t: 0 }], base2)
+        await sleep(600 - at2())
+        await microtasks()
+        const sheet2 = q(host, '[data-messages-sheet="m3"]')
+        await sample(mc, 40, () => 0)
+        const move1 = async (
+            id: string,
+            others: { id: number; x: number; y: number }[] = []
+        ) => {
+            await window.aniTouch(
+                [
+                    {
+                        type: 'move',
+                        points: [
+                            { ...centreOf(item(sheet2, id)), id: 1 },
+                            ...others,
+                        ],
+                        t: at2(),
+                    },
+                ],
+                base2
+            )
+            await macrotask()
+            if (!item(sheet2, id).hasAttribute('data-highlighted'))
+                throw new Error(`run 2: ${id} is not highlighted`)
+        }
+        await move1('reaction:love')
+        const away = { ...backdropPoint(host), id: 2 }
+        const loveAt = { ...centreOf(item(sheet2, 'reaction:love')), id: 1 }
+        await window.aniTouch(
+            [{ type: 'start', points: [loveAt, away], t: at2() }],
+            base2
+        )
+        await sleep(100)
+        await sample(mc, 6, () => 0)
+        await window.aniTouch(
+            [{ type: 'end', points: [away], t: at2() }],
+            base2
+        )
+        await microtasks()
+        await sample(mc, 20, () => 0)
+        if (
+            !host.querySelector(
+                '[data-messages-sheet="m3"]:not([data-exiting])'
+            )
+        )
+            throw new Error(
+                "run 2: a second finger's backdrop tap dismissed the menu"
+            )
+        if (host.querySelectorAll('[data-messages-sheet]').length !== 1)
+            throw new Error('run 2: a second finger opened another sheet')
+        if (!item(sheet2, 'reaction:love').hasAttribute('data-highlighted'))
+            throw new Error(
+                "run 2: the second finger's tap cleared the first finger's highlight"
+            )
+        await move1('action:copy')
+        await window.aniTouch(
+            [
+                {
+                    type: 'end',
+                    points: [
+                        { ...centreOf(item(sheet2, 'action:copy')), id: 1 },
+                    ],
+                    t: at2(),
+                },
+            ],
+            base2
+        )
+        await microtasks()
+        expectState(
+            chosen.join(', '),
+            'action:copy, action:copy',
+            'run 2 choice'
+        )
+        await sample(mc, 40, () => 0)
+        if (host.querySelector('[data-messages-sheet]'))
+            throw new Error(
+                'run 2: the sheet is still mounted after the choice'
+            )
+        expectClean(host, 'run 2')
+        bed.unmount()
+        await microtasks()
+        await macrotask()
+        logs.restore()
+        return `CDP multi-touch: a second finger on another bubble 200 ms into the hold changes nothing (the first finger's menu opens at 500 ms, the second bubble is never pressed), the first slides Love to Copy and lifts: Copy chosen with the second still down; run 2: a second finger tapping the backdrop mid-slide does not dismiss, highlight kept, no second sheet, the first finger's lift chooses Copy; both runs clean (no data-pressing, scale 1, user-select lease intact); ${expectLogs('MessagesMultiTouch', logs.logged)}`
+    } finally {
+        logs.restore()
+        bed.dispose()
+    }
+}
+
+/**
+ * The same two-finger policy with SYNTHETIC overlapping `PointerEvent`s
+ * (every engine; the WebKit supplement, since Playwright's WebKit cannot
+ * multi-touch): pointer 41 is the first finger (primary), pointer 43 the
+ * second (not primary), capture stubbed on the list and backdrop (the engine
+ * knows neither pointer). Not real input.
+ */
+export async function MessagesMultiSynthetic(): Promise<string> {
+    const logs = captureLogs()
+    const chosen: string[] = []
+    const bed = mountMessages(chosen)
+    try {
+        await bed.ready()
+        const { mc, host } = bed
+        const list = q(host, '.ani-msg-list')
+        const stub = (element: Element) =>
+            Object.assign(element, {
+                setPointerCapture: () => undefined,
+                releasePointerCapture: () => undefined,
+                hasPointerCapture: () => false,
+            })
+        stub(list)
+        const fire = (
+            id: 41 | 43,
+            type: 'pointerdown' | 'pointermove' | 'pointerup',
+            at: Element,
+            x: number,
+            y: number
+        ) =>
+            void at.dispatchEvent(
+                new PointerEvent(type, {
+                    pointerId: id,
+                    pointerType: 'touch',
+                    isPrimary: id === 41,
+                    button: 0,
+                    buttons: type === 'pointerup' ? 0 : 1,
+                    clientX: x,
+                    clientY: y,
+                    bubbles: true,
+                    cancelable: true,
+                    composed: true,
+                })
+            )
+        const bubble3 = centreOf(q(host, '[data-message-bubble="m3"]'))
+        const bubble5 = centreOf(q(host, '[data-message-bubble="m5"]'))
+        const watch5 = watchPressing(q(host, '[data-message-press="m5"]'))
+        const t0 = Date.now()
+        fire(
+            41,
+            'pointerdown',
+            q(host, '[data-message-bubble="m3"]'),
+            bubble3.x,
+            bubble3.y
+        )
+        await sleep(200 - (Date.now() - t0))
+        fire(
+            43,
+            'pointerdown',
+            q(host, '[data-message-bubble="m5"]'),
+            bubble5.x,
+            bubble5.y
+        )
+        await microtasks()
+        await sample(mc, 6, () => 0)
+        if (!q(host, '[data-message-press="m3"]').hasAttribute('data-pressing'))
+            throw new Error('the first finger is no longer pressing')
+        if (q(host, '[data-message-press="m5"]').hasAttribute('data-pressing'))
+            throw new Error('the second finger pressed its bubble')
+        await sleep(600 - (Date.now() - t0))
+        await microtasks()
+        const sheet = q(host, '[data-messages-sheet="m3"]')
+        await sample(mc, 40, () => 0)
+        watch5.stop()
+        if (watch5.seen.length > 0)
+            throw new Error(`the second bubble was pressed (${watch5.seen})`)
+        const item = (id: string) => q(sheet, `[data-menu-item="${id}"]`)
+        const love = centreOf(item('reaction:love'))
+        fire(41, 'pointermove', list, love.x, love.y)
+        await macrotask()
+        if (!item('reaction:love').hasAttribute('data-highlighted'))
+            throw new Error('the first finger did not highlight Love')
+        // the second finger taps the backdrop while the first is down
+        const backdrop = q(sheet, '.ani-msg-backdrop')
+        stub(backdrop)
+        const away = backdropPoint(host)
+        fire(43, 'pointerdown', backdrop, away.x, away.y)
+        await sleep(80)
+        fire(43, 'pointerup', backdrop, away.x, away.y)
+        await microtasks()
+        await sample(mc, 20, () => 0)
+        if (
+            !host.querySelector(
+                '[data-messages-sheet="m3"]:not([data-exiting])'
+            )
+        )
+            throw new Error(
+                "the second finger's backdrop tap dismissed the menu"
+            )
+        if (!item('reaction:love').hasAttribute('data-highlighted'))
+            throw new Error("the second finger's tap cleared the highlight")
+        const copy = centreOf(item('action:copy'))
+        fire(41, 'pointermove', list, copy.x, copy.y)
+        await macrotask()
+        fire(41, 'pointerup', list, copy.x, copy.y)
+        await microtasks()
+        expectState(chosen.join(', '), 'action:copy', 'choice')
+        await sample(mc, 40, () => 0)
+        if (host.querySelector('[data-messages-sheet]'))
+            throw new Error('the sheet is still mounted after the choice')
+        expectClean(host, 'synthetic two fingers')
+        bed.unmount()
+        await microtasks()
+        await macrotask()
+        logs.restore()
+        return `SYNTHETIC overlapping pointers 41 (primary) and 43: the second finger 200 ms into the hold changes nothing, its tap on the backdrop mid-slide does not dismiss, the first finger's lift chooses Copy; clean (no data-pressing, scale 1, lease intact); ${expectLogs('MessagesMultiSynthetic', logs.logged)}`
+    } finally {
+        logs.restore()
+        bed.dispose()
+    }
+}
+
 export const pageOptions = {
     ...Object.fromEntries(
         Object.keys(BEDS).map((name) => [
@@ -1443,6 +1789,11 @@ export const pageOptions = {
     MessagesTouch: { viewport: { width: 1280, height: 900 }, hasTouch: true },
     MessagesTap: { viewport: { width: 1280, height: 900 }, hasTouch: true },
     MessagesSynthetic: { viewport: { width: 1280, height: 900 } },
+    MessagesMultiTouch: {
+        viewport: { width: 1280, height: 900 },
+        hasTouch: true,
+    },
+    MessagesMultiSynthetic: { viewport: { width: 1280, height: 900 } },
 }
 /** `MessagesTouch` dispatches through Chromium's DevTools protocol. */
-export const chromiumOnly = ['MessagesTouch']
+export const chromiumOnly = ['MessagesTouch', 'MessagesMultiTouch']
