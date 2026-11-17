@@ -4,7 +4,7 @@
 
 ### Minor Changes
 
-- First release: touch, pen and mouse input for Ani at iOS-native feel (see `ARCHITECTURE.md`).
+- First release: touch, pen and mouse input for Ani, built toward iOS-native feel; device acceptance of this version is pending (`ARCHITECTURE.md` §12; the README's "Evidence" line).
 - `PointerTracker`: one per document, capture-phase listeners only while a recognizer is attached, every pointer ended exactly once, capture taken at recognition, stale pointers reaped per pointer type, cancel and capture events never read as positions.
 - Recognizers `Pan`, `Tap`, `LongPress`, `Pinch` and `Rotation` on one state machine: `onPress` at touch-down, then exactly one of `onEnd`, `onCancel`, `onFail` or `onRecognize`; translation from the press with `startTranslation`; centroid re-anchoring when a finger joins or lifts; per-pointer-type slops (touch 4, mouse 6, pen 4 px); LongPress 500 ms and 10 px with `track` and `native`; Pinch (`scale`, `startScale`, `scaleVelocity`, `focal`) and Rotation (`rotation` unwrapped across ±π, `startRotation`, `rotationVelocity`) on one two-pointer helper, each with a 4 px slop of finger travel.
 - Arbitration: participants innermost first, exclusive by default, `simultaneousWith`, `requireFailureOf` (a cycle throws `ANI_GESTURE_RELATION_CYCLE`); the click after a drag is cancelled; mouse and pen presses of a dragging recognizer are default-prevented.

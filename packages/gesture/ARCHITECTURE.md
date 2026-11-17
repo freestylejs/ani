@@ -925,8 +925,10 @@ zero-drift gate:
   provisional rules. The first release is the owner's call. A peer range between `@freestylejs/ani-react` and
   ani-gesture goes in the same changeset (D-G13).
 - **Docs.** The README is rewritten for the final API and its quick start runs as a test. It has a defaults table
-  with a provenance column (UIKit documentation, a recording file, or *no data*) and a "verified on" line
-  (iPadOS Safari touch and trackpad; Chromium and WebKit desktop; Pencil and Android unverified). Recipes: sheet
+  with a provenance column (UIKit documentation, a recording file, or *no data*) and an evidence line that keeps
+  apart the recordings the defaults were tuned on (iPadOS Safari touch and trackpad, with their build and rates),
+  what verifies the current version (Chromium and WebKit desktop until the owner's device re-test), and what is
+  unverified (the open §12 rows, Pencil, Android). Recipes: sheet
   plus list (G-7.5), pinch-zoom, long-press menu, click after drag. Every recipe shows the non-drag alternative
   (keyboard or buttons) and the `prefers-reduced-motion` behaviour. The README also has a "does not do" list.
 - **Packaging.** The package joins the packed-artifact gate (ESM, CJS and SSR import of every export).

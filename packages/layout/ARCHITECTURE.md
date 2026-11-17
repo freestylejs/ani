@@ -1276,7 +1276,9 @@ usePresenceControl(options?): { isPresent, safeToRemove }
 - **`useLayoutDrive()`** always returns a dispatcher. `take(el)` routes to the live scope that
   currently owns the registered element: the explicit group when it owns `el`, otherwise the
   implicit scope of `el.ownerDocument`. If no scope owns `el`, `take` throws
-  `ANI_INVALID_OPTIONS`. A gesture hook accepts the dispatcher as an option.
+  `ANI_INVALID_OPTIONS`. No gesture hook takes the dispatcher: `@freestylejs/ani-gesture` declares
+  no drive port (its G-1.1, decision D-G15), and the component maps the recognizer's handlers onto
+  `take`, `move`, `release` and `cancel` (§5.10, Responsibilities).
 - **Trigger contract.** A commit animates when it renders the group, an `AnimatePresence`, any
   participant of the scope, or a component that calls `useLayoutTrigger()` under the scope. If state
   lives in a component that renders none of them (memoized children below), call

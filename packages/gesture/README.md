@@ -1,6 +1,7 @@
 # @freestylejs/ani-gesture
 
-Touch, pen and mouse input for Ani, at iOS-native feel: one pointer tracker per document,
+Touch, pen and mouse input for Ani, built toward iOS-native feel (device acceptance of this version
+is pending; see "Evidence" under the defaults): one pointer tracker per document,
 UIKit-equivalent recognizers (`Pan`, `Tap`, `LongPress`, `Pinch`, `Rotation`), one arena that decides who owns each
 finger, `touch-action` ownership that never overrides your CSS, and the kinematics of a release
 (velocity, projection, deceleration, snapping). It moves nothing: feed its numbers to a layout
@@ -100,8 +101,12 @@ Common options: `enabled`, `simultaneousWith`, `requireFailureOf`, `shouldReceiv
 | `Rotation.slop` | 4 px of relative travel across the fingers' line (`distance · |rotation|`) | Provisional: no rotation recording; the tangential twin of the Pinch slop. |
 | Velocity window | 32 ms, fallback 100 ms | Measured on 39 drags at 120 Hz and subsampled 60/30/20 Hz; provisional until a real 60 Hz touch drag. |
 
-Verified on: iPadOS Safari 27 (touch and trackpad, 120 Hz and Low Power 30 Hz), desktop Chromium
-(CDP touch and multi-touch) and WebKit. Not verified: Apple Pencil, Android, Firefox, a recorded rotation.
+Evidence: the defaults were tuned on nine iPadOS Safari 27 recordings taken on an earlier build
+(touch at 120 Hz; mouse and trackpad at 120 Hz and Low Power 30 Hz), which replay through the
+current tracker as tests. This version is verified in desktop Chromium (CDP touch and multi-touch)
+and WebKit (synthetic pointers). Not yet verified on a device: this version on iPadOS, a real 60 or
+30 Hz touch drag, the Maps sheet by touch, the Messages long press on unmasked content
+(`ARCHITECTURE.md` §12). Not verified: Apple Pencil, Android, Firefox, a recorded rotation.
 
 ### `Pan(options)`
 
