@@ -59,6 +59,26 @@ export function macrotask(): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, 0))
 }
 
+/** Yield cap while waiting for React's commit: counted in yields, never in time. */
+const MAX_COMMIT_YIELDS = 2000
+
+/**
+ * Yields to the event loop until React has committed what `done` waits for.
+ * React time-slices its render by wall time, so how many macrotasks a commit
+ * needs depends on the machine; the manual clock must not advance meanwhile.
+ */
+export async function untilCommitted(
+    done: () => boolean,
+    label: string
+): Promise<void> {
+    for (let yields = 0; !done(); yields++) {
+        if (yields > MAX_COMMIT_YIELDS) {
+            throw new Error(`${label}: React did not commit`)
+        }
+        await macrotask()
+    }
+}
+
 export const sleep = (ms: number) =>
     new Promise<void>((resolve) => setTimeout(resolve, ms))
 

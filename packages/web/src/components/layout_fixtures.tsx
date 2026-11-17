@@ -757,7 +757,12 @@ function Toast({ id, clock }: { id: string; clock: Clock | undefined }) {
 export function ToastFixture({
     toasts,
     clock,
-}: FixtureProps & { toasts: readonly string[] }) {
+    onExitComplete,
+}: FixtureProps & {
+    toasts: readonly string[]
+    /** Presence's report that a toast's exit finished (its key). */
+    onExitComplete?: (id: string) => void
+}) {
     return (
         <LayoutGroup clock={clock} motion={LAYOUT_MOTION}>
             <Stage
@@ -774,7 +779,11 @@ export function ToastFixture({
                         gap: E5.gap,
                     }}
                 >
-                    <AnimatePresence initial={false} mode="popLayout">
+                    <AnimatePresence
+                        initial={false}
+                        mode="popLayout"
+                        {...(onExitComplete ? { onExitComplete } : {})}
+                    >
                         {toasts.map((id) => (
                             <Toast key={id} id={id} clock={clock} />
                         ))}
