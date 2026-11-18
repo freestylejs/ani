@@ -318,6 +318,63 @@ describe('IslandEngine', () => {
         }
     })
 
+    it('a pressed capsule merges into the expansion as its trailing lobe: the drawn shape never steps (mutation: merge-drop, merge-stay)', () => {
+        const timer = layer('timer', 'compact', TIMER)
+        present('compact', [timer], { instant: true })
+        present('minimal', [
+            layer('timer-a', 'attached', TIMER),
+            layer('music-b', 'bubble', MUSIC),
+        ])
+        run(1.5, () => 0)
+        engine.pressDown(true, 'bubble')
+        run(0.1, () => 0)
+        engine.pressDecided()
+        for (let i = 0; i < 60 && longPresses === 0; i++)
+            manual.frame(1000 / 120)
+        expect(longPresses).toBe(1)
+        // the swollen capsule is taller than the pill
+        const swollen = engine.bubbleAt(engine.now)!
+        expect(swollen.height).toBeGreaterThan(
+            engine.pose(engine.now).height.value
+        )
+        // what is drawn: the outline and the merging capsule, at 2 ms
+        const drawn = () => {
+            const p = engine.pose(engine.now)
+            const top = p.top.value
+            const box = {
+                l: p.left.value,
+                r: p.right.value,
+                t: top,
+                b: top + p.height.value,
+            }
+            const c = engine.bubbleAt(engine.now)
+            if (c) {
+                box.l = Math.min(box.l, c.left)
+                box.r = Math.max(box.r, c.left + c.width)
+                box.t = Math.min(box.t, c.top)
+                box.b = Math.max(box.b, c.top + c.height)
+            }
+            return box
+        }
+        // from the frame drawn before the change
+        let last = drawn()
+        present('expanded', [layer('music.expanded', 'expanded', CARD)])
+        let worst = 0
+        for (let i = 0; i < 600; i++) {
+            manual.frame(2)
+            const now = drawn()
+            // its width and height (a lobe dropping out shrinks them in a tick)
+            worst = Math.max(
+                worst,
+                Math.abs(now.r - now.l - (last.r - last.l)),
+                Math.abs(now.b - now.t - (last.b - last.t))
+            )
+            last = now
+        }
+        expect(worst).toBeLessThan(2.5)
+        expect(engine.bubbleAt(engine.now)).toBeNull()
+    })
+
     it('a swell interrupted by a tap expansion folds in too', () => {
         const music = layer('music', 'compact', MUSIC)
         present('compact', [music], { instant: true })
@@ -395,6 +452,25 @@ describe('IslandEngine', () => {
         expect(engine.transition).toBe('unsplit')
         run(1, () => 0)
         expect(engine.bubbleAt(engine.now)).toBeNull()
+    })
+
+    it('a split from idle parts its capsule too: it is drawn and its box grows to the rest place (mutation: appear-no-capsule)', () => {
+        present('idle', [], { instant: true })
+        const attached = layer('timer-a', 'attached', TIMER)
+        const bubble = layer('music-b', 'bubble', MUSIC)
+        const shape = present('minimal', [attached, bubble])
+        expect(engine.transition).toBe('appear')
+        expect(shape.bubbleHeight).toBeGreaterThan(0)
+        const drawn = run(1.5, () => ({
+            d: host.querySelectorAll('path')[1]!.getAttribute('d') ?? '',
+            box: engine.bubbleAt(engine.now),
+        }))
+        // drawn from the first frames on, never empty once apart
+        expect(drawn.slice(12).every((f) => f.d !== '' && f.box)).toBe(true)
+        const b = engine.bubbleAt(engine.now)!
+        expect(b.left).toBeCloseTo(shape.bubbleLeft, 0)
+        expect(b.left + b.width).toBeCloseTo(shape.bubbleRight, 0)
+        expect(b.height).toBeCloseTo(shape.bubbleHeight, 0)
     })
 
     it('reduced motion: the shape eases over 0.2 s without overshoot and nothing blurs', () => {

@@ -655,10 +655,12 @@ export class IslandEngine extends ClockDriven {
         const bubbleShown = c.bubbleHeight.valueAt(time) >= 0.5
         const h = target.bubbleHeight || M.split.height
 
-        if (
-            kind === 'split' ||
-            (kind === 'collapseSplit' && target.bubbleHeight > 0)
-        ) {
+        // A split shows its capsule whether it comes from the compact pill
+        // ('split') or from idle ('appear'): the capsule grows out of the
+        // pill's trailing end either way.
+        const parting =
+            kind === 'split' || (kind === 'appear' && target.bubbleHeight > 0)
+        if (parting || (kind === 'collapseSplit' && target.bubbleHeight > 0)) {
             // The capsule grows out of the pill's trailing end: its right edge
             // rides the shape's spring, its left edge parts and the neck pinches.
             c.bubbleHeight.set(target.bubbleHeight, time, INSTANT)
@@ -667,7 +669,7 @@ export class IslandEngine extends ClockDriven {
                 value: rightNow.value - h,
                 velocity: rightNow.velocity,
             })
-            if (kind === 'split') {
+            if (parting) {
                 c.bubbleRight.set(target.bubbleRight, time, spring(edges, via))
                 c.bubbleLeft.set(
                     target.bubbleLeft,
@@ -713,7 +715,12 @@ export class IslandEngine extends ClockDriven {
             const bubbleRight =
                 bubbleFolded?.right ?? c.bubbleRight.stateAt(time)
             if (bubbleRight.value > rightNow.value) start.right = bubbleRight
-            c.bubbleHeight.set(0, time, INSTANT)
+            // A pressed capsule is taller than the pill: it stays the
+            // outline's trailing lobe (below) and settles its swell under it,
+            // never dropping out in a tick.
+            if (bubbleFolded)
+                c.bubbleHeight.set(0, time, spring(edges), bubbleFolded.height)
+            else c.bubbleHeight.set(0, time, INSTANT)
         } else if (!bubbleShown) {
             c.bubbleHeight.jump(0)
             c.bubbleRight.jump(target.right)
@@ -733,6 +740,17 @@ export class IslandEngine extends ClockDriven {
         }
         edge(c.left, target.left, idle.left, start.left)
         edge(c.right, target.right, idle.right, start.right)
+        if (bubbleFolded && kind !== 'unsplit' && target.bubbleHeight === 0) {
+            // the merging lobe rides the outline's trailing edge on its springs
+            const width = bubbleFolded.right.value - bubbleFolded.left.value
+            edge(c.bubbleRight, target.right, idle.right, bubbleFolded.right)
+            edge(
+                c.bubbleLeft,
+                target.right - width,
+                idle.right - width,
+                bubbleFolded.left
+            )
+        }
         c.height.set(
             target.height,
             time,
