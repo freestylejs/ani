@@ -447,6 +447,21 @@ export function IosAppFolder({
                 aria-hidden={open ? undefined : true}
                 inert={!open}
                 tabIndex={-1}
+                // a press on the dialog itself (its ::backdrop or the
+                // folder's padding) never moves the focus. A touch's
+                // compatibility mouse events would land after the tap closed
+                // the folder (on the stage under it) and drop the focus the
+                // close gave the icon: a mouse press keeps its default off
+                // (pointerdown), a touch ends with no compatibility events
+                // (touchend, which every touch engine honours)
+                onPointerDown={(event) => {
+                    if (event.target === event.currentTarget)
+                        event.preventDefault()
+                }}
+                onTouchEnd={(event) => {
+                    if (event.target === event.currentTarget)
+                        event.preventDefault()
+                }}
                 onKeyDown={keyDown}
                 onCancel={(event) => {
                     event.preventDefault()

@@ -190,6 +190,25 @@ it.each([
     expect(mc.clock.size).toBe(0)
 })
 
+it('a press on the dialog itself never moves the focus: its pointerdown default and its touchend (the compatibility mouse events) are cancelled; a press on an app is its own', async () => {
+    const mc = createManualClock()
+    await render(<IosAppFolder items={items} clock={mc.clock} />)
+    await act(async () => q<HTMLButtonElement>('[data-folder-open]').click())
+    const dialog = q('[data-folder-surface]')
+    const app = q('[data-folder-app="one"]')
+    const press = (target: Element, type: string) => {
+        const event = new Event(type, { bubbles: true, cancelable: true })
+        target.dispatchEvent(event)
+        return event.defaultPrevented
+    }
+    expect(press(dialog, 'pointerdown')).toBe(true)
+    expect(press(dialog, 'touchend')).toBe(true)
+    expect(press(app, 'pointerdown')).toBe(false)
+    expect(press(app, 'touchend')).toBe(false)
+    await act(async () => mc.frames(60, 16))
+    await render(null)
+})
+
 it('instances are independent; a folder open by default is drawn open at once and nothing takes the focus on mount', async () => {
     const mc = createManualClock()
     await render(
