@@ -33,7 +33,10 @@ import { IosPointer } from '../../../packages/web/src/components/ios/ios_pointer
 import { IosSlider } from '../../../packages/web/src/components/ios/ios_slider'
 import { IosSwipeActions } from '../../../packages/web/src/components/ios/ios_swipe_actions'
 import { IosViewAppStore } from '../../../packages/web/src/components/ios/ios_view_app_store'
-import { ISLAND_MOTION } from '../../../packages/web/src/components/ios/island/island_tables'
+import {
+    ISLAND_METRICS,
+    ISLAND_MOTION,
+} from '../../../packages/web/src/components/ios/island/island_tables'
 import { physicalSpring } from '../../../packages/web/src/components/ios/kit/spring_channel'
 import {
     IOS_EXAMPLES,
@@ -449,23 +452,53 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
         root: '[data-ios-lock]',
         probe: 'click the front notification ([data-stack-expand]); ArrowLeft then Delete on the second card',
         assertion:
-            'collapsed: the rear materials are clipped to what the card in front leaves; expanded: data-expanded="true", the list spreads on the manual clock without overlap, and no frame writes opacity on an ancestor of a material; ArrowLeft rests the card on its actions; Delete flies it off while the cards below close up in the same frames, then it leaves the DOM',
+            'collapsed: the rear materials are clipped to what the card in front leaves; expanded: data-expanded="true", the list spreads on the manual clock without overlap; in no frame of the expansion, the actions reveal or the fly-off is any `backdrop-filter` material (cards, header buttons, action buttons, controls) under an ancestor that is a backdrop root (opacity < 1, a filter, or `will-change` of either); ArrowLeft rests the card on its actions; Delete on the focused card flies it off while the cards below close up in the same frames, then it leaves the DOM and the focus is on the next card (not the page); Escape on a focused rear card collapses the stack and the focus is on the front card',
         render: (clock) => h(IosNotificationsStack, { clock }),
         async run(scene, mc) {
             const cards = () => [
                 ...scene.querySelectorAll<HTMLElement>('[data-notification]'),
             ]
             const glass = (card: HTMLElement) => q(card, '.ani-ios-notif-glass')
-            // The material blurs the wallpaper only while no ancestor has opacity < 1.
-            const ancestorOpacity = () => {
-                let worst = 1
-                for (const card of cards())
-                    worst = Math.min(
-                        worst,
-                        drawnOpacity(card) // the card and everything above it
-                    )
-                return worst
+            // A material blurs the wallpaper only while no ancestor is a
+            // backdrop root: every backdrop-filter element of the bed, each frame.
+            const rooted: string[] = []
+            const scanMaterials = (label: string) => {
+                for (const el of scene.querySelectorAll<HTMLElement>('*')) {
+                    const own = getComputedStyle(el)
+                    const filter =
+                        own.backdropFilter ||
+                        own.getPropertyValue('-webkit-backdrop-filter')
+                    if (!filter || filter === 'none') continue
+                    for (
+                        let n = el.parentElement;
+                        n && n !== document.documentElement;
+                        n = n.parentElement
+                    ) {
+                        const style = getComputedStyle(n)
+                        const why =
+                            Number(style.opacity) < 1
+                                ? `opacity ${style.opacity}`
+                                : style.filter === 'none'
+                                  ? /opacity|filter/.test(style.willChange)
+                                      ? `will-change ${style.willChange}`
+                                      : null
+                                  : `filter ${style.filter}`
+                        if (why) {
+                            rooted.push(
+                                `${label}: ${el.className || el.tagName} under ${n.className || n.tagName} (${why})`
+                            )
+                            break
+                        }
+                    }
+                }
             }
+            const materialsClear = () => {
+                if (rooted.length)
+                    throw new Error(
+                        `a material under a backdrop root: ${[...new Set(rooted)].slice(0, 3).join('; ')}`
+                    )
+            }
+            scanMaterials('collapsed')
             const rear = glass(cards()[1]!)
             const clip = getComputedStyle(rear).clipPath
             if (!clip.startsWith('path('))
@@ -482,15 +515,17 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             )
             const items = cards()
             const last = items.at(-1)!
-            let worst = 1
             const tops = await sample(mc, 150, () => {
-                worst = Math.min(worst, ancestorOpacity())
+                scanMaterials('expanding')
                 return rect(last).y
             })
-            if (worst < 1)
-                throw new Error(
-                    `a frame wrote opacity ${worst.toFixed(3)} on an ancestor of a material`
-                )
+            materialsClear()
+            const headerButtons = scene.querySelectorAll(
+                '[data-stack-header] button'
+            )
+            for (const button of headerButtons)
+                if (Number(getComputedStyle(button).opacity) < 0.99)
+                    throw new Error('the open header does not show its buttons')
             const boxes = items.map(rect)
             for (let i = 1; i < boxes.length; i++) {
                 if (boxes[i]!.y < boxes[i - 1]!.y + boxes[i - 1]!.h - 0.5)
@@ -510,7 +545,16 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             const hit = q(second, '.ani-ios-notif-hit')
             const left = () => rect(second).x - rect(items[0]!).x
             await act(() => key(hit, 'ArrowLeft'))
-            const xs = await sample(mc, 90, left)
+            const xs = await sample(mc, 90, () => {
+                scanMaterials('actions')
+                return left()
+            })
+            materialsClear()
+            for (const button of scene.querySelectorAll(
+                `[data-notification-actions="${id}"] button`
+            ))
+                if (Number(getComputedStyle(button).opacity) < 0.99)
+                    throw new Error('the open actions are not drawn')
             expectState(
                 q(scene, `[data-notification-actions="${id}"]`).getAttribute(
                     'data-open'
@@ -523,9 +567,14 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             // Delete: it flies off, and the card below closes up in the same frames.
             const below = items[2]!
             const belowTop = rect(below).y
+            hit.focus()
             await act(() => key(hit, 'Delete'))
             let overlapFrame = -1
-            const rises = await sample(mc, 6, () => rect(below).y)
+            const rises = await sample(mc, 6, () => {
+                scanMaterials('fly-off')
+                return rect(below).y
+            })
+            materialsClear()
             for (let i = 1; i < rises.length; i++)
                 if (rises[i]! < belowTop - 0.5 && scene.contains(second)) {
                     overlapFrame = i
@@ -538,7 +587,29 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             await sample(mc, 120, () => 0)
             if (scene.contains(second))
                 throw new Error('the cleared card is still in the DOM')
-            return `${spread}; ${opened}; close-up from frame ${overlapFrame} while flying`
+            // The focus went on to the card below, not to the page (the
+            // cleared card went inert under it).
+            const belowHit = q(below, '.ani-ios-notif-hit')
+            if (document.activeElement !== belowHit)
+                throw new Error(
+                    `after Delete the focus is on ${describeFocus()}, not the next card`
+                )
+            // Collapsing over a focused rear card: the front card takes it.
+            const rearHit = q(items[3]!, '.ani-ios-notif-hit')
+            rearHit.focus()
+            await act(() => key(rearHit, 'Escape'))
+            await sample(mc, 60, () => 0)
+            expectState(
+                q(scene, '[data-stack-root]').getAttribute('data-expanded'),
+                'false',
+                'collapsed by Escape'
+            )
+            const front = q(cards()[0]!, '.ani-ios-notif-hit')
+            if (document.activeElement !== front)
+                throw new Error(
+                    `after the collapse the focus is on ${describeFocus()}, not the front card`
+                )
+            return `${spread}; ${opened}; close-up from frame ${overlapFrame} while flying; focus handed to the next card on Delete and to the front card on collapse`
         },
     },
     'carousel-ios-exposure-slider': {
@@ -791,7 +862,7 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
         root: '[data-ios-island]',
         probe: 'click the Timer row, then Now Playing and its island (expand), then Escape (collapse)',
         assertion:
-            'the outline grows from the sensor and lands on the hit area; every frame shows some content (no empty island); the outline height moves at most 6 px per 120 Hz frame through expand and collapse (no corner/height pop); blur is `none` at rest; the status bar is hidden under the open island and back after it closes',
+            'the outline grows from the sensor and lands on the hit area; every frame shows some content (no empty island): through the timer → music swap, the expansion and the collapse, the most visible slot is drawn (its opacity times every ancestor’s) at 0.25 or more; the outline height moves no more per 16 ms frame than its springs can (no corner/height pop); a long press that swells and expands draws its corner radius (the path’s `A r` arc) at 2 ms frames with no step in value or velocity (second difference within the springs’ acceleration); blur is `none` at rest; the status bar is hidden under the open island and back after it closes',
         render: (clock) =>
             h(IosDynamicIsland, { clock, onActivityChange: noop }),
         async run(scene, mc) {
@@ -807,11 +878,16 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                     '[data-layer] [data-slot]'
                 ),
             ]
-            const shown = () =>
-                Math.max(
-                    0,
-                    ...slots().map((el) => Number(getComputedStyle(el).opacity))
-                )
+            // A slot as drawn: its opacity times every ancestor's.
+            const shown = () => Math.max(0, ...slots().map(drawnOpacity))
+            const covered = (values: number[], label: string) => {
+                const least = Math.min(...values)
+                if (least < 0.25)
+                    throw new Error(
+                        `${label}: an empty island frame, most visible slot drawn at ${least.toFixed(3)}`
+                    )
+                return least
+            }
             const atRest = (label: string) => {
                 for (const el of slots()) {
                     const filter = getComputedStyle(el).filter
@@ -841,11 +917,7 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             atRest('timer')
             // timer -> music: the content changes, never an empty island
             await act(() => q(scene, '[data-island-control="music"]').click())
-            const visible = await sample(mc, 90, shown)
-            if (Math.min(...visible) < 0.05)
-                throw new Error(
-                    `an empty island frame: min shown opacity ${Math.min(...visible).toFixed(3)}`
-                )
+            covered(await sample(mc, 90, shown), 'timer → music')
             await sample(mc, 60, () => 0)
             // expand and collapse: the outline height never jumps
             await act(() =>
@@ -856,7 +928,12 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 'music-expanded',
                 'after tap'
             )
-            const opening = await sample(mc, 150, () => rect(pill).h)
+            const coverage: number[] = []
+            const opening = await sample(mc, 150, () => {
+                coverage.push(shown())
+                return rect(pill).h
+            })
+            covered(coverage, 'expand')
             if (Number(getComputedStyle(status).opacity) > 0.02)
                 throw new Error('the status bar shows under the open island')
             atRest('expanded')
@@ -868,7 +945,12 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 'music',
                 'after Escape'
             )
-            const closing = await sample(mc, 150, () => rect(pill).h)
+            coverage.length = 0
+            const closing = await sample(mc, 150, () => {
+                coverage.push(shown())
+                return rect(pill).h
+            })
+            covered(coverage, 'collapse')
             // The largest step the fitted height spring makes in one frame (+25 %):
             // a corner or height pop on the way is a step of the whole span.
             const span = Math.max(...opening) - Math.min(...opening)
@@ -901,9 +983,117 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             if (Number(getComputedStyle(status).opacity) < 0.98)
                 throw new Error('the status bar did not come back')
             atRest('collapsed')
-            return `${expectAnimated(widths, 'compact width')}; ${expectAnimated(closing, 'collapse height')}`
+            const corner = await islandPressCorner(scene, mc)
+            return `${expectAnimated(widths, 'compact width')}; ${expectAnimated(closing, 'collapse height')}; ${corner}`
         },
     },
+}
+
+function describeFocus(): string {
+    const el = document.activeElement
+    if (!el || el === document.body) return 'the page'
+    return `${el.tagName.toLowerCase()}.${el.className}`
+}
+
+/**
+ * A long press on the compact Now Playing island, drawn at 2 ms: it swells
+ * from touch-down, is decided at 0.1 s, lifts at 0.15 s and expands at
+ * 0.216 s, the swell folding into the expansion. The corner radius read
+ * from the outline's arc must have no step in value or velocity: its second
+ * difference stays within what the springs that move it can reach in 2 ms
+ * (the expansion's corner spring over the drawn span, plus the swell's).
+ */
+async function islandPressCorner(
+    scene: HTMLElement,
+    mc: ManualClock
+): Promise<string> {
+    const DT = 2
+    const pill = q(scene, '[data-island-pill]')
+    const hit = q(scene, '[data-island-hit]')
+    Object.assign(hit, {
+        setPointerCapture: () => undefined,
+        releasePointerCapture: () => undefined,
+        hasPointerCapture: () => false,
+    })
+    const radius = () => {
+        const m = /A ([\d.]+) /.exec(pill.getAttribute('d') ?? '')
+        if (!m) throw new Error('the outline draws no corner arc')
+        return Number(m[1])
+    }
+    const fire = (type: 'pointerdown' | 'pointerup') => {
+        const box = hit.getBoundingClientRect()
+        hit.dispatchEvent(
+            new PointerEvent(type, {
+                pointerId: 61,
+                pointerType: 'touch',
+                isPrimary: true,
+                button: 0,
+                buttons: type === 'pointerup' ? 0 : 1,
+                clientX: box.left + box.width / 2,
+                clientY: box.top + box.height / 2,
+                bubbles: true,
+                cancelable: true,
+                composed: true,
+            })
+        )
+    }
+    const step = async () => {
+        mc.frame(DT)
+        await microtasks()
+        await macrotask()
+        return radius()
+    }
+    const rest = radius()
+    const rs: number[] = [rest]
+    await act(() => fire('pointerdown'))
+    for (let t = 0; t < 150; t += DT) rs.push(await step())
+    await act(() => fire('pointerup'))
+    for (let t = 150; t < 700; t += DT) rs.push(await step())
+    expectState(
+        q(scene, '[data-ios-island]').getAttribute('data-activity'),
+        'music-expanded',
+        'after the long press'
+    )
+    const open = rs.at(-1)!
+    if (!(open > rest + 4))
+        throw new Error(`the corner did not open: ${rest} -> ${open}`)
+    if (!(Math.max(...rs.slice(0, 50)) > rest + 0.2))
+        throw new Error('the swell did not round the corner out')
+    /** The largest |x''| a spring from rest reaches over a unit span. */
+    const accel = (config: { response: number; dampingFraction: number }) => {
+        const s = physicalSpring(config)
+        let a = 0
+        for (let t = 0; t <= 1; t += 0.0005)
+            a = Math.max(
+                a,
+                Math.abs(s.velocity(t + 0.0005, 1, 0) - s.velocity(t, 1, 0)) /
+                    0.0005
+            )
+        return a
+    }
+    const swellSpan = rest * ISLAND_METRICS.press.swell
+    const reach =
+        (accel(ISLAND_MOTION.corner.pressExpand) * Math.abs(open - rest) +
+            (accel(ISLAND_MOTION.press.swell) +
+                accel(ISLAND_MOTION.press.release)) *
+                swellSpan) *
+        (DT / 1000) ** 2
+    // 25 % over the springs, and the path's 0.001 px rounding three times.
+    const bound = reach * 1.25 + 0.003
+    let worst = 0
+    let at = 0
+    for (let i = 1; i < rs.length - 1; i++) {
+        const d2 = Math.abs(rs[i + 1]! - 2 * rs[i]! + rs[i - 1]!)
+        if (d2 > worst) {
+            worst = d2
+            at = i
+        }
+    }
+    if (worst > bound)
+        throw new Error(
+            `the corner radius steps at ${(at * DT).toFixed(0)} ms from touch-down: second difference ${worst.toFixed(4)} px (bound ${bound.toFixed(4)} px)`
+        )
+    return `press corner ${rest.toFixed(2)} → ${open.toFixed(2)} px, worst second difference ${worst.toFixed(4)} ≤ ${bound.toFixed(4)} px at 2 ms`
 }
 
 /* ─────────────────────────────── the case ─────────────────────────────── */
