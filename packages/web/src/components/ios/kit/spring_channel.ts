@@ -146,8 +146,11 @@ export class SpringChannel {
 
     /**
      * Heads for `to`. The leg starts at `time + delay` from the state drawn
-     * then (or from `from`, which only an undelayed leg takes: a swell folded
-     * into the change that ends it). Planned legs starting at or after it are
+     * then. `from` is a state that replaces the drawn one at `time` (a swell
+     * folded into the change that ends it): undelayed, the leg starts from
+     * it; delayed, the channel carries on from it (value and velocity) toward
+     * where it was going, on the same spring, and turns at the delay. Planned
+     * legs starting at or after it are
      * replaced.
      */
     set(
@@ -163,6 +166,27 @@ export class SpringChannel {
         const delay =
             motion.kind === 'instant' ? 0 : Math.max(0, motion.delay ?? 0)
         const start = time + delay
+        if (from && delay > 0 && motion.kind === 'spring') {
+            // Carry on from `from` until the delay: continuous at `time`.
+            const heading = this.target
+            this.legs = this.legs.filter((leg) => leg.start < time)
+            this.prune(time)
+            const physical = physicalSpring(motion.spring)
+            const settle = physical.settleTime(
+                from.value - heading,
+                from.velocity,
+                this.tolerance
+            )
+            this.legs.push({
+                start: time,
+                from: from.value,
+                velocity: from.velocity,
+                to: heading,
+                spring: physical,
+                tween: 0,
+                end: time + (Number.isFinite(settle) ? settle : 10),
+            })
+        }
         const state = from && delay === 0 ? from : this.stateAt(start)
         this.legs = this.legs.filter((leg) => leg.start < start)
         this.prune(time)

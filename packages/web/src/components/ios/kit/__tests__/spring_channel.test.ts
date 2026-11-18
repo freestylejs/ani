@@ -111,3 +111,23 @@ describe('SpringChannel', () => {
         expect(() => new SpringChannel(Number.NaN)).toThrow(RangeError)
     })
 })
+
+describe('SpringChannel folded delayed retarget', () => {
+    it('a delayed leg from an explicit state carries on from it: value and velocity continuous at the event and at the turn', () => {
+        const c = new SpringChannel(10)
+        c.set(20, 0, spring(S))
+        // A swell folded in at 0.1 s: the drawn state there replaces the channel's own.
+        const folded = { value: 23.5, velocity: 40 }
+        c.set(50, 0.1, spring(S, 0.05), folded)
+        expect(c.valueAt(0.1)).toBeCloseTo(folded.value, 9)
+        expect(c.velocityAt(0.1)).toBeCloseTo(folded.velocity, 6)
+        // Through the delay it continues toward where it was going (20)...
+        const before = c.stateAt(0.15 - 1e-6)
+        const after = c.stateAt(0.15 + 1e-6)
+        expect(after.value).toBeCloseTo(before.value, 4)
+        expect(after.velocity).toBeCloseTo(before.velocity, 2)
+        // ...then turns to its new target and lands there.
+        expect(c.target).toBe(50)
+        expect(c.valueAt(5)).toBeCloseTo(50, 6)
+    })
+})
