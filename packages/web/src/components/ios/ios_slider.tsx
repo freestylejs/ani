@@ -7,6 +7,7 @@ import { type KeyboardEvent, useCallback, useRef } from 'react'
 import { sliderPose } from './interaction_math'
 import {
     BASE_CSS,
+    DRAWN_FOCUS,
     type NumericControlProps,
     SunIcon,
     useCommitEffect,
@@ -14,11 +15,14 @@ import {
 } from './shared'
 
 const CSS = `${BASE_CSS}
-.ani-ios-slider{width:100px;height:225px;border-radius:40px;background:#242d29;position:relative;touch-action:none;user-select:none;cursor:ns-resize;outline:none;will-change:transform}
+.ani-ios-slider{width:100px;height:225px;border-radius:38px;background:#7676803d;-webkit-backdrop-filter:blur(30px) saturate(1.8);backdrop-filter:blur(30px) saturate(1.8);position:relative;touch-action:none;user-select:none;cursor:ns-resize;outline:none;will-change:transform}
+.ani-ios-slider:focus-visible{box-shadow:0 0 0 3px #ffffffb3}
 .ani-ios-slider[aria-disabled="true"]{cursor:default;opacity:.5}
 .ani-ios-slider-clip{position:absolute;inset:0;border-radius:inherit;overflow:hidden}
-.ani-ios-slider-fill{position:absolute;left:0;right:0;bottom:0;height:var(--ani-level,50%);background:#fff}
-.ani-ios-slider svg{position:absolute;width:34px;height:34px;left:33px;bottom:27px;color:#11181b;pointer-events:none;mix-blend-mode:multiply}
+.ani-ios-slider-fill{position:absolute;left:0;right:0;bottom:0;height:var(--ani-level,50%);background:#fff;overflow:hidden}
+.ani-ios-slider svg{position:absolute;width:34px;height:34px;left:33px;bottom:27px;pointer-events:none}
+.ani-ios-slider-glyph{color:#fff}
+.ani-ios-slider-fill svg{color:#1c1c1e}
 `
 
 /** Brightness: semantic 0..1, 1:1 input, separate bounded elastic presentation. */
@@ -68,9 +72,12 @@ export function IosSlider(props: NumericControlProps) {
         })
         announce()
     }
-    const move = ({ translation }: GestureEvent) => {
+    /** The travel from the recognizer's begin: the slop it consumed never steps the level. */
+    const travel = ({ translation, startTranslation }: GestureEvent) =>
+        translation.y - startTranslation.y
+    const move = (event: GestureEvent) => {
         const pose = sliderPose(
-            start.current.value - translation.y / start.current.height,
+            start.current.value - travel(event) / start.current.height,
             start.current.height
         )
         pendingPose.current = pose
@@ -127,8 +134,8 @@ export function IosSlider(props: NumericControlProps) {
         },
         onBegin: move,
         onChange: move,
-        onEnd({ translation }) {
-            release(start.current.value - translation.y / start.current.height)
+        onEnd(event) {
+            release(start.current.value - travel(event) / start.current.height)
         },
         onCancel(_event, reason) {
             if (reason !== 'unmount') abandon(true)
@@ -215,12 +222,17 @@ export function IosSlider(props: NumericControlProps) {
                 aria-valuenow={control.current.current}
                 aria-disabled={disabled}
                 data-ios-slider=""
+                {...DRAWN_FOCUS}
                 onKeyDown={keyDown}
             >
+                {/* the glyph is drawn twice: light over the glass and dark
+                    inside the fill, so its colour flips exactly at the level */}
                 <div className="ani-ios-slider-clip">
-                    <div className="ani-ios-slider-fill" />
+                    <SunIcon className="ani-ios-slider-glyph" />
+                    <div className="ani-ios-slider-fill">
+                        <SunIcon />
+                    </div>
                 </div>
-                <SunIcon />
             </div>
         </>
     )

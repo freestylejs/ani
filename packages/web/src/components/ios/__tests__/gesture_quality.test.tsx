@@ -50,6 +50,36 @@ async function pointer(
     })
     return event
 }
+
+/**
+ * A press whose Pan begins at (x, y): the press lands just past one slop
+ * (touch/pen 4 px, mouse 6 px) short of it along (dx, dy), 150 ms earlier
+ * (outside the release's velocity windows), and the begin is a move to
+ * (x, y). Travel from the begin then equals the travel from (x, y): what a
+ * drag moves is the finger's motion after the recognizer took it, never the
+ * slop it consumed.
+ */
+async function pressAt(
+    element: HTMLElement,
+    x: number,
+    y: number,
+    time: number,
+    dx: number,
+    dy: number,
+    options: Parameters<typeof pointerEvent>[4] = {}
+) {
+    const slop = (options.kind ?? 'mouse') === 'mouse' ? 6.5 : 4.5
+    const n = Math.hypot(dx, dy) || 1
+    await pointer(
+        element,
+        'pointerdown',
+        x - (dx / n) * slop,
+        y - (dy / n) * slop,
+        time - 150,
+        options
+    )
+    await pointer(element, 'pointermove', x, y, time, options)
+}
 async function key(element: HTMLElement, name: string) {
     await act(async () => {
         element.dispatchEvent(
@@ -73,7 +103,7 @@ it('Exposure includes a final-up position even when timestamps have the same res
     const commit = vi.fn()
     await render(<IosExposureSlider clock={mc.clock} onValueCommit={commit} />)
     const slider = q('[role="slider"]')
-    await pointer(slider, 'pointerdown', 100, 50, 100)
+    await pressAt(slider, 100, 50, 100, -1, 0)
     await pointer(slider, 'pointermove', 90, 50, 100)
     await pointer(slider, 'pointerup', 60, 50, 100)
     expect(commit).toHaveBeenCalledExactlyOnceWith(20)
@@ -116,13 +146,16 @@ it('Exposure re-catch freezes its displayed value and the next move is one-to-on
     const before = rail()
     expect(before).toBeGreaterThan(0)
     expect(before).toBeLessThan(100)
-    // a 4 px move: the touch slop (G-4.1), and translation from the press
+    // the re-catch freezes the rail; the begin (past the 4 px touch slop,
+    // G-4.1) draws no step; from there the rail moves 1:1 (2 px a step)
     const touch = { kind: 'touch' }
     await pointer(slider, 'pointerdown', 100, 50, 100, touch)
     expect(rail()).toBeCloseTo(before, 10)
-    await pointer(slider, 'pointermove', 96, 50, 120, touch)
+    await pointer(slider, 'pointermove', 95.5, 50, 110, touch)
+    expect(rail()).toBeCloseTo(before, 10)
+    await pointer(slider, 'pointermove', 91.5, 50, 120, touch)
     expect(rail()).toBeCloseTo(before + 2, 8)
-    await pointer(slider, 'pointercancel', 96, 50, 130, touch)
+    await pointer(slider, 'pointercancel', 91.5, 50, 130, touch)
     await act(async () => mc.frames(200, 16))
     expect(mc.clock.size).toBe(0)
 })
@@ -131,15 +164,18 @@ it('Exposure recatch in elastic overshoot is one-to-one in presented coordinates
     const mc = createManualClock()
     await render(<IosExposureSlider clock={mc.clock} />)
     const slider = q('[role="slider"]')
-    await pointer(slider, 'pointerdown', 300, 50, 100)
-    await pointer(slider, 'pointermove', -300, 50, 200)
+    await pressAt(slider, 300, 50, 200, -1, 0)
+    await pointer(slider, 'pointermove', -300, 50, 250)
     await pointer(slider, 'pointerup', -300, 50, 300)
     const before = rail()
     expect(before).toBeGreaterThan(100)
-    // the re-catch moves 4 px by touch (the touch slop, G-4.1): two steps
+    // the re-catch by touch: the begin (past the 4 px slop, G-4.1) draws no
+    // step; 4 px further is two steps
     await pointer(slider, 'pointerdown', 100, 50, 400, { kind: 'touch' })
     expect(rail()).toBeCloseTo(before, 8)
-    await pointer(slider, 'pointermove', 104, 50, 420, { kind: 'touch' })
+    await pointer(slider, 'pointermove', 104.5, 50, 410, { kind: 'touch' })
+    expect(rail()).toBeCloseTo(before, 8)
+    await pointer(slider, 'pointermove', 108.5, 50, 420, { kind: 'touch' })
     expect(rail()).toBeCloseTo(before - 2, 6)
 })
 
@@ -157,7 +193,7 @@ it('controlled brightness follows accepted input without elastic recovery while 
     }
     await render(<Owner />)
     const slider = q('[data-ios-slider]')
-    await pointer(slider, 'pointerdown', 50, 120, 100)
+    await pressAt(slider, 50, 120, 100, 0, -1)
     await pointer(slider, 'pointermove', 50, 75, 120)
     expect(level()).toBeCloseTo(0.7, 8)
     expect(slider.hasAttribute('data-dragging')).toBe(true)
@@ -180,7 +216,10 @@ it('brightness recatch does not jump an in-flight displayed fill to the semantic
     expect(before).toBeLessThan(1)
     await pointer(slider, 'pointerdown', 50, 120, 100)
     expect(level()).toBeCloseTo(before, 8)
-    await pointer(slider, 'pointermove', 50, 97.5, 120)
+    // the begin (past the slop) draws no step; then 22.5 px is 0.1
+    await pointer(slider, 'pointermove', 50, 113.5, 110)
+    expect(level()).toBeCloseTo(before, 8)
+    await pointer(slider, 'pointermove', 50, 91, 120)
     expect(level()).toBeCloseTo(before + 0.1, 8)
 })
 
@@ -283,7 +322,7 @@ it('a rejected controlled flick cannot seed velocity into the authoritative valu
         />
     )
     const slider = q('[role="slider"]')
-    await pointer(slider, 'pointerdown', 100, 50, 100)
+    await pressAt(slider, 100, 50, 100, -1, 0)
     await pointer(slider, 'pointermove', 80, 50, 120)
     await pointer(slider, 'pointerup', 60, 50, 140)
     expect(commit).toHaveBeenCalledExactlyOnceWith(100)
@@ -346,7 +385,7 @@ it('optional coalesced failure falls back and a clock regression preserves termi
     const commit = vi.fn()
     await render(<IosExposureSlider clock={mc.clock} onValueCommit={commit} />)
     const slider = q('[role="slider"]')
-    await pointer(slider, 'pointerdown', 100, 50, 100, { failCoalesced: true })
+    await pressAt(slider, 100, 50, 100, -1, 0, { failCoalesced: true })
     await pointer(slider, 'pointermove', 90, 50, 120, { failCoalesced: true })
     await pointer(slider, 'pointerup', 40, 50, 110, { failCoalesced: true })
     expect(commit).toHaveBeenCalledExactlyOnceWith(30)
@@ -498,7 +537,7 @@ it.each([
     }
     await render(<Owner />)
     const slider = q('[role="slider"]')
-    await pointer(slider, 'pointerdown', 100, 50, 100)
+    await pressAt(slider, 100, 50, 100, -1, 0)
     await pointer(slider, 'pointermove', 90, 50, 140)
     expect(rail()).toBe(30)
     // up 20 px from the press (35) at -10 px / 20 ms = -500 px/s (G-6.1):
@@ -540,7 +579,7 @@ it('keyboard in the same batch supersedes a pending controlled release', async (
     }
     await render(<Owner />)
     const slider = q('[role="slider"]')
-    await pointer(slider, 'pointerdown', 100, 50, 100)
+    await pressAt(slider, 100, 50, 100, -1, 0)
     await pointer(slider, 'pointermove', 90, 50, 140)
     await act(async () => {
         slider.dispatchEvent(pointerEvent('pointerup', 86, 50, 180))
@@ -683,14 +722,16 @@ it('recatching in the release batch invalidates the old pending release', async 
     }
     await render(<Owner />)
     const slider = q('[role="slider"]')
-    // by touch: the re-catch's 4 px move meets the touch slop (G-4.1)
+    // by touch: the re-catch's begin (past the 4 px touch slop, G-4.1)
+    // draws no step; 4 px further is two steps
     const touch = { kind: 'touch' }
-    await pointer(slider, 'pointerdown', 100, 50, 100, touch)
+    await pressAt(slider, 100, 50, 100, -1, 0, touch)
     await pointer(slider, 'pointermove', 90, 50, 140, touch)
     await act(async () => {
         slider.dispatchEvent(pointerEvent('pointerup', 86, 50, 180, touch))
         slider.dispatchEvent(pointerEvent('pointerdown', 100, 50, 190, touch))
-        slider.dispatchEvent(pointerEvent('pointermove', 96, 50, 210, touch))
+        slider.dispatchEvent(pointerEvent('pointermove', 95.5, 50, 200, touch))
+        slider.dispatchEvent(pointerEvent('pointermove', 91.5, 50, 210, touch))
     })
     expect(slider.hasPointerCapture(1)).toBe(true)
     for (let i = 0; i < 10; i++) {
@@ -698,7 +739,7 @@ it('recatching in the release batch invalidates the old pending release', async 
         expect(rail()).toBe(32)
     }
     expect(mc.clock.size).toBe(0)
-    await pointer(slider, 'pointercancel', 96, 50, 230, touch)
+    await pointer(slider, 'pointercancel', 91.5, 50, 230, touch)
     await act(async () => mc.frames(120, 16))
     expect(rail()).toBe(30)
     expect(slider.hasPointerCapture(1)).toBe(false)

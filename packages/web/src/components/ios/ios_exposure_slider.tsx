@@ -18,6 +18,7 @@ import {
 } from './interaction_math'
 import {
     BASE_CSS,
+    DRAWN_FOCUS,
     type NumericControlProps,
     useCommitEffect,
     useNumericControl,
@@ -50,6 +51,7 @@ const CSS = `${BASE_CSS}
 .ani-ios-exposure-track{width:100%;height:40px;position:relative;touch-action:pan-y;outline:none;user-select:none;cursor:ew-resize;overflow:hidden}
 .ani-ios-exposure-ticks{position:absolute;inset:0;transform:translateX(calc(var(--ani-rail-value) * -0.4%));will-change:transform}
 .ani-ios-exposure-ticks i{display:block;position:absolute;left:calc(50% + var(--tick-index) * 2.6%);bottom:0;width:3px;height:20px;background:#707975;border-radius:1px;transform-origin:center bottom;pointer-events:none}
+.ani-ios-exposure-centre{position:absolute;left:50%;top:0;width:3px;height:40px;margin-left:-1.5px;border-radius:1.5px;background:#fff;box-shadow:0 0 0 1.5px #00000080;pointer-events:none}
 .ani-ios-exposure-track[aria-disabled="true"]{opacity:.45;cursor:default}
 `
 
@@ -151,10 +153,13 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
         void motion.follower.set({ value: accepted, activity: 0 })
         announce()
     }
-    const move = ({ translation }: GestureEvent) => {
+    /** The travel from the recognizer's begin: the slop it consumed never steps the rail. */
+    const travel = ({ translation, startTranslation }: GestureEvent) =>
+        translation.x - startTranslation.x
+    const move = (event: GestureEvent) => {
         const presented = exposureDrag(
             start.current.value,
-            -translation.x / start.current.pixelsPerStep
+            -travel(event) / start.current.pixelsPerStep
         )
         const semantic = finiteClamp(presented, -100, 100)
         pendingDrag.current = { semantic, presented }
@@ -227,8 +232,8 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
         },
         onBegin: move,
         onChange: move,
-        onEnd({ translation, velocity }) {
-            release(translation.x, velocity.x)
+        onEnd(event) {
+            release(travel(event), event.velocity.x)
         },
         onCancel(_event, reason) {
             pressed.current = false
@@ -400,6 +405,7 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
                     aria-valuemax={100}
                     aria-valuenow={control.current.current}
                     aria-disabled={disabled}
+                    {...DRAWN_FOCUS}
                     onKeyDown={keyDown}
                 >
                     <div className="ani-ios-exposure-ticks" aria-hidden="true">
@@ -421,6 +427,12 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
                             />
                         ))}
                     </div>
+                    {/* the value is read at the centre, where the rail stops */}
+                    <span
+                        className="ani-ios-exposure-centre"
+                        data-exposure-centre=""
+                        aria-hidden="true"
+                    />
                 </div>
             </div>
         </>

@@ -301,6 +301,16 @@ button {
 .ios-lab-scene[data-ios-scene="swipe-actions"] {
     background: #0c1013;
 }
+/* Control Center: the Home Screen's wallpaper, blurred and dimmed under the
+   modules, so the slider's glass has colour to carry */
+.ios-lab-scene[data-ios-scene="ios-slider"] {
+    background:
+        linear-gradient(#00000059, #00000080),
+        radial-gradient(120% 80% at 12% 8%, #d9894f 0%, transparent 55%),
+        radial-gradient(110% 90% at 92% 18%, #c4527f 0%, transparent 58%),
+        radial-gradient(120% 90% at 30% 100%, #4552c9 0%, transparent 62%),
+        linear-gradient(160deg, #cc6f52, #7a45c4 55%, #2c46bd);
+}
 .ios-lab-scene.is-store {
     height: 720px;
     align-items: flex-start;

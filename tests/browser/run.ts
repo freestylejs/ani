@@ -418,6 +418,13 @@ async function openPage(
             else throw new Error('Invalid native pointer test command')
         }
     )
+    // A real key press, delivered to the focused element (a ring drawn by
+    // input modality needs input the browser itself counts)
+    await page.exposeFunction('aniKeyInput', async (name: string) => {
+        if (typeof name !== 'string' || name === '')
+            throw new Error('Invalid native key test command')
+        await page.keyboard.press(name)
+    })
     // A pointer trace with its own event times (Chromium, DevTools
     // protocol): each step is dispatched with `timestamp` = `base` + its time,
     // so the page's events carry the trace's spacing whatever the load.

@@ -52,6 +52,32 @@ async function pointer(
     await act(async () => element.dispatchEvent(event))
     return event
 }
+
+/**
+ * A touch press whose Pan begins at (x, y): it lands just past the 4 px touch
+ * slop short of it along (dx, dy), 150 ms earlier (outside the release's
+ * velocity windows), and the begin is a move to (x, y). Travel from the
+ * begin then equals the travel from (x, y): a drag moves with the finger
+ * after the recognizer took it, never by the slop it consumed.
+ */
+async function pressAt(
+    element: Element,
+    x: number,
+    y: number,
+    time: number,
+    dx: number,
+    dy: number
+) {
+    const n = Math.hypot(dx, dy) || 1
+    await pointer(
+        element,
+        'pointerdown',
+        x - (dx / n) * 4.5,
+        y - (dy / n) * 4.5,
+        time - 150
+    )
+    await pointer(element, 'pointermove', x, y, time)
+}
 async function load() {
     const modules = await Promise.all([
         import('../ios_slider').catch(() => null),
@@ -238,7 +264,7 @@ it('brightness ignores another pointer and cancels to its captured semantic base
         <IosSlider clock={mc.clock} defaultValue={0.5} onValueCommit={commit} />
     )
     const slider = host.querySelector<HTMLElement>('[role="slider"]')!
-    await pointer(slider, 'pointerdown', 50, 100, 100)
+    await pressAt(slider, 50, 100, 100, 0, -1)
     await pointer(slider, 'pointermove', 50, 0, 120, 2)
     expect(slider.getAttribute('aria-valuenow')).toBe('0.5')
     await pointer(slider, 'pointermove', 50, 50, 140)
@@ -275,7 +301,7 @@ it('exposure release commits the same snapped semantic value that it displays', 
     const commit = vi.fn()
     await render(<IosExposureSlider clock={mc.clock} onValueCommit={commit} />)
     const slider = host.querySelector<HTMLElement>('[role="slider"]')!
-    await pointer(slider, 'pointerdown', 100, 50, 100)
+    await pressAt(slider, 100, 50, 100, -1, 0)
     await pointer(slider, 'pointermove', 79, 50, 120)
     await pointer(slider, 'pointerup', 79, 50, 220)
     expect(commit).toHaveBeenCalledExactlyOnceWith(11)

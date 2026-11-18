@@ -64,6 +64,7 @@ declare global {
             x?: number,
             y?: number
         ) => Promise<void>
+        aniKeyInput: (name: string) => Promise<void>
     }
 }
 
@@ -254,6 +255,19 @@ function expectState(actual: string | null, want: string, label: string) {
         throw new Error(`${label}: ${JSON.stringify(actual)}, want "${want}"`)
     }
 }
+/** A real mouse tap at the element's centre, on whole pixels. */
+async function realTap(target: HTMLElement): Promise<void> {
+    const box = rect(target)
+    await window.aniPointerInput(
+        'move',
+        Math.round(box.x + box.w / 2),
+        Math.round(box.y + box.h / 2)
+    )
+    await window.aniPointerInput('down')
+    await window.aniPointerInput('up')
+    await act(() => undefined)
+}
+
 function key(target: HTMLElement, name: string): void {
     target.focus({ preventScroll: true })
     target.dispatchEvent(
@@ -569,13 +583,21 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
     },
     'ios-slider': {
         root: '[data-ios-slider]',
-        probe: 'keyboard End on the slider',
+        probe: 'a real mouse tap on the slider, then a real End key',
         assertion:
-            'aria-valuenow="1"; --ani-level runs from 50% to 100% on the manual clock',
+            'the tap focuses the slider and draws no ring; the key draws it; aria-valuenow="1"; --ani-level runs from 50% to 100% on the manual clock',
         render: (clock) => h(IosSlider, { clock, onValueCommit: noop }),
         async run(scene, mc) {
             const slider = q(scene, '[role="slider"]')
-            await act(() => key(slider, 'End'))
+            const ring = () => getComputedStyle(slider).boxShadow
+            await realTap(slider)
+            if (document.activeElement !== slider)
+                throw new Error('the tap does not focus the slider')
+            if (ring() !== 'none')
+                throw new Error(`a tap draws a ring: ${ring()}`)
+            await window.aniKeyInput('End')
+            await act(() => undefined)
+            if (ring() === 'none') throw new Error('a key draws no ring')
             expectState(
                 slider.getAttribute('aria-valuenow'),
                 '1',
@@ -1013,9 +1035,9 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
     },
     'carousel-ios-exposure-slider': {
         root: '[data-ios-exposure]',
-        probe: 'keyboard End on the exposure slider',
+        probe: 'a real mouse tap on the exposure track, then a real End key',
         assertion:
-            'aria-valuenow="100"; --ani-rail-value runs from 0 to 100 on the manual clock',
+            'the tap focuses the track, keeps the value and draws no ring; the key draws it; the centre indicator stays at the track centre; aria-valuenow="100"; --ani-rail-value runs from 0 to 100 on the manual clock',
         render: (clock) =>
             h(IosExposureSlider, {
                 clock,
@@ -1032,15 +1054,38 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                         ''
                 ) ?? null
             if (!owner) throw new Error('no element carries --ani-rail-value')
-            await act(() => key(slider, 'End'))
+            const ring = () => getComputedStyle(slider).outlineStyle
+            await realTap(slider)
+            if (document.activeElement !== slider)
+                throw new Error('the tap does not focus the track')
+            expectState(
+                slider.getAttribute('aria-valuenow'),
+                '0',
+                'after a tap'
+            )
+            if (ring() !== 'none')
+                throw new Error(`a tap draws a ring: ${ring()}`)
+            await window.aniKeyInput('End')
+            await act(() => undefined)
+            if (ring() === 'none') throw new Error('a key draws no ring')
+            const centre = q(scene, '[data-exposure-centre]')
+            const track = rect(slider)
+            const mark = () => {
+                const box = rect(centre)
+                return box.x + box.w / 2 - (track.x + track.w / 2)
+            }
             expectState(
                 slider.getAttribute('aria-valuenow'),
                 '100',
                 'aria-valuenow'
             )
-            const values = await sample(mc, 120, () =>
-                customProperty(owner, '--ani-rail-value')
-            )
+            let drift = 0
+            const values = await sample(mc, 120, () => {
+                drift = Math.max(drift, Math.abs(mark()))
+                return customProperty(owner, '--ani-rail-value')
+            })
+            if (drift > 0.5)
+                throw new Error(`the centre indicator moves: ${drift} px`)
             expectNear(values.at(-1)!, 100, 0.2, '--ani-rail-value')
             return expectAnimated(values, '--ani-rail-value')
         },
