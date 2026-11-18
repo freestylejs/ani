@@ -127,8 +127,8 @@ export function IosMailRowContent({
 export const MAIL_ROW_CSS = `
 .ani-ios-mailrow{position:relative;display:block;width:100%;height:100%;padding:8px 16px 8px 36px;text-align:left;font-size:15px;line-height:19px;letter-spacing:-.2px;cursor:inherit}
 .ani-ios-mailrow::after{content:"";position:absolute;left:36px;right:0;bottom:0;height:.5px;background:var(--swipe-sep,#38383a)}
-.ani-ios-mailrow-dot{position:absolute;left:13px;top:15px;width:10px;height:10px;border-radius:5px;background:var(--swipe-accent,#0a84ff);opacity:0;transform:scale(.4);transition:opacity .18s,transform .22s cubic-bezier(.3,1.5,.5,1)}
-.ani-ios-mailrow[data-unread] .ani-ios-mailrow-dot{opacity:1;transform:none}
+.ani-ios-mailrow-dot{position:absolute;left:13px;top:15px;width:10px;height:10px;border-radius:5px;background:var(--swipe-accent,#0a84ff);opacity:0;transition:opacity .18s}
+.ani-ios-mailrow[data-unread] .ani-ios-mailrow-dot{opacity:1}
 .ani-ios-mailrow-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 .ani-ios-mailrow-from{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:17px;line-height:22px;font-weight:600;letter-spacing:-.4px;color:var(--swipe-ink,#fff)}
 .ani-ios-mailrow-time{display:inline-flex;align-items:center;gap:3px;flex:none;font-size:15px;color:var(--swipe-dim,#8e8e93)}

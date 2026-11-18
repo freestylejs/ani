@@ -345,3 +345,39 @@ it('a restored message appears in its place: its presence writes no geometry; th
     await render(null)
     expect(mc.clock.size).toBe(0)
 })
+
+it.each([
+    true,
+    false,
+])('the unread dot only fades, in either direction: no geometry tween, reduced motion %s (FJ-P7-002)', async (reducedMotion) => {
+    const mc = createManualClock({ reducedMotion })
+    await render(<IosMailInbox clock={mc.clock} />)
+    const row = q('[data-mail-row="tom"]')
+    const dot = q('[data-mail-row="tom"] .ani-ios-mailrow-dot')
+    const look = () => {
+        const style = getComputedStyle(dot)
+        return {
+            unread: row.querySelector('[data-unread]') !== null,
+            opacity: style.opacity,
+            transform: style.transform || 'none',
+            transition: style.transition,
+        }
+    }
+    // a CSS transition runs on the document's timeline, not Ani's clock: the
+    // only property it may animate is opacity, so no motion mode scales it
+    const still = { transform: 'none', transition: 'opacity .18s' }
+    expect(look()).toEqual({ unread: false, opacity: '0', ...still })
+    const label = () =>
+        q('[data-mail-row="tom"] [data-swipe-action="read"]').textContent
+    expect(label()).toContain('Unread')
+    await click('[data-mail-row="tom"] [data-swipe-action="read"]')
+    await act(async () => mc.frames(60, 16))
+    expect(look()).toEqual({ unread: true, opacity: '1', ...still })
+    expect(label()).toContain('Read')
+    expect(label()).not.toContain('Unread')
+    await click('[data-mail-row="tom"] [data-swipe-action="read"]')
+    await act(async () => mc.frames(60, 16))
+    expect(look()).toEqual({ unread: false, opacity: '0', ...still })
+    await render(null)
+    expect(mc.clock.size).toBe(0)
+})
