@@ -95,7 +95,7 @@ event; then `folder`, `card`, `ios-app-folder`, `swipe-actions`, `drag-reorder` 
 list on the layout drive), `app-store` and `messages-menu`); the gate counts beds, not cases. 30
 trials each: event to first DOM write, release to first moving frame, and the observed frame
 intervals, with p50 and p95. The release metric's authoritative source is the drag list (`take`,
-`move`, `release`); the swipe row is a core `follow` row and is labelled so. The Messages row
+`move`, `release`); the swipe row is the iOS beds' `SwipeRowEngine` (closed-form kit spring channels on the Ani clock, not the layout drive) and is labelled so. The Messages row
 adds the drag-highlight write and a release whose "moving frame" is the bubble leaving the
 lifted copy (a layout handoff, not the drive); its long-press hold (LongPress's 500 ms default; the run holds 600 ms) is a bed timer and is
 not measured. The report is `bench/qualification/results/latest.md`.
