@@ -311,6 +311,31 @@ button {
         radial-gradient(120% 90% at 30% 100%, #4552c9 0%, transparent 62%),
         linear-gradient(160deg, #cc6f52, #7a45c4 55%, #2c46bd);
 }
+/* an inbox in dark mode: a large title over rows that share one open row */
+.ios-lab-swipe-list {
+    width: min(430px, 100%);
+    padding: 8px 0 18px;
+    border-radius: 22px;
+    background: #000;
+    color: #fff;
+    overflow: hidden;
+}
+.ios-lab-swipe-list h2 {
+    margin: 0;
+    padding: 4px 16px 8px;
+    font:
+        700 34px / 41px -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+    letter-spacing: 0.4px;
+}
+.ios-lab-swipe-list ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    --swipe-w: 100%;
+}
 .ios-lab-scene.is-store {
     height: 720px;
     align-items: flex-start;
@@ -526,8 +551,9 @@ button {
     .ios-lab-scene.is-store {
         height: 600px;
     }
-    .ios-lab-scene > .ani-ios-swipe {
-        margin: 0 20px;
+    /* a phone's list runs edge to edge */
+    .ios-lab-swipe-list {
+        border-radius: 0;
     }
     .ios-lab-workbench-foot {
         padding: 15px;

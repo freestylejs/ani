@@ -1,6 +1,6 @@
 'use client'
 
-import { createClock } from '@freestylejs/ani-core'
+import { type Clock, createClock } from '@freestylejs/ani-core'
 import { useTimeline } from '@freestylejs/ani-react'
 import { type ReactNode, useState } from 'react'
 import {
@@ -9,6 +9,7 @@ import {
     IosDynamicIsland,
     IosExposureSlider,
     IosMailInbox,
+    IosMailRowContent,
     IosMapsSheet,
     IosMessagesMenu,
     IosNotificationsStack,
@@ -19,6 +20,7 @@ import {
     IosViewAppStore,
 } from './index'
 import { LabHud } from './lab_hud'
+import { SwipeGroup, SwipeGroupContext } from './swipe/swipe_group'
 
 export const IOS_EXAMPLES = [
     {
@@ -82,7 +84,7 @@ export const IOS_EXAMPLES = [
         mode: 'Velocity & snap',
         light: false,
         version: '6d351cd76fff',
-        hint: 'Swipe either way to reveal actions. A full swipe activates that side’s primary action. Escape cancels.',
+        hint: 'Swipe a row either way to reveal its actions; one row is open at a time, and a touch on another row closes it. A full swipe performs that side’s primary action. Arrow keys open a side, Escape closes.',
     },
     {
         id: 'animate-view-app-store',
@@ -158,6 +160,67 @@ const STUDY_COUNT =
         'Fourteen',
     ][IOS_EXAMPLES.length] ?? String(IOS_EXAMPLES.length)
 export type IosExampleId = (typeof IOS_EXAMPLES)[number]['id']
+const SWIPE_ROWS = [
+    {
+        id: 'maya',
+        sender: 'Maya Chen',
+        time: '9:41 AM',
+        subject: 'Dinner on Friday?',
+        preview:
+            'I booked a table at Lilia for 7:30. Let me know if that still works for you and I will ask them to move it.',
+        unread: true,
+    },
+    {
+        id: 'leo',
+        sender: 'Leo Park',
+        time: '8:12 AM',
+        subject: 'Slides for Monday',
+        preview:
+            'I added the last two charts. The intro still needs the timeline we talked about, can you take a look?',
+    },
+    {
+        id: 'ana',
+        sender: 'Ana Ruiz',
+        time: 'Yesterday',
+        subject: 'Trip photos',
+        preview:
+            'Finally sorted them. The album is shared with everyone; the sunset ones are my favourite.',
+    },
+] as const
+
+/** The swipe row where it lives: an inbox of rows that share one open row. */
+function SwipeListScene({
+    clock,
+    onAction,
+}: {
+    readonly clock: Clock
+    readonly onAction: (id: string, sender: string) => void
+}) {
+    const [group] = useState(() => new SwipeGroup())
+    return (
+        <section className="ios-lab-swipe-list" aria-labelledby="swipe-inbox">
+            <h2 id="swipe-inbox">Inbox</h2>
+            <SwipeGroupContext.Provider value={group}>
+                <ul>
+                    {SWIPE_ROWS.map(({ id, ...row }) => (
+                        <li key={id}>
+                            <IosSwipeActions
+                                clock={clock}
+                                label={`${row.sender}, ${row.subject}`}
+                                onAction={(action) =>
+                                    onAction(action, row.sender)
+                                }
+                            >
+                                <IosMailRowContent {...row} />
+                            </IosSwipeActions>
+                        </li>
+                    ))}
+                </ul>
+            </SwipeGroupContext.Provider>
+        </section>
+    )
+}
+
 export function isIosExample(value: string): value is IosExampleId {
     return IOS_EXAMPLES.some((example) => example.id === value)
 }
@@ -234,9 +297,9 @@ export function IosLab({
             />
         ),
         'swipe-actions': () => (
-            <IosSwipeActions
+            <SwipeListScene
                 clock={clock}
-                onAction={(id) => setFeedback(`${id} activated`)}
+                onAction={(id, sender) => setFeedback(`${id} · ${sender}`)}
             />
         ),
         'animate-view-app-store': () => <IosViewAppStore clock={clock} />,
