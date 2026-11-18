@@ -46,6 +46,16 @@
 // - MapsJoinList     at large a finger scrolls the list; a second joins and
 //                    lifts: the list follows each step (± 1 px), the sheet
 //                    never moves nor lands, and the last lift ends it.
+// Notifications (P7 N2, the Lock Screen stack in its expanded list):
+// - NotificationsSwipe  a slow drag left: no slop jump (the first drawn step
+//                    is at most one finger step), then every step moves the
+//                    card by the finger's step (± 0.5 px); lifted still past
+//                    half the actions it rests on them; 0 `pointercancel`.
+// - NotificationsFlick  a short fast flick: the card keeps the release
+//                    velocity (it moves on after the lift), clears, and
+//                    leaves the DOM; the card below closes up.
+// - NotificationsScroll  a vertical drag on a card never moves it sideways;
+//                    in Chromium the list scrolls natively.
 import type { Clock } from '@freestylejs/ani-core'
 import {
     createManualClock,
@@ -59,10 +69,12 @@ import { HOLD_OFFSET_QUANTUM } from '../../../packages/layout/src/dom'
 // @ts-expect-error -- bundle.ts loads `.css` as text; tsc has no declaration for it
 import LAB_CSS from '../../../packages/web/src/app/ios/style.css'
 import { IosMapsSheet } from '../../../packages/web/src/components/ios/ios_maps_sheet'
+import { IosNotificationsStack } from '../../../packages/web/src/components/ios/ios_notifications_stack'
 import {
     IosPhotos,
     PHOTOS,
 } from '../../../packages/web/src/components/ios/ios_photos'
+import { STACK } from '../../../packages/web/src/components/ios/notifications/stack_geometry'
 import {
     clampPose,
     DOUBLE_TAP_SCALE,
@@ -97,6 +109,9 @@ export const pageOptions = {
     MapsSearchField: VIEW,
     MapsJoinSheet: VIEW,
     MapsJoinList: VIEW,
+    NotificationsSwipe: VIEW,
+    NotificationsFlick: VIEW,
+    NotificationsScroll: VIEW,
 }
 export const knownFailures: Record<string, string> = {}
 
@@ -999,3 +1014,174 @@ export const MapsJoinList = () => {
         return `${s.driver.label}: list +${travelled.toFixed(0)} px with a second finger joining and lifting, each step within ${worst.toFixed(2)} px, the sheet still, no landing`
     })
 }
+
+/* ─────────────────────────────── Notifications ─────────────────────────────── */
+
+interface Stack {
+    readonly bed: Scene
+    readonly scroller: HTMLElement
+    card(id: string): HTMLElement | null
+    /** A card's drawn swipe: its left edge against the front card's. */
+    x(id: string): number
+    /** A driver for a card: synthetic events go to the card's own Pan. */
+    driver(id: string): Driver
+}
+
+async function openStack(bed: Scene): Promise<Stack> {
+    await frames(bed.mc, 60)
+    const scroller = q(bed.scene, '[data-stack-root]')
+    if (scroller.dataset.expanded !== 'true')
+        throw new Error('the list is not expanded')
+    const card = (id: string) =>
+        bed.scene.querySelector<HTMLElement>(`[data-notification="${id}"]`)
+    return {
+        bed,
+        scroller,
+        card,
+        x: (id) =>
+            rect(card(id)!).x -
+            rect(q(bed.scene, '[data-stack-header]')).x +
+            4,
+        driver: (id) => driverOn(card(id)!),
+    }
+}
+
+const notifications = (clock: Clock): ReactNode =>
+    h(IosNotificationsStack, { clock, defaultExpanded: true })
+
+export const NotificationsSwipe = () =>
+    withBed('notifications-stack', notifications, async (bed) => {
+        const s = await openStack(bed)
+        const page = watchPage()
+        const card = s.card('mail')!
+        const driver = s.driver('mail')
+        const box = rect(card)
+        let x = box.x + box.w - 40
+        const y = box.y + box.h / 2
+        near(s.x('mail'), 0, 0.5, 'rest')
+        await step(driver, 'start', [{ id: 1, x, y }])
+        await frame(bed.mc)
+        const STEP = 4
+        const drawn: number[] = []
+        for (let i = 0; i < 30; i++) {
+            x -= STEP
+            await step(driver, 'move', [{ id: 1, x, y }])
+            await frame(bed.mc)
+            drawn.push(s.x('mail'))
+        }
+        const first = drawn.findIndex((v) => v < -0.25)
+        if (first < 0) throw new Error('the card never moved')
+        if (drawn[first]! < -STEP - 0.5)
+            throw new Error(
+                `slop jump: the first drawn step is ${drawn[first]!.toFixed(2)} px`
+            )
+        let worst = 0
+        for (let i = first + 1; i < drawn.length; i++)
+            worst = Math.max(
+                worst,
+                Math.abs(drawn[i]! - drawn[i - 1]! + STEP)
+            )
+        if (worst > 0.5)
+            throw new Error(
+                `a step left the finger by ${worst.toFixed(2)} px: ${drawn.map((v) => v.toFixed(1)).join(', ')}`
+            )
+        const lifted = drawn.at(-1)!
+        if (!(lifted < -STACK.actions / 2))
+            throw new Error(`dragged only to ${lifted.toFixed(1)}`)
+        await wait(150)
+        await step(driver, 'end', [])
+        await frames(bed.mc, 90)
+        page.stop()
+        near(s.x('mail'), -STACK.actions, 1, 'rests on the actions')
+        const open = q(
+            bed.scene,
+            '[data-notification-actions="mail"]'
+        ).getAttribute('data-open')
+        if (open !== 'true') throw new Error(`actions data-open ${open}`)
+        if (page.cancels !== 0) throw new Error(`${page.cancels} pointercancel`)
+        return `${driver.label}: first step ${drawn[first]!.toFixed(2)} px, then 1:1 (worst ${worst.toFixed(2)} px); lifted at ${lifted.toFixed(0)}, rests at ${s.x('mail').toFixed(1)}; 0 pointercancel`
+    })
+
+export const NotificationsFlick = () =>
+    withBed('notifications-stack', notifications, async (bed) => {
+        const s = await openStack(bed)
+        const card = s.card('calendar')!
+        const driver = s.driver('calendar')
+        const below = s.card('mail')!
+        const belowTop = rect(below).y
+        const box = rect(card)
+        const x = box.x + box.w - 40
+        const y = box.y + box.h / 2
+        await step(driver, 'start', [{ id: 1, x, y }])
+        // 168 px: short of clearing on distance (0.62 of the width), so only
+        // the release velocity can clear it.
+        await flick(
+            driver,
+            Array.from({ length: 12 }, (_, i) => [
+                { id: 1, x: x - 14 * (i + 1), y },
+            ]),
+            6
+        )
+        // The lift reaches the page after the driver returns: a clearing card
+        // turns inert at its release.
+        for (let i = 0; i < 20 && !card.hasAttribute('inert'); i++)
+            await nextFrame()
+        if (!card.hasAttribute('inert'))
+            throw new Error(
+                `the flick did not clear (x ${s.x('calendar').toFixed(1)})`
+            )
+        const lifted = s.x('calendar')
+        if (!(lifted > -STACK.actions * 1.4 && lifted < -STACK.actions / 2))
+            throw new Error(`lifted at ${lifted.toFixed(1)}`)
+        await frame(bed.mc)
+        const after = s.x('calendar')
+        // From rest, the flight spring alone moves it about 12 px in a frame.
+        if (!(after < lifted - 16))
+            throw new Error(
+                `the release velocity was dropped: ${lifted.toFixed(1)} → ${after.toFixed(1)}`
+            )
+        await frames(bed.mc, 120)
+        if (s.card('calendar'))
+            throw new Error('the flicked card is still in the DOM')
+        if (!(rect(below).y < belowTop - 40))
+            throw new Error(
+                `the card below did not close up: ${belowTop.toFixed(1)} → ${rect(below).y.toFixed(1)}`
+            )
+        return `${driver.label}: lifted at ${lifted.toFixed(0)}, next frame ${after.toFixed(0)} (velocity carried); cleared; the card below rose ${(belowTop - rect(below).y).toFixed(0)} px`
+    })
+
+export const NotificationsScroll = () =>
+    withBed('notifications-stack', notifications, async (bed) => {
+        const s = await openStack(bed)
+        // Two arrivals make the list longer than its scroller.
+        for (let i = 0; i < 2; i++) {
+            await act(() =>
+                q<HTMLButtonElement>(bed.scene, '[data-stack-new]').click()
+            )
+            await frames(bed.mc, 60)
+        }
+        const max = s.scroller.scrollHeight - s.scroller.clientHeight
+        if (!(max > 60)) throw new Error(`the list cannot scroll (${max} px)`)
+        const card = s.card('mail')!
+        const driver = s.driver('mail')
+        const box = rect(card)
+        const x = box.x + box.w / 2
+        let y = box.y + box.h / 2
+        await step(driver, 'start', [{ id: 1, x, y }])
+        let moved = 0
+        for (let i = 0; i < 12; i++) {
+            y -= 10
+            await step(driver, 'move', [{ id: 1, x, y }])
+            await frame(bed.mc)
+            moved = Math.max(moved, Math.abs(s.x('mail')))
+        }
+        await wait(150)
+        await step(driver, 'end', [])
+        await frames(bed.mc, 30)
+        if (moved > 0.5)
+            throw new Error(`a vertical drag moved the card ${moved} px sideways`)
+        const scrolled = s.scroller.scrollTop
+        if (chromium && !(scrolled > 40))
+            throw new Error(`the list scrolled ${scrolled} px`)
+        return `${driver.label}: the card stayed (${moved.toFixed(2)} px); list scrolled ${scrolled.toFixed(0)} px${chromium ? '' : ' (synthetic: no native scroll)'}`
+    })
