@@ -340,6 +340,39 @@ it('touch: a drag that starts on a row moves the sheet and cancels the row click
     await act(async () => mc.frames(90, 16))
 })
 
+it('touch: every release ends its hold, observed or not: the sheet takes the next drag, and the one after (mutation: release-skipped)', async () => {
+    const mc = createManualClock()
+    const change = vi.fn()
+    stubGeometry()
+    // the search sheet has no landing observer, as the lab renders it
+    await render(<IosMapsSheet clock={mc.clock} onDetentChange={change} />)
+    const grabber = host.querySelector<HTMLElement>('[data-sheet-grabber]')!
+    const sheet = sheets()[0]!
+    const f = new Finger('touch', 1)
+    const captured: boolean[] = []
+    const drag = (y: number, dy: number, time: number) =>
+        act(async () => {
+            f.down(grabber, 200, y, time)
+            for (let i = 1; i <= 6; i++)
+                f.move(grabber, 200, y + dy * i, time + 16 * i)
+            captured.push(sheet.hasPointerCapture(1))
+            f.up(grabber, 200, y + dy * 6, time + 112)
+        })
+    // flicks: medium down to collapsed, up to large, down again
+    await drag(420, 30, 0)
+    await act(async () => mc.frames(90, 16))
+    await drag(700, -30, 2000)
+    await act(async () => mc.frames(90, 16))
+    await drag(80, 30, 4000)
+    await act(async () => mc.frames(90, 16))
+    expect(captured).toEqual([true, true, true])
+    expect(change.mock.calls.map(([d]) => d)).toEqual([
+        'collapsed',
+        'large',
+        'collapsed',
+    ])
+})
+
 it('the list is a native scroller with a constant touch-action at every detent (mutation: per-detent overflow)', async () => {
     const mc = createManualClock()
     await render(<IosMapsSheet clock={mc.clock} defaultDetent="collapsed" />)

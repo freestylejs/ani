@@ -36,6 +36,10 @@
 //                    and the list takes the rest, then coasts.
 // - MapsSearchField  a drag that starts on the search field never moves the
 //                    sheet.
+// - MapsDragAgain    the lab's sheet (no landing observer) dragged by its
+//                    grabber four times: each drag follows the finger (± 1 px)
+//                    and lands; a touch on a landing in flight catches it
+//                    where it is drawn (2 × HOLD_OFFSET_QUANTUM).
 // Maps, overlapping fingers (D-G8; CP4-D06):
 // - MapsJoinSheet    from medium a finger drags the sheet down; a second
 //                    finger joins mid-drag (90 px right, 60 px up: the
@@ -107,6 +111,7 @@ export const pageOptions = {
     MapsHandoffDown: VIEW,
     MapsFlickUp: VIEW,
     MapsSearchField: VIEW,
+    MapsDragAgain: VIEW,
     MapsJoinSheet: VIEW,
     MapsJoinList: VIEW,
     NotificationsSwipe: VIEW,
@@ -872,6 +877,84 @@ export const MapsSearchField = () =>
         if (s.sheet.dataset.detent !== 'medium')
             throw new Error(`detent ${s.sheet.dataset.detent}`)
         return `${s.driver.label}: 150 px on the search field, the sheet stayed`
+    })
+
+/**
+ * Drags the sheet by its grabber: past the slop, then `count` steps of `dy`
+ * a frame apart, then (unless `lift` is false) a still lift. Returns the
+ * worst difference between a step of the drawn top and the finger's step,
+ * and the top drawn before the touch and at the slop step.
+ */
+async function dragGrabber(
+    s: Sheet,
+    dy: number,
+    count: number,
+    lift = true
+): Promise<{ worst: number; before: number; caught: number }> {
+    const at = centre(rect(q(s.sheet, '[data-sheet-grabber]')))
+    let y = at.y
+    const before = s.top()
+    await step(s.driver, 'start', [{ id: 1, x: at.x, y }])
+    y += Math.sign(dy) * 8
+    await step(s.driver, 'move', [{ id: 1, x: at.x, y }])
+    await frame(s.bed.mc)
+    const caught = s.top()
+    let last = caught
+    let worst = 0
+    for (let i = 0; i < count; i++) {
+        y += dy
+        await step(s.driver, 'move', [{ id: 1, x: at.x, y }])
+        await frame(s.bed.mc)
+        const now = s.top()
+        worst = Math.max(worst, Math.abs(now - last - dy))
+        last = now
+    }
+    if (lift) {
+        await wait(150)
+        await step(s.driver, 'end', [])
+    }
+    return { worst, before, caught }
+}
+
+export const MapsDragAgain = () =>
+    withBed('maps', maps('medium'), async (bed) => {
+        const s = await openMaps(bed)
+        const detents: string[] = []
+        // the bed as the lab renders it: nobody observes the landings, so
+        // each release must still end its hold for the next touch
+        const down = await dragGrabber(s, 15, 10)
+        await frames(bed.mc, 90)
+        detents.push(s.sheet.dataset.detent ?? '')
+        const up = await dragGrabber(s, -25, 10)
+        await frames(bed.mc, 90)
+        detents.push(s.sheet.dataset.detent ?? '')
+        // a touch on a landing in flight catches the sheet where it is drawn
+        await dragGrabber(s, 15, 6)
+        await frames(bed.mc, 4)
+        const moving = s.top()
+        await frame(bed.mc)
+        if (Math.abs(s.top() - moving) < 1)
+            throw new Error('the landing was not in flight')
+        const catching = await dragGrabber(s, -10, 6)
+        await frames(bed.mc, 90)
+        detents.push(s.sheet.dataset.detent ?? '')
+        if (detents[0] !== 'collapsed' || detents[1] === 'collapsed')
+            throw new Error(`detents: [${detents.join(', ')}]`)
+        for (const [name, d] of [
+            ['down', down],
+            ['up', up],
+            ['catch', catching],
+        ] as const) {
+            if (d.worst > 1)
+                throw new Error(
+                    `${name}: a step differed from the finger by ${d.worst.toFixed(2)} px`
+                )
+        }
+        if (Math.abs(catching.caught - catching.before) > 2 * HELD)
+            throw new Error(
+                `the catch jumped ${(catching.caught - catching.before).toFixed(2)} px`
+            )
+        return `${s.driver.label}: four drags in a row, each within ${Math.max(down.worst, up.worst, catching.worst).toFixed(2)} px of the finger; detents [${detents.join(', ')}]; a landing in flight caught within ${Math.abs(catching.caught - catching.before).toFixed(2)} px`
     })
 
 /* ────────────────────── Maps, overlapping fingers ────────────────────── */

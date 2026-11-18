@@ -407,8 +407,11 @@ function pressSheet(sheet: HTMLElement, live: SheetLive): SheetPress | null {
                     name = 'medium'
                 live.onDetent(name, velocity)
                 // the flush inside onDetent already moved the sheet; the
-                // release lands there with the finger's velocity
-                live.onLanding?.(name, handle.release({ x: 0, y: velocity }))
+                // release lands there with the finger's velocity. It is
+                // released whether or not anyone observes the landing: an
+                // optional call would skip its argument and keep the hold
+                const landing = handle.release({ x: 0, y: velocity })
+                live.onLanding?.(name, landing)
                 return tops[name] - tops.large
             },
             cancel: () => handle.cancel(),
