@@ -2494,8 +2494,12 @@ export async function MessagesSynthetic(): Promise<string> {
         await sample(mc, 40, () => 0)
         const love = centreOf(q(open2, '[data-menu-item="reaction:love"]'))
         fire('pointermove', list, love.x, love.y)
-        await macrotask()
-        if (!open2.querySelector('[data-highlighted]'))
+        // WebKit dispatches a synthetic pointermove at its next frame (R1)
+        if (
+            !(await untilFrame(
+                () => !!open2.querySelector('[data-highlighted]')
+            ))
+        )
             throw new Error('the second slide did not highlight')
         list.dispatchEvent(
             new PointerEvent('pointercancel', {
@@ -2545,13 +2549,20 @@ export async function MessagesSynthetic(): Promise<string> {
         await sample(mc, 40, () => 0)
         const pin = centreOf(q(open3, '[data-menu-item="reaction:pin"]'))
         fire('pointermove', list, pin.x, pin.y)
-        await macrotask()
-        if (!open3.querySelector('[data-highlighted]'))
+        // WebKit dispatches a synthetic pointermove at its next frame (R1)
+        if (
+            !(await untilFrame(
+                () => !!open3.querySelector('[data-highlighted]')
+            ))
+        )
             throw new Error('the third slide did not highlight')
         const away = backdropPoint(host)
         fire('pointermove', list, away.x, away.y)
-        await macrotask()
-        if (open3.querySelector('[data-highlighted]'))
+        if (
+            !(await untilFrame(
+                () => !open3.querySelector('[data-highlighted]')
+            ))
+        )
             throw new Error('an item is highlighted outside every item')
         fire('pointerup', list, away.x, away.y)
         await microtasks()
