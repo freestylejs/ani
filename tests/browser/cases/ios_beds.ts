@@ -20,6 +20,8 @@ import {
 } from '../../../packages/web/src/components/ios/folder/folder_engine'
 import {
     appSlot,
+    ICON_RADIUS,
+    OPEN_RADIUS,
     openLayout,
 } from '../../../packages/web/src/components/ios/folder/folder_geometry'
 import {
@@ -322,7 +324,7 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
         root: '[data-ios-folder]',
         probe: 'click the folder icon ([data-folder-open]); Escape; open and turn it around after 5 frames; then both under reduced motion',
         assertion:
-            'the folder is drawn on its icon at rest; the click starts the native modal session at once (:modal, focus in the folder) and Escape ends it at once (focus on the icon); every frame the folder is one zoom of its open grid (square, each app at the same fraction of its side, ±0.5 px), no 16 ms step exceeds what its springs can move (a turn mid-flight included), it lands on the open box of the stage and back on its icon; no material is under a backdrop root in any frame; under reduced motion it never zooms: it fades in and out on the open box',
+            'the folder is drawn on its icon at rest; the click starts the native modal session at once (:modal, focus in the folder) and Escape ends it at once (focus on the icon); every frame the folder is one zoom of its open grid (square, each app at the same fraction of its side, ±0.5 px) whose corner keeps its screen radius (the icon’s to the folder’s with the zoom, ±0.5 px), no 16 ms step exceeds what its springs can move (a turn mid-flight included), it lands on the open box of the stage and back on its icon; no material is under a backdrop root in any frame; under reduced motion it never zooms: it fades in and out on the open box',
         render: (clock) =>
             h(IosAppFolder, { clock, items: FOLDER_ITEMS, onSelect: noop }),
         async run(scene, mc) {
@@ -359,6 +361,23 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 if (Math.abs(box.w - box.h) > 0.5)
                     throw new Error(
                         `${label}: the folder is ${box.w.toFixed(2)}×${box.h.toFixed(2)}, not square`
+                    )
+                // the drawn corner: the CSS radius seen through the zoom
+                const progress = Math.min(
+                    1,
+                    Math.max(0, (box.w - home.w) / (open.w - home.w))
+                )
+                const corner =
+                    home.w * ICON_RADIUS +
+                    (open.w * OPEN_RADIUS - home.w * ICON_RADIUS) * progress
+                const drawnCorner =
+                    Number.parseFloat(
+                        getComputedStyle(surface).borderTopLeftRadius
+                    ) *
+                    (box.w / layout.box.size)
+                if (Math.abs(drawnCorner - corner) > 0.5)
+                    throw new Error(
+                        `${label}: the corner is drawn ${drawnCorner.toFixed(2)} px, want ${corner.toFixed(2)}`
                     )
                 icons.forEach((icon, i) => {
                     const f = fractions[i]!
@@ -433,9 +452,16 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             near((await run(70, 'close')).at(-1)!, home, 'closed, on its icon')
             // turned around mid-flight
             await act(() => cell.click())
-            await run(5, 'reopen')
+            const reopening = await run(5, 'reopen')
             await act(() => key(surface, 'Escape'))
-            near((await run(70, 'turned')).at(-1)!, home, 'turned, on its icon')
+            const turned = await run(70, 'turned')
+            // the turn keeps the zoom's speed: the next frame still widens
+            // before the close spring brings it back
+            if (!(turned[1]!.w > reopening.at(-1)!.w))
+                throw new Error(
+                    `turned: the zoom stopped dead (${reopening.at(-1)!.w.toFixed(2)} → ${turned[1]!.w.toFixed(2)} px)`
+                )
+            near(turned.at(-1)!, home, 'turned, on its icon')
             // reduced motion: no zoom, a fade on the open box
             mc.setReducedMotion(true)
             try {
@@ -472,14 +498,14 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             } finally {
                 mc.setReducedMotion(false)
             }
-            return `${expectAnimated(widths, 'folder width')}; one zoom (square, apps in place ±0.5 px) in every frame of the open, the close and a turn after 5 frames; steps ≤ ${worst.toFixed(2)} of ${bound.toFixed(2)} px per frame; the modal session starts and ends with the change; reduced motion fades on the open box`
+            return `${expectAnimated(widths, 'folder width')}; one zoom (square, apps in place ±0.5 px) in every frame of the open, the close and a turn after 5 frames (which carries its speed), the corner at its screen radius; steps ≤ ${worst.toFixed(2)} of ${bound.toFixed(2)} px per frame; the modal session starts and ends with the change; reduced motion fades on the open box`
         },
     },
     'ios-pointer': {
         root: '[data-ios-pointer]',
         probe: 'the real mouse: free over the page, onto the back button, onto the Light tile, onto the name field, then away; a press on the back button',
         assertion:
-            'free, the pointer is drawn at the mouse (±0.5 px) after every move, before any frame; on the back button it morphs into a platter behind it (the button box plus its padding, ±0.5 px at rest) with no 16 ms step beyond its spring; on the Light tile it fades out as the tile rises to ×1.08; on the field it is a 2 px I-beam on the line under the mouse; leaving, it is a circle at the mouse again once the morph settles; a press sinks the back button to ×0.95 and back; the document’s cursor is never written',
+            'free, the pointer is drawn at the mouse (±0.5 px) after every move, before any frame; on the back button it morphs into a platter behind it (the button box plus its padding, ±0.5 px at rest), entered off-centre it starts at the mouse (±0.6 px before any frame) and travels to the platter with no 16 ms step over 35 % of the way; on the Light tile it fades out as the tile rises to ×1.08; on the field it is a 2 px I-beam on the line under the mouse; leaving, it is a circle at the mouse again once the morph settles; a press sinks the back button to ×0.95 and back; the document’s cursor is never written',
         render: (clock) => h(IosPointer, { clock, onPress: noop }),
         async run(scene, mc) {
             const surface = q(scene, '[data-ios-pointer]')
@@ -534,8 +560,37 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 throw new Error('the surface does not hide the system cursor')
             // the back button: a platter behind it
             const b = rect(back)
-            await at(b.x + b.w / 2, b.y + b.h / 2)
-            const widths = await sample(mc, 60, () => centre().w)
+            // entered near its leading edge: the pointer is drawn at the
+            // mouse, then moves on its spring to the platter (no pop)
+            const mouse = {
+                x: Math.round(b.x + 12),
+                y: Math.round(b.y + b.h / 2),
+            }
+            await at(mouse.x, mouse.y)
+            const entered = centre()
+            if (Math.hypot(entered.x - mouse.x, entered.y - mouse.y) > 0.6)
+                throw new Error(
+                    `the morph jumped: the mouse at ${mouse.x}, ${mouse.y}, drawn at ${JSON.stringify(entered)} before a frame`
+                )
+            const distance = Math.hypot(
+                b.x + b.w / 2 - mouse.x,
+                b.y + b.h / 2 - mouse.y
+            )
+            let last = entered
+            let worstMorph = 0
+            const widths = await sample(mc, 60, () => {
+                const now = centre()
+                worstMorph = Math.max(
+                    worstMorph,
+                    Math.hypot(now.x - last.x, now.y - last.y)
+                )
+                last = now
+                return now.w
+            })
+            if (worstMorph > distance * 0.35)
+                throw new Error(
+                    `the morph stepped ${worstMorph.toFixed(1)} px in a frame over ${distance.toFixed(1)} px`
+                )
             const platter = centre()
             expectNear(platter.w, b.w + 20, 0.6, 'platter width')
             expectNear(platter.h, b.h + 12, 0.6, 'platter height')
