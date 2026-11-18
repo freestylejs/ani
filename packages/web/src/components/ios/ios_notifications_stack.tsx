@@ -214,7 +214,9 @@ const CSS = `${BASE_CSS}
 .ani-ios-stack{position:absolute;left:0;right:0;top:190px;bottom:100px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .ani-ios-stack::-webkit-scrollbar{display:none}
 .ani-ios-stack-space{position:relative;margin:0 8px 16px}
-.ani-ios-stack-header{position:absolute;left:4px;right:0;top:0;z-index:1000;display:flex;align-items:center;gap:8px;height:36px;font-size:20px;font-weight:700;letter-spacing:-.3px;opacity:0;will-change:transform,opacity}
+.ani-ios-stack-space:focus{outline:none}
+.ani-ios-stack-header{position:absolute;left:4px;right:0;top:0;z-index:1000;display:flex;align-items:center;gap:8px;height:36px;font-size:20px;font-weight:700;letter-spacing:-.3px;will-change:transform}
+.ani-ios-stack-header>*{opacity:var(--fade,0)}
 .ani-ios-stack-header h2{margin:0;flex:1;min-width:0;font:inherit;white-space:nowrap}
 .ani-ios-stack-pill,.ani-ios-stack-round{border:0;color:#fff;cursor:pointer;background:#ffffff2e;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
 .ani-ios-stack-pill{height:30px;padding:0 13px;border-radius:15px;font-size:14px;font-weight:600}
@@ -233,8 +235,8 @@ const CSS = `${BASE_CSS}
 .ani-ios-notif-cal{display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;height:100%;line-height:1}
 .ani-ios-notif-cal i{font-style:normal;font-size:8px;font-weight:700;color:#ff3b30}
 .ani-ios-notif-cal b{font-size:19px;font-weight:400;color:#000}
-.ani-ios-notif-actions{position:absolute;left:0;right:0;top:0;display:flex;justify-content:flex-end;align-items:stretch;gap:8px;padding:0 2px;transform-origin:50% 0;opacity:0;pointer-events:none}
-.ani-ios-notif-actions button{flex:none;width:74px;border:0;border-radius:22px;color:#fff;font-size:15px;font-weight:600;cursor:pointer;background:#ffffff38;backdrop-filter:blur(28px) saturate(1.6);-webkit-backdrop-filter:blur(28px) saturate(1.6);transform:scale(calc(.7 + .3 * var(--reveal,0)))}
+.ani-ios-notif-actions{position:absolute;left:0;right:0;top:0;display:flex;justify-content:flex-end;align-items:stretch;gap:8px;padding:0 2px;transform-origin:50% 0;pointer-events:none}
+.ani-ios-notif-actions button{flex:none;width:74px;border:0;border-radius:22px;color:#fff;font-size:15px;font-weight:600;cursor:pointer;background:#ffffff38;backdrop-filter:blur(28px) saturate(1.6);-webkit-backdrop-filter:blur(28px) saturate(1.6);opacity:var(--fade,0);transform:scale(calc(.7 + .3 * var(--reveal,0)))}
 .ani-ios-notif-actions[data-open="true"]{pointer-events:auto}
 .ani-ios-stack-restore{position:absolute;left:50%;top:8px;transform:translateX(-50%);border:0;height:34px;padding:0 16px;border-radius:17px;color:#fff;font-size:15px;font-weight:600;cursor:pointer;background:#ffffff2e;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);white-space:nowrap}
 `
@@ -481,6 +483,7 @@ export function IosNotificationsStack({
                     )
                     latest.current.onClear?.(ids)
                 },
+                onReachable: () => rescueFocus(),
             }),
         [clock]
     )
@@ -513,18 +516,44 @@ export function IosNotificationsStack({
         syncOpen()
     }, [engine, order, expanded])
 
-    // Focus inside the header moves to the front card when the list collapses.
-    const wasExpanded = useRef(expanded)
-    useCommitEffect(() => {
-        if (wasExpanded.current && !expanded) {
-            const active = document.activeElement
-            if (active && header.current?.contains(active))
-                root.current
-                    ?.querySelector<HTMLElement>('[data-notification] button')
-                    ?.focus({ preventScroll: true })
-        }
-        wasExpanded.current = expanded
-    }, [expanded])
+    /**
+     * A focus inside what just stopped taking input (a cleared card or its
+     * actions, a rear card the stack collapsed over, the hidden header) moves
+     * to the nearest card still reachable: the next one, else the one before;
+     * with none left, to Restore, or to the list itself until Restore shows
+     * (and from Restore, once it restored them, to the front card). A focus
+     * anywhere else is never taken.
+     */
+    function rescueFocus() {
+        const lock = root.current
+        const list = space.current
+        const active = document.activeElement
+        if (!lock || !list || !(active instanceof HTMLElement)) return
+        if (!lock.contains(active)) return
+        if (active !== list && !active.closest('[inert], [hidden]')) return
+        const owner =
+            active.closest<HTMLElement>('[data-notification]')?.dataset
+                .notification ??
+            active.closest<HTMLElement>('[data-notification-actions]')?.dataset
+                .notificationActions
+        const cards = [
+            ...list.querySelectorAll<HTMLElement>('[data-notification]'),
+        ]
+        const at = cards.findIndex(
+            (card) => card.dataset.notification === owner
+        )
+        const reachable = (card: HTMLElement) => !card.hasAttribute('inert')
+        const next =
+            cards.slice(at + 1).find(reachable) ??
+            cards.slice(0, Math.max(0, at)).reverse().find(reachable)
+        const target =
+            next?.querySelector<HTMLElement>('.ani-ios-notif-hit') ??
+            list.querySelector<HTMLElement>(
+                '[data-stack-restore]:not([hidden])'
+            ) ??
+            list
+        if (target !== active) target.focus({ preventScroll: true })
+    }
 
     const restore = useFollow(
         { opacity: items.length ? 0 : 1 },
@@ -584,6 +613,7 @@ export function IosNotificationsStack({
                             className="ani-ios-stack-space"
                             role="list"
                             aria-label={title}
+                            tabIndex={-1}
                         >
                             <div
                                 ref={header}

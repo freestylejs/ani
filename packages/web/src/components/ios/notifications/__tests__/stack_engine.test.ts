@@ -52,6 +52,11 @@ function drawn(id: string) {
     return { x: Number(m[1]), y: Number(m[2]), scale: Number(m[3]) }
 }
 const opacity = (el: HTMLElement) => Number(el.style.opacity || 0)
+/** The fade a row hands its materials (they apply it to themselves). */
+const fade = (el: HTMLElement) => {
+    expect(el.style.opacity).toBe('')
+    return Number(el.style.getPropertyValue('--fade') || 0)
+}
 
 /** Steps 120 Hz frames for `seconds`, sampling after each. */
 function run<T>(seconds: number, sample: () => T = () => undefined as T): T[] {
@@ -128,7 +133,8 @@ describe('StackEngine layout', () => {
             expect(pose(id)).toMatchObject({ scale: 1, content: 1, glass: 1 })
             expect(elements.get(id)!.card.hasAttribute('inert')).toBe(false)
         })
-        expect(Number(header.style.opacity)).toBe(1)
+        expect(Number(header.style.getPropertyValue('--fade'))).toBe(1)
+        expect(header.style.opacity).toBe('')
         expect(header.style.pointerEvents).toBe('auto')
         expect(manual.clock.size).toBe(0)
     })
@@ -196,12 +202,12 @@ describe('StackEngine swipe', () => {
         engine.grab('b')
         engine.drag('b', -100)
         const actions = elements.get('b')!.actions
-        expect(opacity(actions)).toBeCloseTo(100 / STACK.actions, 2)
+        expect(fade(actions)).toBeCloseTo(100 / STACK.actions, 2)
         engine.release('b', 0)
         run(1)
         expect(pose('b').x).toBeCloseTo(-STACK.actions, 1)
         expect(engine.isOpen('b')).toBe(true)
-        expect(opacity(actions)).toBe(1)
+        expect(fade(actions)).toBe(1)
         // Taking another card closes the open one.
         engine.grab('c')
         engine.release('c', 0)
@@ -266,7 +272,8 @@ describe('StackEngine swipe', () => {
         expect(pose('e').x).toBeGreaterThanOrEqual(0)
         run(2)
         expect(cleared.flat().sort()).toEqual(IDS)
-        expect(Number(header.style.opacity)).toBe(0)
+        expect(Number(header.style.getPropertyValue('--fade'))).toBe(0)
+        expect(header.style.opacity).toBe('')
         expect(header.hasAttribute('inert')).toBe(true)
     })
 })

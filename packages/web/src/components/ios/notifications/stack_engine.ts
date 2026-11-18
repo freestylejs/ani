@@ -24,9 +24,11 @@ import {
  * Each card is a set of closed-form spring channels: its place in the stack
  * or list (`y`, `scale`), its swipe (`x`), and three opacities on three
  * different elements: the material (`glass`), the tint over it (`dim`) and the
- * text (`content`). No opacity is ever written on an ancestor of the
+ * text (`content`). No opacity is ever written on an ancestor of a
  * material, so its `backdrop-filter` keeps blurring the wallpaper (an ancestor
- * with opacity below 1 would become its backdrop root). A swipe follows the
+ * with opacity below 1 would become its backdrop root): the header and the
+ * actions row fade through `--fade`, which each of their materials and texts
+ * applies to itself. A swipe follows the
  * finger 1:1 from where the drag began, and its release lands on what the
  * projected rest decides, from the release velocity: the actions, closed, or
  * cleared (the card flies off with that velocity and the cards below close
@@ -56,6 +58,11 @@ export interface StackEngineOptions {
     readonly clock: Clock
     /** Cards that finished flying off; their DOM may go. Called from a frame. */
     readonly onCleared: (ids: readonly string[]) => void
+    /**
+     * Which cards (and whether the header) take input just changed: what
+     * left is `inert` now. The owner moves a focus that was inside it.
+     */
+    readonly onReachable?: () => void
 }
 
 const LAYOUT: SpringConfig = { response: 0.42, dampingFraction: 0.86 }
@@ -161,11 +168,14 @@ class Card {
         const actions = `translate3d(0,${y.toFixed(2)}px,0) scale(${s.toFixed(4)})`
         if (actions !== this.written.actions)
             e.actions.style.transform = this.written.actions = actions
+        // Each action button is a material: it takes the fade as its own
+        // opacity (`--fade`), never from the row it sits in.
         const shown = this.clearing
             ? '0'
             : (reveal * this.glass.valueAt(time)).toFixed(3)
         if (shown !== this.written.actionsOpacity) {
-            e.actions.style.opacity = this.written.actionsOpacity = shown
+            this.written.actionsOpacity = shown
+            e.actions.style.setProperty('--fade', shown)
             e.actions.style.setProperty('--reveal', reveal.toFixed(3))
         }
     }
@@ -201,7 +211,9 @@ export class StackEngine extends ClockDriven {
 
     attach(surface: StackSurface | null) {
         this.surface = surface
-        if (surface) this.draw(this.now)
+        if (!surface) return
+        this.writeHeaderAccess()
+        this.draw(this.now)
     }
 
     register(id: string, elements: CardElements) {
@@ -341,13 +353,17 @@ export class StackEngine extends ClockDriven {
             const interactive =
                 !card.clearing && (expanded || card === placed[0])
             style.pointerEvents = interactive ? 'auto' : 'none'
+            // The card and the actions behind it take input together.
             card.elements.card.toggleAttribute('inert', !interactive)
+            card.elements.actions.toggleAttribute('inert', !interactive)
         })
         const shown = expanded && placed.length > 0 ? 1 : 0
         if (shown !== this.header.target || options.instant)
             this.header.set(shown, time, go(FADE, shown ? 0.05 : 0))
+        this.writeHeaderAccess()
         this.draw(time)
         this.wake()
+        this.options.onReachable?.()
     }
 
     /* ───────────────────────── swipe ───────────────────────── */
@@ -460,14 +476,23 @@ export class StackEngine extends ClockDriven {
         if (header !== this.writtenHeader) {
             this.writtenHeader = header
             const style = this.surface.header.style
-            style.opacity = h.toFixed(3)
+            // The title and each (material) button take the fade as their own
+            // opacity: the header row itself is never translucent.
+            style.setProperty('--fade', h.toFixed(3))
             style.transform = `translate3d(0,${((1 - h) * -8).toFixed(2)}px,0)`
-            // Above the cards (an arriving card drops in across it), and out
-            // of the way of the front card while hidden.
-            const hidden = this.header.target === 0
-            style.pointerEvents = hidden ? 'none' : 'auto'
-            this.surface.header.toggleAttribute('inert', hidden)
         }
+    }
+
+    /**
+     * The header sits above the cards (an arriving card drops in across it):
+     * while it is going or gone it takes no input, from the change on.
+     */
+    private writeHeaderAccess() {
+        const header = this.surface?.header
+        if (!header) return
+        const hidden = this.header.target === 0
+        header.style.pointerEvents = hidden ? 'none' : 'auto'
+        header.toggleAttribute('inert', hidden)
     }
 
     /* ───────────────────────── helpers ───────────────────────── */

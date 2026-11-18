@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, type ReactNode, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../core/src/testing/index'
 import {
     pointerEvent,
@@ -274,4 +274,129 @@ it('Clear All sweeps everything away; Restore brings the notifications back', as
     expect(q('[data-stack-restore]').hidden).toBe(true)
     await render(null)
     expect(mc.clock.size).toBe(0)
+})
+
+describe('focus follows what is still reachable (J-005)', () => {
+    const hit = (id: string) =>
+        q(`[data-notification="${id}"] .ani-ios-notif-hit`)
+    const focused = () => document.activeElement
+    async function open(mc: ReturnType<typeof createManualClock>) {
+        await render(
+            <IosNotificationsStack clock={mc.clock} defaultExpanded={true} />
+        )
+        await frames(mc, 150)
+    }
+
+    it('Delete on a card hands focus to the next card, at once', async () => {
+        const mc = createManualClock()
+        await open(mc)
+        hit('calendar').focus()
+        await key(hit('calendar'), 'Delete')
+        expect(card('calendar').hasAttribute('inert')).toBe(true)
+        expect(focused()).toBe(hit('mail'))
+        await frames(mc, 150)
+        expect(ids()).not.toContain('calendar')
+        expect(focused()).toBe(hit('mail'))
+    })
+
+    it('the last card of the list hands it to the one before', async () => {
+        const mc = createManualClock()
+        await open(mc)
+        hit('weather').focus()
+        await key(hit('weather'), 'Delete')
+        expect(focused()).toBe(hit('fitness'))
+    })
+
+    it('Clear in the actions hands it to the next card; the actions go inert with their card', async () => {
+        const mc = createManualClock()
+        await open(mc)
+        await key(hit('mail'), 'ArrowLeft')
+        const clear = q('[data-notification-clear="mail"]')
+        clear.focus()
+        await act(async () => clear.click())
+        expect(
+            q('[data-notification-actions="mail"]').hasAttribute('inert')
+        ).toBe(true)
+        expect(focused()).toBe(hit('fitness'))
+    })
+
+    it('Clear All: the list holds it while they fly; Restore takes it, and hands it to the front card once they are back', async () => {
+        const mc = createManualClock()
+        await open(mc)
+        const all = q('[data-stack-clear]')
+        all.focus()
+        await act(async () => all.click())
+        expect(q('[data-stack-header]').hasAttribute('inert')).toBe(true)
+        expect(focused()).toBe(q('[data-stack-root] [role="list"]'))
+        await frames(mc, 300)
+        expect(ids()).toHaveLength(0)
+        expect(focused()).toBe(q('[data-stack-restore]'))
+        await act(async () => q('[data-stack-restore]').click())
+        expect(focused()).toBe(hit('messages'))
+    })
+
+    it('removing the only notification hands focus to Restore', async () => {
+        const mc = createManualClock()
+        const only = [
+            { id: 'one', app: 'Messages', title: 'Mina', body: 'On my way' },
+        ]
+        await render(<IosNotificationsStack clock={mc.clock} items={only} />)
+        await frames(mc, 30)
+        hit('one').focus()
+        await key(hit('one'), 'Delete')
+        expect(focused()).toBe(q('[data-stack-root] [role="list"]'))
+        await frames(mc, 150)
+        expect(focused()).toBe(q('[data-stack-restore]'))
+    })
+
+    it.each([
+        ['a rear card', false],
+        ['a rear card’s actions', true],
+    ])('collapsing over %s hands focus to the front card', async (_, actions) => {
+        const mc = createManualClock()
+        await open(mc)
+        if (actions) {
+            await key(hit('mail'), 'ArrowLeft')
+            const options = q('[data-notification-options="mail"]')
+            options.focus()
+            // The first Escape closes the actions, the second collapses.
+            await key(options, 'Escape')
+            await key(options, 'Escape')
+        } else {
+            hit('mail').focus()
+            await key(hit('mail'), 'Escape')
+        }
+        expect(expanded()).toBe(false)
+        expect(card('mail').hasAttribute('inert')).toBe(true)
+        expect(focused()).toBe(hit('messages'))
+    })
+
+    it('Show less hands focus from the hidden header to the front card', async () => {
+        const mc = createManualClock()
+        await open(mc)
+        const less = q('[data-stack-collapse]')
+        less.focus()
+        await act(async () => less.click())
+        expect(focused()).toBe(hit('messages'))
+    })
+
+    it('a focus outside the stack is never taken', async () => {
+        const mc = createManualClock()
+        const outside = document.createElement('button')
+        document.body.append(outside)
+        await open(mc)
+        outside.focus()
+        // A flick clears calendar while the keyboard is elsewhere.
+        const target = card('calendar')
+        await pointer(target, 'pointerdown', 300, 200, 1000)
+        await pointer(target, 'pointermove', 280, 200, 1016)
+        await pointer(target, 'pointermove', 60, 200, 1050)
+        await pointer(target, 'pointerup', 40, 200, 1066)
+        expect(target.hasAttribute('inert')).toBe(true)
+        await key(q('[data-stack-root]'), 'Escape')
+        await frames(mc, 150)
+        expect(ids()).not.toContain('calendar')
+        expect(focused()).toBe(outside)
+        outside.remove()
+    })
 })
