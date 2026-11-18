@@ -3102,9 +3102,13 @@ export async function MessagesTouch(): Promise<string> {
  */
 /**
  * A-RJ-002 on the product: two stacks with the same item ids. A focus in
- * stack B's open actions stays there while stack A expands and collapses
- * (at once and settled); B's own Escape still hands it to B's card.
+ * stack B's open actions (Options, then Clear) stays there while stack A
+ * expands and collapses, closes actions of its own, reorders and drops the
+ * shared id (at once and settled); B's own Escape still hands it to B's card.
  */
+const TWIN_ITEMS = ['messages', 'calendar', 'mail', 'fitness', 'weather'].map(
+    (id) => ({ id, app: id, title: `${id} in A`, body: 'A', time: 'now' })
+)
 export async function NotificationsTwoStacks(): Promise<string> {
     injectLabCss()
     const logs = captureLogs()
@@ -3112,7 +3116,7 @@ export async function NotificationsTwoStacks(): Promise<string> {
     const host = document.createElement('div')
     document.body.append(host)
     const root = createRoot(host)
-    const scene = (expandedA: boolean) =>
+    const scene = (expandedA: boolean, itemsA = TWIN_ITEMS) =>
         h(
             StrictMode,
             null,
@@ -3122,6 +3126,7 @@ export async function NotificationsTwoStacks(): Promise<string> {
                 h(IosNotificationsStack, {
                     clock: mc.clock,
                     expanded: expandedA,
+                    items: itemsA,
                 })
             ),
             h(
@@ -3158,7 +3163,53 @@ export async function NotificationsTwoStacks(): Promise<string> {
                     `A ${expandedA ? 'expanded' : 'collapsed'}, settled: the focus is on ${describeFocus()}`
                 )
         }
-        await act(() => key(options, 'Escape'))
+        // A opens actions of its own; the focus is then put on B's Clear
+        flushSync(() => root.render(scene(true)))
+        await sample(mc, 60, () => 0)
+        const a = q(host, '[data-stack-a]')
+        const hitA = q(a, '[data-notification="calendar"] .ani-ios-notif-hit')
+        await act(() => key(hitA, 'ArrowLeft'))
+        await sample(mc, 60, () => 0)
+        q(a, '[data-notification-options="calendar"]')
+        const clear = q(b, '[data-notification-clear="calendar"]')
+        clear.focus()
+        if (document.activeElement !== clear)
+            throw new Error('B’s Clear did not take the focus')
+        const steps: [string, () => void][] = [
+            // collapsing closes A's open actions
+            [
+                'A collapsing over its open actions',
+                () => root.render(scene(false)),
+            ],
+            [
+                'A reordered',
+                () => root.render(scene(true, [...TWIN_ITEMS].reverse())),
+            ],
+            [
+                'A dropping the shared id',
+                () =>
+                    root.render(
+                        scene(
+                            true,
+                            TWIN_ITEMS.filter((item) => item.id !== 'calendar')
+                        )
+                    ),
+            ],
+        ]
+        for (const [label, change] of steps) {
+            flushSync(change)
+            await microtasks()
+            if (document.activeElement !== clear)
+                throw new Error(
+                    `${label}: the focus left B’s Clear for ${describeFocus()}`
+                )
+            await sample(mc, 90, () => 0)
+            if (document.activeElement !== clear)
+                throw new Error(
+                    `${label}, settled: the focus is on ${describeFocus()}`
+                )
+        }
+        await act(() => key(clear, 'Escape'))
         if (document.activeElement !== hit)
             throw new Error(`B’s Escape: the focus is on ${describeFocus()}`)
         await sample(mc, 60, () => 0)
@@ -3167,7 +3218,7 @@ export async function NotificationsTwoStacks(): Promise<string> {
         await macrotask()
         logs.restore()
         const logged = expectLogs('notifications-stack', logs.logged, undefined)
-        return `A expanding and collapsing (at once and settled) never takes the focus in B’s open actions; B’s Escape hands it to B’s card; ${logged}`
+        return `A expanding, collapsing over its own open actions, reordering and dropping the shared id (at once and settled) never takes the focus in B’s open actions (Options, Clear); B’s Escape hands it to B’s card; ${logged}`
     } finally {
         logs.restore()
         host.remove()
