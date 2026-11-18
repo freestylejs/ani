@@ -19,7 +19,10 @@ import {
     IosAppFolder,
 } from '../../../packages/web/src/components/ios/ios_app_folder'
 import { IosAppStore } from '../../../packages/web/src/components/ios/ios_app_store'
-import { IosDynamicIsland } from '../../../packages/web/src/components/ios/ios_dynamic_island'
+import {
+    IosDynamicIsland,
+    type IosDynamicIslandActivity,
+} from '../../../packages/web/src/components/ios/ios_dynamic_island'
 import { IosExposureSlider } from '../../../packages/web/src/components/ios/ios_exposure_slider'
 import { IosMailInbox } from '../../../packages/web/src/components/ios/ios_mail_inbox'
 import { IosMapsSheet } from '../../../packages/web/src/components/ios/ios_maps_sheet'
@@ -485,7 +488,7 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
         root: '[data-ios-lock]',
         probe: 'click the front notification ([data-stack-expand]); ArrowLeft then Delete on the second card',
         assertion:
-            'collapsed: the rear materials are clipped to what the card in front leaves; expanded: data-expanded="true", the list spreads on the manual clock without overlap; in no frame of the expansion, the actions reveal or the fly-off is any `backdrop-filter` material (cards, header buttons, action buttons, controls) under an ancestor that is a backdrop root (opacity < 1, a filter, or `will-change` of either); ArrowLeft rests the card on its actions; Delete on the focused card flies it off while the cards below close up in the same frames, then it leaves the DOM and the focus is on the next card (not the page); Escape on a focused rear card collapses the stack and the focus is on the front card',
+            'collapsed: the rear materials are clipped to what the card in front leaves; expanded: data-expanded="true", the list spreads on the manual clock without overlap; in no frame of the expansion, the actions reveal or the fly-off is any `backdrop-filter` material (cards, header buttons, action buttons, controls) under an ancestor that is a backdrop root (opacity < 1, a filter, or `will-change` of either); ArrowLeft rests the card on its actions; Delete on the focused card flies it off while the cards below close up in the same frames, then it leaves the DOM and the focus is on the next card (not the page); Escape on a focused rear card collapses the stack and the focus is on the front card; the header\u2019s Show less makes the header inert before its next frame and gives the focus to the front card; the actions\u2019 Clear makes the actions inert at once and gives the focus to the next card; Delete on the last card gives it to the card before; Clear All makes the header inert, the list holds the focus while the cards fly, Restore takes it once the list is empty, and the front card once Restore has brought them back; the material scan runs every frame of the settles, collapses, Clear All and Restore as well',
         render: (clock) => h(IosNotificationsStack, { clock }),
         async run(scene, mc) {
             const cards = () => [
@@ -499,6 +502,10 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 void rooted.push(
                     ...backdropRooted(scene).map((m) => `${label}: ${m}`)
                 )
+            const scan = (label: string) => {
+                scanMaterials(label)
+                return 0
+            }
             const materialsClear = () => {
                 if (rooted.length)
                     throw new Error(
@@ -591,7 +598,8 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 throw new Error(
                     `the card below waited for the flight: ${rises.map((v) => v.toFixed(1)).join(', ')}`
                 )
-            await sample(mc, 120, () => 0)
+            await sample(mc, 120, () => scan('settle'))
+            materialsClear()
             if (scene.contains(second))
                 throw new Error('the cleared card is still in the DOM')
             // The focus went on to the card below, not to the page (the
@@ -605,7 +613,8 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             const rearHit = q(items[3]!, '.ani-ios-notif-hit')
             rearHit.focus()
             await act(() => key(rearHit, 'Escape'))
-            await sample(mc, 60, () => 0)
+            await sample(mc, 60, () => scan('collapse'))
+            materialsClear()
             expectState(
                 q(scene, '[data-stack-root]').getAttribute('data-expanded'),
                 'false',
@@ -616,7 +625,105 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 throw new Error(
                     `after the collapse the focus is on ${describeFocus()}, not the front card`
                 )
-            return `${spread}; ${opened}; close-up from frame ${overlapFrame} while flying; focus handed to the next card on Delete and to the front card on collapse`
+            const hitOf = (card: HTMLElement) => q(card, '.ani-ios-notif-hit')
+            const focusIs = (want: Element, label: string) => {
+                if (document.activeElement !== want)
+                    throw new Error(
+                        `${label}: the focus is on ${describeFocus()}`
+                    )
+            }
+            const header = q(scene, '[data-stack-header]')
+            const expand = async (label: string) => {
+                await act(() => q(scene, '[data-stack-expand]').click())
+                await sample(mc, 150, () => scan(label))
+                materialsClear()
+            }
+            // The header's Show less: from the change on, before any frame,
+            // the going header takes no input and the front card has the focus.
+            await expand('expanding again')
+            // the open header takes input (it is not left inert from the collapse)
+            if (
+                header.hasAttribute('inert') ||
+                getComputedStyle(header).pointerEvents === 'none'
+            )
+                throw new Error('the open header takes no input')
+            const showLess = q(scene, '[data-stack-collapse]')
+            showLess.focus()
+            focusIs(showLess, 'Show less, focused')
+            await act(() => showLess.click())
+            expectState(
+                q(scene, '[data-stack-root]').getAttribute('data-expanded'),
+                'false',
+                'collapsed by Show less'
+            )
+            if (!header.hasAttribute('inert'))
+                throw new Error(
+                    'Show less: the going header takes input until its next frame'
+                )
+            focusIs(hitOf(cards()[0]!), 'Show less, at once')
+            await sample(mc, 60, () => scan('header collapse'))
+            materialsClear()
+            // Clear in a card's actions: the actions go inert with the card at
+            // once and the next card has the focus, through the flight.
+            await expand('expanding for the actions')
+            const listed = cards()
+            const cleared = listed[1]!
+            const next = listed[2]!
+            const clearedId = cleared.dataset.notification!
+            await act(() => key(hitOf(cleared), 'ArrowLeft'))
+            await sample(mc, 90, () => scan('actions again'))
+            const clear = q(scene, `[data-notification-clear="${clearedId}"]`)
+            clear.focus()
+            await act(() => clear.click())
+            if (
+                !q(
+                    scene,
+                    `[data-notification-actions="${clearedId}"]`
+                ).hasAttribute('inert')
+            )
+                throw new Error(
+                    'the actions\u2019 Clear: the cleared card\u2019s actions still take input'
+                )
+            focusIs(hitOf(next), 'the actions\u2019 Clear, at once')
+            await sample(mc, 120, () => scan('actions clear'))
+            materialsClear()
+            if (scene.contains(cleared))
+                throw new Error(
+                    'the card cleared by its actions is still in the DOM'
+                )
+            focusIs(hitOf(next), 'the actions\u2019 Clear, landed')
+            // The last card of the list: the one before takes the focus.
+            const remaining = cards()
+            const lastCard = remaining.at(-1)!
+            const before = remaining.at(-2)!
+            await act(() => key(hitOf(lastCard), 'Delete'))
+            focusIs(hitOf(before), 'Delete on the last card')
+            await sample(mc, 120, () => scan('last clear'))
+            materialsClear()
+            // Clear All: the going header and its button take no input, the
+            // list holds the focus while the cards fly, Restore takes it when
+            // the list is empty, and the front card once they are back.
+            const all = q(scene, '[data-stack-clear]')
+            all.focus()
+            focusIs(all, 'Clear All, focused')
+            await act(() => all.click())
+            if (!header.hasAttribute('inert'))
+                throw new Error('Clear All: the going header takes input')
+            const holder = q(scene, '[data-stack-root] [role="list"]')
+            focusIs(holder, 'Clear All, at once')
+            await sample(mc, 300, () => scan('clear all'))
+            materialsClear()
+            if (cards().length)
+                throw new Error(`Clear All left ${cards().length} cards`)
+            const restore = q(scene, '[data-stack-restore]')
+            focusIs(restore, 'Clear All, the list empty')
+            await act(() => restore.click())
+            await sample(mc, 150, () => scan('restore'))
+            materialsClear()
+            if (cards().length === 0)
+                throw new Error('Restore brought no notification back')
+            focusIs(hitOf(cards()[0]!), 'Restore, the cards back')
+            return `${spread}; ${opened}; close-up from frame ${overlapFrame} while flying; no material under a backdrop root in any frame of the expansions, actions, fly-offs, settles, collapses (Escape, Show less), Clear All and Restore; focus handed to the next card on Delete and on the actions\u2019 Clear (the actions inert at once), to the card before from the last card, to the front card on collapse and on Show less (the header inert at once), to the list on Clear All, Restore when empty, and the front card once restored`
         },
     },
     'carousel-ios-exposure-slider': {
@@ -1204,6 +1311,7 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 return rect(pill).h
             })
             covered(coverage, 'expand')
+            const expandedBox = rect(pill)
             if (Number(getComputedStyle(status).opacity) > 0.02)
                 throw new Error('the status bar shows under the open island')
             atRest('expanded')
@@ -1254,8 +1362,35 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 throw new Error('the status bar did not come back')
             atRest('collapsed')
             const corner = await islandPressCorner(scene, mc)
+            // back to compact Now Playing for the handoffs below
+            await act(() =>
+                key(q(scene, '[data-island-control="play"]'), 'Escape')
+            )
+            await sample(mc, 120, () => 0)
+            // J-001: the incoming-call alert collapses into the call (accept):
+            // every frame shows some content
+            await act(() => q(scene, '[data-island-control="call"]').click())
+            await sample(mc, 120, () => 0)
+            await act(() => q(scene, '[data-island-control="accept"]').click())
+            const alert = covered(
+                await sample(mc, 150, shown),
+                'alert collapse'
+            )
+            // an interrupted handoff: timer, then the alert three frames later,
+            // before the first change has finished
+            await act(() => q(scene, '[data-island-control="music"]').click())
+            await sample(mc, 120, () => 0)
+            await act(() => q(scene, '[data-island-control="timer"]').click())
+            const interrupted = await sample(mc, 3, shown)
+            await act(() => q(scene, '[data-island-control="call"]').click())
+            interrupted.push(...(await sample(mc, 150, shown)))
+            const handoff = covered(interrupted, 'interrupted handoff')
+            // back to the call's end, then the split's capsule
+            await act(() => q(scene, '[data-island-control="decline"]').click())
+            await sample(mc, 120, () => 0)
+            const capsule = await islandCapsulePress(scene, mc, expandedBox)
             const phase = await islandEqualizerPhase()
-            return `${expectAnimated(widths, 'compact width')}; ${expectAnimated(closing, 'collapse height')}; ${corner}; ${phase}`
+            return `${expectAnimated(widths, 'compact width')}; ${expectAnimated(closing, 'collapse height')}; ${corner}; alert collapse ≥ ${alert.toFixed(3)}, interrupted handoff ≥ ${handoff.toFixed(3)}; ${capsule}; ${phase}`
         },
     },
 }
@@ -1370,11 +1505,242 @@ async function islandEqualizerPhase(): Promise<string> {
             throw new Error(
                 `the expanded equalizer is ${worst.toFixed(0)} ms out of phase with the compact one`
             )
-        return `equalizer phase across layers within ${worst.toFixed(1)} ms`
+        const split = await equalizerScenario('split', async (scope) => {
+            flushSync(() =>
+                q<HTMLButtonElement>(scope, '[data-island-bubble-hit]').click()
+            )
+        })
+        const paused = await equalizerScenario(
+            'music-expanded',
+            async (scope) => {
+                // a pause holds the time played; the layer that mounts
+                // after the resume starts from it
+                const play = () =>
+                    flushSync(() =>
+                        q<HTMLButtonElement>(
+                            scope,
+                            '[data-island-control="play"]'
+                        ).click()
+                    )
+                play()
+                await new Promise((resolve) => setTimeout(resolve, 400))
+                play()
+                await new Promise((resolve) => setTimeout(resolve, 300))
+                flushSync(() =>
+                    q(scope, '[data-island-control="play"]').dispatchEvent(
+                        new KeyboardEvent('keydown', {
+                            key: 'Escape',
+                            bubbles: true,
+                            cancelable: true,
+                        })
+                    )
+                )
+            }
+        )
+        return `equalizer phase across layers within ${worst.toFixed(1)} ms; split capsule → expanded within ${split.toFixed(1)} ms; across a 400 ms pause, resume and remount within ${paused.toFixed(1)} ms`
     } finally {
         root.unmount()
         host.remove()
     }
+}
+
+/**
+ * The island mounted at `from` on the real clock: after `change` (which
+ * mounts a new music layer while another is still drawn), the two layers'
+ * equalizer bars must run in one phase (each bar's active time, its
+ * animation time less its seeded negative delay, agrees modulo its period).
+ * Returns the worst disagreement (ms); fails past 40 ms.
+ */
+async function equalizerScenario(
+    from: IosDynamicIslandActivity,
+    change: (scope: HTMLElement) => Promise<void>
+): Promise<number> {
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    try {
+        flushSync(() =>
+            root.render(
+                h(IosDynamicIsland, {
+                    defaultActivity: from,
+                    onActivityChange: noop,
+                })
+            )
+        )
+        await new Promise((resolve) => setTimeout(resolve, 700))
+        await change(host)
+        for (let i = 0; i < 3; i++)
+            await new Promise((resolve) => requestAnimationFrame(resolve))
+        const layers = [
+            ...host.querySelectorAll<HTMLElement>('[data-layer^="music."]'),
+        ].filter((layer) => layer.querySelector('.ani-island-eq'))
+        if (layers.length !== 2)
+            throw new Error(
+                `${from}: ${layers.length} music layers with an equalizer (${layers.map((l) => l.dataset.layer).join(', ')})`
+            )
+        const bars = (layer: HTMLElement) =>
+            [...layer.querySelectorAll<HTMLElement>('.ani-island-eq i')].map(
+                (bar) => {
+                    const [animation] = bar.getAnimations()
+                    if (!animation)
+                        throw new Error(
+                            `${layer.dataset.layer}: a bar is not animated`
+                        )
+                    const timing = animation.effect!.getTiming()
+                    return {
+                        time:
+                            Number(animation.currentTime) -
+                            Number(timing.delay ?? 0),
+                        period: Number(timing.duration),
+                    }
+                }
+            )
+        const [a, b] = layers.map(bars) as [
+            ReturnType<typeof bars>,
+            ReturnType<typeof bars>,
+        ]
+        let worst = 0
+        b.forEach((bar, i) => {
+            const d =
+                (((bar.time - a[i]!.time) % bar.period) + bar.period) %
+                bar.period
+            worst = Math.max(worst, Math.min(d, bar.period - d))
+        })
+        if (worst > 40)
+            throw new Error(
+                `${from}: the new music layer's equalizer is ${worst.toFixed(0)} ms out of phase (${layers.map((l) => l.dataset.layer).join(' vs ')})`
+            )
+        return worst
+    } finally {
+        root.unmount()
+        host.remove()
+    }
+}
+
+/**
+ * J-007: the split's detached capsule (Now Playing) pressed and held past the
+ * decision (0.1 s) and lifted at 0.15 s: it is the capsule that swells (not
+ * the pill), the decided press expands the island at 0.216 s, merging the
+ * capsule into it, and the outline lands on the geometry the pill's own
+ * expansion drew; no 2 ms step of the outline's width or height exceeds what
+ * its springs can move.
+ */
+async function islandCapsulePress(
+    scene: HTMLElement,
+    mc: ManualClock,
+    expanded: Box
+): Promise<string> {
+    const DT = 2
+    await act(() => q(scene, '[data-island-control="split"]').click())
+    await sample(mc, 150, () => 0)
+    expectState(
+        q(scene, '[data-ios-island]').getAttribute('data-activity'),
+        'split',
+        'before the capsule press'
+    )
+    const pill = q(scene, '[data-island-pill]')
+    const bubble = q(scene, '[data-island-bubble]')
+    const hit = q(scene, '[data-island-bubble-hit]')
+    Object.assign(hit, {
+        setPointerCapture: () => undefined,
+        releasePointerCapture: () => undefined,
+        hasPointerCapture: () => false,
+    })
+    const fire = (type: 'pointerdown' | 'pointerup') => {
+        const box = hit.getBoundingClientRect()
+        hit.dispatchEvent(
+            new PointerEvent(type, {
+                pointerId: 62,
+                pointerType: 'touch',
+                isPrimary: true,
+                button: 0,
+                buttons: type === 'pointerup' ? 0 : 1,
+                clientX: box.left + box.width / 2,
+                clientY: box.top + box.height / 2,
+                bubbles: true,
+                cancelable: true,
+                composed: true,
+            })
+        )
+    }
+    const pillRest = rect(pill)
+    const bubbleRest = rect(bubble)
+    const boxes: Box[] = []
+    let bubbleMax = 0
+    let pillMax = 0
+    // what is drawn: the pill, the capsule and the neck between them
+    const neck = q(scene, '[data-island-neck]')
+    const drawnBox = (): Box => {
+        const parts = [pill, bubble, neck]
+            .map(rect)
+            .filter((b) => b.w > 0 && b.h > 0)
+        const x = Math.min(...parts.map((b) => b.x))
+        const y = Math.min(...parts.map((b) => b.y))
+        return {
+            x,
+            y,
+            w: Math.max(...parts.map((b) => b.x + b.w)) - x,
+            h: Math.max(...parts.map((b) => b.y + b.h)) - y,
+        }
+    }
+    const step = async () => {
+        mc.frame(DT)
+        await microtasks()
+        await macrotask()
+        boxes.push(drawnBox())
+    }
+    await act(() => fire('pointerdown'))
+    for (let t = 0; t < 90; t += DT) {
+        await step()
+        bubbleMax = Math.max(bubbleMax, rect(bubble).w - bubbleRest.w)
+        pillMax = Math.max(pillMax, Math.abs(rect(pill).w - pillRest.w))
+    }
+    for (let t = 90; t < 150; t += DT) await step()
+    await act(() => fire('pointerup'))
+    for (let t = 150; t < 1600; t += DT) await step()
+    expectState(
+        q(scene, '[data-ios-island]').getAttribute('data-activity'),
+        'music-expanded',
+        'after the capsule long press'
+    )
+    // the press is the capsule's: it swells, the pill does not move
+    if (!(bubbleMax > 0.2))
+        throw new Error(
+            `the capsule did not swell (+${bubbleMax.toFixed(2)} px; the pill ${pillMax.toFixed(2)} px; capsule ${JSON.stringify(bubbleRest)} → ${JSON.stringify(rect(bubble))})`
+        )
+    if (pillMax > 0.05)
+        throw new Error(
+            `the pill moved ${pillMax.toFixed(2)} px under the capsule's press`
+        )
+    const end = boxes.at(-1)!
+    for (const k of ['x', 'y', 'w', 'h'] as const)
+        expectNear(end[k], expanded[k], 0.5, `the merged outline ${k}`)
+    // the steepest the fitted body springs move over the span, per 2 ms (+25 %)
+    const span = Math.max(expanded.w - pillRest.w, expanded.h - pillRest.h)
+    let fastest = 0
+    for (const config of [
+        ISLAND_MOTION.body.expand,
+        ISLAND_MOTION.body.collapse,
+    ]) {
+        const spring = physicalSpring(config)
+        for (let t = 0; t <= 1; t += 0.001)
+            fastest = Math.max(fastest, Math.abs(spring.velocity(t, span, 0)))
+    }
+    const bound = fastest * (DT / 1000) * 1.25 + 0.5
+    let worst = 0
+    let at = 0
+    for (let i = 1; i < boxes.length; i++) {
+        const d = Math.max(
+            Math.abs(boxes[i]!.w - boxes[i - 1]!.w),
+            Math.abs(boxes[i]!.h - boxes[i - 1]!.h)
+        )
+        if (d > worst) [worst, at] = [d, i]
+    }
+    if (worst > bound)
+        throw new Error(
+            `the outline stepped ${worst.toFixed(2)} px in 2 ms at ${at * DT} ms (bound ${bound.toFixed(2)} px): ${JSON.stringify(boxes[at - 1])} → ${JSON.stringify(boxes[at])}`
+        )
+    return `capsule press: the capsule swells +${bubbleMax.toFixed(2)} px (the pill ${pillMax.toFixed(2)}), the decided press merges into the pill's expanded outline (±0.5 px), steps ≤ ${worst.toFixed(2)} of ${bound.toFixed(2)} px per 2 ms`
 }
 
 /**
@@ -2626,3 +2992,5 @@ export const pageOptions = {
 }
 /** `MessagesTouch` dispatches through Chromium's DevTools protocol. */
 export const chromiumOnly = ['MessagesTouch', 'MessagesMultiTouch']
+/** The island row runs three real-clock equalizer scenarios (about 3.5 s of real time) on top of its frames. */
+export const caseTimeouts: Record<string, number> = { DynamicIsland: 30_000 }

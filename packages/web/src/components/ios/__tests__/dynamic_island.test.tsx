@@ -376,7 +376,12 @@ describe('IosDynamicIsland', () => {
     describe('outside the expanded island (J-006: a Tap recognizes it)', () => {
         const press = async (
             steps: ReadonlyArray<readonly [type: string, x: number, y: number]>,
-            options: { kind: string; id: number; button?: number }
+            options: {
+                kind: string
+                id: number
+                button?: number
+                primary?: boolean
+            }
         ) => {
             for (const [type, x, y] of steps)
                 await act(async () =>
@@ -425,6 +430,54 @@ describe('IosDynamicIsland', () => {
             await press(steps, options)
             expect(activity()).toBe('music-expanded')
             expect(changes).toEqual([])
+        })
+
+        // A second touch while one is down is never the primary one (a new
+        // primary touch would mean the first was lost).
+        it('overlapping pointers: the Tap is the first one\u2019s; the second\u2019s lift does nothing, and it collapses once', async () => {
+            await mount('music-expanded')
+            await press([['pointerdown', 10, 500]], { kind: 'touch', id: 11 })
+            await press([['pointerdown', 200, 600]], {
+                kind: 'touch',
+                id: 12,
+                primary: false,
+            })
+            await press([['pointerup', 200, 600]], {
+                kind: 'touch',
+                id: 12,
+                primary: false,
+            })
+            expect(activity()).toBe('music-expanded')
+            expect(changes).toEqual([])
+            await press([['pointerup', 10, 500]], { kind: 'touch', id: 11 })
+            expect(activity()).toBe('music')
+            expect(changes).toEqual(['music'])
+        })
+
+        it('overlapping pointers: a second press held past the first one\u2019s lift adds no second change', async () => {
+            await mount('music-expanded')
+            await press([['pointerdown', 10, 500]], { kind: 'touch', id: 13 })
+            await press([['pointerdown', 200, 600]], {
+                kind: 'touch',
+                id: 14,
+                primary: false,
+            })
+            await press([['pointerup', 10, 500]], { kind: 'touch', id: 13 })
+            expect(activity()).toBe('music')
+            // the scrim is gone with the expansion: the second finger lifts
+            // over the page
+            expect(host.querySelector('[data-island-scrim]')).toBeNull()
+            await act(async () =>
+                document.body.dispatchEvent(
+                    pointerEvent('pointerup', 200, 600, manual.clock.now(), {
+                        kind: 'touch',
+                        id: 14,
+                        primary: false,
+                    })
+                )
+            )
+            await frames(1)
+            expect(changes).toEqual(['music'])
         })
     })
 
