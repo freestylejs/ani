@@ -132,12 +132,25 @@ export function IosPointer({
                 Number.parseFloat(style.lineHeight) ||
                 Number.parseFloat(style.fontSize) * 1.2 ||
                 20
+            const box = layoutBox(element, host)
+            // the text lines sit in the content box: the box less its
+            // border and padding
+            const inset = (side: 'Top' | 'Right' | 'Bottom' | 'Left') =>
+                (Number.parseFloat(style[`padding${side}`]) || 0) +
+                (Number.parseFloat(style[`border${side}Width`]) || 0)
+            const text = {
+                x: box.x + inset('Left'),
+                y: box.y + inset('Top'),
+                w: Math.max(0, box.w - inset('Left') - inset('Right')),
+                h: Math.max(0, box.h - inset('Top') - inset('Bottom')),
+            }
             targets.push({
                 id: element.dataset.pointerTarget!,
                 effect,
-                box: layoutBox(element, host),
+                box,
                 radius: Number(element.dataset.pointerRadius ?? 10),
                 line,
+                text,
             })
         }
         engine.measure(targets)

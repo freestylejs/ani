@@ -25,6 +25,7 @@ const BACK: PointerTarget = {
     box: { x: 20, y: 10, w: 110, h: 34 },
     radius: 10,
     line: 20,
+    text: { x: 22, y: 10, w: 102, h: 34 },
 }
 const TILE: PointerTarget = {
     id: 'light',
@@ -32,6 +33,7 @@ const TILE: PointerTarget = {
     box: { x: 200, y: 100, w: 90, h: 180 },
     radius: 12,
     line: 20,
+    text: { x: 212, y: 108, w: 66, h: 164 },
 }
 const FIELD: PointerTarget = {
     id: 'name',
@@ -39,6 +41,8 @@ const FIELD: PointerTarget = {
     box: { x: 300, y: 340, w: 200, h: 44 },
     radius: 0,
     line: 22,
+    // a single-line input: 11 px of padding above and below its one line
+    text: { x: 300, y: 351, w: 200, h: 22 },
 }
 const TARGETS = [BACK, TILE, FIELD]
 
@@ -78,8 +82,23 @@ describe('pointer geometry', () => {
         })
         const beam = shapeOf(FIELD, 333, 371, false)
         expect(beam).toMatchObject({ x: 333, w: BEAM.w, h: 22 })
-        // 371 is on the second 22 px line of the field (from 340)
-        expect(beam.y).toBe(340 + 1.5 * 22)
+        // the field's one line is centred at 351 + 11
+        expect(beam.y).toBe(362)
+    })
+
+    it('a single-line field has one beam line through its whole padded box; a taller text box has its lines', () => {
+        // upper padding, the line, its middle either side, lower padding
+        for (const y of [340, 349, 352, 361, 363, 373, 383.9])
+            expect(shapeOf(FIELD, 400, y, false).y, `at ${y}`).toBe(362)
+        const area: PointerTarget = {
+            ...FIELD,
+            box: { x: 300, y: 340, w: 200, h: 88 },
+            text: { x: 300, y: 351, w: 200, h: 66 },
+        }
+        const rows = [345, 360, 374, 390, 410, 426].map(
+            (y) => shapeOf(area, 400, y, false).y
+        )
+        expect(rows).toEqual([362, 362, 384, 384, 406, 406])
     })
 
     it('a control takes the pointer a little outside its box; the last listed wins', () => {
@@ -200,12 +219,87 @@ describe('pointer engine', () => {
 
     it('a beam over the text field, at the cursor across and on the line down', () => {
         const { mc, engine, drawn } = mount()
-        engine.move(320, 360)
+        engine.move(320, 345)
         mc.frames(40, 16)
         expect(drawn()).toMatchObject({ x: 320, w: BEAM.w, h: 22 })
-        expect(drawn().y).toBeCloseTo(340 + 0.5 * 22, 6)
-        engine.move(390, 375)
+        expect(drawn().y).toBeCloseTo(362, 6)
+        // anywhere down the field it stays on its one line
+        engine.move(390, 381)
         expect(drawn().x).toBeCloseTo(390, 6)
+        expect(drawn().y).toBeCloseTo(362, 6)
+        engine.dispose()
+    })
+
+    it('every change of shape keeps the drawn centre’s value and velocity, the drift still moving included', () => {
+        const { mc, engine, drawn } = mount()
+        // the drawn centre's velocity, from the transforms written either
+        // side of 0.001 ms
+        const DT = 0.001
+        const velocity = () => {
+            const a = drawn()
+            mc.frame(DT)
+            const b = drawn()
+            return {
+                x: ((b.x - a.x) / DT) * 1000,
+                y: ((b.y - a.y) / DT) * 1000,
+            }
+        }
+        /**
+         * A move that changes the shape: the drawn centre's value goes on
+         * and so does its velocity. Leaving a shape the input drives (the
+         * free pointer, a beam), the input itself first moves it by its own
+         * step, a morph still settling included.
+         */
+        const boundary = (
+            to: readonly [number, number],
+            label: string,
+            from: PointerTarget | null | undefined = undefined
+        ) => {
+            const before = velocity()
+            const was = drawn()
+            const step =
+                from === undefined
+                    ? { x: 0, y: 0 }
+                    : {
+                          x:
+                              shapeOf(from, to[0], to[1], false).x -
+                              shapeOf(from, cursor[0], cursor[1], false).x,
+                          y:
+                              shapeOf(from, to[0], to[1], false).y -
+                              shapeOf(from, cursor[0], cursor[1], false).y,
+                      }
+            const at = { x: was.x + step.x, y: was.y + step.y }
+            engine.move(to[0], to[1])
+            cursor = to
+            const caught = drawn()
+            const after = velocity()
+            expect(caught.x, `${label}: x`).toBeCloseTo(at.x, 6)
+            expect(caught.y, `${label}: y`).toBeCloseTo(at.y, 6)
+            expect(Math.abs(after.x - before.x), `${label}: vx`).toBeLessThan(
+                0.5
+            )
+            expect(Math.abs(after.y - before.y), `${label}: vy`).toBeLessThan(
+                0.5
+            )
+        }
+        let cursor: readonly [number, number] = [160, 27]
+        engine.move(...cursor)
+        mc.frames(30, 16)
+        // into the highlight, then out before its drift settles
+        boundary([128, 27], 'free → highlight', null)
+        mc.frames(4, 16)
+        boundary([160, 27], 'highlight → free')
+        mc.frames(3, 16)
+        // back in at once, the drift still springing home
+        boundary([36, 40], 'free → highlight again', null)
+        mc.frames(3, 16)
+        // across to the tile and the field, each before anything settles
+        boundary([280, 250], 'highlight → lift')
+        mc.frames(3, 16)
+        boundary([450, 360], 'lift → beam')
+        mc.frames(3, 16)
+        boundary([220, 150], 'beam → lift', FIELD)
+        mc.frames(80, 16)
         engine.dispose()
     })
 

@@ -228,6 +228,18 @@ export class PointerEngine extends ClockDriven {
         }
     }
 
+    /**
+     * How fast the desired centre moves: a control's drift channels. The
+     * free pointer and the beam follow the input itself (no motion of
+     * their own between moves).
+     */
+    private desiredVelocity(time: number): { x: number; y: number } {
+        const target = this.current
+        if (!target || target.effect === 'beam') return { x: 0, y: 0 }
+        const c = this.control(target.id)
+        return { x: c.dx.velocityAt(time), y: c.dy.velocityAt(time) }
+    }
+
     private centre(time: number) {
         const d = this.desired(time)
         return {
@@ -236,23 +248,31 @@ export class PointerEngine extends ClockDriven {
         }
     }
 
-    /** A new shape: drawn from where the old one is, with its velocity. */
+    /**
+     * A new shape: drawn from where the old one is, with its velocity. The
+     * offset takes up the difference between the drawn centre and the new
+     * desired one, in value and in velocity (the old control's drift stops
+     * counting, the new one's starts).
+     */
     private morph(next: PointerTarget | null, time: number) {
         const drawn = this.centre(time)
+        const old = this.desiredVelocity(time)
+        const speed = {
+            x: old.x + this.ox.velocityAt(time),
+            y: old.y + this.oy.velocityAt(time),
+        }
         if (this.current) this.disengage(this.current, time)
         this.current = next
         if (next) this.engage(next, time)
         const wanted = this.desired(time)
-        const offset = (
-            channel: SpringChannel,
-            value: number
-        ): ChannelState => ({
+        const now = this.desiredVelocity(time)
+        const offset = (value: number, velocity: number): ChannelState => ({
             value,
-            velocity: channel.velocityAt(time),
+            velocity,
         })
         const morph = this.motion(MORPH)
-        this.ox.set(0, time, morph, offset(this.ox, drawn.x - wanted.x))
-        this.oy.set(0, time, morph, offset(this.oy, drawn.y - wanted.y))
+        this.ox.set(0, time, morph, offset(drawn.x - wanted.x, speed.x - now.x))
+        this.oy.set(0, time, morph, offset(drawn.y - wanted.y, speed.y - now.y))
         const shape = shapeOf(next, this.cursor.x, this.cursor.y, this.reduced)
         this.w.set(shape.w, time, morph)
         this.h.set(shape.h, time, morph)

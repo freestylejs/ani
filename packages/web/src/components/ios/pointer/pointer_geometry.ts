@@ -28,6 +28,12 @@ export interface PointerTarget {
     readonly radius: number
     /** A text line's height (a beam's length). */
     readonly line: number
+    /**
+     * Where the control's text lines are: its content box (the box less its
+     * padding). A single-line field has one line there, wherever in its
+     * padded box the cursor is.
+     */
+    readonly text: Rect
 }
 
 /** The drawn pointer: its centre, size, corner and opacity. */
@@ -117,11 +123,12 @@ export function shapeOf(
         }
     const { box } = target
     if (target.effect === 'beam') {
-        const line = target.line
-        const row = Math.floor(clamp(y - box.y, 0, box.h - 0.001) / line)
+        const { line, text } = target
+        const lines = Math.max(1, Math.round(text.h / line))
+        const row = clamp(Math.floor((y - text.y) / line), 0, lines - 1)
         return {
             x,
-            y: box.y + (row + 0.5) * line,
+            y: text.y + (row + 0.5) * line,
             w: BEAM.w,
             h: line,
             r: BEAM.w / 2,
