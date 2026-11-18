@@ -1,4 +1,4 @@
-import type { DelayedSpring, SpringConfig } from './spring_channel'
+import type { DelayedSpring, SpringConfig } from '../kit/spring_channel'
 
 /**
  * The island's geometry and timing, in points and seconds.

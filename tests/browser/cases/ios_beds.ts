@@ -34,7 +34,7 @@ import { IosSlider } from '../../../packages/web/src/components/ios/ios_slider'
 import { IosSwipeActions } from '../../../packages/web/src/components/ios/ios_swipe_actions'
 import { IosViewAppStore } from '../../../packages/web/src/components/ios/ios_view_app_store'
 import { ISLAND_MOTION } from '../../../packages/web/src/components/ios/island/island_tables'
-import { physicalSpring } from '../../../packages/web/src/components/ios/island/spring_channel'
+import { physicalSpring } from '../../../packages/web/src/components/ios/kit/spring_channel'
 import {
     IOS_EXAMPLES,
     type IosExampleId,

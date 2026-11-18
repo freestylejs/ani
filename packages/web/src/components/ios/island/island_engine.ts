@@ -1,5 +1,12 @@
-import type { Animatable, Clock } from '@freestylejs/ani-core'
-import type { Clock as TimerClock } from '@freestylejs/ani-gesture'
+import type { Clock } from '@freestylejs/ani-core'
+import { ClockDriven } from '../kit/clock_driven'
+import {
+    type ChannelMotion,
+    type ChannelState,
+    INSTANT,
+    SpringChannel,
+    spring,
+} from '../kit/spring_channel'
 import {
     type Box,
     followBox,
@@ -21,13 +28,6 @@ import {
     ISLAND_MOTION as MOTION,
     type ShapeTransition,
 } from './island_tables'
-import {
-    type ChannelMotion,
-    type ChannelState,
-    INSTANT,
-    SpringChannel,
-    spring,
-} from './spring_channel'
 
 /**
  * The Dynamic Island's renderer, on Ani's clock and physical springs.
@@ -255,7 +255,7 @@ interface Press {
     decided: boolean
 }
 
-export class IslandEngine implements Animatable {
+export class IslandEngine extends ClockDriven {
     private readonly channels = {
         left: new SpringChannel(-M.idle.width / 2, PX),
         right: new SpringChannel(M.idle.width / 2, PX),
@@ -269,19 +269,13 @@ export class IslandEngine implements Animatable {
         shadow: new SpringChannel(0, UNIT),
     }
     private readonly layers = new Map<string, ContentLayer>()
-    private timers: { id: number; at: number; run: (at: number) => void }[] = []
-    private timerId = 0
     private presented: Presentation = 'idle'
     private target: ShapeTarget = restShape('idle', { main: {} }, 0)
     private surface: IslandSurface | null = null
     private screenWidth: number
-    private time = 0
-    private frameAt: number | null = null
-    private subscribed = false
     private press: Press | null = null
     private expandAt: number | null = null
     private lastTransition: ShapeTransition | null = null
-    private disposed = false
     private written = {
         pill: '',
         bubble: '',
@@ -295,30 +289,8 @@ export class IslandEngine implements Animatable {
     }
 
     constructor(private readonly options: IslandEngineOptions) {
+        super(options.clock)
         this.screenWidth = options.screenWidth
-    }
-
-    /**
-     * A recognizer clock on the island's time: the press decision fires on the
-     * same frames as the swell it decides, so a long press expands exactly
-     * `longPress` after touch-down, under a manual clock too. `now()` is the
-     * Ani clock's (the pointer events' time base in a browser).
-     */
-    readonly timerClock: TimerClock = {
-        now: () => this.options.clock.now(),
-        setTimeout: (callback: () => void, ms: number): unknown => {
-            const id = ++this.timerId
-            this.timers.push({
-                id,
-                at: this.now + ms / 1000,
-                run: () => callback(),
-            })
-            this.wake()
-            return id
-        },
-        clearTimeout: (handle: unknown): void => {
-            this.timers = this.timers.filter((timer) => timer.id !== handle)
-        },
     }
 
     /** The presentation the shape is heading for. */
@@ -331,25 +303,18 @@ export class IslandEngine implements Animatable {
         return this.lastTransition
     }
 
-    /** The engine's clock time in seconds (frames advance it). */
-    get now(): number {
-        const at = this.frameAt
-        if (at === null || this.options.clock.inFrame) return this.time
-        return this.time + this.options.clock.startDelta(at)
-    }
-
     private get mode(): Mode {
-        return this.options.clock.reducedMotion ? 'reduced' : 'spring'
+        return this.reduced ? 'reduced' : 'spring'
     }
 
     attach(surface: IslandSurface | null) {
         this.surface = surface
-        if (surface) this.write(this.now)
+        if (surface) this.draw(this.now)
     }
 
     setScreenWidth(width: number) {
         this.screenWidth = width
-        this.write(this.now)
+        this.draw(this.now)
     }
 
     /** The outline drawn at `time`, swell included: value and velocity per edge. */
@@ -439,7 +404,7 @@ export class IslandEngine implements Animatable {
         this.presented = input.presentation
         this.target = input.shape
         this.lastTransition = transition
-        this.write(time)
+        this.draw(time)
         this.wake()
     }
 
@@ -489,40 +454,23 @@ export class IslandEngine implements Animatable {
         this.wake()
     }
 
-    dispose() {
-        this.disposed = true
-        this.timers = []
-        this.sleep()
+    override dispose() {
+        super.dispose()
         this.surface = null
         this.layers.clear()
     }
 
     /* ───────────────────────── frame ───────────────────────── */
 
-    update(dt: number) {
-        if (this.disposed) return
-        this.frameAt = this.options.clock.now()
-        this.time += dt
-        const due = this.timers.filter((t) => t.at <= this.time)
-        if (due.length) {
-            this.timers = this.timers.filter((t) => t.at > this.time)
-            due.sort((a, b) => a.at - b.at)
-            for (const timer of due) timer.run(timer.at)
-        }
+    protected step(time: number) {
         for (const layer of [...this.layers.values()])
-            if (layer.settledOut(this.time)) {
+            if (layer.settledOut(time)) {
                 this.layers.delete(layer.key)
                 this.options.onLayerGone(layer.key)
             }
-        if (!this.moving(this.time)) this.sleep()
     }
 
-    commit() {
-        if (!this.disposed) this.write(this.time)
-    }
-
-    private moving(time: number): boolean {
-        if (this.timers.length) return true
+    protected moving(time: number): boolean {
         for (const channel of Object.values(this.channels))
             if (!channel.settledAt(time)) return true
         for (const layer of this.layers.values()) {
@@ -531,22 +479,6 @@ export class IslandEngine implements Animatable {
                 if (!slot.presence.settledAt(time)) return true
         }
         return false
-    }
-
-    private wake() {
-        if (this.subscribed || this.disposed) return
-        this.subscribed = true
-        this.options.clock.subscribe(this)
-    }
-
-    private sleep() {
-        if (!this.subscribed) return
-        this.subscribed = false
-        this.options.clock.unsubscribe(this)
-    }
-
-    private schedule(at: number, run: (at: number) => void) {
-        this.timers.push({ id: ++this.timerId, at, run })
     }
 
     /* ───────────────────────── choreography ───────────────────────── */
@@ -817,7 +749,7 @@ export class IslandEngine implements Animatable {
 
     /* ───────────────────────── drawing ───────────────────────── */
 
-    private write(time: number) {
+    protected draw(time: number) {
         const surface = this.surface
         if (!surface) return
         const W = this.screenWidth
