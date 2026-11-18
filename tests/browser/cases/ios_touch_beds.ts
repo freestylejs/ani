@@ -88,6 +88,16 @@
 //                    leaves the DOM; the card below closes up.
 // - NotificationsScroll  a vertical drag on a card never moves it sideways;
 //                    in Chromium the list scrolls natively.
+// N5 beds (Chromium CDP touch; WebKit synthetic pointer events, capture
+// stubbed on the control; the taps are touchscreen.tap in every engine):
+// - BrightnessTouchDrag  nothing inside the slop, no step at the begin, then
+//                    1:1; held at the top with a rubber-band pull and stretch
+//                    that springs back; a recatch without a jump; Escape
+//                    mid-drag cancels to the accepted value.
+// - ExposureTouchDrag  nothing inside the slop, no step at the begin, one
+//                    step per 2 px of travel.
+// - FolderTouchTap   a tap opens the modal folder, a tap outside closes it.
+// - PointerTouchHides  a touch hides the pointer at once; the control acts.
 import type { Clock } from '@freestylejs/ani-core'
 import {
     createManualClock,
@@ -100,7 +110,9 @@ import { createRoot } from 'react-dom/client'
 import { HOLD_OFFSET_QUANTUM } from '../../../packages/layout/src/dom'
 // @ts-expect-error -- bundle.ts loads `.css` as text; tsc has no declaration for it
 import LAB_CSS from '../../../packages/web/src/app/ios/style.css'
+import { IosAppFolder } from '../../../packages/web/src/components/ios/ios_app_folder'
 import { IosAppStore } from '../../../packages/web/src/components/ios/ios_app_store'
+import { IosExposureSlider } from '../../../packages/web/src/components/ios/ios_exposure_slider'
 import { IosMailInbox } from '../../../packages/web/src/components/ios/ios_mail_inbox'
 import { IosMapsSheet } from '../../../packages/web/src/components/ios/ios_maps_sheet'
 import { IosNotificationsStack } from '../../../packages/web/src/components/ios/ios_notifications_stack'
@@ -108,6 +120,8 @@ import {
     IosPhotos,
     PHOTOS,
 } from '../../../packages/web/src/components/ios/ios_photos'
+import { IosPointer } from '../../../packages/web/src/components/ios/ios_pointer'
+import { IosSlider } from '../../../packages/web/src/components/ios/ios_slider'
 import { STACK } from '../../../packages/web/src/components/ios/notifications/stack_geometry'
 import {
     clampPose,
@@ -163,6 +177,10 @@ export const pageOptions = {
     NotificationsSwipe: VIEW,
     NotificationsFlick: VIEW,
     NotificationsScroll: VIEW,
+    BrightnessTouchDrag: VIEW,
+    ExposureTouchDrag: VIEW,
+    FolderTouchTap: VIEW,
+    PointerTouchHides: VIEW,
 }
 export const knownFailures: Record<string, string> = {}
 const NO_NATIVE_PAN =
@@ -1898,3 +1916,244 @@ export const NotificationsScroll = () =>
             throw new Error(`the list scrolled ${scrolled} px`)
         return `${driver.label}: the card stayed (${moved.toFixed(2)} px); list scrolled ${scrolled.toFixed(0)} px${chromium ? '' : ' (synthetic: no native scroll)'}`
     })
+
+/* ─────────────────────────────── N5 beds ─────────────────────────────── */
+
+const noop = () => undefined
+/** A sized frame for a bed that fills its parent (the host is unsized). */
+const framed = (child: ReactNode) =>
+    h(
+        'div',
+        { style: { position: 'relative', width: 600, height: 900 } },
+        child
+    )
+/** The slider's drawn pull and stretch (the follower's transform). */
+function stretchOf(element: HTMLElement): { pull: number; sy: number } {
+    const t = getComputedStyle(element).transform
+    const m = new DOMMatrixReadOnly(t === 'none' ? undefined : t)
+    return { pull: m.m42, sy: m.d }
+}
+
+/**
+ * Brightness by touch: nothing inside the 4 px touch slop; from the begin
+ * the level follows the finger 1:1 (the consumed slop never moves it); past
+ * the top the value holds at 1 and the capsule pulls and stretches (rubber
+ * band, ≤ 20 px, ≤ ×1.08); the lift springs it back; a recatch takes it
+ * where it is drawn; Escape mid-drag cancels to the accepted value.
+ */
+export const BrightnessTouchDrag = () =>
+    withBed(
+        'ios-slider',
+        (clock) => h(IosSlider, { clock, onValueCommit: noop }),
+        async (bed) => {
+            const slider = q(bed.scene, '[role="slider"]')
+            const driver = driverOn(slider)
+            const value = () => Number(slider.getAttribute('aria-valuenow'))
+            const box = rect(slider)
+            const height = slider.offsetHeight
+            const c = centre(box)
+            const start = value()
+            await step(driver, 'start', [{ id: 1, ...c }])
+            await step(driver, 'move', [{ id: 1, x: c.x, y: c.y - 2 }])
+            await frames(bed.mc, 2)
+            near(value(), start, 1e-4, 'inside the slop')
+            // the first recognized move: the slop is consumed, no step
+            await step(driver, 'move', [{ id: 1, x: c.x, y: c.y - 7 }])
+            await frames(bed.mc, 2)
+            near(value(), start, 2e-3, 'at the begin')
+            let worst = 0
+            for (let i = 1; i <= 9; i++) {
+                await step(driver, 'move', [
+                    { id: 1, x: c.x, y: c.y - 7 - 5 * i },
+                ])
+                await frames(bed.mc, 1)
+                const want = start + (5 * i) / height
+                worst = Math.max(worst, Math.abs(value() - want) * height)
+            }
+            if (worst > 0.6)
+                throw new Error(`the level left the finger by ${worst} px`)
+            // past the top: the value holds, the capsule pulls and stretches
+            const top = c.y - 7 - (1 - start) * height
+            await step(driver, 'move', [{ id: 1, x: c.x, y: top - 60 }])
+            await frames(bed.mc, 2)
+            near(value(), 1, 1e-4, 'held at the top')
+            const pulled = stretchOf(slider)
+            near(pulled.pull, -rubberBand(60, 20), 0.6, 'the rubber band pull')
+            if (!(pulled.sy > 1 && pulled.sy <= 1.08 + 1e-6))
+                throw new Error(`stretch ×${pulled.sy}`)
+            await step(driver, 'end', [])
+            // the release spring is overdamped (k 200, c 60): it creeps home
+            const back: number[] = []
+            for (let i = 0; i < 150; i++) {
+                await frame(bed.mc)
+                back.push(stretchOf(slider).pull)
+            }
+            if (!(back[0]! < -1 && Math.abs(back.at(-1)!) < 0.05))
+                throw new Error(
+                    `the pull springs back ${back[0]} → ${back.at(-1)}`
+                )
+            // a recatch while it springs back takes it where it is drawn
+            await step(driver, 'start', [{ id: 2, x: c.x, y: top - 60 }])
+            await step(driver, 'move', [{ id: 2, x: c.x, y: top - 50 }])
+            await frames(bed.mc, 2)
+            const caught = stretchOf(slider).pull
+            await step(driver, 'move', [{ id: 2, x: c.x, y: top - 30 }])
+            await frames(bed.mc, 2)
+            if (!(Math.abs(stretchOf(slider).pull - caught) < 20))
+                throw new Error('the recatch jumped')
+            await step(driver, 'end', [])
+            await frames(bed.mc, 60)
+            // Escape mid-drag: the accepted value comes back
+            const accepted = value()
+            await step(driver, 'start', [{ id: 3, ...c }])
+            await step(driver, 'move', [{ id: 3, x: c.x, y: c.y + 8 }])
+            await step(driver, 'move', [{ id: 3, x: c.x, y: c.y + 60 }])
+            await frames(bed.mc, 2)
+            if (!(value() < accepted - 0.1))
+                throw new Error(
+                    `the drag down did not move the level (${value()})`
+                )
+            await act(() =>
+                slider.dispatchEvent(
+                    new KeyboardEvent('keydown', {
+                        key: 'Escape',
+                        bubbles: true,
+                        cancelable: true,
+                    })
+                )
+            )
+            await frames(bed.mc, 60)
+            near(
+                value(),
+                accepted,
+                1e-4,
+                'Escape cancels to the accepted value'
+            )
+            await step(driver, 'end', [])
+            await frames(bed.mc, 20)
+            near(
+                value(),
+                accepted,
+                1e-4,
+                'and the lift after it changes nothing'
+            )
+            const ring = ringAfterTouch(bed)
+            if (ring) throw new Error(`a focus ring after the touch on ${ring}`)
+            return `${driver.label}: nothing inside the slop; no step at the begin; 1:1 within ${worst.toFixed(2)} px; held at 1 with a ${(-pulled.pull).toFixed(1)} px pull ×${pulled.sy.toFixed(3)}, springs back; recatch without a jump; Escape cancels to ${accepted}; no ring`
+        }
+    )
+
+/** Exposure by touch: nothing inside the slop, no step at the begin, then one step per 2 px of travel. */
+export const ExposureTouchDrag = () =>
+    withBed(
+        'carousel-ios-exposure-slider',
+        (clock) =>
+            h(IosExposureSlider, {
+                clock,
+                imageSrc: image(500, 300, '#334455'),
+                onValueCommit: noop,
+            }),
+        async (bed) => {
+            const track = q(bed.scene, '[role="slider"]')
+            const driver = driverOn(track)
+            const value = () => Number(track.getAttribute('aria-valuenow'))
+            const box = rect(track)
+            const perStep = box.w * 0.004
+            const c = centre(box)
+            await step(driver, 'start', [{ id: 1, ...c }])
+            await step(driver, 'move', [{ id: 1, x: c.x - 2, y: c.y }])
+            await frames(bed.mc, 2)
+            near(value(), 0, 0, 'inside the slop')
+            await step(driver, 'move', [{ id: 1, x: c.x - 7, y: c.y }])
+            await frames(bed.mc, 2)
+            near(value(), 0, 1, 'at the begin')
+            for (const steps of [5, 10, 20]) {
+                await step(driver, 'move', [
+                    { id: 1, x: c.x - 7 - steps * perStep, y: c.y },
+                ])
+                await frames(bed.mc, 1)
+                near(value(), steps, 1, `${steps} steps of travel`)
+            }
+            await step(driver, 'end', [])
+            await frames(bed.mc, 90)
+            const ring = ringAfterTouch(bed)
+            if (ring) throw new Error(`a focus ring after the touch on ${ring}`)
+            return `${driver.label}: nothing inside the slop, no step at the begin, 5/10/20 steps for their travel (±1); no ring`
+        }
+    )
+
+/** The folder by a real tap (touchscreen.tap, every engine): it opens as the page’s modal; a tap outside closes it and the icon has the focus back. */
+export const FolderTouchTap = () =>
+    withBed(
+        'ios-app-folder',
+        (clock) => framed(h(IosAppFolder, { clock, onSelect: noop })),
+        async (bed) => {
+            const cell = q(bed.scene, '[data-folder-open]')
+            const surface = q<HTMLDialogElement>(
+                bed.scene,
+                '[data-folder-surface]'
+            )
+            const at = centre(rect(cell))
+            await window.aniTouchTap(at.x, at.y)
+            await microtasks()
+            if (!surface.matches(':modal'))
+                throw new Error(
+                    'a tap on the icon did not open the modal folder'
+                )
+            await frames(bed.mc, 60)
+            // outside the drawn folder, on the dimmed Home Screen
+            const open = rect(surface)
+            await window.aniTouchTap(open.x + open.w / 2, open.y + open.h + 40)
+            await microtasks()
+            if (surface.open || surface.matches(':modal'))
+                throw new Error('a tap outside did not close the folder')
+            await frames(bed.mc, 60)
+            if (document.activeElement !== cell)
+                throw new Error(
+                    `the icon does not have the focus back: ${document.activeElement?.tagName}.${String((document.activeElement as HTMLElement | null)?.className ?? '').slice(0, 40)}`
+                )
+            return 'real taps (touchscreen.tap): the icon opens the modal folder, a tap outside closes it, the focus is back on the icon'
+        }
+    )
+
+/** A touch hides the iPadOS pointer at once, and the touched control acts as itself. */
+export const PointerTouchHides = () =>
+    withBed(
+        'ios-pointer',
+        (clock) => framed(h(IosPointer, { clock, onPress: noop })),
+        async (bed) => {
+            const dot = q(bed.scene, '.ani-pointer-dot')
+            const surface = q(bed.scene, '[data-ios-pointer]')
+            const tile = q(bed.scene, '[data-pointer-target="dark"]')
+            const s = rect(surface)
+            await window.aniPointerInput(
+                'move',
+                Math.round(s.x + s.w * 0.7),
+                Math.round(s.y + s.h * 0.6)
+            )
+            await frames(bed.mc, 30)
+            const shown = Number(getComputedStyle(dot).opacity)
+            if (!(shown > 0.3))
+                throw new Error(`the pointer is not drawn (${shown})`)
+            const t = centre(rect(tile))
+            await window.aniTouchTap(t.x, t.y)
+            await microtasks()
+            // at once, before any frame
+            near(
+                Number(getComputedStyle(dot).opacity),
+                0,
+                1e-6,
+                'a touch hides the pointer'
+            )
+            await frames(bed.mc, 30)
+            near(
+                Number(getComputedStyle(dot).opacity),
+                0,
+                1e-6,
+                'and it stays hidden'
+            )
+            if (tile.getAttribute('aria-checked') !== 'true')
+                throw new Error('the touched tile did not act')
+            return `a real tap hides the pointer at once (opacity ${shown.toFixed(2)} → 0, before any frame) and the Dark tile is chosen`
+        }
+    )

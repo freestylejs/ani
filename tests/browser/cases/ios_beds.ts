@@ -257,6 +257,51 @@ function expectState(actual: string | null, want: string, label: string) {
         throw new Error(`${label}: ${JSON.stringify(actual)}, want "${want}"`)
     }
 }
+/**
+ * The velocity (per second) of a drawn value just before and just after
+ * `command`, at the same instant: second-order one-sided differences of the
+ * values written every 2 ms of the manual clock (the CSSOM keeps 6
+ * significant digits, so 0.01 ms differences would only read rounding).
+ */
+async function velocityAcross(
+    mc: ManualClock,
+    read: () => number,
+    command: () => void
+): Promise<{ before: number; after: number; at: number; caught: number }> {
+    const H = 2
+    const a = read()
+    mc.frame(H)
+    const b = read()
+    mc.frame(H)
+    const at = read()
+    command()
+    await microtasks()
+    const caught = read()
+    mc.frame(H)
+    const e = read()
+    mc.frame(H)
+    const f = read()
+    return {
+        before: ((3 * at - 4 * b + a) * 1000) / (2 * H),
+        after: ((-3 * caught + 4 * e - f) * 1000) / (2 * H),
+        at,
+        caught,
+    }
+}
+/** A command keeps the velocity: within 10 px/s and 1 %. */
+function expectKept(
+    v: { before: number; after: number; at: number; caught: number },
+    label: string
+): string {
+    if (Math.abs(v.caught - v.at) > 0.01)
+        throw new Error(`${label}: the value jumped ${v.at} → ${v.caught}`)
+    if (Math.abs(v.after - v.before) > 10 + 0.01 * Math.abs(v.before))
+        throw new Error(
+            `${label}: the velocity went ${v.before.toFixed(1)} → ${v.after.toFixed(1)} px/s`
+        )
+    return `${label} ${v.before.toFixed(0)} → ${v.after.toFixed(0)} px/s`
+}
+
 /** A real mouse tap at the element's centre, on whole pixels. */
 async function realTap(target: HTMLElement): Promise<void> {
     const box = rect(target)
@@ -505,7 +550,7 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
         root: '[data-ios-pointer]',
         probe: 'the real mouse: free over the page, onto the back button, onto the Light tile, onto the name field, then away; a press on the back button',
         assertion:
-            'free, the pointer is drawn at the mouse (±0.5 px) after every move, before any frame; on the back button it morphs into a platter behind it (the button box plus its padding, ±0.5 px at rest), entered off-centre it starts at the mouse (±0.6 px before any frame) and travels to the platter with no 16 ms step over 35 % of the way; on the Light tile it fades out as the tile rises to ×1.08; on the field it is a 2 px I-beam on the line under the mouse; leaving, it is a circle at the mouse again once the morph settles; a press sinks the back button to ×0.95 and back; the document’s cursor is never written',
+            'free, the pointer is drawn at the mouse (±0.5 px) after every move, before any frame; on the back button it morphs into a platter behind it (the button box plus its padding, ±0.5 px at rest), entered off-centre it starts at the mouse (±0.6 px before any frame) and travels to the platter with no 16 ms step over 35 % of the way; on the Light tile it fades out as the tile rises to ×1.08; on the field it is a 2 px I-beam, one line tall, on the field’s one text line (its content box) with the mouse in the upper padding, the middle or the lower padding (±0.6 px); leaving, it is a circle at the mouse again once the morph settles; a press sinks the back button to ×0.95 and back; leaving the highlight before it settles, the drawn centre keeps its value and velocity (±10 px/s); the document’s cursor is never written',
         render: (clock) => h(IosPointer, { clock, onPress: noop }),
         async run(scene, mc) {
             const surface = q(scene, '[data-ios-pointer]')
@@ -611,15 +656,88 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 throw new Error(
                     `over the tile the pointer is drawn at ${alpha()}`
                 )
-            // the field: an I-beam on the line
+            // the field: an I-beam on its one text line, wherever in the
+            // padded field the mouse is (the line: the content box, from
+            // the field's own computed box)
             const f = rect(field)
-            await at(f.x + f.w * 0.6, f.y + f.h / 2)
+            const fs = getComputedStyle(field)
+            const px = (v: string) => Number.parseFloat(v) || 0
+            const top = px(fs.paddingTop) + px(fs.borderTopWidth)
+            const bottom = px(fs.paddingBottom) + px(fs.borderBottomWidth)
+            const lineY = f.y + top + (f.h - top - bottom) / 2
+            const lineH = px(fs.lineHeight)
+            let beam = centre()
+            for (const y of [f.y + 3, f.y + f.h / 2, f.y + f.h - 3]) {
+                await at(f.x + f.w * 0.6, y)
+                await sample(mc, 60, () => 0)
+                beam = centre()
+                expectNear(beam.w, 2, 0.5, 'beam width')
+                expectNear(
+                    beam.x,
+                    Math.round(f.x + f.w * 0.6),
+                    0.6,
+                    'beam across'
+                )
+                expectNear(
+                    beam.y,
+                    lineY,
+                    0.6,
+                    `beam on the line (mouse at ${Math.round(y)})`
+                )
+                expectNear(beam.h, lineH, 0.6, 'beam height')
+            }
+            // out of the highlight before its drift settles: the drawn
+            // centre keeps its velocity, read from the transforms written
+            // every 2 ms either side of the move (second-order one-sided
+            // differences: the CSSOM keeps 6 significant digits)
+            const written = () => {
+                const m = /translate3d\(([-\d.e]+)px, ([-\d.e]+)px/.exec(
+                    dot.style.transform
+                )
+                if (!m) throw new Error(`no transform: ${dot.style.transform}`)
+                return {
+                    x: Number(m[1]) + Number.parseFloat(dot.style.width) / 2,
+                    y: Number(m[2]) + Number.parseFloat(dot.style.height) / 2,
+                }
+            }
+            const H = 2
+            const three = () => {
+                const a = written()
+                mc.frame(H)
+                const b = written()
+                mc.frame(H)
+                return [a, b, written()] as const
+            }
+            const slope = (
+                [a, b, c]: readonly { x: number; y: number }[],
+                sign: 1 | -1
+            ) => ({
+                x: (sign * (3 * c!.x - 4 * b!.x + a!.x) * 1000) / (2 * H),
+                y: (sign * (3 * c!.y - 4 * b!.y + a!.y) * 1000) / (2 * H),
+            })
+            const bb = rect(back)
+            await at(bb.x + 14, bb.y + bb.h / 2)
+            for (let i = 0; i < 4; i++) await frame(mc)
+            // backward: the last three samples end at the move
+            const into = slope(three(), 1)
+            const fromBack = written()
+            await at(bb.x + bb.w + 60, bb.y + bb.h + 40)
+            const caught = written()
+            // forward: the first three start at the move
+            const [a0, b0, c0] = three()
+            const outof = slope([c0, b0, a0], -1)
+            if (Math.hypot(caught.x - fromBack.x, caught.y - fromBack.y) > 0.01)
+                throw new Error(
+                    `leaving the highlight the pointer jumped: ${JSON.stringify(fromBack)} → ${JSON.stringify(caught)}`
+                )
+            const kick = Math.hypot(outof.x - into.x, outof.y - into.y)
+            // the CSSOM's 6 digits leave ~3 px/s at 3000 px/s; the old seed
+            // (the drift's velocity dropped) kicks 36 px/s here
+            if (kick > 10)
+                throw new Error(
+                    `leaving the highlight the pointer's velocity jumped ${kick.toFixed(1)} px/s (${JSON.stringify(into)} → ${JSON.stringify(outof)})`
+                )
             await sample(mc, 60, () => 0)
-            const beam = centre()
-            expectNear(beam.w, 2, 0.5, 'beam width')
-            expectNear(beam.x, Math.round(f.x + f.w * 0.6), 0.6, 'beam across')
-            if (!(beam.h >= 16 && beam.h <= 26))
-                throw new Error(`beam height ${beam.h}`)
             // away: a circle at the mouse again; the tile settled back
             await at(s.x + s.w * 0.75, s.y + s.h - 40)
             await sample(mc, 60, () => 0)
@@ -1085,7 +1203,48 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 await sample(mc, 60, () => 0)
                 focusIs(hitOf(subject), `Escape on ${control}, settled`)
             }
-            return `${spread}; ${opened}; close-up from frame ${overlapFrame} while flying; Escape four frames into an open goes on with the card's velocity; Escape on Options or Clear gives the focus to the card at once; no material under a backdrop root in any frame of the expansions, actions, fly-offs, settles, collapses (Escape, Show less), Clear All and Restore; focus handed to the next card on Delete and on the actions\u2019 Clear (the actions inert at once), to the card before from the last card, to the front card on collapse and on Show less (the header inert at once), to the list on Clear All, Restore when empty, and the front card once restored`
+            // A-RJ-003: the departure commands keep a moving card's
+            // velocity: Delete, the actions' Clear, and Clear All
+            const xOf = (card: HTMLElement) => () =>
+                Number(
+                    /translate3d\(([-\d.e]+)px/.exec(
+                        card.style.transform
+                    )?.[1] ?? 0
+                )
+            const departures: string[] = []
+            for (const how of ['Delete', 'Clear'] as const) {
+                const card = cards()[0]!
+                const cid = card.dataset.notification!
+                await act(() => key(hitOf(card), 'ArrowLeft'))
+                await sample(mc, 4, () => 0)
+                const v = await velocityAcross(mc, xOf(card), () =>
+                    how === 'Delete'
+                        ? key(hitOf(card), 'Delete')
+                        : q<HTMLButtonElement>(
+                              scene,
+                              `[data-notification-clear="${cid}"]`
+                          ).click()
+                )
+                if (!(v.before < -100))
+                    throw new Error(
+                        `${how}: the card is not opening (${v.before})`
+                    )
+                departures.push(expectKept(v, how))
+                await sample(mc, 120, () => scan(`${how} departure`))
+                materialsClear()
+            }
+            if (q(scene, '[data-stack-root]').dataset.expanded !== 'true')
+                await expand('expanding for Clear All')
+            const moving = cards()[0]!
+            await act(() => key(hitOf(moving), 'ArrowLeft'))
+            await sample(mc, 4, () => 0)
+            const sweep = await velocityAcross(mc, xOf(moving), () =>
+                q<HTMLButtonElement>(scene, '[data-stack-clear]').click()
+            )
+            departures.push(expectKept(sweep, 'Clear All'))
+            await sample(mc, 300, () => scan('Clear All departure'))
+            materialsClear()
+            return `${spread}; ${opened}; departures over a moving card keep its velocity (${departures.join('; ')}); close-up from frame ${overlapFrame} while flying; Escape four frames into an open goes on with the card's velocity; Escape on Options or Clear gives the focus to the card at once; no material under a backdrop root in any frame of the expansions, actions, fly-offs, settles, collapses (Escape, Show less), Clear All and Restore; focus handed to the next card on Delete and on the actions\u2019 Clear (the actions inert at once), to the card before from the last card, to the front card on collapse and on Show less (the header inert at once), to the list on Clear All, Restore when empty, and the front card once restored`
         },
     },
     'carousel-ios-exposure-slider': {
@@ -1627,9 +1786,9 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
     },
     mail: {
         root: '[data-ios-mail]',
-        probe: 'keyboard ArrowLeft on the first row, then its Trash action; Escape four frames into an open; Flag and Escape on More from the keyboard; the only message a search leaves deleted from the keyboard; Undo',
+        probe: 'keyboard ArrowLeft on the first row, then its Trash action; Escape four frames into an open; Flag and Escape on More from the keyboard; the only message a search leaves deleted from the keyboard; Undo; Trash four frames into a close',
         assertion:
-            'the row leaves; the second row runs up into the first row’s place on the manual clock; a command keeps the row’s velocity; focus on an action goes to the row when the action closes it; the last visible message deleted hands the focus to Undo; the restored row has no horizontal geometry in any frame and fades in',
+            'the row leaves; the second row runs up into the first row’s place on the manual clock; a command keeps the row’s velocity; focus on an action goes to the row when the action closes it; the last visible message deleted hands the focus to Undo; the restored row has no horizontal geometry in any frame and fades in; Trash over a closing row keeps its value and rightward velocity (±10 px/s and 1 %)',
         render: (clock) => h(IosMailInbox, { clock }),
         async run(scene, mc) {
             const rows = [
@@ -1761,7 +1920,24 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 )
             await sample(mc, 60, () => 0)
             await act(() => type(''))
-            return `${moved}; the last Undo with its message filtered out gives the focus to Search; Escape while opening goes on with the row's velocity; Flag and Escape on More give the focus to the row at once; the last message the search leaves, deleted, gives it to Undo; the restored row comes back in place (no horizontal step in 40 frames) and fades in`
+            await sample(mc, 60, () => 0)
+            // N4-J-003: Trash while the row closes keeps its velocity, even
+            // heading right, away from where Trash takes it
+            const closing = q(scene, '[data-mail-row]')
+            await act(() => key(surfaceOf(closing), 'ArrowLeft'))
+            await sample(mc, 60, () => 0)
+            await act(() => key(surfaceOf(closing), 'Escape'))
+            await sample(mc, 4, () => 0)
+            const v = await velocityAcross(
+                mc,
+                () => offset(closing),
+                () => q(closing, '[data-swipe-action="trash"]').click()
+            )
+            if (!(v.before > 100))
+                throw new Error(`the row is not closing (${v.before} px/s)`)
+            const kept = expectKept(v, 'Trash while closing')
+            await sample(mc, 150, () => 0)
+            return `${moved}; ${kept} (heading away from where Trash takes it); the last Undo with its message filtered out gives the focus to Search; Escape while opening goes on with the row's velocity; Flag and Escape on More give the focus to the row at once; the last message the search leaves, deleted, gives it to Undo; the restored row comes back in place (no horizontal step in 40 frames) and fades in`
         },
     },
     'dynamic-island': {
@@ -2490,6 +2666,36 @@ function expectNoRemoteRequests(): void {
         throw new Error(`remote requests: ${remote.join(', ')}`)
 }
 
+/**
+ * S1's type: every element that draws text in a scene resolves to the
+ * platform's system face first (the lab chrome's brand face never reaches
+ * a scene). Returns how many text elements were read.
+ */
+function expectSystemFont(scene: HTMLElement): number {
+    const SYSTEM = /^\s*(-apple-system|system-ui|BlinkMacSystemFont)\b/
+    let read = 0
+    const wrong: string[] = []
+    for (const element of scene.querySelectorAll<HTMLElement>('*')) {
+        const own = [...element.childNodes].some(
+            (node) =>
+                node.nodeType === Node.TEXT_NODE &&
+                (node.textContent ?? '').trim() !== ''
+        )
+        if (!own && !(element instanceof HTMLInputElement)) continue
+        read++
+        const family = getComputedStyle(element).fontFamily
+        if (!SYSTEM.test(family))
+            wrong.push(
+                `${element.tagName.toLowerCase()}.${element.className} "${(element.textContent ?? '').trim().slice(0, 20)}": ${family}`
+            )
+    }
+    if (wrong.length)
+        throw new Error(
+            `${wrong.length} text elements not in the system face: ${wrong.slice(0, 4).join('; ')}`
+        )
+    return read
+}
+
 async function bed(id: IosExampleId): Promise<string> {
     const example = IOS_EXAMPLES.find((item) => item.id === id)
     if (!example) throw new Error(`${id} is not an IOS_EXAMPLES id`)
@@ -2531,6 +2737,7 @@ async function bed(id: IosExampleId): Promise<string> {
         await sample(mc, 30, () => 0)
         const scene = q(host, `[data-ios-scene="${id}"]`)
         const drawn = expectDrawn(scene, probe.root)
+        const typed = expectSystemFont(scene)
         const result = await probe.run(scene, mc)
         flushSync(() => root.unmount())
         mounted = false
@@ -2539,7 +2746,7 @@ async function bed(id: IosExampleId): Promise<string> {
         logs.restore()
         const logged = expectLogs(id, logs.logged, probe.knownFailure)
         expectNoRemoteRequests()
-        return `drawn ${drawn}; ${result}; ${logged}`
+        return `drawn ${drawn}; ${typed} text elements in the system face; ${result}; ${logged}`
     } finally {
         logs.restore()
         if (mounted) flushSync(() => root.unmount())
@@ -2893,6 +3100,80 @@ export async function MessagesTouch(): Promise<string> {
  * cannot hold or multi-touch (CDP: Chromium only), so the hold, slide and lift
  * there are the SYNTHETIC `MessagesSynthetic`.
  */
+/**
+ * A-RJ-002 on the product: two stacks with the same item ids. A focus in
+ * stack B's open actions stays there while stack A expands and collapses
+ * (at once and settled); B's own Escape still hands it to B's card.
+ */
+export async function NotificationsTwoStacks(): Promise<string> {
+    injectLabCss()
+    const logs = captureLogs()
+    const mc = createManualClock()
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    const scene = (expandedA: boolean) =>
+        h(
+            StrictMode,
+            null,
+            h(
+                'div',
+                { 'data-stack-a': '' },
+                h(IosNotificationsStack, {
+                    clock: mc.clock,
+                    expanded: expandedA,
+                })
+            ),
+            h(
+                'div',
+                { 'data-stack-b': '' },
+                h(IosNotificationsStack, {
+                    clock: mc.clock,
+                    defaultExpanded: true,
+                })
+            )
+        )
+    try {
+        flushSync(() => root.render(scene(false)))
+        await microtasks()
+        await sample(mc, 60, () => 0)
+        const b = q(host, '[data-stack-b]')
+        const hit = q(b, '[data-notification="calendar"] .ani-ios-notif-hit')
+        await act(() => key(hit, 'ArrowLeft'))
+        await sample(mc, 60, () => 0)
+        const options = q(b, '[data-notification-options="calendar"]')
+        options.focus()
+        if (document.activeElement !== options)
+            throw new Error('B’s Options did not take the focus')
+        for (const expandedA of [true, false]) {
+            flushSync(() => root.render(scene(expandedA)))
+            await microtasks()
+            if (document.activeElement !== options)
+                throw new Error(
+                    `A ${expandedA ? 'expanding' : 'collapsing'}: the focus left B’s actions for ${describeFocus()}`
+                )
+            await sample(mc, 90, () => 0)
+            if (document.activeElement !== options)
+                throw new Error(
+                    `A ${expandedA ? 'expanded' : 'collapsed'}, settled: the focus is on ${describeFocus()}`
+                )
+        }
+        await act(() => key(options, 'Escape'))
+        if (document.activeElement !== hit)
+            throw new Error(`B’s Escape: the focus is on ${describeFocus()}`)
+        await sample(mc, 60, () => 0)
+        flushSync(() => root.unmount())
+        await microtasks()
+        await macrotask()
+        logs.restore()
+        const logged = expectLogs('notifications-stack', logs.logged, undefined)
+        return `A expanding and collapsing (at once and settled) never takes the focus in B’s open actions; B’s Escape hands it to B’s card; ${logged}`
+    } finally {
+        logs.restore()
+        host.remove()
+    }
+}
+
 export async function MessagesTap(): Promise<string> {
     const logs = captureLogs()
     const chosen: string[] = []
@@ -3573,4 +3854,8 @@ export const pageOptions = {
 /** `MessagesTouch` dispatches through Chromium's DevTools protocol. */
 export const chromiumOnly = ['MessagesTouch', 'MessagesMultiTouch']
 /** The island row runs three real-clock equalizer scenarios (about 3.5 s of real time) on top of its frames. */
-export const caseTimeouts: Record<string, number> = { DynamicIsland: 30_000 }
+// the island's and the notifications' rows drive long ordered scenarios
+export const caseTimeouts: Record<string, number> = {
+    DynamicIsland: 30_000,
+    Notifications: 30_000,
+}
