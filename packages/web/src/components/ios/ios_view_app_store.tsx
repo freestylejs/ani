@@ -52,7 +52,7 @@ function SnapshotCard({
     const body = (
         <>
             <StoreContents item={item} detailed={detailed} />
-            {detailed && <StoreClose onClose={onClose} />}
+            {detailed && <StoreClose onClose={onClose} visible={true} />}
         </>
     )
     return detailed ? (

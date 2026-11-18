@@ -52,6 +52,8 @@ it('the feed stays mounted under the open article: same nodes, inert, the open c
     expect([...host.querySelectorAll('[data-store-card]')]).toEqual(cards)
     expect(grid.hasAttribute('inert')).toBe(true)
     expect(q('[data-store-card="b"]').style.visibility).toBe('hidden')
+    // The article draws its close button, as the App Store does.
+    expect(q('[data-store-close]').classList.contains('is-visible')).toBe(true)
     for (const id of ['a', 'c', 'd'])
         expect(q(`[data-store-card="${id}"]`).style.visibility).toBe('')
     await act(async () => q('[data-store-close]').click())
