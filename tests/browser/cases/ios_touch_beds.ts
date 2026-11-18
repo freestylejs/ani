@@ -90,6 +90,11 @@
 //                    leaves the DOM; the card below closes up.
 // - NotificationsScroll  a vertical drag on a card never moves it sideways;
 //                    in Chromium the list scrolls natively.
+// - NotificationsLiftDecides  (SYNTHETIC pointer events in every engine: a
+//                    DevTools touchEnd carries no position) the lift is the
+//                    only sample past, or back inside, the clear threshold,
+//                    200 ms after the last move: the card is drawn at the
+//                    lift, and the lift decides (cleared / kept at rest).
 // N5 beds (Chromium CDP touch; WebKit synthetic pointer events, capture
 // stubbed on the control; the taps are touchscreen.tap in every engine):
 // - BrightnessTouchDrag  nothing inside the slop, no step at the begin, then
@@ -124,7 +129,10 @@ import {
 } from '../../../packages/web/src/components/ios/ios_photos'
 import { IosPointer } from '../../../packages/web/src/components/ios/ios_pointer'
 import { IosSlider } from '../../../packages/web/src/components/ios/ios_slider'
-import { STACK } from '../../../packages/web/src/components/ios/notifications/stack_geometry'
+import {
+    CLEAR_AT,
+    STACK,
+} from '../../../packages/web/src/components/ios/notifications/stack_geometry'
 import {
     clampPose,
     DOUBLE_TAP_SCALE,
@@ -179,6 +187,7 @@ export const pageOptions = {
     NotificationsSwipe: VIEW,
     NotificationsFlick: VIEW,
     NotificationsScroll: VIEW,
+    NotificationsLiftDecides: VIEW,
     BrightnessTouchDrag: VIEW,
     ExposureTouchDrag: VIEW,
     FolderTouchTap: VIEW,
@@ -1883,6 +1892,91 @@ export const NotificationsFlick = () =>
                 `the card below did not close up: ${belowTop.toFixed(1)} → ${rect(below).y.toFixed(1)}`
             )
         return `${driver.label}: lifted at ${lifted.toFixed(0)}, next frame ${after.toFixed(0)} (velocity carried); cleared; the card below rose ${(belowTop - rect(below).y).toFixed(0)} px`
+    })
+
+/**
+ * A lift at its own position, as a touch's last report can be (it is not
+ * always preceded by a move there). Neither driver can: a DevTools touchEnd
+ * carries no position and the synthetic driver lifts where its finger is,
+ * so this row dispatches SYNTHETIC pointer events itself, in every engine,
+ * with capture stubbed on the card (its Pan's element).
+ */
+export const NotificationsLiftDecides = () =>
+    withBed('notifications-stack', notifications, async (bed) => {
+        const s = await openStack(bed)
+        const swipe = async (id: string, lastMove: number, lift: number) => {
+            const card = s.card(id)!
+            Object.assign(card, {
+                setPointerCapture: () => undefined,
+                releasePointerCapture: () => undefined,
+                hasPointerCapture: () => false,
+            })
+            const box = rect(card)
+            const x0 = box.x + box.w - 40
+            const y = box.y + box.h / 2
+            const fire = (type: string, x: number) =>
+                card.dispatchEvent(
+                    new PointerEvent(type, {
+                        pointerId: 41,
+                        pointerType: 'touch',
+                        isPrimary: true,
+                        clientX: x,
+                        clientY: y,
+                        buttons: type === 'pointerup' ? 0 : 1,
+                        bubbles: true,
+                        cancelable: true,
+                        composed: true,
+                    })
+                )
+            try {
+                await act(() => fire('pointerdown', x0))
+                // past the slop: the travel counts from this begin
+                await nextFrame()
+                await act(() => fire('pointermove', x0 - 10))
+                const begun = s.x(id)
+                await nextFrame()
+                await act(() => fire('pointermove', x0 - 10 + lastMove))
+                await frame(bed.mc)
+                near(s.x(id) - begun, lastMove, 0.5, `${id}: the last move`)
+                // no sample in the release window: only the lift's position
+                // can decide
+                await wait(200)
+                await act(() => fire('pointerup', x0 - 10 + lift))
+                const drawn = s.x(id) - begun
+                near(drawn, lift, 0.5, `${id}: drawn at the lift`)
+                return { begun, drawn }
+            } finally {
+                for (const key of [
+                    'setPointerCapture',
+                    'releasePointerCapture',
+                    'hasPointerCapture',
+                ])
+                    delete (card as unknown as Record<string, unknown>)[key]
+            }
+        }
+        const width = rect(s.card('mail')!).w
+        const threshold = -CLEAR_AT * width
+        // the lift alone crosses: cleared
+        const crossing = await swipe('mail', -40, threshold - 30)
+        await frames(bed.mc, 150)
+        if (s.card('mail'))
+            throw new Error(
+                `a lift past the threshold kept the card (${crossing.drawn.toFixed(1)} of ${threshold.toFixed(1)} px)`
+            )
+        // the lift alone comes back inside: kept, closed
+        const retreat = await swipe('calendar', threshold - 30, -10)
+        await frames(bed.mc, 150)
+        if (!s.card('calendar'))
+            throw new Error(
+                `a lift back inside cleared the card (${retreat.drawn.toFixed(1)} of ${threshold.toFixed(1)} px)`
+            )
+        near(s.x('calendar') - retreat.begun, 0, 0.5, 'calendar: back at rest')
+        const open = q(
+            bed.scene,
+            '[data-notification-actions="calendar"]'
+        ).getAttribute('data-open')
+        if (open !== 'false') throw new Error(`actions data-open ${open}`)
+        return `SYNTHETIC pointer events (lift at its own position): threshold ${threshold.toFixed(1)} px; a lift at ${crossing.drawn.toFixed(1)} after a last move at −40 cleared; a lift at ${retreat.drawn.toFixed(1)} after a last move at ${(threshold - 30).toFixed(1)} kept the card at rest`
     })
 
 export const NotificationsScroll = () =>
