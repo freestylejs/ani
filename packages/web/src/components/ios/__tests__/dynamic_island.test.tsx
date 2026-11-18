@@ -185,6 +185,28 @@ describe('IosDynamicIsland', () => {
         expect(activity()).toBe('call-active')
     })
 
+    it('Decline dismisses an incoming call to idle', async () => {
+        await mount('call')
+        await act(async () => q('[data-island-control="decline"]').click())
+        expect(activity()).toBe('idle')
+    })
+
+    it('the status bar is hidden under the open island and comes back as it closes', async () => {
+        await mount('music-expanded')
+        const status = q('.ani-ios-statusbar')
+        expect(Number(status.style.opacity)).toBe(0)
+        await act(async () =>
+            document.dispatchEvent(
+                new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+            )
+        )
+        await frames(0.05)
+        const midway = Number(status.style.opacity)
+        await frames(1.2)
+        expect(midway).toBeLessThan(1)
+        expect(Number(status.style.opacity)).toBe(1)
+    })
+
     it('the split shows the timer in the pill and Now Playing in the capsule; the capsule expands music', async () => {
         await mount('split')
         expect(layers()).toEqual(['timer.attached', 'music.bubble.0'])
