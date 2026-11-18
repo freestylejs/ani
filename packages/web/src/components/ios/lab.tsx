@@ -61,10 +61,10 @@ export const IOS_EXAMPLES = [
         id: 'notifications-stack',
         name: 'Notifications',
         subtitle: 'Less noise. More space.',
-        mode: 'Ani follower',
+        mode: 'Spring channels · per card',
         light: false,
         version: '2f1131661fe3',
-        hint: 'Tap the stack to fan it out, then Show less or Escape. Collapse and reopen before the motion settles. Clear all, then restore.',
+        hint: 'Tap the stack to fan it out. Swipe a card left: slowly to rest on Options and Clear, far or fast to clear it. Swipe the collapsed stack to clear it whole. New notification drops one in; × clears all, then restore.',
     },
     {
         id: 'carousel-ios-exposure-slider',

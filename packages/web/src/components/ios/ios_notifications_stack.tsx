@@ -1,24 +1,19 @@
 'use client'
 
-import { ani, delay, physics, sequence, timing } from '@freestylejs/ani-core'
-import type { LayoutMotion } from '@freestylejs/ani-layout'
-import { useFollow } from '@freestylejs/ani-react'
+import { physics } from '@freestylejs/ani-core'
+import { useFollow, useTimeline } from '@freestylejs/ani-react'
+import { usePan } from '@freestylejs/ani-react/gesture'
 import {
-    AnimatePresence,
-    LayoutGroup,
-    useLayout,
-    usePresence,
-} from '@freestylejs/ani-react/layout'
-import {
-    type CSSProperties,
     type ReactNode,
     useCallback,
+    useEffect,
     useId,
-    useMemo,
     useRef,
     useState,
 } from 'react'
 import { Glyph, IosDevice } from './device'
+import { clockOf } from './kit/clock_driven'
+import { type CardElements, StackEngine } from './notifications/stack_engine'
 import { BASE_CSS, type IosMotionProps, useCommitEffect } from './shared'
 
 export interface IosNotification {
@@ -26,11 +21,11 @@ export interface IosNotification {
     /** Custom card content. When given it replaces the structured app/title/body layout. */
     readonly content?: ReactNode
     readonly label?: string | undefined
-    /** App name shown in the card header (for example "Messages"). */
+    /** App name (for example "Messages"). */
     readonly app?: string | undefined
-    /** Glyph drawn inside the 20 px rounded app icon. */
+    /** Glyph drawn inside the app icon. */
     readonly appIcon?: ReactNode
-    /** Any CSS background for the app icon square. */
+    /** Any CSS background for the app icon. */
     readonly appColor?: string | undefined
     readonly title?: string | undefined
     readonly body?: string | undefined
@@ -43,6 +38,8 @@ export interface IosNotificationsStackProps extends IosMotionProps {
     readonly defaultExpanded?: boolean | undefined
     readonly onExpandedChange?: ((expanded: boolean) => void) | undefined
     readonly onSelect?: ((item: IosNotification) => void) | undefined
+    /** A notification cleared by a swipe, its Clear action, Delete or Clear All. */
+    readonly onClear?: ((ids: readonly string[]) => void) | undefined
     /** Heading of the expanded list (also the list's accessible name). */
     readonly title?: string | undefined
     /** Lock Screen clock text. */
@@ -51,15 +48,10 @@ export interface IosNotificationsStackProps extends IosMotionProps {
     readonly date?: string | undefined
 }
 
-const ICON_STROKE = {
-    fill: 'none',
-    stroke: '#fff',
-    strokeLinecap: 'round',
-} as const
 const MessagesIcon = (
-    <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true">
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
         <path
-            d="M12 3C6.5 3 2 6.6 2 11c0 2.4 1.3 4.5 3.4 6-.2 1.3-.9 2.6-1.9 3.6 2.2-.1 4.1-1 5.4-2.1.9.3 2 .5 3.1.5 5.5 0 10-3.6 10-8s-4.500-8-10-8Z"
+            d="M12 3C6.5 3 2 6.6 2 11c0 2.4 1.3 4.5 3.4 6-.2 1.3-.9 2.6-1.9 3.6 2.2-.1 4.1-1 5.4-2.1.9.3 2 .5 3.1.5 5.5 0 10-3.6 10-8s-4.5-8-10-8Z"
             fill="#fff"
         />
     </svg>
@@ -70,42 +62,60 @@ const CalendarIcon = (
         <b>13</b>
     </span>
 )
-const MailIcon = <Glyph name="envelope" size={12} strokeWidth={2.4} />
+const MailIcon = (
+    <Glyph
+        name="envelope"
+        size={22}
+        strokeWidth={2}
+        style={{ color: '#fff' }}
+    />
+)
 const FitnessIcon = (
-    <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
-        <circle
-            cx="12"
-            cy="12"
-            r="9.5"
-            {...ICON_STROKE}
-            stroke="#fa114f"
-            strokeWidth="3"
-        />
-        <circle
-            cx="12"
-            cy="12"
-            r="5.6"
-            {...ICON_STROKE}
-            stroke="#a6ff00"
-            strokeWidth="3"
-        />
-        <circle
-            cx="12"
-            cy="12"
-            r="1.9"
-            {...ICON_STROKE}
-            stroke="#00e0ff"
-            strokeWidth="3"
-        />
+    <svg
+        width="26"
+        height="26"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+        fill="none"
+        strokeLinecap="round"
+    >
+        <circle cx="12" cy="12" r="9.5" stroke="#fa114f" strokeWidth="2.6" />
+        <circle cx="12" cy="12" r="6" stroke="#a6ff00" strokeWidth="2.6" />
+        <circle cx="12" cy="12" r="2.5" stroke="#00e0ff" strokeWidth="2.6" />
     </svg>
 )
 const WeatherIcon = (
-    <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="9" cy="9" r="4.2" fill="#ffd60a" />
         <path
-            d="M7 20h10.5a3.5 3.5 0 0 0 .3-7 5 5 0 0 0-9.700-.6A3.800 3.800 0 0 0 7 20Z"
+            d="M7 20h10.5a3.5 3.5 0 0 0 .3-7 5 5 0 0 0-9.7-.6A3.8 3.8 0 0 0 7 20Z"
             fill="#fff"
         />
+    </svg>
+)
+const PhotosIcon = (
+    <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
+        {[
+            '#ffcc00',
+            '#ff9500',
+            '#ff3b30',
+            '#af52de',
+            '#5856d6',
+            '#007aff',
+            '#34c759',
+            '#a2d729',
+        ].map((color, i) => (
+            <ellipse
+                key={color}
+                cx="12"
+                cy="7"
+                rx="2.6"
+                ry="5"
+                fill={color}
+                opacity=".9"
+                transform={`rotate(${i * 45} 12 12)`}
+            />
+        ))}
     </svg>
 )
 
@@ -157,60 +167,38 @@ const DEFAULT_ITEMS: readonly IosNotification[] = [
     },
 ]
 
-/** Perceptual 0.45 s with a hint of bounce: layout boxes and the dimming followers share it. */
-const STACK_MOTION: LayoutMotion = {
-    type: 'spring',
-    duration: 0.45,
-    bounce: 0.15,
-}
-const DIM_SPRING = {
-    ...physics.springConstants({ duration: 0.45, bounce: 0.15 }),
-    tolerance: 0.001,
-}
+/** What "New notification" brings in, in turn. */
+const ARRIVALS: readonly Omit<IosNotification, 'id'>[] = [
+    {
+        app: 'Messages',
+        appIcon: MessagesIcon,
+        appColor: 'linear-gradient(#67f07f,#13b82f)',
+        title: 'Priya Raman',
+        body: 'Just landed! Grabbing a coffee and heading over.',
+        time: 'now',
+    },
+    {
+        app: 'Photos',
+        appIcon: PhotosIcon,
+        appColor: '#fff',
+        title: 'New Memory',
+        body: 'Weekend at the lake. Tap to watch your memory movie.',
+        time: 'now',
+    },
+    {
+        app: 'Mail',
+        appIcon: MailIcon,
+        appColor: 'linear-gradient(#3da2ff,#0a60ff)',
+        title: 'Northwind Airlines',
+        body: 'Check-in is now open for your flight to JFK. Gate B14.',
+        time: 'now',
+    },
+]
 
-const HEADER_PRESENCE = {
-    initial: { opacity: 0, translateY: -6 },
-    present: { opacity: 1, translateY: 0 },
-    enter: ani({
-        to: { opacity: 1, translateY: 0 },
-        duration: 0.26,
-        timing: timing.easeOut(),
-    }),
-    exit: ani({
-        to: { opacity: 0, translateY: -6 },
-        duration: 0.18,
-        timing: timing.easeOut(),
-    }),
-}
-const FADE_PRESENCE = {
-    initial: { opacity: 0 },
-    present: { opacity: 1 },
-    enter: ani({ to: { opacity: 1 }, duration: 0.3, timing: timing.easeOut() }),
-    exit: ani({ to: { opacity: 0 }, duration: 0.18, timing: timing.easeOut() }),
-}
-/** Enter drops in from above, exit flies off to the right; both staggered by position. */
-function cardPresence(index: number) {
-    const wait = Math.min(index, 6) * 0.05
-    const lag = <N extends ReturnType<typeof ani>>(node: N) =>
-        wait > 0 ? sequence([delay(wait), node]) : node
-    return {
-        initial: { opacity: 0, translateX: 0, translateY: -14 },
-        present: { opacity: 1, translateX: 0, translateY: 0 },
-        enter: lag(
-            ani({
-                to: { opacity: 1, translateX: 0, translateY: 0 },
-                duration: 0.34,
-                timing: timing.easeOut(),
-            })
-        ),
-        exit: lag(
-            ani({
-                to: { opacity: 0, translateX: 72, translateY: 0 },
-                duration: 0.3,
-                timing: timing.easeIn(),
-            })
-        ),
-    }
+/** The Restore button's fade (a follower on the bed clock). */
+const RESTORE_SPRING = {
+    ...physics.springConstants({ duration: 0.3, bounce: 0 }),
+    tolerance: 0.001,
 }
 
 const CSS = `${BASE_CSS}
@@ -221,286 +209,340 @@ const CSS = `${BASE_CSS}
 .ani-ios-lock-quick{position:absolute;bottom:42px;width:50px;height:50px;border-radius:25px;display:grid;place-items:center;background:#1c1c1e66;backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);color:#fff;pointer-events:none}
 .ani-ios-lock-quick[data-side="left"]{left:46px}
 .ani-ios-lock-quick[data-side="right"]{right:46px}
-.ani-ios-stack{position:absolute;left:0;right:0;top:190px;bottom:104px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding:0 8px 8px}
+.ani-ios-lock-new{position:absolute;left:50%;bottom:54px;transform:translateX(-50%);height:30px;padding:0 14px;border:0;border-radius:15px;font-size:13px;font-weight:600;color:#fff;background:#ffffff26;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);cursor:pointer;white-space:nowrap}
+.ani-ios-lock-new:active{background:#ffffff40}
+.ani-ios-stack{position:absolute;left:0;right:0;top:190px;bottom:100px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .ani-ios-stack::-webkit-scrollbar{display:none}
-.ani-ios-stack-inner{position:relative}
-.ani-ios-stack-header{display:flex;align-items:center;gap:8px;height:36px;margin:0 4px 8px;font-size:20px;font-weight:700;letter-spacing:-.3px}
-.ani-ios-stack-header[data-exiting]{pointer-events:none}
+.ani-ios-stack-space{position:relative;margin:0 8px 16px}
+.ani-ios-stack-header{position:absolute;left:4px;right:0;top:0;z-index:1000;display:flex;align-items:center;gap:8px;height:36px;font-size:20px;font-weight:700;letter-spacing:-.3px;opacity:0;will-change:transform,opacity}
 .ani-ios-stack-header h2{margin:0;flex:1;min-width:0;font:inherit;white-space:nowrap}
 .ani-ios-stack-pill,.ani-ios-stack-round{border:0;color:#fff;cursor:pointer;background:#ffffff2e;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
 .ani-ios-stack-pill{height:30px;padding:0 13px;border-radius:15px;font-size:14px;font-weight:600}
 .ani-ios-stack-round{display:grid;place-items:center;width:30px;height:30px;padding:0;border-radius:15px}
-.ani-ios-stack-list{position:relative;display:grid;grid-template-columns:minmax(0,1fr)}
-.ani-ios-notif{position:relative;height:96px;align-self:start;border-radius:23px;grid-area:1/1;margin:calc(var(--depth) * 10px) calc(var(--depth) * 12px) 0}
-.ani-ios-stack[data-expanded="true"] .ani-ios-stack-list{row-gap:8px}
-.ani-ios-stack[data-expanded="true"] .ani-ios-notif{grid-area:auto;margin:0}
-.ani-ios-notif-glass{position:absolute;inset:0;border-radius:inherit;background:#ffffff33;backdrop-filter:blur(30px) saturate(1.5);-webkit-backdrop-filter:blur(30px) saturate(1.5);box-shadow:inset 0 0 0 .5px #ffffff38;pointer-events:none}
-.ani-ios-notif-hit{position:relative;display:block;width:100%;height:100%;margin:0;padding:0;border:0;border-radius:inherit;background:none;color:inherit;text-align:left;cursor:pointer;overflow:hidden}
-.ani-ios-notif-hit::after{content:"";position:absolute;inset:0;border-radius:inherit;background:#fff;opacity:0;transition:opacity .12s;pointer-events:none}
-.ani-ios-notif-hit:active::after{opacity:.14}
+.ani-ios-notif{position:absolute;left:0;right:0;top:0;border-radius:24px;transform-origin:50% 0;will-change:transform;touch-action:pan-y}
+.ani-ios-notif-glass{position:absolute;inset:0;border-radius:inherit;background:#ffffff38;backdrop-filter:blur(28px) saturate(1.7);-webkit-backdrop-filter:blur(28px) saturate(1.7);box-shadow:inset 0 0 0 .5px #ffffff30;pointer-events:none;opacity:0}
+.ani-ios-notif-tint{position:absolute;inset:0;border-radius:inherit;background:#0b0820;pointer-events:none;opacity:0}
+.ani-ios-notif-hit{position:relative;display:block;width:100%;margin:0;padding:0;border:0;border-radius:inherit;background:none;color:inherit;text-align:left;cursor:pointer}
 .ani-ios-notif-hit:focus-visible{outline-offset:-3px}
-.ani-ios-notif-content{display:block;padding:10px 14px 11px}
-.ani-ios-notif-head{display:flex;align-items:center;gap:7px;height:20px;font-size:13px;line-height:20px;color:#ffffffa6}
-.ani-ios-notif-icon{display:grid;place-items:center;flex:none;width:20px;height:20px;border-radius:5px;overflow:hidden}
-.ani-ios-notif-app{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ani-ios-notif-time{flex:none;white-space:nowrap}
-.ani-ios-notif-title{display:block;margin-top:3px;font-size:15px;line-height:18px;font-weight:600;letter-spacing:-.2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ani-ios-notif-body{font-size:15px;line-height:17px;letter-spacing:-.2px;color:#ffffffeb;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+.ani-ios-notif-content{display:grid;grid-template-columns:38px minmax(0,1fr) auto;column-gap:10px;align-items:start;padding:12px 14px 13px 12px;opacity:0}
+.ani-ios-notif-icon{display:grid;place-items:center;width:38px;height:38px;border-radius:9px;overflow:hidden;margin-top:1px}
+.ani-ios-notif-text{min-width:0}
+.ani-ios-notif-title{display:block;font-size:15px;line-height:20px;font-weight:600;letter-spacing:-.24px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ani-ios-notif-body{font-size:15px;line-height:20px;letter-spacing:-.24px;color:#ffffffeb;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+.ani-ios-notif-time{font-size:13px;line-height:20px;color:#ffffff99;white-space:nowrap}
 .ani-ios-notif-cal{display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;height:100%;line-height:1}
-.ani-ios-notif-cal i{font-style:normal;font-size:5px;font-weight:700;color:#ff3b30}
-.ani-ios-notif-cal b{font-size:11px;font-weight:500;color:#000}
-.ani-ios-stack-restore{display:block;margin:0 auto;border:0;height:34px;padding:0 16px;border-radius:17px;color:#fff;font-size:15px;font-weight:600;cursor:pointer;background:#ffffff2e;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
+.ani-ios-notif-cal i{font-style:normal;font-size:8px;font-weight:700;color:#ff3b30}
+.ani-ios-notif-cal b{font-size:19px;font-weight:400;color:#000}
+.ani-ios-notif-actions{position:absolute;left:0;right:0;top:0;display:flex;justify-content:flex-end;align-items:stretch;gap:8px;padding:0 2px;transform-origin:50% 0;opacity:0;pointer-events:none}
+.ani-ios-notif-actions button{flex:none;width:74px;border:0;border-radius:22px;color:#fff;font-size:15px;font-weight:600;cursor:pointer;background:#ffffff38;backdrop-filter:blur(28px) saturate(1.6);-webkit-backdrop-filter:blur(28px) saturate(1.6);transform:scale(calc(.7 + .3 * var(--reveal,0)))}
+.ani-ios-notif-actions[data-open="true"]{pointer-events:auto}
+.ani-ios-stack-restore{position:absolute;left:50%;top:8px;transform:translateX(-50%);border:0;height:34px;padding:0 16px;border-radius:17px;color:#fff;font-size:15px;font-weight:600;cursor:pointer;background:#ffffff2e;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);white-space:nowrap}
 `
 
 function NotificationBody({ item }: { item: IosNotification }) {
     if (item.content !== undefined) return <>{item.content}</>
     return (
         <>
-            <span className="ani-ios-notif-head">
-                <span
-                    className="ani-ios-notif-icon"
-                    style={
-                        item.appColor
-                            ? { background: item.appColor }
-                            : undefined
-                    }
-                >
-                    {item.appIcon}
-                </span>
-                <span className="ani-ios-notif-app">{item.app}</span>
-                <span className="ani-ios-notif-time">{item.time}</span>
+            <span
+                className="ani-ios-notif-icon"
+                style={
+                    item.appColor ? { background: item.appColor } : undefined
+                }
+            >
+                {item.appIcon}
             </span>
-            {item.title && (
-                <span className="ani-ios-notif-title">{item.title}</span>
-            )}
-            {item.body && (
-                <span className="ani-ios-notif-body">{item.body}</span>
-            )}
+            <span className="ani-ios-notif-text">
+                {item.title && (
+                    <span className="ani-ios-notif-title">{item.title}</span>
+                )}
+                {item.body && (
+                    <span className="ani-ios-notif-body">{item.body}</span>
+                )}
+            </span>
+            <span className="ani-ios-notif-time">{item.time}</span>
         </>
     )
 }
 
 function describe(item: IosNotification, index: number): string {
     if (item.label) return item.label
-    if (item.app || item.title) {
+    if (item.app || item.title)
         return [item.app, item.title, item.body, item.time]
             .filter(Boolean)
             .join('. ')
-    }
     return `Notification ${index + 1}`
 }
 
 function NotificationCard({
     item,
     index,
-    count,
-    expanded,
+    engine,
+    stacked,
     canExpand,
+    open,
     onActivate,
-    clock,
+    onOptions,
+    onOpenChange,
 }: {
     item: IosNotification
     index: number
-    count: number
-    expanded: boolean
+    engine: StackEngine
+    stacked: boolean
     canExpand: boolean
+    open: boolean
     onActivate: () => void
-} & IosMotionProps) {
-    const depth = Math.min(index, 2)
-    const front = index === 0
-    const rear = !expanded && !front
-    const follow = { ...(clock && { clock }), spring: DIM_SPRING }
-    // Dimming lives on inner, non-participant layers: the card itself belongs to
-    // presence (opacity) and layout (translate/scale), never to a second writer.
-    const glassPose = {
-        opacity: rear ? [1, 0.72, 0.45][depth]! * (index > 2 ? 0 : 1) : 1,
+    onOptions: () => void
+    onOpenChange: () => void
+}) {
+    const parts = useRef<
+        Partial<Record<keyof CardElements, HTMLElement | null>>
+    >({})
+    const set = (key: keyof CardElements) => (element: HTMLElement | null) => {
+        parts.current[key] = element
     }
-    const contentPose = { opacity: rear ? 0 : 1 }
-    const glass = useFollow(glassPose, follow)
-    const content = useFollow(contentPose, follow)
-    useCommitEffect(() => {
-        void glass.follower.set(glassPose)
-        void content.follower.set(contentPose)
-    }, [
-        glassPose.opacity,
-        contentPose.opacity,
-        glass.follower,
-        content.follower,
-    ])
-    const motion = useMemo(() => cardPresence(index), [index])
-    const presence = usePresence(motion, clock ? { clock } : {})
-    const card = useLayout<HTMLDivElement>({ radius: true, ref: presence.ref })
-    const contentLayout = useLayout<HTMLSpanElement>({
-        layout: 'position',
-        ref: content.ref,
+    const id = item.id
+    // One Pan per card, horizontal: a vertical drag stays the list's native scroll.
+    const pan = usePan({
+        axis: 'x',
+        onBegin: () => engine.grab(id),
+        onChange: (event) =>
+            engine.drag(id, event.translation.x - event.startTranslation.x),
+        onEnd: (event) => {
+            engine.release(id, event.velocity.x)
+            onOpenChange()
+        },
+        onCancel: () => {
+            engine.cancelDrag(id)
+            onOpenChange()
+        },
     })
-    const hidden = rear
+    const cardRef = useCallback(
+        (element: HTMLDivElement | null) => {
+            parts.current.card = element
+            pan.attach(element)
+        },
+        [pan]
+    )
+    useCommitEffect(() => {
+        const p = parts.current
+        if (!p.card || !p.glass || !p.tint || !p.content || !p.actions) return
+        engine.register(id, {
+            card: p.card,
+            glass: p.glass,
+            tint: p.tint,
+            content: p.content,
+            actions: p.actions,
+        })
+    }, [engine, id])
     return (
-        <div
-            ref={card}
-            style={
-                {
-                    ...presence.style,
-                    '--depth': depth,
-                    zIndex: count - index,
-                } as CSSProperties
-            }
-            className="ani-ios-notif"
-            role="listitem"
-            data-notification={item.id}
-            data-depth={depth}
-            aria-hidden={hidden || undefined}
-            inert={hidden || !presence.isPresent}
-        >
-            <span
-                ref={glass.ref}
-                style={glass.style}
-                className="ani-ios-notif-glass"
-                aria-hidden="true"
-            />
-            <button
-                type="button"
-                className="ani-ios-notif-hit"
-                tabIndex={hidden ? -1 : 0}
-                data-stack-expand={!expanded && front ? '' : undefined}
-                aria-label={
-                    !expanded && front && canExpand
-                        ? 'Expand notifications'
-                        : describe(item, index)
-                }
-                onClick={onActivate}
+        <>
+            <div
+                ref={set('actions')}
+                className="ani-ios-notif-actions"
+                data-notification-actions={id}
+                data-open={open}
+                aria-hidden={open ? undefined : true}
+            >
+                <button
+                    type="button"
+                    tabIndex={open ? 0 : -1}
+                    data-notification-options={id}
+                    onClick={onOptions}
+                >
+                    Options
+                </button>
+                <button
+                    type="button"
+                    tabIndex={open ? 0 : -1}
+                    data-notification-clear={id}
+                    onClick={() => {
+                        engine.clear(id)
+                        onOpenChange()
+                    }}
+                >
+                    Clear
+                </button>
+            </div>
+            <div
+                ref={cardRef}
+                className="ani-ios-notif"
+                role="listitem"
+                data-notification={id}
+                data-index={index}
             >
                 <span
-                    ref={contentLayout}
-                    style={content.style}
-                    className="ani-ios-notif-content"
+                    ref={set('glass')}
+                    className="ani-ios-notif-glass"
+                    aria-hidden="true"
+                />
+                <span
+                    ref={set('tint')}
+                    className="ani-ios-notif-tint"
+                    aria-hidden="true"
+                />
+                <button
+                    type="button"
+                    className="ani-ios-notif-hit"
+                    data-stack-expand={stacked && index === 0 ? '' : undefined}
+                    aria-label={
+                        stacked && index === 0 && canExpand
+                            ? 'Expand notifications'
+                            : describe(item, index)
+                    }
+                    aria-describedby="ani-ios-notif-hint"
+                    onClick={onActivate}
+                    onKeyDown={(event) => {
+                        if (
+                            event.key === 'Delete' ||
+                            event.key === 'Backspace'
+                        ) {
+                            event.preventDefault()
+                            engine.clear(id)
+                            onOpenChange()
+                        } else if (event.key === 'ArrowLeft') {
+                            event.preventDefault()
+                            engine.reveal(id)
+                            onOpenChange()
+                        } else if (event.key === 'ArrowRight' && open) {
+                            event.preventDefault()
+                            engine.close(id)
+                            onOpenChange()
+                        }
+                    }}
                 >
-                    <NotificationBody item={item} />
-                </span>
-            </button>
-        </div>
-    )
-}
-
-function StackHeader({
-    title,
-    clock,
-    onCollapse,
-    onClear,
-}: {
-    title: string
-    onCollapse: () => void
-    onClear: () => void
-} & IosMotionProps) {
-    const presence = usePresence(HEADER_PRESENCE, clock ? { clock } : {})
-    return (
-        <div
-            ref={presence.ref}
-            style={presence.style}
-            className="ani-ios-stack-header"
-            data-stack-header=""
-            data-exiting={presence.isPresent ? undefined : ''}
-            inert={!presence.isPresent}
-        >
-            <h2>{title}</h2>
-            <button
-                type="button"
-                className="ani-ios-stack-pill"
-                data-stack-collapse=""
-                onClick={onCollapse}
-            >
-                Show less
-            </button>
-            <button
-                type="button"
-                className="ani-ios-stack-round"
-                data-stack-clear=""
-                aria-label="Clear all notifications"
-                onClick={onClear}
-            >
-                <Glyph name="xmark" size={14} strokeWidth={2.6} />
-            </button>
-        </div>
-    )
-}
-
-function RestoreButton({
-    clock,
-    onClick,
-}: { onClick: () => void } & IosMotionProps) {
-    const presence = usePresence(FADE_PRESENCE, clock ? { clock } : {})
-    return (
-        <button
-            ref={presence.ref}
-            style={presence.style}
-            type="button"
-            className="ani-ios-stack-restore"
-            data-stack-restore=""
-            inert={!presence.isPresent}
-            onClick={onClick}
-        >
-            Restore notifications
-        </button>
+                    <span
+                        ref={set('content')}
+                        className="ani-ios-notif-content"
+                    >
+                        <NotificationBody item={item} />
+                    </span>
+                </button>
+            </div>
+        </>
     )
 }
 
 /**
- * iOS Lock Screen notification stack. Collapsed, the cards are stacked in one
- * grid cell and the rear ones are narrower (real CSS width, so layout animates
- * the size). Expanded, they become a list with 8 px gaps. Every card is a
- * layout participant with a radius; its content is a `layout: 'position'`
- * participant so nothing stretches while the card resizes. The group owns the
- * expanded state, so a change is interruptible at any frame.
+ * The iOS Lock Screen notification stack. Collapsed, the newest card is in
+ * front and two more show below it, smaller and dimmer; a tap fans the stack
+ * out into a list (a short cascade) under a Notification Center header.
+ * Swipe a card left: it follows the finger 1:1 and reveals Options and Clear;
+ * release past half the actions to keep them open, flick or swipe far to clear
+ * it (it flies off with the release velocity and the cards below close up).
+ * A collapsed stack swipes as one. New notifications drop in from above.
+ * Geometry is written by a spring-channel engine on the bed clock
+ * (`notifications/`), never as a timing curve.
  */
 export function IosNotificationsStack({
-    clock,
+    clock: clockProp,
     className = '',
-    items = DEFAULT_ITEMS,
+    items: itemsProp = DEFAULT_ITEMS,
     expanded: controlled,
     defaultExpanded = false,
     onExpandedChange,
     onSelect,
+    onClear,
     title = 'Notification Center',
     time = '9:41',
     date = 'Friday, November 13',
 }: IosNotificationsStackProps) {
-    if (new Set(items.map((item) => item.id)).size !== items.length)
+    if (new Set(itemsProp.map((item) => item.id)).size !== itemsProp.length)
         throw new TypeError('Notification ids must be unique.')
+    const clock = clockOf(clockProp)
     const instance = useId()
+    const [items, setItems] = useState(itemsProp)
     const [local, setLocal] = useState(defaultExpanded)
-    const [cleared, setCleared] = useState(false)
+    const [openIds, setOpenIds] = useState<readonly string[]>([])
+    const arrivals = useRef(0)
+    const arriving = useRef<string[]>([])
     const root = useRef<HTMLDivElement | null>(null)
-    const shown = cleared ? [] : items
-    const canExpand = shown.length > 1
+    const scroller = useRef<HTMLDivElement | null>(null)
+    const space = useRef<HTMLDivElement | null>(null)
+    const header = useRef<HTMLDivElement | null>(null)
+    const latest = useRef({ onClear })
+    latest.current = { onClear }
+    const canExpand = items.length > 1
     const expanded = (controlled ?? local) && canExpand
-    const change = (next: boolean) => {
-        if (controlled === undefined) setLocal(next)
-        onExpandedChange?.(next)
-    }
-    // Focus inside the closing header would be lost with it: move it to the
-    // front card in the same commit.
+    const change = useCallback(
+        (next: boolean) => {
+            if (controlled === undefined) setLocal(next)
+            onExpandedChange?.(next)
+        },
+        [controlled, onExpandedChange]
+    )
+
+    const engine = useTimeline(
+        () =>
+            new StackEngine({
+                clock,
+                onCleared: (ids) => {
+                    setItems((current) =>
+                        current.filter((item) => !ids.includes(item.id))
+                    )
+                    latest.current.onClear?.(ids)
+                },
+            }),
+        [clock]
+    )
+    const syncOpen = () =>
+        setOpenIds(
+            items
+                .filter((item) => engine.isOpen(item.id))
+                .map((item) => item.id)
+        )
+
+    useCommitEffect(() => {
+        const s = scroller.current
+        const c = space.current
+        const hd = header.current
+        if (!s || !c || !hd) return
+        engine.attach({ scroller: s, space: c, header: hd })
+        return () => engine.attach(null)
+    }, [engine])
+
+    const first = useRef(true)
+    const order = items.map((item) => item.id).join('|')
+    useCommitEffect(() => {
+        engine.arrange(
+            items.map((item) => item.id),
+            expanded,
+            { instant: first.current, arriving: arriving.current }
+        )
+        first.current = false
+        arriving.current = []
+        syncOpen()
+    }, [engine, order, expanded])
+
+    // Focus inside the header moves to the front card when the list collapses.
     const wasExpanded = useRef(expanded)
     useCommitEffect(() => {
         if (wasExpanded.current && !expanded) {
             const active = document.activeElement
-            const header = root.current?.querySelector('[data-stack-header]')
-            if (header && active && header.contains(active))
+            if (active && header.current?.contains(active))
                 root.current
                     ?.querySelector<HTMLElement>('[data-notification] button')
                     ?.focus({ preventScroll: true })
         }
         wasExpanded.current = expanded
     }, [expanded])
-    const collapse = useCallback(() => {
-        if (controlled === undefined) setLocal(false)
-        onExpandedChange?.(false)
-    }, [controlled, onExpandedChange])
+
+    const restore = useFollow(
+        { opacity: items.length ? 0 : 1 },
+        { clock, spring: RESTORE_SPRING }
+    )
+    useEffect(() => {
+        void restore.follower.set({ opacity: items.length ? 0 : 1 })
+    }, [items.length, restore.follower])
+
+    const bringNew = () => {
+        const n = arrivals.current++
+        const next = { ...ARRIVALS[n % ARRIVALS.length]!, id: `arrival-${n}` }
+        arriving.current = [next.id]
+        setItems((current) => [next, ...current])
+    }
+
     return (
-        <LayoutGroup
-            id={`ios-stack-${instance}`}
-            {...(clock && { clock })}
-            motion={STACK_MOTION}
-        >
+        <>
             <style>{CSS}</style>
             <IosDevice
                 appearance="dark"
@@ -511,11 +553,19 @@ export function IosNotificationsStack({
                 <div
                     ref={root}
                     className="ani-ios ani-ios-lock"
-                    data-ios-lock=""
+                    data-ios-lock={instance}
                     onKeyDown={(event) => {
-                        if (event.key === 'Escape' && expanded) {
+                        if (event.key !== 'Escape') return
+                        const open = items.find((item) =>
+                            engine.isOpen(item.id)
+                        )
+                        if (open) {
                             event.stopPropagation()
-                            collapse()
+                            engine.close(open.id)
+                            syncOpen()
+                        } else if (expanded) {
+                            event.stopPropagation()
+                            change(false)
                         }
                     }}
                 >
@@ -524,63 +574,91 @@ export function IosNotificationsStack({
                         <div className="ani-ios-lock-time">{time}</div>
                     </div>
                     <div
+                        ref={scroller}
                         className="ani-ios-stack"
                         data-stack-root=""
                         data-expanded={expanded}
                     >
-                        <div className="ani-ios-stack-inner">
-                            <AnimatePresence initial={false} mode="popLayout">
-                                {expanded && (
-                                    <StackHeader
-                                        key="header"
-                                        title={title}
-                                        clock={clock}
-                                        onCollapse={collapse}
-                                        onClear={() => {
-                                            setCleared(true)
-                                            collapse()
-                                        }}
-                                    />
-                                )}
-                            </AnimatePresence>
+                        <div
+                            ref={space}
+                            className="ani-ios-stack-space"
+                            role="list"
+                            aria-label={title}
+                        >
                             <div
-                                className="ani-ios-stack-list"
-                                role="list"
-                                aria-label={title}
+                                ref={header}
+                                className="ani-ios-stack-header"
+                                data-stack-header=""
                             >
-                                <AnimatePresence
-                                    initial={false}
-                                    mode="popLayout"
+                                <h2>{title}</h2>
+                                <button
+                                    type="button"
+                                    className="ani-ios-stack-pill"
+                                    data-stack-collapse=""
+                                    onClick={() => change(false)}
                                 >
-                                    {shown.map((item, index) => (
-                                        <NotificationCard
-                                            key={item.id}
-                                            item={item}
-                                            index={index}
-                                            count={shown.length}
-                                            clock={clock}
-                                            expanded={expanded}
-                                            canExpand={canExpand}
-                                            onActivate={() => {
-                                                if (expanded || !canExpand)
-                                                    onSelect?.(item)
-                                                else change(true)
-                                            }}
-                                        />
-                                    ))}
-                                </AnimatePresence>
-                            </div>
-                            <AnimatePresence initial={false} mode="popLayout">
-                                {cleared && (
-                                    <RestoreButton
-                                        key="restore"
-                                        clock={clock}
-                                        onClick={() => setCleared(false)}
+                                    Show less
+                                </button>
+                                <button
+                                    type="button"
+                                    className="ani-ios-stack-round"
+                                    data-stack-clear=""
+                                    aria-label="Clear all notifications"
+                                    onClick={() => engine.clearAll()}
+                                >
+                                    <Glyph
+                                        name="xmark"
+                                        size={14}
+                                        strokeWidth={2.6}
                                     />
-                                )}
-                            </AnimatePresence>
+                                </button>
+                            </div>
+                            {items.map((item, index) => (
+                                <NotificationCard
+                                    key={item.id}
+                                    item={item}
+                                    index={index}
+                                    engine={engine}
+                                    stacked={!expanded}
+                                    canExpand={canExpand}
+                                    open={openIds.includes(item.id)}
+                                    onOpenChange={syncOpen}
+                                    onOptions={() => onSelect?.(item)}
+                                    onActivate={() => {
+                                        if (engine.isOpen(item.id)) {
+                                            engine.close(item.id)
+                                            syncOpen()
+                                        } else if (!expanded && canExpand)
+                                            change(true)
+                                        else onSelect?.(item)
+                                    }}
+                                />
+                            ))}
+                            <button
+                                ref={restore.ref}
+                                style={restore.style}
+                                type="button"
+                                className="ani-ios-stack-restore"
+                                data-stack-restore=""
+                                hidden={items.length > 0}
+                                onClick={() => setItems(itemsProp)}
+                            >
+                                Restore notifications
+                            </button>
                         </div>
                     </div>
+                    <p id="ani-ios-notif-hint" className="ani-ios-sr">
+                        Swipe left for Options and Clear, or press Delete to
+                        clear.
+                    </p>
+                    <button
+                        type="button"
+                        className="ani-ios-lock-new"
+                        data-stack-new=""
+                        onClick={bringNew}
+                    >
+                        New notification
+                    </button>
                     <span
                         className="ani-ios-lock-quick"
                         data-side="left"
@@ -596,7 +674,7 @@ export function IosNotificationsStack({
                             strokeLinecap="round"
                             strokeLinejoin="round"
                         >
-                            <path d="M8 3h8l-1.500 5H9.500L8 3ZM9.500 8l-1 3v9a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1v-9l-1-3M12 12v3" />
+                            <path d="M8 3h8l-1.5 5h-5L8 3ZM9.5 8l-1 3v9a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1v-9l-1-3M12 12v3" />
                         </svg>
                     </span>
                     <span
@@ -614,12 +692,12 @@ export function IosNotificationsStack({
                             strokeLinecap="round"
                             strokeLinejoin="round"
                         >
-                            <path d="M3.500 8.500h3l1.500-2.500h8l1.500 2.500h3v10h-17v-10Z" />
-                            <circle cx="12" cy="13.200" r="3.600" />
+                            <path d="M3.5 8.5h3L8 6h8l1.5 2.5h3v10h-17v-10Z" />
+                            <circle cx="12" cy="13.2" r="3.6" />
                         </svg>
                     </span>
                 </div>
             </IosDevice>
-        </LayoutGroup>
+        </>
     )
 }

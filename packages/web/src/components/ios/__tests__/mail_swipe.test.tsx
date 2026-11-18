@@ -4,7 +4,6 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../core/src/testing/index'
 import { IosMailInbox } from '../ios_mail_inbox'
-import { IosNotificationsStack } from '../ios_notifications_stack'
 import { IosSwipeActions } from '../ios_swipe_actions'
 
 let host: HTMLDivElement
@@ -47,7 +46,6 @@ function q(selector: string): HTMLElement {
 async function click(selector: string) {
     await act(async () => q(selector).click())
 }
-const cards = () => [...host.querySelectorAll('[data-notification]')]
 const rows = () =>
     [...host.querySelectorAll<HTMLElement>('[data-mail-row]')].map(
         (row) => row.dataset.mailRow
@@ -56,95 +54,6 @@ const live = () =>
     [...host.querySelectorAll<HTMLElement>('[data-mail-row]')]
         .filter((row) => !row.hasAttribute('data-exiting'))
         .map((row) => row.dataset.mailRow)
-
-it('lock screen stack shows real notification content, peeking only two rear cards', async () => {
-    const mc = createManualClock()
-    await render(<IosNotificationsStack clock={mc.clock} />)
-    expect(cards()).toHaveLength(5)
-    const text = host.textContent ?? ''
-    for (const app of ['Messages', 'Calendar', 'Mail', 'Fitness', 'Weather'])
-        expect(text).toContain(app)
-    expect(text).toContain('9:41')
-    expect(text).not.toContain('Notification Center')
-    // collapsed: only the front card is reachable
-    expect(cards().map((card) => card.hasAttribute('inert'))).toEqual([
-        false,
-        true,
-        true,
-        true,
-        true,
-    ])
-    expect(cards().map((card) => card.getAttribute('data-depth'))).toEqual([
-        '0',
-        '1',
-        '2',
-        '2',
-        '2',
-    ])
-    expect(q('[data-stack-root]').getAttribute('data-expanded')).toBe('false')
-    await render(null)
-    expect(mc.clock.size).toBe(0)
-})
-
-it('expands, collapses by button and Escape, and survives an interrupted flight', async () => {
-    const mc = createManualClock()
-    const change = vi.fn()
-    await render(
-        <IosNotificationsStack clock={mc.clock} onExpandedChange={change} />
-    )
-    await click('[data-stack-expand]')
-    expect(change).toHaveBeenLastCalledWith(true)
-    expect(host.textContent).toContain('Notification Center')
-    expect(cards().every((card) => !card.hasAttribute('inert'))).toBe(true)
-    await act(async () => mc.frames(3, 16))
-    // interrupt mid-flight, then re-expand before the collapse settles
-    await click('[data-stack-collapse]')
-    await act(async () => mc.frames(2, 16))
-    await click('[data-notification] button')
-    expect(change).toHaveBeenLastCalledWith(true)
-    await act(async () => mc.frames(120, 16))
-    expect(q('[data-stack-root]').getAttribute('data-expanded')).toBe('true')
-    expect(host.querySelectorAll('[data-stack-header]')).toHaveLength(1)
-    await act(async () =>
-        q('[data-ios-lock]').dispatchEvent(
-            new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
-        )
-    )
-    await act(async () => mc.frames(120, 16))
-    expect(change).toHaveBeenLastCalledWith(false)
-    expect(q('[data-stack-root]').getAttribute('data-expanded')).toBe('false')
-    expect(host.querySelectorAll('[data-stack-header]')).toHaveLength(0)
-    await render(null)
-    expect(mc.clock.size).toBe(0)
-})
-
-it('expanded cards select; clear removes every card with a staggered exit, restore brings them back', async () => {
-    const mc = createManualClock()
-    const select = vi.fn()
-    await render(
-        <IosNotificationsStack
-            clock={mc.clock}
-            defaultExpanded={true}
-            onSelect={select}
-        />
-    )
-    await click('[data-notification="mail"] button')
-    expect(select).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ id: 'mail' })
-    )
-    await click('[data-stack-clear]')
-    await act(async () => mc.frames(3, 16))
-    // staggered: the front card is already further along than the last one
-    expect(cards().length).toBeGreaterThan(0)
-    await act(async () => mc.frames(120, 16))
-    expect(cards()).toHaveLength(0)
-    await click('[data-stack-restore]')
-    await act(async () => mc.frames(120, 16))
-    expect(cards()).toHaveLength(5)
-    expect(host.querySelectorAll('[data-stack-restore]')).toHaveLength(0)
-    await render(null)
-    expect(mc.clock.size).toBe(0)
-})
 
 it('swipe defaults are Mail actions and the row has no outline box', async () => {
     const mc = createManualClock()

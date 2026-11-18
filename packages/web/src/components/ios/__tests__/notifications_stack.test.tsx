@@ -1,0 +1,277 @@
+// @vitest-environment jsdom
+import { act, type ReactNode, StrictMode } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createManualClock } from '../../../../../core/src/testing/index'
+import {
+    pointerEvent,
+    stubPointerCapture,
+} from '../../../../../gesture/src/__tests__/pointer'
+import { IosNotificationsStack } from '../ios_notifications_stack'
+import { STACK } from '../notifications/stack_geometry'
+
+stubPointerCapture()
+
+let host: HTMLDivElement
+let root: Root
+beforeEach(() => {
+    ;(
+        globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    ).IS_REACT_ACT_ENVIRONMENT = true
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+})
+afterEach(async () => {
+    await act(async () => root.unmount())
+    host.remove()
+    vi.restoreAllMocks()
+})
+async function render(node: ReactNode) {
+    await act(async () => root.render(<StrictMode>{node}</StrictMode>))
+}
+function q(selector: string): HTMLElement {
+    const element = host.querySelector<HTMLElement>(selector)
+    if (!element) throw new Error(`missing ${selector}`)
+    return element
+}
+async function click(selector: string) {
+    await act(async () => q(selector).click())
+}
+async function key(element: Element, name: string) {
+    await act(async () =>
+        element.dispatchEvent(
+            new KeyboardEvent('keydown', {
+                key: name,
+                bubbles: true,
+                cancelable: true,
+            })
+        )
+    )
+}
+async function pointer(
+    element: Element,
+    type: string,
+    x: number,
+    y: number,
+    time: number
+) {
+    await act(async () =>
+        element.dispatchEvent(
+            pointerEvent(type, x, y, time, { kind: 'touch', id: 1 })
+        )
+    )
+}
+async function frames(mc: ReturnType<typeof createManualClock>, n: number) {
+    await act(async () => mc.frames(n, 1000 / 120))
+}
+const ids = () =>
+    [...host.querySelectorAll<HTMLElement>('[data-notification]')].map(
+        (card) => card.dataset.notification
+    )
+const card = (id: string) => q(`[data-notification="${id}"]`)
+const glass = (id: string) =>
+    Number(
+        card(id).querySelector<HTMLElement>('.ani-ios-notif-glass')!.style
+            .opacity
+    )
+const translateX = (id: string) =>
+    Number(/translate3d\((-?[\d.]+)px/.exec(card(id).style.transform)![1])
+const expanded = () =>
+    q('[data-stack-root]').getAttribute('data-expanded') === 'true'
+
+it('rejects duplicate ids', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {
+        // React reports the thrown render; the assertion below is the check.
+    })
+    await expect(
+        render(
+            <IosNotificationsStack
+                items={[
+                    { id: 'x', title: 'One' },
+                    { id: 'x', title: 'Two' },
+                ]}
+            />
+        )
+    ).rejects.toThrow('Notification ids must be unique.')
+    error.mockRestore()
+})
+
+it('collapsed: real content, only the front card reachable, the header hidden and inert', async () => {
+    const mc = createManualClock()
+    await render(<IosNotificationsStack clock={mc.clock} />)
+    expect(ids()).toEqual([
+        'messages',
+        'calendar',
+        'mail',
+        'fitness',
+        'weather',
+    ])
+    const text = host.textContent ?? ''
+    for (const title of ['Maya Chen', 'Design review', 'Rain starting'])
+        expect(text).toContain(title)
+    expect(ids().map((id) => card(id!).hasAttribute('inert'))).toEqual([
+        false,
+        true,
+        true,
+        true,
+        true,
+    ])
+    // The material shows on the front card and two rear cards only.
+    expect(ids().map((id) => glass(id!))).toEqual([1, 1, 1, 0, 0])
+    expect(q('[data-stack-header]').hasAttribute('inert')).toBe(true)
+    expect(q('[data-stack-expand]').getAttribute('aria-label')).toBe(
+        'Expand notifications'
+    )
+    await render(null)
+    expect(mc.clock.size).toBe(0)
+})
+
+it('expands from the front card and collapses by Show less and by Escape', async () => {
+    const mc = createManualClock()
+    const change = vi.fn()
+    await render(
+        <IosNotificationsStack clock={mc.clock} onExpandedChange={change} />
+    )
+    await click('[data-stack-expand]')
+    expect(change).toHaveBeenLastCalledWith(true)
+    expect(expanded()).toBe(true)
+    await frames(mc, 150)
+    expect(ids().every((id) => !card(id!).hasAttribute('inert'))).toBe(true)
+    expect(q('[data-stack-header]').hasAttribute('inert')).toBe(false)
+    await click('[data-stack-collapse]')
+    expect(change).toHaveBeenLastCalledWith(false)
+    // Interrupted mid-flight and expanded again.
+    await frames(mc, 4)
+    await click('[data-stack-expand]')
+    await frames(mc, 150)
+    expect(expanded()).toBe(true)
+    await key(q('[data-ios-lock]'), 'Escape')
+    await frames(mc, 150)
+    expect(change).toHaveBeenLastCalledWith(false)
+    expect(expanded()).toBe(false)
+    await render(null)
+    expect(mc.clock.size).toBe(0)
+})
+
+it('a swipe follows the finger and rests open on the actions; Options selects, Clear clears', async () => {
+    const mc = createManualClock()
+    const select = vi.fn()
+    const clear = vi.fn()
+    await render(
+        <IosNotificationsStack
+            clock={mc.clock}
+            defaultExpanded={true}
+            onSelect={select}
+            onClear={clear}
+        />
+    )
+    await frames(mc, 150)
+    const target = card('mail')
+    await pointer(target, 'pointerdown', 300, 200, 1000)
+    await pointer(target, 'pointermove', 280, 201, 1016)
+    await pointer(target, 'pointermove', 220, 202, 1100)
+    // 1:1 from where the Pan began (the slop is absorbed).
+    expect(translateX('mail')).toBeLessThan(-50)
+    expect(translateX('mail')).toBeGreaterThan(-80)
+    await pointer(target, 'pointermove', 200, 202, 1300)
+    await pointer(target, 'pointerup', 200, 202, 1400)
+    await frames(mc, 150)
+    expect(translateX('mail')).toBeCloseTo(-STACK.actions, 0)
+    const actions = q('[data-notification-actions="mail"]')
+    expect(actions.getAttribute('data-open')).toBe('true')
+    await click('[data-notification-options="mail"]')
+    expect(select).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: 'mail' })
+    )
+    await click('[data-notification-clear="mail"]')
+    expect(ids()).toContain('mail')
+    await frames(mc, 150)
+    expect(ids()).not.toContain('mail')
+    expect(clear).toHaveBeenCalledExactlyOnceWith(['mail'])
+    await render(null)
+    expect(mc.clock.size).toBe(0)
+})
+
+it('keyboard: ArrowLeft opens the actions, Escape closes them, Delete clears', async () => {
+    const mc = createManualClock()
+    await render(
+        <IosNotificationsStack clock={mc.clock} defaultExpanded={true} />
+    )
+    await frames(mc, 150)
+    const button = q('[data-notification="calendar"] .ani-ios-notif-hit')
+    await key(button, 'ArrowLeft')
+    expect(
+        q('[data-notification-actions="calendar"]').getAttribute('data-open')
+    ).toBe('true')
+    await key(button, 'Escape')
+    expect(
+        q('[data-notification-actions="calendar"]').getAttribute('data-open')
+    ).toBe('false')
+    // Escape with nothing open collapses the list.
+    await key(button, 'Escape')
+    expect(expanded()).toBe(false)
+    await click('[data-stack-expand]')
+    await frames(mc, 150)
+    await key(q('[data-notification="calendar"] .ani-ios-notif-hit'), 'Delete')
+    await frames(mc, 150)
+    expect(ids()).toEqual(['messages', 'mail', 'fitness', 'weather'])
+    await render(null)
+    expect(mc.clock.size).toBe(0)
+})
+
+it('a new notification drops in at the front and is drawn (StrictMode remounts keep it)', async () => {
+    const mc = createManualClock()
+    await render(
+        <IosNotificationsStack clock={mc.clock} defaultExpanded={true} />
+    )
+    await frames(mc, 150)
+    await click('[data-stack-new]')
+    expect(ids()[0]).toBe('arrival-0')
+    await frames(mc, 200)
+    expect(glass('arrival-0')).toBe(1)
+    expect(
+        Number(
+            /translate3d\([^,]+,(-?[\d.]+)px/.exec(
+                card('arrival-0').style.transform
+            )![1]
+        )
+    ).toBeCloseTo(STACK.header, 0)
+    // The header stays above the cards and clickable.
+    await click('[data-stack-collapse]')
+    expect(expanded()).toBe(false)
+    await render(null)
+    expect(mc.clock.size).toBe(0)
+})
+
+it('Clear All sweeps everything away; Restore brings the notifications back', async () => {
+    const mc = createManualClock()
+    const clear = vi.fn()
+    await render(
+        <IosNotificationsStack
+            clock={mc.clock}
+            defaultExpanded={true}
+            onClear={clear}
+        />
+    )
+    await frames(mc, 150)
+    await click('[data-stack-clear]')
+    await frames(mc, 3)
+    expect(ids()).toHaveLength(5)
+    await frames(mc, 300)
+    expect(ids()).toHaveLength(0)
+    expect(clear.mock.calls.flat(2).sort()).toEqual([
+        'calendar',
+        'fitness',
+        'mail',
+        'messages',
+        'weather',
+    ])
+    expect(q('[data-stack-restore]').hidden).toBe(false)
+    await click('[data-stack-restore]')
+    await frames(mc, 150)
+    expect(ids()).toHaveLength(5)
+    expect(q('[data-stack-restore]').hidden).toBe(true)
+    await render(null)
+    expect(mc.clock.size).toBe(0)
+})

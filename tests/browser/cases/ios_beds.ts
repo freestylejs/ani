@@ -383,22 +383,51 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
     },
     'notifications-stack': {
         root: '[data-ios-lock]',
-        probe: 'click the front notification ([data-stack-expand])',
+        probe: 'click the front notification ([data-stack-expand]); ArrowLeft then Delete on the second card',
         assertion:
-            'data-expanded="true"; the stacked notifications spread into a list without overlap, the last one running down on the manual clock',
+            'collapsed: the rear materials are clipped to what the card in front leaves; expanded: data-expanded="true", the list spreads on the manual clock without overlap, and no frame writes opacity on an ancestor of a material; ArrowLeft rests the card on its actions; Delete flies it off while the cards below close up in the same frames, then it leaves the DOM',
         render: (clock) => h(IosNotificationsStack, { clock }),
         async run(scene, mc) {
+            const cards = () => [
+                ...scene.querySelectorAll<HTMLElement>('[data-notification]'),
+            ]
+            const glass = (card: HTMLElement) =>
+                q(card, '.ani-ios-notif-glass')
+            // The material blurs the wallpaper only while no ancestor has opacity < 1.
+            const ancestorOpacity = () => {
+                let worst = 1
+                for (const card of cards())
+                    worst = Math.min(
+                        worst,
+                        drawnOpacity(card) // the card and everything above it
+                    )
+                return worst
+            }
+            const rear = glass(cards()[1]!)
+            const clip = getComputedStyle(rear).clipPath
+            if (!clip.startsWith('path('))
+                throw new Error(
+                    `collapsed rear material is not clipped (clip-path ${clip})`
+                )
+            if (getComputedStyle(glass(cards()[0]!)).clipPath !== 'none')
+                throw new Error('the front material is clipped')
             await act(() => q(scene, '[data-stack-expand]').click())
             expectState(
                 q(scene, '[data-stack-root]').getAttribute('data-expanded'),
                 'true',
                 'data-expanded'
             )
-            const items = [
-                ...scene.querySelectorAll<HTMLElement>('[data-notification]'),
-            ]
+            const items = cards()
             const last = items.at(-1)!
-            const tops = await sample(mc, 150, () => rect(last).y)
+            let worst = 1
+            const tops = await sample(mc, 150, () => {
+                worst = Math.min(worst, ancestorOpacity())
+                return rect(last).y
+            })
+            if (worst < 1)
+                throw new Error(
+                    `a frame wrote opacity ${worst.toFixed(3)} on an ancestor of a material`
+                )
             const boxes = items.map(rect)
             for (let i = 1; i < boxes.length; i++) {
                 if (boxes[i]!.y < boxes[i - 1]!.y + boxes[i - 1]!.h - 0.5)
@@ -406,7 +435,47 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                         `notification ${i} overlaps the one above (${JSON.stringify(boxes[i - 1])} / ${JSON.stringify(boxes[i])})`
                     )
             }
-            return expectAnimated(tops, `last of ${items.length} top`)
+            for (const card of items)
+                if (getComputedStyle(glass(card)).clipPath !== 'none')
+                    throw new Error(
+                        `${card.dataset.notification}: a list card is clipped`
+                    )
+            const spread = expectAnimated(tops, `last of ${items.length} top`)
+            // The actions: ArrowLeft opens, the card runs to them.
+            const second = items[1]!
+            const id = second.dataset.notification!
+            const hit = q(second, '.ani-ios-notif-hit')
+            const left = () => rect(second).x - rect(items[0]!).x
+            await act(() => key(hit, 'ArrowLeft'))
+            const xs = await sample(mc, 90, left)
+            expectState(
+                q(scene, `[data-notification-actions="${id}"]`).getAttribute(
+                    'data-open'
+                ),
+                'true',
+                'actions data-open'
+            )
+            const opened = expectAnimated(xs, 'card x')
+            expectNear(xs.at(-1)!, -156, 1, 'card rests on its actions')
+            // Delete: it flies off, and the card below closes up in the same frames.
+            const below = items[2]!
+            const belowTop = rect(below).y
+            await act(() => key(hit, 'Delete'))
+            let overlapFrame = -1
+            const rises = await sample(mc, 6, () => rect(below).y)
+            for (let i = 1; i < rises.length; i++)
+                if (rises[i]! < belowTop - 0.5 && scene.contains(second)) {
+                    overlapFrame = i
+                    break
+                }
+            if (overlapFrame < 0)
+                throw new Error(
+                    `the card below waited for the flight: ${rises.map((v) => v.toFixed(1)).join(', ')}`
+                )
+            await sample(mc, 120, () => 0)
+            if (scene.contains(second))
+                throw new Error('the cleared card is still in the DOM')
+            return `${spread}; ${opened}; close-up from frame ${overlapFrame} while flying`
         },
     },
     'carousel-ios-exposure-slider': {
