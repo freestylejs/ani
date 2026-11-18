@@ -1039,9 +1039,7 @@ async function openStack(bed: Scene): Promise<Stack> {
         scroller,
         card,
         x: (id) =>
-            rect(card(id)!).x -
-            rect(q(bed.scene, '[data-stack-header]')).x +
-            4,
+            rect(card(id)!).x - rect(q(bed.scene, '[data-stack-header]')).x + 4,
         driver: (id) => driverOn(card(id)!),
     }
 }
@@ -1077,10 +1075,7 @@ export const NotificationsSwipe = () =>
             )
         let worst = 0
         for (let i = first + 1; i < drawn.length; i++)
-            worst = Math.max(
-                worst,
-                Math.abs(drawn[i]! - drawn[i - 1]! + STEP)
-            )
+            worst = Math.max(worst, Math.abs(drawn[i]! - drawn[i - 1]! + STEP))
         if (worst > 0.5)
             throw new Error(
                 `a step left the finger by ${worst.toFixed(2)} px: ${drawn.map((v) => v.toFixed(1)).join(', ')}`
@@ -1179,7 +1174,9 @@ export const NotificationsScroll = () =>
         await step(driver, 'end', [])
         await frames(bed.mc, 30)
         if (moved > 0.5)
-            throw new Error(`a vertical drag moved the card ${moved} px sideways`)
+            throw new Error(
+                `a vertical drag moved the card ${moved} px sideways`
+            )
         const scrolled = s.scroller.scrollTop
         if (chromium && !(scrolled > 40))
             throw new Error(`the list scrolled ${scrolled} px`)
