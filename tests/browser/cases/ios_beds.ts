@@ -459,39 +459,13 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 ...scene.querySelectorAll<HTMLElement>('[data-notification]'),
             ]
             const glass = (card: HTMLElement) => q(card, '.ani-ios-notif-glass')
-            // A material blurs the wallpaper only while no ancestor is a
+            // A material blurs what is behind it only while no ancestor is a
             // backdrop root: every backdrop-filter element of the bed, each frame.
             const rooted: string[] = []
-            const scanMaterials = (label: string) => {
-                for (const el of scene.querySelectorAll<HTMLElement>('*')) {
-                    const own = getComputedStyle(el)
-                    const filter =
-                        own.backdropFilter ||
-                        own.getPropertyValue('-webkit-backdrop-filter')
-                    if (!filter || filter === 'none') continue
-                    for (
-                        let n = el.parentElement;
-                        n && n !== document.documentElement;
-                        n = n.parentElement
-                    ) {
-                        const style = getComputedStyle(n)
-                        const why =
-                            Number(style.opacity) < 1
-                                ? `opacity ${style.opacity}`
-                                : style.filter === 'none'
-                                  ? /opacity|filter/.test(style.willChange)
-                                      ? `will-change ${style.willChange}`
-                                      : null
-                                  : `filter ${style.filter}`
-                        if (why) {
-                            rooted.push(
-                                `${label}: ${el.className || el.tagName} under ${n.className || n.tagName} (${why})`
-                            )
-                            break
-                        }
-                    }
-                }
-            }
+            const scanMaterials = (label: string) =>
+                void rooted.push(
+                    ...backdropRooted(scene).map((m) => `${label}: ${m}`)
+                )
             const materialsClear = () => {
                 if (rooted.length)
                     throw new Error(
@@ -856,9 +830,55 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
         root: '[data-ios-messages]',
         probe: 'real mouse: press and hold a bubble, drag onto Copy, release; then ContextMenu on a bubble, ArrowDown, Escape',
         assertion:
-            'after the hold the sheet, the lifted copy and the backdrop mount and the backdrop opacity runs 0 → 1 on the manual clock; the dragged-over item is highlighted; release on Copy chooses it and the sheet leaves; the keyboard path opens with focus on the first item and Escape returns focus to the bubble',
+            'the rows do not overlap and no bubble clips its text; as drawn, a bubble sits 2 px under one of its sender\u2019s and 10 px under the other\u2019s, and only the last bubble of a run has the tail; after the hold the sheet, the lifted copy and the backdrop mount, the lifted bubble\u2019s row keeps its height, and the backdrop opacity runs 0 → 1 on the manual clock with no `backdrop-filter` material under an ancestor backdrop root in any frame; the bar pops on a spring (its drawn scale passes 1, then rests at 1); the dragged-over item is highlighted (within the frames a pointer move takes to arrive); release on Copy chooses it and the sheet leaves, and no focus ring is drawn after the pointer; the keyboard path opens with focus on the first item and Escape returns focus to the bubble, with its ring drawn',
         render: (clock) => h(IosMessagesMenu, { clock, onChoose: noop }),
         async run(scene, mc) {
+            // The conversation: rows in order, none over the next, no text cut.
+            const rows = [
+                ...scene.querySelectorAll<HTMLElement>('[data-message-row]'),
+            ]
+            for (let i = 1; i < rows.length; i++) {
+                const a = rect(rows[i - 1]!)
+                const b = rect(rows[i]!)
+                if (b.y < a.y + a.h - 0.5)
+                    throw new Error(
+                        `row ${rows[i]!.dataset.messageRow} overlaps the one above by ${(a.y + a.h - b.y).toFixed(1)} px`
+                    )
+            }
+            for (const el of scene.querySelectorAll<HTMLElement>(
+                '[data-message-bubble]'
+            ))
+                if (el.scrollHeight > el.clientHeight + 1)
+                    throw new Error(
+                        `${el.dataset.messageBubble} clips its text`
+                    )
+            // Runs, as drawn: a bubble 2 px under one of its sender's, 10 px
+            // under the other's; only the last of a run carries the tail.
+            const drawn = rows.map((row) => q(row, '[data-message-bubble]'))
+            let runs = 0
+            for (const [i, row] of rows.entries()) {
+                const from = row.dataset.from
+                const next = rows[i + 1]?.dataset.from
+                const tail = drawn[i]!.querySelector('.ani-msg-tail')
+                if ((tail !== null) !== (next !== from))
+                    throw new Error(
+                        `${row.dataset.messageRow}: tail ${tail ? 'drawn' : 'missing'} (next from ${next ?? 'none'})`
+                    )
+                if (i === 0) continue
+                const above = rect(drawn[i - 1]!)
+                const gap = rect(drawn[i]!).y - (above.y + above.h)
+                const same = rows[i - 1]!.dataset.from === from
+                if (same) runs++
+                expectNear(
+                    gap,
+                    same ? 2 : 10,
+                    0.75,
+                    `the gap above ${row.dataset.messageRow}`
+                )
+            }
+            if (runs === 0) throw new Error('the conversation has no runs')
+            const slot = q(scene, '[data-message-row="m3"]')
+            const slotBefore = rect(slot).h
             const bubble = q(scene, '[data-message-bubble="m3"]')
             const b = rect(bubble)
             await window.aniPointerInput('move', b.x + b.w / 2, b.y + b.h / 2)
@@ -868,25 +888,47 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             await microtasks()
             const sheet = q(scene, '[data-messages-sheet="m3"]')
             q(sheet, '[data-message-lifted="m3"]')
-            const backdrop = q(sheet, '.ani-msg-backdrop')
-            const opacity = await sample(
-                mc,
-                40,
-                () =>
-                    Number.parseFloat(getComputedStyle(backdrop).opacity) * 100
+            expectNear(
+                rect(slot).h,
+                slotBefore,
+                0.5,
+                'the lifted bubble\u2019s row'
             )
+            const backdrop = q(sheet, '.ani-msg-backdrop')
+            const bar = q(sheet, '.ani-msg-bar')
+            const rooted: string[] = []
+            const pops: number[] = []
+            const opacity = await sample(mc, 40, () => {
+                rooted.push(...backdropRooted(scene))
+                const t = getComputedStyle(bar).transform
+                pops.push(t === 'none' ? 1 : new DOMMatrixReadOnly(t).a)
+                return (
+                    Number.parseFloat(getComputedStyle(backdrop).opacity) * 100
+                )
+            })
+            if (rooted.length)
+                throw new Error(
+                    `a material under a backdrop root: ${[...new Set(rooted)].slice(0, 3).join('; ')}`
+                )
             const faded = expectAnimated(opacity, 'backdrop opacity %')
+            // the pop is a spring with a little bounce: no ease-out passes 1
+            const peak = Math.max(...pops)
+            if (!(peak > 1.0005) || Math.abs(pops.at(-1)! - 1) > 1e-3)
+                throw new Error(
+                    `the bar's pop peaked at ${peak.toFixed(5)} and ended at ${pops.at(-1)!.toFixed(5)}`
+                )
             const love = rect(q(sheet, '[data-menu-item="reaction:love"]'))
             await window.aniPointerInput(
                 'move',
                 love.x + love.w / 2,
                 love.y + love.h / 2
             )
-            await macrotask()
             if (
-                !q(sheet, '[data-menu-item="reaction:love"]').hasAttribute(
-                    'data-highlighted'
-                )
+                !(await untilFrame(() =>
+                    q(sheet, '[data-menu-item="reaction:love"]').hasAttribute(
+                        'data-highlighted'
+                    )
+                ))
             )
                 throw new Error('the dragged-over reaction is not highlighted')
             const copy = rect(q(sheet, '[data-menu-item="action:copy"]'))
@@ -895,11 +937,12 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 copy.x + copy.w / 2,
                 copy.y + copy.h / 2
             )
-            await macrotask()
             if (
-                !q(sheet, '[data-menu-item="action:copy"]').hasAttribute(
-                    'data-highlighted'
-                )
+                !(await untilFrame(() =>
+                    q(sheet, '[data-menu-item="action:copy"]').hasAttribute(
+                        'data-highlighted'
+                    )
+                ))
             )
                 throw new Error('the dragged-over action is not highlighted')
             await window.aniPointerInput('up')
@@ -909,6 +952,16 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             await sample(mc, 40, () => 0)
             if (scene.querySelector('[data-messages-sheet]'))
                 throw new Error('the sheet is still mounted after the choice')
+            // after a pointer, focus is never drawn (iOS draws none)
+            const after = document.activeElement
+            if (
+                after instanceof HTMLElement &&
+                scene.contains(after) &&
+                getComputedStyle(after).outlineStyle !== 'none'
+            )
+                throw new Error(
+                    `a focus ring after a pointer on ${after.dataset.messageBubble ?? after.className}`
+                )
             // keyboard path: the bed moves focus, Escape returns it
             const second = q(scene, '[data-message-bubble="m2"]')
             await act(() => key(second, 'ContextMenu'))
@@ -932,7 +985,10 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 q(scene, '[data-message-bubble="m2"]')
             )
                 throw new Error('focus did not return to the bubble')
-            return `${faded}; reaction + action highlight; Copy chosen; keyboard open/ArrowDown/Escape`
+            const ring = getComputedStyle(second)
+            if (ring.outlineStyle === 'none')
+                throw new Error('no focus ring after keys')
+            return `${rows.length} rows apart, no text cut, ${runs} grouped, tails on run ends; pop peak ${peak.toFixed(4)}; lifted row kept ${slotBefore.toFixed(1)} px; ${faded}, no rooted material; reaction + action highlight; Copy chosen, no ring after the pointer; keyboard open/ArrowDown/Escape, ring after keys`
         },
     },
     maps: {
@@ -1115,6 +1171,51 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             return `${expectAnimated(widths, 'compact width')}; ${expectAnimated(closing, 'collapse height')}; ${corner}; ${phase}`
         },
     },
+}
+
+/**
+ * Every `backdrop-filter` element of `scene` whose ancestor (up to the page)
+ * is a backdrop root (opacity < 1, a filter, or `will-change` of either): its
+ * blur would sample that ancestor's layer, not what is behind the page.
+ */
+function backdropRooted(scene: Element): string[] {
+    const found: string[] = []
+    for (const el of scene.querySelectorAll<HTMLElement>('*')) {
+        const own = getComputedStyle(el)
+        const filter =
+            own.backdropFilter ||
+            own.getPropertyValue('-webkit-backdrop-filter')
+        if (!filter || filter === 'none') continue
+        for (
+            let n = el.parentElement;
+            n && n !== document.documentElement;
+            n = n.parentElement
+        ) {
+            const style = getComputedStyle(n)
+            const why =
+                Number(style.opacity) < 1
+                    ? `opacity ${style.opacity}`
+                    : style.filter === 'none'
+                      ? /opacity|filter/.test(style.willChange)
+                          ? `will-change ${style.willChange}`
+                          : null
+                      : `filter ${style.filter}`
+            if (why) {
+                found.push(
+                    `${el.className || el.tagName} under ${n.className || n.tagName} (${why})`
+                )
+                break
+            }
+        }
+    }
+    return found
+}
+
+/** Frames until `ok()` (pointer moves are dispatched at a frame, not at once). */
+async function untilFrame(ok: () => boolean, frames = 10): Promise<boolean> {
+    for (let i = 0; i < frames && !ok(); i++)
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+    return ok()
 }
 
 function describeFocus(): string {

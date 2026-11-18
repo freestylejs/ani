@@ -38,8 +38,6 @@ export interface IosMessage {
     readonly id: string
     readonly from: 'me' | 'them'
     readonly text: string
-    /** Lines of text: rows have a fixed height so a lifted bubble leaves no hole. */
-    readonly lines: 1 | 2
 }
 
 export interface IosMessageChoice {
@@ -54,24 +52,22 @@ export interface IosMessagesMenuProps extends IosMotionProps {
 }
 
 export const MESSAGES: readonly IosMessage[] = [
-    { id: 'm1', from: 'them', text: 'Are we still on for Friday?', lines: 1 },
-    { id: 'm2', from: 'me', text: 'Yes! Lilia at 7:30.', lines: 1 },
+    { id: 'm1', from: 'them', text: 'Are we still on for Friday?' },
+    { id: 'm2', from: 'me', text: 'Yes! Lilia at 7:30.' },
     {
         id: 'm3',
         from: 'them',
         text: 'Perfect. I will bring the photos from the trip so we can pick the best ones.',
-        lines: 2,
     },
-    { id: 'm4', from: 'me', text: 'Can you also bring the lens?', lines: 1 },
-    { id: 'm5', from: 'them', text: 'Of course.', lines: 1 },
+    { id: 'm4', from: 'them', text: 'Can you also bring the lens?' },
+    { id: 'm5', from: 'me', text: 'Of course.' },
     {
         id: 'm6',
         from: 'me',
         text: 'Great. I booked the table by the window, they said it should be quiet.',
-        lines: 2,
     },
-    { id: 'm7', from: 'them', text: 'You are the best.', lines: 1 },
-    { id: 'm8', from: 'me', text: 'See you there.', lines: 1 },
+    { id: 'm7', from: 'them', text: 'You are the best.' },
+    { id: 'm8', from: 'me', text: 'See you there.' },
 ]
 
 interface MenuItem {
@@ -152,39 +148,74 @@ const FADE = {
     }),
     exit: ani({ to: { opacity: 0 }, duration: 0.2, timing: timing.easeOut() }),
 }
+/** The bar and the menu grow out of the bubble on a spring (a small overshoot) and shrink back on a critically damped one. */
+const POP_IN = physics.spring({ duration: 0.32, bounce: 0.18 })
+const POP_OUT = physics.spring({ duration: 0.2, bounce: 0 })
 const POP = {
     initial: { opacity: 0, scaleX: 0.86, scaleY: 0.86 },
     present: { opacity: 1, scaleX: 1, scaleY: 1 },
     enter: ani({
         to: { opacity: 1, scaleX: 1, scaleY: 1 },
-        duration: 0.26,
-        timing: timing.easeOut(),
+        duration: POP_IN.settleTime(1, 0),
+        timing: timing.spring(physics.springConstants(POP_IN)),
     }),
     exit: ani({
         to: { opacity: 0, scaleX: 0.9, scaleY: 0.9 },
-        duration: 0.16,
-        timing: timing.easeOut(),
+        duration: POP_OUT.settleTime(1, 0),
+        timing: timing.spring(physics.springConstants(POP_OUT)),
     }),
+}
+
+const HEADER_H = 118
+const COMPOSE_H = 34 + 54
+/** iMessage's tail: the corner it sits on, hooking out past the bubble's edge. */
+const TAIL =
+    'M0 0H14V8C14 14 16 18 20 20C15 20.5 10 19.5 7 17C5 18.5 2.5 19.6 0 20Z'
+function Tail() {
+    return (
+        <svg
+            className="ani-msg-tail"
+            viewBox="0 0 20 20"
+            aria-hidden="true"
+            focusable="false"
+        >
+            <path d={TAIL} fill="currentColor" />
+        </svg>
+    )
 }
 
 const CSS = `${BASE_CSS}
 .ani-ios.ani-ios-messages{position:absolute;inset:0;background:#fff;color:#000;font-size:16px;overflow:hidden}
-.ani-msg-header{position:absolute;z-index:3;top:0;left:0;right:0;height:92px;padding:52px 16px 0;text-align:center;font-weight:600;background:#fffffff2;border-bottom:1px solid #0000001a}
-.ani-msg-list{position:absolute;inset:92px 0 34px;padding:14px 14px 0;touch-action:none;overflow:hidden}
-.ani-msg-caption{margin:0 0 8px;height:34px;padding:0 24px;text-align:center;font-size:12px;line-height:17px;color:#8e8e93}
-.ani-msg-row{position:relative;display:flex}
+.ani-msg-header{position:absolute;z-index:3;top:0;left:0;right:0;height:${HEADER_H}px;padding:50px 12px 0;display:grid;grid-template-columns:1fr auto 1fr;align-items:start;background:#f9f9f9eb;backdrop-filter:blur(20px) saturate(1.8);-webkit-backdrop-filter:blur(20px) saturate(1.8);border-bottom:.5px solid #0000002e}
+.ani-msg-back{display:flex;align-items:center;gap:2px;padding-top:12px;color:#0a84ff;font-size:17px}
+.ani-msg-contact{display:flex;flex-direction:column;align-items:center;gap:3px}
+.ani-msg-avatar{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:linear-gradient(#a3a9b5,#858b97);color:#fff;font-size:19px;font-weight:600;letter-spacing:.3px}
+.ani-msg-name{display:flex;align-items:center;gap:1px;font-size:11px;line-height:13px;color:#000}
+.ani-msg-name svg{color:#8e8e93}
+.ani-msg-list{position:absolute;inset:${HEADER_H}px 0 ${COMPOSE_H}px;padding:10px 16px 8px;display:flex;flex-direction:column;justify-content:flex-end;touch-action:none;overflow:hidden}
+.ani-msg-caption{flex:none;margin:0 0 12px;padding:0 24px;text-align:center;font-size:12px;line-height:16px;color:#8e8e93}
+.ani-msg-time{flex:none;margin:0 0 4px;text-align:center;font-size:11px;line-height:14px;color:#8e8e93}
+.ani-msg-time b{font-weight:600}
+.ani-msg-row{position:relative;display:flex;flex:none;margin-top:10px}
+.ani-msg-row[data-continues]{margin-top:2px}
 .ani-msg-row[data-from="me"]{justify-content:flex-end}
 .ani-msg-press{max-width:76%}
 .ani-msg-press[data-pressing]>.ani-msg-bubble{filter:brightness(.93)}
-.ani-msg-bubble{position:relative;display:block;max-width:76%;padding:8px 13px;border-radius:19px;line-height:20px;font-size:16px;cursor:pointer;outline:none}
+.ani-msg-bubble{position:relative;display:block;max-width:76%;padding:7px 13px 8px;border-radius:18px;line-height:21px;font-size:17px;letter-spacing:-.2px;cursor:pointer;outline:none}
+.ani-msg-tail{position:absolute;bottom:0;width:20px;height:20px;pointer-events:none}
+.ani-msg-bubble[data-from="me"] .ani-msg-tail{right:-6px;color:#0a84ff}
+.ani-msg-bubble[data-from="them"] .ani-msg-tail{left:-6px;color:#e9e9eb;transform:scaleX(-1)}
 .ani-msg-press>.ani-msg-bubble{max-width:none}
-.ani-msg-bubble:focus-visible{outline:3px solid #2388ff;outline-offset:2px}
+.ani-ios-messages[data-input="keyboard"] .ani-msg-bubble:focus-visible{outline:3px solid #2388ff;outline-offset:2px}
 .ani-msg-bubble[data-from="them"]{background:#e9e9eb;color:#000}
 .ani-msg-bubble[data-from="me"]{background:#0a84ff;color:#fff}
 .ani-msg-sheet{position:absolute;inset:0;z-index:20;outline:none;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .ani-msg-sheet[data-exiting]{pointer-events:none}
-.ani-msg-backdrop{position:absolute;inset:0;touch-action:none}
-.ani-msg-dim{position:absolute;inset:0;background:#0000004d;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.ani-msg-backdrop{position:absolute;inset:0;touch-action:none;background:#00000033;backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4)}
+.ani-msg-compose{position:absolute;left:0;right:0;bottom:34px;height:${COMPOSE_H - 34}px;display:flex;align-items:center;gap:10px;padding:0 12px}
+.ani-msg-plus{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:#e9e9eb;color:#6c6c70}
+.ani-msg-field{display:flex;align-items:center;justify-content:space-between;flex:1;height:36px;padding:0 6px 0 14px;border:.5px solid #c7c7cc;border-radius:18px;color:#8e8e93;font-size:17px}
+.ani-msg-field svg{color:#8e8e93}
 .ani-msg-lifted{position:absolute;margin:0;box-shadow:0 12px 40px -8px #0006}
 .ani-msg-bar{position:absolute;display:flex;align-items:center;justify-content:space-between;width:${BAR_W}px;height:${BAR_H}px;padding:0 6px;border-radius:${BAR_H / 2}px;background:#fafafae0;backdrop-filter:blur(30px);-webkit-backdrop-filter:blur(30px);box-shadow:0 8px 28px -6px #0004}
 .ani-msg-menu{position:absolute;width:${MENU_W}px;border-radius:14px;overflow:hidden;background:#fafafae0;backdrop-filter:blur(30px);-webkit-backdrop-filter:blur(30px);box-shadow:0 8px 28px -6px #0004}
@@ -199,11 +230,14 @@ const CSS = `${BASE_CSS}
 /** A bubble in the list: the shared element's resting end (it exits while its lifted copy enters). */
 function Bubble({
     message,
+    tail,
     clock,
     onKeyDown,
     register,
 }: {
     message: IosMessage
+    /** The last bubble of its sender's run carries the tail. */
+    tail: boolean
     onKeyDown: (event: ReactKeyboardEvent<HTMLElement>, id: string) => void
     register: (id: string, follower: PressFollower) => () => void
 } & IosMotionProps) {
@@ -254,6 +288,7 @@ function Bubble({
                 onKeyDown={(event) => onKeyDown(event, message.id)}
             >
                 {message.text}
+                {tail && <Tail />}
             </div>
         </div>
     )
@@ -262,6 +297,9 @@ function Bubble({
 interface Open {
     readonly id: string
     readonly via: 'pointer' | 'keyboard'
+    /** The row's height when it lifted: the row keeps it while the bubble is away. */
+    readonly slot: number
+    readonly tail: boolean
     /** Stage pixels: the lifted bubble's box and the attachments' tops. */
     readonly left: number
     readonly top: number
@@ -369,13 +407,12 @@ function Sheet({
             data-exiting={hold.isPresent ? undefined : ''}
             onKeyDown={onKeyDown}
         >
+            {/* The material fades itself: no opacity on an ancestor of its backdrop-filter. */}
             <div
                 ref={setBackdrop}
                 style={backdrop.style}
                 className="ani-msg-backdrop"
-            >
-                <div className="ani-msg-dim" />
-            </div>
+            />
             <div
                 ref={lifted}
                 style={
@@ -392,6 +429,7 @@ function Sheet({
                 data-message-lifted={message.id}
             >
                 {message.text}
+                {open.tail && <Tail />}
             </div>
             <div
                 ref={bar.ref}
@@ -536,6 +574,7 @@ export function IosMessagesMenu({
             MENU_H
         )
         const message = messages.find((m) => m.id === id)
+        const row = element.closest<HTMLElement>('[data-message-row]')
         const x = box.left - area.left
         const inside = (left: number, width: number) =>
             Math.min(Math.max(left, 8), Math.max(8, area.width - width - 8))
@@ -545,6 +584,8 @@ export function IosMessagesMenu({
         setOpen({
             id,
             via,
+            slot: row?.offsetHeight ?? box.height,
+            tail: element.querySelector('.ani-msg-tail') !== null,
             left: x - LIFT_X / 2,
             top: placed.top - LIFT_Y / 2,
             width: box.width + LIFT_X,
@@ -755,25 +796,59 @@ export function IosMessagesMenu({
                     ref={stage}
                     className="ani-ios ani-ios-messages"
                     data-ios-messages=""
+                    // The last input decides whether focus is drawn: a ring
+                    // after keys, none after a touch or a click (iOS draws
+                    // none). Written on the element, not rendered.
+                    onPointerDownCapture={(event) => {
+                        event.currentTarget.dataset.input = 'pointer'
+                    }}
+                    onKeyDownCapture={(event) => {
+                        event.currentTarget.dataset.input = 'keyboard'
+                    }}
                 >
-                    <header className="ani-msg-header">Maya</header>
+                    <header className="ani-msg-header">
+                        <span className="ani-msg-back" aria-hidden="true">
+                            <Glyph name="chevron-left" size={22} />
+                        </span>
+                        <span className="ani-msg-contact">
+                            <span className="ani-msg-avatar" aria-hidden="true">
+                                M
+                            </span>
+                            <span className="ani-msg-name">
+                                Maya
+                                <Glyph name="chevron-right" size={10} />
+                            </span>
+                        </span>
+                    </header>
                     <div
                         ref={longPress.attach}
                         className="ani-msg-list"
                         aria-label="Conversation"
                         onContextMenu={onContextMenu}
                     >
+                        <p className="ani-msg-time" aria-hidden="true">
+                            <b>iMessage</b> Today 9:41 AM
+                        </p>
                         <p className="ani-msg-caption" data-messages-caption="">
                             {CAPTION}
                         </p>
-                        {messages.map((message) => (
+                        {messages.map((message, index) => (
                             <div
                                 key={message.id}
                                 className="ani-msg-row"
+                                data-message-row={message.id}
                                 data-from={message.from}
-                                style={{
-                                    height: message.lines * 20 + 16 + 6,
-                                }}
+                                data-continues={
+                                    messages[index - 1]?.from === message.from
+                                        ? ''
+                                        : undefined
+                                }
+                                // a lifted bubble leaves its place empty, not closed up
+                                style={
+                                    open?.id === message.id
+                                        ? { height: open.slot }
+                                        : undefined
+                                }
                             >
                                 <AnimatePresence
                                     initial={false}
@@ -783,6 +858,10 @@ export function IosMessagesMenu({
                                         <Bubble
                                             key={message.id}
                                             message={message}
+                                            tail={
+                                                messages[index + 1]?.from !==
+                                                message.from
+                                            }
                                             clock={clock}
                                             onKeyDown={bubbleKeys}
                                             register={register}
@@ -818,6 +897,15 @@ export function IosMessagesMenu({
                             />
                         )}
                     </AnimatePresence>
+                    <div className="ani-msg-compose" aria-hidden="true">
+                        <span className="ani-msg-plus">
+                            <Glyph name="plus" size={18} />
+                        </span>
+                        <span className="ani-msg-field">
+                            iMessage
+                            <Glyph name="mic" size={18} />
+                        </span>
+                    </div>
                     <div
                         className="ani-ios-sr"
                         role="status"

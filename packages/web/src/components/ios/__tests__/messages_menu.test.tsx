@@ -767,6 +767,95 @@ describe('reduced motion: no scale at all, a tint instead', () => {
     })
 })
 
+describe('the conversation (N4)', () => {
+    it('rows take their own height; consecutive bubbles of one sender group, and the last of each run has the tail', async () => {
+        await mounted()
+        const rows = [
+            ...host.querySelectorAll<HTMLElement>('[data-message-row]'),
+        ]
+        expect(rows.map((r) => r.dataset.messageRow)).toEqual(
+            MESSAGES.map((m) => m.id)
+        )
+        for (const [index, row] of rows.entries()) {
+            const message = MESSAGES[index]!
+            expect(row.style.height, message.id).toBe('')
+            expect(row.hasAttribute('data-continues'), message.id).toBe(
+                MESSAGES[index - 1]?.from === message.from
+            )
+            expect(
+                bubble(message.id).querySelector('.ani-msg-tail') !== null,
+                message.id
+            ).toBe(MESSAGES[index + 1]?.from !== message.from)
+        }
+    })
+
+    it('a lifted bubble\u2019s row keeps the height it had, and gives it back when the menu closes', async () => {
+        const mc = await mounted()
+        // m4 ends a run of Maya's: it has the tail
+        const row = q('[data-message-row="m4"]')
+        Object.defineProperty(row, 'offsetHeight', {
+            configurable: true,
+            get: () => 64,
+        })
+        const f = new Finger('touch', 1)
+        await longPress(f, mc, 'm4')
+        expect(sheet()).not.toBeNull()
+        expect(row.style.height).toBe('64px')
+        // the lifted copy carries the tail its bubble had
+        expect(
+            q('[data-message-lifted="m4"]').querySelector('.ani-msg-tail')
+        ).not.toBeNull()
+        await up(f, list())
+        await key(sheet()!, 'Escape')
+        await frames(mc)
+        expect(row.style.height).toBe('')
+    })
+
+    it('the backdrop is the material and fades itself: nothing under it carries its own blur', async () => {
+        const mc = await mounted()
+        const f = new Finger('touch', 1)
+        await longPress(f, mc)
+        const backdrop = q('.ani-msg-backdrop')
+        expect(backdrop.children).toHaveLength(0)
+        expect(backdrop.style.opacity).not.toBe('')
+    })
+
+    it('the bar pops on a spring: it overshoots its size a little, then rests at 1 (mutation: pop-tween)', async () => {
+        const mc = await mounted()
+        const f = new Finger('touch', 1)
+        await longPress(f, mc)
+        const bar = q('.ani-msg-bar')
+        const samples: number[] = []
+        for (let i = 0; i < 40; i++) {
+            await frames(mc, 1)
+            // the presence writes scaleX/scaleY while it runs, nothing at rest
+            const x = /scaleX\(\s*([-\d.e]+)/.exec(bar.style.transform)
+            samples.push(x ? Number(x[1]) : 1)
+        }
+        // bounce 0.18 from 0.86: a peak of about 1.0016, which no ease-out reaches
+        expect(Math.max(...samples)).toBeGreaterThan(1.0005)
+        expect(samples.at(-1)).toBeCloseTo(1, 4)
+    })
+
+    it('focus is drawn after keys only: the stage records the last input', async () => {
+        await mounted()
+        const stage = q('[data-ios-messages]')
+        await act(async () =>
+            bubble('m2').dispatchEvent(
+                new PointerEvent('pointerdown', { bubbles: true })
+            )
+        )
+        expect(stage.dataset.input).toBe('pointer')
+        await key(bubble('m2'), 'Tab')
+        expect(stage.dataset.input).toBe('keyboard')
+        const css = host.querySelector('style')!.textContent!
+        expect(css).toContain(
+            '.ani-ios-messages[data-input="keyboard"] .ani-msg-bubble:focus-visible'
+        )
+        expect(css).not.toMatch(/(^|\n)\.ani-msg-bubble:focus-visible/)
+    })
+})
+
 describe('purpose text', () => {
     const read = (path: string) =>
         readFileSync(new URL(path, import.meta.url), 'utf8')
