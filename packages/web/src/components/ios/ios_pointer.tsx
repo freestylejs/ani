@@ -28,11 +28,13 @@ export interface IosPointerProps extends IosMotionProps {
 const CSS = `${BASE_CSS}
 .ani-ios-pointer-surface{position:relative;width:100%;height:100%;min-height:420px;overflow:hidden;background:#f2f2f7;color:#000;font-size:17px;letter-spacing:-.4px;user-select:none;-webkit-user-select:none}
 .ani-ios-pointer-surface[data-custom-pointer],.ani-ios-pointer-surface[data-custom-pointer] *{cursor:none}
-.ani-pointer-bar{position:relative;display:flex;align-items:center;justify-content:center;height:52px;padding:0 12px;border-bottom:.5px solid #c6c6c8;background:#f9f9f9f0}
+.ani-pointer-bar{position:relative;container-type:inline-size;display:flex;align-items:center;justify-content:center;height:52px;padding:0 12px;border-bottom:.5px solid #c6c6c8;background:#f9f9f9f0}
 .ani-pointer-back{position:absolute;left:10px;top:50%;margin-top:-17px;height:34px;display:flex;align-items:center;gap:3px;border:0;background:none;padding:0 6px 0 2px;color:#007aff;font-size:17px;outline:none;transform-origin:center}
 .ani-pointer-back svg{width:13px;height:21px;stroke-width:2.6}
 .ani-pointer-back:focus-visible{outline:2px solid #007aff;outline-offset:2px;border-radius:8px}
 .ani-pointer-title{font-weight:600}
+.ani-pointer-back-short{display:none}
+@container (max-width:480px){.ani-pointer-back-full{display:none}.ani-pointer-back-short{display:inline}}
 .ani-pointer-body{max-width:640px;margin:0 auto;padding:22px 20px}
 .ani-pointer-caption{margin:0 0 6px 16px;font-size:13px;letter-spacing:-.08px;color:#6d6d72;text-transform:uppercase}
 .ani-pointer-group{background:#fff;border-radius:10px;margin-bottom:28px}
@@ -206,10 +208,14 @@ export function IosPointer({
                     data-pointer-target="back"
                     data-pointer-effect="highlight"
                     data-pointer-radius="10"
+                    aria-label={label}
                     onClick={onPress}
                 >
                     <ActionIcon name="back" />
-                    {label}
+                    {/* UIKit: a back title that does not fit beside the
+                        title becomes "Back" */}
+                    <span className="ani-pointer-back-full">{label}</span>
+                    <span className="ani-pointer-back-short">Back</span>
                 </button>
                 <span className="ani-pointer-title">
                     Display &amp; Brightness
