@@ -1,9 +1,10 @@
+/* the lab's own chrome has its brand face; the native scenes never inherit it */
 :root {
     color-scheme: dark;
-    --ani-ios-font:
+    --lab-font:
         "TASA Orbiter", -apple-system, BlinkMacSystemFont, "Segoe UI",
         sans-serif;
-    font-family: var(--ani-ios-font);
+    font-family: var(--lab-font);
     background: #111316;
     color: #f4f4f1;
     font-synthesis: none;
@@ -284,9 +285,9 @@ button {
     overflow: hidden;
     width: 100%;
     color-scheme: light;
-    --ani-ios-font:
-        "TASA Orbiter", -apple-system, BlinkMacSystemFont, "Segoe UI",
-        sans-serif;
+    /* S1: the platform's system face (SF on Apple platforms) */
+    --ani-ios-font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-family: var(--ani-ios-font);
 }
 .ios-lab-scene.is-light {
     background: #f8fafb;
@@ -323,11 +324,7 @@ button {
 .ios-lab-swipe-list h2 {
     margin: 0;
     padding: 4px 16px 8px;
-    font:
-        700 34px / 41px -apple-system,
-        BlinkMacSystemFont,
-        "Segoe UI",
-        sans-serif;
+    font: 700 34px / 41px var(--ani-ios-font);
     letter-spacing: 0.4px;
 }
 .ios-lab-swipe-list ul {
