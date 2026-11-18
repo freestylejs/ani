@@ -307,7 +307,7 @@ button {
     overflow-y: auto;
     overscroll-behavior: contain;
 }
-.ios-lab-scene > .ani-ios-folder-stage,
+.ios-lab-scene > .ani-ios-home,
 .ios-lab-scene > .ani-ios-pointer-surface {
     position: absolute;
     inset: 0;
@@ -425,7 +425,7 @@ button {
 .ios-lab-isolated .ani-ios-store {
     padding-top: 150px;
 }
-.ios-lab-isolated .ani-ios-folder-stage,
+.ios-lab-isolated .ani-ios-home,
 .ios-lab-isolated .ani-ios-pointer-surface {
     min-height: 100dvh;
 }

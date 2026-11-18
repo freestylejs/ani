@@ -15,6 +15,14 @@ import { createRoot } from 'react-dom/client'
 // @ts-expect-error -- bundle.ts loads `.css` as text; tsc has no declaration for it
 import LAB_CSS from '../../../packages/web/src/app/ios/style.css'
 import {
+    CLOSE as FOLDER_CLOSE,
+    OPEN as FOLDER_OPEN,
+} from '../../../packages/web/src/components/ios/folder/folder_engine'
+import {
+    appSlot,
+    openLayout,
+} from '../../../packages/web/src/components/ios/folder/folder_geometry'
+import {
     CREATOR_APPS,
     IosAppFolder,
 } from '../../../packages/web/src/components/ios/ios_app_folder'
@@ -298,24 +306,159 @@ const noop = () => undefined
 const PROBES: Partial<Record<IosExampleId, Probe>> = {
     'ios-app-folder': {
         root: '[data-ios-folder]',
-        probe: 'click the folder preview ([data-folder-open])',
+        probe: 'click the folder icon ([data-folder-open]); Escape; open and turn it around after 5 frames; then both under reduced motion',
         assertion:
-            'surface data-expanded="true" and open; its drawn width runs from the 100 px preview to the expanded panel (≥ 300 px) on the manual clock',
+            'the folder is drawn on its icon at rest; the click starts the native modal session at once (:modal, focus in the folder) and Escape ends it at once (focus on the icon); every frame the folder is one zoom of its open grid (square, each app at the same fraction of its side, ±0.5 px), no 16 ms step exceeds what its springs can move (a turn mid-flight included), it lands on the open box of the stage and back on its icon; no material is under a backdrop root in any frame; under reduced motion it never zooms: it fades in and out on the open box',
         render: (clock) =>
             h(IosAppFolder, { clock, items: FOLDER_ITEMS, onSelect: noop }),
         async run(scene, mc) {
-            const surface = q<HTMLDialogElement>(scene, 'dialog')
-            await act(() => q(scene, '[data-folder-open]').click())
-            expectState(
-                surface.dataset.expanded ?? null,
-                'true',
-                'data-expanded'
+            const stage = q(scene, '[data-ios-folder]')
+            const surface = q<HTMLDialogElement>(scene, '[data-folder-surface]')
+            const cell = q(scene, '[data-folder-open]')
+            const icons = [
+                ...surface.querySelectorAll<HTMLElement>('[data-folder-icon]'),
+            ]
+            const home = rect(cell)
+            const where = rect(stage)
+            const layout = openLayout({ width: where.w, height: where.h })
+            const open: Box = {
+                x: where.x + layout.box.x,
+                y: where.y + layout.box.y,
+                w: layout.box.size,
+                h: layout.box.size,
+            }
+            const near = (a: Box, b: Box, label: string) => {
+                for (const k of ['x', 'y', 'w', 'h'] as const)
+                    expectNear(a[k], b[k], 0.5, `${label} ${k}`)
+            }
+            // each app's place in the folder, as a fraction of its side
+            const fractions = icons.map((_, i) => {
+                const slot = appSlot(i, layout)
+                return {
+                    x: slot.x / layout.box.size,
+                    y: slot.y / layout.box.size,
+                    w: slot.size / layout.box.size,
+                }
+            })
+            const zoomed = (label: string): Box => {
+                const box = rect(surface)
+                if (Math.abs(box.w - box.h) > 0.5)
+                    throw new Error(
+                        `${label}: the folder is ${box.w.toFixed(2)}×${box.h.toFixed(2)}, not square`
+                    )
+                icons.forEach((icon, i) => {
+                    const f = fractions[i]!
+                    near(
+                        rect(icon),
+                        {
+                            x: box.x + f.x * box.w,
+                            y: box.y + f.y * box.w,
+                            w: f.w * box.w,
+                            h: f.w * box.w,
+                        },
+                        `${label}: ${icon.dataset.folderIcon} in the zoom`
+                    )
+                })
+                const rooted = backdropRooted(scene)
+                if (rooted.length)
+                    throw new Error(
+                        `${label}: material under a backdrop root: ${rooted.join('; ')}`
+                    )
+                return box
+            }
+            // the steepest the two springs move a unit progress, per frame (+25 %)
+            let fastest = 0
+            for (const config of [FOLDER_OPEN, FOLDER_CLOSE]) {
+                const spring = physicalSpring(config)
+                for (let t = 0; t <= 1; t += 0.001)
+                    fastest = Math.max(
+                        fastest,
+                        Math.abs(spring.velocity(t, 1, 0))
+                    )
+            }
+            const span = Math.max(
+                Math.abs(open.x - home.x),
+                Math.abs(open.y - home.y),
+                open.w - home.w
             )
-            if (!surface.open) throw new Error('the folder dialog is not open')
-            const widths = await sample(mc, 120, () => rect(surface).w)
-            if (!(widths.at(-1)! >= 300))
-                throw new Error(`expanded width ${widths.at(-1)}`)
-            return expectAnimated(widths, 'surface width')
+            // a turn keeps its velocity: at most twice the fastest
+            const bound = 2 * fastest * span * (FRAME_MS / 1000) * 1.25 + 0.5
+            let worst = 0
+            const run = async (count: number, label: string) => {
+                const boxes = [zoomed(`${label} 0`)]
+                for (let i = 1; i <= count; i++) {
+                    await frame(mc)
+                    boxes.push(zoomed(`${label} ${i}`))
+                }
+                for (let i = 1; i < boxes.length; i++)
+                    for (const k of ['x', 'y', 'w'] as const) {
+                        const step = Math.abs(boxes[i]![k] - boxes[i - 1]![k])
+                        worst = Math.max(worst, step)
+                        if (step > bound)
+                            throw new Error(
+                                `${label}: the folder's ${k} stepped ${step.toFixed(2)} px in a frame (bound ${bound.toFixed(2)})`
+                            )
+                    }
+                return boxes
+            }
+            near(zoomed('at rest'), home, 'at rest, on its icon')
+            await act(() => cell.click())
+            if (!surface.matches(':modal'))
+                throw new Error('the open folder is not the page’s modal')
+            if (document.activeElement !== surface)
+                throw new Error(`open: the focus is on ${describeFocus()}`)
+            const opening = await run(70, 'open')
+            near(opening[0]!, home, 'the first frame, on its icon')
+            near(opening.at(-1)!, open, 'open, on the open box')
+            const widths = opening.map((b) => b.w)
+            await act(() => key(surface, 'Escape'))
+            if (surface.open || surface.matches(':modal'))
+                throw new Error('Escape: the modal session did not end at once')
+            if (document.activeElement !== cell)
+                throw new Error(`Escape: the focus is on ${describeFocus()}`)
+            near((await run(70, 'close')).at(-1)!, home, 'closed, on its icon')
+            // turned around mid-flight
+            await act(() => cell.click())
+            await run(5, 'reopen')
+            await act(() => key(surface, 'Escape'))
+            near((await run(70, 'turned')).at(-1)!, home, 'turned, on its icon')
+            // reduced motion: no zoom, a fade on the open box
+            mc.setReducedMotion(true)
+            try {
+                await act(() => cell.click())
+                const fade: number[] = []
+                for (let i = 0; i < 20; i++) {
+                    near(zoomed(`reduced open ${i}`), open, `reduced open ${i}`)
+                    fade.push(Number(getComputedStyle(surface).opacity))
+                    await frame(mc)
+                }
+                if (fade[0]! > 0.05 || fade.at(-1)! < 0.999)
+                    throw new Error(
+                        `reduced open: opacity ${fade[0]} → ${fade.at(-1)}`
+                    )
+                for (let i = 1; i < fade.length; i++)
+                    if (fade[i]! < fade[i - 1]! - 1e-6)
+                        throw new Error('reduced open: the fade went back')
+                await act(() => key(surface, 'Escape'))
+                for (let i = 0; i < 8; i++) {
+                    await frame(mc)
+                    if (Number(getComputedStyle(surface).opacity) > 0.02)
+                        near(
+                            zoomed(`reduced close ${i}`),
+                            open,
+                            `reduced close ${i}`
+                        )
+                }
+                await sample(mc, 20, () => 0)
+                near(
+                    zoomed('reduced closed'),
+                    home,
+                    'reduced, closed on its icon'
+                )
+            } finally {
+                mc.setReducedMotion(false)
+            }
+            return `${expectAnimated(widths, 'folder width')}; one zoom (square, apps in place ±0.5 px) in every frame of the open, the close and a turn after 5 frames; steps ≤ ${worst.toFixed(2)} of ${bound.toFixed(2)} px per frame; the modal session starts and ends with the change; reduced motion fades on the open box`
         },
     },
     'ios-pointer': {

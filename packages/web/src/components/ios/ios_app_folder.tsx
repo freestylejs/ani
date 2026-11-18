@@ -1,17 +1,24 @@
 'use client'
 
-import { useFollow } from '@freestylejs/ani-react'
+import { useTimeline } from '@freestylejs/ani-react'
 import { useTap } from '@freestylejs/ani-react/gesture'
-import { LayoutGroup, useLayout } from '@freestylejs/ani-react/layout'
 import {
     type CSSProperties,
+    type KeyboardEvent,
     type ReactNode,
     useCallback,
-    useId,
     useRef,
     useState,
 } from 'react'
-import { layoutSpring } from './interaction_math'
+import { Glyph, type GlyphName } from './device'
+import { FolderEngine } from './folder/folder_engine'
+import {
+    COLUMNS,
+    LABEL_GAP,
+    LABEL_HEIGHT,
+    PAGE,
+} from './folder/folder_geometry'
+import { clockOf } from './kit/clock_driven'
 import { BASE_CSS, type IosMotionProps, useCommitEffect } from './shared'
 
 export interface IosFolderItem {
@@ -64,256 +71,185 @@ export const CREATOR_APPS: readonly IosFolderItem[] = [
     { id: 'freeform', label: 'Freeform', icon: <ProductivityIcon x={372} /> },
     { id: 'numbers', label: 'Numbers', icon: <ProductivityIcon x={248} /> },
 ]
-const MOTION = layoutSpring(200, 22)
+/** A Home Screen app around the folder: decoration, drawn as an iOS icon. */
+interface HomeApp {
+    readonly label: string
+    readonly glyph: GlyphName
+    readonly ink: string
+    readonly paint: string
+}
+const HOME: readonly HomeApp[] = [
+    {
+        label: 'Mail',
+        glyph: 'envelope',
+        ink: '#fff',
+        paint: 'linear-gradient(#1ea1ff,#0a5bdc)',
+    },
+    {
+        label: 'Clock',
+        glyph: 'timer',
+        ink: '#fff',
+        paint: 'linear-gradient(#2b2b2e,#0b0b0c)',
+    },
+    {
+        label: 'Maps',
+        glyph: 'location',
+        ink: '#fff',
+        paint: 'linear-gradient(#5fd27a,#1f9d57)',
+    },
+    {
+        label: 'Health',
+        glyph: 'heart',
+        ink: '#ff2d55',
+        paint: 'linear-gradient(#fff,#f1f1f4)',
+    },
+    {
+        label: 'Reminders',
+        glyph: 'bell',
+        ink: '#ff9500',
+        paint: 'linear-gradient(#fff,#f1f1f4)',
+    },
+    {
+        label: 'Voice Memos',
+        glyph: 'mic',
+        ink: '#ff3b30',
+        paint: 'linear-gradient(#2b2b2e,#0b0b0c)',
+    },
+    {
+        label: 'Tips',
+        glyph: 'star',
+        ink: '#fff',
+        paint: 'linear-gradient(#ffd84d,#ff9f0a)',
+    },
+    {
+        label: 'Fitness',
+        glyph: 'walk',
+        ink: '#a6ff00',
+        paint: 'linear-gradient(#2b2b2e,#0b0b0c)',
+    },
+    {
+        label: 'Magnifier',
+        glyph: 'search',
+        ink: '#fff',
+        paint: 'linear-gradient(#5ac8fa,#007aff)',
+    },
+    {
+        label: 'Files',
+        glyph: 'copy',
+        ink: '#fff',
+        paint: 'linear-gradient(#4fb3ff,#1877f2)',
+    },
+]
+/** The folder's cell among the Home Screen apps. */
+const FOLDER_AT = 7
+const DOCK: readonly HomeApp[] = [
+    {
+        label: 'Phone',
+        glyph: 'phone',
+        ink: '#fff',
+        paint: 'linear-gradient(#6be37f,#21b14a)',
+    },
+    {
+        label: 'Music',
+        glyph: 'play',
+        ink: '#fff',
+        paint: 'linear-gradient(#ff6a7d,#fa233b)',
+    },
+    {
+        label: 'Podcasts',
+        glyph: 'mic',
+        ink: '#fff',
+        paint: 'linear-gradient(#d68cff,#8a3ffc)',
+    },
+    {
+        label: 'Search',
+        glyph: 'search',
+        ink: '#fff',
+        paint: 'linear-gradient(#8e8e93,#48484a)',
+    },
+]
+
 const CSS = `${BASE_CSS}
-.ani-ios-folder-stage{width:100%;height:100%;min-height:320px;display:grid;place-items:center;color:#5f6368}
-.ani-ios-folder-surface{transform-origin:0 0;display:block;position:relative;inset:auto;margin:0;max-width:none;max-height:none;overflow:visible;color:inherit;z-index:1;border:0;outline:none;width:100px;height:100px;padding:10px;border-radius:20px;background:#fff;box-shadow:0 9px 22px #09111f24}
-.ani-ios-folder-surface::backdrop{background:transparent}
-.ani-ios-folder-surface[data-expanded="true"]{position:fixed;inset:0;margin:auto;width:min(388px,calc(100vw - 32px));height:fit-content;padding:20px;border-radius:24px;background:rgba(255,255,255,.34);box-shadow:none}
-.ani-ios-folder-caption{font-size:14px;line-height:20px;letter-spacing:-.2px;white-space:nowrap;color:#6b6d70;position:absolute;left:50%;top:calc(100% + 10px);transform:translateX(-50%);width:max-content}
-.ani-ios-folder-surface[data-expanded="true"] .ani-ios-folder-caption{top:-32px;font-size:17px;line-height:24px}
-.ani-ios-folder-grid{position:relative;width:100%;height:100%}
-.ani-ios-folder-surface[data-expanded="true"] .ani-ios-folder-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:20px;row-gap:23px;height:auto}
-.ani-ios-folder-app{display:flex;align-items:center;flex-direction:column;gap:7px;padding:0;border:0;background:none;color:inherit;cursor:pointer;min-width:0;position:relative}
-.ani-ios-folder-surface[data-expanded="false"] .ani-ios-folder-app{position:absolute;left:var(--compact-x);top:var(--compact-y);width:var(--compact-size);height:var(--compact-size);pointer-events:none}
-.ani-ios-folder-icon{transform-origin:0 0;position:relative;width:100%;aspect-ratio:1;flex:none;min-width:0;min-height:0}
-.ani-ios-folder-icon-inner,.ani-ios-folder-icon img,.ani-ios-folder-icon svg{display:block;width:100%;height:100%;object-fit:contain}
-.ani-ios-folder-app-label{display:block;flex:none;width:max-content;font-size:10px;line-height:14px;white-space:nowrap;letter-spacing:-.2px}
-.ani-ios-folder-surface[data-expanded="false"] .ani-ios-folder-app-label{position:absolute;top:calc(100% + 7px)}
-.ani-ios-folder-fallback{display:grid;place-items:center;width:100%;height:100%;background:#26333d;border-radius:24%;color:white;font-weight:600}
-.ani-ios-folder-open{position:absolute;inset:0;z-index:2;width:100%;height:100%;padding:0;border:0;border-radius:inherit;background:transparent;cursor:pointer}
+.ani-ios-home{width:100%;height:100%;min-height:560px;overflow:hidden;container-type:inline-size;color:#fff;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.ani-home-wallpaper{position:absolute;inset:0;background:radial-gradient(120% 80% at 12% 8%,#ffb36b 0%,transparent 55%),radial-gradient(110% 90% at 92% 18%,#ff6fa5 0%,transparent 58%),radial-gradient(120% 90% at 30% 100%,#5b6cff 0%,transparent 62%),linear-gradient(160deg,#ff8f6b,#a45cff 55%,#3a59f5)}
+.ani-home-grid{position:relative;display:grid;grid-template-columns:repeat(4,64px);justify-content:space-between;row-gap:26px;padding:64px 26px 0}
+.ani-home-app,.ani-home-cell{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}
+.ani-home-icon{width:60px;height:60px;border-radius:22.37%;display:grid;place-items:center;box-shadow:0 1px 2px #0000001f}
+.ani-home-icon svg{width:52%;height:52%}
+.ani-home-app:active .ani-home-icon{filter:brightness(.72)}
+.ani-home-label{font-size:12px;line-height:14px;letter-spacing:-.1px;white-space:nowrap;text-shadow:0 1px 3px #00000040}
+.ani-home-folder{position:relative;display:block;width:60px;height:60px;padding:0;border:0;border-radius:22.37%;background:transparent;cursor:pointer;outline:none}
+.ani-home-folder:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.ani-home-dock{position:absolute;left:10px;right:10px;bottom:12px;height:90px;border-radius:32px;display:flex;align-items:center;justify-content:space-around;padding:0 14px;background:#ffffff40;-webkit-backdrop-filter:blur(30px) saturate(1.8);backdrop-filter:blur(30px) saturate(1.8)}
+.ani-home-dock .ani-home-label{display:none}
+@container (min-width: 700px){
+.ani-home-grid{grid-template-columns:repeat(6,84px);justify-content:space-evenly;row-gap:34px;padding:76px 7% 0}
+.ani-home-icon,.ani-home-folder{width:72px;height:72px}
+.ani-home-label{font-size:13px;line-height:16px}
+.ani-home-dock{left:50%;right:auto;transform:translateX(-50%);height:96px;border-radius:30px;gap:22px;padding:0 18px}
+}
+.ani-folder-dim{position:absolute;inset:0;z-index:2;visibility:hidden;opacity:0;pointer-events:none;background:#1c1c3014;-webkit-backdrop-filter:blur(26px) saturate(1.5);backdrop-filter:blur(26px) saturate(1.5)}
+.ani-folder-surface{position:absolute;inset:0 auto auto 0;z-index:3;display:block;margin:0;padding:0;border:0;max-width:none;max-height:none;overflow:visible;color:#fff;width:var(--side,300px);height:var(--side,300px);transform-origin:0 0;visibility:hidden;outline:none;background:#ffffff3d;-webkit-backdrop-filter:blur(30px) saturate(1.8);backdrop-filter:blur(30px) saturate(1.8)}
+.ani-folder-surface:not([data-open]){pointer-events:none}
+.ani-folder-surface:modal{position:fixed}
+.ani-folder-surface::backdrop{background:transparent}
+.ani-folder-title{position:absolute;left:-50%;right:-50%;bottom:100%;margin:0 0 22px;text-align:center;font-size:30px;line-height:36px;font-weight:700;letter-spacing:-.5px;opacity:var(--title,0);pointer-events:none;text-shadow:0 1px 6px #00000033}
+.ani-folder-app{position:absolute;left:calc(var(--pad) + var(--col) * var(--pitch));top:calc(var(--pad) + var(--row) * var(--pitch));width:var(--pitch);height:var(--pitch);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:${LABEL_GAP}px;padding:0;border:0;background:none;color:#fff;cursor:pointer;outline:none}
+.ani-folder-icon{display:block;width:var(--icon);height:var(--icon);flex:none;border-radius:22.37%;overflow:hidden}
+.ani-folder-icon img,.ani-folder-icon svg{display:block;width:100%;height:100%;object-fit:cover}
+.ani-folder-app:active .ani-folder-icon{filter:brightness(.72)}
+.ani-folder-app:focus-visible .ani-folder-icon{outline:3px solid #fff;outline-offset:3px}
+.ani-folder-label{display:block;max-width:100%;height:${LABEL_HEIGHT}px;font-size:12px;line-height:${LABEL_HEIGHT}px;letter-spacing:-.1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:var(--labels,0);text-shadow:0 1px 3px #00000040}
+.ani-folder-fallback{display:grid;place-items:center;width:100%;height:100%;background:#26333d;color:#fff;font-weight:600}
 `
-/** Every icon has one persistent identity. Non-preview icons start at the mini-grid's centre, hidden. */
-function compactSlot(index: number, count: number) {
-    if (index < 3)
-        return {
-            x: (index % 2) * 43,
-            y: Math.floor(index / 2) * 43,
-            size: 37,
-            visible: true,
-        }
-    const firstMini = Math.max(3, count - 4)
-    if (index < firstMini) return { x: 53, y: 53, size: 17, visible: false }
-    const mini = index - firstMini
-    return {
-        x: 43 + (mini % 2) * 20,
-        y: 43 + Math.floor(mini / 2) * 20,
-        size: 17,
-        visible: true,
-    }
-}
-function Glyph({
-    item,
-    open,
-    index,
-    count,
-    onSelect,
-    clock,
-}: {
-    item: IosFolderItem
-    open: boolean
-    index: number
-    count: number
-    onSelect: () => void
-} & IosMotionProps) {
-    const ref = useLayout<HTMLDivElement>({ layoutId: `app-${item.id}` })
-    const slot = compactSlot(index, count)
-    const visible = open || slot.visible
-    const options = {
-        ...(clock && { clock }),
-        spring: { m: 1, k: 700, c: 50, tolerance: 0.001 },
-    }
-    const appearance = useFollow({ opacity: visible ? 1 : 0 }, options)
-    const label = useFollow({ opacity: open ? 1 : 0 }, options)
-    const labelRef = useLayout<HTMLSpanElement>({
-        layout: 'position',
-        ref: label.ref,
-    })
-    useCommitEffect(() => {
-        if (appearance.follower.disposed) return
-        void appearance.follower.set({ opacity: visible ? 1 : 0 })
-    }, [visible, appearance.follower])
-    useCommitEffect(() => {
-        if (label.follower.disposed) return
-        void label.follower.set({ opacity: open ? 1 : 0 })
-    }, [open, label.follower])
+
+function HomeIcon({ app }: { app: HomeApp }) {
     return (
-        <button
-            type="button"
-            className="ani-ios-folder-app"
-            tabIndex={open ? 0 : -1}
-            aria-hidden={!open}
-            onClick={onSelect}
-            style={
-                {
-                    '--compact-x': `${slot.x}px`,
-                    '--compact-y': `${slot.y}px`,
-                    '--compact-size': `${slot.size}px`,
-                } as CSSProperties
-            }
-        >
-            <div
-                ref={ref}
-                className="ani-ios-folder-icon"
-                data-folder-icon={item.id}
-            >
-                <div
-                    ref={appearance.ref}
-                    style={appearance.style}
-                    className="ani-ios-folder-icon-inner"
-                >
-                    {item.icon ??
-                        (item.iconSrc ? (
-                            <img
-                                src={item.iconSrc}
-                                alt=""
-                                width={72}
-                                height={72}
-                                draggable={false}
-                            />
-                        ) : (
-                            <span className="ani-ios-folder-fallback">
-                                {item.label.slice(0, 1)}
-                            </span>
-                        ))}
-                </div>
-            </div>
+        <span className="ani-home-app">
             <span
-                ref={labelRef}
-                style={label.style}
-                className="ani-ios-folder-app-label"
+                className="ani-home-icon"
+                style={{ background: app.paint, color: app.ink }}
             >
-                {item.label}
+                <Glyph name={app.glyph} size={30} strokeWidth={2} />
             </span>
-        </button>
-    )
-}
-function Caption({ title }: { title: string }) {
-    const ref = useLayout<HTMLSpanElement>({
-        layoutId: 'caption',
-        layout: 'position',
-    })
-    return (
-        <span ref={ref} className="ani-ios-folder-caption">
-            {title}
+            <span className="ani-home-label">{app.label}</span>
         </span>
     )
 }
-function Surface({
-    title,
-    items,
-    open,
-    change,
-    onSelect,
-    clock,
-}: {
-    title: string
-    items: readonly IosFolderItem[]
-    open: boolean
-    change: (open: boolean) => void
-    onSelect: (item: IosFolderItem) => void
-} & IosMotionProps) {
-    const dialog = useRef<HTMLDialogElement | null>(null)
-    // A tap on the modal's ::backdrop (it targets the dialog itself, outside
-    // its box) closes the folder; a press on the folder's own content or
-    // padding is not received.
-    const outside = useTap({
-        enabled: open,
-        shouldReceive: (target) => target === dialog.current,
-        onRecognize({ press }) {
-            const r = dialog.current?.getBoundingClientRect()
-            if (
-                r &&
-                (press.x < r.left ||
-                    press.x > r.right ||
-                    press.y < r.top ||
-                    press.y > r.bottom)
-            )
-                change(false)
-        },
-    })
-    const surface = useCallback(
-        (element: HTMLDialogElement | null) => {
-            dialog.current = element
-            outside.attach(element)
-        },
-        [outside]
-    )
-    const ref = useLayout<HTMLDialogElement>({
-        layoutId: 'surface',
-        radius: true,
-        ref: surface,
-    })
-    useCommitEffect(() => {
-        const element = dialog.current
-        if (!element) return
-        if (open && !element.open) element.showModal()
-        else if (!open && element.open) element.close()
-    }, [open])
-    useCommitEffect(
-        () => () => {
-            if (dialog.current?.open) dialog.current.close()
-        },
-        []
-    )
-    // One persistent tree: native top-layer promotion supplies host inertness,
-    // while Ani measures the same surface/icons before and after promotion.
+
+function AppIcon({ item }: { item: IosFolderItem }) {
     return (
-        <dialog
-            ref={ref}
-            className={`ani-ios-folder-surface ${open ? 'ani-ios-folder-expanded' : 'ani-ios-folder-preview'}`}
-            data-expanded={open}
-            role={open ? 'dialog' : 'presentation'}
-            aria-modal={open ? true : undefined}
-            aria-label={open ? title : undefined}
-            tabIndex={open ? -1 : undefined}
-            onCancel={(event) => {
-                event.preventDefault()
-                change(false)
-            }}
-            onKeyDown={(event) => {
-                if (open && event.key === 'Escape') {
-                    event.preventDefault()
-                    event.stopPropagation()
-                    change(false)
-                }
-            }}
-        >
-            <div className="ani-ios-folder-grid">
-                {items.map((item, index) => (
-                    <Glyph
-                        key={item.id}
-                        item={item}
-                        index={index}
-                        count={items.length}
-                        open={open}
-                        clock={clock}
-                        onSelect={() => onSelect(item)}
+        <span className="ani-folder-icon" data-folder-icon={item.id}>
+            {item.icon ??
+                (item.iconSrc ? (
+                    <img
+                        src={item.iconSrc}
+                        alt=""
+                        width={72}
+                        height={72}
+                        draggable={false}
                     />
+                ) : (
+                    <span className="ani-folder-fallback">
+                        {item.label.slice(0, 1)}
+                    </span>
                 ))}
-            </div>
-            <Caption title={title} />
-            {open ? (
-                <button
-                    className="ani-ios-sr"
-                    type="button"
-                    onClick={() => change(false)}
-                >
-                    Close {title}
-                </button>
-            ) : (
-                <button
-                    className="ani-ios-folder-open"
-                    type="button"
-                    data-folder-open=""
-                    aria-label={`Open ${title}`}
-                    onClick={() => change(true)}
-                />
-            )}
-        </dialog>
+        </span>
     )
 }
 
+/**
+ * A Home Screen folder (iOS). The folder icon is the open folder seen from
+ * far away, so the folder opens as one surface zooming from its icon to the
+ * open box (`FolderEngine`), while the Home Screen blurs under it and the
+ * labels and title fade in. A tap outside, Escape or an app closes it, and
+ * a close turns around an opening folder with its velocity (and the other
+ * way round). Open, it is the page's native modal dialog (`showModal`, the
+ * top layer): the rest of the page takes no input, focus moves into it at the
+ * change, and the focus goes back to the folder's icon when it closes. The
+ * modal session starts and ends with the change, not the motion; the
+ * closing zoom draws on the stage again.
+ */
 export function IosAppFolder({
     clock,
     className = '',
@@ -326,56 +262,220 @@ export function IosAppFolder({
 }: IosAppFolderProps) {
     if (
         items.length === 0 ||
+        items.length > PAGE ||
         new Set(items.map((item) => item.id)).size !== items.length
     )
         throw new TypeError(
-            'Folder items need distinct ids and at least one item.'
+            `A folder holds one page of 1 to ${PAGE} apps with distinct ids.`
         )
-    const instance = useId()
     const [local, setLocal] = useState(defaultOpen)
     const open = controlled ?? local
+    const latest = useRef({ controlled, onOpenChange })
+    latest.current = { controlled, onOpenChange }
+    const change = useCallback((value: boolean) => {
+        if (latest.current.controlled === undefined) setLocal(value)
+        latest.current.onOpenChange?.(value)
+    }, [])
+    const engine = useTimeline(
+        () => new FolderEngine({ clock: clockOf(clock) }),
+        [clock]
+    )
     const stage = useRef<HTMLDivElement | null>(null)
-    const previous = useRef(open)
-    const change = (value: boolean) => {
-        if (controlled === undefined) setLocal(value)
-        onOpenChange?.(value)
-    }
+    const cell = useRef<HTMLButtonElement | null>(null)
+    const surface = useRef<HTMLDialogElement | null>(null)
+    const dim = useRef<HTMLDivElement | null>(null)
+    const caption = useRef<HTMLSpanElement | null>(null)
+    // A tap on the modal's ::backdrop (it targets the dialog itself, outside
+    // the drawn folder) closes it; the folder's own padding does not.
+    const outside = useTap({
+        enabled: open,
+        shouldReceive: (target) => target === surface.current,
+        onRecognize({ press }) {
+            const r = surface.current?.getBoundingClientRect()
+            if (
+                r &&
+                (press.x < r.left ||
+                    press.x > r.right ||
+                    press.y < r.top ||
+                    press.y > r.bottom)
+            )
+                change(false)
+        },
+    })
+    const surfaceRef = useCallback(
+        (element: HTMLDialogElement | null) => {
+            surface.current = element
+            outside.attach(element)
+        },
+        [outside]
+    )
+    /** The stage's viewport position, while the folder is a top-layer modal. */
+    const place = useCallback(() => {
+        const dialog = surface.current
+        const box = stage.current?.getBoundingClientRect()
+        if (dialog?.open && box) engine.setOrigin(box.left, box.top)
+        else engine.setOrigin(0, 0)
+    }, [engine])
+    // measure the stage and the folder's cell: at attach and on resize only
     useCommitEffect(() => {
-        if (open)
-            stage.current
-                ?.querySelector<HTMLElement>('[role="dialog"]')
-                ?.focus({ preventScroll: true })
-        else if (previous.current)
-            stage.current
-                ?.querySelector<HTMLElement>('[data-folder-open]')
-                ?.focus({ preventScroll: true })
+        const host = stage.current
+        if (!host || !surface.current || !dim.current || !caption.current)
+            return
+        const measure = () => {
+            const box = host.getBoundingClientRect()
+            const icon = cell.current?.getBoundingClientRect()
+            if (!icon) return
+            engine.resize({
+                stage: { width: box.width, height: box.height },
+                cell: {
+                    x: icon.left - box.left,
+                    y: icon.top - box.top,
+                    size: icon.width,
+                },
+            })
+            const layout = engine.layout
+            if (!layout || !surface.current) return
+            const style = surface.current.style
+            style.setProperty('--side', `${layout.box.size}px`)
+            style.setProperty('--pad', `${layout.padding}px`)
+            style.setProperty('--pitch', `${layout.pitch}px`)
+            style.setProperty('--icon', `${layout.icon}px`)
+            place()
+        }
+        engine.attach({
+            surface: surface.current,
+            dim: dim.current,
+            caption: caption.current,
+        })
+        engine.place(open)
+        measure()
+        const observer =
+            typeof ResizeObserver === 'undefined'
+                ? null
+                : new ResizeObserver(measure)
+        observer?.observe(host)
+        // a page scrolled under a modal folder: it stays on its stage
+        window.addEventListener('scroll', place, {
+            capture: true,
+            passive: true,
+        })
+        return () => {
+            observer?.disconnect()
+            window.removeEventListener('scroll', place, { capture: true })
+            engine.detach()
+            if (surface.current?.open) surface.current.close()
+        }
+    }, [engine, place])
+    const previous = useRef(open)
+    useCommitEffect(() => {
+        // the modal session follows the change at once: open, the folder is
+        // the page's top layer; closing, it is back on its stage
+        const dialog = surface.current
+        if (dialog && open && !dialog.open) dialog.showModal()
+        else if (dialog && !open && dialog.open) dialog.close()
+        place()
+        if (open) engine.show()
+        else engine.hide()
+        if (previous.current === open) return
         previous.current = open
-    }, [open])
+        // the focus follows the change at once, not the motion
+        if (open) surface.current?.focus({ preventScroll: true })
+        else if (
+            !document.activeElement ||
+            document.activeElement === document.body ||
+            surface.current?.contains(document.activeElement)
+        )
+            cell.current?.focus({ preventScroll: true })
+    }, [open, engine, place])
+    const keyDown = (event: KeyboardEvent<HTMLDialogElement>) => {
+        if (!open || event.key !== 'Escape') return
+        event.preventDefault()
+        event.stopPropagation()
+        change(false)
+    }
+    const home = HOME.map((app) => <HomeIcon key={app.label} app={app} />)
+    home.splice(
+        FOLDER_AT,
+        0,
+        <span key="folder" className="ani-home-cell" data-folder-cell="">
+            <button
+                ref={cell}
+                type="button"
+                className="ani-home-folder"
+                data-folder-open=""
+                aria-label={`${title}, folder`}
+                aria-haspopup="dialog"
+                aria-expanded={open}
+                onClick={() => change(true)}
+            />
+            <span ref={caption} className="ani-home-label" aria-hidden="true">
+                {title}
+            </span>
+        </span>
+    )
     return (
-        <LayoutGroup
-            id={`ios-folder-${instance}`}
-            clock={clock}
-            motion={MOTION}
+        <div
+            ref={stage}
+            className={`ani-ios ani-ios-home ${className}`}
+            data-ios-folder=""
         >
             <style>{CSS}</style>
-            <div
-                ref={stage}
-                className={`ani-ios ani-ios-folder-stage ${className}`}
-                data-ios-folder=""
-                data-folder-instance={instance}
-            >
-                <Surface
-                    title={title}
-                    items={items}
-                    open={open}
-                    change={change}
-                    clock={clock}
-                    onSelect={(item) => {
-                        onSelect?.(item)
-                        change(false)
-                    }}
-                />
+            <div className="ani-home-wallpaper" aria-hidden="true" />
+            <div className="ani-home-grid" inert={open}>
+                {home}
             </div>
-        </LayoutGroup>
+            <div className="ani-home-dock" aria-hidden="true" inert={open}>
+                {DOCK.map((app) => (
+                    <HomeIcon key={app.label} app={app} />
+                ))}
+            </div>
+            <div
+                ref={dim}
+                className="ani-folder-dim"
+                data-folder-dim=""
+                aria-hidden="true"
+            />
+            <dialog
+                ref={surfaceRef}
+                className="ani-folder-surface"
+                data-folder-surface=""
+                data-open={open ? '' : undefined}
+                data-expanded={open}
+                role={open ? 'dialog' : undefined}
+                aria-modal={open ? true : undefined}
+                aria-label={open ? title : undefined}
+                aria-hidden={open ? undefined : true}
+                inert={!open}
+                tabIndex={-1}
+                onKeyDown={keyDown}
+                onCancel={(event) => {
+                    event.preventDefault()
+                    change(false)
+                }}
+            >
+                <h2 className="ani-folder-title">{title}</h2>
+                {items.map((item, index) => (
+                    <button
+                        key={item.id}
+                        type="button"
+                        className="ani-folder-app"
+                        data-folder-app={item.id}
+                        style={
+                            {
+                                '--col': index % COLUMNS,
+                                '--row': Math.floor(index / COLUMNS),
+                            } as CSSProperties
+                        }
+                        onClick={() => {
+                            onSelect?.(item)
+                            change(false)
+                        }}
+                    >
+                        <AppIcon item={item} />
+                        <span className="ani-folder-label">{item.label}</span>
+                    </button>
+                ))}
+            </dialog>
+        </div>
     )
 }

@@ -78,13 +78,11 @@ export async function Folder(): Promise<string> {
     const rows: unknown[] = []
     try {
         await view.render(h(IosAppFolder, { clock: mc.clock }))
-        const preview = box(view.host.querySelector('[data-folder-open]'))
-        const pagesBefore = box(
-            view.host.querySelector(
-                '[data-folder-icon="pages"] .ani-ios-folder-icon-inner'
-            )
-        )
-        const identity = view.host.querySelector('[data-folder-icon="pages"]')
+        const pages = () =>
+            view.host.querySelector('[data-folder-icon="pages"]')
+        const surface = () => view.host.querySelector('[data-folder-surface]')
+        const identity = pages()
+        const before = box(pages())
         await window.__iosQualityCapture?.(-1)
         await commit(() =>
             view.host
@@ -95,76 +93,51 @@ export async function Folder(): Promise<string> {
             rows.push({
                 phase: 'open',
                 t,
-                pages: box(
-                    view.host.querySelector(
-                        '[data-folder-icon="pages"] .ani-ios-folder-icon-inner'
-                    )
-                ),
-                surface: box(
-                    view.host.querySelector('.ani-ios-folder-expanded')
-                ),
+                pages: box(pages()),
+                surface: box(surface()),
             })
         )
+        const opened = rows.at(-1) as {
+            pages: SampleBox
+            surface: SampleBox
+        }
         await commit(() =>
-            view.host
-                .querySelector<HTMLElement>('[role="dialog"]')!
-                .dispatchEvent(
-                    new KeyboardEvent('keydown', {
-                        key: 'Escape',
-                        bubbles: true,
-                    })
-                )
+            surface()!.dispatchEvent(
+                new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+            )
         )
-        const closing: Array<{ t: number; pages: ReturnType<typeof box> }> = []
-        await advance(mc, 90, (t) => {
-            const row = {
+        await advance(mc, 90, (t) =>
+            rows.push({
+                phase: 'close',
                 t,
-                pages: box(
-                    view.host.querySelector(
-                        '[data-folder-icon="pages"] .ani-ios-folder-icon-inner'
-                    )
-                ),
-            }
-            closing.push(row)
-            rows.push({ phase: 'close', ...row })
-        })
-        save('folder', { preview, pagesBefore, rows, clock: mc.clock.size })
-        const first = (
-            rows[0] as { pages: NonNullable<ReturnType<typeof box>> }
-        ).pages
-        if (
-            !pagesBefore ||
-            !first ||
-            Math.max(
-                ...(['x', 'y', 'w', 'h'] as const).map((key) =>
-                    Math.abs(first[key] - pagesBefore[key])
-                )
-            ) > 0.5
+                pages: box(pages()),
+                surface: box(surface()),
+            })
         )
+        save('folder', { before, rows, clock: mc.clock.size })
+        const first = (rows[0] as { pages: SampleBox }).pages
+        gap(before, first, 'Pages starts in the icon’s mini grid')
+        // open, Pages is in its slot: the folder's side at scale 1
+        if (Math.abs(opened.surface.w - opened.surface.h) > 0.5)
+            throw new Error('the open folder is not square')
+        if (!(opened.pages.w > 40))
             throw new Error(
-                'Pages must start from its actual hidden mini-grid box, not the final expanded slot'
+                `Pages is ${opened.pages.w}px wide in the open folder`
             )
-        if (identity !== view.host.querySelector('[data-folder-icon="pages"]'))
+        gap(
+            before,
+            (rows.at(-1) as { pages: SampleBox }).pages,
+            'Pages lands back in the mini grid'
+        )
+        if (identity !== pages())
             throw new Error('Pages identity was replaced during open/close')
-        const at200 = closing.find((row) => row.t >= 200)!
-        if (at200.pages && at200.pages.opacity > 0.05)
-            throw new Error(
-                `Pages still visible at ${at200.t.toFixed(1)}ms: opacity ${at200.pages.opacity}; must exit rather than wait for the shared surface's settle`
-            )
         if (mc.clock.size !== 0) throw new Error('Folder leaked clock work')
-        return 'Pages exit is finished by 200ms; shared surface may settle independently'
+        return `Pages zooms from its mini-grid box (${before!.w.toFixed(1)} px) to its slot (${opened.pages.w.toFixed(1)} px) and back, one element, no clock left`
     } finally {
         view.dispose()
         mc.clock.dispose()
     }
 }
-/**
- * The App Store open (P7 N3): one surface, the article, grows from the card.
- * Its first drawn frame is the card and the card's photo (0.5 px); every frame
- * the photo covers the drawn hero at its own aspect, nothing is scaled but by
- * the spring's overshoot (uniformly), and the card is hidden, never faded,
- * while the article is up.
- */
 export async function Store(): Promise<string> {
     const view = mountRoot()
     view.host.style.cssText = 'position:relative;width:100%;height:1200px;'
@@ -513,7 +486,7 @@ async function folderCycles(): Promise<string> {
     const mc = createManualClock()
     let worst = 0
     try {
-        for (const count of [1, 4, 5, 6, 8, 12]) {
+        for (const count of [1, 4, 5, 6, 8, 9]) {
             const items = Array.from({ length: count }, (_, i) => ({
                 id: String(i),
                 label: `App ${i}`,
@@ -560,7 +533,7 @@ async function folderCycles(): Promise<string> {
             if (view.host.querySelector('[role="dialog"]'))
                 throw new Error('Folder closed but retains dialog role')
         }
-        return `1/4/5/6/8/12 apps, 36 rapid reversals, persistent unique identities, worst first-frame error ${worst.toFixed(4)}px, no clock leak`
+        return `1/4/5/6/8/9 apps, 36 rapid reversals, persistent unique identities, worst first-frame error ${worst.toFixed(4)}px, no clock leak`
     } finally {
         view.dispose()
         mc.clock.dispose()
@@ -586,20 +559,37 @@ export async function FolderInvariantLabels(): Promise<string> {
     try {
         await show(true)
         await tick(mc, 100)
+        const surface = view.host.querySelector<HTMLElement>(
+            '[data-folder-surface]'
+        )!
         const labels = [
-            ...view.host.querySelectorAll('.ani-ios-folder-app-label'),
+            ...view.host.querySelectorAll<HTMLElement>('.ani-folder-label'),
         ]
-        const sizes = labels.map((label) => box(label)!)
-        const check = () =>
+        const layout = labels.map(
+            (label) => [label.offsetWidth, label.offsetHeight] as const
+        )
+        // a label is never re-laid out: it is drawn at its layout size times
+        // the folder's zoom, the same in both directions
+        const check = () => {
+            const scale =
+                surface.getBoundingClientRect().width / surface.offsetWidth
             labels.forEach((label, i) => {
-                worst = Math.max(
-                    worst,
-                    gap(sizes[i]!, box(label), 'invariant folder label', [
-                        'w',
-                        'h',
-                    ])
+                const r = label.getBoundingClientRect()
+                const [w, h] = layout[i]!
+                if (label.offsetWidth !== w || label.offsetHeight !== h)
+                    throw new Error(`label ${i} was re-laid out`)
+                const error = Math.max(
+                    Math.abs(r.width - w * scale),
+                    Math.abs(r.height - h * scale)
                 )
+                worst = Math.max(worst, error)
+                if (error > 0.5)
+                    throw new Error(
+                        `label ${i} is drawn ${r.width.toFixed(2)}×${r.height.toFixed(2)}, not ${w}×${h} at ×${scale.toFixed(4)}`
+                    )
             })
+        }
+        check()
         for (const open of [false, true, false, true, false]) {
             await show(open)
             check()
@@ -607,7 +597,7 @@ export async function FolderInvariantLabels(): Promise<string> {
         }
         await tick(mc, 100, check)
         expectNoWork(mc, 'Folder label')
-        return `All labels invariant during 5 reversals; worst size error ${worst.toFixed(5)}px`
+        return `Labels keep their layout through 5 reversals and are drawn at the folder's uniform zoom; worst error ${worst.toFixed(5)}px`
     } finally {
         view.dispose()
         mc.clock.dispose()
@@ -727,13 +717,9 @@ export async function FolderStrictModeInstances(): Promise<string> {
         )
     try {
         await show(false, false)
-        const stages = [...view.host.querySelectorAll('[data-folder-instance]')]
-        if (
-            stages.length !== 2 ||
-            stages[0]!.getAttribute('data-folder-instance') ===
-                stages[1]!.getAttribute('data-folder-instance')
-        )
-            throw new Error('Folder instances share their namespace')
+        const stages = [...view.host.querySelectorAll('[data-ios-folder]')]
+        if (stages.length !== 2)
+            throw new Error('two Folder instances expected')
         const dialogs = stages.map((stage) => stage.querySelector('dialog')!)
         await show(true, false)
         if (!dialogs[0]!.matches(':modal') || dialogs[1]!.matches(':modal'))
@@ -758,7 +744,7 @@ export async function FolderStrictModeInstances(): Promise<string> {
                 'StrictMode/multiple Folder teardown leaked modality'
             )
         expectNoWork(mc, 'StrictMode Folder instances')
-        return 'StrictMode replay, distinct namespaces, stacked native modal focus, isolated close and complete host/clock restoration'
+        return 'StrictMode replay, two instances, stacked native modal focus, isolated close and complete host/clock restoration'
     } finally {
         view.dispose()
         mc.clock.dispose()

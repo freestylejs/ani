@@ -3,7 +3,6 @@
  * animation engine. The generic gesture math is `@freestylejs/ani-gesture`.
  */
 import { finiteClamp, project, rubberBand } from '@freestylejs/ani-gesture'
-import type { LayoutMotion } from '@freestylejs/ani-layout'
 
 export function sliderPose(raw: number, height: number, maxPull = 20) {
     if (!Number.isFinite(height) || height <= 0)
@@ -114,28 +113,6 @@ export function exposureNotch(tick: number, value: number, activity = 0) {
         height: tick === 0 ? 40 : 20 + 20 * emphasis,
         opacity: edge * side * (tick === 0 ? 1 : 0.6 + emphasis * 0.4),
         emphasis,
-    }
-}
-
-/** Same mass/stiffness/damping law, expressed by Ani's existing duration/bounce API. */
-export function layoutSpring(
-    stiffness: number,
-    damping: number,
-    mass = 1
-): LayoutMotion {
-    if (
-        ![stiffness, damping, mass].every(Number.isFinite) ||
-        stiffness <= 0 ||
-        damping <= 0 ||
-        mass <= 0
-    )
-        throw new RangeError('Spring parameters must be positive and finite.')
-    const omega = Math.sqrt(stiffness / mass)
-    const zeta = damping / (2 * Math.sqrt(stiffness * mass))
-    return {
-        type: 'spring',
-        duration: (2 * Math.PI) / omega,
-        bounce: zeta <= 1 ? 1 - zeta : 1 / zeta - 1,
     }
 }
 

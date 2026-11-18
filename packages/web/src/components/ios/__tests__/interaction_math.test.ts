@@ -81,14 +81,6 @@ describe('iOS interaction math (independent of DOM/animation)', () => {
         expect(exposureBrightness(-100)).toBe(0.5)
     })
 
-    it('public mass/stiffness/damping map to the existing Ani physical spring', async () => {
-        const { layoutSpring } = await math()
-        const profile = layoutSpring(200, 22)
-        expect(profile.type).toBe('spring')
-        expect(profile.duration).toBeCloseTo((2 * Math.PI) / Math.sqrt(200), 12)
-        expect(profile.bounce).toBeCloseTo(1 - 22 / (2 * Math.sqrt(200)), 12)
-    })
-
     it('menu hit test: the item under the point, edges half-open, none outside', async () => {
         const { menuItemAt } = await math()
         const rects = [

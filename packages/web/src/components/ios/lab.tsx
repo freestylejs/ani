@@ -25,10 +25,10 @@ export const IOS_EXAMPLES = [
         id: 'ios-app-folder',
         name: 'App folder',
         subtitle: 'A place for everything.',
-        mode: 'Shared layout',
+        mode: 'Spring zoom · one surface',
         light: true,
         version: '4b8f9ee63e14',
-        hint: 'Open the folder. Select an app, click outside, or press Escape to close.',
+        hint: 'Open the folder on the Home Screen. Select an app, tap outside, or press Escape to close; close it while it opens to turn it around.',
     },
     {
         id: 'ios-pointer',

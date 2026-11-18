@@ -3,7 +3,6 @@ import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../core/src/testing/index'
-import { pointerEvent } from '../../../../../gesture/src/__tests__/pointer'
 
 let host: HTMLDivElement
 let root: Root
@@ -66,7 +65,6 @@ async function click(selector: string) {
 }
 async function load() {
     const paths = [
-        '../ios_app_folder',
         '../ios_notifications_stack',
         '../ios_app_store',
         '../ios_view_app_store',
@@ -74,15 +72,11 @@ async function load() {
     const modules = await Promise.all(
         paths.map((path) => import(/* @vite-ignore */ path).catch(() => null))
     )
-    expect(modules.every(Boolean), 'all four reusable scenes must exist').toBe(
+    expect(modules.every(Boolean), 'all three reusable scenes must exist').toBe(
         true
     )
-    return { ...modules[0]!, ...modules[1]!, ...modules[2]!, ...modules[3]! }
+    return { ...modules[0]!, ...modules[1]!, ...modules[2]! }
 }
-const items = [
-    { id: 'one', label: 'One', iconSrc: '/one.png' },
-    { id: 'two', label: 'Two', iconSrc: '/two.png' },
-]
 const articles = [
     {
         id: 'story',
@@ -92,102 +86,6 @@ const articles = [
         content: <p>Independent component content</p>,
     },
 ]
-
-it('folder instances isolate state and shared ids, then restore keyboard focus', async () => {
-    const { IosAppFolder } = await load()
-    const mc = createManualClock({ reducedMotion: true })
-    const change = vi.fn()
-    await render(
-        <>
-            <IosAppFolder
-                title="First"
-                items={items}
-                clock={mc.clock}
-                onOpenChange={change}
-            />
-            <IosAppFolder title="Second" items={items} clock={mc.clock} />
-        </>
-    )
-    const buttons =
-        host.querySelectorAll<HTMLButtonElement>('[data-folder-open]')
-    await act(async () => buttons[0]!.click())
-    expect(change).toHaveBeenCalledExactlyOnceWith(true)
-    expect(host.querySelectorAll('[role="dialog"]')).toHaveLength(1)
-    expect(
-        host.querySelector('[role="dialog"]')!.getAttribute('aria-label')
-    ).toBe('First')
-    expect(host.querySelectorAll('[data-folder-open]')).toHaveLength(1)
-    await act(async () =>
-        host
-            .querySelector('[role="dialog"]')!
-            .dispatchEvent(
-                new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
-            )
-    )
-    await act(async () => mc.frames(120, 16))
-    expect(change).toHaveBeenLastCalledWith(false)
-    expect(host.querySelectorAll('[data-folder-open]')).toHaveLength(2)
-    await render(null)
-    expect(mc.clock.size).toBe(0)
-})
-
-it.each([
-    'touch',
-    'mouse',
-] as const)('%s: a tap on the folder backdrop closes it; a press on the folder or a drag does not', async (kind) => {
-    const { IosAppFolder } = await load()
-    const mc = createManualClock({ reducedMotion: true })
-    const change = vi.fn()
-    await render(
-        <IosAppFolder
-            title="First"
-            items={items}
-            clock={mc.clock}
-            onOpenChange={change}
-        />
-    )
-    await click('[data-folder-open]')
-    expect(change).toHaveBeenLastCalledWith(true)
-    const dialog = host.querySelector<HTMLDialogElement>('[role="dialog"]')!
-    // the open folder's box; a ::backdrop press targets the dialog outside it
-    vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue(
-        new DOMRect(100, 100, 200, 200)
-    )
-    let time = 0
-    const tap = async (
-        target: Element,
-        from: readonly [number, number],
-        to = from
-    ) => {
-        await act(async () => {
-            target.dispatchEvent(
-                pointerEvent('pointerdown', from[0], from[1], (time += 16), {
-                    kind,
-                })
-            )
-            target.dispatchEvent(
-                pointerEvent('pointermove', to[0], to[1], (time += 16), {
-                    kind,
-                })
-            )
-            target.dispatchEvent(
-                pointerEvent('pointerup', to[0], to[1], (time += 16), { kind })
-            )
-        })
-    }
-    // inside the folder's own box: no dismissal; on an app (even at
-    // backdrop coordinates): not received
-    await tap(dialog, [150, 150])
-    await tap(host.querySelector('.ani-ios-folder-app')!, [20, 20])
-    // outside, but dragged past the tap slop: not a tap
-    await tap(dialog, [20, 20], [60, 20])
-    expect(change).toHaveBeenCalledTimes(1)
-    await tap(dialog, [20, 20], [24, 22])
-    expect(change).toHaveBeenLastCalledWith(false)
-    await act(async () => mc.frames(120, 16))
-    await render(null)
-    expect(mc.clock.size).toBe(0)
-})
 
 it('notification stack preserves content and exposes its three cards only when expanded', async () => {
     const { IosNotificationsStack } = await load()
