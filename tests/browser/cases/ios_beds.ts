@@ -1090,9 +1090,9 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
     },
     'carousel-ios-exposure-slider': {
         root: '[data-ios-exposure]',
-        probe: 'a real mouse tap on the exposure track, then a real End key',
+        probe: 'a real mouse drag on the exposure track (past the slop, then 10 steps), Reset; a real tap, then a real End key',
         assertion:
-            'the tap focuses the track, keeps the value and draws no ring; the key draws it; the centre indicator stays at the track centre; aria-valuenow="100"; --ani-rail-value runs from 0 to 100 on the manual clock',
+            'the drag is measured from the recognizer’s begin: past the 6 px mouse slop the value has not stepped (±1), 10 steps of travel later it is 10 (±1); the tap focuses the track, keeps the value and draws no ring; the key draws it; the centre indicator stays at the track centre; aria-valuenow="100"; --ani-rail-value runs from 0 to 100 on the manual clock',
         render: (clock) =>
             h(IosExposureSlider, {
                 clock,
@@ -1110,6 +1110,35 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 ) ?? null
             if (!owner) throw new Error('no element carries --ani-rail-value')
             const ring = () => getComputedStyle(slider).outlineStyle
+            // a real drag: the slop the recognizer consumed never steps the rail
+            const value = () => Number(slider.getAttribute('aria-valuenow'))
+            const t = rect(slider)
+            const x0 = Math.round(t.x + t.w / 2)
+            const y0 = Math.round(t.y + t.h / 2)
+            const perStep = t.w * 0.004
+            await window.aniPointerInput('move', x0, y0)
+            await window.aniPointerInput('down')
+            await window.aniPointerInput('move', x0 - 8, y0)
+            await untilFrame(() => false, 3)
+            const begun = value()
+            await window.aniPointerInput(
+                'move',
+                Math.round(x0 - 8 - 10 * perStep),
+                y0
+            )
+            await untilFrame(() => value() !== begun)
+            const dragged = value()
+            await window.aniPointerInput('up')
+            await sample(mc, 60, () => 0)
+            if (Math.abs(begun) > 1)
+                throw new Error(
+                    `the slop stepped the rail: ${begun} at the begin`
+                )
+            expectNear(dragged, 10, 1, '10 steps of travel')
+            await act(() =>
+                q<HTMLButtonElement>(scene, '[data-exposure-reset]').click()
+            )
+            await sample(mc, 90, () => 0)
             await realTap(slider)
             if (document.activeElement !== slider)
                 throw new Error('the tap does not focus the track')
