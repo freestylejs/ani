@@ -394,15 +394,16 @@ describe('StackEngine departures (A-RJ-003)', () => {
         expect(cleared.flat()).toContain(id)
     })
 
-    it('Clear All over moving cards: every card, the delayed ones included, goes on from its value and velocity', () => {
+    it('Clear All over moving cards: every card, the first leg and the delayed ones, goes on from its value and velocity', () => {
         mount()
         engine.arrange(IDS, true, { instant: true })
-        engine.reveal('b')
+        engine.reveal('a')
         run(2 / 120)
         engine.reveal('d')
         run(3 / 120)
         const before = new Map(IDS.map((id) => [id, pose(id)]))
-        expect(before.get('b')!.vx).toBeLessThan(-50)
+        // 'a' leads the sweep (no delay), 'd' waits for its turn
+        expect(before.get('a')!.vx).toBeLessThan(-50)
         expect(before.get('d')!.vx).toBeLessThan(-50)
         engine.clearAll()
         for (const id of IDS) {
@@ -410,9 +411,10 @@ describe('StackEngine departures (A-RJ-003)', () => {
             expect(after.x, id).toBeCloseTo(before.get(id)!.x, 9)
             expect(after.vx, id).toBeCloseTo(before.get(id)!.vx, 6)
         }
-        // the first card sweeps right but first carries its leftward speed
+        // both sweep right but first carry their leftward speed
         manual.frame(1000 / 120)
-        expect(pose('b').x).toBeLessThan(before.get('b')!.x)
+        expect(pose('a').x).toBeLessThan(before.get('a')!.x)
+        expect(pose('d').x).toBeLessThan(before.get('d')!.x)
         run(3)
         expect(cleared.flat().sort()).toEqual(IDS)
     })
