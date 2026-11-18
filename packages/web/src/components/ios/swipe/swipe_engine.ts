@@ -175,15 +175,20 @@ export class SwipeRowEngine extends ClockDriven {
 
     /* ───────────────────────── commands ───────────────────────── */
 
+    /**
+     * A command (a key, a tap on an action, another row of the group
+     * opening): the content keeps its value and velocity and turns on its
+     * spring; only a release supplies the finger's velocity.
+     */
     open(side: SwipeSide) {
         if (this.sides[side].count === 0) return
         this.grabbed = null
-        this.settle(openOffset(this.spec, side), 0)
+        this.settle(openOffset(this.spec, side), this.x.velocityAt(this.now))
     }
 
     close() {
         this.grabbed = null
-        this.settle(0, 0)
+        this.settle(0, this.x.velocityAt(this.now))
     }
 
     private performing = false
@@ -198,7 +203,7 @@ export class SwipeRowEngine extends ClockDriven {
      * it covers the reveal; a destructive one carries the content off the
      * row and stays, any other returns the content to rest.
      */
-    perform(side: SwipeSide, velocity = 0) {
+    perform(side: SwipeSide, velocity = this.x.velocityAt(this.now)) {
         this.grabbed = null
         this.arm(true, side)
         const sign = side === 'leading' ? 1 : -1

@@ -192,6 +192,35 @@ describe('SwipeRowEngine', () => {
         expect(drawn()).toBeCloseTo(-WIDTH, 1)
     })
 
+    it('a command retarget keeps the content’s value and velocity: a key, a tap on an action, the group (mutation: row-command-zero-velocity)', () => {
+        const { mc, engine } = setup()
+        engine.open('trailing')
+        mc.frames(4, 16)
+        const before = engine.x.stateAt(engine.now)
+        expect(before.velocity).toBeLessThan(-100)
+        engine.close()
+        const after = engine.x.stateAt(engine.now)
+        expect(after.value).toBeCloseTo(before.value, 9)
+        expect(after.velocity).toBeCloseTo(before.velocity, 6)
+        mc.frame(16)
+        expect(engine.offset).toBeLessThan(before.value)
+        // the opposite side, and a performed action, from a moving row
+        mc.frames(3, 16)
+        const moving = engine.x.stateAt(engine.now)
+        engine.open('leading')
+        expect(engine.x.velocityAt(engine.now)).toBeCloseTo(moving.velocity, 6)
+        mc.frames(3, 16)
+        const opening = engine.x.stateAt(engine.now)
+        engine.perform('leading')
+        expect(engine.x.velocityAt(engine.now)).toBeCloseTo(opening.velocity, 6)
+        // a release keeps the finger's velocity, zero included
+        engine.grab()
+        engine.drag(-40)
+        engine.release(0)
+        expect(engine.x.velocityAt(engine.now)).toBe(0)
+        engine.dispose()
+    })
+
     it('a performed non-destructive action returns the content to rest', () => {
         const { mc, engine, drawn } = setup(false)
         engine.grab()

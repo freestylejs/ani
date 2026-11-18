@@ -228,6 +228,30 @@ describe('StackEngine swipe', () => {
         expect(pose('b').x).toBeCloseTo(-STACK.actions - 30, 1)
     })
 
+    it('a command retarget keeps each card’s value and velocity (mutation: command-zero-velocity)', () => {
+        engine.reveal('b')
+        run(4 / 120)
+        const before = pose('b')
+        expect(before.vx).toBeLessThan(-100)
+        engine.close('b')
+        const after = pose('b')
+        expect(after.x).toBeCloseTo(before.x, 9)
+        expect(after.vx).toBeCloseTo(before.vx, 6)
+        // still heading left for a moment, then home on the spring
+        manual.frame(1000 / 120)
+        expect(pose('b').x).toBeLessThan(before.x)
+        run(1)
+        expect(pose('b').x).toBeCloseTo(0, 1)
+        // and the other way: a reveal over a closing card
+        engine.reveal('b')
+        run(1)
+        engine.close('b')
+        run(3 / 120)
+        const closing = pose('b')
+        engine.reveal('b')
+        expect(pose('b').vx).toBeCloseTo(closing.vx, 6)
+    })
+
     it('a release carries the release velocity into the settle', () => {
         engine.grab('b')
         engine.drag('b', -60)

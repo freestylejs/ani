@@ -66,6 +66,8 @@ export interface StackEngineOptions {
 }
 
 const LAYOUT: SpringConfig = { response: 0.42, dampingFraction: 0.86 }
+/** A command's retarget: each channel keeps the velocity it has. */
+const KEEP = Symbol('keep')
 const SNAP: SpringConfig = { response: 0.36, dampingFraction: 0.88 }
 const FLY: SpringConfig = { response: 0.34, dampingFraction: 1 }
 const ARRIVE: SpringConfig = { response: 0.52, dampingFraction: 0.74 }
@@ -245,6 +247,8 @@ export class StackEngine extends ClockDriven {
         if (!card) return null
         return {
             x: card.x.valueAt(time),
+            /** The swipe's velocity (px/s). */
+            vx: card.x.velocityAt(time),
             y: card.y.valueAt(time),
             scale: card.scale.valueAt(time),
             dim: card.dim.valueAt(time),
@@ -414,16 +418,20 @@ export class StackEngine extends ClockDriven {
     cancelDrag(id: string) {
         const ids = this.dragging.length ? this.dragging : this.swipeSet(id)
         this.dragging = []
-        this.settle(ids, 0, 0, false)
+        this.settle(ids, 0, KEEP, false)
     }
 
-    /** Opens a card (or the collapsed stack) on its actions: the keyboard path. */
+    /**
+     * Opens a card (or the collapsed stack) on its actions: the keyboard path.
+     * A command keeps each card's value and velocity (a card still moving
+     * turns on its spring); only a release supplies the finger's velocity.
+     */
     reveal(id: string) {
-        this.settle(this.swipeSet(id), -STACK.actions, 0, true)
+        this.settle(this.swipeSet(id), -STACK.actions, KEEP, true)
     }
 
     close(id: string) {
-        this.settle(this.swipeSet(id), 0, 0, false)
+        this.settle(this.swipeSet(id), 0, KEEP, false)
     }
 
     /** Clears one card (or the collapsed stack it fronts), flying off to the left. */
@@ -510,10 +518,11 @@ export class StackEngine extends ClockDriven {
         })
     }
 
+    /** `velocity`: the finger's (a release), or `KEEP` each card's own (a command). */
     private settle(
         ids: readonly string[],
         x: number,
-        velocity: number,
+        velocity: number | typeof KEEP,
         open: boolean
     ) {
         const time = this.now
@@ -521,7 +530,10 @@ export class StackEngine extends ClockDriven {
             ? { kind: 'tween', duration: 0.2 }
             : spring(SNAP)
         for (const card of this.cardsOf(ids)) {
-            const from: ChannelState = { value: card.x.valueAt(time), velocity }
+            const from: ChannelState =
+                velocity === KEEP
+                    ? card.x.stateAt(time)
+                    : { value: card.x.valueAt(time), velocity }
             card.x.set(x, time, motion, from)
         }
         const lead = ids[0]
