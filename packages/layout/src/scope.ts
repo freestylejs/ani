@@ -5903,7 +5903,8 @@ export function createLayoutGroup(
 
         const reduced = reducedMode()
         const ids = new Map<string, IdHistory>()
-        const at = now()
+        // retention runs on the group's clock, as every other time here
+        const at = clock.now()
         for (const [id, entry] of retained) {
             if (entry.until < at) retained.delete(id)
         }
@@ -8942,7 +8943,7 @@ export function createLayoutGroup(
                                 ? (seen.radius.get(self) ?? null)
                                 : null,
                             scrolling: seen.scrolling.get(self) ?? [],
-                            until: now() + retain * 1000,
+                            until: clock.now() + retain * 1000,
                         })
                 }
                 const d = self.drive

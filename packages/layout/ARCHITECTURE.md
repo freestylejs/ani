@@ -799,7 +799,7 @@ the same keep test applies (§10).
   hand off (duplicate id).
 - **Retained boxes.** A removed lead's last presented box, radius and velocity (the velocity only if
   its own track was moving, not holding a delay) are retained for `retain` seconds (default 1)
-  after its removal, in view space as measured. The next flush uses them as they are: the new lead
+  of the group's clock after its removal, in view space as measured. The next flush uses them as they are: the new lead
   flies from where the old one was last seen on screen.
 - **Actively scrolling source.** A scroll container (or the document) is **active** from its first
   `scroll` event until its `scrollend`. A handoff, or a reparent of a participant, whose departing
