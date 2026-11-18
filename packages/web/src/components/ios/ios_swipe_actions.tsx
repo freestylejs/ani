@@ -205,6 +205,15 @@ export function IosSwipeActions({
             }),
         [clock]
     )
+    /** A focus an action holds goes to the row's surface (the actions are going). */
+    const keepFocus = () => {
+        const active = document.activeElement
+        if (
+            active &&
+            (left.current?.contains(active) || right.current?.contains(active))
+        )
+            content.current?.focus({ preventScroll: true })
+    }
     /** The side drawn open takes input; the other is hidden from it. */
     const shown = (side: SwipeSide | null) => {
         const off = latest.current.disabled
@@ -212,9 +221,12 @@ export function IosSwipeActions({
             ['leading', left.current],
             ['trailing', right.current],
         ] as const) {
-            box?.setAttribute('aria-hidden', String(name !== side))
+            const hidden = name !== side
+            if (hidden && box?.contains(document.activeElement))
+                content.current?.focus({ preventScroll: true })
+            box?.setAttribute('aria-hidden', String(hidden))
             for (const button of box?.querySelectorAll('button') ?? [])
-                button.tabIndex = name === side && !off ? 0 : -1
+                button.tabIndex = !hidden && !off ? 0 : -1
         }
         content.current?.setAttribute('aria-expanded', String(side !== null))
     }
@@ -272,6 +284,8 @@ export function IosSwipeActions({
     }
     const activate = (action: IosSwipeAction, side: SwipeSide) => {
         if (latest.current.disabled) return
+        // the row closes (or leaves): the focus moves with the change
+        keepFocus()
         if (action === outermost(side) && action.primary) engine.perform(side)
         else engine.close()
         announce(action)
@@ -369,6 +383,12 @@ export function IosSwipeActions({
                                     disabled={disabled}
                                     style={{ background: action.color }}
                                     aria-label={action.label}
+                                    onKeyDown={(event) => {
+                                        if (event.key !== 'Escape') return
+                                        event.preventDefault()
+                                        keepFocus()
+                                        engine.close()
+                                    }}
                                     onClick={() =>
                                         activate(
                                             action,

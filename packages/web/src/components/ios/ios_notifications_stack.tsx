@@ -493,12 +493,30 @@ export function IosNotificationsStack({
             }),
         [clock]
     )
-    const syncOpen = () =>
+    /**
+     * Every open and close of the actions passes here. A focus in actions
+     * that are closing goes to their card at once (the actions stop taking
+     * input as they go); a focus anywhere else is never taken.
+     */
+    const syncOpen = () => {
+        const active = document.activeElement
+        const owner =
+            active instanceof HTMLElement
+                ? active.closest<HTMLElement>('[data-notification-actions]')
+                      ?.dataset.notificationActions
+                : undefined
+        if (owner && !engine.isOpen(owner))
+            root.current
+                ?.querySelector<HTMLElement>(
+                    `[data-notification="${owner}"] .ani-ios-notif-hit`
+                )
+                ?.focus({ preventScroll: true })
         setOpenIds(
             items
                 .filter((item) => engine.isOpen(item.id))
                 .map((item) => item.id)
         )
+    }
 
     useCommitEffect(() => {
         const s = scroller.current

@@ -220,6 +220,48 @@ it('keyboard: ArrowLeft opens the actions, Escape closes them, Delete clears', a
     expect(mc.clock.size).toBe(0)
 })
 
+it('closing the actions hands a focus in them to their card: Escape from Options or Clear, or a touch on another card (mutation: actions-focus-stranded)', async () => {
+    const mc = createManualClock()
+    await render(
+        <IosNotificationsStack clock={mc.clock} defaultExpanded={true} />
+    )
+    await frames(mc, 150)
+    const hit = (id: string) =>
+        q(`[data-notification="${id}"] .ani-ios-notif-hit`)
+    for (const control of ['options', 'clear'] as const) {
+        await key(hit('calendar'), 'ArrowLeft')
+        await frames(mc, 60)
+        const button = q(`[data-notification-${control}="calendar"]`)
+        button.focus()
+        await key(button, 'Escape')
+        expect(
+            q('[data-notification-actions="calendar"]').getAttribute(
+                'data-open'
+            )
+        ).toBe('false')
+        expect(document.activeElement).toBe(hit('calendar'))
+        await frames(mc, 60)
+        expect(document.activeElement).toBe(hit('calendar'))
+    }
+    // a touch on another card closes the open one
+    await key(hit('calendar'), 'ArrowLeft')
+    await frames(mc, 60)
+    q('[data-notification-options="calendar"]').focus()
+    const other = card('mail')
+    await pointer(other, 'pointerdown', 300, 200, 1000)
+    await pointer(other, 'pointermove', 280, 201, 1016)
+    await pointer(other, 'pointermove', 270, 201, 1032)
+    await pointer(other, 'pointerup', 270, 201, 1100)
+    await frames(mc, 60)
+    expect(
+        q('[data-notification-actions="calendar"]').getAttribute('data-open')
+    ).toBe('false')
+    expect(document.activeElement).toBe(hit('calendar'))
+    await frames(mc, 150)
+    await render(null)
+    expect(mc.clock.size).toBe(0)
+})
+
 it('a new notification drops in at the front and is drawn (StrictMode remounts keep it)', async () => {
     const mc = createManualClock()
     await render(

@@ -225,3 +225,98 @@ it('a trashed row leaves with its content off the row; undone, it comes back at 
     await render(null)
     expect(mc.clock.size).toBe(0)
 })
+
+async function keyOn(target: HTMLElement, name: string) {
+    await act(async () => {
+        target.focus()
+        target.dispatchEvent(
+            new KeyboardEvent('keydown', {
+                key: name,
+                bubbles: true,
+                cancelable: true,
+            })
+        )
+    })
+}
+async function search(text: string) {
+    const input = q('input[type="search"]') as HTMLInputElement
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype,
+            'value'
+        )!.set!.call(input, text)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+}
+
+it('an action that closes or leaves the row gives its focus to the row at once; Escape on an action does too (mutation: action-focus-stranded)', async () => {
+    const mc = createManualClock()
+    await render(<IosSwipeActions clock={mc.clock} />)
+    const surface = q('[data-swipe-surface]')
+    const trailing = q('.ani-ios-swipe-actions[data-side="right"]')
+    await keyOn(surface, 'ArrowLeft')
+    await act(async () => mc.frames(40, 16))
+    const flag = q('[data-swipe-action="flag"]')
+    expect(flag.tabIndex).toBe(0)
+    flag.focus()
+    await act(async () => flag.click())
+    expect(document.activeElement).toBe(surface)
+    await act(async () => mc.frames(40, 16))
+    expect(trailing.getAttribute('aria-hidden')).toBe('true')
+    expect(document.activeElement).toBe(surface)
+    // Escape on a focused action
+    await keyOn(surface, 'ArrowLeft')
+    await act(async () => mc.frames(40, 16))
+    await keyOn(q('[data-swipe-action="more"]'), 'Escape')
+    expect(document.activeElement).toBe(surface)
+    await act(async () => mc.frames(40, 16))
+    expect(trailing.getAttribute('aria-hidden')).toBe('true')
+    // the leading side's primary action performs and comes back
+    await keyOn(surface, 'ArrowRight')
+    await act(async () => mc.frames(40, 16))
+    const read = q('[data-swipe-action="read"]')
+    read.focus()
+    await act(async () => read.click())
+    expect(document.activeElement).toBe(surface)
+    await act(async () => mc.frames(40, 16))
+    await render(null)
+    expect(mc.clock.size).toBe(0)
+})
+
+it('a deleted focused message hands the focus on: the next message, else Undo; Undo leaving with its message filtered out hands it to Search (mutation: mail-focus-fallback)', async () => {
+    const mc = createManualClock()
+    await render(<IosMailInbox clock={mc.clock} />)
+    const trashFocused = async (id: string) => {
+        await keyOn(
+            q(`[data-mail-row="${id}"] [data-swipe-surface]`),
+            'ArrowLeft'
+        )
+        await act(async () => mc.frames(40, 16))
+        const trash = q(`[data-mail-row="${id}"] [data-swipe-action="trash"]`)
+        trash.focus()
+        await act(async () => trash.click())
+    }
+    // with a next message
+    await trashFocused('maya')
+    expect(document.activeElement).toBe(
+        q('[data-mail-row="daniel"] [data-swipe-surface]')
+    )
+    await act(async () => mc.frames(120, 16))
+    // the only message the search leaves
+    await search('Northwind')
+    expect(live()).toEqual(['northwind'])
+    await trashFocused('northwind')
+    expect(document.activeElement).toBe(q('[data-mail-undo]'))
+    await act(async () => mc.frames(120, 16))
+    // Undo leaves with the last undo; its message is filtered out
+    await act(async () => q('[data-mail-undo]').click())
+    await act(async () => mc.frames(2, 16))
+    await search('zzz')
+    q('[data-mail-undo]').focus()
+    await act(async () => q('[data-mail-undo]').click())
+    expect(host.querySelector('[data-mail-undo]')).toBeNull()
+    expect(document.activeElement).toBe(q('input[type="search"]'))
+    await act(async () => mc.frames(120, 16))
+    await render(null)
+    expect(mc.clock.size).toBe(0)
+})

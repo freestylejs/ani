@@ -266,6 +266,9 @@ function EmptyState({ query, clock }: { query: string } & IosMotionProps) {
     )
 }
 
+const rowFocus = (id: string) => `[data-mail-row="${id}"] [data-swipe-surface]`
+const SEARCH = 'input[type="search"]'
+
 /**
  * iOS Mail inbox. The component owns the messages and the layout group: a
  * deleted row leaves through presence (`popLayout`, so it stops taking space at
@@ -290,7 +293,8 @@ export function IosMailInbox({
     const [announcement, setAnnouncement] = useState('')
     const root = useRef<HTMLDivElement | null>(null)
     const [group] = useState(() => new SwipeGroup())
-    const focusAfter = useRef<string | null>(null)
+    /** Where a focus whose element goes moves: the first of these that can take it. */
+    const focusAfter = useRef<readonly string[] | null>(null)
     const needle = query.trim().toLowerCase()
     const visible = needle
         ? state.rows.filter((message) =>
@@ -302,14 +306,19 @@ export function IosMailInbox({
     const unreadCount = state.rows.filter((message) => message.unread).length
 
     useCommitEffect(() => {
-        const id = focusAfter.current
-        if (id === null) return
+        const wanted = focusAfter.current
+        if (wanted === null) return
         focusAfter.current = null
-        root.current
-            ?.querySelector<HTMLElement>(
-                `[data-mail-row="${id}"] [data-swipe-surface]`
+        for (const selector of wanted) {
+            const target = root.current?.querySelector<HTMLElement>(selector)
+            if (
+                !target ||
+                target.closest('[inert], [hidden], [aria-hidden="true"]')
             )
-            ?.focus({ preventScroll: true })
+                continue
+            target.focus({ preventScroll: true })
+            return
+        }
     })
 
     const patch = (id: string, change: Partial<IosMailMessage>) =>
@@ -323,13 +332,17 @@ export function IosMailInbox({
         const row = root.current?.querySelector(`[data-mail-row="${id}"]`)
         const index = visible.findIndex((message) => message.id === id)
         const next = visible[index + 1] ?? visible[index - 1]
+        // the next message, else the previous one, else Undo, else Search
         if (
-            next &&
             row &&
             document.activeElement &&
             row.contains(document.activeElement)
         )
-            focusAfter.current = next.id
+            focusAfter.current = [
+                ...(next ? [rowFocus(next.id)] : []),
+                '[data-mail-undo]',
+                SEARCH,
+            ]
         setAnnouncement('Message deleted. Undo is available.')
         setState((previous) => {
             const at = previous.rows.findIndex((message) => message.id === id)
@@ -347,12 +360,13 @@ export function IosMailInbox({
         // Undo leaves the toolbar when nothing is left to undo: its focus
         // goes to the restored message
         const undoButton = root.current?.querySelector('[data-mail-undo]')
+        // (or Search, when the search filters it out)
         if (
             state.deleted.length === 1 &&
             undoButton &&
             document.activeElement === undoButton
         )
-            focusAfter.current = last.message.id
+            focusAfter.current = [rowFocus(last.message.id), SEARCH]
         setAnnouncement('Message restored.')
         setState((previous) => {
             const entry = previous.deleted[previous.deleted.length - 1]
