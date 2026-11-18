@@ -1536,7 +1536,23 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             }
             if (!(fades[0]! < 0.5 && fades.at(-1)! > 0.999))
                 throw new Error(`Undo: opacity ${fades[0]} → ${fades.at(-1)}`)
-            return `${moved}; Escape while opening goes on with the row's velocity; Flag and Escape on More give the focus to the row at once; the last message the search leaves, deleted, gives it to Undo; the restored row comes back in place (no horizontal step in 40 frames) and fades in`
+            // the last Undo leaves the toolbar; its message is filtered out
+            // by the search: the focus goes to Search
+            await act(() => type('zzz'))
+            const lastUndo = q<HTMLButtonElement>(scene, '[data-mail-undo]')
+            lastUndo.focus()
+            await act(() => lastUndo.click())
+            if (scene.querySelector('[data-mail-undo]'))
+                throw new Error(
+                    'Undo is still in the toolbar with nothing to undo'
+                )
+            if (document.activeElement !== search)
+                throw new Error(
+                    `the last Undo, filtered out: the focus is on ${describeFocus()}`
+                )
+            await sample(mc, 60, () => 0)
+            await act(() => type(''))
+            return `${moved}; the last Undo with its message filtered out gives the focus to Search; Escape while opening goes on with the row's velocity; Flag and Escape on More give the focus to the row at once; the last message the search leaves, deleted, gives it to Undo; the restored row comes back in place (no horizontal step in 40 frames) and fades in`
         },
     },
     'dynamic-island': {
