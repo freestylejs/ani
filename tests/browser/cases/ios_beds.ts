@@ -366,7 +366,7 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
         root: '[data-ios-store]',
         probe: 'click the first card ([data-store-card]), then the close button ([data-store-close])',
         assertion:
-            'one surface opens: its first drawn frame is the card (0.5 px) and the card is hidden, not faded; every frame the photo covers the drawn hero at its own aspect and the text is scaled only by the spring overshoot (uniformly); the drawn width runs from the card to the article on the manual clock and rests unclipped; closing lands on the card, the card shows in that frame and the dialog leaves',
+            'one surface opens: its first drawn frame is the card (0.5 px) and the card is hidden, not faded; every frame the photo covers the drawn hero at its own aspect and the text is scaled only by the spring overshoot (uniformly); the drawn width runs from the card to the article on the manual clock and rests unclipped; closing lands on the card, the card shows in that frame and the dialog leaves; under reduced motion the article crossfades in place and out, and in no frame of either is a `backdrop-filter` material under an ancestor backdrop root (the close button fades itself)',
         render: (clock) =>
             h(IosAppStore, { clock, items: STORE, avatarSrc: AVATAR }),
         async run(scene, mc) {
@@ -445,7 +445,40 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 )
             if (getComputedStyle(card).visibility === 'hidden')
                 throw new Error('the card stayed hidden')
-            return `${opened}; photo covered (worst ${worstCover.toFixed(2)} px), text ×${worstScale.toFixed(3)} at most; landed on the card in ${frames} frames`
+            // Reduced motion: the article crossfades in place and out. In no
+            // frame of either is a material (the close button's blur) under
+            // an opacity ancestor: the surface's children fade themselves.
+            mc.setReducedMotion(true)
+            const rooted: string[] = []
+            const faded: number[] = []
+            const scan = () => {
+                rooted.push(...backdropRooted(scene))
+                const article = scene.querySelector<HTMLElement>(
+                    `[data-store-detail="${id}"]`
+                )
+                const shown = article?.firstElementChild
+                if (shown) faded.push(Number(getComputedStyle(shown).opacity))
+                return 0
+            }
+            await act(() => card.click())
+            await sample(mc, 30, scan)
+            await act(() => q(scene, '[data-store-close]').click())
+            let reduced = 0
+            while (scene.querySelector('dialog') && reduced < 120) {
+                scan()
+                await frame(mc)
+                reduced++
+            }
+            mc.setReducedMotion(false)
+            if (rooted.length)
+                throw new Error(
+                    `reduced motion: a material under a backdrop root: ${[...new Set(rooted)].slice(0, 3).join('; ')}`
+                )
+            if (!faded.some((o) => o > 0.05 && o < 0.95))
+                throw new Error('reduced motion: the article did not crossfade')
+            if (scene.querySelector('dialog'))
+                throw new Error('reduced motion: the dialog did not leave')
+            return `${opened}; photo covered (worst ${worstCover.toFixed(2)} px), text ×${worstScale.toFixed(3)} at most; landed on the card in ${frames} frames; reduced open/close crossfade with no material under an opacity ancestor`
         },
     },
     'notifications-stack': {
@@ -643,7 +676,7 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
         root: '[data-ios-store]',
         probe: 'in a 600 px scene scroller (the lab page), scroll the store 160 px, click a card in view (a native view transition), then close it',
         assertion:
-            'data-transition-result settles to "finished" ("unsupported" where the engine lacks startViewTransition); the open sheet is wider than the card; the feed stays mounted under the article (every card in the DOM, the grid inert, the opened card hidden in it); where the engine runs it, the card group is clipped to its 20 px rounded frame above the scrim, the leaving image fades out over the opaque arriving one, and the scrim fades on its own snapshot; after the close the scroll position and the card are where they were',
+            'data-transition-result settles to "finished" ("unsupported" where the engine lacks startViewTransition); the open sheet is wider than the card; the feed stays mounted under the article (every card in the DOM, the grid inert, the opened card hidden in it); where the engine runs it, the card group is clipped to its 20 px rounded frame above the scrim, the leaving image fades out over the opaque arriving one, and the scrim fades on its own snapshot; in every sampled frame of the open and of the close the card\u2019s two snapshots together cover it (1 − (1 − old)(1 − new) ≥ 0.95, computed pseudo-element opacity and visibility), the arriving one is drawn opaque (≥ 0.99), and the open\u2019s frames include those after the leaving image faded out; after the close the scroll position and the card are where they were',
         render: (clock) =>
             h(IosViewAppStore, { clock, items: STORE, avatarSrc: AVATAR }),
         async run(scene, mc) {
@@ -682,6 +715,23 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 fade: 0,
                 grid: Number.POSITIVE_INFINITY,
             }
+            /**
+             * The card's two snapshots as drawn in each frame: their computed
+             * opacity (0 when hidden) and what they cover together, for the
+             * direction running.
+             */
+            let direction: 'open' | 'close' = 'open'
+            const cover: Record<
+                'open' | 'close',
+                { old: number; new: number; both: number }[]
+            > = { open: [], close: [] }
+            const snapshot = (part: 'old' | 'new', name: string) => {
+                const style = getComputedStyle(
+                    document.documentElement,
+                    `::view-transition-${part}(${name})`
+                )
+                return style.visibility === 'hidden' ? 0 : Number(style.opacity)
+            }
             const watch = () => {
                 seen.grid = Math.min(
                     seen.grid,
@@ -718,6 +768,13 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                             radius: style.borderTopLeftRadius,
                             z: style.zIndex,
                         }
+                        const old = snapshot('old', name)
+                        const arriving = snapshot('new', name)
+                        cover[direction].push({
+                            old,
+                            new: arriving,
+                            both: 1 - (1 - old) * (1 - arriving),
+                        })
                     } else if (
                         part === 'old' &&
                         name !== 'root' &&
@@ -790,17 +847,47 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             }
             // Close: back to the same scroll, the card where it was.
             seen.grid = Number.POSITIVE_INFINITY
+            direction = 'close'
             await act(() => q(scene, '[data-store-close]').click())
             await settle()
             if (scene.querySelector('[data-store-detail]'))
                 throw new Error('the article is still mounted')
+            // Coverage, both ways: in every sampled frame of the card's flight
+            // its snapshots together cover it (no empty frame), the arriving one
+            // is drawn opaque, and the open's frames include the time after the
+            // leaving image has faded out.
+            let covered = ''
+            if (supported) {
+                for (const way of ['open', 'close'] as const) {
+                    const samples = cover[way]
+                    if (samples.length < 3)
+                        throw new Error(
+                            `${way}: ${samples.length} samples of the card's snapshots`
+                        )
+                    const least = Math.min(...samples.map((c) => c.both))
+                    const arriving = Math.min(...samples.map((c) => c.new))
+                    if (least < 0.95)
+                        throw new Error(
+                            `${way}: the card's snapshots cover ${least.toFixed(3)} in a frame (an empty crossfade)`
+                        )
+                    if (arriving < 0.99)
+                        throw new Error(
+                            `${way}: the arriving snapshot is drawn at ${arriving.toFixed(3)}`
+                        )
+                }
+                if (!cover.open.some((c) => c.old < 0.1))
+                    throw new Error(
+                        'open: no frame after the leaving image faded was sampled'
+                    )
+                covered = `; snapshots cover ≥ ${Math.min(...[...cover.open, ...cover.close].map((c) => c.both)).toFixed(3)} in ${cover.open.length}/${cover.close.length} open/close frames, the arriving one opaque, the leaving one faded to ${Math.min(...cover.open.map((c) => c.old)).toFixed(3)}`
+            }
             if (Math.abs(scroller.scrollTop - top) > 0.5)
                 throw new Error(
                     `the scroll moved: ${top} -> ${scroller.scrollTop}`
                 )
             expectNear(rect(card).y, before.y, 0.5, 'the card after the close')
             expectNear(rect(card).x, before.x, 0.5, 'the card after the close')
-            return `result ${result}; sheet ${Math.round(before.w)}→${Math.round(open.w)} px; feed mounted (${count} cards); ${drawn}; scroll ${top} px kept`
+            return `result ${result}; sheet ${Math.round(before.w)}→${Math.round(open.w)} px; feed mounted (${count} cards); ${drawn}${covered}; scroll ${top} px kept`
         },
     },
     photos: {
