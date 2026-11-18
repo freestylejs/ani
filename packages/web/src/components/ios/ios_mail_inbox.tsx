@@ -110,19 +110,17 @@ const LIST_MOTION: LayoutMotion = {
     bounce: 0.05,
 }
 
+/**
+ * A row's presence is opacity only: a restored message appears in its place
+ * (the list's layout spring opens the gap for it, as Mail does), and a
+ * deleted one fades as its content leaves the row. Geometry is the layout
+ * spring's and the swipe engine's alone.
+ */
 const ROW_PRESENCE = {
-    initial: { opacity: 0, translateX: -28 },
-    present: { opacity: 1, translateX: 0 },
-    enter: ani({
-        to: { opacity: 1, translateX: 0 },
-        duration: 0.3,
-        timing: timing.easeOut(),
-    }),
-    exit: ani({
-        to: { opacity: 0, translateX: 0 },
-        duration: 0.26,
-        timing: timing.easeOut(),
-    }),
+    initial: { opacity: 0 },
+    present: { opacity: 1 },
+    enter: ani({ to: { opacity: 1 }, duration: 0.3, timing: timing.easeOut() }),
+    exit: ani({ to: { opacity: 0 }, duration: 0.26, timing: timing.easeOut() }),
 }
 const FADE_PRESENCE = {
     initial: { opacity: 0 },

@@ -320,3 +320,28 @@ it('a deleted focused message hands the focus on: the next message, else Undo; U
     await render(null)
     expect(mc.clock.size).toBe(0)
 })
+
+it('a restored message appears in its place: its presence writes no geometry; the list’s spring makes room (mutation: undo-ease-geometry)', async () => {
+    const mc = createManualClock()
+    await render(<IosMailInbox clock={mc.clock} />)
+    await click('[data-mail-row="northwind"] [data-swipe-action="trash"]')
+    await act(async () => mc.frames(120, 16))
+    await click('[data-mail-undo]')
+    const row = q('[data-mail-row="northwind"]')
+    const opacities: number[] = []
+    for (let i = 0; i < 40; i++) {
+        const translate = row.style.translate
+        const x = translate ? Number.parseFloat(translate.split(' ')[0]!) : 0
+        expect(x, `frame ${i}: translate ${translate}`).toBe(0)
+        expect(row.style.transform, `frame ${i}`).not.toMatch(
+            /translateX|translate3d\(-/
+        )
+        opacities.push(Number(row.style.opacity || 1))
+        await act(async () => mc.frame(16))
+    }
+    // it fades in
+    expect(opacities[0]).toBeLessThan(0.5)
+    expect(opacities.at(-1)).toBe(1)
+    await render(null)
+    expect(mc.clock.size).toBe(0)
+})
