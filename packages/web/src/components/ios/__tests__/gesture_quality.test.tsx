@@ -223,6 +223,48 @@ it('brightness recatch does not jump an in-flight displayed fill to the semantic
     expect(level()).toBeCloseTo(before + 0.1, 8)
 })
 
+it('brightness recatch of an over-pull still springing back holds the drawn pull and drags on from it', async () => {
+    const mc = createManualClock()
+    await render(<IosSlider clock={mc.clock} />)
+    const slider = q('[data-ios-slider]')
+    const pull = () => {
+        const m = /translateY\(([-\d.e]+)px\)/.exec(slider.style.transform)
+        return m ? Number(m[1]) : 0
+    }
+    await key(slider, 'End')
+    await act(async () => mc.frames(600, 16))
+    expect(level()).toBeCloseTo(1, 3)
+    expect(mc.clock.size).toBe(0)
+    // over-pull 60 px past the top (a 15 px rubber band), lift, 6 frames back
+    await pressAt(slider, 50, 120, 100, 0, -1)
+    await pointer(slider, 'pointermove', 50, 60, 120)
+    expect(pull()).toBeCloseTo(-15, 6)
+    await pointer(slider, 'pointerup', 50, 60, 400)
+    await act(async () => mc.frames(5, 16))
+    const before = pull()
+    await act(async () => mc.frames(1, 16))
+    const inFlight = pull()
+    expect(inFlight).toBeLessThan(-2)
+    expect(inFlight - before).toBeGreaterThan(0.05)
+    // the press takes it where it is drawn and holds it there
+    await pointer(slider, 'pointerdown', 50, 100, 1000)
+    expect(slider.hasAttribute('data-dragging')).toBe(true)
+    expect(pull()).toBeCloseTo(inFlight, 8)
+    await act(async () => mc.frames(4, 16))
+    expect(pull()).toBeCloseTo(inFlight, 8)
+    // the begin (past the 6 px mouse slop) draws no step; 10 px down then
+    // takes 10 px off the caught over-pull (its rubber band inverted)
+    await pointer(slider, 'pointermove', 50, 107, 1100)
+    expect(pull()).toBeCloseTo(inFlight, 8)
+    const over = (-inFlight * 20) / (20 + inFlight)
+    await pointer(slider, 'pointermove', 50, 117, 1110)
+    expect(pull()).toBeCloseTo(-((over - 10) * 20) / (over - 10 + 20), 6)
+    // past the top the level reads from the caught pose, not from rest
+    await pointer(slider, 'pointermove', 50, 107 + over + 22.5, 1120)
+    expect(level()).toBeCloseTo(0.9, 6)
+    expect(pull()).toBeCloseTo(0, 8)
+})
+
 it('controlled commit reports the bounded final request, not the previous batched owner value', async () => {
     const mc = createManualClock()
     const commit = vi.fn()

@@ -1941,8 +1941,10 @@ function stretchOf(element: HTMLElement): { pull: number; sy: number } {
  * Brightness by touch: nothing inside the 4 px touch slop; from the begin
  * the level follows the finger 1:1 (the consumed slop never moves it); past
  * the top the value holds at 1 and the capsule pulls and stretches (rubber
- * band, ≤ 20 px, ≤ ×1.08); the lift springs it back; a recatch takes it
- * where it is drawn; Escape mid-drag cancels to the accepted value.
+ * band, ≤ 20 px, ≤ ×1.08); the lift springs it back; a press in the
+ * capsule's drawn box while it is still springing back catches it where it
+ * is drawn, holds it there, and the drag goes on from the caught pull;
+ * Escape mid-drag cancels to the accepted value.
  */
 export const BrightnessTouchDrag = () =>
     withBed(
@@ -1995,15 +1997,80 @@ export const BrightnessTouchDrag = () =>
                 throw new Error(
                     `the pull springs back ${back[0]} → ${back.at(-1)}`
                 )
-            // a recatch while it springs back takes it where it is drawn
-            await step(driver, 'start', [{ id: 2, x: c.x, y: top - 60 }])
-            await step(driver, 'move', [{ id: 2, x: c.x, y: top - 50 }])
+            // a recatch while it springs back: a second over-pull, lifted,
+            // is caught a few frames into its return, in its drawn box
+            await step(driver, 'start', [{ id: 2, ...c }])
+            await step(driver, 'move', [{ id: 2, x: c.x, y: c.y - 7 }])
+            await step(driver, 'move', [{ id: 2, x: c.x, y: c.y - 67 }])
             await frames(bed.mc, 2)
-            const caught = stretchOf(slider).pull
-            await step(driver, 'move', [{ id: 2, x: c.x, y: top - 30 }])
+            near(value(), 1, 1e-4, 'the second over-pull holds at the top')
+            await step(driver, 'end', [])
+            const returning: number[] = []
+            for (let i = 0; i < 6; i++) {
+                await frame(bed.mc)
+                returning.push(stretchOf(slider).pull)
+            }
+            const moving = returning.at(-1)! - returning.at(-2)!
+            if (!(returning.at(-1)! < -2 && moving > 0.05))
+                throw new Error(
+                    `not caught in flight: pull ${returning.map((v) => v.toFixed(2))}`
+                )
+            const inFlight = stretchOf(slider).pull
+            const drawnBox = centre(rect(slider))
+            if (slider.hasAttribute('data-dragging'))
+                throw new Error('still dragging before the recatch')
+            await step(driver, 'start', [{ id: 3, ...drawnBox }])
+            if (!slider.hasAttribute('data-dragging'))
+                throw new Error('the slider did not take the recatch press')
+            near(
+                stretchOf(slider).pull,
+                inFlight,
+                0.05,
+                'the recatch takes the pose where it is drawn'
+            )
+            await frames(bed.mc, 4)
+            near(
+                stretchOf(slider).pull,
+                inFlight,
+                0.05,
+                'the held pose stays caught (no spring under the finger)'
+            )
+            // the recognized begin moves nothing; the travel goes on from
+            // the caught pull (its rubber band inverted), 10 px down first
+            const caughtOver = (inFlight * 20) / (20 + inFlight)
+            await step(driver, 'move', [
+                { id: 3, x: drawnBox.x, y: drawnBox.y + 7 },
+            ])
             await frames(bed.mc, 2)
-            if (!(Math.abs(stretchOf(slider).pull - caught) < 20))
-                throw new Error('the recatch jumped')
+            near(stretchOf(slider).pull, inFlight, 0.05, 'recatch at the begin')
+            await step(driver, 'move', [
+                { id: 3, x: drawnBox.x, y: drawnBox.y + 17 },
+            ])
+            await frames(bed.mc, 2)
+            const followed = stretchOf(slider).pull
+            near(
+                followed,
+                -rubberBand(-caughtOver - 10, 20),
+                0.3,
+                'the recatch drag follows from the caught pull'
+            )
+            if (!(followed > inFlight + 1))
+                throw new Error(
+                    `the recatch drag did not move the pull (${inFlight} → ${followed})`
+                )
+            // on below the top: the level is the caught over-pull less the
+            // travel (a reset to rest would read the travel from 1)
+            await step(driver, 'move', [
+                { id: 3, x: drawnBox.x, y: drawnBox.y + 7 - caughtOver + 30 },
+            ])
+            await frames(bed.mc, 2)
+            near(
+                value(),
+                1 - 30 / height,
+                2e-3,
+                'below the top the level reads from the caught pose'
+            )
+            near(stretchOf(slider).pull, 0, 0.05, 'no pull below the top')
             await step(driver, 'end', [])
             await frames(bed.mc, 60)
             // Escape mid-drag: the accepted value comes back
@@ -2042,7 +2109,7 @@ export const BrightnessTouchDrag = () =>
             )
             const ring = ringAfterTouch(bed)
             if (ring) throw new Error(`a focus ring after the touch on ${ring}`)
-            return `${driver.label}: nothing inside the slop; no step at the begin; 1:1 within ${worst.toFixed(2)} px; held at 1 with a ${(-pulled.pull).toFixed(1)} px pull ×${pulled.sy.toFixed(3)}, springs back; recatch without a jump; Escape cancels to ${accepted}; no ring`
+            return `${driver.label}: nothing inside the slop; no step at the begin; 1:1 within ${worst.toFixed(2)} px; held at 1 with a ${(-pulled.pull).toFixed(1)} px pull ×${pulled.sy.toFixed(3)}, springs back; caught in flight at a ${(-inFlight).toFixed(2)} px pull (moving ${moving.toFixed(2)} px/frame), held there, then followed from it (${followed.toFixed(2)} px, then ${(1 - 30 / height).toFixed(3)} below the top); Escape cancels to ${accepted}; no ring`
         }
     )
 
