@@ -21,7 +21,12 @@ export interface IosStoreItem {
     readonly imageHeight?: number | undefined
     readonly content: ReactNode
     readonly darkText?: boolean | undefined
-    readonly imageStyle?: CSSProperties | undefined
+    /**
+     * The point of the photo that stays in view when it is cropped to a card
+     * or the article's hero (fractions of its width and height; default the
+     * centre): CSS `object-position`, and the open card's re-fit.
+     */
+    readonly imageFocus?: { readonly x: number; readonly y: number } | undefined
 }
 export interface IosAppStoreProps extends IosMotionProps {
     readonly items?: readonly IosStoreItem[] | undefined
@@ -41,7 +46,7 @@ export const STORE_ITEMS: readonly IosStoreItem[] = [
         imageSrc: `${PHOTO}a.jpg`,
         imageWidth: 750,
         imageHeight: 1200,
-        imageStyle: { top: -300 },
+        imageFocus: { x: 0.5, y: 0.6 },
         content: (
             <>
                 <p>
@@ -66,7 +71,7 @@ export const STORE_ITEMS: readonly IosStoreItem[] = [
         imageWidth: 800,
         imageHeight: 1200,
         darkText: true,
-        imageStyle: { bottom: -50, width: '110%', left: -20 },
+        imageFocus: { x: 0.5, y: 0.79 },
         content: (
             <>
                 <p>
@@ -93,7 +98,7 @@ export const STORE_ITEMS: readonly IosStoreItem[] = [
         imageWidth: 1000,
         imageHeight: 667,
         darkText: true,
-        imageStyle: { width: '200%', left: -100 },
+        imageFocus: { x: 0.25, y: 0 },
         content: (
             <>
                 <p>
@@ -115,7 +120,7 @@ export const STORE_ITEMS: readonly IosStoreItem[] = [
         imageSrc: `${PHOTO}b.jpg`,
         imageWidth: 960,
         imageHeight: 1200,
-        imageStyle: { bottom: -100 },
+        imageFocus: { x: 0.5, y: 0.66 },
         content: (
             <>
                 <p>
@@ -144,8 +149,8 @@ export const STORE_CSS = `${BASE_CSS}
 .ani-ios-store-slot:nth-child(4n+1),.ani-ios-store-slot:nth-child(4n+4){flex:0 1 calc(60% - 20px)}
 .ani-ios-store-surface{display:block;position:relative;width:100%;height:100%;border:0;border-radius:20px;background:#fff;overflow:hidden;margin:0;padding:0;text-align:left;font:inherit;letter-spacing:inherit;word-spacing:inherit;color:inherit;cursor:pointer}
 .ani-ios-store-image{position:relative;height:420px;overflow:hidden;width:100%}
-.ani-ios-store-image img{position:absolute;display:block;width:100%;height:auto;max-width:none;user-select:none}
-.ani-ios-store-title{position:absolute;top:15px;left:15px;max-width:300px;color:#fff;pointer-events:none;transform-origin:0 0}
+.ani-ios-store-image img{position:absolute;left:0;top:0;display:block;width:100%;height:100%;max-width:none;object-fit:cover;user-select:none;-webkit-user-select:none;transform-origin:0 0}
+.ani-ios-store-title{position:absolute;top:20px;left:20px;max-width:300px;color:#fff;pointer-events:none;transform-origin:0 0}
 .ani-ios-store-title span{font-size:12px;line-height:12px;font-weight:620;text-transform:uppercase;color:#18222e}
 .ani-ios-store-title h3{font-size:22px;line-height:1.2;font-weight:530;letter-spacing:-.02em;margin:8px 0;text-wrap:balance}
 .ani-ios-store-surface[data-dark-text="true"] .ani-ios-store-title{color:#0c1116}
@@ -157,7 +162,6 @@ export const STORE_CSS = `${BASE_CSS}
 .ani-ios-store-modal::backdrop{background:transparent}
 .ani-ios-store-scrim{position:fixed;inset:0;border:0;background:rgba(0,0,0,.8);padding:0;cursor:default}
 .ani-ios-store-sheet{position:relative;z-index:1;width:min(700px,90vw);max-width:700px;height:auto;cursor:default;flex:none;box-shadow:0 30px 100px #0003}
-.ani-ios-store-sheet .ani-ios-store-title{top:30px;left:30px}
 .ani-ios-store-close{position:absolute;right:16px;top:16px;z-index:2;border:0;background:#ffffffd9;color:#333;border-radius:50%;padding:7px;cursor:pointer}
 .ani-ios-store-close svg{width:18px;height:18px}
 .ani-ios-store-close:focus-visible{clip-path:none!important;width:32px!important;height:32px!important;margin:0!important;overflow:visible!important}
@@ -165,9 +169,8 @@ export const STORE_CSS = `${BASE_CSS}
  .ani-ios-store{padding:60px 10px}
  .ani-ios-store-grid{gap:10px}
  .ani-ios-store-slot,.ani-ios-store-slot:nth-child(4n+1),.ani-ios-store-slot:nth-child(4n+4){flex:0 1 calc(50% - 5px);height:280px}
- .ani-ios-store-slot .ani-ios-store-image img{top:auto!important;bottom:-10px!important;left:0!important;right:0!important;min-width:max(250px,calc(300px * var(--ani-image-ratio)))}
  .ani-ios-store-slot .ani-ios-store-title{visibility:hidden}
- .ani-ios-store-image{height:280px}
+ .ani-ios-store-slot .ani-ios-store-image{height:280px}
  .ani-ios-store-modal{padding:0}
 }
 `
@@ -189,6 +192,16 @@ export function useStoreSelection(props: IosAppStoreProps) {
         )
             throw new RangeError(
                 'Store image dimensions must be positive and finite.'
+            )
+        const focus = item.imageFocus
+        if (
+            focus &&
+            ![focus.x, focus.y].every(
+                (v) => Number.isFinite(v) && v >= 0 && v <= 1
+            )
+        )
+            throw new RangeError(
+                'Store image focus must be fractions in [0, 1].'
             )
     }
     const [local, setLocal] = useState<string | null>(
@@ -259,6 +272,7 @@ export function StoreContents({
 }) {
     const width = item.imageWidth ?? 750
     const height = item.imageHeight ?? 1200
+    const focus = item.imageFocus ?? { x: 0.5, y: 0.5 }
     return (
         <>
             <div
@@ -273,13 +287,9 @@ export function StoreContents({
                     width={width}
                     height={height}
                     decoding="sync"
-                    style={
-                        {
-                            ...item.imageStyle,
-                            aspectRatio: `${width} / ${height}`,
-                            '--ani-image-ratio': width / height,
-                        } as CSSProperties
-                    }
+                    style={{
+                        objectPosition: `${focus.x * 100}% ${focus.y * 100}%`,
+                    }}
                     alt=""
                     draggable={false}
                 />
@@ -306,6 +316,7 @@ export function StoreContents({
  */
 export function StoreModal({
     title,
+    engine,
     children,
     onClose,
     onUnmount,
@@ -313,6 +324,8 @@ export function StoreModal({
     scrimStyle,
 }: {
     title: string
+    /** The bed's engine (`data-engine`), for its own modal CSS. */
+    engine?: string | undefined
     children: ReactNode
     onClose: () => void
     onUnmount: () => void
@@ -342,6 +355,7 @@ export function StoreModal({
         <dialog
             ref={attach}
             className="ani-ios ani-ios-store-modal"
+            data-engine={engine}
             role="dialog"
             aria-label={title}
             aria-modal="true"
@@ -364,10 +378,21 @@ export function StoreModal({
         </dialog>
     )
 }
-export function StoreClose({ onClose }: { onClose: () => void }) {
+export function StoreClose({
+    onClose,
+    visible = false,
+}: {
+    onClose: () => void
+    /** Drawn on the article (the frames bed); otherwise visible on focus only. */
+    visible?: boolean | undefined
+}) {
     return (
         <button
-            className="ani-ios-store-close ani-ios-sr"
+            className={
+                visible
+                    ? 'ani-ios-store-close is-visible'
+                    : 'ani-ios-store-close ani-ios-sr'
+            }
             type="button"
             data-store-close=""
             aria-label="Close article"

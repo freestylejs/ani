@@ -52,10 +52,10 @@ export const IOS_EXAMPLES = [
         id: 'app-store',
         name: 'App Store',
         subtitle: 'One card. A whole story.',
-        mode: 'Shared layout',
+        mode: 'Spring frame · one surface',
         light: true,
         version: 'd5869e7b6f89',
-        hint: 'Open a card and close from the backdrop or Escape. Reopen during the return transition to test continuity.',
+        hint: 'Press a card: it sinks; tap to open. Scroll the story, then pull it down from the top: let go early to keep it, further or faster to dismiss. Reopen while it flies home.',
     },
     {
         id: 'notifications-stack',

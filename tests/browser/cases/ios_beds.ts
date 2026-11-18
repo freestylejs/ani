@@ -41,6 +41,7 @@ import {
 } from '../../../packages/web/src/components/ios/lab'
 import { STORE_ITEMS } from '../../../packages/web/src/components/ios/store_shared'
 import { macrotask, microtasks } from './layout_frames'
+import { boxGap, drawnBitmap, drawnCard, uncovered } from './store_frames'
 
 declare global {
     interface Window {
@@ -360,9 +361,9 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
     },
     'app-store': {
         root: '[data-ios-store]',
-        probe: 'click the first card ([data-store-card])',
+        probe: 'click the first card ([data-store-card]), then the close button ([data-store-close])',
         assertion:
-            'the detail ([data-store-detail]) mounts; its drawn width runs from the card width to the open sheet on the manual clock; the grid card exits',
+            'one surface opens: its first drawn frame is the card (0.5 px) and the card is hidden, not faded; every frame the photo covers the drawn hero at its own aspect and the text is scaled only by the spring overshoot (uniformly); the drawn width runs from the card to the article on the manual clock and rests unclipped; closing lands on the card, the card shows in that frame and the dialog leaves',
         render: (clock) =>
             h(IosAppStore, { clock, items: STORE, avatarSrc: AVATAR }),
         async run(scene, mc) {
@@ -371,14 +372,77 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             const before = rect(card)
             await act(() => card.click())
             const detail = q(scene, `[data-store-detail="${id}"]`)
-            const widths = await sample(mc, 150, () => rect(detail).w)
-            if (scene.querySelector(`[data-store-card="${id}"]`))
-                throw new Error('the grid card did not exit')
-            if (!(widths.at(-1)! > before.w))
+            const photo = q<HTMLImageElement>(detail, 'img')
+            const first = drawnCard(detail)
+            if (boxGap(first, before) > 0.5)
                 throw new Error(
-                    `open width ${widths.at(-1)} is not above the card's ${before.w}`
+                    `first frame is not the card: ${JSON.stringify(first)} vs ${JSON.stringify(before)}`
                 )
-            return expectAnimated(widths, 'sheet width')
+            if (getComputedStyle(card).visibility !== 'hidden')
+                throw new Error('the card shows under the opening article')
+            if (drawnOpacity(card) < 1)
+                throw new Error('the card is faded, not hidden')
+            let worstCover = 0
+            let worstScale = 1
+            const check = () => {
+                if (getComputedStyle(detail).visibility !== 'visible')
+                    throw new Error('the article is not drawn')
+                const drawn = drawnCard(detail)
+                const bitmap = drawnBitmap(photo)
+                if (!drawn.uniform || !bitmap.uniform)
+                    throw new Error('a non-uniform scale was drawn')
+                const ratio = photo.naturalHeight / photo.naturalWidth
+                if (Math.abs(bitmap.h / bitmap.w - ratio) > 1e-3)
+                    throw new Error('the photo is distorted')
+                const hero = {
+                    x: drawn.x,
+                    y: drawn.y,
+                    w: drawn.w,
+                    h: Math.min(
+                        drawn.h,
+                        Math.max(0, 420 - drawn.top) * drawn.k
+                    ),
+                }
+                worstCover = Math.max(worstCover, uncovered(bitmap, hero))
+                worstScale = Math.max(worstScale, drawn.k)
+                return drawn.w
+            }
+            const widths = await sample(mc, 150, check)
+            if (worstCover > 0.5)
+                throw new Error(
+                    `the photo left ${worstCover.toFixed(2)} px of the hero uncovered`
+                )
+            if (worstScale > 1.03)
+                throw new Error(`the text was scaled ×${worstScale.toFixed(3)}`)
+            if (getComputedStyle(detail).clipPath !== 'none')
+                throw new Error('the open article is still clipped')
+            const opened = expectAnimated(widths, 'drawn width')
+            await act(() => q(scene, '[data-store-close]').click())
+            let last = drawnCard(detail)
+            let frames = 0
+            while (scene.querySelector('dialog') && frames < 240) {
+                last = drawnCard(detail)
+                // The card shows only where the article has landed on it
+                // (the dialog leaves on React's next commit).
+                if (
+                    getComputedStyle(card).visibility !== 'hidden' &&
+                    boxGap(last, rect(card)) > 1
+                )
+                    throw new Error(
+                        'the card showed while the article flew home'
+                    )
+                await frame(mc)
+                frames++
+            }
+            if (scene.querySelector('dialog'))
+                throw new Error('the dialog did not leave')
+            if (boxGap(last, rect(card)) > 1)
+                throw new Error(
+                    `the close did not land on the card: ${JSON.stringify(last)} vs ${JSON.stringify(rect(card))}`
+                )
+            if (getComputedStyle(card).visibility === 'hidden')
+                throw new Error('the card stayed hidden')
+            return `${opened}; photo covered (worst ${worstCover.toFixed(2)} px), text ×${worstScale.toFixed(3)} at most; landed on the card in ${frames} frames`
         },
     },
     'notifications-stack': {
@@ -391,8 +455,7 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             const cards = () => [
                 ...scene.querySelectorAll<HTMLElement>('[data-notification]'),
             ]
-            const glass = (card: HTMLElement) =>
-                q(card, '.ani-ios-notif-glass')
+            const glass = (card: HTMLElement) => q(card, '.ani-ios-notif-glass')
             // The material blurs the wallpaper only while no ancestor has opacity < 1.
             const ancestorOpacity = () => {
                 let worst = 1

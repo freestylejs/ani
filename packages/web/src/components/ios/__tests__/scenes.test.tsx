@@ -217,7 +217,7 @@ it('notification stack preserves content and exposes its three cards only when e
     expect(mc.clock.size).toBe(0)
 })
 
-it('layout store uses supplied content and closes without retaining an exiting dialog', async () => {
+it('frames store uses supplied content and closes without retaining an exiting dialog', async () => {
     const { IosAppStore } = await load()
     const mc = createManualClock({ reducedMotion: true })
     const select = vi.fn()
@@ -230,7 +230,7 @@ it('layout store uses supplied content and closes without retaining an exiting d
     )
     expect(
         host.querySelector('[data-ios-store]')!.getAttribute('data-engine')
-    ).toBe('layout')
+    ).toBe('frames')
     await click('[data-store-card="story"]')
     expect(select).toHaveBeenCalledWith('story')
     expect(host.querySelector('[role="dialog"]')!.textContent).toContain(
