@@ -3,13 +3,13 @@
 import {
     ani,
     type Clock,
-    defaultClock,
     physics,
     rafTimeline,
     timing,
 } from '@freestylejs/ani-core'
 import { useFollow } from '@freestylejs/ani-react'
 import { useEffect, useRef, useState } from 'react'
+import { clockOf } from '../kit/clock_driven'
 import { useCommitEffect } from '../shared'
 
 /**
@@ -65,9 +65,6 @@ export function useSecond(): void {
         return () => clearInterval(id)
     }, [])
 }
-
-export const clockOf = (clock: Clock | undefined): Clock =>
-    clock ?? defaultClock
 
 /**
  * The phone's number turnover (islandcn `IslandNumber`, measured on alert-t1):

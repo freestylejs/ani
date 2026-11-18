@@ -1,5 +1,13 @@
-import type { Animatable, Clock } from '@freestylejs/ani-core'
+import {
+    type Animatable,
+    type Clock,
+    defaultClock,
+} from '@freestylejs/ani-core'
 import type { Clock as TimerClock } from '@freestylejs/ani-gesture'
+
+/** A bed's clock: the one it was given, else Ani's shared default. */
+export const clockOf = (clock: Clock | undefined): Clock =>
+    clock ?? defaultClock
 
 /**
  * A numbers-first renderer on an Ani clock: the shared frame discipline of the

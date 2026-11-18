@@ -14,7 +14,6 @@ import {
 } from 'react'
 import { Glyph, type GlyphName, IosDevice } from './device'
 import {
-    clockOf,
     formatTime,
     IslandNumber,
     IslandProgress,
@@ -31,6 +30,7 @@ import {
     restShape,
 } from './island/island_geometry'
 import { ISLAND_MOTION, ISLAND_METRICS as M } from './island/island_tables'
+import { clockOf } from './kit/clock_driven'
 import { BASE_CSS, type IosMotionProps, useCommitEffect } from './shared'
 
 /**
