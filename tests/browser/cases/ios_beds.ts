@@ -577,11 +577,26 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 )
                 await untilFrame(() => true, 1)
             }
-            // free: at the mouse after each move, before any frame
+            // free: at the mouse after each move, before any frame, on a
+            // run of points clear of every control (below the lowest one,
+            // whatever the width lays out)
+            const lowest = Math.max(
+                ...[...scene.querySelectorAll('[data-pointer-target]')].map(
+                    (target) => {
+                        const r = rect(target)
+                        return r.y + r.h
+                    }
+                )
+            )
+            const freeY = lowest + 16
+            if (!(freeY + 8 * 5 < s.y + s.h - 4))
+                throw new Error(
+                    `no free run below the controls (${lowest} in ${s.y}..${s.y + s.h})`
+                )
             let worstFree = 0
             for (let i = 0; i < 8; i++) {
-                const x = Math.round(s.x + s.w * 0.7 + i * 9)
-                const y = Math.round(s.y + 240 + i * 5)
+                const x = Math.round(s.x + s.w * 0.3 + i * 9)
+                const y = Math.round(freeY + i * 5)
                 await window.aniPointerInput('move', x, y)
                 if (
                     !(await untilFrame(
@@ -2789,6 +2804,8 @@ const BEDS = {
 
 export const AppFolder = () => bed(BEDS.AppFolder)
 export const Pointer = () => bed(BEDS.Pointer)
+/** The same row at phone width (the back title drops to "Back"; the beam and the morphs are measured from the drawn boxes). */
+export const PointerPhone = () => bed(BEDS.Pointer)
 export const Slider = () => bed(BEDS.Slider)
 export const AppStore = () => bed(BEDS.AppStore)
 export const Notifications = () => bed(BEDS.Notifications)
@@ -3901,6 +3918,9 @@ export const pageOptions = {
         hasTouch: true,
     },
     MessagesMultiSynthetic: { viewport: { width: 1280, height: 900 } },
+    // the pointer's predicates at the iPad and the phone width
+    Pointer: { viewport: { width: 1180, height: 820 } },
+    PointerPhone: { viewport: { width: 390, height: 844 } },
 }
 /** `MessagesTouch` dispatches through Chromium's DevTools protocol. */
 export const chromiumOnly = ['MessagesTouch', 'MessagesMultiTouch']
