@@ -18,7 +18,9 @@ class Probe extends ClockDriven {
         if (this.start === null) return 0
         return Math.min(1, Math.max(0, (time - this.start) / 0.1))
     }
-    protected step() {}
+    protected step() {
+        // No bookkeeping between the timers and the draw.
+    }
     protected moving(time: number) {
         return this.start !== null && this.value(time) < 1
     }
