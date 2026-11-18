@@ -50,6 +50,23 @@
 // - MapsJoinList     at large a finger scrolls the list; a second joins and
 //                    lifts: the list follows each step (± 1 px), the sheet
 //                    never moves nor lands, and the last lift ends it.
+// App Store 04 (P7 N3, folded N3-J-001/003: the article under the finger):
+// - StorePull        at the top, a pull's first move is a move (within the
+//                    finger's 12 px, no jump), the article scales down as it is
+//                    pulled; released still it springs back to rest.
+// - StoreFlickDismiss  a flick down dismisses with the finger's velocity (the
+//                    next frame is already smaller); the card shows again.
+// - StoreCatchReturn  a touch on the article springing back holds it where it
+//                    is drawn (± 1 px) and pulls it from there.
+// - StoreCatchOpening  a touch on the opening article holds it where it is
+//                    drawn; lifted, it goes on to open.
+// - StoreCatchClosing  a touch on the closing article holds it (30 frames,
+//                    the dialog stays); lifted without a drag the close goes on.
+// - StoreCatchClosingBack  caught closing and pulled, it lands open again at
+//                    rest and the selection is told.
+// - StoreScrollThenPull  (CDP) a drag up scrolls the article natively with
+//                    the frame at rest; a drag down runs the scroll to 0, then
+//                    pulls; 0 pointercancel.
 // Mail (P7 N4, UIKit swipe actions on every row):
 // - MailSwipeFollow  a slow drag left: 1:1 (± 0.5 px) after the slop, the
 //                    reveal shared evenly by the three actions (± 1 px);
@@ -83,6 +100,7 @@ import { createRoot } from 'react-dom/client'
 import { HOLD_OFFSET_QUANTUM } from '../../../packages/layout/src/dom'
 // @ts-expect-error -- bundle.ts loads `.css` as text; tsc has no declaration for it
 import LAB_CSS from '../../../packages/web/src/app/ios/style.css'
+import { IosAppStore } from '../../../packages/web/src/components/ios/ios_app_store'
 import { IosMailInbox } from '../../../packages/web/src/components/ios/ios_mail_inbox'
 import { IosMapsSheet } from '../../../packages/web/src/components/ios/ios_maps_sheet'
 import { IosNotificationsStack } from '../../../packages/web/src/components/ios/ios_notifications_stack'
@@ -100,6 +118,7 @@ import {
     type ZoomGeometry,
     zoomAbout,
 } from '../../../packages/web/src/components/ios/photo_gesture'
+import { STORE_ITEMS } from '../../../packages/web/src/components/ios/store_shared'
 import { nextFrame } from './assert'
 import { macrotask, microtasks } from './layout_frames'
 import {
@@ -126,6 +145,17 @@ export const pageOptions = {
     MapsDragAgain: VIEW,
     MapsJoinSheet: VIEW,
     MapsJoinList: VIEW,
+    StorePull: VIEW,
+    StoreFlickDismiss: VIEW,
+    StoreCatchReturn: VIEW,
+    StoreCatchOpening: VIEW,
+    // a short view: the article is taller than it, so it scrolls
+    StoreCatchClosing: VIEW,
+    StoreCatchClosingBack: VIEW,
+    StoreScrollThenPull: {
+        hasTouch: true,
+        viewport: { width: 600, height: 480 },
+    },
     MailSwipeFollow: VIEW,
     MailSwipeFromActions: VIEW,
     MailSwipeFullTrash: VIEW,
@@ -135,6 +165,20 @@ export const pageOptions = {
     NotificationsScroll: VIEW,
 }
 export const knownFailures: Record<string, string> = {}
+const NO_NATIVE_PAN =
+    "Playwright's WebKit has no touch drag (touchscreen.tap only): synthetic pointer events do not scroll natively, so the article's scroll handoff needs CDP touch"
+const NO_BINDING_TOUCH =
+    "the article's pull is the sheet-list binding's, which arbitrates a real touch against the native scroller: Playwright's WebKit has no touch drag, and synthetic pointer events never reach that arbitration"
+const STORE_SKIP = { webkit: NO_BINDING_TOUCH, firefox: NO_BINDING_TOUCH }
+export const engineSkips = {
+    StorePull: STORE_SKIP,
+    StoreFlickDismiss: STORE_SKIP,
+    StoreCatchReturn: STORE_SKIP,
+    StoreCatchOpening: STORE_SKIP,
+    StoreCatchClosing: STORE_SKIP,
+    StoreCatchClosingBack: STORE_SKIP,
+    StoreScrollThenPull: { webkit: NO_NATIVE_PAN, firefox: NO_NATIVE_PAN },
+}
 
 const chromium = /Chrome\//.test(navigator.userAgent)
 /**
@@ -1113,6 +1157,357 @@ export const MapsJoinList = () => {
         return `${s.driver.label}: list +${travelled.toFixed(0)} px with a second finger joining and lifting, each step within ${worst.toFixed(2)} px, the sheet still, no landing`
     })
 }
+
+/* ─────────────────────────── App Store (04) ─────────────────────────── */
+
+const STORE_SET = STORE_ITEMS.map((item, i) => ({
+    ...item,
+    imageSrc: image(
+        item.imageWidth ?? 800,
+        item.imageHeight ?? 1000,
+        i % 2 ? '#5b8def' : '#f29d4b'
+    ),
+}))
+const store = (clock: Clock): ReactNode =>
+    h(IosAppStore, {
+        clock,
+        items: STORE_SET,
+        avatarSrc: image(64, 64, '#8e8e93'),
+    })
+
+interface Article {
+    readonly bed: Scene
+    readonly card: HTMLElement
+    readonly detail: HTMLElement
+    readonly scroller: HTMLElement
+    readonly driver: Driver
+    /** The article's drawn scale (1 when open at rest). */
+    k(): number
+    /** Where a finger lands on the article: the middle of the view. */
+    point(): Point
+}
+
+async function openArticle(bed: Scene, settle = 120): Promise<Article> {
+    const card = q(bed.scene, '[data-store-card]')
+    const id = card.dataset.storeCard!
+    await act(() => card.click())
+    const detail = q(bed.scene, `[data-store-detail="${id}"]`)
+    const scroller = q(bed.scene, '[data-store-scroller]')
+    await frames(bed.mc, settle)
+    return {
+        bed,
+        card,
+        detail,
+        scroller,
+        driver: driverOn(detail),
+        k: () =>
+            Number(/scale\(([\d.]+)\)/.exec(detail.style.transform)?.[1] ?? 1),
+        point: () => {
+            const view = rect(scroller)
+            return { x: view.x + view.w / 2, y: view.y + view.h * 0.45 }
+        },
+    }
+}
+
+/** Pulls the article down `count` steps of `dy` (past the slop first), a frame each. */
+async function pullSteps(a: Article, from: Point, dy: number, count: number) {
+    let y = from.y
+    await step(a.driver, 'start', [{ id: 1, x: from.x, y }])
+    y += 12
+    await step(a.driver, 'move', [{ id: 1, x: from.x, y }])
+    await frame(a.bed.mc)
+    for (let i = 0; i < count; i++) {
+        y += dy
+        await step(a.driver, 'move', [{ id: 1, x: from.x, y }])
+        await frame(a.bed.mc)
+    }
+    return { x: from.x, y }
+}
+
+/** The article drawn open at rest: no translation, scale 1 (as the browser serializes it). */
+function atRest(detail: HTMLElement): boolean {
+    const n = (
+        detail.style.transform.replace('translate3d', '').match(/-?[\d.]+/g) ??
+        []
+    ).map(Number)
+    // translate3d(x, y, z) scale(k)
+    return (
+        n.length >= 4 &&
+        Math.abs(n[0]!) < 0.01 &&
+        Math.abs(n[1]!) < 0.01 &&
+        Math.abs(n[n.length - 1]! - 1) < 1e-4
+    )
+}
+
+export const StorePull = () =>
+    withBed('app-store', store, async (bed) => {
+        const a = await openArticle(bed)
+        const start = a.point()
+        const before = rect(a.detail)
+        await step(a.driver, 'start', [{ id: 1, ...start }])
+        await step(a.driver, 'move', [{ id: 1, x: start.x, y: start.y + 12 }])
+        await frame(bed.mc)
+        // the first move is a move: no jump to another frame
+        const first = rect(a.detail)
+        if (
+            Math.abs(first.y - before.y) > 12 ||
+            Math.abs(first.w - before.w) > 6
+        )
+            throw new Error(
+                `the first move jumped: ${JSON.stringify(before)} → ${JSON.stringify(first)}`
+            )
+        let last = a.k()
+        let y = start.y + 12
+        for (let i = 0; i < 8; i++) {
+            y += 10
+            await step(a.driver, 'move', [{ id: 1, x: start.x, y }])
+            await frame(bed.mc)
+            if (!(a.k() <= last + 1e-4))
+                throw new Error(
+                    `the pull grew the article (${last} → ${a.k()})`
+                )
+            last = a.k()
+        }
+        if (!(last < 0.97)) throw new Error(`pulled 92 px, scale ${last}`)
+        await wait(150)
+        await step(a.driver, 'end', [])
+        await frames(bed.mc, 120)
+        if (!atRest(a.detail))
+            throw new Error(`not back at rest: ${a.detail.style.transform}`)
+        if (!bed.scene.querySelector('dialog'))
+            throw new Error('a short pull dismissed')
+        return `${a.driver.label}: the first move within the finger's 12 px, the pull scales the article down (×${last.toFixed(3)} at 92 px), released still it springs back to rest`
+    })
+
+export const StoreFlickDismiss = () =>
+    withBed('app-store', store, async (bed) => {
+        const a = await openArticle(bed)
+        const at = await pullSteps(a, a.point(), 12, 6)
+        await flick(
+            a.driver,
+            [1, 2, 3, 4].map((i) => [{ id: 1, x: at.x, y: at.y + 25 * i }]),
+            8
+        )
+        const lifted = a.k()
+        await frame(bed.mc)
+        // the finger's velocity carries on into the close
+        if (!(a.k() < lifted - 0.002))
+            throw new Error(
+                `the close started from rest (${lifted} → ${a.k()})`
+            )
+        await frames(bed.mc, 150)
+        if (bed.scene.querySelector('dialog'))
+            throw new Error('the flick did not dismiss')
+        if (getComputedStyle(a.card).visibility === 'hidden')
+            throw new Error('the card stayed hidden')
+        return `${a.driver.label}: a flick down dismisses with its velocity (×${lifted.toFixed(3)} at the lift, smaller in the next frame); the card shows again`
+    })
+
+export const StoreCatchReturn = () =>
+    withBed('app-store', store, async (bed) => {
+        const a = await openArticle(bed)
+        const at = await pullSteps(a, a.point(), 10, 8)
+        await wait(150)
+        await step(a.driver, 'end', [])
+        await frames(bed.mc, 3)
+        const k0 = a.k()
+        await frame(bed.mc)
+        if (!(a.k() > k0)) throw new Error('the return was not in flight')
+        // a touch on the returning article catches it where it is drawn
+        const before = rect(a.detail)
+        await step(a.driver, 'start', [{ id: 1, ...at }])
+        await frames(bed.mc, 3)
+        const held = rect(a.detail)
+        if (Math.abs(held.y - before.y) > 1 || Math.abs(held.w - before.w) > 1)
+            throw new Error(
+                `the catch did not hold it where drawn: ${JSON.stringify(before)} → ${JSON.stringify(held)}`
+            )
+        const caughtK = a.k()
+        await step(a.driver, 'move', [{ id: 1, x: at.x, y: at.y + 14 }])
+        await frame(bed.mc)
+        await step(a.driver, 'move', [{ id: 1, x: at.x, y: at.y + 34 }])
+        await frame(bed.mc)
+        if (!(a.k() < caughtK))
+            throw new Error('the caught article did not follow')
+        await wait(150)
+        await step(a.driver, 'end', [])
+        await frames(bed.mc, 120)
+        if (!atRest(a.detail))
+            throw new Error(`not back at rest: ${a.detail.style.transform}`)
+        return `${a.driver.label}: a touch on the returning article holds it where drawn (±1 px over 3 frames) and pulls it from there; released, it rests open`
+    })
+
+export const StoreCatchOpening = () =>
+    withBed('app-store', store, async (bed) => {
+        const a = await openArticle(bed, 0)
+        // the article opens once its photo can paint: wait for its first frames
+        let before = rect(a.detail)
+        let started = false
+        for (let i = 0; i < 60 && !started; i++) {
+            await frame(bed.mc)
+            const now = rect(a.detail)
+            started =
+                getComputedStyle(a.detail).visibility === 'visible' &&
+                Math.abs(now.w - before.w) > 0.5
+            before = now
+        }
+        if (!started) throw new Error('the article never started opening')
+        await frames(bed.mc, 2)
+        const opening = rect(a.detail)
+        const centre = { x: opening.x + opening.w / 2, y: opening.y + 60 }
+        await step(a.driver, 'start', [{ id: 1, ...centre }])
+        await frames(bed.mc, 3)
+        const held = rect(a.detail)
+        if (
+            Math.abs(held.w - opening.w) > 1 ||
+            Math.abs(held.y - opening.y) > 1
+        )
+            throw new Error(
+                `the opening went on under the finger: ${JSON.stringify(opening)} → ${JSON.stringify(held)}`
+            )
+        await wait(150)
+        await step(a.driver, 'end', [])
+        await frames(bed.mc, 150)
+        if (!atRest(a.detail))
+            throw new Error(
+                `the article did not open: ${a.detail.style.transform}`
+            )
+        if (!bed.scene.querySelector('dialog'))
+            throw new Error('the dialog left')
+        return `${a.driver.label}: a touch on the opening article holds it where drawn (±1 px over 3 frames); lifted, it goes on to open`
+    })
+
+/** The store, reporting every selection change into `changes`. */
+const storeReporting =
+    (changes: (string | null)[]) =>
+    (clock: Clock): ReactNode =>
+        h(IosAppStore, {
+            clock,
+            items: STORE_SET,
+            avatarSrc: image(64, 64, '#8e8e93'),
+            onSelectionChange: (id: string | null) => void changes.push(id),
+        })
+
+/** Closes the open article with its button and runs `count` frames of the close. */
+async function startClosing(a: Article, count: number) {
+    await act(() => q(a.bed.scene, '[data-store-close]').click())
+    await frames(a.bed.mc, count)
+    const before = drawnFrame(a.detail)
+    await frame(a.bed.mc)
+    if (drawnFrame(a.detail) === before)
+        throw new Error('the close was not in flight')
+}
+
+/** The article's drawn frame as written: its transform and its clip (a fill-width article closes through its clip). */
+const drawnFrame = (detail: HTMLElement) =>
+    `${detail.style.transform} | ${detail.style.clipPath}`
+
+export const StoreCatchClosing = () =>
+    withBed('app-store', store, async (bed) => {
+        const a = await openArticle(bed)
+        await startClosing(a, 3)
+        const closing = rect(a.detail)
+        const at = { x: closing.x + closing.w / 2, y: closing.y + 40 }
+        await step(a.driver, 'start', [{ id: 1, ...at }])
+        await frame(bed.mc)
+        const caught = drawnFrame(a.detail)
+        await frames(bed.mc, 30)
+        // held: the close neither moves nor ends under the finger
+        if (drawnFrame(a.detail) !== caught)
+            throw new Error(
+                `the close went on under the finger: ${caught} → ${drawnFrame(a.detail)}`
+            )
+        if (!bed.scene.querySelector('dialog'))
+            throw new Error('the dialog left under the finger')
+        // lifted without a drag, the close goes on
+        await step(a.driver, 'end', [])
+        await frames(bed.mc, 150)
+        if (bed.scene.querySelector('dialog'))
+            throw new Error('the close did not go on after the lift')
+        return `${a.driver.label}: a touch on the closing article holds it where drawn for 30 frames (the dialog stays); lifted without a drag, the close goes on`
+    })
+
+export const StoreCatchClosingBack = () => {
+    const changes: (string | null)[] = []
+    return withBed('app-store', storeReporting(changes), async (bed) => {
+        const a = await openArticle(bed)
+        const id = changes.at(-1)
+        if (!id) throw new Error(`no selection after the open: [${changes}]`)
+        await startClosing(a, 3)
+        if (changes.at(-1) !== null)
+            throw new Error(`the close did not deselect: [${changes}]`)
+        const closing = rect(a.detail)
+        const at = { x: closing.x + closing.w / 2, y: closing.y + 40 }
+        // caught and dragged a little: it lands open again
+        await step(a.driver, 'start', [{ id: 1, ...at }])
+        await step(a.driver, 'move', [{ id: 1, x: at.x, y: at.y + 14 }])
+        await frame(bed.mc)
+        await step(a.driver, 'move', [{ id: 1, x: at.x, y: at.y + 30 }])
+        await frame(bed.mc)
+        await wait(150)
+        await step(a.driver, 'end', [])
+        await frames(bed.mc, 150)
+        if (!bed.scene.querySelector('dialog'))
+            throw new Error('the caught article did not stay open')
+        if (!atRest(a.detail))
+            throw new Error(`not open at rest: ${a.detail.style.transform}`)
+        if (changes.at(-1) !== id)
+            throw new Error(`the selection was not told: [${changes}]`)
+        return `${a.driver.label}: a closing article caught and pulled lands open again at rest; the selection follows ([${changes.map(String).join(', ')}])`
+    })
+}
+
+export const StoreScrollThenPull = () =>
+    withBed('app-store', store, async (bed) => {
+        const a = await openArticle(bed)
+        const page = watchPage()
+        const view = rect(a.scroller)
+        const x = view.x + view.w / 2
+        let y = view.y + view.h - 80
+        // a drag up scrolls the article natively; the frame stays at rest
+        await step(a.driver, 'start', [{ id: 1, x, y }])
+        for (let i = 0; i < 14; i++) {
+            y -= 20
+            await step(a.driver, 'move', [{ id: 1, x, y }])
+            await frame(bed.mc)
+            if (!atRest(a.detail))
+                throw new Error('the frame moved while the article scrolled')
+        }
+        const scrolled = a.scroller.scrollTop
+        await wait(150)
+        await step(a.driver, 'end', [])
+        await frames(bed.mc, 60)
+        if (!(scrolled > 150))
+            throw new Error(
+                `the article scrolled ${scrolled} px (range ${a.scroller.scrollHeight - a.scroller.clientHeight})`
+            )
+        // a drag down runs the scroll back to the top, then pulls the article
+        y = view.y + 120
+        await step(a.driver, 'start', [{ id: 1, x, y }])
+        let pulledAt = -1
+        // short of the dismiss detent: six steps past the first pulled one
+        for (let i = 0; i < 60 && (pulledAt < 0 || i < pulledAt + 6); i++) {
+            y += 8
+            await step(a.driver, 'move', [{ id: 1, x, y }])
+            await frame(bed.mc)
+            if (pulledAt < 0 && a.k() < 0.999) {
+                pulledAt = i
+                if (a.scroller.scrollTop > 0.5)
+                    throw new Error(
+                        `pulled with the article scrolled ${a.scroller.scrollTop} px`
+                    )
+            }
+        }
+        if (pulledAt < 0) throw new Error('the drag never pulled the article')
+        await wait(150)
+        await step(a.driver, 'end', [])
+        await frames(bed.mc, 120)
+        page.stop()
+        if (!atRest(a.detail))
+            throw new Error(`not back at rest: ${a.detail.style.transform}`)
+        if (page.cancels !== 0) throw new Error(`${page.cancels} pointercancel`)
+        return `${a.driver.label}: the article scrolled ${scrolled.toFixed(0)} px with the frame at rest; a drag down ran it back to 0 and then pulled it (from step ${pulledAt}); released still, it rests open; 0 pointercancel`
+    })
 
 /* ─────────────────────────────── Mail ─────────────────────────────── */
 

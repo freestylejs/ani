@@ -41,7 +41,11 @@ export interface ArticleSurface {
     /** The full-screen scroller holding the article (its `scrollTop` is the article's). */
     readonly scroller: HTMLElement
     readonly scrim: HTMLElement
-    /** The article: transform, clip and (reduced motion) opacity. */
+    /**
+     * The article: transform, clip and (reduced motion) `--fade`, which its
+     * children and its background layer apply to themselves, so no material
+     * in it (the close button's blur) is under an opacity ancestor.
+     */
     readonly surface: HTMLElement
     /** The hero photo, laid out to cover the article's hero box. */
     readonly photo: HTMLElement
@@ -61,6 +65,18 @@ export interface StoreEngineOptions {
      * open turns it around with `open`.
      */
     readonly onDismiss: (id: string) => void
+    /**
+     * A touch caught the closing article and landed it open again: the
+     * selection must follow.
+     */
+    readonly onReopen: (id: string) => void
+}
+
+/** A touch holding the article: the frame it caught, as an offset from the pull at rest. */
+interface Caught {
+    readonly delta: CardFrame
+    /** It was caught closing: a lift without a drag lets the close go on. */
+    readonly closing: boolean
 }
 
 const OPEN: SpringConfig = { response: 0.5, dampingFraction: 0.82 }
@@ -101,7 +117,7 @@ export class StoreEngine extends ClockDriven {
     private photo: Photo = { width: 1, height: 1, focus: { x: 0.5, y: 0.5 } }
     private fills = false
     private titled = true
-    private pulling = false
+    private caught: Caught | null = null
     private readonly frame = {
         x: new SpringChannel(0, PX),
         y: new SpringChannel(0, PX),
@@ -200,7 +216,7 @@ export class StoreEngine extends ClockDriven {
         this.id = id
         this.photo = photo
         this.phase = 'open'
-        this.pulling = false
+        this.caught = null
         this.measure(surface, card.element)
         // The article and its scrim are hidden until the first open draws them.
         surface.surface.style.visibility = 'visible'
@@ -231,12 +247,18 @@ export class StoreEngine extends ClockDriven {
 
     /** Closes the open article back into its grid card, from where it is drawn. */
     close(velocity: Partial<CardFrame> = {}) {
-        if (this.phase !== 'open' || !this.surface || this.id === null) return
+        if (this.phase !== 'open') return
+        this.closeFrom(velocity)
+    }
+
+    /** Closes from the drawn frame (open, or caught while closing). */
+    private closeFrom(velocity: Partial<CardFrame>) {
+        if (!this.surface || this.id === null) return
         const card = this.cards.get(this.id)
         if (!card) return
         const time = this.now
         this.phase = 'closing'
-        this.pulling = false
+        this.caught = null
         // Only what shows closes. A scrolled article goes back to its top
         // without a jump: the frame starts at the row now at the view's top
         // (or the article's top), drawn where that row is, down to the view's
@@ -279,38 +301,92 @@ export class StoreEngine extends ClockDriven {
     }
 
     /**
-     * The dismiss axis's hold (`DetentSheetAxis`): a pull at the top of the
-     * open article. Declined while it is still opening or closing.
+     * The dismiss axis's hold (`DetentSheetAxis`): a touch on the article,
+     * whenever it is drawn (opening, open, springing back or closing), catches
+     * it where it is drawn. The pull then moves it from that frame: the caught
+     * frame's offset from the pull at rest fades out over the dismiss
+     * distance, so the first move does not jump and a long pull is the pull.
      */
     hold(): SheetPress | null {
-        if (this.phase !== 'open' || !this.surface) return null
-        const time = this.now
-        if (!this.frame.w.settledAt(time) || !this.frame.h.settledAt(time))
+        if (this.phase === 'closed' || !this.surface || this.id === null)
             return null
-        this.pulling = true
+        const time = this.now
+        const pose = this.pose(time)
+        const drawn: CardFrame = {
+            x: pose.x,
+            y: pose.y,
+            t: pose.t,
+            w: pose.w,
+            h: pose.h,
+            r: pose.r,
+            k: pose.k,
+        }
+        this.jumpFrame(drawn)
+        const closing = this.phase === 'closing'
+        if (closing) {
+            // the close stops under the finger, its scrim and chrome with it
+            this.scrim.jump(pose.scrim)
+            this.chrome.jump(pose.chrome)
+            this.fade.jump(this.fade.valueAt(time))
+        }
+        const rest = pulledFrame(this.article, this.view, 0, this.fills)
+        this.caught = {
+            delta: mapFrame((key) => drawn[key] - rest[key]),
+            closing,
+        }
+        this.draw(time)
         return {
             offset: 0,
             detents: [0, STORE.dismiss],
             hold: {
                 move: (offset) => this.pull(offset),
-                land: (index, velocity, from) => {
-                    this.pulling = false
-                    if (index === 1) {
-                        const id = this.id
-                        this.close(this.pullVelocity(from, velocity))
-                        if (id !== null) this.options.onDismiss(id)
-                        return STORE.dismiss
-                    }
-                    this.back(this.pullVelocity(from, velocity))
-                    return 0
-                },
+                land: (index, velocity, from) =>
+                    this.land(index, velocity, from),
                 cancel: () => {
-                    if (!this.pulling) return
-                    this.pulling = false
-                    this.back({})
+                    if (this.caught) this.land(0, 0, 0)
                 },
             },
         }
+    }
+
+    /** The finger lifted the caught article at `from` px moving `velocity` px/s. */
+    private land(index: number, velocity: number, from: number): number {
+        const caught = this.caught
+        if (!caught) return 0
+        const motion = this.pullVelocity(from, velocity)
+        this.caught = null
+        if (index === 1) {
+            const id = this.id
+            this.closeFrom(motion)
+            if (!caught.closing && id !== null) this.options.onDismiss(id)
+            return STORE.dismiss
+        }
+        if (caught.closing) {
+            // a lift without a drag lets the close go on
+            if (Math.abs(from) < 1) {
+                this.closeFrom({})
+                return 0
+            }
+            this.reopen()
+        }
+        this.back(motion)
+        return 0
+    }
+
+    /** A caught closing article lands open: its scrim and chrome come back, and the selection with it. */
+    private reopen() {
+        const time = this.now
+        const id = this.id
+        this.phase = 'open'
+        if (this.reduced) {
+            this.scrim.set(1, time, { kind: 'tween', duration: REDUCED })
+            this.chrome.set(1, time, { kind: 'tween', duration: REDUCED })
+            this.fade.set(1, time, { kind: 'tween', duration: REDUCED })
+        } else {
+            this.scrim.set(1, time, spring(FADE))
+            this.chrome.set(1, time, spring(FADE))
+        }
+        if (id !== null) this.options.onReopen(id)
     }
 
     override dispose() {
@@ -322,7 +398,7 @@ export class StoreEngine extends ClockDriven {
     /* ───────────────────────── frame ───────────────────────── */
 
     protected step(time: number) {
-        if (this.phase !== 'closing' || this.id === null) return
+        if (this.phase !== 'closing' || this.id === null || this.caught) return
         if (!this.frameSettled(time) || !this.fade.settledAt(time)) return
         const id = this.id
         this.phase = 'closed'
@@ -370,11 +446,13 @@ export class StoreEngine extends ClockDriven {
                 : `translate3d(${p.x.toFixed(2)}px,${p.y.toFixed(2)}px,0) scale(${p.scale.toFixed(4)})`
         if (photo !== this.written.photo)
             surface.photo.style.transform = this.written.photo = photo
+        const fade = this.fade.valueAt(time)
         this.opacity(surface.scrim, 'scrim', pose.scrim)
-        this.opacity(surface.chrome, 'chrome', pose.chrome)
+        // the close button is a material: it fades itself, never under the surface
+        this.opacity(surface.chrome, 'chrome', pose.chrome * fade)
         if (surface.title && !this.titled)
             this.opacity(surface.title, 'title', pose.chrome)
-        this.opacity(surface.surface, 'fade', this.fade.valueAt(time), true)
+        this.opacity(surface.surface, 'fade', fade, true)
     }
 
     /* ───────────────────────── helpers ───────────────────────── */
@@ -462,18 +540,27 @@ export class StoreEngine extends ClockDriven {
         }
     }
 
-    /** The article pulled `offset` px down (the dismiss axis's model, drawn at once). */
+    /** The article pulled `offset` px down from where it was caught (drawn at once). */
     private pull(offset: number) {
-        if (!this.surface || this.phase !== 'open') return
-        this.jumpFrame(pulledFrame(this.article, this.view, offset, this.fills))
+        if (!this.surface || !this.caught) return
+        this.jumpFrame(this.pulledAt(offset))
         this.draw(this.now)
+    }
+
+    /** The pull's frame at `offset`, with the caught offset fading out over the dismiss distance. */
+    private pulledAt(offset: number): CardFrame {
+        const pulled = pulledFrame(this.article, this.view, offset, this.fills)
+        const delta = this.caught?.delta
+        if (!delta) return pulled
+        const keep = 1 - Math.min(1, Math.max(0, offset) / STORE.dismiss)
+        return mapFrame((key) => pulled[key] + delta[key] * keep)
     }
 
     /** The frame's velocity for a pull released at `offset` moving `velocity` px/s. */
     private pullVelocity(offset: number, velocity: number): Partial<CardFrame> {
         if (this.reduced || velocity === 0) return {}
-        const a = pulledFrame(this.article, this.view, offset, this.fills)
-        const b = pulledFrame(this.article, this.view, offset + 1, this.fills)
+        const a = this.pulledAt(offset)
+        const b = this.pulledAt(offset + 1)
         return {
             x: (b.x - a.x) * velocity,
             y: (b.y - a.y) * velocity,
@@ -505,6 +592,16 @@ export class StoreEngine extends ClockDriven {
         const css = clearAtOne && v > 0.9995 ? '' : v.toFixed(3)
         if (css === this.written[key]) return
         this.written[key] = css
-        element.style.opacity = css
+        // the surface's fade is a property its children apply to themselves
+        if (key === 'fade') element.style.setProperty('--fade', css)
+        else element.style.opacity = css
     }
+}
+
+const FRAME_KEYS = ['x', 'y', 't', 'w', 'h', 'r', 'k'] as const
+/** A frame built key by key. */
+function mapFrame(value: (key: keyof CardFrame) => number): CardFrame {
+    const out: Record<string, number> = {}
+    for (const key of FRAME_KEYS) out[key] = value(key)
+    return out as unknown as CardFrame
 }

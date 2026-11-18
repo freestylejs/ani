@@ -31,7 +31,9 @@ ${NATIVE_SCROLLER_CSS}
 .ani-ios-store-scroller{position:absolute;inset:0}
 .ani-ios-store-page{padding:40px 0;min-height:calc(100% + 1px);box-sizing:border-box}
 .ani-ios-store-modal[data-engine="frames"] .ani-ios-store-scrim{opacity:0}
-.ani-ios-store-article{visibility:hidden;position:relative;width:min(700px,90vw);margin:0 auto;border-radius:20px;background:#fff;overflow:hidden;transform-origin:0 0;will-change:transform;cursor:default}
+.ani-ios-store-article{visibility:hidden;position:relative;width:min(700px,90vw);margin:0 auto;border-radius:20px;overflow:hidden;transform-origin:0 0;will-change:transform;cursor:default}
+.ani-ios-store-article::before{content:"";position:absolute;inset:0;z-index:-1;background:#fff;opacity:var(--fade,1)}
+.ani-ios-store-article>:not([data-store-close]){opacity:var(--fade,1)}
 .ani-ios-store-article .ani-ios-store-image img{will-change:transform}
 .ani-ios-store-article .ani-ios-store-close{opacity:0;display:grid;place-items:center;width:30px;height:30px;padding:0;background:#00000052;color:#fff;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 .ani-ios-store-article .ani-ios-store-close svg{width:14px;height:14px}
@@ -202,6 +204,7 @@ export function IosAppStore(props: IosAppStoreProps) {
                 clock,
                 onClosed: () => setShown(null),
                 onDismiss: () => latest.current.change(null),
+                onReopen: (id) => latest.current.change(id),
             }),
         [clock]
     )

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createManualClock } from '../../../../../../core/src/testing/index'
 import { type ArticleSurface, StoreEngine } from '../store_engine'
 import {
+    articleFrame,
     cover,
     drawnRect,
     type Photo,
@@ -20,6 +21,7 @@ let manual: ReturnType<typeof createManualClock>
 let engine: StoreEngine
 let closed: string[]
 let dismissed: string[]
+let reopened: string[] = []
 let card: HTMLButtonElement
 let surface: ArticleSurface
 
@@ -90,10 +92,12 @@ beforeEach(() => {
     manual = createManualClock()
     closed = []
     dismissed = []
+    reopened = []
     engine = new StoreEngine({
         clock: manual.clock,
         onClosed: (id) => closed.push(id),
         onDismiss: (id) => dismissed.push(id),
+        onReopen: (id) => reopened.push(id),
     })
     card = document.createElement('button')
     const title = document.createElement('div')
@@ -258,6 +262,7 @@ describe('StoreEngine close', () => {
             clock: manual.clock,
             onClosed: (id) => closed.push(id),
             onDismiss: (id) => dismissed.push(id),
+            onReopen: (id) => reopened.push(id),
         })
         own.card('a', card)
         own.open('a', surface, PHOTO)
@@ -302,11 +307,81 @@ describe('StoreEngine pull to dismiss', () => {
         engine.open('a', surface, PHOTO)
     })
 
-    it('declines a press while the article is still opening', () => {
+    it('a touch catches the opening article where it is drawn: no jump, then the pull moves it from there (mutation: refuse-while-moving)', () => {
         run(0.1)
-        expect(engine.hold()).toBeNull()
+        const at = drawn()
+        const press = engine.hold()
+        expect(press).not.toBeNull()
+        // caught: it stops where it is drawn
+        near(drawn(), at, 0.02)
+        run(0.2)
+        near(drawn(), at, 0.02)
+        // the first move is a move, not a jump to the pull's frame at rest
+        press!.hold.move(1)
+        const first = drawn()
+        for (const key of ['x', 'y', 'w', 'h'] as const)
+            expect(Math.abs(first[key] - at[key])).toBeLessThan(2)
+        press!.hold.move(60)
+        expect(drawn().k).toBeLessThan(at.k)
+        expect(press!.hold.land(0, 0, 60)).toBe(0)
         run(1.5)
-        expect(engine.hold()).not.toBeNull()
+        expect(surface.surface.style.transform).toBe(
+            'translate3d(0.00px,0.00px,0) scale(1.0000)'
+        )
+        expect(engine.state).toBe('open')
+        expect(dismissed).toEqual([])
+    })
+
+    it('a touch catches a short pull springing back, and its flick dismisses with the velocity', () => {
+        run(1.5)
+        const pull = engine.hold()!
+        pull.hold.move(80)
+        pull.hold.land(0, 0, 80)
+        run(0.05)
+        const moving = drawn()
+        const again = engine.hold()
+        expect(again).not.toBeNull()
+        near(drawn(), moving, 0.02)
+        again!.hold.move(150)
+        expect(again!.hold.land(1, 900, 150)).toBe(STORE.dismiss)
+        expect(engine.state).toBe('closing')
+        expect(dismissed).toEqual(['a'])
+        run(1.5)
+        expect(closed).toEqual(['a'])
+    })
+
+    it('a touch catches the closing article: held, it never finishes; a lift without a drag lets it close', () => {
+        run(1.5)
+        engine.close()
+        run(0.1)
+        const at = drawn()
+        const press = engine.hold()!
+        run(0.5)
+        // under the finger, the close neither moves nor ends
+        near(drawn(), at, 0.02)
+        expect(engine.state).toBe('closing')
+        expect(closed).toEqual([])
+        press.hold.cancel()
+        run(1.5)
+        expect(closed).toEqual(['a'])
+        expect(reopened).toEqual([])
+    })
+
+    it('a closing article caught and landed open is open again, and the selection is told (mutation: reopen-silent)', () => {
+        run(1.5)
+        engine.close()
+        run(0.1)
+        const press = engine.hold()!
+        press.hold.move(30)
+        expect(press.hold.land(0, 0, 30)).toBe(0)
+        expect(engine.state).toBe('open')
+        expect(reopened).toEqual(['a'])
+        run(1.5)
+        expect(surface.surface.style.transform).toBe(
+            'translate3d(0.00px,0.00px,0) scale(1.0000)'
+        )
+        expect(opacity(surface.scrim)).toBe(1)
+        expect(closed).toEqual([])
     })
 
     it('a pull scales the card at once; released short it springs back', () => {
@@ -314,7 +389,21 @@ describe('StoreEngine pull to dismiss', () => {
         const press = engine.hold()!
         expect(press.detents).toEqual([0, STORE.dismiss])
         press.hold.move(80)
-        const want = drawnRect(pulledFrame(ARTICLE, VIEW, 80, false))
+        // the pull from where it was caught: the open article's offset from
+        // the pull at rest fades out over the dismiss distance (no first-move jump)
+        const rest = pulledFrame(ARTICLE, VIEW, 0, false)
+        const at = pulledFrame(ARTICLE, VIEW, 80, false)
+        const open = articleFrame(ARTICLE, false)
+        const keep = 1 - 80 / STORE.dismiss
+        const want = drawnRect({
+            x: at.x + (open.x - rest.x) * keep,
+            y: at.y + (open.y - rest.y) * keep,
+            t: at.t + (open.t - rest.t) * keep,
+            w: at.w + (open.w - rest.w) * keep,
+            h: at.h + (open.h - rest.h) * keep,
+            r: at.r + (open.r - rest.r) * keep,
+            k: at.k + (open.k - rest.k) * keep,
+        })
         near(drawn(), want, 0.05)
         expect(drawn().k).toBeLessThan(1)
         expect(press.hold.land(0, 0, 80)).toBe(0)
@@ -333,6 +422,7 @@ describe('StoreEngine pull to dismiss', () => {
                 clock: manual.clock,
                 onClosed: (id) => closed.push(id),
                 onDismiss: (id) => dismissed.push(id),
+                onReopen: (id) => reopened.push(id),
             })
             own.card('a', card)
             own.open('a', surface, PHOTO)
@@ -381,10 +471,25 @@ describe('StoreEngine reduced motion and lifetime', () => {
         expect(surface.surface.style.transform).toBe(
             'translate3d(0.00px,0.00px,0) scale(1.0000)'
         )
-        expect(opacity(surface.surface)).toBe(0)
+        // the surface fades through --fade, which its children apply to
+        // themselves; the close button (a material) multiplies it into its own
+        const fade = () => {
+            const value = surface.surface.style.getPropertyValue('--fade')
+            return value === '' ? 1 : Number(value)
+        }
+        expect(fade()).toBe(0)
+        expect(surface.surface.style.opacity).toBe('')
+        run(0.1)
+        expect(fade()).toBeGreaterThan(0.2)
+        expect(fade()).toBeLessThan(0.8)
+        expect(surface.surface.style.opacity).toBe('')
+        expect(opacity(surface.chrome)).toBeLessThanOrEqual(fade() + 0.001)
         run(0.25)
-        expect(opacity(surface.surface)).toBe(1)
+        expect(fade()).toBe(1)
         engine.close()
+        run(0.1)
+        expect(surface.surface.style.opacity).toBe('')
+        expect(fade()).toBeLessThan(0.8)
         // The card shows under the fading article.
         expect(card.style.visibility).toBe('')
         run(0.25)
