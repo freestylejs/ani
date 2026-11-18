@@ -24,6 +24,7 @@ export const clockOf = (clock: Clock | undefined): Clock =>
 export abstract class ClockDriven implements Animatable {
     protected disposed = false
     private time = 0
+    /** The clock's `now()` at the last frame, or at the wake before the first one. */
     private frameAt: number | null = null
     private subscribed = false
     private timers: { id: number; at: number; run: (at: number) => void }[] = []
@@ -31,10 +32,18 @@ export abstract class ClockDriven implements Animatable {
 
     constructor(protected readonly clock: Clock) {}
 
-    /** The renderer's time in seconds: the last frame's, plus the time since it outside a frame. */
+    /**
+     * The renderer's time in seconds. Asleep, time stands still: a motion
+     * started then begins at that instant, and the first frame after the wake
+     * advances it by the time since the wake (the clock's rule for a joining
+     * subscriber, as Ani's own tracks start from rest). Awake, outside a frame,
+     * it is the last frame's time plus the time since that frame (or since the
+     * wake), so a release between frames neither stalls nor lags.
+     */
     get now(): number {
         const at = this.frameAt
-        if (at === null || this.clock.inFrame) return this.time
+        if (!this.subscribed || at === null || this.clock.inFrame)
+            return this.time
         return this.time + this.clock.startDelta(at)
     }
 
@@ -70,6 +79,7 @@ export abstract class ClockDriven implements Animatable {
     protected wake(): void {
         if (this.subscribed || this.disposed) return
         this.subscribed = true
+        this.frameAt = this.clock.now()
         this.clock.subscribe(this)
     }
 
