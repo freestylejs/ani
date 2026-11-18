@@ -496,12 +496,13 @@ export function IosNotificationsStack({
     /**
      * Every open and close of the actions passes here. A focus in actions
      * that are closing goes to their card at once (the actions stop taking
-     * input as they go); a focus anywhere else is never taken.
+     * input as they go); a focus anywhere else, another stack's included,
+     * is never taken.
      */
     const syncOpen = () => {
         const active = document.activeElement
         const owner =
-            active instanceof HTMLElement
+            active instanceof HTMLElement && root.current?.contains(active)
                 ? active.closest<HTMLElement>('[data-notification-actions]')
                       ?.dataset.notificationActions
                 : undefined

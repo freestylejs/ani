@@ -370,3 +370,63 @@ describe('StackEngine reduced motion and lifetime', () => {
         expect(elements.get('c')!.card.style.transform).toBe(before)
     })
 })
+
+describe('StackEngine departures (A-RJ-003)', () => {
+    it.each([
+        true,
+        false,
+    ])('a Clear command over a moving card keeps its value and velocity (expanded: %s), and the next frame goes on from there', (expanded) => {
+        mount()
+        engine.arrange(IDS, expanded, { instant: true })
+        const id = expanded ? 'b' : 'a'
+        engine.reveal(id)
+        run(4 / 120)
+        const before = pose(id)
+        expect(before.vx).toBeLessThan(-100)
+        engine.clear(id)
+        const after = pose(id)
+        expect(after.x).toBeCloseTo(before.x, 9)
+        expect(after.vx).toBeCloseTo(before.vx, 6)
+        // still heading left as it was: a frame on, past where it was
+        manual.frame(1000 / 120)
+        expect(pose(id).x).toBeLessThan(before.x)
+        run(2)
+        expect(cleared.flat()).toContain(id)
+    })
+
+    it('Clear All over moving cards: every card, the delayed ones included, goes on from its value and velocity', () => {
+        mount()
+        engine.arrange(IDS, true, { instant: true })
+        engine.reveal('b')
+        run(2 / 120)
+        engine.reveal('d')
+        run(3 / 120)
+        const before = new Map(IDS.map((id) => [id, pose(id)]))
+        expect(before.get('b')!.vx).toBeLessThan(-50)
+        expect(before.get('d')!.vx).toBeLessThan(-50)
+        engine.clearAll()
+        for (const id of IDS) {
+            const after = pose(id)
+            expect(after.x, id).toBeCloseTo(before.get(id)!.x, 9)
+            expect(after.vx, id).toBeCloseTo(before.get(id)!.vx, 6)
+        }
+        // the first card sweeps right but first carries its leftward speed
+        manual.frame(1000 / 120)
+        expect(pose('b').x).toBeLessThan(before.get('b')!.x)
+        run(3)
+        expect(cleared.flat().sort()).toEqual(IDS)
+    })
+
+    it.each([
+        -900, 0, 200,
+    ])('a release that clears starts the flight with the finger’s velocity as given (%s px/s)', (velocity) => {
+        mount()
+        engine.arrange(IDS, true, { instant: true })
+        engine.grab('b')
+        engine.drag('b', -300)
+        engine.release('b', velocity)
+        expect(pose('b').vx).toBeCloseTo(velocity, 9)
+        run(2)
+        expect(cleared).toEqual([['b']])
+    })
+})

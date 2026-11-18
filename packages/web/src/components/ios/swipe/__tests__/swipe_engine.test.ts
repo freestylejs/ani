@@ -250,3 +250,64 @@ describe('SwipeRowEngine', () => {
         expect(drawn()).toBeCloseTo(-3 * ACTION_WIDTH, 5)
     })
 })
+
+describe('SwipeRowEngine destructive departures (N4-J-003)', () => {
+    it('Trash while the row closes keeps its value and velocity, even heading the other way, then leaves the row', () => {
+        const { mc, engine, drawn } = setup()
+        engine.open('trailing')
+        mc.frames(60, 16)
+        engine.close()
+        mc.frames(4, 16)
+        const before = engine.x.stateAt(engine.now)
+        expect(before.velocity).toBeGreaterThan(100)
+        engine.perform('trailing')
+        const after = engine.x.stateAt(engine.now)
+        expect(after.value).toBeCloseTo(before.value, 9)
+        expect(after.velocity).toBeCloseTo(before.velocity, 6)
+        // a frame on it is still moving right, then the spring takes it off
+        mc.frame(16)
+        expect(drawn()).toBeGreaterThan(before.value)
+        mc.frames(120, 16)
+        expect(drawn()).toBeCloseTo(-WIDTH, 3)
+        expect(engine.isPerforming).toBe(true)
+        engine.dispose()
+    })
+
+    it('a destructive leading action over a closing row keeps its velocity the same way', () => {
+        const { mc, engine, drawn } = setup()
+        engine.configure(
+            { count: 1, fullSwipe: true, destructive: true },
+            { count: 3, fullSwipe: true, destructive: false }
+        )
+        engine.open('leading')
+        mc.frames(60, 16)
+        engine.close()
+        mc.frames(4, 16)
+        const before = engine.x.stateAt(engine.now)
+        expect(before.velocity).toBeLessThan(-100)
+        engine.perform('leading')
+        const after = engine.x.stateAt(engine.now)
+        expect(after.value).toBeCloseTo(before.value, 9)
+        expect(after.velocity).toBeCloseTo(before.velocity, 6)
+        mc.frames(120, 16)
+        expect(drawn()).toBeCloseTo(WIDTH, 3)
+        engine.dispose()
+    })
+
+    it.each([
+        0, -900, 400,
+    ])('a full-swipe lift performs Trash with the finger’s velocity as given (%s px/s)', (velocity) => {
+        const { engine } = setup()
+        engine.grab()
+        engine.drag(-WIDTH * 0.9)
+        expect(engine.release(velocity)).toEqual({
+            kind: 'perform',
+            side: 'trailing',
+        })
+        expect(engine.x.stateAt(engine.now)).toEqual({
+            value: -WIDTH * 0.9,
+            velocity,
+        })
+        engine.dispose()
+    })
+})

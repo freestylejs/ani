@@ -434,14 +434,17 @@ export class StackEngine extends ClockDriven {
         this.settle(this.swipeSet(id), 0, KEEP, false)
     }
 
-    /** Clears one card (or the collapsed stack it fronts), flying off to the left. */
-    clear(id: string, velocity = 0) {
-        this.clearIds(this.swipeSet(id), velocity, -1)
+    /**
+     * Clears one card (or the collapsed stack it fronts), flying off to the
+     * left. A command: each card leaves from its value and velocity.
+     */
+    clear(id: string) {
+        this.clearIds(this.swipeSet(id), KEEP, -1)
     }
 
-    /** Clear All: every card sweeps off to the right, one after another. */
+    /** Clear All: every card sweeps off to the right, one after another, each from where and how it moves. */
     clearAll() {
-        this.clearIds(this.order, 0, 1, SWEEP)
+        this.clearIds(this.order, KEEP, 1, SWEEP)
     }
 
     override dispose() {
@@ -542,9 +545,10 @@ export class StackEngine extends ClockDriven {
         this.wake()
     }
 
+    /** `velocity`: the finger's (a release, as given), or `KEEP` each card's own (a command). */
     private clearIds(
         ids: readonly string[],
-        velocity: number,
+        velocity: number | typeof KEEP,
         direction: -1 | 1,
         stagger = 0
     ) {
@@ -553,13 +557,10 @@ export class StackEngine extends ClockDriven {
         this.cardsOf(ids).forEach((card, index) => {
             card.clearing = true
             const to = direction * ((card.width || 340) + 48)
-            const from: ChannelState = {
-                value: card.x.valueAt(time),
-                velocity:
-                    direction < 0
-                        ? Math.min(velocity, 0)
-                        : Math.max(velocity, 0),
-            }
+            const from: ChannelState =
+                velocity === KEEP
+                    ? card.x.stateAt(time)
+                    : { value: card.x.valueAt(time), velocity }
             const motion: ChannelMotion = this.reduced
                 ? { kind: 'tween', duration: 0.2, delay: index * stagger }
                 : spring(FLY, index * stagger)

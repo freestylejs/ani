@@ -214,13 +214,9 @@ export class SwipeRowEngine extends ClockDriven {
                 sign * this.width,
                 time,
                 this.reduced ? REDUCED : spring(FLY),
-                {
-                    value: this.x.valueAt(time),
-                    velocity:
-                        sign > 0
-                            ? Math.max(velocity, 0)
-                            : Math.min(velocity, 0),
-                }
+                // as given: a command's own velocity (even one still heading
+                // the other way turns on the spring), or the finger's
+                { value: this.x.valueAt(time), velocity }
             )
             this.wake()
             return

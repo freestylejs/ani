@@ -472,3 +472,50 @@ describe('focus follows what is still reachable (J-005)', () => {
         outside.remove()
     })
 })
+
+describe('focus belongs to its own stack (A-RJ-002)', () => {
+    it.each([
+        'expands',
+        'collapses',
+    ] as const)('another stack that %s never takes a focus in this stack’s actions, immediately or after it settles', async (change) => {
+        const mc = createManualClock()
+        const scene = (expandedA: boolean) => (
+            <>
+                <div data-stack-a="">
+                    <IosNotificationsStack
+                        clock={mc.clock}
+                        expanded={expandedA}
+                    />
+                </div>
+                <div data-stack-b="">
+                    <IosNotificationsStack
+                        clock={mc.clock}
+                        defaultExpanded={true}
+                    />
+                </div>
+            </>
+        )
+        const startA = change === 'collapses'
+        await render(scene(startA))
+        await frames(mc, 120)
+        const b = q('[data-stack-b]')
+        const hit = b.querySelector<HTMLElement>(
+            '[data-notification="calendar"] .ani-ios-notif-hit'
+        )!
+        await key(hit, 'ArrowLeft')
+        await frames(mc, 120)
+        // the same item ids in both stacks: only B's are open
+        const options = b.querySelector<HTMLElement>(
+            '[data-notification-options="calendar"]'
+        )!
+        options.focus()
+        expect(document.activeElement).toBe(options)
+        await render(scene(!startA))
+        expect(document.activeElement).toBe(options)
+        await frames(mc, 120)
+        expect(document.activeElement).toBe(options)
+        // B's own close still hands its focus to B's card
+        await key(options, 'Escape')
+        expect(document.activeElement).toBe(hit)
+    })
+})
