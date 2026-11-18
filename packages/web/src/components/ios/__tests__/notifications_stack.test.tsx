@@ -8,7 +8,8 @@ import {
     stubPointerCapture,
 } from '../../../../../gesture/src/__tests__/pointer'
 import { IosNotificationsStack } from '../ios_notifications_stack'
-import { STACK } from '../notifications/stack_geometry'
+import { StackEngine } from '../notifications/stack_engine'
+import { CLEAR_AT, FLICK_SPEED, STACK } from '../notifications/stack_geometry'
 
 stubPointerCapture()
 
@@ -517,5 +518,138 @@ describe('focus belongs to its own stack (A-RJ-002)', () => {
         // B's own close still hands its focus to B's card
         await key(options, 'Escape')
         expect(document.activeElement).toBe(hit)
+    })
+})
+
+describe('a swipe decides from the lift, not the last move (FJ-P7-001)', () => {
+    // jsdom lays out nothing: the engine's 340 px card fallback, so a resting
+    // release clears past .62 × 340 = 210.8 px. A touch begins past its 4 px
+    // slop; the travel counts from there (the move to 294 begins at −6).
+    const THRESHOLD = -CLEAR_AT * 340
+    async function swipe(
+        target: Element,
+        lastMove: number,
+        lift: number,
+        liftTime = 1400
+    ) {
+        await pointer(target, 'pointerdown', 300, 200, 1000)
+        await pointer(target, 'pointermove', 294, 200, 1016)
+        await pointer(target, 'pointermove', 294 + lastMove, 200, 1100)
+        await pointer(target, 'pointerup', 294 + lift, 200, liftTime)
+    }
+    function releases() {
+        const { prototype } = StackEngine
+        return vi.spyOn(prototype, 'release')
+    }
+
+    it.each([
+        { lastMove: -44, lift: -264, cleared: true },
+        { lastMove: -264, lift: -14, cleared: false },
+        // two pixels either side of the threshold
+        { lastMove: -210, lift: -212, cleared: true },
+        { lastMove: -212, lift: -210, cleared: false },
+    ])('expanded: last move $lastMove px, lift $lift px → cleared $cleared', async ({
+        lastMove,
+        lift,
+        cleared,
+    }) => {
+        expect(lift < THRESHOLD).toBe(cleared)
+        const mc = createManualClock()
+        const clear = vi.fn()
+        const release = releases()
+        await render(
+            <IosNotificationsStack
+                clock={mc.clock}
+                defaultExpanded={true}
+                onClear={clear}
+            />
+        )
+        await frames(mc, 150)
+        const target = card('mail')
+        await pointer(target, 'pointerdown', 300, 200, 1000)
+        await pointer(target, 'pointermove', 294, 200, 1016)
+        await pointer(target, 'pointermove', 294 + lastMove, 200, 1100)
+        expect(translateX('mail')).toBeCloseTo(lastMove, 1)
+        // 300 ms after the last move: the release speed is zero, so only the
+        // lift's position can decide
+        await pointer(target, 'pointerup', 294 + lift, 200, 1400)
+        expect(release).toHaveBeenLastCalledWith('mail', 0)
+        expect(translateX('mail'), 'the lift is drawn').toBeCloseTo(lift, 1)
+        await frames(mc, 180)
+        expect(ids().includes('mail'), 'the lift decides').toBe(!cleared)
+        if (cleared) expect(clear).toHaveBeenCalledExactlyOnceWith(['mail'])
+        else {
+            expect(clear).not.toHaveBeenCalled()
+            // kept: open on its actions past half of them, closed inside
+            const rest = lift < -STACK.actions / 2 ? -STACK.actions : 0
+            expect(translateX('mail')).toBeCloseTo(rest, 1)
+        }
+        await render(null)
+        expect(mc.clock.size).toBe(0)
+    })
+
+    it.each([
+        { lastMove: -44, lift: -264, cleared: true },
+        { lastMove: -264, lift: -14, cleared: false },
+    ])('collapsed: the front card carries the stack; last move $lastMove px, lift $lift px → cleared $cleared', async ({
+        lastMove,
+        lift,
+        cleared,
+    }) => {
+        const mc = createManualClock()
+        const clear = vi.fn()
+        const release = releases()
+        await render(<IosNotificationsStack clock={mc.clock} onClear={clear} />)
+        await frames(mc, 150)
+        const all = ids()
+        await swipe(card('messages'), lastMove, lift)
+        expect(release).toHaveBeenLastCalledWith('messages', 0)
+        expect(translateX('messages')).toBeCloseTo(lift, 1)
+        expect(translateX('weather')).toBeCloseTo(lift, 1)
+        await frames(mc, 240)
+        if (cleared) {
+            expect(ids()).toEqual([])
+            expect(clear).toHaveBeenCalledExactlyOnceWith(all)
+        } else {
+            expect(ids()).toEqual(all)
+            expect(clear).not.toHaveBeenCalled()
+            for (const id of all) expect(translateX(id!)).toBeCloseTo(0, 1)
+        }
+        await render(null)
+        expect(mc.clock.size).toBe(0)
+    })
+
+    it('the release keeps the finger’s signed velocity: a quick lift past a short move clears, a quick lift back closes', async () => {
+        const mc = createManualClock()
+        const release = releases()
+        await render(
+            <IosNotificationsStack clock={mc.clock} defaultExpanded={true} />
+        )
+        await frames(mc, 150)
+        // a flick: a short last move, the lift 40 px further 10 ms later
+        await swipe(card('mail'), -20, -60, 1110)
+        const [, flick] = release.mock.lastCall!
+        expect(flick).toBeLessThan(-FLICK_SPEED)
+        expect(translateX('mail')).toBeCloseTo(-60, 1)
+        await frames(mc, 180)
+        expect(ids()).not.toContain('mail')
+        // open on its actions, then a quick lift back to the right
+        await key(
+            card('fitness').querySelector('.ani-ios-notif-hit')!,
+            'ArrowLeft'
+        )
+        await frames(mc, 150)
+        expect(translateX('fitness')).toBeCloseTo(-STACK.actions, 0)
+        await swipe(card('fitness'), 10, 60, 1110)
+        const [, back] = release.mock.lastCall!
+        expect(back).toBeGreaterThan(1000)
+        await frames(mc, 180)
+        expect(ids()).toContain('fitness')
+        expect(translateX('fitness')).toBeCloseTo(0, 1)
+        expect(
+            q('[data-notification-actions="fitness"]').getAttribute('data-open')
+        ).toBe('false')
+        await render(null)
+        expect(mc.clock.size).toBe(0)
     })
 })
