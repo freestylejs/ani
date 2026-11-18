@@ -667,39 +667,166 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
     },
     'animate-view-app-store': {
         root: '[data-ios-store]',
-        probe: 'click the first card (a native view transition)',
+        probe: 'in a 600 px scene scroller (the lab page), scroll the store 160 px, click a card in view (a native view transition), then close it',
         assertion:
-            'data-transition-result settles to "finished" ("unsupported" where the engine lacks startViewTransition); the open sheet is wider than the card',
+            'data-transition-result settles to "finished" ("unsupported" where the engine lacks startViewTransition); the open sheet is wider than the card; the feed stays mounted under the article (every card in the DOM, the grid inert, the opened card hidden in it); where the engine runs it, the card group is clipped to its 20 px rounded frame above the scrim, the leaving image fades out over the opaque arriving one, and the scrim fades on its own snapshot; after the close the scroll position and the card are where they were',
         render: (clock) =>
             h(IosViewAppStore, { clock, items: STORE, avatarSrc: AVATAR }),
         async run(scene, mc) {
             const store = q(scene, '[data-ios-store]')
-            const card = q(scene, '[data-store-card]')
+            const count = scene.querySelectorAll('[data-store-card]').length
+            // The lab page's scene: a 600 px scroller over the feed (where the
+            // scroll was lost, F4). Scroll it, then open the first card in view.
+            scene.style.height = '600px'
+            scene.style.overflowY = 'auto'
+            const scroller = scene
+            scroller.scrollTop = 160
+            const top = scroller.scrollTop
+            if (!(top > 100))
+                throw new Error(`the feed did not scroll (${top})`)
+            const view = scroller.getBoundingClientRect()
+            const card = [
+                ...scene.querySelectorAll<HTMLElement>('[data-store-card]'),
+            ].find((el) => {
+                const r = el.getBoundingClientRect()
+                return r.top >= view.top && r.bottom <= view.bottom + 200
+            })
+            if (!card) throw new Error('no card in view')
             const id = card.dataset.storeCard!
             const before = rect(card)
-            await act(() => card.click())
-            // the native animation runs on the document timeline, not the
-            // manual clock: wait for its promise (bounded), driving frames
-            const deadline = performance.now() + 4000
-            while (
-                ['idle', 'running'].includes(
-                    store.getAttribute('data-transition-result') ?? ''
-                ) &&
-                performance.now() < deadline
-            ) {
-                await frame(mc)
-                await new Promise((resolve) => requestAnimationFrame(resolve))
+            const supported = typeof document.startViewTransition === 'function'
+            /** What the running transition draws, read from its pseudo-element animations. */
+            const seen = {
+                card: null as null | {
+                    name: string
+                    overflow: string
+                    radius: string
+                    z: string
+                },
+                scrim: 0,
+                scrimZ: '',
+                fade: 0,
+                grid: Number.POSITIVE_INFINITY,
             }
-            const result = store.getAttribute('data-transition-result')
-            const want =
-                typeof document.startViewTransition === 'function'
-                    ? 'finished'
-                    : 'unsupported'
-            expectState(result, want, 'data-transition-result')
+            const watch = () => {
+                seen.grid = Math.min(
+                    seen.grid,
+                    scene.querySelectorAll('[data-store-card]').length
+                )
+                for (const a of document.getAnimations()) {
+                    const effect = a.effect as KeyframeEffect | null
+                    const pseudo = effect?.pseudoElement ?? ''
+                    const m =
+                        /^::view-transition-(group|old|new)\((.+)\)$/.exec(
+                            pseudo
+                        )
+                    if (!m) continue
+                    const [, part, name] = m as unknown as [
+                        string,
+                        string,
+                        string,
+                    ]
+                    const duration = Number(effect!.getTiming().duration)
+                    if (name.endsWith('-scrim')) {
+                        if (part !== 'group') seen.scrim = duration
+                        seen.scrimZ = getComputedStyle(
+                            document.documentElement,
+                            `::view-transition-group(${name})`
+                        ).zIndex
+                    } else if (part === 'group' && name !== 'root') {
+                        const style = getComputedStyle(
+                            document.documentElement,
+                            pseudo
+                        )
+                        seen.card = {
+                            name,
+                            overflow: style.overflow,
+                            radius: style.borderTopLeftRadius,
+                            z: style.zIndex,
+                        }
+                    } else if (
+                        part === 'old' &&
+                        name !== 'root' &&
+                        (a as CSSAnimation).animationName ===
+                            'ani-store-view-out'
+                    )
+                        seen.fade = duration
+                }
+            }
+            const settle = async () => {
+                // the native animation runs on the document timeline, not the
+                // manual clock: wait for its promise (bounded), driving frames
+                const deadline = performance.now() + 4000
+                while (
+                    ['idle', 'running'].includes(
+                        store.getAttribute('data-transition-result') ?? ''
+                    ) &&
+                    performance.now() < deadline
+                ) {
+                    watch()
+                    await frame(mc)
+                    await new Promise((resolve) =>
+                        requestAnimationFrame(resolve)
+                    )
+                }
+                const result = store.getAttribute('data-transition-result')
+                expectState(
+                    result,
+                    supported ? 'finished' : 'unsupported',
+                    'data-transition-result'
+                )
+                return result
+            }
+            await act(() => card.click())
+            const result = await settle()
             const open = rect(q(scene, `[data-store-detail="${id}"]`))
             if (!(open.w > before.w))
                 throw new Error(`open width ${open.w} vs card ${before.w}`)
-            return `result ${result}; sheet ${Math.round(before.w)}→${Math.round(open.w)} px`
+            if (
+                scene.querySelectorAll('[data-store-card]').length !== count ||
+                seen.grid !== count
+            )
+                throw new Error(
+                    `the feed unmounted under the article (${seen.grid} of ${count} cards)`
+                )
+            if (!q(scene, '.ani-ios-store-grid').hasAttribute('inert'))
+                throw new Error('the feed under the article is not inert')
+            // The article is the card: no copy of it is left in the feed.
+            if (getComputedStyle(card).visibility !== 'hidden')
+                throw new Error('the opened card is still drawn in the feed')
+            let drawn = 'no native transition'
+            if (supported) {
+                if (!seen.card) throw new Error('no card group was captured')
+                if (
+                    seen.card.overflow !== 'clip' ||
+                    seen.card.radius !== '20px'
+                )
+                    throw new Error(
+                        `the card group is not clipped to its frame: ${JSON.stringify(seen.card)}`
+                    )
+                if (!(seen.scrim > 0))
+                    throw new Error('the scrim has no snapshot of its own')
+                if (!(Number(seen.card.z) > Number(seen.scrimZ)))
+                    throw new Error(
+                        `the scrim (z ${seen.scrimZ}) is not under the card (z ${seen.card.z})`
+                    )
+                if (!(seen.fade > 0))
+                    throw new Error('the leaving card image does not fade out')
+                drawn = `card group clipped (${seen.card.radius}), z ${seen.card.z} over the scrim's ${seen.scrimZ}; scrim ${seen.scrim} ms; leaving image fades ${seen.fade} ms`
+            }
+            // Close: back to the same scroll, the card where it was.
+            seen.grid = Number.POSITIVE_INFINITY
+            await act(() => q(scene, '[data-store-close]').click())
+            await settle()
+            if (scene.querySelector('[data-store-detail]'))
+                throw new Error('the article is still mounted')
+            if (Math.abs(scroller.scrollTop - top) > 0.5)
+                throw new Error(
+                    `the scroll moved: ${top} -> ${scroller.scrollTop}`
+                )
+            expectNear(rect(card).y, before.y, 0.5, 'the card after the close')
+            expectNear(rect(card).x, before.x, 0.5, 'the card after the close')
+            return `result ${result}; sheet ${Math.round(before.w)}→${Math.round(open.w)} px; feed mounted (${count} cards); ${drawn}; scroll ${top} px kept`
         },
     },
     photos: {
