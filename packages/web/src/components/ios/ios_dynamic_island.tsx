@@ -1,29 +1,41 @@
 'use client'
 
-import { ani, defaultClock, timing } from '@freestylejs/ani-core'
-import type { LayoutMotion, PresenceMotion } from '@freestylejs/ani-layout'
+import { useTimeline } from '@freestylejs/ani-react'
 import { useLongPress } from '@freestylejs/ani-react/gesture'
 import {
-    AnimatePresence,
-    LayoutGroup,
-    useLayout,
-    usePresence,
-} from '@freestylejs/ani-react/layout'
-import {
-    type MutableRefObject,
+    type CSSProperties,
     type ReactNode,
     useCallback,
     useEffect,
     useId,
+    useReducer,
     useRef,
     useState,
 } from 'react'
 import { Glyph, type GlyphName, IosDevice } from './device'
+import {
+    clockOf,
+    formatTime,
+    IslandNumber,
+    IslandProgress,
+    Playback,
+    useSecond,
+} from './island/island_content'
+import { IslandEngine, measureLayer } from './island/island_engine'
+import {
+    type ContentMeasure,
+    expandedBottomWidth,
+    expandedWidth,
+    type LayerKind,
+    type Presentation,
+    restShape,
+} from './island/island_geometry'
+import { ISLAND_MOTION, ISLAND_METRICS as M } from './island/island_tables'
 import { BASE_CSS, type IosMotionProps, useCommitEffect } from './shared'
 
 /**
- * Every shape the island can take. `music-expanded` and `call` are the two
- * expanded cards; `split` is the timer pill plus a separate music bubble.
+ * Every state the island can show. `music-expanded` and `call` are expanded;
+ * `split` is the timer in the pill with Now Playing in the detached capsule.
  */
 export type IosDynamicIslandActivity =
     | 'idle'
@@ -53,106 +65,109 @@ const ACTIVITIES: readonly IosDynamicIslandActivity[] = [
     'split',
 ]
 
-type SceneName = 'timer' | 'music' | 'music-expanded' | 'call' | 'call-active'
-
-/** The scene an activity draws inside the main shape. `split` keeps the timer scene. */
-function sceneOf(activity: IosDynamicIslandActivity): SceneName | null {
-    switch (activity) {
-        case 'idle':
-            return null
-        case 'split':
-            return 'timer'
-        default:
-            return activity
-    }
-}
-const hasTimer = (activity: IosDynamicIslandActivity) =>
-    activity === 'timer' || activity === 'split'
-
-/** The control-panel row that owns an activity. */
-function controlOf(activity: IosDynamicIslandActivity): string {
-    switch (activity) {
-        case 'music-expanded':
-            return 'music'
-        case 'call-active':
-            return 'call'
-        default:
-            return activity
-    }
+const PRESENTATION: Record<IosDynamicIslandActivity, Presentation> = {
+    idle: 'idle',
+    timer: 'compact',
+    music: 'compact',
+    'call-active': 'compact',
+    'music-expanded': 'expanded',
+    call: 'expanded',
+    split: 'minimal',
 }
 
-/* ───────────────────────────── motion ───────────────────────────── */
-
-/** The shape. A bouncy physical spring: the island overshoots a little, like iOS. */
-const SHAPE: LayoutMotion = { type: 'spring', duration: 0.5, bounce: 0.3 }
-/** Content glides calmer than the shape that clips it. */
-const GLIDE: LayoutMotion = { type: 'spring', duration: 0.45, bounce: 0.12 }
-
-type SwapShape = {
-    opacity: number
-    scale: number
-    translateX: number
-    blur: number
-}
-const REST: SwapShape = {
-    opacity: 1,
-    scale: 1,
-    translateX: 0,
-    blur: 0,
-}
-const GONE: SwapShape = {
-    opacity: 0,
-    scale: 0.84,
-    translateX: 0,
-    blur: 7,
-}
-/** Content swap: fade, a touch of scale and blur. It lives on an inner non-participant layer. */
-const SWAP: PresenceMotion<SwapShape> = {
-    initial: GONE,
-    present: REST,
-    enter: ani({ to: REST, duration: 0.28, timing: timing.easeOut() }),
-    exit: ani({ to: GONE, duration: 0.16, timing: timing.easeIn() }),
-}
-const TUCKED: SwapShape = {
-    opacity: 0,
-    scale: 0.4,
-    translateX: -46,
-    blur: 0,
-}
-/** The bubble slides out from under the main pill and tucks back into it. */
-const EMERGE: PresenceMotion<SwapShape> = {
-    initial: TUCKED,
-    present: REST,
-    enter: ani({ to: REST, duration: 0.42, timing: timing.easeOut() }),
-    exit: ani({ to: TUCKED, duration: 0.3, timing: timing.easeIn() }),
+/** The activity on show: a change of it passes through the idle shape. */
+const IDENTITY: Record<IosDynamicIslandActivity, string | null> = {
+    idle: null,
+    timer: 'timer',
+    split: 'timer',
+    music: 'music',
+    'music-expanded': 'music',
+    call: 'call',
+    'call-active': 'call',
 }
 
-const LONG_PRESS_MS = 450
-const TICK_MS = 1000
-const START_POSITION = 72
-const TIMER_SECONDS = 299
+const LABELS: Record<IosDynamicIslandActivity, string> = {
+    idle: 'Idle',
+    timer: 'Timer',
+    music: 'Now Playing',
+    'music-expanded': 'Now Playing',
+    call: 'Incoming Call',
+    'call-active': 'Call',
+    split: 'Timer + Music',
+}
+
+const ROWS: readonly {
+    id: IosDynamicIslandActivity
+    glyph: GlyphName
+    tint: string
+}[] = [
+    { id: 'idle', glyph: 'xmark', tint: '#8e8e93' },
+    { id: 'timer', glyph: 'timer', tint: '#ff9f0a' },
+    { id: 'music', glyph: 'play', tint: '#ff375f' },
+    { id: 'call', glyph: 'phone', tint: '#30d158' },
+    { id: 'split', glyph: 'plus', tint: '#0a84ff' },
+]
+
+/** The panel row that owns an activity. */
+function controlOf(
+    activity: IosDynamicIslandActivity
+): IosDynamicIslandActivity {
+    if (activity === 'music-expanded') return 'music'
+    if (activity === 'call-active') return 'call'
+    return activity
+}
+
 const TRACKS = [
     {
         title: 'Golden Hour',
         artist: 'Maya Rowe',
         length: 214,
         art: 'linear-gradient(135deg,#ff5f6d,#ffc371)',
+        tint: '#ffb37a',
     },
     {
         title: 'Low Tide',
         artist: 'The Paper Sails',
         length: 187,
         art: 'linear-gradient(135deg,#4facfe,#7b5cff)',
+        tint: '#8fb4ff',
     },
     {
         title: 'Night Bus',
         artist: 'Oriel',
         length: 241,
         art: 'linear-gradient(135deg,#43e97b,#1b7f79)',
+        tint: '#6fe3a6',
     },
 ] as const
+const TIMER_SECONDS = 300
+const START_POSITION = 72
 
-/* ───────────────────────────── style ───────────────────────────── */
+const APPS: readonly (readonly [string, string, GlyphName | null])[] = [
+    ['Messages', 'linear-gradient(#65e97e,#2fc94c)', 'reply'],
+    ['Calendar', '#fff', null],
+    [
+        'Photos',
+        'conic-gradient(from 90deg,#ffcf3d,#ff7a3d,#ff3d82,#a23dff,#3d7bff,#3dd9ff,#3dff8a,#ffcf3d)',
+        null,
+    ],
+    ['Camera', 'linear-gradient(#8e9298,#5a5e64)', 'location'],
+    ['Mail', 'linear-gradient(#5ab3ff,#1d7bf5)', 'envelope'],
+    ['Clock', '#111', 'timer'],
+    ['Maps', 'linear-gradient(135deg,#7fd8a5,#5fb3f0)', 'location'],
+    ['Weather', 'linear-gradient(#5aa9ff,#2e74e8)', null],
+    ['Notes', 'linear-gradient(#ffe066,#ffc533)', 'copy'],
+    ['Reminders', '#fff', null],
+    ['Music', 'linear-gradient(#ff6b82,#ff2d55)', 'play'],
+    ['Wallet', 'linear-gradient(#2b2b2b,#000)', 'archive'],
+]
+
+/** One content layer: an activity laid out for one presentation. */
+interface LayerSpec {
+    readonly key: string
+    readonly kind: LayerKind
+    readonly render: () => ReactNode
+}
 
 const CSS = `${BASE_CSS}
 .ani-ios.ani-ios-island{position:absolute;inset:0;color:#fff;font-size:15px;user-select:none;-webkit-user-select:none;background:radial-gradient(120% 70% at 15% 0%,#7ea6ff 0%,#0000 62%),radial-gradient(100% 60% at 100% 42%,#c56bff 0%,#0000 60%),linear-gradient(180deg,#2c3a8f,#6b2f90 55%,#c4437b)}
@@ -162,200 +177,74 @@ const CSS = `${BASE_CSS}
 .ani-island-panel{position:absolute;z-index:20;left:16px;right:16px;bottom:34px}
 .ani-island-panel h2{margin:0 0 6px 14px;font-size:12px;line-height:16px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:#ffffffcc}
 .ani-island-list{overflow:hidden;border-radius:14px;background:#1c1c1e9e;backdrop-filter:blur(30px) saturate(1.6);-webkit-backdrop-filter:blur(30px) saturate(1.6)}
-.ani-island-row{display:flex;align-items:center;gap:12px;width:100%;height:46px;padding:0 14px;border:0;background:transparent;color:#fff;font-size:17px;letter-spacing:-.3px;text-align:left;cursor:pointer;transition:background-color .15s}
+.ani-island-row{display:flex;align-items:center;gap:12px;width:100%;height:46px;padding:0 14px;border:0;background:transparent;color:#fff;font-size:17px;letter-spacing:-.3px;text-align:left;cursor:pointer}
 .ani-island-row+.ani-island-row{border-top:.5px solid #ffffff2a}
 .ani-island-row:active{background:#ffffff1f}
 .ani-island-row:focus-visible{outline-offset:-3px!important}
 .ani-island-row b{display:grid;place-items:center;width:28px;height:28px;border-radius:7px;color:#fff}
 .ani-island-row span{flex:1}
-.ani-island-row u{width:8px;height:8px;border-radius:50%;background:#0a84ff;opacity:0;transition:opacity .2s}
+.ani-island-row u{width:8px;height:8px;border-radius:50%;background:#0a84ff;opacity:0}
 .ani-island-row[aria-pressed="true"] u{opacity:1}
 .ani-island-scrim{position:absolute;inset:0;z-index:38}
-.ani-island-stage{position:absolute;z-index:41;top:11px;left:0;right:0;display:flex;justify-content:center;align-items:flex-start;gap:8px;container-type:inline-size;pointer-events:none}
-.ani-island-pill{position:relative;z-index:2;flex:none;overflow:hidden;width:126px;height:37px;border-radius:18.5px;background:#000;pointer-events:auto}
-.ani-island-pill[data-shape="timer"],.ani-island-pill[data-shape="music"]{width:216px}
-.ani-island-pill[data-shape="split"]{width:160px}
-.ani-island-pill[data-shape="call-active"]{width:196px}
-.ani-island-pill[data-shape="music-expanded"]{width:min(360px,calc(100cqw - 16px));height:190px;border-radius:44px}
-.ani-island-pill[data-shape="call"]{width:min(360px,calc(100cqw - 16px));height:96px;border-radius:44px}
-.ani-island-bubble{position:relative;z-index:1;flex:none;width:37px;height:37px;pointer-events:auto}
-.ani-island-bubble .ani-island-inner{display:grid;place-items:center;width:37px;height:37px;border-radius:50%;background:#000}
-.ani-island-layer{position:absolute;inset:0}
-.ani-island-scene{position:absolute;top:0;left:0;right:0;height:37px;display:flex;align-items:center;justify-content:space-between;padding:0 14px 0 13px}
-.ani-island-scene[data-card]{left:0;right:0;margin:0 auto;width:min(360px,calc(100cqw - 16px));flex-direction:column;align-items:stretch;justify-content:space-between;padding:18px 22px 16px}
-.ani-island-scene[data-scene="music-expanded"]{height:190px}
-.ani-island-scene[data-scene="call"]{height:96px;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px;padding:0 20px 0 22px}
-.ani-island-piece{flex:none;display:block}
-.ani-island-piece[data-exiting]{pointer-events:none}
-.ani-island-press{transition:transform .2s cubic-bezier(.2,.8,.2,1)}
-.ani-island-hit{position:absolute;inset:0;z-index:3;width:100%;height:100%;padding:0;border:0;margin:0;border-radius:inherit;background:transparent;cursor:pointer;outline-offset:-4px!important}
-.ani-island-hit:active~.ani-island-layer .ani-island-press{transform:scale(.95)}
-.ani-island-time{font-size:15px;line-height:20px;font-weight:600;letter-spacing:-.2px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ani-island-root{position:absolute;z-index:41;top:0;left:0;right:0;height:240px;pointer-events:none}
+.ani-island-shadow{position:absolute;left:0;top:0;height:100px;border-radius:48px;transform-origin:0 0;opacity:0;box-shadow:0 10.7px 30.76px #0000005a,0 23.43px 81px #00000008;will-change:transform,opacity}
+.ani-island-svg{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible}
+.ani-island-svg path{fill:#000}
+.ani-island-content{position:absolute;inset:0}
+.ani-island-layer{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none}
+.ani-island-slot{position:absolute;left:0;top:0;display:flex;align-items:center;opacity:0;transform-origin:50% 50%;will-change:transform,opacity;white-space:nowrap}
+.ani-island-sensor{position:absolute;top:${M.top}px;left:50%;width:${M.idle.width}px;height:${M.idle.height}px;margin-left:${-M.idle.width / 2}px;border-radius:${M.idle.height / 2}px;background:#000}
+.ani-island-hit{position:absolute;left:0;top:0;padding:0;border:0;margin:0;background:transparent;border-radius:999px;cursor:pointer;pointer-events:auto;touch-action:manipulation;outline-offset:2px!important}
+.ani-island-hit[hidden]{display:none}
+.ani-island-time{font-size:17px;line-height:22px;font-weight:600;letter-spacing:-.25px;font-variant-numeric:tabular-nums}
 .ani-island-time[data-tone="timer"]{color:#ff9f0a}
 .ani-island-time[data-tone="call"]{color:#30d158}
-.ani-island-art{display:block;width:24px;height:24px;border-radius:6px}
-.ani-island-eq{display:flex;align-items:center;gap:2px;height:16px}
-.ani-island-eq i{display:block;width:3px;height:16px;border-radius:2px;background:linear-gradient(#ff7b95,#ff375f);animation:ani-island-eq .9s ease-in-out infinite}
-.ani-island-eq i:nth-child(2){animation-duration:.66s;animation-delay:-.32s}
-.ani-island-eq i:nth-child(3){animation-duration:1.1s;animation-delay:-.6s}
-.ani-island-eq i:nth-child(4){animation-duration:.78s;animation-delay:-.15s}
+.ani-island-char{display:inline-block;position:relative}
+.ani-island-char.is-turning [data-turn="old"]{position:absolute;left:0;top:0}
+.ani-island-char [data-turn]{display:inline-block;transform-origin:50% 60%}
+.ani-island-art{display:block;width:23px;height:23px;border-radius:6px;box-shadow:inset 0 0 0 .5px #ffffff26}
+.ani-island-glyph{display:grid;place-items:center;width:23px;height:23px}
+.ani-island-eq{display:flex;align-items:center;gap:2px;height:18px}
+.ani-island-eq i{display:block;width:3px;height:18px;border-radius:2px;background:currentColor;transform:scaleY(.3);animation:ani-island-eq .9s ease-in-out infinite;animation-delay:var(--eq-phase,0s)}
+.ani-island-eq i:nth-child(2){animation-duration:.66s}
+.ani-island-eq i:nth-child(3){animation-duration:1.1s}
+.ani-island-eq i:nth-child(4){animation-duration:.78s}
 .ani-ios-island[data-playing="false"] .ani-island-eq i{animation-play-state:paused}
-@keyframes ani-island-eq{0%,100%{transform:scaleY(.28)}50%{transform:scaleY(1)}}
-.ani-island-head{display:flex;align-items:center;gap:12px}
-.ani-island-head .ani-island-art{width:56px;height:56px;border-radius:12px;flex:none}
-.ani-island-meta{flex:1;min-width:0;line-height:1.25}
-.ani-island-meta strong{display:block;font-size:17px;font-weight:600;letter-spacing:-.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ani-island-meta span{display:block;font-size:14px;color:#ffffff99;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ani-island-bar{height:5px;border-radius:3px;background:#ffffff33;overflow:hidden}
-.ani-island-fill{height:100%;border-radius:3px;background:#ffffffe6;transform-origin:0 50%;transform:scaleX(0);transition:transform 1s linear}
-.ani-island-times{display:flex;justify-content:space-between;margin-top:6px;font-size:11px;font-weight:500;color:#ffffff99;font-variant-numeric:tabular-nums}
-.ani-island-controls{display:flex;justify-content:center;align-items:center;gap:34px}
-.ani-island-ctl{display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:transparent;color:#fff;cursor:pointer;transition:transform .15s cubic-bezier(.2,.8,.2,1),background-color .15s}
-.ani-island-ctl:active{transform:scale(.88);background:#ffffff1f}
+@keyframes ani-island-eq{0%,100%{transform:scaleY(.3)}50%{transform:scaleY(1)}}
+.ani-island-wave{display:flex;align-items:center;gap:2px;height:16px;color:#30d158}
+.ani-island-wave i{display:block;width:2.5px;border-radius:2px;background:currentColor}
+.ani-island-big-art{display:block;flex:none;width:52px;height:52px;border-radius:12px;box-shadow:inset 0 0 0 .5px #ffffff26}
+.ani-island-lead{display:flex;align-items:flex-end;gap:12px}
+.ani-island-meta{display:flex;flex-direction:column;justify-content:flex-end;min-width:0;line-height:20px}
+.ani-island-meta strong{font-size:15px;font-weight:600;letter-spacing:-.2px;overflow:hidden;text-overflow:ellipsis}
+.ani-island-meta span{font-size:15px;color:#ffffff8c;overflow:hidden;text-overflow:ellipsis}
+.ani-island-bottom{display:flex;flex-direction:column;align-items:stretch;gap:6px}
+.ani-island-progress{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:600;color:#ffffff8c;font-variant-numeric:tabular-nums}
+.ani-island-progress time{width:34px}
+.ani-island-progress time:last-child{text-align:right}
+.ani-island-bar{position:relative;flex:1;height:6px;border-radius:3px;background:#ffffff38;overflow:hidden}
+.ani-island-fill{position:absolute;inset:0;border-radius:3px;background:#fff;transform-origin:0 50%;transform:scaleX(0)}
+.ani-island-controls{display:flex;justify-content:center;align-items:center;gap:40px;height:40px}
+.ani-island-ctl{display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:transparent;color:#fff;cursor:pointer}
+.ani-island-ctl:active{background:#ffffff1f}
 .ani-island-ctl:focus-visible{outline-offset:-2px!important}
-.ani-island-avatar{display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:linear-gradient(160deg,#9aa4b8,#5b6478);font-size:20px;font-weight:600;letter-spacing:.5px}
-.ani-island-caller{flex:1;min-width:0;line-height:1.25}
-.ani-island-caller strong{display:block;font-size:18px;font-weight:600;letter-spacing:-.3px;white-space:nowrap}
-.ani-island-caller span{display:block;font-size:14px;color:#ffffff99}
+.ani-island-avatar{display:grid;flex:none;place-items:center;width:52px;height:52px;border-radius:50%;background:linear-gradient(160deg,#a5adc0,#5b6478);font-size:20px;font-weight:600;letter-spacing:.5px}
 .ani-island-actions{display:flex;gap:12px}
-.ani-island-round{display:grid;place-items:center;width:48px;height:48px;padding:0;border:0;border-radius:50%;color:#fff;cursor:pointer;transition:transform .15s cubic-bezier(.2,.8,.2,1)}
-.ani-island-round:active{transform:scale(.9)}
+.ani-island-round{display:grid;place-items:center;width:46px;height:46px;padding:0;border:0;border-radius:50%;color:#fff;cursor:pointer}
 .ani-island-round:focus-visible{outline-offset:-2px!important}
 .ani-island-round[data-kind="decline"]{background:#ff3b30}
 .ani-island-round[data-kind="accept"]{background:#30d158}
-@media (prefers-reduced-motion:reduce){
- .ani-island-eq i{animation:none;transform:scaleY(.6)}
- .ani-island-inner{filter:none}
- .ani-island-fill,.ani-island-press{transition:none}
-}
+@media (prefers-reduced-motion:reduce){.ani-island-eq i{animation:none;transform:scaleY(.6)}}
 `
 
-/* ───────────────────────────── shared pieces ───────────────────────────── */
-
-interface SceneApi {
-    readonly clock: IosMotionProps['clock']
-    readonly act: (next: IosDynamicIslandActivity) => void
-    readonly playing: boolean
-    readonly playingRef: MutableRefObject<boolean>
-    readonly togglePlaying: () => void
-    readonly track: number
-    readonly step: (delta: number) => void
-    /** When the shown timer and call started, in the bed clock's `now()` domain. */
-    readonly timerAnchor: MutableRefObject<number | null>
-    readonly callAnchor: MutableRefObject<number | null>
-    readonly musicPos: MutableRefObject<number>
-    /** Set by a user action that expands the island: focus follows into the card. */
-    readonly focusInto: MutableRefObject<boolean>
-}
-
-/** `blur` is a filter: the same mapping for the first frame and every write. */
-const SWAP_RESOLVER = {
-    blur: (value: number) => ({ key: 'filter', value: `blur(${value}px)` }),
-}
-const clockOptions = (clock: IosMotionProps['clock']) =>
-    clock ? { clock, resolver: SWAP_RESOLVER } : { resolver: SWAP_RESOLVER }
-
-/**
- * One participant of the island. The outer element is a `layout: 'position'`
- * participant (counter-scaled: its content never stretches while the shape
- * morphs). Press and presence effects live on inner layers that contain no
- * participant, so no transform ever sits on or above a participant.
- */
-function Piece({
-    clock,
-    className = '',
-    innerClassName = '',
-    children,
-    ...rest
-}: {
-    clock: IosMotionProps['clock']
-    className?: string
-    innerClassName?: string
-    children?: ReactNode
-} & Record<`data-${string}`, string | undefined>) {
-    const presence = usePresence<SwapShape, HTMLDivElement>(
-        SWAP,
-        clockOptions(clock)
-    )
-    const ref = useLayout<HTMLDivElement>({
-        layout: 'position',
-        motion: GLIDE,
-    })
+/** The equalizer keeps its phase across layers: every bar is timed from one origin. */
+function Equalizer({ tint, now }: { tint: string; now: number }) {
+    const style = {
+        color: tint,
+        '--eq-phase': `${-((now / 1000) % 10)}s`,
+    } as CSSProperties
     return (
-        <div
-            ref={ref}
-            className={`ani-island-piece ${className}`}
-            inert={!presence.isPresent}
-            data-exiting={presence.isPresent ? undefined : ''}
-            {...rest}
-        >
-            <div className="ani-island-press">
-                <div
-                    ref={presence.ref}
-                    style={presence.style}
-                    className={`ani-island-inner ${innerClassName}`}
-                >
-                    {children}
-                </div>
-            </div>
-        </div>
-    )
-}
-
-function formatTime(seconds: number) {
-    const whole = Math.max(0, Math.floor(seconds))
-    return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
-}
-
-/** The time of the bed's clock: the injected one, else the default clock. */
-const clockNow = (clock: IosMotionProps['clock']): number =>
-    (clock ?? defaultClock).now()
-
-/**
- * A leaf that owns its own 1 s tick: the island never re-renders per second.
- * The shown time is read from the bed's clock, so an injected (manual) clock
- * makes it deterministic; the interval only schedules the reads.
- */
-function Countdown({
-    anchor,
-    clock,
-    mode,
-    tone,
-}: {
-    anchor: MutableRefObject<number | null>
-    clock: IosMotionProps['clock']
-    mode: 'down' | 'up'
-    tone: 'timer' | 'call'
-}) {
-    const [elapsed, setElapsed] = useState(0)
-    useCommitEffect(() => {
-        const read = () =>
-            setElapsed(
-                Math.max(
-                    0,
-                    Math.floor(
-                        (clockNow(clock) -
-                            (anchor.current ?? clockNow(clock))) /
-                            TICK_MS
-                    )
-                )
-            )
-        read()
-        const id = setInterval(read, TICK_MS)
-        return () => clearInterval(id)
-    }, [anchor, clock])
-    const shown = mode === 'down' ? TIMER_SECONDS - elapsed : elapsed
-    return (
-        <span className="ani-island-time" data-tone={tone}>
-            {formatTime(shown)}
-        </span>
-    )
-}
-
-/** CSS keyframes on non-participant leaves. */
-function Equalizer() {
-    return (
-        <span className="ani-island-eq" aria-hidden="true">
+        <span className="ani-island-eq" style={style} aria-hidden="true">
             <i />
             <i />
             <i />
@@ -364,354 +253,33 @@ function Equalizer() {
     )
 }
 
-/* ───────────────────────────── scenes ───────────────────────────── */
-
-function TimerScene({ api }: { api: SceneApi }) {
+const WAVE = [6, 12, 16, 10, 14, 7]
+function Waveform() {
     return (
-        <div className="ani-island-scene" data-scene="timer">
-            <Piece clock={api.clock}>
-                <Glyph
-                    name="timer"
-                    size={20}
-                    strokeWidth={2.2}
-                    style={{ color: '#ff9f0a', display: 'block' }}
-                />
-            </Piece>
-            <Piece clock={api.clock}>
-                <Countdown
-                    anchor={api.timerAnchor}
-                    clock={api.clock}
-                    mode="down"
-                    tone="timer"
-                />
-            </Piece>
-        </div>
+        <span className="ani-island-wave" aria-hidden="true">
+            {WAVE.map((h, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a fixed ornament
+                <i key={i} style={{ height: h }} />
+            ))}
+        </span>
     )
-}
-
-function MusicScene({ api }: { api: SceneApi }) {
-    const art = TRACKS[api.track]!.art
-    return (
-        <div className="ani-island-scene" data-scene="music">
-            <Piece clock={api.clock}>
-                <span className="ani-island-art" style={{ background: art }} />
-            </Piece>
-            <Piece clock={api.clock}>
-                <Equalizer />
-            </Piece>
-        </div>
-    )
-}
-
-function Progress({ api }: { api: SceneApi }) {
-    const length = TRACKS[api.track]!.length
-    const [position, setPosition] = useState(api.musicPos.current)
-    useCommitEffect(() => {
-        setPosition(api.musicPos.current)
-        // whole seconds of the bed's clock since the last one accounted for:
-        // the interval only schedules the reads (a manual clock is exact)
-        let accounted = clockNow(api.clock)
-        const id = setInterval(() => {
-            const seconds = Math.floor(
-                (clockNow(api.clock) - accounted) / TICK_MS
-            )
-            if (seconds <= 0) return
-            accounted += seconds * TICK_MS
-            if (api.playingRef.current)
-                api.musicPos.current = Math.min(
-                    length,
-                    api.musicPos.current + seconds
-                )
-            setPosition(api.musicPos.current)
-        }, TICK_MS)
-        return () => clearInterval(id)
-    }, [api.musicPos, api.playingRef, api.clock, length, api.track])
-    return (
-        <div
-            role="progressbar"
-            aria-label="Playback position"
-            aria-valuemin={0}
-            aria-valuemax={length}
-            aria-valuenow={position}
-            aria-valuetext={`${formatTime(position)} of ${formatTime(length)}`}
-        >
-            <div className="ani-island-bar">
-                <div
-                    className="ani-island-fill"
-                    style={{ transform: `scaleX(${position / length})` }}
-                />
-            </div>
-            <div className="ani-island-times" aria-hidden="true">
-                <span>{formatTime(position)}</span>
-                <span>-{formatTime(length - position)}</span>
-            </div>
-        </div>
-    )
-}
-
-function MusicCard({ api }: { api: SceneApi }) {
-    const track = TRACKS[api.track]!
-    const play = useRef<HTMLButtonElement | null>(null)
-    // Focus enters the card in the commit that opens it: the tapped compact
-    // island is the departing element and would otherwise strand focus.
-    useCommitEffect(() => {
-        if (!api.focusInto.current) return
-        api.focusInto.current = false
-        play.current?.focus({ preventScroll: true })
-    }, [api.focusInto])
-    return (
-        <div
-            className="ani-island-scene"
-            data-card=""
-            data-scene="music-expanded"
-            role="group"
-            aria-label="Now Playing"
-        >
-            <Piece clock={api.clock}>
-                <div className="ani-island-head">
-                    <span
-                        className="ani-island-art"
-                        style={{ background: track.art }}
-                    />
-                    <div className="ani-island-meta">
-                        <strong>{track.title}</strong>
-                        <span>{track.artist}</span>
-                    </div>
-                    <Equalizer />
-                </div>
-            </Piece>
-            <Piece clock={api.clock}>
-                <Progress api={api} />
-            </Piece>
-            <Piece clock={api.clock}>
-                <div className="ani-island-controls">
-                    <button
-                        type="button"
-                        className="ani-island-ctl"
-                        aria-label="Previous track"
-                        data-island-prev=""
-                        onClick={() => api.step(-1)}
-                    >
-                        <Glyph name="backward" size={26} />
-                    </button>
-                    <button
-                        ref={play}
-                        type="button"
-                        className="ani-island-ctl"
-                        aria-label={api.playing ? 'Pause' : 'Play'}
-                        data-island-play=""
-                        onClick={api.togglePlaying}
-                    >
-                        <Glyph
-                            name={api.playing ? 'pause' : 'play'}
-                            size={30}
-                            strokeWidth={3.6}
-                        />
-                    </button>
-                    <button
-                        type="button"
-                        className="ani-island-ctl"
-                        aria-label="Next track"
-                        data-island-next=""
-                        onClick={() => api.step(1)}
-                    >
-                        <Glyph name="forward" size={26} />
-                    </button>
-                </div>
-            </Piece>
-        </div>
-    )
-}
-
-function CallCard({ api }: { api: SceneApi }) {
-    return (
-        <div
-            className="ani-island-scene"
-            data-card=""
-            data-scene="call"
-            role="group"
-            aria-label="Incoming call"
-        >
-            <Piece clock={api.clock}>
-                <span className="ani-island-avatar" aria-hidden="true">
-                    MC
-                </span>
-            </Piece>
-            <Piece clock={api.clock} className="ani-island-caller">
-                <strong>Maya Chen</strong>
-                <span>mobile</span>
-            </Piece>
-            <Piece clock={api.clock}>
-                <div className="ani-island-actions">
-                    <button
-                        type="button"
-                        className="ani-island-round"
-                        data-kind="decline"
-                        data-island-decline=""
-                        aria-label="Decline"
-                        onClick={() => api.act('idle')}
-                    >
-                        <Glyph
-                            name="phone"
-                            size={24}
-                            style={{ transform: 'rotate(135deg)' }}
-                            filled={true}
-                        />
-                    </button>
-                    <button
-                        type="button"
-                        className="ani-island-round"
-                        data-kind="accept"
-                        data-island-accept=""
-                        aria-label="Accept"
-                        onClick={() => api.act('call-active')}
-                    >
-                        <Glyph name="phone" size={24} filled={true} />
-                    </button>
-                </div>
-            </Piece>
-        </div>
-    )
-}
-
-function CallActiveScene({ api }: { api: SceneApi }) {
-    return (
-        <div className="ani-island-scene" data-scene="call-active">
-            <Piece clock={api.clock}>
-                <Glyph
-                    name="phone"
-                    size={19}
-                    filled={true}
-                    style={{ color: '#30d158', display: 'block' }}
-                />
-            </Piece>
-            <Piece clock={api.clock}>
-                <Countdown
-                    anchor={api.callAnchor}
-                    clock={api.clock}
-                    mode="up"
-                    tone="call"
-                />
-            </Piece>
-        </div>
-    )
-}
-
-function Scene({ name, api }: { name: SceneName; api: SceneApi }) {
-    switch (name) {
-        case 'timer':
-            return <TimerScene api={api} />
-        case 'music':
-            return <MusicScene api={api} />
-        case 'music-expanded':
-            return <MusicCard api={api} />
-        case 'call':
-            return <CallCard api={api} />
-        default:
-            return <CallActiveScene api={api} />
-    }
-}
-
-/** Keeps the bubble's box in the flow until it has tucked back (popLayout reads this element). */
-const POP: PresenceMotion<{ translateY: number }> = {
-    present: { translateY: 0 },
-    exit: ani({
-        to: { translateY: 0 },
-        duration: 0.01,
-        timing: timing.linear(),
-    }),
 }
 
 /**
- * The second activity: its own participant, emerging from under the main
- * pill's edge. The participant is held by `POP` (so the exiting bubble leaves
- * the flow and the pill re-centres at once); the slide/scale lives on the
- * inner disc, which contains no participant.
- */
-function Bubble({ api }: { api: SceneApi }) {
-    const options = clockOptions(api.clock)
-    const pop = usePresence<{ translateY: number }, HTMLDivElement>(
-        POP,
-        options
-    )
-    const disc = usePresence<SwapShape, HTMLDivElement>(EMERGE, options)
-    const ref = useLayout<HTMLDivElement>({
-        layout: 'position',
-        motion: GLIDE,
-        ref: pop.ref,
-    })
-    return (
-        <div
-            ref={ref}
-            style={pop.style}
-            className="ani-island-bubble"
-            data-island-bubble=""
-            role="img"
-            aria-label="Music playing"
-            inert={!pop.isPresent}
-        >
-            <div className="ani-island-press">
-                <div
-                    ref={disc.ref}
-                    style={disc.style}
-                    className="ani-island-inner"
-                >
-                    <Equalizer />
-                </div>
-            </div>
-        </div>
-    )
-}
-
-/* ───────────────────────────── the island ───────────────────────────── */
-
-const LABELS = {
-    idle: 'Idle',
-    timer: 'Timer',
-    music: 'Now Playing',
-    call: 'Incoming Call',
-    split: 'Timer + Music',
-} as const
-const ROWS: readonly {
-    id: keyof typeof LABELS
-    glyph: GlyphName
-    tint: string
-}[] = [
-    { id: 'idle', glyph: 'bell', tint: '#8e8e93' },
-    { id: 'timer', glyph: 'timer', tint: '#ff9f0a' },
-    { id: 'music', glyph: 'play', tint: '#ff375f' },
-    { id: 'call', glyph: 'phone', tint: '#30d158' },
-    { id: 'split', glyph: 'plus', tint: '#0a84ff' },
-]
-const APPS: readonly [string, string, GlyphName | null][] = [
-    ['Messages', 'linear-gradient(#6af07a,#14b83a)', 'reply'],
-    ['Calendar', 'linear-gradient(#fff,#e9e9ee)', null],
-    ['Photos', 'linear-gradient(135deg,#ffd75a,#ff6a88 50%,#7a5cff)', null],
-    ['Camera', 'linear-gradient(#9a9aa0,#4a4a50)', 'location'],
-    ['Mail', 'linear-gradient(#4aa8ff,#1569e8)', 'envelope'],
-    ['Clock', 'linear-gradient(#2a2a2e,#000)', 'timer'],
-    ['Maps', 'linear-gradient(#7fe0a0,#3a9dff)', 'location'],
-    ['Weather', 'linear-gradient(#4ab0ff,#1f5fd8)', null],
-    ['Notes', 'linear-gradient(#ffe66b,#f5b800)', 'copy'],
-    ['Reminders', 'linear-gradient(#fff,#ececf0)', 'flag'],
-    ['Music', 'linear-gradient(#ff6a88,#ff2d55)', 'play'],
-    ['Wallet', 'linear-gradient(#2a2a2e,#000)', 'archive'],
-]
-
-/**
- * A Dynamic Island study. The shape is one persistent element whose real CSS
- * size and radius change per activity; `useLayout` animates it on a bouncy
- * spring. Content never stretches (every text/icon is a `layout: 'position'`
- * participant) and swaps through presence on inner layers. Rapid switching
- * retargets from the drawn shape with velocity.
+ * A Dynamic Island study built on Ani's clock and physical springs: one
+ * outline with continuous corners and per-property springs fitted to the phone
+ * (`island/`), content that follows the shape and crossfades without an empty
+ * frame, a swell from touch-down and a long press decided at 0.1 s that
+ * expands at 0.216 s even if the finger lifts (a `LongPress` on the bed clock).
  */
 export function IosDynamicIsland({
-    clock,
+    clock: clockProp,
     className = '',
     activity,
     defaultActivity = 'idle',
     onActivityChange,
 }: IosDynamicIslandProps) {
+    const clock = clockOf(clockProp)
     const instance = useId()
     const [uncontrolled, setUncontrolled] = useState(defaultActivity)
     const requested = activity ?? uncontrolled
@@ -720,28 +288,46 @@ export function IosDynamicIsland({
         : 'idle'
     const [playing, setPlaying] = useState(true)
     const [track, setTrack] = useState(0)
-    const root = useRef<HTMLDivElement | null>(null)
-    const stage = useRef<HTMLDivElement | null>(null)
-    const hit = useRef<HTMLButtonElement | null>(null)
-    const focusInto = useRef(false)
-    const playingRef = useRef(playing)
-    playingRef.current = playing
-    const musicPos = useRef(START_POSITION)
-    const timerAnchor = useRef<number | null>(null)
-    const callAnchor = useRef<number | null>(null)
-    const seen = useRef(current)
-    timerAnchor.current ??= clockNow(clock)
-    callAnchor.current ??= clockNow(clock)
-    // A timer or call that appears starts counting from now; one that only
-    // changes shape (timer -> split) keeps its count.
-    if (seen.current !== current) {
-        if (!hasTimer(seen.current) && hasTimer(current))
-            timerAnchor.current = clockNow(clock)
-        if (current === 'call-active') callAnchor.current = clockNow(clock)
-        seen.current = current
-    }
+    const [screenWidth, setScreenWidth] = useState(0)
     const latest = useRef({ current, activity, onActivityChange })
     latest.current = { current, activity, onActivityChange }
+
+    const root = useRef<HTMLDivElement | null>(null)
+    const hit = useRef<HTMLButtonElement | null>(null)
+    const bubbleHit = useRef<HTMLButtonElement | null>(null)
+    const surface = useRef<{
+        svg: SVGSVGElement | null
+        pill: SVGPathElement | null
+        bubble: SVGPathElement | null
+        neck: SVGPathElement | null
+        content: HTMLDivElement | null
+        shadow: HTMLDivElement | null
+    }>({
+        svg: null,
+        pill: null,
+        bubble: null,
+        neck: null,
+        content: null,
+        shadow: null,
+    })
+    const focusInto = useRef(false)
+
+    const playback = useRef<Playback | null>(null)
+    playback.current ??= new Playback(clock, START_POSITION, true)
+    const timerAnchor = useRef<number | null>(null)
+    const callAnchor = useRef<number | null>(null)
+    const seen = useRef<IosDynamicIslandActivity | null>(null)
+    if (seen.current !== current) {
+        const was = seen.current
+        if (
+            IDENTITY[current] === 'timer' &&
+            (was === null || IDENTITY[was] !== 'timer')
+        )
+            timerAnchor.current = clock.now()
+        if (current === 'call-active' && was !== 'call-active')
+            callAnchor.current = clock.now()
+        seen.current = current
+    }
 
     const act = (next: IosDynamicIslandActivity) => {
         const state = latest.current
@@ -749,14 +335,50 @@ export function IosDynamicIsland({
         if (state.activity === undefined) setUncontrolled(next)
         state.onActivityChange?.(next)
     }
-    const expand = () => {
+    const expandMusic = () => {
         focusInto.current = true
         act('music-expanded')
     }
-    // Touch and hold the compact music island to expand it. The hold lives on
-    // the hit button, so a press that outlives the button (or the compact
-    // state) is detached with it and never fires.
-    const press = useLongPress({ duration: LONG_PRESS_MS, onBegin: expand })
+
+    const [, layerGone] = useReducer((n: number) => n + 1, 0)
+    const shownKeys = useRef(new Set<string>())
+    // Leaving layers stay mounted until the engine reports them gone.
+    const rendered = useRef(new Map<string, LayerSpec>())
+    const engine = useTimeline(
+        () =>
+            new IslandEngine({
+                clock,
+                screenWidth: 0,
+                onLayerGone: (key) => {
+                    if (shownKeys.current.has(key)) return
+                    rendered.current.delete(key)
+                    layerGone()
+                },
+                onLongPress: () => {
+                    const now = latest.current.current
+                    if (now === 'music' || now === 'split') expandMusic()
+                },
+            }),
+        [clock]
+    )
+
+    // The swell lives on the hit area; a press held at 0.1 s is a long press.
+    const expandable = current === 'music'
+    const pressOptions = (canExpand: () => boolean) => ({
+        duration: ISLAND_MOTION.press.decide * 1000,
+        clock: engine.timerClock,
+        onPress: () => engine.pressDown(canExpand()),
+        onBegin: () => engine.pressDecided(),
+        onEnd: () => engine.pressEnded(),
+        onCancel: () => engine.pressEnded(),
+        onFail: () => engine.pressEnded(),
+    })
+    const press = useLongPress(
+        pressOptions(() => latest.current.current === 'music')
+    )
+    const bubblePress = useLongPress(
+        pressOptions(() => latest.current.current === 'split')
+    )
     const hitRef = useCallback(
         (element: HTMLButtonElement | null) => {
             hit.current = element
@@ -764,24 +386,111 @@ export function IosDynamicIsland({
         },
         [press]
     )
-    const api: SceneApi = {
-        clock,
-        act,
-        playing,
-        playingRef,
-        togglePlaying: () => setPlaying((value) => !value),
+    const bubbleRef = useCallback(
+        (element: HTMLButtonElement | null) => {
+            bubbleHit.current = element
+            bubblePress.attach(element)
+        },
+        [bubblePress]
+    )
+
+    const now = clock.now()
+    const track0 = TRACKS[track]!
+    const layers = layersFor(current, {
         track,
-        step(delta) {
-            musicPos.current = 0
+        playing,
+        now,
+        clock,
+        timerAnchor: timerAnchor.current ?? now,
+        callAnchor: callAnchor.current ?? now,
+        playback: playback.current,
+        screenWidth,
+        togglePlaying: () => setPlaying((value) => !value),
+        step: (delta) => {
+            playback.current?.restart()
             setTrack((value) => (value + delta + TRACKS.length) % TRACKS.length)
         },
-        timerAnchor,
-        callAnchor,
-        musicPos,
-        focusInto,
-    }
+        decline: () => act('idle'),
+        accept: () => act('call-active'),
+    })
+    shownKeys.current = new Set(layers.map((layer) => layer.key))
+    for (const layer of layers) rendered.current.set(layer.key, layer)
+    const elements = useRef(new Map<string, HTMLDivElement>())
 
-    // Escape (or an outside tap on the scrim) dismisses an expanded island.
+    // The screen's width sets the expanded island's.
+    useCommitEffect(() => {
+        const element = root.current
+        if (!element) return
+        const measure = () => setScreenWidth(element.clientWidth || 353)
+        measure()
+        if (typeof ResizeObserver === 'undefined') return
+        const observer = new ResizeObserver(measure)
+        observer.observe(element)
+        return () => observer.disconnect()
+    }, [])
+
+    useCommitEffect(() => {
+        const s = surface.current
+        if (
+            !s.svg ||
+            !s.pill ||
+            !s.bubble ||
+            !s.neck ||
+            !s.content ||
+            !s.shadow
+        )
+            return
+        engine.attach({
+            svg: s.svg,
+            pill: s.pill,
+            bubble: s.bubble,
+            neck: s.neck,
+            content: s.content,
+            shadow: s.shadow,
+            status:
+                root.current
+                    ?.closest('.ani-ios-device-screen')
+                    ?.querySelector<HTMLElement>('.ani-ios-statusbar') ?? null,
+            hit: hit.current,
+            bubbleHit: bubbleHit.current,
+        })
+        return () => engine.attach(null)
+    }, [engine])
+
+    // Present the activity once its layers are in the DOM.
+    const previous = useRef<IosDynamicIslandActivity | null>(null)
+    useCommitEffect(() => {
+        if (!screenWidth) return
+        engine.setScreenWidth(screenWidth)
+        const inputs = layers.flatMap((layer) => {
+            const element = elements.current.get(layer.key)
+            return element
+                ? [{ key: layer.key, kind: layer.kind, element }]
+                : []
+        })
+        const main = inputs.find((layer) => layer.kind !== 'bubble')
+        const bubble = inputs.find((layer) => layer.kind === 'bubble')
+        const measure: ContentMeasure = {
+            main: main ? measureLayer(main.element).sizes : {},
+            ...(bubble ? { bubble: measureLayer(bubble.element).sizes } : {}),
+        }
+        const presentation = PRESENTATION[current]
+        const shape = restShape(presentation, measure, screenWidth)
+        const was = previous.current
+        engine.present(
+            {
+                presentation,
+                shape,
+                layers: inputs,
+                swap: was !== null && IDENTITY[was] !== IDENTITY[current],
+                alert: was === 'call',
+            },
+            { instant: was === null }
+        )
+        previous.current = current
+    }, [current, track, screenWidth, engine])
+
+    // Escape collapses an expanded island; on an incoming call it declines.
     const dismissible = current === 'music-expanded' || current === 'call'
     useEffect(() => {
         if (!dismissible) return
@@ -803,34 +512,48 @@ export function IosDynamicIsland({
         return () => document.removeEventListener('keydown', onKey)
     }, [dismissible])
 
-    // Focus stranded in a departing scene moves to its successor in the same commit.
-    const committed = useRef(current)
+    // Focus follows an expansion into the island, and returns to the hit area
+    // (or the panel row) when the content it was in goes away.
     useCommitEffect(() => {
-        const was = committed.current
-        committed.current = current
+        const into = focusInto.current
         focusInto.current = false
-        if (was === current) return
-        const active = document.activeElement
-        if (
-            !(active instanceof HTMLElement) ||
-            !stage.current?.contains(active)
-        )
+        const scope = root.current?.querySelector('[data-island-root]')
+        if (!scope) return
+        if (into) {
+            const first = [...shownKeys.current][0]
+            const layer = first
+                ? scope.querySelector<HTMLElement>(`[data-layer="${first}"]`)
+                : null
+            layer
+                ?.querySelector<HTMLElement>('button')
+                ?.focus({ preventScroll: true })
             return
-        const owner = active.closest('[data-scene]')?.getAttribute('data-scene')
-        if (owner === undefined || owner === sceneOf(current)) return
-        const target =
-            hit.current ??
-            root.current?.querySelector<HTMLElement>(
-                `[data-island-control="${controlOf(current)}"]`
-            )
-        target?.focus({ preventScroll: true })
+        }
+        const active = document.activeElement
+        if (!(active instanceof HTMLElement) || !scope.contains(active)) return
+        const owner = active.closest('[data-layer]')?.getAttribute('data-layer')
+        if (!owner || shownKeys.current.has(owner)) return
+        const fallback =
+            hit.current && !hit.current.hidden
+                ? hit.current
+                : root.current?.querySelector<HTMLElement>(
+                      `[data-island-control="${controlOf(current)}"]`
+                  )
+        fallback?.focus({ preventScroll: true })
     }, [current])
 
-    const scene = sceneOf(current)
-    const compactMusic = current === 'music'
-    const track0 = TRACKS[track]!
+    useEffect(() => {
+        playback.current?.setPlaying(playing, track0.length)
+    }, [playing, track0.length])
+
+    const presentation = PRESENTATION[current]
+    const pathRef =
+        (key: 'pill' | 'bubble' | 'neck') =>
+        (element: SVGPathElement | null) => {
+            surface.current[key] = element
+        }
     return (
-        <LayoutGroup id={`ios-island-${instance}`} clock={clock} motion={SHAPE}>
+        <>
             <style>{CSS}</style>
             <IosDevice
                 appearance="dark"
@@ -841,7 +564,7 @@ export function IosDynamicIsland({
                 <div
                     ref={root}
                     className="ani-ios ani-ios-island"
-                    data-ios-island=""
+                    data-ios-island={instance}
                     data-activity={current}
                     data-playing={playing ? 'true' : 'false'}
                 >
@@ -861,30 +584,110 @@ export function IosDynamicIsland({
                             </span>
                         ))}
                     </div>
-                    <div ref={stage} className="ani-island-stage">
-                        <IslandPill
-                            shape={current}
-                            scene={scene}
-                            api={api}
-                            hit={
-                                compactMusic ? (
-                                    <button
-                                        ref={hitRef}
-                                        type="button"
-                                        className="ani-island-hit"
-                                        data-island-expand=""
-                                        aria-label={`Now Playing, ${track0.title} by ${track0.artist}. Expand`}
-                                        onClick={expand}
-                                    />
-                                ) : null
-                            }
+                    {current === 'music-expanded' && (
+                        <div
+                            className="ani-island-scrim"
+                            data-island-scrim=""
+                            aria-hidden="true"
+                            onPointerDown={() => act('music')}
                         />
-                        <AnimatePresence initial={false} mode="popLayout">
-                            {current === 'split' && (
-                                <Bubble key="bubble" api={api} />
-                            )}
-                        </AnimatePresence>
-                    </div>
+                    )}
+                    <section
+                        className="ani-island-root"
+                        aria-label="Dynamic Island"
+                        data-island-root=""
+                    >
+                        <div
+                            ref={(element) => {
+                                surface.current.shadow = element
+                            }}
+                            className="ani-island-shadow"
+                            style={{
+                                width: screenWidth
+                                    ? expandedWidth(screenWidth)
+                                    : 0,
+                            }}
+                        />
+                        <svg
+                            ref={(element) => {
+                                surface.current.svg = element
+                            }}
+                            className="ani-island-svg"
+                            aria-hidden="true"
+                            data-island-shape=""
+                        >
+                            <path ref={pathRef('pill')} data-island-pill="" />
+                            <path
+                                ref={pathRef('bubble')}
+                                data-island-bubble=""
+                            />
+                            <path ref={pathRef('neck')} data-island-neck="" />
+                        </svg>
+                        <div
+                            ref={(element) => {
+                                surface.current.content = element
+                            }}
+                            className="ani-island-content"
+                        >
+                            {[...rendered.current.values()].map((layer) => {
+                                const shown = shownKeys.current.has(layer.key)
+                                return (
+                                    <div
+                                        key={layer.key}
+                                        ref={(element) => {
+                                            if (element)
+                                                elements.current.set(
+                                                    layer.key,
+                                                    element
+                                                )
+                                            else
+                                                elements.current.delete(
+                                                    layer.key
+                                                )
+                                        }}
+                                        className="ani-island-layer"
+                                        data-layer={layer.key}
+                                        aria-hidden={shown ? undefined : true}
+                                        inert={shown ? undefined : true}
+                                    >
+                                        {layer.render()}
+                                    </div>
+                                )
+                            })}
+                        </div>
+                        <div className="ani-island-sensor" aria-hidden="true" />
+                        <button
+                            ref={hitRef}
+                            type="button"
+                            className="ani-island-hit"
+                            data-island-hit=""
+                            hidden={presentation === 'expanded'}
+                            aria-hidden={current === 'idle' ? true : undefined}
+                            tabIndex={current === 'idle' ? -1 : undefined}
+                            aria-expanded={expandable ? false : undefined}
+                            aria-label={hitLabel(current, track0)}
+                            onClick={() => {
+                                if (latest.current.current === 'music')
+                                    expandMusic()
+                            }}
+                        />
+                        <button
+                            ref={bubbleRef}
+                            type="button"
+                            className="ani-island-hit"
+                            data-island-bubble-hit=""
+                            hidden={current !== 'split'}
+                            aria-expanded={false}
+                            aria-label={`Now Playing, ${track0.title}. Expand`}
+                            onClick={() => {
+                                if (latest.current.current === 'split')
+                                    expandMusic()
+                            }}
+                        />
+                        <p className="ani-ios-sr" aria-live="polite">
+                            {current === 'idle' ? '' : LABELS[current]}
+                        </p>
+                    </section>
                     <section
                         className="ani-island-panel"
                         aria-label="Live Activities"
@@ -898,7 +701,15 @@ export function IosDynamicIsland({
                                     className="ani-island-row"
                                     data-island-control={row.id}
                                     aria-pressed={controlOf(current) === row.id}
-                                    onClick={() => act(row.id)}
+                                    onClick={() => {
+                                        // A selected row keeps its activity (an active call is not re-rung).
+                                        if (
+                                            controlOf(
+                                                latest.current.current
+                                            ) !== row.id
+                                        )
+                                            act(row.id)
+                                    }}
                                 >
                                     <b style={{ background: row.tint }}>
                                         <Glyph name={row.glyph} size={17} />
@@ -909,46 +720,374 @@ export function IosDynamicIsland({
                             ))}
                         </div>
                     </section>
-                    {current === 'music-expanded' && (
-                        <div
-                            className="ani-island-scrim"
-                            data-island-scrim=""
-                            aria-hidden="true"
-                            onPointerDown={() => act('music')}
-                        />
-                    )}
                 </div>
             </IosDevice>
-        </LayoutGroup>
+        </>
     )
 }
 
-/** The persistent shape: one element, real CSS size/radius per activity. */
-function IslandPill({
-    shape,
-    scene,
-    api,
-    hit,
+function hitLabel(
+    activity: IosDynamicIslandActivity,
+    track: (typeof TRACKS)[number]
+): string {
+    switch (activity) {
+        case 'music':
+            return `Now Playing, ${track.title} by ${track.artist}. Expand`
+        case 'timer':
+        case 'split':
+            return 'Timer'
+        case 'call-active':
+            return 'Call in progress'
+        default:
+            return 'Dynamic Island'
+    }
+}
+
+interface LayerContext {
+    readonly track: number
+    readonly playing: boolean
+    readonly now: number
+    readonly clock: ReturnType<typeof clockOf>
+    readonly timerAnchor: number
+    readonly callAnchor: number
+    readonly playback: Playback
+    readonly screenWidth: number
+    readonly togglePlaying: () => void
+    readonly step: (delta: number) => void
+    readonly decline: () => void
+    readonly accept: () => void
+}
+
+/** The layers an activity shows; a track change is a new music layer (a crossfade). */
+function layersFor(
+    activity: IosDynamicIslandActivity,
+    ctx: LayerContext
+): LayerSpec[] {
+    const t = TRACKS[ctx.track]!
+    const timerCompact = (kind: LayerKind): LayerSpec => ({
+        key: `timer.${kind}`,
+        kind,
+        render: () => (
+            <>
+                <span
+                    className="ani-island-slot ani-island-glyph"
+                    data-slot="leading"
+                    data-w="23"
+                    data-h="23"
+                    style={{ color: '#ff9f0a' }}
+                >
+                    <Glyph name="timer" size={21} />
+                </span>
+                <span
+                    className="ani-island-slot"
+                    data-slot="trailing"
+                    data-w="42"
+                    data-h="22"
+                >
+                    <TimerText anchor={ctx.timerAnchor} clock={ctx.clock} />
+                </span>
+            </>
+        ),
+    })
+    const musicSmall = (kind: LayerKind): LayerSpec => ({
+        key: `music.${kind}.${ctx.track}`,
+        kind,
+        render: () => (
+            <>
+                <span
+                    className="ani-island-slot"
+                    data-slot="leading"
+                    data-w="23"
+                    data-h="23"
+                >
+                    <span
+                        className="ani-island-art"
+                        style={{ background: t.art }}
+                    />
+                </span>
+                <span
+                    className="ani-island-slot"
+                    data-slot="trailing"
+                    data-w="18"
+                    data-h="18"
+                >
+                    <Equalizer tint={t.tint} now={ctx.now} />
+                </span>
+            </>
+        ),
+    })
+    switch (activity) {
+        case 'idle':
+            return []
+        case 'timer':
+            return [timerCompact('compact')]
+        case 'music':
+            return [musicSmall('compact')]
+        case 'split':
+            return [timerCompact('attached'), musicSmall('bubble')]
+        case 'call-active':
+            return [
+                {
+                    key: 'call.compact',
+                    kind: 'compact',
+                    render: () => (
+                        <>
+                            <span
+                                className="ani-island-slot"
+                                data-slot="leading"
+                                data-w="68"
+                                data-h="22"
+                                style={{ gap: 6, color: '#30d158' }}
+                            >
+                                <Glyph name="phone" size={17} />
+                                <CallText
+                                    anchor={ctx.callAnchor}
+                                    clock={ctx.clock}
+                                />
+                            </span>
+                            <span
+                                className="ani-island-slot"
+                                data-slot="trailing"
+                                data-w="27"
+                                data-h="16"
+                            >
+                                <Waveform />
+                            </span>
+                        </>
+                    ),
+                },
+            ]
+        case 'call': {
+            const leadWidth = Math.max(
+                0,
+                expandedWidth(ctx.screenWidth) -
+                    M.expanded.padding.side -
+                    M.expanded.padding.trailing -
+                    104 -
+                    M.expanded.regionGap
+            )
+            return [
+                {
+                    key: 'call.expanded',
+                    kind: 'expanded',
+                    render: () => (
+                        <>
+                            <span
+                                className="ani-island-slot ani-island-lead"
+                                data-slot="leading"
+                                data-w={String(leadWidth)}
+                                data-h="52"
+                                style={{ width: leadWidth }}
+                            >
+                                <span className="ani-island-avatar">MC</span>
+                                <span className="ani-island-meta">
+                                    <span>mobile</span>
+                                    <strong>Maya Chen</strong>
+                                </span>
+                            </span>
+                            <span
+                                className="ani-island-slot ani-island-actions"
+                                data-slot="trailing"
+                                data-w="104"
+                                data-h="46"
+                            >
+                                <button
+                                    type="button"
+                                    className="ani-island-round"
+                                    data-kind="decline"
+                                    data-island-control="decline"
+                                    aria-label="Decline"
+                                    onClick={ctx.decline}
+                                >
+                                    <Glyph
+                                        name="phone"
+                                        size={20}
+                                        style={{ transform: 'rotate(135deg)' }}
+                                    />
+                                </button>
+                                <button
+                                    type="button"
+                                    className="ani-island-round"
+                                    data-kind="accept"
+                                    data-island-control="accept"
+                                    aria-label="Accept"
+                                    onClick={ctx.accept}
+                                >
+                                    <Glyph name="phone" size={20} />
+                                </button>
+                            </span>
+                        </>
+                    ),
+                },
+            ]
+        }
+        case 'music-expanded': {
+            const width = Math.max(0, expandedBottomWidth(ctx.screenWidth))
+            const leadWidth = Math.max(
+                0,
+                expandedWidth(ctx.screenWidth) -
+                    M.expanded.padding.side -
+                    M.expanded.padding.trailing -
+                    26 -
+                    M.expanded.regionGap
+            )
+            return [
+                {
+                    key: `music.expanded.${ctx.track}`,
+                    kind: 'expanded',
+                    render: () => (
+                        <>
+                            <span
+                                className="ani-island-slot ani-island-lead"
+                                data-slot="leading"
+                                data-w={String(leadWidth)}
+                                data-h="52"
+                                style={{ width: leadWidth }}
+                            >
+                                <span
+                                    className="ani-island-big-art"
+                                    style={{ background: t.art }}
+                                />
+                                <span className="ani-island-meta">
+                                    <strong>{t.title}</strong>
+                                    <span>{t.artist}</span>
+                                </span>
+                            </span>
+                            <span
+                                className="ani-island-slot"
+                                data-slot="trailing"
+                                data-w="26"
+                                data-h="52"
+                                style={{
+                                    width: 26,
+                                    height: 52,
+                                    justifyContent: 'center',
+                                }}
+                            >
+                                <Equalizer tint={t.tint} now={ctx.now} />
+                            </span>
+                            <span
+                                className="ani-island-slot ani-island-bottom"
+                                data-slot="bottom"
+                                data-w={String(width)}
+                                data-h="72"
+                                style={{ width }}
+                            >
+                                <MusicProgress
+                                    playback={ctx.playback}
+                                    length={t.length}
+                                    track={ctx.track}
+                                    clock={ctx.clock}
+                                />
+                                <span className="ani-island-controls">
+                                    <button
+                                        type="button"
+                                        className="ani-island-ctl"
+                                        data-island-control="previous"
+                                        aria-label="Previous track"
+                                        onClick={() => ctx.step(-1)}
+                                    >
+                                        <Glyph name="backward" size={24} />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="ani-island-ctl"
+                                        data-island-control="play"
+                                        aria-label={
+                                            ctx.playing ? 'Pause' : 'Play'
+                                        }
+                                        onClick={ctx.togglePlaying}
+                                    >
+                                        <Glyph
+                                            name={
+                                                ctx.playing ? 'pause' : 'play'
+                                            }
+                                            size={26}
+                                        />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="ani-island-ctl"
+                                        data-island-control="next"
+                                        aria-label="Next track"
+                                        onClick={() => ctx.step(1)}
+                                    >
+                                        <Glyph name="forward" size={24} />
+                                    </button>
+                                </span>
+                            </span>
+                        </>
+                    ),
+                },
+            ]
+        }
+    }
+}
+
+function TimerText({
+    anchor,
+    clock,
 }: {
-    shape: IosDynamicIslandActivity
-    scene: SceneName | null
-    api: SceneApi
-    hit: ReactNode
+    anchor: number
+    clock: ReturnType<typeof clockOf>
 }) {
-    const ref = useLayout<HTMLDivElement>({ layout: true, radius: true })
+    useSecond()
+    const left = Math.max(
+        0,
+        TIMER_SECONDS - Math.floor((clock.now() - anchor) / 1000)
+    )
     return (
-        <div
-            ref={ref}
-            className="ani-island-pill"
-            data-island-pill=""
-            data-shape={shape}
+        <span
+            className="ani-island-time"
+            data-tone="timer"
+            role="timer"
+            aria-label={`Timer, ${formatTime(left)} remaining`}
         >
-            {hit}
-            <div className="ani-island-layer">
-                <AnimatePresence initial={false}>
-                    {scene && <Scene key={scene} name={scene} api={api} />}
-                </AnimatePresence>
-            </div>
-        </div>
+            <IslandNumber value={formatTime(left)} clock={clock} />
+        </span>
+    )
+}
+
+function CallText({
+    anchor,
+    clock,
+}: {
+    anchor: number
+    clock: ReturnType<typeof clockOf>
+}) {
+    useSecond()
+    return (
+        <span className="ani-island-time" data-tone="call">
+            <IslandNumber
+                value={formatTime((clock.now() - anchor) / 1000)}
+                clock={clock}
+            />
+        </span>
+    )
+}
+
+function MusicProgress({
+    playback,
+    length,
+    track,
+    clock,
+}: {
+    playback: Playback
+    length: number
+    track: number
+    clock: ReturnType<typeof clockOf>
+}) {
+    useSecond()
+    const position = playback.position(length)
+    return (
+        <span className="ani-island-progress">
+            <time>{formatTime(position)}</time>
+            <IslandProgress
+                value={position / length}
+                reset={track}
+                clock={clock}
+            />
+            <time>-{formatTime(length - position)}</time>
+        </span>
     )
 }

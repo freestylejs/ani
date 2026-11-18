@@ -33,6 +33,8 @@ import { IosPointer } from '../../../packages/web/src/components/ios/ios_pointer
 import { IosSlider } from '../../../packages/web/src/components/ios/ios_slider'
 import { IosSwipeActions } from '../../../packages/web/src/components/ios/ios_swipe_actions'
 import { IosViewAppStore } from '../../../packages/web/src/components/ios/ios_view_app_store'
+import { ISLAND_MOTION } from '../../../packages/web/src/components/ios/island/island_tables'
+import { physicalSpring } from '../../../packages/web/src/components/ios/island/spring_channel'
 import {
     IOS_EXAMPLES,
     type IosExampleId,
@@ -655,22 +657,119 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
     },
     'dynamic-island': {
         root: '[data-ios-island]',
-        probe: 'click the Timer row ([data-island-control="timer"])',
+        probe: 'click the Timer row, then Now Playing and its island (expand), then Escape (collapse)',
         assertion:
-            'data-activity="timer"; the pill runs from 126 px to 216 px on the manual clock',
+            'the outline grows from the sensor and lands on the hit area; every frame shows some content (no empty island); the outline height moves at most 6 px per 120 Hz frame through expand and collapse (no corner/height pop); blur is `none` at rest; the status bar is hidden under the open island and back after it closes',
         render: (clock) =>
             h(IosDynamicIsland, { clock, onActivityChange: noop }),
         async run(scene, mc) {
             const pill = q(scene, '[data-island-pill]')
+            const hit = q(scene, '[data-island-hit]')
+            const status = q(
+                scene.closest('.ani-ios-device-screen') ?? scene,
+                '.ani-ios-statusbar'
+            )
+            const idle = rect(pill).w
+            const slots = () => [
+                ...scene.querySelectorAll<HTMLElement>(
+                    '[data-layer] [data-slot]'
+                ),
+            ]
+            const shown = () =>
+                Math.max(
+                    0,
+                    ...slots().map((el) => Number(getComputedStyle(el).opacity))
+                )
+            const atRest = (label: string) => {
+                for (const el of slots()) {
+                    const filter = getComputedStyle(el).filter
+                    if (filter !== 'none')
+                        throw new Error(
+                            `${label}: a slot draws filter ${filter} at rest`
+                        )
+                }
+            }
             await act(() => q(scene, '[data-island-control="timer"]').click())
             expectState(
                 q(scene, '[data-ios-island]').getAttribute('data-activity'),
                 'timer',
                 'data-activity'
             )
-            const widths = await sample(mc, 120, () => rect(pill).w)
-            expectNear(widths.at(-1)!, 216, 0.5, 'pill width')
-            return expectAnimated(widths, 'pill width')
+            const widths = await sample(mc, 150, () => rect(pill).w)
+            if (!(widths.at(-1)! > idle + 40))
+                throw new Error(
+                    `compact width ${widths.at(-1)} not wider than idle ${idle}`
+                )
+            expectNear(
+                widths.at(-1)!,
+                rect(hit).w,
+                0.6,
+                'outline vs hit area width'
+            )
+            atRest('timer')
+            // timer -> music: the content changes, never an empty island
+            await act(() => q(scene, '[data-island-control="music"]').click())
+            const visible = await sample(mc, 90, shown)
+            if (Math.min(...visible) < 0.05)
+                throw new Error(
+                    `an empty island frame: min shown opacity ${Math.min(...visible).toFixed(3)}`
+                )
+            await sample(mc, 60, () => 0)
+            // expand and collapse: the outline height never jumps
+            await act(() =>
+                q<HTMLButtonElement>(scene, '[data-island-hit]').click()
+            )
+            expectState(
+                q(scene, '[data-ios-island]').getAttribute('data-activity'),
+                'music-expanded',
+                'after tap'
+            )
+            const opening = await sample(mc, 150, () => rect(pill).h)
+            if (Number(getComputedStyle(status).opacity) > 0.02)
+                throw new Error('the status bar shows under the open island')
+            atRest('expanded')
+            await act(() =>
+                key(q(scene, '[data-island-control="play"]'), 'Escape')
+            )
+            expectState(
+                q(scene, '[data-ios-island]').getAttribute('data-activity'),
+                'music',
+                'after Escape'
+            )
+            const closing = await sample(mc, 150, () => rect(pill).h)
+            // The largest step the fitted height spring makes in one frame (+25 %):
+            // a corner or height pop on the way is a step of the whole span.
+            const span = Math.max(...opening) - Math.min(...opening)
+            const steepest = (config: {
+                response: number
+                dampingFraction: number
+            }) => {
+                const s = physicalSpring(config)
+                let v = 0
+                for (let t = 0; t <= 1; t += 0.001)
+                    v = Math.max(v, Math.abs(s.velocity(t, span, 0)))
+                return v
+            }
+            const bound =
+                Math.max(
+                    steepest(ISLAND_MOTION.body.expand),
+                    steepest(ISLAND_MOTION.body.collapse)
+                ) *
+                    (FRAME_MS / 1000) *
+                    1.25 +
+                0.5
+            const heights = [...opening, ...closing]
+            for (let i = 1; i < heights.length; i++)
+                if (Math.abs(heights[i]! - heights[i - 1]!) > bound)
+                    throw new Error(
+                        `outline height jumped ${heights[i - 1]!.toFixed(1)} -> ${heights[i]!.toFixed(1)} at frame ${i} (bound ${bound.toFixed(1)} px)`
+                    )
+            if (!(Math.max(...opening) > 80))
+                throw new Error(`expanded height ${Math.max(...opening)}`)
+            if (Number(getComputedStyle(status).opacity) < 0.98)
+                throw new Error('the status bar did not come back')
+            atRest('collapsed')
+            return `${expectAnimated(widths, 'compact width')}; ${expectAnimated(closing, 'collapse height')}`
         },
     },
 }

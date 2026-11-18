@@ -133,10 +133,10 @@ export const IOS_EXAMPLES = [
         id: 'dynamic-island',
         name: 'Dynamic Island',
         subtitle: 'One shape, many lives.',
-        mode: 'Size morph · presence',
+        mode: 'Spring channels · continuous shape',
         light: false,
         version: null,
-        hint: 'Pick a Live Activity and switch before the morph settles. Tap or long-press Now Playing to expand it; Escape or tap outside collapses it.',
+        hint: 'Pick a Live Activity and switch before the morph settles. Press the island: it swells under your finger. Tap Now Playing to expand it, or hold it (it opens even if you lift early); Escape or a press outside collapses it. Timer + Music splits off a capsule; hold the capsule to open the music.',
     },
 ] as const
 const STUDY_COUNT =
