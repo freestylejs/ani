@@ -2009,9 +2009,6 @@ export async function T13(): Promise<string> {
 
 /* ───────────────────── CP4 trial regressions ───────────────────── */
 
-const sleep = (ms: number) =>
-    new Promise<void>((resolve) => setTimeout(resolve, ms))
-
 function at(o: OBox, x: number, y: number, w: number, h: number): OBox {
     return { x: o.x + x, y: o.y + y, w, h }
 }
@@ -2632,7 +2629,9 @@ export async function J20(): Promise<string> {
         g.group.capture()
         removeA()
         a.remove()
-        await sleep(60)
+        // retention is retain seconds of the group clock (§5.8, G-1), not
+        // of wall time: four frames (64 ms) of it pass retain 0.02 s
+        await frames(g.mc, 4, noCheck)
         const b = node(
             g.root,
             'left: 400px; top: 0; width: 40px; height: 40px;'
