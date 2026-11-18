@@ -184,12 +184,15 @@ export const pageOptions = {
 }
 export const knownFailures: Record<string, string> = {}
 const NO_NATIVE_PAN =
-    "Playwright's WebKit has no touch drag (touchscreen.tap only): synthetic pointer events do not scroll natively, so the article's scroll handoff needs CDP touch"
+    "Playwright's WebKit has no trusted touch drag (touchscreen.tap only): this row's 0-pointercancel observation needs the browser's own touch delivery, which synthetic events cannot stand in for"
 /**
  * The article's hold, pull and catches are the sheet-list binding's
- * JavaScript (its Pan, its allocation, its own `scrollTop` writes), so
- * WebKit runs them on synthetic pointer events (captured on the dialog, the
- * Pan's element). Only the native scroll handoff needs a real touch.
+ * JavaScript (an axis-free Pan under `touch-action:none`, its allocation,
+ * its own `scrollTop` writes), so WebKit runs them on synthetic pointer
+ * events (captured on the dialog, the Pan's element). StoreScrollThenPull
+ * adds what only a trusted touch shows: that the browser delivers the whole
+ * scroll-then-pull drag to the page and never fires a pointercancel of its
+ * own. That observation, not the allocation, is what WebKit cannot run here.
  */
 export const engineSkips = {
     StoreScrollThenPull: { webkit: NO_NATIVE_PAN, firefox: NO_NATIVE_PAN },
