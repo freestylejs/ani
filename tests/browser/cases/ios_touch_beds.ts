@@ -50,6 +50,17 @@
 // - MapsJoinList     at large a finger scrolls the list; a second joins and
 //                    lifts: the list follows each step (± 1 px), the sheet
 //                    never moves nor lands, and the last lift ends it.
+// Mail (P7 N4, UIKit swipe actions on every row):
+// - MailSwipeFollow  a slow drag left: 1:1 (± 0.5 px) after the slop, the
+//                    reveal shared evenly by the three actions (± 1 px);
+//                    lifted still past half it rests open; no focus ring.
+// - MailSwipeFromActions  an open row dragged back from its Flag action
+//                    follows 1:1 and closes; Flag is not activated.
+// - MailSwipeFullTrash  past the arming point (60 % of the width, and 3/4 of
+//                    an action past the open width) Trash covers the reveal; the
+//                    flick carries the content off with its velocity, the
+//                    row leaves and the next takes its place; Undo shows.
+// - MailOneOpen      a touch on another row closes the open one.
 // Notifications (P7 N2, the Lock Screen stack in its expanded list):
 // - NotificationsSwipe  a slow drag left: no slop jump (the first drawn step
 //                    is at most one finger step), then every step moves the
@@ -72,6 +83,7 @@ import { createRoot } from 'react-dom/client'
 import { HOLD_OFFSET_QUANTUM } from '../../../packages/layout/src/dom'
 // @ts-expect-error -- bundle.ts loads `.css` as text; tsc has no declaration for it
 import LAB_CSS from '../../../packages/web/src/app/ios/style.css'
+import { IosMailInbox } from '../../../packages/web/src/components/ios/ios_mail_inbox'
 import { IosMapsSheet } from '../../../packages/web/src/components/ios/ios_maps_sheet'
 import { IosNotificationsStack } from '../../../packages/web/src/components/ios/ios_notifications_stack'
 import {
@@ -114,6 +126,10 @@ export const pageOptions = {
     MapsDragAgain: VIEW,
     MapsJoinSheet: VIEW,
     MapsJoinList: VIEW,
+    MailSwipeFollow: VIEW,
+    MailSwipeFromActions: VIEW,
+    MailSwipeFullTrash: VIEW,
+    MailOneOpen: VIEW,
     NotificationsSwipe: VIEW,
     NotificationsFlick: VIEW,
     NotificationsScroll: VIEW,
@@ -1097,6 +1113,221 @@ export const MapsJoinList = () => {
         return `${s.driver.label}: list +${travelled.toFixed(0)} px with a second finger joining and lifting, each step within ${worst.toFixed(2)} px, the sheet still, no landing`
     })
 }
+
+/* ─────────────────────────────── Mail ─────────────────────────────── */
+
+const mail = (clock: Clock): ReactNode => h(IosMailInbox, { clock })
+
+interface SwipeRow {
+    readonly row: HTMLElement
+    readonly root: HTMLElement
+    readonly content: HTMLElement
+    readonly driver: Driver
+    /** The content's drawn offset from the row (px). */
+    x(): number
+    /** The trailing actions' drawn left edges, from the content outward. */
+    starts(): number[]
+}
+
+function swipeRow(bed: Scene, id: string): SwipeRow {
+    const row = q(bed.scene, `[data-mail-row="${id}"]`)
+    const root = q(row, '[data-swipe-root]')
+    const content = q(root, '[data-swipe-surface]')
+    return {
+        row,
+        root,
+        content,
+        driver: driverOn(root),
+        x: () => rect(content).x - rect(root).x,
+        starts: () =>
+            [
+                ...root.querySelectorAll<HTMLElement>(
+                    '[data-side="right"] [data-swipe-action]'
+                ),
+            ].map((button) => rect(button).x - rect(root).x),
+    }
+}
+
+/** Drags a row by `dx` per step from `from`, a frame per step; returns the worst step error. */
+async function swipeSteps(
+    s: SwipeRow,
+    bed: Scene,
+    from: Point,
+    dx: number,
+    count: number
+): Promise<{ worst: number; at: Point }> {
+    let x = from.x
+    await step(s.driver, 'start', [{ id: 1, x, y: from.y }])
+    // past the slop: the Pan begins and absorbs it
+    x += Math.sign(dx) * 12
+    await step(s.driver, 'move', [{ id: 1, x, y: from.y }])
+    await frame(bed.mc)
+    let last = s.x()
+    let worst = 0
+    for (let i = 0; i < count; i++) {
+        x += dx
+        await step(s.driver, 'move', [{ id: 1, x, y: from.y }])
+        await frame(bed.mc)
+        const now = s.x()
+        worst = Math.max(worst, Math.abs(now - last - dx))
+        last = now
+    }
+    return { worst, at: { x, y: from.y } }
+}
+
+/** A focus the bed draws after a touch (iOS draws none). */
+function ringAfterTouch(bed: Scene): string | null {
+    const focused = document.activeElement
+    if (!(focused instanceof HTMLElement) || !bed.scene.contains(focused))
+        return null
+    return getComputedStyle(focused).outlineStyle === 'none'
+        ? null
+        : (focused.dataset.swipeAction ?? focused.className)
+}
+
+export const MailSwipeFollow = () =>
+    withBed('mail', mail, async (bed) => {
+        const s = swipeRow(bed, 'maya')
+        const page = watchPage()
+        const box = rect(s.root)
+        const width = box.w
+        const { worst } = await swipeSteps(
+            s,
+            bed,
+            { x: box.x + box.w - 40, y: box.y + box.h / 2 },
+            -8,
+            18
+        )
+        // the reveal is shared evenly among the three actions
+        const reveal = -s.x()
+        const starts = s.starts()
+        starts.forEach((start, i) =>
+            near(start, width - reveal + (i * reveal) / 3, 1, `action ${i}`)
+        )
+        // lifted still, past half the open width: it rests open
+        await wait(150)
+        await step(s.driver, 'end', [])
+        await frames(bed.mc, 60)
+        page.stop()
+        near(s.x(), -3 * 74, 0.5, 'rests open')
+        if (worst > 0.5)
+            throw new Error(`a step differed from the finger by ${worst} px`)
+        if (page.cancels !== 0) throw new Error(`${page.cancels} pointercancel`)
+        near(page.scrolled(), 0, 0, 'page scroll')
+        const ring = ringAfterTouch(bed)
+        if (ring) throw new Error(`a focus ring after the touch on ${ring}`)
+        return `${s.driver.label}: 1:1 within ${worst.toFixed(2)} px, the reveal shared evenly (±1 px), lifted still it rests open at -222; no ring, 0 pointercancel`
+    })
+
+export const MailSwipeFromActions = () =>
+    withBed('mail', mail, async (bed) => {
+        // a row in view (the toolbar covers the lower ones)
+        const s = swipeRow(bed, 'northwind')
+        const box = rect(s.root)
+        await swipeSteps(
+            s,
+            bed,
+            { x: box.x + box.w - 40, y: box.y + box.h / 2 },
+            -10,
+            20
+        )
+        await wait(150)
+        await step(s.driver, 'end', [])
+        await frames(bed.mc, 60)
+        near(s.x(), -3 * 74, 0.5, 'open')
+        // a touch that lands on Flag drags the row back: 1:1, then closed,
+        // and Flag is not activated
+        // each action is drawn as wide as the row from its slot outward (the
+        // outer ones over it): its visible slot is the first 74 px
+        const button = rect(q(s.root, '[data-swipe-action="flag"]'))
+        const flag = { x: button.x + 37, y: button.y + button.h / 2 }
+        if (
+            document
+                .elementFromPoint(flag.x, flag.y)
+                ?.closest('[data-swipe-action]')
+                ?.getAttribute('data-swipe-action') !== 'flag'
+        )
+            throw new Error('the touch point is not on Flag')
+        // 12 + 120 px back: a still lift short of half the open width closes
+        const { worst } = await swipeSteps(s, bed, flag, 12, 10)
+        const dragged = s.x()
+        await step(s.driver, 'end', [])
+        await frames(bed.mc, 60)
+        if (worst > 0.5)
+            throw new Error(
+                `a step differed from the finger by ${worst} px (dragged to ${dragged})`
+            )
+        near(s.x(), 0, 0.5, 'closed')
+        if (q(s.row, '.ani-ios-mailrow').hasAttribute('data-flagged'))
+            throw new Error('the drag activated Flag')
+        return `${s.driver.label}: a drag from the Flag action moves the row 1:1 (within ${worst.toFixed(2)} px) and closes it; Flag not activated`
+    })
+
+export const MailSwipeFullTrash = () =>
+    withBed('mail', mail, async (bed) => {
+        const s = swipeRow(bed, 'maya')
+        const next = q(bed.scene, '[data-mail-row="daniel"]')
+        const slot = rect(s.row).y
+        const box = rect(s.root)
+        const from = { x: box.x + box.w - 20, y: box.y + box.h / 2 }
+        const { at } = await swipeSteps(s, bed, from, -20, 15)
+        await frames(bed.mc, 20)
+        // armed (past 60 % and past the open width): Trash covers the reveal
+        const reveal = -s.x()
+        if (!(reveal > 3 * 74 + 56)) throw new Error(`reveal ${reveal}`)
+        const trash = q(s.root, '[data-swipe-action="trash"]')
+        near(
+            rect(trash).x - box.x,
+            box.w - reveal,
+            1,
+            'Trash covers the reveal'
+        )
+        // a flick lift: the content carries on with the finger's velocity
+        await flick(
+            s.driver,
+            [1, 2, 3, 4].map((i) => [{ id: 1, x: at.x - 10 * i, y: at.y }]),
+            8
+        )
+        const lifted = s.x()
+        await frame(bed.mc)
+        if (!(s.x() < lifted - 1))
+            throw new Error(
+                `the content stopped at the lift (${lifted} → ${s.x()})`
+            )
+        await frames(bed.mc, 120)
+        if (bed.scene.querySelector('[data-mail-row="maya"]'))
+            throw new Error('the trashed row is still mounted')
+        near(rect(next).y, slot, 0.5, 'the next row in its place')
+        q(bed.scene, '[data-mail-undo]')
+        return `${s.driver.label}: armed, Trash covers the reveal (±1 px); the flick carries the content off the row, the row leaves, the next one takes its place, Undo shows`
+    })
+
+export const MailOneOpen = () =>
+    withBed('mail', mail, async (bed) => {
+        const a = swipeRow(bed, 'maya')
+        const box = rect(a.root)
+        await swipeSteps(
+            a,
+            bed,
+            { x: box.x + box.w - 40, y: box.y + box.h / 2 },
+            -10,
+            20
+        )
+        await wait(150)
+        await step(a.driver, 'end', [])
+        await frames(bed.mc, 60)
+        near(a.x(), -3 * 74, 0.5, 'maya open')
+        // a touch on another row closes the open one
+        const b = swipeRow(bed, 'daniel')
+        const other = centre(rect(b.content))
+        await step(b.driver, 'start', [{ id: 1, ...other }])
+        await frame(bed.mc)
+        await step(b.driver, 'end', [])
+        await frames(bed.mc, 60)
+        near(a.x(), 0, 0.5, 'maya closed')
+        near(b.x(), 0, 0.5, 'daniel at rest')
+        return `${a.driver.label}: a touch on another row closes the open one`
+    })
 
 /* ─────────────────────────────── Notifications ─────────────────────────────── */
 

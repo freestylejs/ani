@@ -140,6 +140,7 @@ export type GlyphName =
     | 'plus'
     | 'xmark'
     | 'airpods'
+    | 'filter'
 
 const GLYPHS: Record<GlyphName, string> = {
     'chevron-left': 'M15 4 7 12l8 8',
@@ -169,6 +170,7 @@ const GLYPHS: Record<GlyphName, string> = {
     archive: 'M3.5 4.5h17v4h-17zM5 8.5v11h14v-11M10 12.5h4',
     envelope: 'M3.5 5.5h17v13h-17zM3.5 6l8.5 7 8.5-7',
     bell: 'M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16Zm4 4a2 2 0 0 0 4 0',
+    filter: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM7.5 9.5h9M9.25 12.5h5.5M10.75 15.5h2.5',
     plus: 'M12 5v14M5 12h14',
     xmark: 'M6 6l12 12M18 6 6 18',
     airpods:

@@ -8,7 +8,7 @@ import {
     useLayout,
     usePresence,
 } from '@freestylejs/ani-react/layout'
-import { type MutableRefObject, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Glyph, IosDevice } from './device'
 import {
     IosMailRowContent,
@@ -16,6 +16,7 @@ import {
     IosSwipeActions,
 } from './ios_swipe_actions'
 import { BASE_CSS, type IosMotionProps, useCommitEffect } from './shared'
+import { SwipeGroup, SwipeGroupContext } from './swipe/swipe_group'
 
 export interface IosMailMessage {
     readonly id: string
@@ -150,13 +151,10 @@ const CSS = `${BASE_CSS}
 .ani-ios-mail-row{display:block;margin:0;padding:0}
 .ani-ios-mail .ani-ios-swipe{--swipe-bg:#fff;--swipe-ink:#000;--swipe-dim:#8e8e93;--swipe-sep:#c6c6c8;--swipe-accent:#007aff;--swipe-w:100%;--swipe-h:96px}
 .ani-ios-mail-row[data-exiting]{pointer-events:none}
-.ani-ios-mail-row[data-trashed] .ani-ios-swipe-surface{opacity:0;transition:opacity .14s}
-.ani-ios-mail-row[data-trashed] .ani-ios-swipe-actions[data-side="right"]{width:100%;transition:width .2s cubic-bezier(.3,.8,.4,1)}
-.ani-ios-mail-row[data-trashed] .ani-ios-swipe-actions[data-side="right"] button:not([data-swipe-action="trash"]){display:none}
 .ani-ios-mail-empty{padding:48px 24px;text-align:center;color:#8e8e93;font-size:17px}
 .ani-ios-mail-toolbar{position:absolute;z-index:20;left:0;right:0;bottom:0;height:84px;padding:10px 16px 0;display:grid;grid-template-columns:1fr auto 1fr;align-items:start;background:#f9f9f9e6;backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);border-top:.5px solid #c6c6c8}
 .ani-ios-mail-toolbar button{justify-self:start;height:30px;padding:0;border:0;background:none;color:#007aff;font-size:17px;letter-spacing:-.4px;cursor:pointer}
-.ani-ios-mail-toolbar button[aria-disabled="true"]{color:#c4c4c7;cursor:default}
+.ani-ios-mail-filter{justify-self:start;display:grid;place-items:center;height:30px;color:#007aff}
 .ani-ios-mail-status{text-align:center;font-size:11px;line-height:14px;color:#000}
 .ani-ios-mail-status span{display:block;color:#8e8e93}
 .ani-ios-mail-compose{justify-self:end;color:#007aff;display:grid;place-items:center;height:30px}
@@ -176,13 +174,11 @@ interface InboxState {
 function MailRow({
     message,
     clock,
-    trashed,
     onRead,
     onFlag,
     onTrash,
 }: {
     message: IosMailMessage
-    trashed: MutableRefObject<Set<string>>
     onRead: () => void
     onFlag: () => void
     onTrash: () => void
@@ -218,6 +214,7 @@ function MailRow({
             icon: 'trash',
             color: '#ff3b30',
             primary: true,
+            destructive: true,
         },
     ]
     const leaving = !presence.isPresent
@@ -228,13 +225,11 @@ function MailRow({
             className="ani-ios-mail-row"
             data-mail-row={message.id}
             data-exiting={leaving ? '' : undefined}
-            data-trashed={
-                leaving && trashed.current.has(message.id) ? '' : undefined
-            }
             inert={leaving}
         >
             <IosSwipeActions
                 {...(clock && { clock })}
+                disabled={leaving}
                 label={`${message.sender}, ${message.subject}, ${message.time}${unread ? ', unread' : ''}${flagged ? ', flagged' : ''}`}
                 leftActions={left}
                 rightActions={right}
@@ -294,7 +289,7 @@ export function IosMailInbox({
     const [query, setQuery] = useState('')
     const [announcement, setAnnouncement] = useState('')
     const root = useRef<HTMLDivElement | null>(null)
-    const trashed = useRef(new Set<string>())
+    const [group] = useState(() => new SwipeGroup())
     const focusAfter = useRef<string | null>(null)
     const needle = query.trim().toLowerCase()
     const visible = needle
@@ -335,7 +330,6 @@ export function IosMailInbox({
             row.contains(document.activeElement)
         )
             focusAfter.current = next.id
-        trashed.current.add(id)
         setAnnouncement('Message deleted. Undo is available.')
         setState((previous) => {
             const at = previous.rows.findIndex((message) => message.id === id)
@@ -350,7 +344,15 @@ export function IosMailInbox({
     const undo = () => {
         const last = state.deleted[state.deleted.length - 1]
         if (!last) return
-        trashed.current.delete(last.message.id)
+        // Undo leaves the toolbar when nothing is left to undo: its focus
+        // goes to the restored message
+        const undoButton = root.current?.querySelector('[data-mail-undo]')
+        if (
+            state.deleted.length === 1 &&
+            undoButton &&
+            document.activeElement === undoButton
+        )
+            focusAfter.current = last.message.id
         setAnnouncement('Message restored.')
         setState((previous) => {
             const entry = previous.deleted[previous.deleted.length - 1]
@@ -381,7 +383,11 @@ export function IosMailInbox({
                     data-ios-mail=""
                 >
                     <div className="ani-ios-mail-top" aria-hidden="true" />
-                    <div className="ani-ios-mail-scroll">
+                    <div
+                        className="ani-ios-mail-scroll"
+                        // the list scrolling closes the open row (UIKit)
+                        onScroll={() => group.closeAll()}
+                    >
                         <div className="ani-ios-mail-nav">
                             <span>
                                 <Glyph
@@ -406,48 +412,61 @@ export function IosMailInbox({
                                 }
                             />
                         </label>
-                        <ul className="ani-ios-mail-list" aria-label="Inbox">
-                            <AnimatePresence initial={false} mode="popLayout">
-                                {visible.map((message) => (
-                                    <MailRow
-                                        key={message.id}
-                                        message={message}
-                                        clock={clock}
-                                        trashed={trashed}
-                                        onRead={() =>
-                                            patch(message.id, {
-                                                unread: !message.unread,
-                                            })
-                                        }
-                                        onFlag={() =>
-                                            patch(message.id, {
-                                                flagged: !message.flagged,
-                                            })
-                                        }
-                                        onTrash={() => trash(message.id)}
-                                    />
-                                ))}
-                                {visible.length === 0 && (
-                                    <EmptyState
-                                        key="empty"
-                                        query={query}
-                                        clock={clock}
-                                    />
-                                )}
-                            </AnimatePresence>
-                        </ul>
+                        <SwipeGroupContext.Provider value={group}>
+                            <ul
+                                className="ani-ios-mail-list"
+                                aria-label="Inbox"
+                            >
+                                <AnimatePresence
+                                    initial={false}
+                                    mode="popLayout"
+                                >
+                                    {visible.map((message) => (
+                                        <MailRow
+                                            key={message.id}
+                                            message={message}
+                                            clock={clock}
+                                            onRead={() =>
+                                                patch(message.id, {
+                                                    unread: !message.unread,
+                                                })
+                                            }
+                                            onFlag={() =>
+                                                patch(message.id, {
+                                                    flagged: !message.flagged,
+                                                })
+                                            }
+                                            onTrash={() => trash(message.id)}
+                                        />
+                                    ))}
+                                    {visible.length === 0 && (
+                                        <EmptyState
+                                            key="empty"
+                                            query={query}
+                                            clock={clock}
+                                        />
+                                    )}
+                                </AnimatePresence>
+                            </ul>
+                        </SwipeGroupContext.Provider>
                     </div>
                     <div className="ani-ios-mail-toolbar">
-                        <button
-                            type="button"
-                            data-mail-undo=""
-                            aria-disabled={!canUndo}
-                            onClick={() => {
-                                if (canUndo) undo()
-                            }}
-                        >
-                            Undo
-                        </button>
+                        {canUndo ? (
+                            <button
+                                type="button"
+                                data-mail-undo=""
+                                onClick={undo}
+                            >
+                                Undo
+                            </button>
+                        ) : (
+                            <span
+                                className="ani-ios-mail-filter"
+                                aria-hidden="true"
+                            >
+                                <Glyph name="filter" size={22} />
+                            </span>
+                        )}
                         <div className="ani-ios-mail-status">
                             Updated Just Now
                             <span>{unreadCount} Unread</span>

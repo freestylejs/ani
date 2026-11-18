@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, type ReactNode } from 'react'
+import { act, type ReactNode, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../core/src/testing/index'
@@ -95,13 +95,10 @@ it('mail inbox toggles unread and flag from the swipe actions', async () => {
 it('trash removes rows through presence, survives a second quick delete, and undo restores order', async () => {
     const mc = createManualClock()
     await render(<IosMailInbox clock={mc.clock} />)
-    const undo = q('[data-mail-undo]')
-    expect(undo.getAttribute('aria-disabled')).toBe('true')
+    // Undo is in the toolbar only while something can be undone
+    expect(host.querySelector('[data-mail-undo]')).toBeNull()
     await click('[data-mail-row="daniel"] [data-swipe-action="trash"]')
     expect(q('[data-mail-row="daniel"]').hasAttribute('data-exiting')).toBe(
-        true
-    )
-    expect(q('[data-mail-row="daniel"]').hasAttribute('data-trashed')).toBe(
         true
     )
     await act(async () => mc.frames(2, 16))
@@ -115,7 +112,7 @@ it('trash removes rows through presence, survives a second quick delete, and und
         'lumen',
         'sofia',
     ])
-    expect(undo.getAttribute('aria-disabled')).toBe('false')
+    expect(host.querySelector('[data-mail-undo]')).not.toBeNull()
     await act(async () => mc.frames(120, 16))
     expect(rows()).toEqual([
         'maya',
@@ -140,7 +137,7 @@ it('trash removes rows through presence, survives a second quick delete, and und
         'lumen',
         'sofia',
     ])
-    expect(undo.getAttribute('aria-disabled')).toBe('true')
+    expect(host.querySelector('[data-mail-undo]')).toBeNull()
     expect(host.querySelectorAll('[data-mail-row][data-exiting]')).toHaveLength(
         0
     )
@@ -158,6 +155,67 @@ it('undo while the delete is still leaving brings the same row back', async () =
     expect(rows()).toHaveLength(8)
     expect(host.querySelectorAll('[data-mail-row="tom"]')).toHaveLength(1)
     expect(q('[data-mail-row="tom"]').hasAttribute('data-exiting')).toBe(false)
+    await render(null)
+    expect(mc.clock.size).toBe(0)
+})
+
+const key = (element: HTMLElement, name: string) =>
+    act(async () => {
+        element.dispatchEvent(
+            new KeyboardEvent('keydown', { key: name, bubbles: true })
+        )
+    })
+const offset = (row: string) =>
+    Number(
+        /translate3d\(([-\d.e]+)px/.exec(
+            q(`[data-mail-row="${row}"] [data-swipe-surface]`).style.transform
+        )?.[1] ?? Number.NaN
+    )
+
+it('under StrictMode the row still moves: its engine outlives the replayed effects (mutation: disposed-on-replay)', async () => {
+    const mc = createManualClock()
+    await render(
+        <StrictMode>
+            <IosSwipeActions clock={mc.clock} />
+        </StrictMode>
+    )
+    await key(q('[data-swipe-surface]'), 'ArrowLeft')
+    await act(async () => mc.frames(60, 16))
+    expect(q('[data-swipe-root]').dataset.open).toBe('right')
+    await render(null)
+    expect(mc.clock.size).toBe(0)
+})
+
+it('one row of the inbox is open at a time, and the list scrolling closes it', async () => {
+    const mc = createManualClock()
+    await render(<IosMailInbox clock={mc.clock} />)
+    await key(q('[data-mail-row="maya"] [data-swipe-surface]'), 'ArrowLeft')
+    await act(async () => mc.frames(60, 16))
+    expect(offset('maya')).toBeLessThan(-100)
+    await key(q('[data-mail-row="daniel"] [data-swipe-surface]'), 'ArrowRight')
+    await act(async () => mc.frames(60, 16))
+    expect(offset('maya')).toBeCloseTo(0, 1)
+    expect(offset('daniel')).toBeGreaterThan(50)
+    await act(async () => {
+        q('.ani-ios-mail-scroll').dispatchEvent(new Event('scroll'))
+    })
+    await act(async () => mc.frames(60, 16))
+    expect(offset('daniel')).toBeCloseTo(0, 1)
+})
+
+it('a trashed row leaves with its content off the row; undone, it comes back at rest (mutation: undone-row-stays-off)', async () => {
+    const mc = createManualClock()
+    await render(<IosMailInbox clock={mc.clock} />)
+    await key(q('[data-mail-row="tom"] [data-swipe-surface]'), 'ArrowLeft')
+    await act(async () => mc.frames(60, 16))
+    await click('[data-mail-row="tom"] [data-swipe-action="trash"]')
+    await act(async () => mc.frames(4, 16))
+    // the content heads off the row (destructive), it does not return
+    expect(offset('tom')).toBeLessThan(-230)
+    await click('[data-mail-undo]')
+    await act(async () => mc.frames(120, 16))
+    expect(q('[data-mail-row="tom"]').hasAttribute('data-exiting')).toBe(false)
+    expect(offset('tom')).toBeCloseTo(0, 1)
     await render(null)
     expect(mc.clock.size).toBe(0)
 })

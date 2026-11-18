@@ -675,7 +675,7 @@ it('recatching in the release batch invalidates the old pending release', async 
 it.each([
     'touch',
     'mouse',
-] as const)("%s: the click after a swipe drag is the library's to cancel; a tap still opens the row", async (kind) => {
+] as const)("%s: the click after a swipe drag is the library's to cancel; a tap on a closed row leaves it closed, on an open row closes it", async (kind) => {
     const mc = createManualClock()
     await render(<IosSwipeActions clock={mc.clock} />)
     const row = q('[data-swipe-surface]')
@@ -694,18 +694,33 @@ it.each([
     // a touch press is never prevented; a mouse press on a Pan is (G-5.5)
     expect(down.defaultPrevented).toBe(kind === 'mouse')
     await pointer(row, 'pointermove', 60, 50, 140, { kind })
-    expect(row.hasPointerCapture(1)).toBe(true)
+    // the whole row takes the drag (a touch on the actions moves it too)
+    const root = q('[data-swipe-root]')
+    expect(root.hasPointerCapture(1)).toBe(true)
     await pointer(row, 'pointerup', 60, 50, 400, { kind })
-    expect(row.hasPointerCapture(1)).toBe(false)
+    expect(root.hasPointerCapture(1)).toBe(false)
     expect((await click()).defaultPrevented).toBe(true)
     await act(async () => mc.frames(100, 16))
-    const root = q('[data-swipe-root]')
     expect(root.getAttribute('data-open')).toBe('none')
-    // a lift inside the slop is a tap: its click opens the row
-    await pointer(row, 'pointerdown', 100, 50, 600, { kind })
-    await pointer(row, 'pointermove', 102, 50, 620, { kind })
-    await pointer(row, 'pointerup', 102, 50, 640, { kind })
-    expect((await click()).defaultPrevented).toBe(false)
+    // a lift inside the slop is a tap: its click is the row's own, and a
+    // closed row stays closed (UIKit opens the item, not the actions)
+    const tap = async (time: number) => {
+        await pointer(row, 'pointerdown', 100, 50, time, { kind })
+        await pointer(row, 'pointermove', 102, 50, time + 20, { kind })
+        await pointer(row, 'pointerup', 102, 50, time + 40, { kind })
+        expect((await click()).defaultPrevented).toBe(false)
+        await act(async () => mc.frames(100, 16))
+    }
+    await tap(600)
+    expect(root.getAttribute('data-open')).toBe('none')
+    await act(async () => {
+        row.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })
+        )
+    })
     await act(async () => mc.frames(100, 16))
     expect(root.getAttribute('data-open')).toBe('right')
+    // a tap on an open row closes it
+    await tap(1000)
+    expect(root.getAttribute('data-open')).toBe('none')
 })

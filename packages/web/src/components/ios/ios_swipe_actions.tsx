@@ -1,18 +1,18 @@
 'use client'
 
-import { finiteClamp, project } from '@freestylejs/ani-gesture'
-import { useFollow } from '@freestylejs/ani-react'
-import { type GestureEvent, usePan } from '@freestylejs/ani-react/gesture'
+import { useTimeline } from '@freestylejs/ani-react'
+import { usePan } from '@freestylejs/ani-react/gesture'
 import {
     type KeyboardEvent,
     type ReactNode,
     useCallback,
+    useContext,
     useEffect,
     useRef,
     useState,
 } from 'react'
 import { Glyph, type GlyphName } from './device'
-import { RELEASE_RATE, swipeRelease } from './interaction_math'
+import { clockOf } from './kit/clock_driven'
 import {
     ActionIcon,
     type ActionIconName,
@@ -20,6 +20,9 @@ import {
     type IosMotionProps,
     useCommitEffect,
 } from './shared'
+import { SwipeRowEngine } from './swipe/swipe_engine'
+import { ACTION_WIDTH, type SwipeSide } from './swipe/swipe_geometry'
+import { SwipeGroupContext } from './swipe/swipe_group'
 
 export interface IosSwipeAction {
     readonly id: string
@@ -27,18 +30,23 @@ export interface IosSwipeAction {
     /** A swipe-action icon, or any `Glyph` name (envelope, ellipsis, trash...). */
     readonly icon: ActionIconName | GlyphName
     readonly color: string
+    /** The outermost action of a side: a full swipe performs it. */
     readonly primary?: boolean | undefined
+    /** Performing it removes the row: the content leaves the row and stays off. */
+    readonly destructive?: boolean | undefined
 }
 export interface IosSwipeActionsProps extends IosMotionProps {
     readonly children?: ReactNode
+    /** The leading actions, left to right. */
     readonly leftActions?: readonly IosSwipeAction[] | undefined
+    /** The trailing actions, left to right. */
     readonly rightActions?: readonly IosSwipeAction[] | undefined
     readonly onAction?: ((id: string) => void) | undefined
     readonly disabled?: boolean | undefined
     /** Accessible name of the row surface. */
     readonly label?: string | undefined
 }
-/** Mail-like defaults: swipe right for Unread, swipe left for More, Flag and Trash. */
+/** Mail's actions: swipe right for Unread, swipe left for More, Flag and Trash. */
 const LEFT: readonly IosSwipeAction[] = [
     {
         id: 'read',
@@ -132,19 +140,36 @@ export const MAIL_ROW_CSS = `
 .ani-ios-mailrow[data-flagged] .ani-ios-mailrow-flag{display:block}
 `
 const CSS = `${BASE_CSS}
-.ani-ios-swipe{width:var(--swipe-w,min(384px,100%));height:var(--swipe-h,96px);position:relative;border-radius:var(--swipe-radius,0);overflow:hidden;background:var(--swipe-bg,#000);--left-reveal:0px;--right-reveal:0px}
-.ani-ios-swipe-actions{display:flex;position:absolute;top:0;bottom:0;overflow:hidden}
-.ani-ios-swipe-actions[data-side="left"]{left:0;width:var(--left-reveal)}
-.ani-ios-swipe-actions[data-side="right"]{right:0;width:var(--right-reveal)}
-.ani-ios-swipe-actions button{flex:1 0 0;min-width:0;border:0;color:#fff;padding:0;display:flex;align-items:center;justify-content:center;gap:5px;flex-direction:column;cursor:pointer;overflow:hidden;font-size:13px;font-weight:500;letter-spacing:-.1px;white-space:nowrap}
+.ani-ios-swipe{width:var(--swipe-w,min(384px,100%));height:var(--swipe-h,96px);position:relative;border-radius:var(--swipe-radius,0);overflow:hidden;background:var(--swipe-bg,#000);touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.ani-ios-swipe-actions{position:absolute;inset:0;clip-path:inset(0 100% 0 0)}
+.ani-ios-swipe-actions[data-side="right"]{clip-path:inset(0 0 0 100%)}
+.ani-ios-swipe-actions button{position:absolute;top:0;bottom:0;left:0;width:100%;border:0;padding:0;color:#fff;cursor:pointer;outline:none}
 .ani-ios-swipe-actions button:active{filter:brightness(.88)}
-.ani-ios-swipe-actions svg{width:22px;height:22px;flex:none}
-.ani-ios-swipe-surface{position:absolute;inset:0;background:var(--swipe-bg,#000);color:var(--swipe-dim,#8e8e93);display:flex;align-items:center;justify-content:center;font-size:15px;touch-action:pan-y;user-select:none;outline:none;cursor:grab;will-change:transform}
+.ani-ios-swipe-label{position:absolute;top:0;bottom:0;width:${ACTION_WIDTH}px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:13px;font-weight:500;letter-spacing:-.1px;white-space:nowrap}
+.ani-ios-swipe-actions[data-side="left"] .ani-ios-swipe-label{right:0}
+.ani-ios-swipe-actions[data-side="right"] .ani-ios-swipe-label{left:0}
+.ani-ios-swipe-label svg{width:22px;height:22px;flex:none}
+.ani-ios-swipe-surface{position:absolute;inset:0;background:var(--swipe-bg,#000);color:var(--swipe-dim,#8e8e93);display:flex;align-items:center;justify-content:center;font-size:15px;outline:none;cursor:grab;will-change:transform}
 .ani-ios-swipe-surface:active{cursor:grabbing}
-.ani-ios-swipe-surface:focus-visible{outline:2px solid #2388ff;outline-offset:-3px}
+.ani-ios-swipe-surface:focus-visible,.ani-ios-swipe-actions button:focus-visible{outline:2px solid #2388ff;outline-offset:-3px}
 ${MAIL_ROW_CSS}`
 
-/** The row has one transform writer: Ani. Input policy stays outside the layout engine. */
+/** A side's actions from the content outward (the leading ones are drawn right to left). */
+const outward = (box: HTMLElement | null, side: SwipeSide) => {
+    const buttons = [...(box?.querySelectorAll<HTMLElement>('button') ?? [])]
+    return side === 'leading' ? buttons.reverse() : buttons
+}
+
+/**
+ * A UIKit swipe-actions row (`UIContextualAction` in a table) on Ani's clock.
+ * The content follows the finger 1:1 wherever the touch lands on the row
+ * (content or actions); the revealed width is shared by the side's actions,
+ * which spread out from under it; past `FULL_SWIPE` of the width the
+ * outermost primary action grows over the others, and a lift there performs
+ * it. Otherwise the lift lands open or closed on the projected rest, with the
+ * finger's velocity. `SwipeRowEngine` is the only writer of what moves; in a
+ * `SwipeGroupContext`, one row at a time is open.
+ */
 export function IosSwipeActions({
     clock,
     className = '',
@@ -163,181 +188,137 @@ export function IosSwipeActions({
     disabled = false,
     label = 'Swipe actions',
 }: IosSwipeActionsProps) {
+    const group = useContext(SwipeGroupContext)
     const root = useRef<HTMLDivElement | null>(null)
-    const surface = useRef<HTMLDivElement | null>(null)
+    const content = useRef<HTMLDivElement | null>(null)
     const left = useRef<HTMLDivElement | null>(null)
     const right = useRef<HTMLDivElement | null>(null)
-    const start = useRef({ x: 0, width: 384 })
-    const generation = useRef(0)
-    const mounted = useRef(true)
     const [message, setMessage] = useState('')
-    const motion = useFollow(
-        { translateX: 0 },
-        {
-            ...(clock !== undefined && { clock }),
-            spring: { m: 1, k: 900, c: 80, tolerance: 0.01 },
-        }
+    const latest = useRef({ leftActions, rightActions, onAction, disabled })
+    latest.current = { leftActions, rightActions, onAction, disabled }
+    // owned: StrictMode's replayed effects get a fresh engine, never a disposed one
+    const engine = useTimeline(
+        () =>
+            new SwipeRowEngine({
+                clock: clockOf(clock),
+                onShown: (side) => shown(side),
+            }),
+        [clock]
     )
-    const width = () => root.current?.clientWidth || 384
-    const reveal = (side: 'left' | 'right') =>
-        Math.min(
-            width(),
-            ((side === 'left' ? leftActions : rightActions).length * width()) /
-                4
-        )
-    const paint = (x: number) => {
-        root.current?.style.setProperty('--left-reveal', `${Math.max(0, x)}px`)
-        root.current?.style.setProperty(
-            '--right-reveal',
-            `${Math.max(0, -x)}px`
-        )
-        const side = x > 0.5 ? 'left' : x < -0.5 ? 'right' : 'none'
-        root.current?.setAttribute('data-open', side)
-        surface.current?.setAttribute('aria-expanded', String(side !== 'none'))
-        for (const [name, node] of [
-            ['left', left.current],
-            ['right', right.current],
+    /** The side drawn open takes input; the other is hidden from it. */
+    const shown = (side: SwipeSide | null) => {
+        const off = latest.current.disabled
+        for (const [name, box] of [
+            ['leading', left.current],
+            ['trailing', right.current],
         ] as const) {
-            node?.setAttribute('aria-hidden', String(name !== side))
-            for (const button of node?.querySelectorAll('button') ?? [])
-                button.tabIndex = name === side && !disabled ? 0 : -1
+            box?.setAttribute('aria-hidden', String(name !== side))
+            for (const button of box?.querySelectorAll('button') ?? [])
+                button.tabIndex = name === side && !off ? 0 : -1
+        }
+        content.current?.setAttribute('aria-expanded', String(side !== null))
+    }
+    const outermost = (side: SwipeSide) => {
+        const actions =
+            side === 'leading'
+                ? latest.current.leftActions
+                : latest.current.rightActions
+        return side === 'leading' ? actions[0] : actions[actions.length - 1]
+    }
+    const sideOptions = (side: SwipeSide) => {
+        const actions = side === 'leading' ? leftActions : rightActions
+        const outer = outermost(side)
+        return {
+            count: actions.length,
+            fullSwipe: outer?.primary === true,
+            destructive: outer?.primary === true && outer.destructive === true,
         }
     }
+    const ids = `${leftActions.map((a) => a.id)}|${rightActions.map((a) => a.id)}`
     useCommitEffect(() => {
-        paint(motion.follower.value.translateX)
-        return motion.follower.onUpdate(({ state }) => paint(state.translateX))
-    }, [motion.follower, disabled])
+        engine.configure(sideOptions('leading'), sideOptions('trailing'))
+        const el = root.current
+        if (!el || !content.current || !left.current || !right.current) return
+        engine.resize(el.clientWidth || 384)
+        engine.attach({
+            root: el,
+            content: content.current,
+            leading: left.current,
+            trailing: right.current,
+            leadingActions: outward(left.current, 'leading'),
+            trailingActions: outward(right.current, 'trailing'),
+        })
+        shown(engine.target)
+        return () => engine.detach()
+    }, [engine, ids, disabled])
     useEffect(() => {
-        mounted.current = true
-        return () => {
-            mounted.current = false
-            generation.current++
-        }
-    }, [])
-    const close = () => {
-        generation.current++
-        void motion.follower.set({ translateX: 0 })
-    }
-    const open = (side: 'left' | 'right') => {
-        generation.current++
-        void motion.follower.set({
-            translateX: (side === 'left' ? 1 : -1) * reveal(side),
-        })
-    }
-    const activate = (
-        action: IosSwipeAction,
-        side: 'left' | 'right',
-        full = false,
-        velocity = 0
-    ) => {
-        if (disabled) return
-        const own = ++generation.current
+        const el = root.current
+        if (!el || typeof ResizeObserver === 'undefined') return
+        const observer = new ResizeObserver(() =>
+            engine.resize(el.clientWidth || 384)
+        )
+        observer.observe(el)
+        return () => observer.disconnect()
+    }, [engine])
+    useEffect(() => () => group?.leave(engine), [engine, group])
+    const announce = (action: IosSwipeAction) =>
         setMessage(`${action.label} activated`)
-        const run = motion.follower.set(
-            { translateX: full ? (side === 'left' ? 1 : -1) * width() : 0 },
-            { velocity: { translateX: velocity } }
-        )
-        onAction?.(action.id)
-        void run.then((result) => {
-            if (
-                full &&
-                result === 'ended' &&
-                mounted.current &&
-                generation.current === own
-            )
-                close()
-        })
+    /** A full swipe (or a tap on a side's outermost primary action) performs it. */
+    const performed = (side: SwipeSide) => {
+        const action = outermost(side)
+        if (!action) return
+        announce(action)
+        latest.current.onAction?.(action.id)
     }
-    /** The surface position for a drag `dx` from the press; an empty side stays shut. */
-    const dragged = (dx: number) => {
-        const x = finiteClamp(
-            start.current.x + dx,
-            -start.current.width,
-            start.current.width
-        )
-        return (x > 0 && leftActions.length === 0) ||
-            (x < 0 && rightActions.length === 0)
-            ? 0
-            : x
+    const activate = (action: IosSwipeAction, side: SwipeSide) => {
+        if (latest.current.disabled) return
+        if (action === outermost(side) && action.primary) engine.perform(side)
+        else engine.close()
+        announce(action)
+        latest.current.onAction?.(action.id)
     }
-    const release = (dx: number, vx: number) => {
-        // The last pointer-up may be the only sample beyond a threshold.
-        // Release the actually reported position, not the last move frame.
-        const x = dragged(dx)
-        motion.follower.jump({ translateX: x })
-        const side = x + project(vx, RELEASE_RATE) > 0 ? 'left' : 'right'
-        const result = swipeRelease(x, vx, start.current.width, reveal(side))
-        if (result.action) {
-            // A full swipe belongs to the actually revealed side, even
-            // when the final sample predicts motion in the other direction.
-            const actions =
-                result.action === 'left' ? leftActions : rightActions
-            const primary = actions.find((action) => action.primary)
-            if (primary) {
-                activate(primary, result.action, true, vx)
-                return
-            }
-            open(result.action)
-            return
-        }
-        // A fling toward an unavailable side cannot reveal an empty
-        // surface. Zero only that forbidden direction's input velocity.
-        const incoming =
-            (vx < 0 && rightActions.length === 0) ||
-            (vx > 0 && leftActions.length === 0)
-                ? 0
-                : vx
-        void motion.follower.set(
-            { translateX: result.target },
-            { velocity: { translateX: incoming } }
-        )
+    const open = (side: SwipeSide) => {
+        group?.claim(engine)
+        engine.open(side)
     }
-    const move = ({ translation }: GestureEvent) =>
-        motion.follower.jump({ translateX: dragged(translation.x) })
     const pan = usePan({
         enabled: !disabled,
         axis: 'x',
         onPress() {
-            surface.current?.focus({ preventScroll: true })
-            generation.current++
-            start.current = {
-                x: motion.follower.value.translateX,
-                width: width(),
-            }
-            motion.follower.jump({ translateX: start.current.x })
+            group?.claim(engine)
+            engine.grab()
         },
-        onBegin: move,
-        onChange: move,
+        onBegin: ({ translation }) => engine.drag(translation.x),
+        onChange: ({ translation }) => engine.drag(translation.x),
         onEnd({ translation, velocity }) {
-            release(translation.x, velocity.x)
+            // the lift may be the only sample past a threshold: release from
+            // the reported position, not the last drawn move
+            engine.drag(translation.x)
+            const decision = engine.release(velocity.x)
+            if (decision.kind === 'perform') performed(decision.side)
         },
         onCancel(_event, reason) {
-            if (reason !== 'unmount') close()
+            if (reason !== 'unmount') engine.cancelDrag()
         },
         onFail(reason) {
-            // A lift inside the slop releases in place (the click that
-            // follows opens the row); a cross-axis touch returns the caught
-            // surface where it was.
-            if (reason === 'lifted') release(0, 0)
-            else if (reason === 'axis')
-                void motion.follower.set(
-                    { translateX: start.current.x },
-                    { velocity: { translateX: 0 } }
-                )
-            else if (reason !== 'unmount') close()
+            // A lift inside the slop, or a vertical touch (the list's): the
+            // caught content goes on to where it was resting or heading.
+            if (reason === 'lifted' || reason === 'axis') engine.release(0)
+            else if (reason !== 'unmount') engine.cancelDrag()
         },
     })
     const ref = useCallback(
         (next: HTMLDivElement | null) => {
-            surface.current = next
-            motion.ref(next)
+            root.current = next
             pan.attach(next)
         },
-        [motion.ref, pan]
+        [pan]
     )
+    // Disabled, the row closes, unless it is leaving after a destructive
+    // action; enabled again (an undone delete), it comes back to rest.
     useEffect(() => {
-        if (disabled) close()
-    }, [disabled])
+        if (disabled !== engine.isPerforming) engine.close()
+    }, [disabled, engine])
     const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
         if (disabled) return
         if (
@@ -353,15 +334,15 @@ export function IosSwipeActions({
             return
         event.preventDefault()
         pan.cancel()
-        if (event.key === 'Escape' || event.key === 'Home') close()
-        else open(event.key === 'ArrowRight' ? 'left' : 'right')
+        if (event.key === 'Escape' || event.key === 'Home') engine.close()
+        else open(event.key === 'ArrowRight' ? 'leading' : 'trailing')
     }
     return (
         <>
             <style>{CSS}</style>
             <div
                 className={`ani-ios ani-ios-swipe ${className}`}
-                ref={root}
+                ref={ref}
                 data-swipe-root=""
                 data-open="none"
             >
@@ -383,18 +364,29 @@ export function IosSwipeActions({
                                     disabled={disabled}
                                     style={{ background: action.color }}
                                     aria-label={action.label}
-                                    onClick={() => activate(action, side)}
+                                    onClick={() =>
+                                        activate(
+                                            action,
+                                            side === 'left'
+                                                ? 'leading'
+                                                : 'trailing'
+                                        )
+                                    }
                                 >
-                                    <SwipeIcon name={action.icon} />
-                                    <span>{action.label}</span>
+                                    <span
+                                        className="ani-ios-swipe-label"
+                                        data-swipe-label=""
+                                    >
+                                        <SwipeIcon name={action.icon} />
+                                        <span>{action.label}</span>
+                                    </span>
                                 </button>
                             )
                         )}
                     </div>
                 ))}
                 <div
-                    ref={ref}
-                    style={motion.style}
+                    ref={content}
                     className="ani-ios-swipe-surface"
                     data-swipe-surface=""
                     role="button"
@@ -404,7 +396,8 @@ export function IosSwipeActions({
                     aria-disabled={disabled}
                     onKeyDown={keyDown}
                     onClick={() => {
-                        if (!disabled) open('right')
+                        // a tap on an open row closes it (UIKit)
+                        if (!disabled && engine.target !== null) engine.close()
                     }}
                 >
                     {children}
