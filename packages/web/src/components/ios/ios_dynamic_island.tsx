@@ -1,7 +1,8 @@
 'use client'
 
+import type { FailReason } from '@freestylejs/ani-gesture'
 import { useTimeline } from '@freestylejs/ani-react'
-import { useLongPress } from '@freestylejs/ani-react/gesture'
+import { useLongPress, useTap } from '@freestylejs/ani-react/gesture'
 import {
     type CSSProperties,
     type ReactNode,
@@ -20,7 +21,7 @@ import {
     Playback,
     useSecond,
 } from './island/island_content'
-import { IslandEngine, measureLayer } from './island/island_engine'
+import { IslandEngine, type Lobe, measureLayer } from './island/island_engine'
 import {
     type ContentMeasure,
     expandedBottomWidth,
@@ -237,11 +238,17 @@ const CSS = `${BASE_CSS}
 @media (prefers-reduced-motion:reduce){.ani-island-eq i{animation:none;transform:scaleY(.6)}}
 `
 
-/** The equalizer keeps its phase across layers: every bar is timed from one origin. */
-function Equalizer({ tint, now }: { tint: string; now: number }) {
+/**
+ * The equalizer keeps its phase across layers: each bar's animation starts at
+ * the time played so far (one origin for every layer; a pause holds it, as
+ * `animation-play-state` holds the bars already drawn). It is seeded once,
+ * when the layer mounts: a later render never re-times a running animation.
+ */
+function Equalizer({ tint, playback }: { tint: string; playback: Playback }) {
+    const [phase] = useState(() => playback.played())
     const style = {
         color: tint,
-        '--eq-phase': `${-((now / 1000) % 10)}s`,
+        '--eq-phase': `${-phase}s`,
     } as CSSProperties
     return (
         <span className="ani-island-eq" style={style} aria-hidden="true">
@@ -364,21 +371,29 @@ export function IosDynamicIsland({
 
     // The swell lives on the hit area; a press held at 0.1 s is a long press.
     const expandable = current === 'music'
-    const pressOptions = (canExpand: () => boolean) => ({
+    // One press per lobe: the pill, or the split's detached capsule. A lift
+    // ends it: before the decision it is a tap (the LongPress fails with
+    // 'lifted'), after it the expansion stands. A cancel or any other failure
+    // (the browser took the pointer, the finger moved off) never acts.
+    const pressOptions = (lobe: Lobe, canExpand: () => boolean) => ({
         duration: ISLAND_MOTION.press.decide * 1000,
         clock: engine.timerClock,
-        onPress: () => engine.pressDown(canExpand()),
+        onPress: () => engine.pressDown(canExpand(), lobe),
         onBegin: () => engine.pressDecided(),
         onEnd: () => engine.pressEnded(),
-        onCancel: () => engine.pressEnded(),
-        onFail: () => engine.pressEnded(),
+        onCancel: () => engine.pressCancelled(),
+        onFail: (reason: FailReason) =>
+            reason === 'lifted' ? engine.pressEnded() : engine.pressCancelled(),
     })
     const press = useLongPress(
-        pressOptions(() => latest.current.current === 'music')
+        pressOptions('pill', () => latest.current.current === 'music')
     )
     const bubblePress = useLongPress(
-        pressOptions(() => latest.current.current === 'split')
+        pressOptions('bubble', () => latest.current.current === 'split')
     )
+    // A tap outside the expanded island collapses it (a primary press that
+    // stays put and lifts; a drag or a cancelled press does not).
+    const outside = useTap({ onRecognize: () => act('music') })
     const hitRef = useCallback(
         (element: HTMLButtonElement | null) => {
             hit.current = element
@@ -399,7 +414,6 @@ export function IosDynamicIsland({
     const layers = layersFor(current, {
         track,
         playing,
-        now,
         clock,
         timerAnchor: timerAnchor.current ?? now,
         callAnchor: callAnchor.current ?? now,
@@ -589,7 +603,7 @@ export function IosDynamicIsland({
                             className="ani-island-scrim"
                             data-island-scrim=""
                             aria-hidden="true"
-                            onPointerDown={() => act('music')}
+                            ref={outside.attach}
                         />
                     )}
                     <section
@@ -746,7 +760,6 @@ function hitLabel(
 interface LayerContext {
     readonly track: number
     readonly playing: boolean
-    readonly now: number
     readonly clock: ReturnType<typeof clockOf>
     readonly timerAnchor: number
     readonly callAnchor: number
@@ -811,7 +824,7 @@ function layersFor(
                     data-w="18"
                     data-h="18"
                 >
-                    <Equalizer tint={t.tint} now={ctx.now} />
+                    <Equalizer tint={t.tint} playback={ctx.playback} />
                 </span>
             </>
         ),
@@ -964,7 +977,10 @@ function layersFor(
                                     justifyContent: 'center',
                                 }}
                             >
-                                <Equalizer tint={t.tint} now={ctx.now} />
+                                <Equalizer
+                                    tint={t.tint}
+                                    playback={ctx.playback}
+                                />
                             </span>
                             <span
                                 className="ani-island-slot ani-island-bottom"

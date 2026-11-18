@@ -281,6 +281,68 @@ describe('IslandEngine', () => {
         expect(at - down).toBeLessThan(ISLAND_MOTION.longPress + 1 / 120 + 1e-9)
     })
 
+    it('a swell folds into the press expansion: every outline channel keeps value and velocity', () => {
+        const music = layer('music', 'compact', MUSIC)
+        present('compact', [music], { instant: true })
+        engine.pressDown(true)
+        run(0.1, () => 0)
+        engine.pressDecided()
+        for (let i = 0; i < 60 && longPresses === 0; i++)
+            manual.frame(1000 / 120)
+        expect(longPresses).toBe(1)
+        const expanded = layer('music.expanded', 'expanded', CARD)
+        const t = engine.now
+        const before = engine.pose(t)
+        present('expanded', [expanded])
+        const after = engine.pose(t)
+        for (const key of [
+            'left',
+            'right',
+            'top',
+            'height',
+            'radius',
+        ] as const) {
+            expect(after[key].value, key).toBeCloseTo(before[key].value, 6)
+            expect(after[key].velocity, key).toBeCloseTo(
+                before[key].velocity,
+                3
+            )
+        }
+        // And through each channel's delay: no step on the next frames.
+        let last = engine.pose(engine.now).radius.value
+        for (let i = 0; i < 12; i++) {
+            manual.frame(1000 / 480)
+            const r = engine.pose(engine.now).radius.value
+            expect(Math.abs(r - last)).toBeLessThan(0.5)
+            last = r
+        }
+    })
+
+    it('a swell interrupted by a tap expansion folds in too', () => {
+        const music = layer('music', 'compact', MUSIC)
+        present('compact', [music], { instant: true })
+        engine.pressDown(true)
+        run(0.05, () => 0)
+        const expanded = layer('music.expanded', 'expanded', CARD)
+        const t = engine.now
+        const before = engine.pose(t)
+        present('expanded', [expanded])
+        const after = engine.pose(t)
+        for (const key of [
+            'left',
+            'right',
+            'top',
+            'height',
+            'radius',
+        ] as const) {
+            expect(after[key].value, key).toBeCloseTo(before[key].value, 6)
+            expect(after[key].velocity, key).toBeCloseTo(
+                before[key].velocity,
+                3
+            )
+        }
+    })
+
     it('an island with nothing to expand springs back even while held', () => {
         engine.pressDown(false)
         const widths = run(

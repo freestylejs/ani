@@ -18,10 +18,15 @@ import { useCommitEffect } from '../shared'
  * animates content that changes without changing layer.
  */
 
-/** Playback position of the Now Playing track, in seconds, on the bed clock. */
+/**
+ * Playback of the Now Playing track on the bed clock: the track's position,
+ * and the time played since the island began, which a track change does not
+ * reset and a pause holds (the equalizer's phase, shared by every layer).
+ */
 export class Playback {
     private base: number
     private since: number | null
+    private playedBase = 0
 
     constructor(
         private readonly clock: Clock,
@@ -42,16 +47,26 @@ export class Playback {
         return Math.min(length, this.base + extra)
     }
 
+    /** Seconds played since the island began; it stands still while paused. */
+    played(): number {
+        return (
+            this.playedBase +
+            (this.since === null ? 0 : (this.clock.now() - this.since) / 1000)
+        )
+    }
+
     setPlaying(playing: boolean, length: number) {
         if (playing === this.playing) return
         if (playing) this.since = this.clock.now()
         else {
             this.base = this.position(length)
+            this.playedBase = this.played()
             this.since = null
         }
     }
 
     restart() {
+        this.playedBase = this.played()
         this.base = 0
         if (this.since !== null) this.since = this.clock.now()
     }

@@ -95,6 +95,9 @@ type Mode = 'spring' | 'reduced'
 /** How a change moves: `instant` lands at once (the first presentation). */
 type Timing = Mode | 'instant'
 
+/** The least content an island shows while one layer hands over to another. */
+const COVERAGE = 0.3
+
 const PX = { position: 0.01, speed: 0.5 }
 const UNIT = { position: 0.002, speed: 0.02 }
 
@@ -249,9 +252,13 @@ export function measureLayer(element: HTMLElement): MeasuredLayer {
     return { slots, sizes }
 }
 
+/** Which lobe a press is on: the pill, or the split's detached capsule. */
+export type Lobe = 'pill' | 'bubble'
+
 interface Press {
     readonly down: number
     readonly expandable: boolean
+    readonly lobe: Lobe
     decided: boolean
 }
 
@@ -266,6 +273,8 @@ export class IslandEngine extends ClockDriven {
         bubbleRight: new SpringChannel(M.idle.width / 2, PX),
         bubbleHeight: new SpringChannel(0, PX),
         squish: new SpringChannel(0, UNIT),
+        /** The capsule's own swell (a press on the split's detached lobe). */
+        bubbleSquish: new SpringChannel(0, UNIT),
         shadow: new SpringChannel(0, UNIT),
     }
     private readonly layers = new Map<string, ContentLayer>()
@@ -274,6 +283,8 @@ export class IslandEngine extends ClockDriven {
     private surface: IslandSurface | null = null
     private screenWidth: number
     private press: Press | null = null
+    /** Every timer the current press scheduled: a new press or a cancel drops them. */
+    private pressTimers: number[] = []
     private expandAt: number | null = null
     private lastTransition: ShapeTransition | null = null
     private written = {
@@ -351,18 +362,44 @@ export class IslandEngine extends ClockDriven {
         }
     }
 
-    /** The capsule drawn at `time`, or null when there is none. */
+    /** The capsule drawn at `time`, its own swell included, or null when there is none. */
     bubbleAt(time: number): Box | null {
         const c = this.channels
         const h = c.bubbleHeight.valueAt(time)
         if (h < 0.5) return null
-        const left = c.bubbleLeft.valueAt(time)
-        const right = c.bubbleRight.valueAt(time)
+        const b = this.bubblePose(time)
+        const width = Math.max(b.height.value, b.right.value - b.left.value)
         return {
-            left,
-            top: c.top.valueAt(time) + (c.height.valueAt(time) - h) / 2,
-            width: Math.max(h, right - left),
-            height: h,
+            left: b.left.value,
+            top:
+                c.top.valueAt(time) +
+                (c.height.valueAt(time) - b.height.value) / 2,
+            width,
+            height: b.height.value,
+        }
+    }
+
+    /** The capsule's edges and height at `time`, swollen about its centre (value and velocity). */
+    private bubblePose(time: number) {
+        const c = this.channels
+        const L = c.bubbleLeft.stateAt(time)
+        const R = c.bubbleRight.stateAt(time)
+        const H = c.bubbleHeight.stateAt(time)
+        const S = c.bubbleSquish.stateAt(time)
+        const g = 1 + S.value * M.press.swell
+        const vg = S.velocity * M.press.swell
+        const cx = (L.value + R.value) / 2
+        const vcx = (L.velocity + R.velocity) / 2
+        const half = ((R.value - L.value) * g) / 2
+        const vhalf =
+            ((R.velocity - L.velocity) * g + (R.value - L.value) * vg) / 2
+        return {
+            left: { value: cx - half, velocity: vcx - vhalf },
+            right: { value: cx + half, velocity: vcx + vhalf },
+            height: {
+                value: H.value * g,
+                velocity: H.velocity * g + H.value * vg,
+            },
         }
     }
 
@@ -409,15 +446,22 @@ export class IslandEngine extends ClockDriven {
     }
 
     /** Touch-down on the island: it swells from here. */
-    pressDown(expandable: boolean) {
+    pressDown(expandable: boolean, lobe: Lobe = 'pill') {
         if (this.disposed) return
         const time = this.now
-        this.press = { down: time, expandable, decided: false }
+        // A new press owns the swell: whatever the last one scheduled is void.
+        this.dropPressTimers()
+        const last = this.press
+        if (last && last.lobe !== lobe)
+            this.swellOf(last.lobe).set(0, time, spring(MOTION.press.release))
+        this.press = { down: time, expandable, decided: false, lobe }
         if (this.mode === 'reduced') return
-        this.channels.squish.set(1, time, spring(MOTION.press.swell))
+        this.swellOf(lobe).set(1, time, spring(MOTION.press.swell))
         if (!expandable)
-            this.schedule(time + MOTION.press.holdReturn, (at) =>
-                this.channels.squish.set(0, at, spring(MOTION.press.release))
+            this.pressTimers.push(
+                this.schedule(time + MOTION.press.holdReturn, (at) =>
+                    this.swellOf(lobe).set(0, at, spring(MOTION.press.release))
+                )
             )
         this.wake()
     }
@@ -431,15 +475,18 @@ export class IslandEngine extends ClockDriven {
         if (!press || press.decided || this.disposed) return
         press.decided = true
         if (!press.expandable) return
-        this.schedule(press.down + MOTION.longPress, (at) => {
-            this.expandAt = at
-            this.options.onLongPress?.()
-            this.expandAt = null
-        })
+        this.pressTimers.push(
+            // Its press owns this timer: a cancel or a new press drops it.
+            this.schedule(press.down + MOTION.longPress, (at) => {
+                this.expandAt = at
+                this.options.onLongPress?.()
+                this.expandAt = null
+            })
+        )
         this.wake()
     }
 
-    /** The finger lifted before the decision (a tap), or the press was cancelled. */
+    /** The finger lifted: before the decision a tap (the swell turns back at `tapReturn`); after it, the expansion stands. */
     pressEnded() {
         const press = this.press
         if (!press || this.disposed) return
@@ -448,10 +495,42 @@ export class IslandEngine extends ClockDriven {
         const time = this.now
         const at = Math.max(time, press.down + MOTION.press.tapReturn)
         if (this.mode === 'reduced') return
-        this.schedule(at, (when) =>
-            this.channels.squish.set(0, when, spring(MOTION.press.release))
+        this.pressTimers.push(
+            this.schedule(at, (when) =>
+                this.swellOf(press.lobe).set(
+                    0,
+                    when,
+                    spring(MOTION.press.release)
+                )
+            )
         )
         this.wake()
+    }
+
+    /**
+     * The press was cancelled (the browser took the pointer, or the press
+     * failed): no primary action. A pending expansion is dropped and the
+     * swell comes back at once.
+     */
+    pressCancelled() {
+        const press = this.press
+        if (!press || this.disposed) return
+        this.press = null
+        this.dropPressTimers()
+        if (this.mode === 'reduced') return
+        this.swellOf(press.lobe).set(0, this.now, spring(MOTION.press.release))
+        this.wake()
+    }
+
+    private swellOf(lobe: Lobe): SpringChannel {
+        return lobe === 'bubble'
+            ? this.channels.bubbleSquish
+            : this.channels.squish
+    }
+
+    private dropPressTimers() {
+        for (const id of this.pressTimers) this.cancel(id)
+        this.pressTimers = []
     }
 
     override dispose() {
@@ -503,6 +582,7 @@ export class IslandEngine extends ClockDriven {
             ] as const)
                 c[key].jump(target[key])
             c.squish.jump(0)
+            c.bubbleSquish.jump(0)
             c.shadow.jump(1)
             return
         }
@@ -541,6 +621,7 @@ export class IslandEngine extends ClockDriven {
                     key === 'bubbleHeight' ? INSTANT : tween()
                 )
             c.squish.set(0, time, tween())
+            c.bubbleSquish.set(0, time, tween())
             return
         }
 
@@ -563,6 +644,13 @@ export class IslandEngine extends ClockDriven {
             Object.assign(start, this.pose(time))
             c.squish.jump(0)
         }
+        // The capsule's own swell folds in the same way (its edges and height).
+        const bs = c.bubbleSquish.stateAt(time)
+        const bubbleFolded =
+            Math.abs(bs.value) > 1e-4 || Math.abs(bs.velocity) > 1e-3
+                ? this.bubblePose(time)
+                : null
+        if (bubbleFolded) c.bubbleSquish.jump(0)
         const rightNow = start.right ?? c.right.stateAt(time)
         const bubbleShown = c.bubbleHeight.valueAt(time) >= 0.5
         const h = target.bubbleHeight || M.split.height
@@ -605,13 +693,16 @@ export class IslandEngine extends ClockDriven {
             c.bubbleLeft.set(
                 target.right - bh,
                 time,
-                spring(MOTION.bubble.unsplit)
+                spring(MOTION.bubble.unsplit),
+                bubbleFolded?.left
             )
             c.bubbleRight.set(
                 target.right,
                 time,
-                spring(MOTION.bubble.unsplitSlide)
+                spring(MOTION.bubble.unsplitSlide),
+                bubbleFolded?.right
             )
+            if (bubbleFolded) c.bubbleHeight.jump(bubbleFolded.height.value)
             c.bubbleHeight.set(0, time, {
                 kind: 'spring',
                 spring: { response: 0, dampingFraction: 1 },
@@ -619,7 +710,8 @@ export class IslandEngine extends ClockDriven {
             })
         } else if (bubbleShown && target.bubbleHeight === 0) {
             // Anything else that ends the split merges the capsule within a tick.
-            const bubbleRight = c.bubbleRight.stateAt(time)
+            const bubbleRight =
+                bubbleFolded?.right ?? c.bubbleRight.stateAt(time)
             if (bubbleRight.value > rightNow.value) start.right = bubbleRight
             c.bubbleHeight.set(0, time, INSTANT)
         } else if (!bubbleShown) {
@@ -674,13 +766,17 @@ export class IslandEngine extends ClockDriven {
         const mode = this.mode
         const timing = (
             base: { response: number; dampingFraction: number; delay: number },
-            extra = 0
+            extra = 0,
+            latest = Number.POSITIVE_INFINITY
         ): ChannelMotion =>
             timingMode === 'instant'
                 ? INSTANT
                 : timingMode === 'reduced'
                   ? tween()
-                  : spring(base, Math.max(0, base.delay + extra))
+                  : spring(
+                        base,
+                        Math.max(0, Math.min(base.delay + extra, latest))
+                    )
         const incoming = new Set(input.layers.map((layer) => layer.key))
         for (const layer of this.layers.values()) {
             if (incoming.has(layer.key) || layer.direction === 'out') continue
@@ -689,6 +785,11 @@ export class IslandEngine extends ClockDriven {
             for (const slot of layer.slots.values())
                 slot.go('out', time, motion, timing(motion.exit), mode)
         }
+        // The handoff: content never empties between layers (see `handoff`).
+        const handoff =
+            timingMode === 'spring'
+                ? this.handoff(time, mode, motion, motion.enter.delay)
+                : Number.POSITIVE_INFINITY
         for (const layerInput of input.layers) {
             const measured = measureLayer(layerInput.element)
             const centres = slotCentres(
@@ -740,11 +841,59 @@ export class IslandEngine extends ClockDriven {
                     'in',
                     time,
                     motion,
-                    timing(trailing ?? motion.enter, bubble),
+                    timing(trailing ?? motion.enter, bubble, handoff),
                     mode
                 )
             }
         }
+    }
+
+    /**
+     * The handoff (no empty island between two content layers): the latest
+     * start, no later than the reference's (`delay`), at which the incoming
+     * layer keeps the most visible content at `COVERAGE` or above while the
+     * leaving layers fade on their own springs. The order stays the
+     * reference's: out first, then in. Compute only (closed forms sampled
+     * once, at the change).
+     */
+    private handoff(
+        time: number,
+        mode: Mode,
+        motion: ContentMotion,
+        delay: number
+    ): number {
+        const leaving: ContentSlot[] = []
+        for (const layer of this.layers.values())
+            if (layer.direction === 'out')
+                for (const slot of layer.slots.values()) leaving.push(slot)
+        if (!leaving.length) return delay
+        const STEP = 1 / 240
+        const span = Math.ceil(1.5 / STEP)
+        const out: number[] = []
+        for (let i = 0; i <= span; i++) {
+            const t = time + i * STEP
+            let most = 0
+            for (const slot of leaving)
+                most = Math.max(
+                    most,
+                    slot.render(slot.presence.valueAt(t), mode).opacity
+                )
+            out.push(most)
+        }
+        const covers = (start: number) => {
+            const probe = new SpringChannel(0, UNIT)
+            probe.set(1, time, spring(motion.enter, start))
+            for (let i = 0; i <= span; i++) {
+                const p = clamp(probe.valueAt(time + i * STEP), 0, 1)
+                const shown = mode === 'reduced' ? p : p ** motion.fade
+                if (Math.max(out[i]!, shown) < COVERAGE) return false
+                if (out[i]! < 1e-3 && shown >= COVERAGE) return true
+            }
+            return true
+        }
+        for (let start = delay; start > 0; start -= STEP)
+            if (covers(start)) return start
+        return 0
     }
 
     /* ───────────────────────── drawing ───────────────────────── */
