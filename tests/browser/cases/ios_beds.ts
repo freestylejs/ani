@@ -615,6 +615,30 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 await frame(mc)
                 reduced++
             }
+            // N3-RJ-001: interrupted, the close turned back (the card pressed
+            // three frames into the crossfade out), then closed again: the
+            // scan runs every frame of both
+            await act(() => card.click())
+            await sample(mc, 30, scan)
+            await act(() => q(scene, '[data-store-close]').click())
+            await sample(mc, 3, scan)
+            if (!scene.querySelector('dialog'))
+                throw new Error(
+                    'reduced motion: the closing article left before the turn'
+                )
+            await act(() => card.click())
+            await sample(mc, 30, scan)
+            if (!scene.querySelector(`[data-store-detail="${id}"]`))
+                throw new Error(
+                    'reduced motion: the turned close did not reopen'
+                )
+            await act(() => q(scene, '[data-store-close]').click())
+            let interrupted = 0
+            while (scene.querySelector('dialog') && interrupted < 120) {
+                scan()
+                await frame(mc)
+                interrupted++
+            }
             mc.setReducedMotion(false)
             if (rooted.length)
                 throw new Error(
@@ -624,7 +648,7 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 throw new Error('reduced motion: the article did not crossfade')
             if (scene.querySelector('dialog'))
                 throw new Error('reduced motion: the dialog did not leave')
-            return `${opened}; photo covered (worst ${worstCover.toFixed(2)} px), text ×${worstScale.toFixed(3)} at most; landed on the card in ${frames} frames; reduced open/close crossfade with no material under an opacity ancestor`
+            return `${opened}; photo covered (worst ${worstCover.toFixed(2)} px), text ×${worstScale.toFixed(3)} at most; landed on the card in ${frames} frames; reduced open/close crossfade, and a close turned back after 3 frames then closed, with no material under an opacity ancestor in any frame`
         },
     },
     'notifications-stack': {
@@ -866,7 +890,45 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             if (cards().length === 0)
                 throw new Error('Restore brought no notification back')
             focusIs(hitOf(cards()[0]!), 'Restore, the cards back')
-            return `${spread}; ${opened}; close-up from frame ${overlapFrame} while flying; no material under a backdrop root in any frame of the expansions, actions, fly-offs, settles, collapses (Escape, Show less), Clear All and Restore; focus handed to the next card on Delete and on the actions\u2019 Clear (the actions inert at once), to the card before from the last card, to the front card on collapse and on Show less (the header inert at once), to the list on Clear All, Restore when empty, and the front card once restored`
+            // A-RJ-003 and A-RJ-002, on the expanded list
+            if (q(scene, '[data-stack-root]').dataset.expanded !== 'true')
+                await expand('expanding for the commands')
+            const subject = cards()[1]!
+            const sid = subject.dataset.notification!
+            const swipeX = () =>
+                Number(
+                    /translate3d\(([-\d.e]+)px/.exec(
+                        subject.style.transform
+                    )?.[1] ?? 0
+                )
+            // a command over a moving card keeps its velocity
+            await act(() => key(hitOf(subject), 'ArrowLeft'))
+            await sample(mc, 4, () => 0)
+            const turning = swipeX()
+            await act(() => key(hitOf(subject), 'Escape'))
+            await frame(mc)
+            if (!(swipeX() < turning - 0.5))
+                throw new Error(
+                    `Escape while the actions open: the card stopped (${turning.toFixed(2)} → ${swipeX().toFixed(2)})`
+                )
+            await sample(mc, 90, () => scan('command turn'))
+            materialsClear()
+            expectNear(swipeX(), 0, 0.1, 'the card back at rest')
+            // a focus in the closing actions goes to their card at once
+            for (const control of ['options', 'clear'] as const) {
+                await act(() => key(hitOf(subject), 'ArrowLeft'))
+                await sample(mc, 60, () => 0)
+                await act(() =>
+                    key(
+                        q(scene, `[data-notification-${control}="${sid}"]`),
+                        'Escape'
+                    )
+                )
+                focusIs(hitOf(subject), `Escape on ${control}, at once`)
+                await sample(mc, 60, () => 0)
+                focusIs(hitOf(subject), `Escape on ${control}, settled`)
+            }
+            return `${spread}; ${opened}; close-up from frame ${overlapFrame} while flying; Escape four frames into an open goes on with the card's velocity; Escape on Options or Clear gives the focus to the card at once; no material under a backdrop root in any frame of the expansions, actions, fly-offs, settles, collapses (Escape, Show less), Clear All and Restore; focus handed to the next card on Delete and on the actions\u2019 Clear (the actions inert at once), to the card before from the last card, to the front card on collapse and on Show less (the header inert at once), to the list on Clear All, Restore when empty, and the front card once restored`
         },
     },
     'carousel-ios-exposure-slider': {
@@ -1356,9 +1418,9 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
     },
     mail: {
         root: '[data-ios-mail]',
-        probe: 'keyboard ArrowLeft on the first row, then its Trash action',
+        probe: 'keyboard ArrowLeft on the first row, then its Trash action; Escape four frames into an open; Flag and Escape on More from the keyboard; the only message a search leaves deleted from the keyboard; Undo',
         assertion:
-            'the row leaves; the second row runs up into the first row’s place on the manual clock',
+            'the row leaves; the second row runs up into the first row’s place on the manual clock; a command keeps the row’s velocity; focus on an action goes to the row when the action closes it; the last visible message deleted hands the focus to Undo; the restored row has no horizontal geometry in any frame and fades in',
         render: (clock) => h(IosMailInbox, { clock }),
         async run(scene, mc) {
             const rows = [
@@ -1375,7 +1437,106 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             if (scene.querySelector(`[data-mail-row="${id}"]`))
                 throw new Error('the trashed row is still mounted')
             expectNear(tops.at(-1)!, slot, 0.5, 'second row top')
-            return expectAnimated(tops, 'second row top')
+            const moved = expectAnimated(tops, 'second row top')
+            const surfaceOf = (row: HTMLElement) =>
+                q(row, '[data-swipe-surface]')
+            const offset = (row: HTMLElement) =>
+                Number(
+                    /translate3d\(([-\d.e]+)px/.exec(
+                        surfaceOf(row).style.transform
+                    )?.[1] ?? 0
+                )
+            // N4-J-003: Escape four frames into an open keeps the velocity:
+            // the row goes on left for a moment, then home
+            await act(() => key(surfaceOf(second), 'ArrowLeft'))
+            await sample(mc, 4, () => 0)
+            const turning = offset(second)
+            await act(() => key(surfaceOf(second), 'Escape'))
+            await frame(mc)
+            if (!(offset(second) < turning - 0.5))
+                throw new Error(
+                    `Escape while opening: the row stopped (${turning.toFixed(2)} → ${offset(second).toFixed(2)})`
+                )
+            await sample(mc, 60, () => 0)
+            expectNear(offset(second), 0, 0.05, 'closed again')
+            // N4-J-002: an activated action gives its focus to the row at
+            // once; so does Escape on an action
+            await act(() => key(surfaceOf(second), 'ArrowLeft'))
+            await sample(mc, 40, () => 0)
+            const flag = q<HTMLButtonElement>(
+                second,
+                '[data-swipe-action="flag"]'
+            )
+            flag.focus()
+            await act(() => flag.click())
+            if (document.activeElement !== surfaceOf(second))
+                throw new Error(`Flag: the focus is on ${describeFocus()}`)
+            await sample(mc, 40, () => 0)
+            if (document.activeElement !== surfaceOf(second))
+                throw new Error(
+                    `Flag, settled: the focus is on ${describeFocus()}`
+                )
+            await act(() => key(surfaceOf(second), 'ArrowLeft'))
+            await sample(mc, 40, () => 0)
+            await act(() =>
+                key(q(second, '[data-swipe-action="more"]'), 'Escape')
+            )
+            if (document.activeElement !== surfaceOf(second))
+                throw new Error(
+                    `Escape on More: the focus is on ${describeFocus()}`
+                )
+            await sample(mc, 40, () => 0)
+            // the only message a search leaves, deleted from the keyboard:
+            // the focus goes to Undo
+            const search = q<HTMLInputElement>(scene, 'input[type="search"]')
+            const type = (text: string) => {
+                Object.getOwnPropertyDescriptor(
+                    HTMLInputElement.prototype,
+                    'value'
+                )!.set!.call(search, text)
+                search.dispatchEvent(new Event('input', { bubbles: true }))
+            }
+            await act(() => type('Northwind'))
+            const only = q(scene, '[data-mail-row="northwind"]')
+            await act(() => key(surfaceOf(only), 'ArrowLeft'))
+            await sample(mc, 40, () => 0)
+            const trash = q<HTMLButtonElement>(
+                only,
+                '[data-swipe-action="trash"]'
+            )
+            trash.focus()
+            await act(() => trash.click())
+            const undo = q<HTMLButtonElement>(scene, '[data-mail-undo]')
+            if (document.activeElement !== undo)
+                throw new Error(
+                    `the last message deleted: the focus is on ${describeFocus()}`
+                )
+            await sample(mc, 150, () => 0)
+            await act(() => type(''))
+            // N4-J-004: Undo puts it back in place; its presence writes no
+            // horizontal geometry in any frame, it fades in
+            await act(() => undo.click())
+            const restored = q(scene, '[data-mail-row="northwind"]')
+            const fades: number[] = []
+            for (let i = 0; i < 40; i++) {
+                const style = getComputedStyle(restored)
+                const tx =
+                    style.translate === 'none'
+                        ? 0
+                        : Number.parseFloat(style.translate.split(' ')[0]!)
+                const m = new DOMMatrixReadOnly(
+                    style.transform === 'none' ? undefined : style.transform
+                )
+                if (Math.abs(tx) > 0.01 || Math.abs(m.m41) > 0.01)
+                    throw new Error(
+                        `Undo frame ${i}: the restored row is drawn ${(tx + m.m41).toFixed(2)} px across`
+                    )
+                fades.push(Number(style.opacity))
+                await frame(mc)
+            }
+            if (!(fades[0]! < 0.5 && fades.at(-1)! > 0.999))
+                throw new Error(`Undo: opacity ${fades[0]} → ${fades.at(-1)}`)
+            return `${moved}; Escape while opening goes on with the row's velocity; Flag and Escape on More give the focus to the row at once; the last message the search leaves, deleted, gives it to Undo; the restored row comes back in place (no horizontal step in 40 frames) and fades in`
         },
     },
     'dynamic-island': {

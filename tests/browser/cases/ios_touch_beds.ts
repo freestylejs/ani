@@ -167,16 +167,13 @@ export const pageOptions = {
 export const knownFailures: Record<string, string> = {}
 const NO_NATIVE_PAN =
     "Playwright's WebKit has no touch drag (touchscreen.tap only): synthetic pointer events do not scroll natively, so the article's scroll handoff needs CDP touch"
-const NO_BINDING_TOUCH =
-    "the article's pull is the sheet-list binding's, which arbitrates a real touch against the native scroller: Playwright's WebKit has no touch drag, and synthetic pointer events never reach that arbitration"
-const STORE_SKIP = { webkit: NO_BINDING_TOUCH, firefox: NO_BINDING_TOUCH }
+/**
+ * The article's hold, pull and catches are the sheet-list binding's
+ * JavaScript (its Pan, its allocation, its own `scrollTop` writes), so
+ * WebKit runs them on synthetic pointer events (captured on the dialog, the
+ * Pan's element). Only the native scroll handoff needs a real touch.
+ */
 export const engineSkips = {
-    StorePull: STORE_SKIP,
-    StoreFlickDismiss: STORE_SKIP,
-    StoreCatchReturn: STORE_SKIP,
-    StoreCatchOpening: STORE_SKIP,
-    StoreCatchClosing: STORE_SKIP,
-    StoreCatchClosingBack: STORE_SKIP,
     StoreScrollThenPull: { webkit: NO_NATIVE_PAN, firefox: NO_NATIVE_PAN },
 }
 
@@ -1199,7 +1196,8 @@ async function openArticle(bed: Scene, settle = 120): Promise<Article> {
         card,
         detail,
         scroller,
-        driver: driverOn(detail),
+        // the binding's Pan is the dialog's: its capture is the dialog's
+        driver: driverOn(detail.closest('dialog') ?? detail),
         k: () =>
             Number(/scale\(([\d.]+)\)/.exec(detail.style.transform)?.[1] ?? 1),
         point: () => {
@@ -1290,17 +1288,20 @@ export const StoreFlickDismiss = () =>
         )
         const lifted = a.k()
         await frame(bed.mc)
-        // the finger's velocity carries on into the close
-        if (!(a.k() < lifted - 0.002))
-            throw new Error(
-                `the close started from rest (${lifted} → ${a.k()})`
-            )
+        const next = a.k()
+        // the finger's velocity carries on into the close: from rest, the
+        // close heads for the card at once (the scale grows); with the
+        // finger's downward speed it first goes on shrinking (by how much
+        // depends on the driver's speed: CDP steps 8 ms, a synthetic flick
+        // the engine's real frames)
+        if (!(next < lifted - 1e-4))
+            throw new Error(`the close started from rest (${lifted} → ${next})`)
         await frames(bed.mc, 150)
         if (bed.scene.querySelector('dialog'))
             throw new Error('the flick did not dismiss')
         if (getComputedStyle(a.card).visibility === 'hidden')
             throw new Error('the card stayed hidden')
-        return `${a.driver.label}: a flick down dismisses with its velocity (×${lifted.toFixed(3)} at the lift, smaller in the next frame); the card shows again`
+        return `${a.driver.label}: a flick down dismisses with its velocity (×${lifted.toFixed(4)} at the lift, ×${next.toFixed(4)} the next frame); the card shows again`
     })
 
 export const StoreCatchReturn = () =>
