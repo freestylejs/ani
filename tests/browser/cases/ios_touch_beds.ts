@@ -64,9 +64,11 @@
 //                    the dialog stays); lifted without a drag the close goes on.
 // - StoreCatchClosingBack  caught closing and pulled, it lands open again at
 //                    rest and the selection is told.
-// - StoreScrollThenPull  (CDP) a drag up scrolls the article natively with
-//                    the frame at rest; a drag down runs the scroll to 0, then
-//                    pulls; 0 pointercancel.
+// - StoreScrollThenPull  (CDP) a drag up scrolls the article (the sheet-list
+//                    binding gives the drag to the list and writes its real
+//                    scrollTop) with the frame at rest; a drag down runs the
+//                    scroll to 0, then pulls; under trusted touch the browser
+//                    fires 0 pointercancel.
 // Mail (P7 N4, UIKit swipe actions on every row):
 // - MailSwipeFollow  a slow drag left: 1:1 (± 0.5 px) after the slop, the
 //                    reveal shared evenly by the three actions (± 1 px);
@@ -1486,7 +1488,8 @@ export const StoreScrollThenPull = () =>
         const view = rect(a.scroller)
         const x = view.x + view.w / 2
         let y = view.y + view.h - 80
-        // a drag up scrolls the article natively; the frame stays at rest
+        // a drag up scrolls the article (the binding writes the list's
+        // scrollTop); the frame stays at rest
         await step(a.driver, 'start', [{ id: 1, x, y }])
         for (let i = 0; i < 14; i++) {
             y -= 20
