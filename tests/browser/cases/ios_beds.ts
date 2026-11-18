@@ -3119,9 +3119,12 @@ export async function MessagesTouch(): Promise<string> {
  */
 /**
  * A-RJ-002 on the product: two stacks with the same item ids. A focus in
- * stack B's open actions (Options, then Clear) stays there while stack A
- * expands and collapses, closes actions of its own, reorders and drops the
- * shared id (at once and settled); B's own Escape still hands it to B's card.
+ * stack B's open actions stays there, at once and settled: Options while
+ * stack A expands and collapses; Clear while A opens and (collapsing) closes
+ * actions of its own, takes a new notification (its order changes) and clears
+ * the shared id, each list change read on A's mounted cards and driven by
+ * A's own controls without focusing them. B's own Escape still hands the
+ * focus to B's card.
  */
 const TWIN_ITEMS = ['messages', 'calendar', 'mail', 'fitness', 'weather'].map(
     (id) => ({ id, app: id, title: `${id} in A`, body: 'A', time: 'now' })
@@ -3180,40 +3183,84 @@ export async function NotificationsTwoStacks(): Promise<string> {
                     `A ${expandedA ? 'expanded' : 'collapsed'}, settled: the focus is on ${describeFocus()}`
                 )
         }
-        // A opens actions of its own; the focus is then put on B's Clear
-        flushSync(() => root.render(scene(true)))
-        await sample(mc, 60, () => 0)
-        const a = q(host, '[data-stack-a]')
-        const hitA = q(a, '[data-notification="calendar"] .ani-ios-notif-hit')
-        await act(() => key(hitA, 'ArrowLeft'))
-        await sample(mc, 60, () => 0)
-        q(a, '[data-notification-options="calendar"]')
+        // the focus goes to B's Clear and never into A: A's own controls are
+        // driven without focusing them (a key dispatched on A's card, a
+        // click on A's New notification), each change read on A's mounted
+        // list before B's focus is checked
         const clear = q(b, '[data-notification-clear="calendar"]')
         clear.focus()
         if (document.activeElement !== clear)
             throw new Error('B’s Clear did not take the focus')
-        const steps: [string, () => void][] = [
-            // collapsing closes A's open actions
+        const a = q(host, '[data-stack-a]')
+        const idsA = () =>
+            [...a.querySelectorAll<HTMLElement>('[data-notification]')].map(
+                (card) => card.dataset.notification!
+            )
+        const keyAt = (target: HTMLElement, name: string) =>
+            target.dispatchEvent(
+                new KeyboardEvent('keydown', {
+                    key: name,
+                    bubbles: true,
+                    cancelable: true,
+                })
+            )
+        const hitA = (id: string) =>
+            q(a, `[data-notification="${id}"] .ani-ios-notif-hit`)
+        const actionsA = () =>
+            q(a, '[data-notification-actions="calendar"]').dataset.open
+        const twin = TWIN_ITEMS.map((item) => item.id)
+        const same = (x: readonly string[], y: readonly string[]) =>
+            x.length === y.length && x.every((id, i) => id === y[i])
+        let arrived = ''
+        const steps: [string, () => void, () => void][] = [
+            ['A expanding', () => root.render(scene(true)), () => undefined],
+            [
+                'A opening its own calendar actions',
+                () => keyAt(hitA('calendar'), 'ArrowLeft'),
+                () => {
+                    if (actionsA() !== 'true')
+                        throw new Error('A’s calendar actions did not open')
+                },
+            ],
             [
                 'A collapsing over its open actions',
                 () => root.render(scene(false)),
+                () => {
+                    if (actionsA() === 'true')
+                        throw new Error('A’s actions stayed open collapsed')
+                },
             ],
             [
-                'A reordered',
-                () => root.render(scene(true, [...TWIN_ITEMS].reverse())),
-            ],
-            [
-                'A dropping the shared id',
-                () =>
-                    root.render(
-                        scene(
-                            true,
-                            TWIN_ITEMS.filter((item) => item.id !== 'calendar')
+                'A bringing in a new notification (its order changes)',
+                () => {
+                    root.render(scene(true))
+                    q(a, '[data-stack-new]').click()
+                },
+                () => {
+                    const ids = idsA()
+                    arrived = ids[0]!
+                    if (twin.includes(arrived) || !same(ids.slice(1), twin))
+                        throw new Error(
+                            `A’s list did not take the arrival: [${ids}]`
                         )
-                    ),
+                },
+            ],
+            [
+                'A clearing the shared id',
+                () => keyAt(hitA('calendar'), 'Delete'),
+                () => {
+                    const ids = idsA()
+                    const want = [
+                        arrived,
+                        ...twin.filter((id) => id !== 'calendar'),
+                    ]
+                    if (!same(ids, want))
+                        throw new Error(`A’s list is [${ids}], want [${want}]`)
+                },
             ],
         ]
-        for (const [label, change] of steps) {
+        const changes: string[] = []
+        for (const [label, change, settled] of steps) {
             flushSync(change)
             await microtasks()
             if (document.activeElement !== clear)
@@ -3221,11 +3268,18 @@ export async function NotificationsTwoStacks(): Promise<string> {
                     `${label}: the focus left B’s Clear for ${describeFocus()}`
                 )
             await sample(mc, 90, () => 0)
+            settled()
             if (document.activeElement !== clear)
                 throw new Error(
                     `${label}, settled: the focus is on ${describeFocus()}`
                 )
+            changes.push(label)
         }
+        if (!same(idsA(), [arrived, ...twin.filter((id) => id !== 'calendar')]))
+            throw new Error(`A’s final list: [${idsA()}]`)
+        const idsB = [...b.querySelectorAll<HTMLElement>('[data-notification]')]
+        if (!idsB.some((card) => card.dataset.notification === 'calendar'))
+            throw new Error('B lost its calendar card')
         await act(() => key(clear, 'Escape'))
         if (document.activeElement !== hit)
             throw new Error(`B’s Escape: the focus is on ${describeFocus()}`)
@@ -3235,7 +3289,7 @@ export async function NotificationsTwoStacks(): Promise<string> {
         await macrotask()
         logs.restore()
         const logged = expectLogs('notifications-stack', logs.logged, undefined)
-        return `A expanding, collapsing over its own open actions, reordering and dropping the shared id (at once and settled) never takes the focus in B’s open actions (Options, Clear); B’s Escape hands it to B’s card; ${logged}`
+        return `B’s Options kept through A expanding and collapsing; B’s Clear kept (at once and settled) through ${changes.join('; ')}; A’s list went [${twin}] → [${idsA()}]; B’s Escape hands the focus to B’s card; ${logged}`
     } finally {
         logs.restore()
         host.remove()
