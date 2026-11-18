@@ -59,6 +59,12 @@ export interface IslandSurface {
     readonly shadow: HTMLElement
     /** The status bar the opening island covers: it fades as the island opens. */
     readonly status?: HTMLElement | null
+    /**
+     * The status bar's items (time, signal, Wi-Fi, battery): each one the drawn
+     * island (pill or capsule) comes near fades out under it, so the island
+     * never draws over a glyph.
+     */
+    readonly statusItems?: readonly (HTMLElement | SVGElement)[]
     /** Hit areas that follow the drawn pill and capsule (focus ring included). */
     readonly hit?: HTMLElement | null
     readonly bubbleHit?: HTMLElement | null
@@ -97,6 +103,24 @@ type Timing = Mode | 'instant'
 
 /** The least content an island shows while one layer hands over to another. */
 const COVERAGE = 0.3
+/** A status item the drawn island comes nearer than this (px) fades out; one this far clear fades back. */
+const STATUS_CLEAR = 2
+/** How a status item fades (no overshoot: an opacity). */
+const STATUS_FADE = { response: 0.2, dampingFraction: 1 }
+
+interface Rect {
+    readonly left: number
+    readonly right: number
+    readonly top: number
+    readonly bottom: number
+}
+
+interface StatusBox extends Rect {
+    readonly element: HTMLElement | SVGElement
+    /** 1 shown, 0 hidden: decided by the drawn island each frame, faded on its own channel. */
+    readonly shown: SpringChannel
+    written: string
+}
 
 const PX = { position: 0.01, speed: 0.5 }
 const UNIT = { position: 0.002, speed: 0.02 }
@@ -287,6 +311,8 @@ export class IslandEngine extends ClockDriven {
     private pressTimers: number[] = []
     private expandAt: number | null = null
     private lastTransition: ShapeTransition | null = null
+    /** The status items' boxes in the outline's coordinates, measured at attach and on a width change. */
+    private statusBoxes: StatusBox[] = []
     private written = {
         pill: '',
         bubble: '',
@@ -320,12 +346,71 @@ export class IslandEngine extends ClockDriven {
 
     attach(surface: IslandSurface | null) {
         this.surface = surface
+        this.measureStatus()
         if (surface) this.draw(this.now)
     }
 
     setScreenWidth(width: number) {
         this.screenWidth = width
+        this.measureStatus()
         this.draw(this.now)
+    }
+
+    /** Reads where the status items sit, in the outline's coordinates (not in a frame). */
+    private measureStatus() {
+        this.statusBoxes = []
+        const surface = this.surface
+        if (!surface?.statusItems?.length) return
+        const frame = surface.svg.getBoundingClientRect()
+        if (!(frame.width > 0) || !(this.screenWidth > 0)) return
+        const k = this.screenWidth / frame.width
+        for (const element of surface.statusItems) {
+            const r = element.getBoundingClientRect()
+            this.statusBoxes.push({
+                element,
+                left: (r.left - frame.left) * k,
+                right: (r.right - frame.left) * k,
+                top: (r.top - frame.top) * k,
+                bottom: (r.bottom - frame.top) * k,
+                shown: new SpringChannel(1, UNIT),
+                written: '',
+            })
+        }
+    }
+
+    /**
+     * Each status item the drawn island (pill or capsule) comes within
+     * `STATUS_CLEAR` px of fades out under it (the island is drawn above the
+     * bar), and fades back once it is that far clear: a glyph is never drawn
+     * over the island and never rests half drawn.
+     */
+    private drawStatus(time: number, shapes: readonly Rect[]) {
+        let started = false
+        for (const box of this.statusBoxes) {
+            let gap = Number.POSITIVE_INFINITY
+            for (const shape of shapes) {
+                if (shape.bottom <= box.top || shape.top >= box.bottom) continue
+                gap = Math.min(
+                    gap,
+                    Math.max(box.left - shape.right, shape.left - box.right)
+                )
+            }
+            const target = gap < STATUS_CLEAR ? 0 : 1
+            if (target !== box.shown.target) {
+                box.shown.set(
+                    target,
+                    time,
+                    this.reduced ? tween() : spring(STATUS_FADE)
+                )
+                started = true
+            }
+            const v = clamp(box.shown.valueAt(time), 0, 1)
+            const css = v > 0.9995 ? '' : v.toFixed(3)
+            if (css === box.written) continue
+            box.written = css
+            box.element.style.opacity = css
+        }
+        if (started) this.wake()
     }
 
     /** The outline drawn at `time`, swell included: value and velocity per edge. */
@@ -552,6 +637,8 @@ export class IslandEngine extends ClockDriven {
     protected moving(time: number): boolean {
         for (const channel of Object.values(this.channels))
             if (!channel.settledAt(time)) return true
+        for (const box of this.statusBoxes)
+            if (!box.shown.settledAt(time)) return true
         for (const layer of this.layers.values()) {
             if (layer.direction === 'out') return true
             for (const slot of layer.slots.values())
@@ -1006,6 +1093,22 @@ export class IslandEngine extends ClockDriven {
             if (status !== this.written.status)
                 surface.status.style.opacity = this.written.status = status
         }
+        const shapes: Rect[] = [
+            {
+                left: left + ox,
+                right: left + ox + width,
+                top,
+                bottom: top + height,
+            },
+        ]
+        if (bubble)
+            shapes.push({
+                left: bubble.left + ox,
+                right: bubble.left + ox + bubble.width,
+                top: bubble.top,
+                bottom: bubble.top + bubble.height,
+            })
+        this.drawStatus(time, shapes)
         this.placeHit(surface.hit, 'hit', left + ox, top, width, height)
         if (bubble)
             this.placeHit(

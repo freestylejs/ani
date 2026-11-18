@@ -454,6 +454,18 @@ export function IosDynamicIsland({
             !s.shadow
         )
             return
+        const status =
+            root.current
+                ?.closest('.ani-ios-device-screen')
+                ?.querySelector<HTMLElement>('.ani-ios-statusbar') ?? null
+        // the time, then each icon of the icon group
+        const statusItems = status
+            ? [...status.children].flatMap((child) =>
+                  child.classList.contains('ani-ios-statusbar-icons')
+                      ? [...child.children]
+                      : [child]
+              )
+            : []
         engine.attach({
             svg: s.svg,
             pill: s.pill,
@@ -461,10 +473,11 @@ export function IosDynamicIsland({
             neck: s.neck,
             content: s.content,
             shadow: s.shadow,
-            status:
-                root.current
-                    ?.closest('.ani-ios-device-screen')
-                    ?.querySelector<HTMLElement>('.ani-ios-statusbar') ?? null,
+            status,
+            statusItems: statusItems.filter(
+                (item): item is HTMLElement | SVGElement =>
+                    item instanceof HTMLElement || item instanceof SVGElement
+            ),
             hit: hit.current,
             bubbleHit: bubbleHit.current,
         })

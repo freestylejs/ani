@@ -473,6 +473,96 @@ describe('IslandEngine', () => {
         expect(b.height).toBeCloseTo(shape.bubbleHeight, 0)
     })
 
+    it('a status glyph the island comes within 2 px of fades out under it, one clear of it is drawn, none rests half drawn (mutation: status-over-glyph)', () => {
+        // the device's status bar, 353 px: time on the left, signal, Wi-Fi
+        // and battery on the right, all at 19..31 px
+        const at = (left: number, width: number) => {
+            const el = document.createElement('span')
+            el.getBoundingClientRect = () =>
+                ({
+                    left,
+                    right: left + width,
+                    top: 19,
+                    bottom: 31,
+                    width,
+                    height: 12,
+                    x: left,
+                    y: 19,
+                }) as DOMRect
+            host.append(el)
+            return el
+        }
+        const items = {
+            time: at(38, 37),
+            signal: at(252, 18),
+            wifi: at(276, 16),
+            battery: at(298, 27),
+        }
+        const s = surface()
+        s.svg.getBoundingClientRect = () =>
+            ({
+                left: 0,
+                top: 0,
+                right: W,
+                bottom: 200,
+                width: W,
+                height: 200,
+                x: 0,
+                y: 0,
+            }) as DOMRect
+        engine.attach({ ...s, statusItems: Object.values(items) })
+        const shown = () =>
+            Object.fromEntries(
+                Object.entries(items).map(([k, el]) => [
+                    k,
+                    el.style.opacity === '' ? 1 : Number(el.style.opacity),
+                ])
+            )
+        // every drawn shape against every glyph, at rest
+        const drawnClear = () => {
+            const p = engine.pose(engine.now)
+            const shapes = [
+                { l: p.left.value + W / 2, r: p.right.value + W / 2 },
+            ]
+            const b = engine.bubbleAt(engine.now)
+            if (b)
+                shapes.push({ l: b.left + W / 2, r: b.left + b.width + W / 2 })
+            const boxes = {
+                time: [38, 75],
+                signal: [252, 270],
+                wifi: [276, 292],
+                battery: [298, 325],
+            }
+            const now = shown()
+            for (const v of Object.values(now)) expect([0, 1]).toContain(v)
+            for (const [k, [l, r]] of Object.entries(boxes)) {
+                const gap = Math.min(
+                    ...shapes.map((sh) => Math.max(l! - sh.r, sh.l - r!))
+                )
+                if (gap < 2) expect(now[k], `${k} near the island`).toBe(0)
+                if (gap >= 2) expect(now[k], `${k} clear of the island`).toBe(1)
+            }
+            return now
+        }
+        const timer = layer('timer', 'compact', TIMER)
+        present('compact', [timer], { instant: true })
+        run(1.5, () => 0)
+        const compact = drawnClear()
+        expect(compact.time).toBe(1)
+        expect(compact.battery).toBe(1)
+        present('minimal', [
+            layer('timer-a', 'attached', TIMER),
+            layer('music-b', 'bubble', MUSIC),
+        ])
+        run(1.5, () => 0)
+        const split = drawnClear()
+        expect(split.signal).toBe(0)
+        expect(split.battery).toBe(1)
+        present('expanded', [layer('timer.expanded', 'expanded', CARD)])
+        run(1.5, () => 0)
+        drawnClear()
+    })
+
     it('reduced motion: the shape eases over 0.2 s without overshoot and nothing blurs', () => {
         manual.setReducedMotion(true)
         const card = layer('card', 'expanded', CARD)

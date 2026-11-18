@@ -1618,6 +1618,45 @@ async function equalizerScenario(
 }
 
 /**
+ * The island never draws over a status-bar glyph: each glyph (the time, then
+ * every icon) within 2 px of a drawn shape has faded out under it (drawn at
+ * 0), each 2 px or more clear of every shape is drawn opaque: none rests
+ * half drawn.
+ */
+function statusGlyphs(scene: HTMLElement, shapes: readonly Box[]): string {
+    const bar = q(
+        scene.closest('.ani-ios-device-screen') ?? scene,
+        '.ani-ios-statusbar'
+    )
+    const glyphs = [...bar.children].flatMap((child) =>
+        child.classList.contains('ani-ios-statusbar-icons')
+            ? [...child.children]
+            : [child]
+    )
+    const drawn = shapes.filter((b) => b.w > 0 && b.h > 0)
+    let hidden = 0
+    for (const glyph of glyphs) {
+        const g = rect(glyph)
+        let gap = Number.POSITIVE_INFINITY
+        for (const b of drawn) {
+            if (b.y + b.h <= g.y || b.y >= g.y + g.h) continue
+            gap = Math.min(gap, Math.max(g.x - (b.x + b.w), b.x - (g.x + g.w)))
+        }
+        const opacity = drawnOpacity(glyph)
+        if (gap < 2 && opacity > 0.01)
+            throw new Error(
+                `a status glyph near the island is drawn at ${opacity.toFixed(3)} (gap ${gap.toFixed(1)} px)`
+            )
+        if (gap >= 2 && opacity < 0.99)
+            throw new Error(
+                `a status glyph ${gap.toFixed(1)} px clear of the island is drawn at ${opacity.toFixed(3)}`
+            )
+        if (opacity < 0.01) hidden++
+    }
+    return `split: ${hidden} of ${glyphs.length} status glyphs under the island not drawn, the rest opaque`
+}
+
+/**
  * J-007: the split's detached capsule (Now Playing) pressed and held past the
  * decision (0.1 s) and lifted at 0.15 s: it is the capsule that swells (not
  * the pill), the decided press expands the island at 0.216 s, merging the
@@ -1641,6 +1680,7 @@ async function islandCapsulePress(
     const pill = q(scene, '[data-island-pill]')
     const bubble = q(scene, '[data-island-bubble]')
     const hit = q(scene, '[data-island-bubble-hit]')
+    const glyphs = statusGlyphs(scene, [rect(pill), rect(bubble)])
     Object.assign(hit, {
         setPointerCapture: () => undefined,
         releasePointerCapture: () => undefined,
@@ -1740,7 +1780,7 @@ async function islandCapsulePress(
         throw new Error(
             `the outline stepped ${worst.toFixed(2)} px in 2 ms at ${at * DT} ms (bound ${bound.toFixed(2)} px): ${JSON.stringify(boxes[at - 1])} → ${JSON.stringify(boxes[at])}`
         )
-    return `capsule press: the capsule swells +${bubbleMax.toFixed(2)} px (the pill ${pillMax.toFixed(2)}), the decided press merges into the pill's expanded outline (±0.5 px), steps ≤ ${worst.toFixed(2)} of ${bound.toFixed(2)} px per 2 ms`
+    return `${glyphs}; capsule press: the capsule swells +${bubbleMax.toFixed(2)} px (the pill ${pillMax.toFixed(2)}), the decided press merges into the pill's expanded outline (±0.5 px), steps ≤ ${worst.toFixed(2)} of ${bound.toFixed(2)} px per 2 ms`
 }
 
 /**
