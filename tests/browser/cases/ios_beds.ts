@@ -862,7 +862,7 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
         root: '[data-ios-island]',
         probe: 'click the Timer row, then Now Playing and its island (expand), then Escape (collapse)',
         assertion:
-            'the outline grows from the sensor and lands on the hit area; every frame shows some content (no empty island): through the timer → music swap, the expansion and the collapse, the most visible slot is drawn (its opacity times every ancestor’s) at 0.25 or more; the outline height moves no more per 16 ms frame than its springs can (no corner/height pop); a long press that swells and expands draws its corner radius (the path’s `A r` arc) at 2 ms frames with no step in value or velocity (second difference within the springs’ acceleration); blur is `none` at rest; the status bar is hidden under the open island and back after it closes',
+            'the outline grows from the sensor and lands on the hit area; on the real clock, the equalizer of the expanding layer runs in phase with the compact layer it replaces (each bar’s active time, its animation time less its seeded negative delay, agrees modulo its period within 40 ms); every frame shows some content (no empty island): through the timer → music swap, the expansion and the collapse, the most visible slot is drawn (its opacity times every ancestor’s) at 0.25 or more; the outline height moves no more per 16 ms frame than its springs can (no corner/height pop); a long press that swells and expands draws its corner radius (the path’s `A r` arc) at 2 ms frames with no step in value or velocity (second difference within the springs’ acceleration); blur is `none` at rest; the status bar is hidden under the open island and back after it closes',
         render: (clock) =>
             h(IosDynamicIsland, { clock, onActivityChange: noop }),
         async run(scene, mc) {
@@ -984,7 +984,8 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 throw new Error('the status bar did not come back')
             atRest('collapsed')
             const corner = await islandPressCorner(scene, mc)
-            return `${expectAnimated(widths, 'compact width')}; ${expectAnimated(closing, 'collapse height')}; ${corner}`
+            const phase = await islandEqualizerPhase()
+            return `${expectAnimated(widths, 'compact width')}; ${expectAnimated(closing, 'collapse height')}; ${corner}; ${phase}`
         },
     },
 }
@@ -993,6 +994,72 @@ function describeFocus(): string {
     const el = document.activeElement
     if (!el || el === document.body) return 'the page'
     return `${el.tagName.toLowerCase()}.${el.className}`
+}
+
+/**
+ * The equalizer's phase across layers, on the real clock (CSS animations run
+ * on the document timeline, which the default Ani clock shares): an island
+ * plays for a while, then expands; while both layers are mounted, each bar
+ * of the new layer must agree with the same bar of the old one modulo its
+ * period (within 40 ms: a frame each for the two animations to start).
+ */
+async function islandEqualizerPhase(): Promise<string> {
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    try {
+        flushSync(() =>
+            root.render(
+                h(IosDynamicIsland, {
+                    defaultActivity: 'music',
+                    onActivityChange: noop,
+                })
+            )
+        )
+        await new Promise((resolve) => setTimeout(resolve, 700))
+        flushSync(() => q<HTMLButtonElement>(host, '[data-island-hit]').click())
+        for (let i = 0; i < 3; i++)
+            await new Promise((resolve) => requestAnimationFrame(resolve))
+        const bars = (key: string) =>
+            [
+                ...host.querySelectorAll<HTMLElement>(
+                    `[data-layer="${key}"] .ani-island-eq i`
+                ),
+            ].map((bar) => {
+                const [animation] = bar.getAnimations()
+                if (!animation) throw new Error(`${key}: a bar is not animated`)
+                const timing = animation.effect!.getTiming()
+                // The phase is the effect's active time: the animation's
+                // time less its (negative) delay, the seeded phase.
+                return {
+                    time:
+                        Number(animation.currentTime) -
+                        Number(timing.delay ?? 0),
+                    period: Number(timing.duration),
+                }
+            })
+        const was = bars('music.compact.0')
+        const now = bars('music.expanded.0')
+        if (was.length !== 4 || now.length !== 4)
+            throw new Error(
+                `equalizers: ${was.length} compact bars, ${now.length} expanded bars`
+            )
+        let worst = 0
+        now.forEach((bar, i) => {
+            const d =
+                (((bar.time - was[i]!.time) % bar.period) + bar.period) %
+                bar.period
+            worst = Math.max(worst, Math.min(d, bar.period - d))
+        })
+        if (worst > 40)
+            throw new Error(
+                `the expanded equalizer is ${worst.toFixed(0)} ms out of phase with the compact one`
+            )
+        return `equalizer phase across layers within ${worst.toFixed(1)} ms`
+    } finally {
+        root.unmount()
+        host.remove()
+    }
 }
 
 /**
