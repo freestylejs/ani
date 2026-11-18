@@ -1801,9 +1801,9 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
     },
     mail: {
         root: '[data-ios-mail]',
-        probe: 'keyboard ArrowLeft on the first row, then its Trash action; Escape four frames into an open; Flag and Escape on More from the keyboard; the only message a search leaves deleted from the keyboard; Undo; Trash four frames into a close',
+        probe: 'keyboard ArrowLeft on the first row, then its Trash action; Escape four frames into an open; Flag and Escape on More from the keyboard; the only message a search leaves deleted from the keyboard; Undo; Trash four frames into a close; Read/Unread on Tom with the clock reduced, then not',
         assertion:
-            'the row leaves; the second row runs up into the first row’s place on the manual clock; a command keeps the row’s velocity; focus on an action goes to the row when the action closes it; the last visible message deleted hands the focus to Undo; the restored row has no horizontal geometry in any frame and fades in; Trash over a closing row keeps its value and rightward velocity (±10 px/s and 1 %)',
+            'the row leaves; the second row runs up into the first row’s place on the manual clock; a command keeps the row’s velocity; focus on an action goes to the row when the action closes it; the last visible message deleted hands the focus to Undo; the restored row has no horizontal geometry in any frame and fades in; Trash over a closing row keeps its value and rightward velocity (±10 px/s and 1 %); Unread and Read, with Ani’s clock reduced and not, draw the unread dot at the identity transform with no animation but its opacity in each of 24 real frames, the fade monotone to 1 and 0',
         render: (clock) => h(IosMailInbox, { clock }),
         async run(scene, mc) {
             const rows = [
@@ -1952,7 +1952,72 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 throw new Error(`the row is not closing (${v.before} px/s)`)
             const kept = expectKept(v, 'Trash while closing')
             await sample(mc, 150, () => 0)
-            return `${moved}; ${kept} (heading away from where Trash takes it); the last Undo with its message filtered out gives the focus to Search; Escape while opening goes on with the row's velocity; Flag and Escape on More give the focus to the row at once; the last message the search leaves, deleted, gives it to Undo; the restored row comes back in place (no horizontal step in 40 frames) and fades in`
+            // FJ-P7-002: Unread and Read only fade the dot, in either motion
+            // mode. A CSS transition runs on the document's timeline, not on
+            // Ani's clock: it is sampled on real frames, as drawn.
+            const tom = q(scene, '[data-mail-row="tom"]')
+            const dot = q(tom, '.ani-ios-mailrow-dot')
+            const toggle = q<HTMLButtonElement>(
+                tom,
+                '[data-swipe-action="read"]'
+            )
+            const fadesOf: string[] = []
+            for (const reducedMotion of [true, false])
+                for (const target of [1, 0]) {
+                    mc.setReducedMotion(reducedMotion)
+                    const way = `${reducedMotion ? 'reduced' : 'full'} motion, ${target ? 'Unread' : 'Read'}`
+                    await act(() => toggle.click())
+                    const opacities: number[] = []
+                    for (let i = 0; i < 24; i++) {
+                        const style = getComputedStyle(dot)
+                        const m = new DOMMatrixReadOnly(
+                            style.transform === 'none'
+                                ? undefined
+                                : style.transform
+                        )
+                        if (
+                            !m.isIdentity ||
+                            (style.scale !== 'none' && style.scale !== '1')
+                        )
+                            throw new Error(
+                                `${way}, frame ${i}: the dot is drawn at ${style.transform} / scale ${style.scale}`
+                            )
+                        const moving = dot
+                            .getAnimations()
+                            .map((a) =>
+                                'transitionProperty' in a
+                                    ? String(a.transitionProperty)
+                                    : a.constructor.name
+                            )
+                            .filter((name) => name !== 'opacity')
+                        if (moving.length)
+                            throw new Error(
+                                `${way}, frame ${i}: the dot animates ${moving.join(', ')}`
+                            )
+                        opacities.push(Number(style.opacity))
+                        await new Promise((resolve) =>
+                            requestAnimationFrame(resolve)
+                        )
+                    }
+                    for (let i = 1; i < opacities.length; i++)
+                        if (
+                            (opacities[i]! - opacities[i - 1]!) *
+                                (target ? 1 : -1) <
+                            -1e-6
+                        )
+                            throw new Error(
+                                `${way}: the fade turned back (${opacities.join(', ')})`
+                            )
+                    expectNear(opacities.at(-1)!, target, 1e-3, way)
+                    const unread = tom.querySelector('[data-unread]') !== null
+                    if (unread !== (target === 1))
+                        throw new Error(`${way}: data-unread ${unread}`)
+                    fadesOf.push(
+                        `${way} ${opacities[0]!.toFixed(2)}→${opacities.at(-1)}`
+                    )
+                }
+            mc.setReducedMotion(false)
+            return `${moved}; ${kept} (heading away from where Trash takes it); the unread dot only fades (identity transform and no other animation in 24 real frames each: ${fadesOf.join('; ')}); the last Undo with its message filtered out gives the focus to Search; Escape while opening goes on with the row's velocity; Flag and Escape on More give the focus to the row at once; the last message the search leaves, deleted, gives it to Undo; the restored row comes back in place (no horizontal step in 40 frames) and fades in`
         },
     },
     'dynamic-island': {
