@@ -460,6 +460,12 @@ export function IosNotificationsStack({
     const root = useRef<HTMLDivElement | null>(null)
     const scroller = useRef<HTMLDivElement | null>(null)
     const space = useRef<HTMLDivElement | null>(null)
+    /**
+     * The bed's focused element, kept while the focus falls to the page as it
+     * is hidden (the rescue starts from it); dropped when the focus leaves on
+     * purpose.
+     */
+    const focused = useRef<HTMLElement | null>(null)
     const header = useRef<HTMLDivElement | null>(null)
     const latest = useRef({ onClear })
     latest.current = { onClear }
@@ -527,10 +533,18 @@ export function IosNotificationsStack({
     function rescueFocus() {
         const lock = root.current
         const list = space.current
-        const active = document.activeElement
-        if (!lock || !list || !(active instanceof HTMLElement)) return
-        if (!lock.contains(active)) return
-        if (active !== list && !active.closest('[inert], [hidden]')) return
+        if (!lock || !list) return
+        // An engine may drop the focus itself as it hides the focused element
+        // (Chromium's focus fixup at the next style update): the rescue then
+        // starts from the element of the bed that had it.
+        const current = document.activeElement
+        const fell = current === null || current === document.body
+        const active = fell ? focused.current : current
+        if (!(active instanceof HTMLElement)) return
+        const gone =
+            !active.isConnected || !!active.closest('[inert], [hidden]')
+        if (!fell && !lock.contains(active)) return
+        if (active !== list && !gone) return
         const owner =
             active.closest<HTMLElement>('[data-notification]')?.dataset
                 .notification ??
@@ -552,7 +566,8 @@ export function IosNotificationsStack({
                 '[data-stack-restore]:not([hidden])'
             ) ??
             list
-        if (target !== active) target.focus({ preventScroll: true })
+        if (target !== document.activeElement)
+            target.focus({ preventScroll: true })
     }
 
     const restore = useFollow(
@@ -583,6 +598,20 @@ export function IosNotificationsStack({
                     ref={root}
                     className="ani-ios ani-ios-lock"
                     data-ios-lock={instance}
+                    onFocus={(event) => {
+                        focused.current = event.target
+                    }}
+                    onBlur={(event) => {
+                        const left = event.target
+                        const to = event.relatedTarget
+                        if (to instanceof Node && root.current?.contains(to))
+                            return
+                        if (
+                            left.isConnected &&
+                            !left.closest('[inert], [hidden]')
+                        )
+                            focused.current = null
+                    }}
                     onKeyDown={(event) => {
                         if (event.key !== 'Escape') return
                         const open = items.find((item) =>

@@ -335,6 +335,36 @@ describe('focus follows what is still reachable (J-005)', () => {
         expect(focused()).toBe(hit('messages'))
     })
 
+    it('a focus the engine drops as it hides the element (Chromium focus fixup) is rescued from where it was (mutation: no-fallen-rescue)', async () => {
+        const mc = createManualClock()
+        await open(mc)
+        const all = q('[data-stack-clear]')
+        all.focus()
+        await act(async () => all.click())
+        await frames(mc, 300)
+        const restore = q('[data-stack-restore]')
+        expect(focused()).toBe(restore)
+        // as Chromium does at its next style update: the focused element,
+        // hidden, loses the focus to the page before the bed hears of it
+        restore.hidden = true
+        restore.blur()
+        expect(focused()).toBe(document.body)
+        await act(async () => restore.click())
+        expect(focused()).toBe(hit('messages'))
+    })
+
+    it('a focus moved away on purpose is never taken back (mutation: stale-rescue)', async () => {
+        const mc = createManualClock()
+        await open(mc)
+        hit('weather').focus()
+        hit('weather').blur()
+        expect(focused()).toBe(document.body)
+        await act(async () => q('[data-stack-collapse]').click())
+        await frames(mc, 60)
+        expect(card('weather').hasAttribute('inert')).toBe(true)
+        expect(focused()).toBe(document.body)
+    })
+
     it('removing the only notification hands focus to Restore', async () => {
         const mc = createManualClock()
         const only = [
