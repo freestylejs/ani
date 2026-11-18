@@ -182,8 +182,10 @@ it('pointer is scoped, reusable and never writes document cursor styles', async 
             <IosPointer clock={mc.clock} label="Another" />
         </>
     )
-    const buttons = host.querySelectorAll('button')
-    await act(async () => (buttons[0] as HTMLButtonElement).click())
+    const buttons = host.querySelectorAll<HTMLButtonElement>(
+        '[data-pointer-target="back"]'
+    )
+    await act(async () => buttons[0]!.click())
     expect(select).toHaveBeenCalledTimes(1)
     expect(buttons[1]!.textContent).toContain('Another')
     await render(null)

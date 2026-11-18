@@ -34,10 +34,10 @@ export const IOS_EXAMPLES = [
         id: 'ios-pointer',
         name: 'Magnetic pointer',
         subtitle: 'Follow. Attract. Release.',
-        mode: 'Ani follower',
+        mode: 'Pointer effects',
         light: true,
         version: '20514cf44b33',
-        hint: 'Move your pointer around Appearance. Hover, press, and move away. Touch and keyboard retain the normal button.',
+        hint: 'Move your pointer over Back (highlight), the Light and Dark tiles (lift) and the name field (I-beam), then press. A touch hides the pointer; keyboard focus keeps its ring.',
     },
     {
         id: 'ios-slider',

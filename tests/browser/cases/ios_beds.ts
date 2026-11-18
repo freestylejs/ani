@@ -463,28 +463,108 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
     },
     'ios-pointer': {
         root: '[data-ios-pointer]',
-        probe: 'real mouse: move far inside the surface, then near the Appearance anchor',
+        probe: 'the real mouse: free over the page, onto the back button, onto the Light tile, onto the name field, then away; a press on the back button',
         assertion:
-            'root gets data-custom-pointer; the dot follower runs from 16 px to the anchor width + 8 px on the manual clock',
+            'free, the pointer is drawn at the mouse (±0.5 px) after every move, before any frame; on the back button it morphs into a platter behind it (the button box plus its padding, ±0.5 px at rest) with no 16 ms step beyond its spring; on the Light tile it fades out as the tile rises to ×1.08; on the field it is a 2 px I-beam on the line under the mouse; leaving, it is a circle at the mouse again once the morph settles; a press sinks the back button to ×0.95 and back; the document’s cursor is never written',
         render: (clock) => h(IosPointer, { clock, onPress: noop }),
         async run(scene, mc) {
             const surface = q(scene, '[data-ios-pointer]')
-            const anchor = q(scene, '.ani-ios-pointer-anchor')
-            const dot = q(scene, '.ani-ios-pointer-dot')
+            const dot = q(scene, '.ani-pointer-dot')
+            const back = q(scene, '[data-pointer-target="back"]')
+            const tile = q(scene, '[data-pointer-target="light"]')
+            const field = q(scene, '[data-pointer-target="name"]')
+            const cursor = document.documentElement.style.cursor
+            const centre = () => {
+                const r = rect(dot)
+                return { x: r.x + r.w / 2, y: r.y + r.h / 2, w: r.w, h: r.h }
+            }
+            const alpha = () => Number(getComputedStyle(dot).opacity)
+            const scaleOf = (el: HTMLElement) =>
+                new DOMMatrixReadOnly(getComputedStyle(el).transform).a
             const s = rect(surface)
-            const a = rect(anchor)
-            await window.aniPointerInput('move', s.x + 12, s.y + 12)
-            await sample(mc, 60, () => 0)
-            await window.aniPointerInput(
-                'move',
-                a.x + a.w / 2 + 6,
-                a.y + a.h / 2 + 2
-            )
+            // the mouse lands on whole pixels (WebKit rounds them): every
+            // target point is one
+            const at = async (x: number, y: number) => {
+                await window.aniPointerInput(
+                    'move',
+                    Math.round(x),
+                    Math.round(y)
+                )
+                await untilFrame(() => true, 1)
+            }
+            // free: at the mouse after each move, before any frame
+            let worstFree = 0
+            for (let i = 0; i < 8; i++) {
+                const x = Math.round(s.x + s.w * 0.7 + i * 9)
+                const y = Math.round(s.y + 240 + i * 5)
+                await window.aniPointerInput('move', x, y)
+                if (
+                    !(await untilFrame(
+                        () =>
+                            Math.abs(centre().x - x) < 0.6 &&
+                            Math.abs(centre().y - y) < 0.6
+                    ))
+                )
+                    throw new Error(
+                        `free: drawn at ${JSON.stringify(centre())}, the mouse at ${x}, ${y}`
+                    )
+                worstFree = Math.max(
+                    worstFree,
+                    Math.abs(centre().x - x),
+                    Math.abs(centre().y - y)
+                )
+                expectNear(centre().w, 19, 0.5, 'free size')
+            }
+            await sample(mc, 20, () => 0)
             if (!surface.hasAttribute('data-custom-pointer'))
-                throw new Error('data-custom-pointer was not set')
-            const widths = await sample(mc, 90, () => rect(dot).w)
-            expectNear(widths.at(-1)!, a.w + 8, 0.5, 'dot width')
-            return expectAnimated(widths, 'dot width')
+                throw new Error('the surface does not hide the system cursor')
+            // the back button: a platter behind it
+            const b = rect(back)
+            await at(b.x + b.w / 2, b.y + b.h / 2)
+            const widths = await sample(mc, 60, () => centre().w)
+            const platter = centre()
+            expectNear(platter.w, b.w + 20, 0.6, 'platter width')
+            expectNear(platter.h, b.h + 12, 0.6, 'platter height')
+            const morph = expectAnimated(widths, 'pointer width')
+            // a press sinks it, its end brings it back
+            await window.aniPointerInput('down')
+            await sample(mc, 30, () => 0)
+            expectNear(scaleOf(back), 0.95, 0.01, 'pressed back button')
+            await window.aniPointerInput('up')
+            await sample(mc, 30, () => 0)
+            expectNear(scaleOf(back), 1, 0.01, 'released back button')
+            // the Light tile lifts; the pointer fades into it
+            const t = rect(tile)
+            await at(t.x + t.w / 2, t.y + t.h / 2)
+            await sample(mc, 60, () => 0)
+            expectNear(scaleOf(tile), 1.08, 0.01, 'lifted tile')
+            if (alpha() > 0.01)
+                throw new Error(
+                    `over the tile the pointer is drawn at ${alpha()}`
+                )
+            // the field: an I-beam on the line
+            const f = rect(field)
+            await at(f.x + f.w * 0.6, f.y + f.h / 2)
+            await sample(mc, 60, () => 0)
+            const beam = centre()
+            expectNear(beam.w, 2, 0.5, 'beam width')
+            expectNear(beam.x, Math.round(f.x + f.w * 0.6), 0.6, 'beam across')
+            if (!(beam.h >= 16 && beam.h <= 26))
+                throw new Error(`beam height ${beam.h}`)
+            // away: a circle at the mouse again; the tile settled back
+            await at(s.x + s.w * 0.75, s.y + s.h - 40)
+            await sample(mc, 60, () => 0)
+            expectNear(centre().w, 19, 0.5, 'free again')
+            expectNear(
+                centre().x,
+                Math.round(s.x + s.w * 0.75),
+                0.6,
+                'at the mouse again'
+            )
+            expectNear(scaleOf(tile), 1, 0.01, 'tile back')
+            if (document.documentElement.style.cursor !== cursor)
+                throw new Error('the document cursor was written')
+            return `free within ${worstFree.toFixed(2)} px of the mouse at every move; ${morph}; platter ${platter.w.toFixed(1)}×${platter.h.toFixed(1)} behind the ${b.w.toFixed(0)}×${b.h.toFixed(0)} button; press ×0.95 and back; tile ×1.08 with the pointer faded into it; I-beam ${beam.w.toFixed(1)}×${beam.h.toFixed(1)} on the line; free again at the mouse`
         },
     },
     'ios-slider': {
