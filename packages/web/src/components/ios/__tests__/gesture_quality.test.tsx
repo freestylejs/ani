@@ -371,23 +371,56 @@ it('malformed terminal coordinates cancel instead of committing stale input', as
     expect(mc.clock.size).toBe(0)
 })
 
-it('swipe consumes final-up geometry for threshold crossing and reversal below the threshold', async () => {
+it('swipe consumes final-up geometry from the recognized begin: a crossing in the lift performs, a reversal below the threshold does not', async () => {
     const mc = createManualClock()
     const action = vi.fn()
     await render(<IosSwipeActions clock={mc.clock} onAction={action} />)
     let row = q('[data-swipe-surface]')
+    // the Pan begins at 12 px (past the mouse slop); the lift alone travels
+    // 340 px from there, past the full swipe
     await pointer(row, 'pointerdown', 0, 50, 100)
-    await pointer(row, 'pointerup', 340, 50, 200)
+    await pointer(row, 'pointermove', 12, 50, 116)
+    await pointer(row, 'pointerup', 352, 50, 200)
     expect(action).toHaveBeenCalledExactlyOnceWith('read')
     await render(null)
     action.mockClear()
     await render(<IosSwipeActions clock={mc.clock} onAction={action} />)
     row = q('[data-swipe-surface]')
     await pointer(row, 'pointerdown', 0, 50, 300)
-    await pointer(row, 'pointermove', 340, 50, 400)
-    await pointer(row, 'pointerup', 200, 50, 410)
+    await pointer(row, 'pointermove', 12, 50, 316)
+    await pointer(row, 'pointermove', 352, 50, 400)
+    await pointer(row, 'pointerup', 212, 50, 410)
     expect(action).not.toHaveBeenCalled()
     expect(row.hasPointerCapture(1)).toBe(false)
+})
+
+it.each([
+    ['touch', 4],
+    ['pen', 4],
+    ['mouse', 6],
+] as const)('%s: the swipe row moves from the recognizer’s begin; the slop it consumed never steps the row (mutation: swipe-raw-translation)', async (kind, slop) => {
+    const mc = createManualClock()
+    await render(<IosSwipeActions clock={mc.clock} />)
+    const row = q('[data-swipe-surface]')
+    const offset = () =>
+        Number(/translate3d\(([-\d.e]+)px/.exec(row.style.transform)?.[1] ?? 0)
+    const drawn: number[] = []
+    let t = 100
+    for (const [type, x] of [
+        ['pointerdown', 100],
+        ['pointermove', 100 - (slop - 2)],
+        ['pointermove', 100 - (slop + 2)],
+        ['pointermove', 100 - (slop + 6)],
+    ] as const) {
+        await pointer(row, type, x, 50, (t += 16), { kind })
+        drawn.push(offset())
+    }
+    // below the slop nothing; the begin at slop + 2 draws 0; 4 px later, -4
+    expect(drawn).toEqual([0, 0, 0, -4])
+    await pointer(row, 'pointercancel', 0, 50, (t += 16), { kind })
+    await act(async () => mc.frames(60, 16))
+    await render(null)
+    expect(mc.clock.size).toBe(0)
 })
 
 it('a held control releases capture and clock work on unmount without a late commit', async () => {

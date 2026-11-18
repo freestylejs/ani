@@ -1552,12 +1552,18 @@ async function swipeSteps(
     count: number
 ): Promise<{ worst: number; at: Point }> {
     let x = from.x
+    const before = s.x()
     await step(s.driver, 'start', [{ id: 1, x, y: from.y }])
-    // past the slop: the Pan begins and absorbs it
+    // past the slop: the Pan begins and absorbs it, so the row is drawn
+    // where it was (N4-J-001: travel from the recognizer's begin)
     x += Math.sign(dx) * 12
     await step(s.driver, 'move', [{ id: 1, x, y: from.y }])
     await frame(bed.mc)
     let last = s.x()
+    if (Math.abs(last - before) > 0.5)
+        throw new Error(
+            `the begin stepped the row ${(last - before).toFixed(2)} px (the consumed slop)`
+        )
     let worst = 0
     for (let i = 0; i < count; i++) {
         x += dx

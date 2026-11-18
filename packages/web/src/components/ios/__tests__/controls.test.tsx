@@ -256,11 +256,13 @@ it('full swipe acts on the actually revealed side even when final velocity rever
     await render(<IosSwipeActions clock={mc.clock} onAction={action} />)
     const row = host.querySelector<HTMLElement>('[data-swipe-surface]')!
     await pointer(row, 'pointerdown', 0, 0, 1)
-    // Final position stays beyond full-swipe threshold, while the sampled
-    // velocity predicts the opposite side. Both terminal position and velocity
-    // must be consumed; crossing back below the threshold is tested separately.
-    await pointer(row, 'pointermove', 380, 0, 100)
-    await pointer(row, 'pointerup', 320, 0, 110)
+    // The Pan begins at 12 px; from there the final position stays beyond the
+    // full-swipe threshold while the sampled velocity predicts the opposite
+    // side. Both terminal position and velocity must be consumed; crossing
+    // back below the threshold is tested separately.
+    await pointer(row, 'pointermove', 12, 0, 20)
+    await pointer(row, 'pointermove', 392, 0, 100)
+    await pointer(row, 'pointerup', 332, 0, 110)
     expect(action).toHaveBeenCalledExactlyOnceWith('read')
     expect(row.hasPointerCapture(1)).toBe(false)
 })
