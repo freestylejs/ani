@@ -34,6 +34,43 @@ function young(): number {
     return bytes
 }
 
+/** The young-generation bytes per reading pair, least of several rounds after warming. */
+async function bytesPerPair(
+    c: ReturnType<typeof channel>,
+    timeOf: (i: number) => number
+): Promise<number> {
+    const sink = new Float64Array(1)
+    const read = (n: number) => {
+        for (let i = 0; i < n; i++) {
+            const t = timeOf(i)
+            sink[0] = sink[0]! + c.valueAt(t) + c.velocityAt(t)
+        }
+    }
+    // warm, then yield so concurrent optimization can land before measuring
+    for (let round = 0; round < 5; round++) {
+        read(200_000)
+        await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    const empty = (() => {
+        let least = Number.POSITIVE_INFINITY
+        for (let r = 0; r < ROUNDS; r++) {
+            gc()
+            const before = young()
+            read(0)
+            least = Math.min(least, young() - before)
+        }
+        return least
+    })()
+    let least = Number.POSITIVE_INFINITY
+    for (let r = 0; r < ROUNDS; r++) {
+        gc()
+        const before = young()
+        read(WINDOW)
+        least = Math.min(least, young() - before - empty)
+    }
+    return least / WINDOW
+}
+
 describe('channel readings allocate no object (C-4.5)', () => {
     it('valueAt + velocityAt over a spring, a delayed leg and a tween', async () => {
         const c = channel(0)
@@ -49,35 +86,25 @@ describe('channel readings allocate no object (C-4.5)', () => {
             delay: 0.1,
         })
         c.retarget(10, 0.9, { kind: 'tween', duration: 0.3 })
-        const sink = new Float64Array(1)
-        const read = (n: number) => {
-            for (let i = 0; i < n; i++) {
-                const t = (i % 600) * 0.002
-                sink[0] = sink[0]! + c.valueAt(t) + c.velocityAt(t)
-            }
-        }
-        // warm, then yield so concurrent optimization can land before measuring
-        for (let round = 0; round < 5; round++) {
-            read(200_000)
-            await new Promise((resolve) => setTimeout(resolve, 20))
-        }
-        const empty = (() => {
-            let least = Number.POSITIVE_INFINITY
-            for (let r = 0; r < ROUNDS; r++) {
-                gc()
-                const before = young()
-                read(0)
-                least = Math.min(least, young() - before)
-            }
-            return least
-        })()
-        let least = Number.POSITIVE_INFINITY
-        for (let r = 0; r < ROUNDS; r++) {
-            gc()
-            const before = young()
-            read(WINDOW)
-            least = Math.min(least, young() - before - empty)
-        }
-        expect(least / WINDOW).toBeLessThan(NO_OBJECT)
+        expect(await bytesPerPair(c, (i) => (i % 600) * 0.002)).toBeLessThan(
+            NO_OBJECT
+        )
+    })
+
+    it('every reading on a spring leg: an object kept per reading is not diluted by cheaper legs', async () => {
+        // The mixed window above spreads a small kept object over legs that
+        // read through other code. Here every reading is the spring branch, so
+        // the same object costs twice as much per pair: about 50 B without one
+        // (boxed numbers), over 100 B with one ({ value, velocity }, 2 fields).
+        const c = channel(0)
+        c.launch(
+            300,
+            0,
+            { kind: 'spring', spring: { duration: 0.5, bounce: 0.2 } },
+            { value: 0, velocity: 1200 }
+        )
+        expect(await bytesPerPair(c, (i) => (i % 600) * 0.0008)).toBeLessThan(
+            NO_OBJECT
+        )
     })
 })
