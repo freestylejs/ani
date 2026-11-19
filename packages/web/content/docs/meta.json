@@ -5,6 +5,7 @@
         "guides",
         "showcase",
         "errors",
+        "reference",
         "---Framework Bindings---",
         "react",
         "solid",
