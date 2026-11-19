@@ -17,21 +17,15 @@ const createBallTimeline = () =>
             to: { translateX: 0, translateY: 0, scale: 1 },
             duration: 200,
             timing: {
-                translateX: a.timing.dynamicSpring({
-                    m: 2,
-                    k: 100,
-                    c: 12,
+                translateX: a.timing.spring({
+                    duration: 0.8886,
+                    bounce: 0.5757,
                 }),
-                translateY: a.timing.dynamicSpring({
-                    m: 2,
-                    k: 100,
-                    c: 12,
+                translateY: a.timing.spring({
+                    duration: 0.8886,
+                    bounce: 0.5757,
                 }),
-                scale: a.timing.dynamicSpring({
-                    m: 1,
-                    k: 100,
-                    c: 15,
-                }),
+                scale: a.timing.spring({ duration: 0.6283, bounce: 0.25 }),
             },
         })
     )
@@ -182,21 +176,9 @@ const createBallTimeline = () =>
             to: { translateX: 0, translateY: 0, scale: 1 },
             duration: 200,
             timing: {
-                translateX: a.timing.dynamicSpring({
-                    m: 2,
-                    k: 100,
-                    c: 12,
-                }),
-                translateY: a.timing.dynamicSpring({
-                    m: 2,
-                    k: 100,
-                    c: 12,
-                }),
-                scale: a.timing.dynamicSpring({
-                    m: 1,
-                    k: 100,
-                    c: 15,
-                }),
+                translateX: a.timing.spring({ duration: 0.8886, bounce: 0.5757 }),
+                translateY: a.timing.spring({ duration: 0.8886, bounce: 0.5757 }),
+                scale: a.timing.spring({ duration: 0.6283, bounce: 0.25 }),
             },
         })
     )

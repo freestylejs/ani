@@ -6,7 +6,7 @@ import { useCallback, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { useAppear } from './timeline'
 
-const Spring = a.timing.spring({ m: 1, k: 100, c: 10 })
+const Spring = a.timing.spring({ duration: 0.2274, bounce: 0.5 })
 
 export const StatesDemo = () => {
     const ref = useRef<HTMLButtonElement | null>(null)
@@ -124,7 +124,7 @@ export const StatesDemo = () => {
 }
 
 export const statesCode = `
-const Spring = a.timing.spring({ m: 1, k: 100, c: 10 })
+const Spring = a.timing.spring({ duration: 0.2274, bounce: 0.5 })
 
 const StatesDemo = () => {
     const { ref, style, state, transitionTo } = useAniStates({
@@ -153,7 +153,7 @@ const StatesDemo = () => {
                                 duration: 0.5,
                             }),
                         ],
-                        a.timing.linear()
+                        { timing: a.timing.linear() }
                     ),
                     a.sequence(
                         [
@@ -166,7 +166,7 @@ const StatesDemo = () => {
                                 duration: 0.5,
                             }),
                         ],
-                        Spring
+                        { timing: Spring }
                     ),
                 ]),
                 3
@@ -179,7 +179,7 @@ const StatesDemo = () => {
                     }),
                     a.ani({ to: { scale: 1 }, duration: 0.3 }),
                 ],
-                Spring
+                { timing: Spring }
             ),
         },
     })

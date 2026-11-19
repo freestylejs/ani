@@ -24,7 +24,10 @@ import {
 import type { CSSProperties, ReactNode } from 'react'
 
 /** Authored finite timing spring used only by presence choreography. */
-export const SPRING: TimingFunction = timing.spring({ m: 1, k: 170, c: 22 })
+export const SPRING: TimingFunction = timing.spring({
+    duration: 0.2302,
+    bounce: 0.1563,
+})
 export const DURATION = 0.5
 /** Native-grade layout motion: the physical layout solver, not `timing.spring`. */
 export const LAYOUT_MOTION = {
