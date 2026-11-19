@@ -1094,9 +1094,9 @@ renderer). It shares an element with layout only by the split below, which resta
 - **Reserved from engines on a participant:** `translate`, `scale`, `border-radius` while `radius`
   is on, `overflow-anchor` under the S2 fallback, the `inert` attribute on an exiting crossfade
   follower, and `opacity` of a crossfade pair or of an element under presence. Reservation is not
-  write authority, which the table of §6 assigns per property: layout writes `opacity` only for a
-  crossfade pair (§5.8), presence writes the `opacity` of a presence element, and an engine never
-  writes any of them on a participant.
+  write authority, which the table of §6 assigns per property: layout writes `opacity` for an
+  active crossfade. When presence animates `opacity`, §5.8 skips the crossfade and presence writes it.
+  The engine leaves these reserved properties to their assigned writers.
 - **Engine-owned:** `transform`, the `opacity` of an element that is neither under presence nor in a
   crossfade pair, `filter`, `clip-path`, custom properties and every property the table of §6 does
   not list. Layout never writes them.
@@ -1527,16 +1527,15 @@ The subject is the participant. The claim is limited to what is measured: a fore
 leaves no trace when layout looks is not reported, because nothing remains to measure.
 
 - **Two measurements, no guess.** (1) *Records.* The observer of §7.5 delivers `style` and
-  `inert` attribute records of a participant's element. A `style` record names the longhands that
-  changed between its `oldValue` and the element's inline style; an `inert` record names the
-  attribute. A reserved property that is not in the write ledger of §7.5 is a foreign write. The
-  ledger notes layout's `inert` writes as `inert`, so layout's own set and restore of it never
-  count. (2) *Verification.* At every capture and flush read phase, for each participant with a
-  live track, layout compares each reserved property **it is the active writer of** (below) with
-  what it last wrote: the inline declaration, value and priority, and the `inert` attribute of a
-  held follower with the value it saved or set. A difference is a foreign write. (2) needs no
-  ledger, so it also finds a foreign write that the property-level ledger of (1) would hide because
-  Ani wrote the same property in the same batch, as long as the foreign value is still there.
+  `inert` attribute records with old values. For each element and attribute, compare the first
+  record's `oldValue` with the current value. For `style`, compare the inline longhands, values and
+  priorities. For `inert`, compare presence and value (`null` means absent). A measured change to
+  a reserved property absent from the write ledger of §7.5 is a foreign write. Layout notes its own
+  `inert` writes in the ledger. (2) *Verification.* At capture and flush, verify each live
+  participant. On observer delivery, verify the live participants named by `style` or `inert`
+  records. Compare each reserved property **layout is the active writer of** (below) with its last
+  write, using the same inline or attribute comparison. A difference is a foreign write even if
+  the ledger contains an Ani write to that property in the same batch.
 - **Covered records are evaluated first.** At each capture and flush read phase the check takes the
   observer's pending records (`takeRecords()`), and it receives the records the observer delivers
   between phases. Both measurements consume that batch before the uncaptured-change check of §7.5
@@ -1545,22 +1544,23 @@ leaves no trace when layout looks is not reported, because nothing remains to me
 - **Cases.** A foreign `inert` removal on a held follower, with no capture after it, is reported
   when the observer delivers its record, and by (2) at the next read phase if it was not delivered.
   A covered `style` change followed by the flush of the same task is reported at that flush. A
-  batch with a foreign write and then an Ani write of the same property leaves no trace and does
-  not warn; an Ani write and then a foreign write leaves a differing declaration and warns. A
-  batch of Ani's own writes, an Ani write of a presence element's `opacity` (it is in the ledger),
-  and a re-render that writes an unchanged declaration (no record) never warn.
+  batch where layout restores its last written value after a foreign write leaves no discrepancy and
+  does not warn. If the foreign write follows layout's write, measurement (2) warns when the differing
+  value remains. Ani's own writes, including an Ani write of presence-only `opacity`, are silent.
+  A re-render that leaves the declaration or attribute unchanged is silent even if it produces a record.
 - **Held elements are included.** A hold owns the drawn origin (§5.10), and a foreign write of a
   reserved property is the same fault.
 - **Cost.** The check reads inline declarations and attributes only, never layout, and counts
   nothing in `stats`. Production builds never construct it (`DEV` is false).
 - **Active writer and conditional reservations.** The active writer of `translate`, `scale`,
-  `border-radius`, `overflow-anchor`, `inert` and of the `opacity` of a crossfade pair is layout;
-  of the `opacity` of an element under presence it is presence, a core writer. A property is
+  `border-radius`, `overflow-anchor`, `inert` and of the `opacity` of an active crossfade pair is
+  layout. Presence is the active writer when it animates `opacity` (§5.8, §6.1). A property is
   reserved from its writer's first write of it to its restore (settle, reversal, unmount, dispose,
   abort): `border-radius` only while `radius` is on, `overflow-anchor` only while the S2 fallback
   writes it (§6), `inert` only on a follower layout holds. Measurement (2) applies to the
-  properties layout writes; the `opacity` of an element under presence has no value layout expects,
-  so only measurement (1) checks it.
+  properties layout writes. Presence-only `opacity` is checked by measurement (1). If presence and
+  foreign code both write that opacity in a batch, the ledger cannot distinguish them, so that batch
+  does not support a warning for the property.
 
 ## 8. Accessibility contract
 

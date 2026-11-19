@@ -4346,7 +4346,7 @@
         "section": "7.6",
         "quote": "**Two measurements, no guess.** (1) *Records.* The observer of §7.5 delivers `style` and",
         "rows": [],
-        "note": "finding F-15: rows: a foreign write found by a record, and one found only by the flush verification (an Ani write of the same property in the same batch, the foreign value last)"
+        "note": "finding F-15: rows: a foreign write found by a record, and one found only by verification on observer delivery without another capture or flush (layout writes the same property in the batch, the foreign value last)"
     },
     {
         "id": "§7.6-03",
@@ -4360,7 +4360,7 @@
         "section": "7.6",
         "quote": "**Cases.** A foreign `inert` removal on a held follower, with no capture after it, is reported",
         "rows": [],
-        "note": "finding F-15: rows: foreign inert removal, covered change, foreign-then-Ani (no warning), Ani-then-foreign (warning), Ani-only batch and unchanged re-render (no warning)"
+        "note": "finding F-15: rows: foreign inert removal, covered change, foreign-then-layout (no warning), layout-then-foreign (warning), Ani-only batch and unchanged re-render including a same-value inert record (no warning)"
     },
     {
         "id": "§7.6-05",

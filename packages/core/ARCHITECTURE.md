@@ -305,7 +305,8 @@ build, proves that each packed entry exports exactly the snapshot's value names,
 a package of its fixed group at least at: **major** for a removed or changed line and for a removed entry (a snapshot, or
 an `exports` subpath of the manifest); **minor** for an added line, an added entry, and a string-literal union (a reason,
 a development or an error code) that only gains members. A union that loses a member, a removed or renamed code, is
-major, which is the code-catalogue rule. A default value is not part of a declaration (gesture G-11.2).
+major. The warning catalogue also checks that registered development codes remain in their public unions and that their
+documented paths still emit them. A default value does not change the declaration snapshot (gesture G-11.2).
 
 **Base.** `--base`, else `ANI_SURFACE_BASE`, else `ANI_SIZE_BASE` (CI sets it: the pull request's merge base), else the
 merge base with `origin/main`. With none, or a ref that does not resolve, the gate fails; it never passes for want of a
@@ -322,7 +323,7 @@ Entries are explicit (`exports`, no `"./*"`); an `/adapter` entry is stable only
 | a function, constant or type is added to an entry | a snapshot line is added | minor |
 | a signature, a class header, a public or protected member, or a reached type changes | a snapshot line changes | major |
 | a reason or a code joins a union | the union line only gains members | minor |
-| a development or an error code is removed or renamed | the union line loses a member | major |
+| a development or an error code is removed or renamed | `scripts/surface_gate.ts` detects the missing union member. The package `dev_catalogue.test.ts` suites also check the development warning registry and emitters. | major |
 | an entry is removed | its snapshot, or its `exports` subpath, is gone | major |
 | a name is added to an `/adapter` entry | a snapshot line is added | minor |
-| a default threshold changes | no declaration changes | none (a documented value) |
+| a default threshold changes | no declaration changes | no surface-gate bump. See G-11.2 for the gesture threshold release policy. |
