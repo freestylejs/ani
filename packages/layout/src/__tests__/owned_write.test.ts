@@ -93,7 +93,11 @@ describe('§7.6 the owned-write check', () => {
         a.style.setProperty('translate', '5px 5px', 'important')
         await microtasks()
         expect(owned()).toHaveLength(1)
-        expect(String(owned()[0]![0])).toContain('`translate`')
+        const line = String(owned()[0]![0])
+        expect(line).toContain('`translate`')
+        // the measured fact: the declaration, its priority, layout's next step
+        expect(line).toContain("at layout's own `!important` priority")
+        expect(line).not.toMatch(/pose/)
     })
 
     it('a plain inline replacement is the author’s (§6): taken in by the run, silent', async () => {
@@ -245,7 +249,10 @@ describe('§7.6 the owned-write check', () => {
         a.style.opacity = '0.25'
         await microtasks()
         expect(owned()).toHaveLength(1)
-        expect(String(owned()[0]![0])).toContain('`opacity`')
+        const line = String(owned()[0]![0])
+        expect(line).toContain('`opacity`')
+        expect(line).toContain('while presence animates it')
+        expect(line).not.toMatch(/!important|pose/)
     })
 
     it('a covered presence-opacity write is reported at the flush: only its record shows it', async () => {
@@ -291,7 +298,11 @@ describe('§7.6 the owned-write check', () => {
         card.removeAttribute('inert')
         await microtasks()
         expect(owned()).toHaveLength(1)
-        expect(String(owned()[0]![0])).toContain('`inert` attribute')
+        const line = String(owned()[0]![0])
+        expect(line).toContain('`inert` attribute')
+        // an attribute change: the interaction fact, no visual claim
+        expect(line).toContain('cannot be focused or clicked')
+        expect(line).not.toMatch(/pose|!important/)
     })
 
     it('a same-value inert record is silent', async () => {
