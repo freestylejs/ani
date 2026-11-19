@@ -33,26 +33,34 @@ import {
 import { numericValue, referenceValueAt } from './waapi_reference'
 
 /**
- * P4: RAF/WAAPI agreement. Keyframes sharing an offset follow the Web
- * Animations rule: the last of them is the value at and after that offset and
- * must equal `seek`, the first is the value interpolation reaches from the
- * previous offset and must equal the RAF value just before it. Between
- * offsets the reference WAAPI interpolant (linear chords with the keyframe
- * easing applied to the progress) must track the RAF value: 1e-6 where the
- * compiler delegates the interval to one exactly represented easing, and
- * within the chord error of the RAF curve itself everywhere else.
+ * P4: RAF/WAAPI agreement (core C-7.1). Keyframes sharing an offset follow
+ * the Web Animations rule: the last of them is the value at and after that
+ * offset and must equal `seek` there to 1e-9 (the compiler samples the same
+ * evaluation at the same times); the first is the value interpolation reaches
+ * from the previous offset and must equal the RAF value just before it (a
+ * capped spring's state just before its cap, read at the compiler's time, to
+ * 1e-9). Between offsets the reference WAAPI interpolant (linear chords with
+ * the keyframe easing applied to the progress) must track the RAF value: 1e-6
+ * where the compiler delegates the interval to one exactly represented easing
+ * (plus, at a left-hand keyframe, the driver's own movement over the
+ * compiler's left-limit offset), and within the chord error of the RAF curve
+ * itself everywhere else.
  */
 
 const CASES = propertyRuns(100)
 const BASE_SEED = 0xa44001
 announceSeeds('engine_agreement', BASE_SEED, CASES)
-const KEYFRAME_TOLERANCE = 1e-6
+const KEYFRAME_TOLERANCE = 1e-9
 const EXACT_EASING_TOLERANCE = 1e-6
 const TIME_EPSILON = 1e-9
 /** How far before a keyframe time the left-hand limit is read from RAF. */
 const LEFT_LIMIT_GAP = 1e-7
-/** Inside the runtime's end tolerance, where a finished spring holds `to`. */
-const SPRING_SNAP_READ = END_TOLERANCE / 2
+/** The compiler's left-limit offset at a jump (inside the end tolerance). */
+const JUMP_LIMIT_READ = END_TOLERANCE / 2
+/** The compiler's left-limit offset at a stateful timing's cap (outside it). */
+const CAP_LIMIT_READ = 2 * END_TOLERANCE
+/** Below this a left-hand difference is not a jump to the compiler. */
+const JUMP_EPSILON = 1e-6
 /**
  * Left-hand limit slack, in multiples of the local slope times the gap: the
  * compiler reads the limit ~5e-10 s before the keyframe, the test reads it
@@ -216,13 +224,11 @@ function valuesAt(line: Line, time: number): AnimationRecord {
 
 /**
  * True when the segment driving `key` just before `time` is spring-timed and
- * ends there. Springs snap to `to` when their segment ends (a static spring
- * leaves up to `tolerance` of its amplitude, a dynamic spring whatever it had
- * not yet covered), so RAF itself has no continuous left-hand limit at that
- * point. The compiler cannot know the snap: its last sample cell ramps to it,
- * and that cell is allowed the measured snap on top of the chord error.
+ * ends there: a spring still moving at its segment's cap lands on `to` there,
+ * so RAF has no continuous left-hand limit, and the compiler writes the state
+ * just before the cap as a left-hand keyframe (C-7.1).
  */
-function springSnapsAt(plan: Plan, key: string, time: number): boolean {
+function springEndsAt(plan: Plan, key: string, time: number): boolean {
     const driver = driverBefore(plan, key, time)
     if (driver === null || Math.abs(driver.endTime - time) > TIME_EPSILON) {
         return false
@@ -291,6 +297,55 @@ function verticalEndSlack(c: Case, key: string, time: number): number {
         driver.node.duration,
         LEFT_LIMIT_GAP
     )
+}
+
+/**
+ * How far `key` moves over the compiler's left-limit offset at a jump at
+ * `time` (it reads the left-hand keyframe `END_TOLERANCE / 2` early), for a
+ * key that jumps there (`first` differs from `last`; a key that does not jump
+ * is written exactly, so nothing): its local slope just before `time` (the
+ * steepest RAF secant over `SLOPE_BASELINES`) times that offset, or the
+ * square-root deviation of a bezier with a vertical end tangent ending at
+ * `time`. Doubled for rounding.
+ */
+function jumpLimitDeviation(
+    c: Case,
+    key: string,
+    time: number,
+    group: OffsetGroup
+): number {
+    if (numericValue(group.first[key]) === numericValue(group.last[key])) {
+        return 0
+    }
+    const driver = driverBefore(c.plan, key, time)
+    if (driver === null) return 0
+    const timing = timingOf(driver, key)
+    if (
+        timing instanceof BezierTimingFunction &&
+        timing.opt.p3.x >= 1 &&
+        Math.abs(driver.endTime - time) <= TIME_EPSILON
+    ) {
+        const start = valuesAt(c.line, driver.startTime)[key]!
+        const to = (driver.node.props.to as AnimationRecord)[key]!
+        return (
+            LEFT_LIMIT_SLOPE_MARGIN *
+            verticalTangentDeviation(
+                timing,
+                'end',
+                to - start,
+                driver.node.duration,
+                JUMP_LIMIT_READ
+            )
+        )
+    }
+    const near = valuesAt(c.line, time - LEFT_LIMIT_GAP)[key]!
+    let slope = 0
+    for (const span of SLOPE_BASELINES) {
+        if (span >= time) continue
+        const far = valuesAt(c.line, time - span)[key]!
+        slope = Math.max(slope, Math.abs(near - far) / (span - LEFT_LIMIT_GAP))
+    }
+    return LEFT_LIMIT_SLOPE_MARGIN * slope * JUMP_LIMIT_READ
 }
 
 function writesValues(segment: Segment): boolean {
@@ -371,27 +426,31 @@ function checkKeyframes(c: Case, groups: readonly OffsetGroup[]): void {
         // holds the opening state
         if (time === 0 && group.first === group.last) continue
         let before: AnimationRecord = from
-        let snapped: AnimationRecord = from
+        let capped: AnimationRecord = from
         const earlier: { span: number; values: AnimationRecord }[] = []
         if (time > 0) {
             before = valuesAt(line, time - LEFT_LIMIT_GAP)
-            snapped = valuesAt(line, time - SPRING_SNAP_READ)
+            capped = valuesAt(line, time - CAP_LIMIT_READ)
             for (const span of SLOPE_BASELINES) {
                 if (span >= time) continue
                 earlier.push({ span, values: valuesAt(line, time - span) })
             }
         }
         for (const key of keys) {
-            // RAF snaps a spring to `to` within END_TOLERANCE of its end, so
-            // that is the left-hand value there: read it where it applies
-            if (springSnapsAt(plan, key, time)) {
+            // a spring lands on `to` at its cap: the left-hand keyframe is its
+            // state just before, read where the compiler reads it; a landing
+            // under JUMP_EPSILON is not a jump and has no left keyframe
+            if (springEndsAt(plan, key, time)) {
                 expect(
-                    Math.abs(snapped[key]! - numericValue(group.first[key])),
+                    Math.abs(capped[key]! - numericValue(group.first[key])),
                     caseMessage(
                         seed,
-                        `value at the spring end before t=${time} key "${key}"`
+                        `value at the spring cap before t=${time} key "${key}"`
                     )
-                ).toBeLessThanOrEqual(KEYFRAME_TOLERANCE)
+                ).toBeLessThanOrEqual(
+                    KEYFRAME_TOLERANCE +
+                        (group.first === group.last ? JUMP_EPSILON : 0)
+                )
                 continue
             }
             let slope = 0
@@ -463,28 +522,23 @@ function worstIntervalRatio(
         const tb = c.timeOf(groups[g + 1]!.offset)
         const kind = intervalKind(c.plan, ta, tb)
         const bounds: AnimationRecord = {}
-        // a keyframe at a jump holds the left-hand limit, which the compiler
-        // reads END_TOLERANCE / 2 early: on a steep segment that offset alone
-        // moves the value by the slope times it
-        const startValues = valuesAt(c.line, ta)
-        const midValues = valuesAt(c.line, (ta + tb) / 2)
+        const next = groups[g + 1]!
+        const leftKeyframe = next.first !== next.last
         for (const key of c.keys) {
-            const slope =
-                Math.abs(midValues[key]! - startValues[key]!) /
-                Math.max((tb - ta) / 2, TIME_EPSILON)
-            bounds[key] = EXACT_EASING_TOLERANCE + slope * END_TOLERANCE
+            bounds[key] =
+                EXACT_EASING_TOLERANCE +
+                (leftKeyframe ? jumpLimitDeviation(c, key, tb, next) : 0)
         }
         if (kind === 'sampled') {
-            const { curvature, end } = maxCurvature(c, ta, tb - LEFT_LIMIT_GAP)
-            const snapped = valuesAt(c.line, tb - SPRING_SNAP_READ)
+            const { curvature } = maxCurvature(c, ta, tb - LEFT_LIMIT_GAP)
             for (const key of c.keys) {
                 const h = tb - ta
-                const snap = springSnapsAt(c.plan, key, tb)
-                    ? Math.abs(snapped[key]! - end[key]!)
-                    : 0
+                // a capped spring's landing is a left-hand keyframe the last
+                // cell reaches; one under JUMP_EPSILON is left unwritten
+                const landing = springEndsAt(c.plan, key, tb) ? JUMP_EPSILON : 0
                 bounds[key] =
                     (h * h * CURVATURE_MARGIN * curvature[key]!) / 8 +
-                    snap +
+                    landing +
                     engineNoise(c, key, tb) +
                     EXACT_EASING_TOLERANCE
             }
@@ -619,5 +673,46 @@ describe('P4: RAF/WAAPI agreement', () => {
                 `seed=10764340 t=${time} (waapi=${waapi}, raf=${raf})`
             ).toBeLessThanOrEqual(EXACT_EASING_TOLERANCE)
         }
+    })
+
+    it('a spring capped by its segment lands as a jump at the cap in both engines', () => {
+        // the C/D tribunal's witness: 0 → 100 on a bouncy spring, capped at 0.5 s
+        const node = ani({
+            to: { y: 100 },
+            duration: 0.5,
+            timing: timing.spring({ duration: 2, bounce: 0.9 }),
+        })
+        const from = { y: 0 }
+        const plan = sortedPlan(node)
+        const duration = planDuration(plan)
+        const c: Case = {
+            seed: 0,
+            keys: ['y'],
+            from,
+            plan,
+            duration,
+            keyframes: compileToKeyframes(plan, from),
+            line: rafTimeline(node, { clock: new ManualClock() }),
+            ...planTimes(plan, duration),
+        }
+        c.line.play({ from })
+        const groups = groupByOffset(c.keyframes, duration)
+        const end = groups[groups.length - 1]!
+        const residual = valuesAt(c.line, 0.5 - CAP_LIMIT_READ).y!
+        expect(Math.abs(100 - residual)).toBeGreaterThan(1)
+        expect(numericValue(end.first.y)).toBe(residual)
+        expect(numericValue(end.last.y)).toBe(100)
+        // every sample is RAF at its time to 1e-9
+        for (const keyframe of c.keyframes.slice(0, -2)) {
+            const time = c.timeOf(keyframe.offset)
+            expect(
+                Math.abs(valuesAt(c.line, time).y! - numericValue(keyframe.y))
+            ).toBeLessThanOrEqual(KEYFRAME_TOLERANCE)
+        }
+        checkKeyframes(c, groups)
+        expect(worstIntervalRatio(c, c.keyframes).ratio).toBeLessThanOrEqual(1)
+        // a compiler that smooths the cap (no left-hand keyframe) is rejected
+        const smoothed = c.keyframes.filter((kf) => kf !== end.first)
+        expect(worstIntervalRatio(c, smoothed).ratio).toBeGreaterThan(1)
     })
 })

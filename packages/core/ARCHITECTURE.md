@@ -258,13 +258,21 @@ does not stop the others.
 ### 7.1 The spring timing (C-7.1)
 `timing.spring(spring, { tolerance? })` is the one spring timing: `spring` is `SpringOptions` or a `Spring` (C-3.1),
 `tolerance` is `{ position?, speed? }` in the values' units (default `1e-3` each). A segment it drives moves from
-`from` to `to` on `physics.spring` in closed form, in real time from the segment's start, seeded with the timeline's
-velocity (`play({ velocity })`, or the running velocity when a play interrupts a moving spring). It ends at the exact
-settle time (`Spring.settleTime(from − to, v₀, tolerance)`) or at the segment's `duration`, whichever is first, and
-lands on `to` (a step of at most the tolerance). It is stateful (the runtime gives it a state slot and reads its
-velocity) and a pure function of the queried time: frame-rate independent, exact under seek, and the same in the RAF
-and WAAPI engines (the WAAPI compiler samples the same evaluation). The segment's `duration` is a cap, not a stretch:
-the spring's own `duration` sets its speed. There is no second spring timing (`timing.dynamicSpring` is removed) and no
+`from` to `to` on `physics.spring` in closed form, in real time from the segment's start. In the RAF engine it is
+seeded with the timeline's velocity (`play({ velocity })`, or the running velocity when a play interrupts a moving
+spring); a WAAPI run starts from rest (WAAPI keeps position only across an interruption, `src/API.md`). It ends at
+the first of two times and lands on `to` there:
+- the exact settle time `Spring.settleTime(from − to, v₀, tolerance)`: the landing is a step of at most the
+  tolerance;
+- the segment's `duration`, a hard cap: the landing is a jump of whatever the spring had left (choose a `duration` at
+  or above the settle time, which `Spring.settleTime` gives, for a landing within the tolerance).
+
+The segment's `duration` is a cap, not a stretch: the spring's own `duration` sets its speed. The timing is stateful
+(the runtime gives it a state slot and reads its velocity) and a pure function of the queried time: frame-rate
+independent and exact under seek. The WAAPI compiler samples the same evaluation, every 1/60 s and at every plan
+instant, so each keyframe equals the RAF value at its time to 1e-9. Between samples WAAPI interpolates linearly (the
+chord error of the curve), and a cap's landing is a left-hand keyframe followed by `to` at the same offset, so both
+engines jump at the cap. There is no second spring timing (`timing.dynamicSpring` is removed) and no
 `{ m, k, c }` input (`ANI_REMOVED_API`). Layout's `type: 'timing'` takes stateless curves only; its physical spring is
 `type: 'spring'` with the same `{ duration, bounce }`.
 
