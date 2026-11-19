@@ -6,6 +6,7 @@ import {
     Finger,
     stubPointerCapture,
 } from '@freestylejs/ani-gesture/testing'
+import { LayoutGroup } from '@freestylejs/ani-react/layout'
 import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -1027,4 +1028,25 @@ describe('instances and data', () => {
         ).rejects.toThrow(TypeError)
         error.mockRestore()
     })
+})
+
+// G-01: the sheet's presence runs on the bed's clock explicitly, so a bed
+// nested in another group dismisses on its own clock (layout §9.6).
+it('nested in a paused group, the menu opens and dismisses on the bed’s clock', async () => {
+    const outer = createManualClock()
+    const mc = createManualClock()
+    outer.clock.pause()
+    await render(
+        <LayoutGroup clock={outer.clock}>
+            <IosMessagesMenu clock={mc.clock} />
+        </LayoutGroup>
+    )
+    const f = new Finger({ kind: 'touch', id: 1 })
+    await longPress(f, mc)
+    await up(f, list(), 20, 20)
+    expect(sheet()?.dataset.messagesSheet).toBe('m1')
+    await key(q('[role="dialog"]'), 'Escape')
+    expect(status()).toBe('Menu closed')
+    await frames(mc)
+    expect(sheet()).toBeNull()
 })

@@ -181,7 +181,7 @@ function MailRow({
     onFlag: () => void
     onTrash: () => void
 } & IosMotionProps) {
-    const presence = usePresence(ROW_PRESENCE)
+    const presence = usePresence(ROW_PRESENCE, { clock })
     // Rows only reorder vertically and keep their size: position-only layout.
     const ref = useLayout<HTMLLIElement>({
         layout: 'position',
@@ -250,8 +250,8 @@ function MailRow({
     )
 }
 
-function EmptyState({ query }: { query: string }) {
-    const presence = usePresence(FADE_PRESENCE)
+function EmptyState({ query, clock }: { query: string } & IosMotionProps) {
+    const presence = usePresence(FADE_PRESENCE, { clock })
     return (
         <li
             ref={presence.ref}
@@ -452,7 +452,11 @@ export function IosMailInbox({
                                         />
                                     ))}
                                     {visible.length === 0 && (
-                                        <EmptyState key="empty" query={query} />
+                                        <EmptyState
+                                            key="empty"
+                                            query={query}
+                                            clock={clock}
+                                        />
                                     )}
                                 </AnimatePresence>
                             </ul>

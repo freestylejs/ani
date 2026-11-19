@@ -4,6 +4,7 @@ import {
     Finger,
     stubPointerCapture,
 } from '@freestylejs/ani-gesture/testing'
+import { LayoutGroup } from '@freestylejs/ani-react/layout'
 import { act, type ReactNode, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -509,4 +510,29 @@ describe('unmount is terminal (CP4-D04, mutation: dispose-not-terminal)', () => 
         expect(writes).toEqual([])
         for (const warning of warnings) expect(warning).not.toHaveBeenCalled()
     })
+})
+
+// G-01: the viewer's presence runs on the bed's clock explicitly, so a bed
+// nested in another group closes on its own clock (layout §9.6).
+it('nested in a paused group, the viewer opens and closes on the bed’s clock', async () => {
+    const outer = createManualClock()
+    const mc = createManualClock()
+    outer.clock.pause()
+    const change = vi.fn()
+    await render(
+        <LayoutGroup clock={outer.clock}>
+            <IosPhotos clock={mc.clock} onOpenChange={change} />
+        </LayoutGroup>
+    )
+    await act(async () => q<HTMLButtonElement>('[data-photo-thumb]')!.click())
+    await act(async () => mc.frames(60, 16))
+    expect(viewer()?.dataset.photoViewer).toBe(change.mock.calls[0]![0])
+    await act(async () =>
+        viewer()!.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+        )
+    )
+    expect(change).toHaveBeenLastCalledWith(null)
+    await act(async () => mc.frames(120, 16))
+    expect(viewer()).toBeNull()
 })

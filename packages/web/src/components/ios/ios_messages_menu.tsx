@@ -246,7 +246,7 @@ function Bubble({
     onKeyDown: (event: ReactKeyboardEvent<HTMLElement>, id: string) => void
     register: (id: string, follower: PressFollower) => () => void
 } & IosMotionProps) {
-    const hold = usePresence(HOLD)
+    const hold = usePresence(HOLD, { clock })
     const ref = useLayout<HTMLDivElement>({
         layoutId: `bubble-${message.id}`,
         radius: true,
@@ -343,12 +343,14 @@ function Sheet({
     onChoose,
     onDismiss,
     onKeyDown,
+    clock,
 }: SheetProps) {
-    // inside the bed's LayoutGroup: presence runs on the group's clock (§9.6)
-    const hold = usePresence(HOLD)
-    const backdrop = usePresence(FADE)
-    const bar = usePresence(POP)
-    const menu = usePresence(POP)
+    // the bed's clock, explicitly: a bed nested in another group keeps it (§9.6)
+    const options = { clock }
+    const hold = usePresence(HOLD, options)
+    const backdrop = usePresence(FADE, options)
+    const bar = usePresence(POP, options)
+    const menu = usePresence(POP, options)
     const lifted = useLayout<HTMLDivElement>({
         layoutId: `bubble-${message.id}`,
         radius: true,
@@ -893,6 +895,7 @@ export function IosMessagesMenu({
                                 message={current}
                                 open={open}
                                 highlighted={highlighted}
+                                clock={clock}
                                 setItem={setItem}
                                 onHighlight={setHighlight}
                                 onChoose={choose}

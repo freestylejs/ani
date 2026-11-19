@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
+import { LayoutGroup } from '@freestylejs/ani-react/layout'
 import { act, type ReactNode, StrictMode } from 'react'
+import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../core/src/testing/index'
@@ -374,4 +376,50 @@ it.each([
     expect(look()).toEqual({ unread: false, opacity: '0', ...still })
     await render(null)
     expect(mc.clock.size).toBe(0)
+})
+
+// G-01: the bed's clock drives its row presence explicitly, so a bed nested in
+// another group (or a clock changed in the exit's commit) keeps the clock the
+// row's exit started on (layout §9.6, an explicit clock wins).
+it.each([
+    { nested: true },
+    { nested: false },
+])('a trashed row leaves on the bed’s clock (nested in a paused group: $nested)', async ({
+    nested,
+}) => {
+    const outer = createManualClock()
+    const inner = createManualClock()
+    outer.clock.pause()
+    const bed = <IosMailInbox clock={inner.clock} />
+    await render(
+        nested ? <LayoutGroup clock={outer.clock}>{bed}</LayoutGroup> : bed
+    )
+    await click('[data-mail-row="daniel"] [data-swipe-action="trash"]')
+    const leaving = () =>
+        host.querySelector('[data-mail-row="daniel"][data-exiting]') !== null
+    expect(leaving()).toBe(true)
+    await act(async () => inner.frames(2, 16))
+    expect(leaving()).toBe(true)
+    await act(async () => inner.frames(118, 16))
+    // done on the bed's clock while the outer clock stands still
+    expect(leaving()).toBe(false)
+})
+
+it('a row trashed in the commit that changes the clock leaves on the clock it started with', async () => {
+    const old = createManualClock()
+    const next = createManualClock()
+    await render(<IosMailInbox clock={old.clock} />)
+    await act(async () => {
+        flushSync(() => {
+            q('[data-mail-row="daniel"] [data-swipe-action="trash"]').click()
+            root.render(<IosMailInbox clock={next.clock} />)
+        })
+    })
+    const leaving = () =>
+        host.querySelector('[data-mail-row="daniel"][data-exiting]') !== null
+    expect(leaving()).toBe(true)
+    await act(async () => next.frames(120, 16))
+    expect(leaving()).toBe(true)
+    await act(async () => old.frames(120, 16))
+    expect(leaving()).toBe(false)
 })

@@ -380,7 +380,7 @@ export class StackEngine extends FrameEngine {
             if (!ids.includes(other)) this.close(other)
         this.dragging = ids
         for (const card of this.cardsOf(ids)) {
-            const x = stateOf(card.x, time).value
+            const x = card.x.valueAt(time)
             card.x.jump(x)
             card.grabbed = x
         }
