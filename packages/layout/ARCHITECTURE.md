@@ -962,12 +962,12 @@ CSS px, and the mapping of the recognizer's handlers to this surface (`take` at 
 with the translation, `release(velocity)` at `onEnd`, `cancel()` at `onCancel` or `onFail`). An
 application may drive this surface from its own pointer code. Layout owns every style it writes.
 
-**The lift reaches `move` before `release`.** A Pan (and every held LongPress) dispatches the
-position of the lift through its final `onChange`, and only then `onEnd`, whose geometry equals
-that last `onChange` plus the release `velocity` and `time` (gesture ARCHITECTURE G-3.2, "The
-lift"). The component therefore calls `move(translation)` with the lift position from `onChange`,
-and `release(velocity)` at `onEnd` adds no position of its own: the held box has been aimed at the
-lift position before the release begins its motion toward the new layout.
+**The lift reaches `move` before `release`.** For an active Pan or a held LongPress, an up
+sample at a new position reaches `onChange` before `onEnd`. The component can call
+`move(translation)` there before `release(velocity)`. An up sample at the last delivered
+position needs no extra `move`. If the up sample takes a pending Pan past its slop,
+the component gets the lift position in `onBegin` and can call `move` there. In each case
+`onEnd` repeats the last delivered geometry (gesture ARCHITECTURE G-3.2, "The lift").
 
 **State machine.**
 
