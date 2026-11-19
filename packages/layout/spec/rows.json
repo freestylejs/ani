@@ -5118,7 +5118,13 @@
             }
         ],
         "fit": "direct",
-        "mutation": ".trace/ani_final_dx/c_evidence/mut_watchdog.log:1"
+        "mutation": [
+            ".trace/ani_final_dx/cd_evidence/mutants/mut_maxexit.log:1",
+            ".trace/ani_final_dx/cd_evidence/mutants/mut_maxexit.log:4",
+            ".trace/ani_final_dx/cd_evidence/mutants/mut_maxexit.log:7",
+            ".trace/ani_final_dx/cd_evidence/mutants/mut_maxexit.log:10",
+            ".trace/ani_final_dx/cd_evidence/mutants/mut_maxexit.log:12"
+        ]
     },
     {
         "id": "§9.6-04",

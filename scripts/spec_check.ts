@@ -31,7 +31,8 @@ export interface Rule {
     rows: Row[]
     fit?: 'direct' | 'topic'
     oracle?: string
-    mutation?: string
+    /** `<log path>:<line>` of a recorded mutant, or several when one mutant cannot challenge every claim of the rule. */
+    mutation?: string | string[]
     note?: string
 }
 
@@ -371,8 +372,8 @@ export function checkSpec(input: Inputs): string[] {
                 )
             }
         }
-        if (rule.mutation !== undefined) {
-            const m = /^(.+):(\d+)$/.exec(rule.mutation)
+        for (const mutation of [rule.mutation ?? []].flat()) {
+            const m = /^(.+):(\d+)$/.exec(mutation)
             if (m) {
                 const log = file(m[1] ?? '')
                 // Evidence logs live in .trace, which a checkout may not carry.
@@ -381,15 +382,12 @@ export function checkSpec(input: Inputs): string[] {
                     if (line === undefined || !/mutant/i.test(line)) {
                         fail(
                             rule.id,
-                            `mutation line ${rule.mutation} is not a recorded mutant`
+                            `mutation line ${mutation} is not a recorded mutant`
                         )
                     }
                 }
             } else {
-                fail(
-                    rule.id,
-                    `mutation must be <log path>:<line>: ${rule.mutation}`
-                )
+                fail(rule.id, `mutation must be <log path>:<line>: ${mutation}`)
             }
         }
     }

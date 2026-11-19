@@ -274,3 +274,25 @@ test('a resolved finding whose rule has no rows fails', () => {
         failures.join('\n')
     )
 })
+
+test('a rule may cite several recorded mutants; each citation must name a mutant line', (t) => {
+    const log = '.trace/ani_production_grade/p3f_terminal_mutants.log'
+    if (real.read(log) === null) {
+        t.skip('the evidence logs are not in this checkout')
+        return
+    }
+    const input = copy()
+    const rule = ruleWith('vitest', input)
+    rule.mutation = [`${log}:8`, `${log}:8`]
+    assert.deepEqual(failuresFor(checkSpec(input), rule.id), [])
+    // line 9 of the log is a failing row, not a mutant
+    rule.mutation = [`${log}:8`, `${log}:9`]
+    const failures = failuresFor(checkSpec(input), rule.id)
+    assert.equal(failures.length, 1, failures.join('\n'))
+    assert.match(failures[0] ?? '', /is not a recorded mutant/)
+    rule.mutation = [`${log}:8`, 'no-line']
+    assert.match(
+        failuresFor(checkSpec(input), rule.id).join('\n'),
+        /mutation must be <log path>:<line>/
+    )
+})
