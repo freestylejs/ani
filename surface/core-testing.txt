@@ -1,0 +1,4 @@
+function createManualClock(options?: ManualClockOptions | undefined): ManualClock
+interface ManualClock { readonly clock: Clock; readonly now: number; readonly pending: number; frame(ms?: number): void; frames(count: number, ms?: number): void; advance(ms: number): void; drop(): void; setHidden(hidden: boolean): void; setReducedMotion(on: boolean): void; readonly timers: Timers; readonly pendingTimers: number; }
+interface ManualClockOptions { lagThreshold?: number; maxDeltaTime?: number; timeScale?: number; onError?: (error: unknown) => void; visibility?: boolean; reducedMotion?: boolean; }
+function resetDefaultClock(): void

@@ -1,0 +1,140 @@
+function ani<G extends Groupable>(props: SegmentNodeProps<G> & { id?: string | undefined; }): SegmentNode<G>
+type AniDevWarningCode = 'ANI_DEV_CONFLICTING_WRITERS' | 'ANI_DEV_DISPOSED_USE' | 'ANI_DEV_LAYOUT_UNCAPTURED' | 'ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM' | 'ANI_DEV_LAYOUT_FIXED_DESCENDANT' | 'ANI_DEV_LAYOUT_IN_FRAME_CAPTURE' | 'ANI_DEV_LAYOUT_STALE' | 'ANI_DEV_LAYOUT_UNSUPPORTED' | 'ANI_DEV_LAYOUT_SPRING_TIMEOUT' | 'ANI_DEV_LAYOUT_MOVER_CAP' | 'ANI_DEV_LAYOUT_MOVER_HEADROOM' | 'ANI_DEV_LAYOUT_PARTICIPANT_CAP' | 'ANI_DEV_LAYOUT_DUPLICATE_ID' | 'ANI_DEV_LAYOUT_PRESENCE_OPACITY' | 'ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER' | 'ANI_DEV_LAYOUT_REDUCED_NO_FIT' | 'ANI_DEV_LAYOUT_NESTED_GROUP_OPTION' | 'ANI_DEV_DRIVE_FOLLOWER_TAKE' | 'ANI_DEV_DRIVE_TERMINAL_MOVE' | 'ANI_DEV_DRIVE_HOLD_UNSUPPORTED' | 'ANI_DEV_DRIVE_RELEASE_ORDER' | 'ANI_DEV_PRESENCE_NO_REGISTRANT' | 'ANI_DEV_GESTURE_DUPLICATE_COPY' | 'ANI_DEV_GESTURE_CAPTURE_REFUSED' | 'ANI_DEV_GESTURE_TOUCH_ACTION' | 'ANI_DEV_GESTURE_BROWSER_CANCEL' | 'ANI_DEV_GESTURE_SLOP_ORDER' | 'ANI_DEV_GESTURE_NATIVE_UI' | 'ANI_DEV_VIEW_TRANSITION_NAME_LIMIT' | 'ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE';
+class AniError
+  readonly code: AniErrorCode;
+  readonly docs: string;
+  constructor(code: AniErrorCode, message: string, options?: ErrorOptions);
+  static [Symbol.hasInstance](value: unknown): boolean;
+type AniErrorCode = 'ANI_INVALID_NODE' | 'ANI_UNREACHABLE_NODE' | 'ANI_INVALID_CONFIG' | 'ANI_UNKNOWN_STATE' | 'ANI_INVALID_OPTIONS' | 'ANI_REMOVED_API' | 'ANI_CODEC_MISMATCH' | 'ANI_SUBSCRIBER_QUARANTINED';
+type AniGroup<G extends Groupable> = Prettify<UnionToIntersection<G>>;
+interface Animatable { read?(): void; update(dt: number): void; commit?(): void; }
+interface AnimationClockInterface { subscribe(animatable: Animatable): void; unsubscribe(animatable: Animatable): void; }
+type AnimationDuration = number;
+type AnimationId = string;
+type AnimationNode<G extends Groupable> = AnimationNode<G>;
+type AnimationNodeType = string;
+type AnimationStateShape = Record<string, AnimationNode<Groupable>>;
+type AnimePrimitive = readonly number[];
+class BezierTimingFunction
+  readonly opt: { p2: Coord; p3: Coord; };
+  constructor(opt: { p2: Coord; p3: Coord; });
+  ease(x: number): number;
+  step(time: number, context: TimingFunctionContext): { value: number; endOfAnimation: boolean; };
+interface BezierTimingFunctionOpt { p2: Coord; p3: Coord; }
+interface BindOptions { resolver?: Resolver<Record<string, number>> | undefined; }
+function channel(initial: number, tolerance?: ChannelTolerance | undefined): Channel
+interface Channel { readonly target: number; readonly settlesAt: number; valueAt(time: number): number; velocityAt(time: number): number; settledAt(time: number): boolean; retarget(to: number, at: number, motion: ChannelMotion): void; launch(to: number, at: number, motion: ChannelMotion, from: ChannelState): void; jump(value: number): void; }
+type ChannelMotion = { readonly kind: 'spring'; readonly spring: SpringOptions | Spring; readonly delay?: number; readonly reduced?: ChannelMotion; } | { readonly kind: 'tween'; readonly duration: number; readonly delay?: number; } | { readonly kind: 'jump'; };
+interface ChannelState { readonly value: number; readonly velocity: number; }
+interface ChannelTolerance { readonly position: number; readonly speed: number; }
+type Clock = AnimationClockInterface & { readonly size: number; readonly reducedMotion: boolean; read(fn: () => void): void; readonly inFrame: boolean; timeScale: number; readonly paused: boolean; now(): number; startDelta(origin: number): number; configure(timing: ClockTimingOptions): void; pause(): void; resume(): void; dispose(): void; };
+interface ClockTimingOptions { lagThreshold?: number | undefined; maxDeltaTime?: number | undefined; }
+function compileToKeyframes<G extends Groupable>(plan: ExecutionPlan<G>, initialFrom: G, resolver?: Resolver<Record<string, number>> | undefined): WebAniKeyframe[]
+type CompositionChildren = readonly AnimationNode<Groupable>[];
+type CompositionNode<Children extends CompositionChildren> = CompositionNode<Children>;
+interface Coord { x: number; y: number; }
+function createAniError<E extends Error>(Kind: new (message?: string | undefined, options?: ErrorOptions | undefined) => E, code: AniErrorCode, message: string, options?: ErrorOptions | undefined): E & { code: AniErrorCode; docs: string; }
+function createClock(options?: CreateClockOptions | undefined): Clock
+interface CreateClockOptions extends ClockTimingOptions { timeScale?: number | undefined; requestFrame?: ((callback: (timestamp: number) => void) => number) | undefined; cancelFrame?: ((id: number) => void) | undefined; now?: (() => number) | undefined; onError?: ((error: unknown) => void) | undefined; visibility?: boolean | VisibilitySource | undefined; reducedMotion?: 'system' | boolean | ReducedMotionSource | undefined; }
+function createStates<AnimationStates extends AnimationStateShape>(config: StateProps<AnimationStates>): StateController<AnimationStates>
+function createStyleSheet(animeStyleValue: StylesheetValueTarget, resolver?: Resolver<StylesheetValueTarget> | undefined): Record<string, any>
+function createTimelineController<G extends Groupable>(getTimeline: () => RafTimeline<G>, hooks?: TimelineControllerHooks<G> | undefined): RafTimeline<G>
+const defaultClock: Clock
+function delay(duration: number, options?: DelayOptions | undefined): SegmentNode<PreserveRecord>
+interface DelayOptions { id?: AnimationId; }
+const DEV: boolean
+function devKey(owner: object, aspect: string): object
+function devWarn(code: AniDevWarningCode, message: string, key: object): void
+class DynamicSpringTimingFunction
+  readonly opt: SpringTimingFunctionOpt;
+  readonly stateful = true;
+  constructor(opt: SpringTimingFunctionOpt);
+  step(time: number, context: TimingFunctionContext): { value: number; endOfAnimation: boolean; };
+type ExecutionPlan<G extends Groupable> = Array<ExecutionSegment<G>>;
+interface ExecutionSegment<G extends Groupable> { node: SegmentNode<G>; startTime: number; endTime: number; slot?: number; }
+type ExtractAnimationNode<AnimeNode> = AnimeNode extends AnimationNode<infer Group> ? Group : never;
+function follow<G extends Record<string, number>>(initial: G, options?: FollowOptions | undefined): Follower<G>
+interface Follower<G extends Record<string, number>> { readonly value: Readonly<G>; readonly velocity: Readonly<G>; readonly target: Readonly<G>; readonly status: FollowStatus; set(target: Partial<G>, options?: FollowSetOptions<G>): Promise<RunResult>; jump(value: Partial<G>): void; bind(target: { style: CSSStyleDeclaration; } | HTMLElement, options?: { resolver?: Resolver<Record<string, number>>; }): () => void; onUpdate(listener: (frame: FollowFrame<G>) => void): () => void; dispose(): void; readonly disposed: boolean; }
+interface FollowFrame<G extends Record<string, number>> { state: Readonly<G>; status: FollowStatus; }
+interface FollowOptions { spring?: FollowSpring; clock?: AnimationClockInterface; reducedMotion?: 'jump' | 'ignore'; }
+interface FollowSetOptions<G extends Record<string, number>> { velocity?: Partial<G>; }
+interface FollowSpring { m: number; k: number; c: number; tolerance?: number; }
+type FollowStatus = 'IDLE' | 'PLAYING';
+class FrameEngine
+  constructor(clock?: Clock);
+  get disposed(): boolean;
+  readonly timers: Timers;
+  update(dt: number): void;
+  commit(): void;
+  dispose(): void;
+type GetTimeline<State extends AnimationStateShape> = RafTimeline<ExtractAnimationNode<State[keyof State]>>;
+type Groupable = AnimePrimitive | GroupableRecord;
+type GroupableRecord = WithLiteralRecord<GroupableRecordKey, AnimePrimitive[number]>;
+type GroupableRecordKey = WithLiteral<StylesheetSupportedLiteral>;
+function isAniError(value: unknown): value is Error & { code: AniErrorCode; docs: string; }
+function isRafTimeline(value: unknown): value is RafTimeline<Groupable>
+function isWaapiTimeline(value: unknown): value is WaapiTimeline<Groupable>
+const JUMP: ChannelMotion
+class LinearTimingFunction
+  step(time: number, context: TimingFunctionContext): { value: number; endOfAnimation: boolean; };
+function loop<G extends Groupable>(child: AnimationNode<G>, loopCount: number, options?: NodeOptions | undefined): LoopNode<G>
+type LoopNode<G extends Groupable> = LoopNode<G>;
+interface NodeOptions { timing?: TimingFunction | undefined; id?: AnimationId | undefined; }
+function normalizeRepeatCount(repeat?: number | undefined): number
+function noteOwnedWrite(target: object, property: string): void
+type OnUpdateCallback<G extends Groupable> = (current: { state: AniGroup<G>; status: TimelineStatus; }) => void;
+function ownedWritesOf(target: object): ReadonlyMap<string, number> | undefined
+function parallel<const Children extends CompositionChildren>(children: Children, options?: NodeOptions | undefined): ParallelNode<Children>
+type ParallelNode<Children extends CompositionChildren> = ParallelNode<Children>;
+const physics: { readonly spring: (options: SpringOptions) => Spring; readonly settleTime: (s: Spring, x0: number, v0: number, tolerance?: SettleTolerance | undefined) => number; readonly perceptual: (t: number, duration: number) => number; readonly decay: (velocity: number, rate?: number | undefined) => number; readonly springConstants: (source: SpringOptions | Spring, mass?: number | undefined) => SpringConstants; }
+function rafGroup<G extends Groupable>(node: AnimationNode<G>, options?: RafGroupOptions | undefined): RafGroup<G>
+interface RafGroup<G extends Groupable> { readonly status: TimelineStatus; readonly duration: number; readonly count: number; play(config: RafGroupPlayConfig<G>): Promise<RunResult>; pause(): void; resume(): void; seek(time: number): void; reset(): void; dispose(): void; readonly disposed: boolean; valueAt(index: number): Readonly<AniGroup<G>> | null; bind(targets: ArrayLike<{ style: CSSStyleDeclaration; }>, options?: RafGroupBindOptions): () => void; bindAt(index: number, target: { style: CSSStyleDeclaration; } | HTMLElement, options?: RafGroupBindOptions): () => void; onUpdate(listener: (frame: RafGroupFrame<G>) => void): () => void; }
+interface RafGroupBindOptions { resolver?: Resolver<Record<string, number>>; }
+interface RafGroupFrame<G extends Groupable> { states: ReadonlyArray<Readonly<AniGroup<G>>>; status: TimelineStatus; }
+interface RafGroupOptions { clock?: AnimationClockInterface; stagger?: number | ((index: number, count: number) => number); reducedMotion?: ReducedMotionPolicy; }
+interface RafGroupPlayConfig<G extends Groupable> { from: G | ((index: number) => G); count?: number; keyframes?: Array<G | 'keep'>; durations?: Array<number | 'keep'>; repeat?: number; delay?: number; velocity?: Partial<G>; }
+function rafTimeline<G extends Groupable>(rootNode: AnimationNode<G>, options?: RafTimelineOptions | undefined): RafTimeline<G>
+interface RafTimeline<G extends Groupable> { readonly status: TimelineStatus; readonly duration: number; readonly config: RafTimelineConfig<G> | null; readonly value: AniGroup<G> | null; readonly velocity: AniGroup<G> | null; play(config: RafTimelineConfig<G>): Promise<RunResult>; drive(progress: () => number, config: RafTimelineConfig<G>): () => void; pause(): void; resume(): void; seek(targetTime: number): void; reset(): void; dispose(): void; readonly disposed: boolean; bind(target: { style: CSSStyleDeclaration; } | HTMLElement, options?: BindOptions): () => void; onUpdate(callback: OnUpdateCallback<G>): () => void; }
+interface RafTimelineConfig<G extends Groupable> extends TimelineCommonConfig<G> { velocity?: Partial<G>; interrupt?: boolean; }
+interface RafTimelineOptions { clock?: AnimationClockInterface | undefined; reducedMotion?: ReducedMotionPolicy | undefined; }
+type ReducedMotionPolicy = 'jump' | 'ignore' | { maxDuration: number; };
+interface ReducedMotionSource { readonly matches: boolean; }
+type Resolver<T> = { [Key in keyof T]?: (target: T[keyof T]) => { key: string; value: string | number; }; };
+type RunResult = 'ended' | 'interrupted' | 'skipped' | 'reset' | 'disposed';
+type SegmentNode<G extends Groupable> = SegmentNode<G>;
+interface SegmentNodeProps<G extends Groupable> { readonly to: G; readonly duration: number; readonly timing?: SegmentTiming<G>; }
+type SegmentTiming<G extends Groupable = Groupable> = G extends AnimePrimitive ? readonly TimingFunction[] | TimingFunction : G extends GroupableRecord ? Record<keyof G, TimingFunction> | TimingFunction : never;
+function sequence<const Children extends CompositionChildren>(children: Children, options?: NodeOptions | undefined): SequenceNode<Children>
+type SequenceNode<Children extends CompositionChildren> = SequenceNode<Children>;
+interface SettleTolerance { readonly position?: number | undefined; readonly speed?: number | undefined; }
+interface Spring { readonly duration: number; readonly bounce: number; readonly omega: number; readonly zeta: number; at(t: number, x0: number, v0: number): number; velocity(t: number, x0: number, v0: number): number; settleTime(x0: number, v0: number, tolerance?: SettleTolerance): number; }
+interface SpringConstants { readonly m: number; readonly k: number; readonly c: number; }
+interface SpringOptions { readonly duration: number; readonly bounce?: number | undefined; }
+class SpringTimingFunction
+  readonly opt: SpringTimingFunctionOpt;
+  constructor(opt: SpringTimingFunctionOpt);
+  step(time: number, context: TimingFunctionContext): { value: number; endOfAnimation: boolean; };
+interface SpringTimingFunctionOpt { m: number; k: number; c: number; tolerance?: number; }
+function stagger<const Children extends CompositionChildren>(children: Children, options: StaggerOptions): StaggerNode<Children>
+type StaggerNode<Children extends CompositionChildren> = StaggerNode<Children>;
+interface StaggerOptions extends NodeOptions { offset: number; }
+interface StateController<AnimationStates extends AnimationStateShape> { timeline: () => GetTimeline<AnimationStates>; state: () => keyof AnimationStates; transitionTo(newState: keyof AnimationStates, timelineConfig?: Partial<RafTimelineConfig<ExtractAnimationNode<AnimationStates[keyof AnimationStates]>>>): Promise<RunResult>; readonly value: AniGroup<ExtractAnimationNode<AnimationStates[keyof AnimationStates]>>; bind(target: BindTarget, options?: BindOptions): () => void; onUpdate(callback: StateUpdateCallback<AnimationStates>): () => void; onTransition(callback: TransitionCallback<AnimationStates>): () => void; dispose(): void; readonly disposed: boolean; }
+type StateProps<AnimationStates extends AnimationStateShape> = StateBaseProps<AnimationStates> & { initialValue: InitialGroup<AnimationStates>; };
+type StylesheetSupportedLiteral = TransformPropertiesLiteral | PxPropertiesLiteral | UnitlessPropertiesLiteral;
+interface TimelineCommonConfig<G extends Groupable> { from: G; repeat?: number; delay?: number; keyframes?: Array<G | 'keep'>; durations?: Array<number | 'keep'>; }
+interface TimelineControllerHooks<G extends Groupable> { onPlay?: (config: RafTimelineConfig<G>) => void; onReset?: () => void; }
+type TimelineStatus = 'IDLE' | 'PLAYING' | 'PAUSED' | 'ENDED';
+interface Timers { now(): number; setTimeout(callback: () => void, ms: number): unknown; clearTimeout(handle: unknown): void; }
+const timing: { readonly bezier: (opt: BezierTimingFunctionOpt) => BezierTimingFunction; readonly spring: (opt: SpringTimingFunctionOpt) => SpringTimingFunction; readonly dynamicSpring: (opt: SpringTimingFunctionOpt) => DynamicSpringTimingFunction; readonly linear: () => LinearTimingFunction; readonly ease: () => BezierTimingFunction; readonly easeIn: () => BezierTimingFunction; readonly easeOut: () => BezierTimingFunction; readonly easeInOut: () => BezierTimingFunction; }
+class TimingFunction
+  readonly stateful?: boolean;
+  abstract step(time: number, context: TimingFunctionContext): { value: number; endOfAnimation: boolean; };
+interface TimingFunctionContext { dt: number; from: number; to: number; duration: number; tolerance?: number; state?: TimingState | undefined; velocity?: number | undefined; }
+type TimingState = Record<string, any>;
+function toIterationCount(repeat?: number | undefined): number
+interface VisibilitySource { readonly hidden: boolean; addEventListener(type: 'visibilitychange', listener: () => void): void; removeEventListener(type: 'visibilitychange', listener: () => void): void; }
+interface WaapiPlayConfig<G extends Groupable> { from: G | ((index: number) => G); keyframes?: Array<G | 'keep'>; durations?: Array<number | 'keep'>; repeat?: number; delay?: number; stagger?: number | ((index: number, count: number) => number); resolver?: Resolver<Record<string, number>>; effect?: Omit<KeyframeEffectOptions, 'duration' | 'iterations' | 'delay'>; interrupt?: boolean; }
+function waapiTimeline<G extends Groupable>(rootNode: AnimationNode<G>, options?: WaapiTimelineOptions | undefined): WaapiTimeline<G>
+interface WaapiTimeline<G extends Groupable> { readonly status: TimelineStatus; readonly duration: number; readonly animations: readonly Animation[]; readonly value: Readonly<Record<string, number>> | null; valueAt(index: number): Readonly<Record<string, number>> | null; onStatus(listener: (status: TimelineStatus) => void): () => void; play(targets: Element | ArrayLike<Element>, config: WaapiPlayConfig<G>): Promise<RunResult>; pause(): void; resume(): void; seek(targetTime: number): void; finish(): void; cancel(): void; reset(): void; dispose(): void; readonly disposed: boolean; }
+interface WaapiTimelineOptions { reducedMotion?: ReducedMotionPolicy; clock?: { readonly reducedMotion: boolean; }; }
+interface WebAniKeyframe extends Record<string, string | number | null | undefined> { offset: number; easing?: string; }

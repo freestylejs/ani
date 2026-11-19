@@ -1,0 +1,7 @@
+interface Codec<T> { readonly size: number; encode(value: T): number[]; decode(values: readonly number[]): T; }
+type CodecValue<C> = C extends Codec<infer T> ? T : never;
+const color: Codec<string>
+function colorIn(space: ColorSpace): Codec<string>
+function length(unit: LengthUnit): Codec<string>
+function record<R extends Record<string, Codec<unknown>>>(codecs: R): Codec<{ [K in keyof R]: CodecValue<R[K]>; }>
+function template(strings: TemplateStringsArray, ...units: string[]): Codec<string>
