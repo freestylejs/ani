@@ -1766,8 +1766,8 @@ async function rerenderMidRun(
 /** J-016: equivalent participant motion (defaults, inherited, key order) keeps the track. */
 export async function J16(): Promise<string> {
     const linear = timing.linear()
-    const spring = (order: 'mkc' | 'ckm') =>
-        order === 'mkc'
+    const curve = (order: 'p2p3' | 'p3p2') =>
+        order === 'p2p3'
             ? timing.bezier({ p2: { x: 0.3, y: 0 }, p3: { x: 0.2, y: 1 } })
             : timing.bezier({ p3: { y: 1, x: 0.2 }, p2: { y: 0, x: 0.3 } })
     const runs: Array<{
@@ -1789,8 +1789,8 @@ export async function J16(): Promise<string> {
             fn: linear,
         })),
         {
-            // a spring with its parameters in another key order
-            label: 'spring {m,k,c} → {c,k,m}',
+            // a curve with its parameters in another key order
+            label: 'curve {p2,p3} → {p3,p2}',
             app: (mc, x, changed) =>
                 h(
                     LayoutGroup,
@@ -1799,11 +1799,11 @@ export async function J16(): Promise<string> {
                         x,
                         motion: {
                             duration: 1,
-                            timing: spring(changed ? 'ckm' : 'mkc'),
+                            timing: curve(changed ? 'p3p2' : 'p2p3'),
                         },
                     })
                 ),
-            fn: spring('mkc'),
+            fn: curve('p2p3'),
         },
     ]
     const results: string[] = []

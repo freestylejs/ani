@@ -5,13 +5,16 @@ import {
     type TimingFunctionContext,
 } from '@freestylejs/ani-core'
 
-const SETTLE = { position: 1e-3, speed: 1e-3 }
+/** The envelope settle of a unit release: |x| ≤ 1e-3 of the amplitude. */
+const ENVELOPE = -Math.log(1e-3)
 
 /**
  * A stateless spring-shaped curve for rows that need a sampled, non-bezier
  * curve over a segment (layout `type: 'timing'`, WAAPI `linear()` easing): the
- * physical spring `{ duration: 1, bounce }` released at rest, time-scaled so it
- * settles at the segment's end. Layout's physical spring is `type: 'spring'`
+ * physical spring `{ duration: 1, bounce }` released at rest, time-scaled so its
+ * envelope settle (1e-3 of the amplitude, `−ln(1e-3)/(ζω₀)`; `/ω₀` when
+ * critically damped) falls on the segment's end: the stretched spring curve the
+ * rows were calibrated on. Layout's physical spring is `type: 'spring'`
  * and core's is `timing.spring` (stateful, real time); this is neither.
  */
 export class SpringCurve extends TimingFunction {
@@ -21,7 +24,8 @@ export class SpringCurve extends TimingFunction {
     public constructor(public readonly opt: { readonly bounce: number }) {
         super()
         this.spring = physics.spring({ duration: 1, bounce: opt.bounce })
-        this.settle = this.spring.settleTime(1, 0, SETTLE)
+        const { omega, zeta } = this.spring
+        this.settle = ENVELOPE / (zeta === 1 ? omega : zeta * omega)
     }
 
     public step(
