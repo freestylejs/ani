@@ -60,6 +60,10 @@ export default defineConfig({
                 replacement: resolve(here, '../layout/src/index.ts'),
             },
             {
+                find: /^@freestylejs\/ani-react$/,
+                replacement: resolve(here, 'src/index.ts'),
+            },
+            {
                 find: '@freestylejs/ani-gesture',
                 replacement: resolve(here, '../gesture/src/index.ts'),
             },

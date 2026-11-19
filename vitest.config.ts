@@ -91,6 +91,12 @@ export default defineConfig({
             '@freestylejs/ani-core/values': fileURLToPath(
                 new URL('./packages/core/src/values/index.ts', import.meta.url)
             ),
+            '@freestylejs/ani-vue': fileURLToPath(
+                new URL('./packages/vue/src/index.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-svelte': fileURLToPath(
+                new URL('./packages/svelte/src/index.ts', import.meta.url)
+            ),
             '@freestylejs/ani-react/layout': fileURLToPath(
                 new URL('./packages/react/src/layout/index.ts', import.meta.url)
             ),
@@ -112,6 +118,9 @@ export default defineConfig({
             ),
             '@freestylejs/ani-react/gesture': fileURLToPath(
                 new URL('./packages/react/src/gesture/index.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-react': fileURLToPath(
+                new URL('./packages/react/src/index.ts', import.meta.url)
             ),
             react: fileURLToPath(new URL('./node_modules/react', import.meta.url)),
             'react/jsx-runtime': fileURLToPath(

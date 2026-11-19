@@ -94,7 +94,8 @@ const FRAME_STEP_MS = 16.666
 describe('P3B: every docs code example is a test', () => {
     const repoRoot = resolve(__dirname, '../../../../..')
     const fences = extractDocsFences(repoRoot)
-    const runnableFences = fences.filter((f) => f.isCoreOnly)
+    // a fence flagged `recipe` or `smoke` runs in its own suite, with the DOM and the driver it needs
+    const runnableFences = fences.filter((f) => f.isCoreOnly && !f.execution)
 
     it('enforces opt-out budget and reports all opt-outs', () => {
         const optOuts = fences.filter((f) => f.nocheck !== undefined)

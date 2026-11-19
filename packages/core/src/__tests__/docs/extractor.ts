@@ -29,6 +29,10 @@ export interface ExtractedFence {
     nocheck?: string | undefined
     /** True if runnable as core example */
     isCoreOnly: boolean
+    /** The whole body of the fence (a `.vue` or `.svelte` file with its template, not only its script) */
+    source: string
+    /** `recipe`: a copy-source script a recipe suite runs as published (fence_runner.ts); `smoke`: a framework example a smoke suite mounts */
+    execution: 'recipe' | 'smoke' | null
     /** True if the example intentionally leaves a timeline playing (the harness resets the default clock after it) */
     live: boolean
     /** True for a declaration listing (signatures only): checked as ambient declarations, not run */
@@ -357,6 +361,12 @@ export function extractFences(
             nocheck,
             isCoreOnly,
             live: /\blive\b/.test(info),
+            source: rawCode,
+            execution: /\brecipe\b/.test(info)
+                ? 'recipe'
+                : /\bsmoke\b/.test(info)
+                  ? 'smoke'
+                  : null,
             signature,
         })
     }
