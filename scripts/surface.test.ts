@@ -687,3 +687,15 @@ test('J-012 rename controls: after the snapshot is recorded, an absent or a mino
         []
     )
 })
+
+test('J-012: dollar-prefixed aliases retain the literal exported name', () => {
+    const before = walkDts(
+        EXPORTS('type Pan as $1, Tap, type PanOptions, usePan')
+    )
+    const after = walkDts(
+        EXPORTS('type Pan as $01, Tap, type PanOptions, usePan')
+    )
+    assert.equal(classify(before, after), 'major')
+    assert.match(before, /^type \$1 = Pan\$1; /m)
+    assert.match(after, /^type \$01 = Pan\$1; /m)
+})

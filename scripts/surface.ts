@@ -131,7 +131,8 @@ function asExported(
         new RegExp(
             `\\b(type|interface|enum|namespace|class)(\\s+)${escaped}(?![\\w$])`
         ),
-        `$1$2${exportedName}`
+        (_match, keyword: string, space: string) =>
+            `${keyword}${space}${exportedName}`
     )
     return `${renamed} /* declared as ${own} */`
 }
