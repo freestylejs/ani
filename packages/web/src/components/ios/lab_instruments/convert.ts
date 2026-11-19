@@ -8,7 +8,7 @@ import { type DeviceTrace, sanitizeSegment } from './trace_format'
 
 /**
  * One recorded pointer gesture in the gesture package's test-trace shape
- * (`packages/gesture/src/__tests__/traces.ts`: `name`, `samples` from
+ * (`packages/gesture/test-data/traces.ts`: `name`, `samples` from
  * `pointerdown` to the lift, `expected` release velocity), plus where it came
  * from. A value of this type is assignable to that `PointerTrace`.
  */

@@ -92,6 +92,14 @@ export abstract class RecognizerCore<
     /** The newest recorded centroid: an event built after the last pointer left reports it. */
     private lastX = 0
     private lastY = 0
+    /**
+     * The last event a handler received (G-3.2, "The lift"), or null while no
+     * event was built (no handler, no event). A finger joining or leaving
+     * changes the centroid and re-anchors the press with no event, so the lift
+     * is compared with this, never with the tracker's newest sample. Cleared
+     * with the press (G-2.7).
+     */
+    private delivered: GestureEvent | null = null
     /** The centroid {@link measureCentroid} computed last (scratch, never exposed). */
     private centroidX = 0
     private centroidY = 0
@@ -258,9 +266,6 @@ export abstract class RecognizerCore<
         if (!this.holds(pointer)) return
         if (reason === 'up' && sample) {
             if (this.pointers.size === 1) {
-                // the position the latest event delivered (G-3.2, "The lift")
-                const deliveredX = this.lastX
-                const deliveredY = this.lastY
                 const wasLive = this.isLive()
                 this.apply(pointer, sample)
                 // The up position is a sample: the criteria see it too (G-2.4).
@@ -274,7 +279,7 @@ export abstract class RecognizerCore<
                     wasLive &&
                     !this.settled &&
                     this.isLive() &&
-                    (this.lastX !== deliveredX || this.lastY !== deliveredY)
+                    this.differsFromDelivered()
                 ) {
                     this.state = 'changed'
                     this.emit('onChange', 'cancel')
@@ -424,12 +429,29 @@ export abstract class RecognizerCore<
         this.arena?.settle(this, succeeded)
     }
 
+    /**
+     * Whether the position now differs from the last delivered event's (point
+     * and translation; `travel` follows from them). The pointer count is not
+     * position: a lift that only changed it adds no `onChange`.
+     */
+    private differsFromDelivered(): boolean {
+        const d = this.delivered
+        return (
+            !d ||
+            this.lastX !== d.point.x ||
+            this.lastY !== d.point.y ||
+            this.lastX - this.press.x !== d.translation.x ||
+            this.lastY - this.press.y !== d.translation.y
+        )
+    }
+
     /** Runs a live handler; a throw cancels (or fails, before `began`) with `'handler'`. */
     private emit(handler: LiveHandler, onThrow: 'cancel' | 'fail'): void {
         // no handler, no event: a move then allocates nothing (G-11.2)
         const fn = this.options[handler]
         if (!fn) return
         const event = this.event(this.lastTime)
+        this.delivered = event
         const threw = Dispatch.call(fn, this.options, event)
         if (!threw) return
         if (onThrow === 'cancel' && this.isLive()) this.cancel('handler')
@@ -457,6 +479,7 @@ export abstract class RecognizerCore<
         this.pointers.clear()
         this.history.clear()
         this.beganAt = ZERO
+        this.delivered = null
         this.lastX = 0
         this.lastY = 0
         // the pressed element is not kept past its sequence (G-2.7)

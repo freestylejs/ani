@@ -12,16 +12,18 @@
  * most 100 ms older (the fallback); otherwise 0. Equal times keep the latest
  * position; a history keeps what is within 100 ms of the newest sample.
  *
- * The browser replay case indexes this list (0 to 6) and counts 7 entries: the
+ * This file is shared test data (`packages/gesture/test-data/`): not shipped,
+ * and outside `src/__tests__`, the path no other package may import. The
+ * browser replay case indexes this list (0 to 6) and counts 7 entries: the
  * order and the length are part of its contract. Further contract traces live
  * in `velocity.test.ts`.
  */
-import type { PointerSample } from '../kinematics/velocity'
-import type { Velocity } from '../types'
+import type { PointerSample } from '../src/kinematics/velocity'
+import type { Velocity } from '../src/types'
 
 export interface PointerTrace {
     readonly name: string
-    /** `pointerdown` first, `pointerup` last, moves between (event times, ms). */
+    /** The press sample first, the lift sample last, moves between (event times, ms). */
     readonly samples: readonly PointerSample[]
     /** The release velocity the contract gives (px/s). */
     readonly expected: Velocity

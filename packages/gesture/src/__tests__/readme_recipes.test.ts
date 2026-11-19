@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * G-11.2: every README recipe shows the non-drag alternative (keyboard or
  * buttons) and the `prefers-reduced-motion` behaviour, and the README states
@@ -7,7 +8,10 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { LongPress } from '../index'
+import { Finger, stubPointerCapture } from '../testing'
+import { ManualClock } from './harness'
 
 const README = readFileSync(
     join(dirname(fileURLToPath(import.meta.url)), '../../README.md'),
@@ -69,5 +73,49 @@ describe('README recipes (G-11.2)', () => {
         expect(text).toMatch(/snapTarget/)
         // Ani's own release paths follow the clock's policy
         expect(text).toMatch(/`'jump'` by default/)
+    })
+
+    it('the Testing example runs as written, against the /testing entry', () => {
+        const fence = /```ts\n([\s\S]*?)```/.exec(section('Testing'))
+        expect(fence, 'a ts example in "Testing"').not.toBeNull()
+        const code = fence![1]!
+            .split('\n')
+            .filter((line) => !line.startsWith('import '))
+            .join('\n')
+        // gesture imports no other Ani package: the harness clock stands in for
+        // core's `createManualClock` with the same three members the example uses
+        const createManualClock = () => {
+            const clock = new ManualClock()
+            return {
+                get now() {
+                    return clock.now()
+                },
+                timers: clock,
+                advance: (ms: number) => clock.advance(ms),
+            }
+        }
+        const open = vi.fn()
+        const card = document.createElement('div')
+        document.body.append(card)
+        // `onBegin: open` in the example: the hold fires on the manual clock
+        const run = new Function(
+            'createManualClock',
+            'Finger',
+            'stubPointerCapture',
+            'LongPress',
+            'open',
+            'card',
+            `const holder = { LongPress: function (o) { return new LongPress({ ...o, onBegin: open }) } }\n${code.replace('new LongPress(', 'new holder.LongPress(')}`
+        )
+        run(
+            createManualClock,
+            Finger,
+            stubPointerCapture,
+            LongPress,
+            open,
+            card
+        )
+        expect(open).toHaveBeenCalledTimes(1)
+        card.remove()
     })
 })

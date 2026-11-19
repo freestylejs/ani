@@ -1665,7 +1665,7 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             const b = rect(bubble)
             await window.aniPointerInput('move', b.x + b.w / 2, b.y + b.h / 2)
             await window.aniPointerInput('down')
-            // the long press is a real timer (LongPress's default, 500 ms)
+            // the long press is a real timer (LongPress's default, 0.5 s)
             await new Promise((done) => setTimeout(done, 600))
             await microtasks()
             const sheet = q(scene, '[data-messages-sheet="m3"]')

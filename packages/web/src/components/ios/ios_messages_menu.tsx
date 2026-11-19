@@ -109,7 +109,7 @@ const LIFT_Y = 6
 /**
  * The press response (G-3.2 `onPress`): the pressed bubble shrinks toward this
  * scale on a critically damped spring of about 0.35 s, so the shrink is
- * visible well before the 500 ms hold (LongPress's default, D-G30) completes.
+ * visible well before the 0.5 s hold (LongPress's default, D-G30) completes.
  */
 const PRESS_SCALE = 0.95
 const PRESS_SPRING = { duration: 0.35, bounce: 0 }
@@ -666,7 +666,7 @@ export function IosMessagesMenu({
         highlightAt(point.x, point.y)
     }
     const longPress = useLongPress({
-        // the hold is LongPress's default (500 ms): the bed has no policy of its own
+        // the hold is LongPress's default (0.5 s): the bed has no policy of its own
         track: true,
         // a press off every bubble, or with a menu already open, is not ours
         shouldReceive: (target) =>

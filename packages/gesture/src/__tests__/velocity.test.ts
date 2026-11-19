@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { TRACES } from '../../test-data/traces'
 import {
     baseIndex,
     createVelocityEstimator,
@@ -12,7 +13,6 @@ import {
     VELOCITY_WINDOW_MS,
 } from '../kinematics/velocity'
 import { seeded } from './harness'
-import { TRACES } from './traces'
 
 const at = (time: number, x: number, y = 0): PointerSample => ({ x, y, time })
 

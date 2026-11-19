@@ -60,6 +60,22 @@ const REMOVED_EXPORTS = new Set([
     'VELOCITY_MAX_SAMPLES',
 ])
 
+/**
+ * The gesture package's own test internals (G-1.6, Done #2): no file outside
+ * the gesture package imports them, as a module specifier. Shared recorded
+ * evidence lives in `packages/gesture/test-data/`, which is not shipped.
+ */
+const FORBIDDEN_SPECIFIER =
+    /(?:from|import)\s*\(?\s*['"][^'"]*gesture\/src\/__tests__\//
+
+/** The lines of `text` that import a gesture test internal. */
+export function forbiddenImports(text: string): string[] {
+    return text
+        .split('\n')
+        .filter((line) => FORBIDDEN_SPECIFIER.test(line))
+        .map((line) => line.trim())
+}
+
 /** The removed names `text` imports from `@freestylejs/ani-gesture`. */
 export function removedImports(text: string): string[] {
     const found: string[] = []
@@ -238,6 +254,63 @@ describe('one gesture structure (G-11.1)', () => {
             offences('const e = createVelocityEstimator()', REMOVED)
         ).toEqual([])
         expect(offences('e.startTranslation.x', REMOVED)).toHaveLength(1)
+    })
+
+    it('no file outside the gesture package, tests and browser rows included, imports a gesture test internal (Done #2)', () => {
+        const SKIP = new Set([
+            'node_modules',
+            'dist',
+            '.next',
+            '.source',
+            '.turbo',
+            'coverage',
+        ])
+        const offenders: string[] = []
+        const visit = (dir: string): void => {
+            for (const name of readdirSync(dir)) {
+                if (SKIP.has(name)) continue
+                const path = join(dir, name)
+                if (statSync(path).isDirectory()) visit(path)
+                else if (/\.(ts|tsx|js|jsx|mjs|mts|cts)$/.test(name)) {
+                    const rel = relative(REPO, path)
+                    if (rel.startsWith('packages/gesture/')) continue
+                    for (const line of forbiddenImports(
+                        readFileSync(path, 'utf8')
+                    ))
+                        offenders.push(`${rel}: ${line}`)
+                }
+            }
+        }
+        visit(join(REPO, 'packages'))
+        visit(join(REPO, 'tests'))
+        expect(offenders).toEqual([])
+    })
+
+    it('mutation: an import of a gesture test internal from another package is caught; the shared test data is not', () => {
+        expect(
+            forbiddenImports(
+                "import { TRACES } from '../../../packages/gesture/src/__tests__/traces'"
+            )
+        ).toHaveLength(1)
+        expect(
+            forbiddenImports(
+                "} from '../../../../../gesture/src/__tests__/harness'"
+            )
+        ).toHaveLength(1)
+        expect(
+            forbiddenImports(
+                "const m = await import('../gesture/src/__tests__/pointer')"
+            )
+        ).toHaveLength(1)
+        expect(
+            forbiddenImports(
+                "import { TRACES } from '../../../packages/gesture/test-data/traces'"
+            )
+        ).toEqual([])
+        // a comment that names the path is provenance, not an import
+        expect(
+            forbiddenImports('// see packages/gesture/src/__tests__/traces.ts')
+        ).toEqual([])
     })
 
     it('mutation: a bed that re-adds onPointerUp is caught', () => {

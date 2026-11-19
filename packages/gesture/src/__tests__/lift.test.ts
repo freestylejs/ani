@@ -46,9 +46,9 @@ const kinds = (seen: readonly Seen[]) => seen.map((s) => s.kind)
 /** The geometry fields a terminal repeats (G-3.2). */
 const geometry = (e: GestureEvent) => ({
     point: e.point,
+    press: e.press,
     translation: e.translation,
     travel: e.travel,
-    pointers: e.pointers,
 })
 
 describe('a Pan lift (G-3.2, G-4.1)', () => {
@@ -179,6 +179,138 @@ describe('a Pan lift (G-3.2, G-4.1)', () => {
     })
 })
 
+describe('a multi-pointer Pan lift is judged against the last delivered geometry (G-3.2, B-J-01)', () => {
+    /**
+     * Two fingers on one Pan. A joining or leaving finger changes the centroid
+     * (and re-anchors the press) with no event; the lift is compared with what
+     * the last `onBegin`/`onChange` delivered, never with that silent state.
+     */
+    function twoFingers() {
+        const el = mount()
+        const seen: Seen[] = []
+        use(new Pan(record(seen))).attach(el)
+        return {
+            el,
+            seen,
+            a: new Finger('touch', 1),
+            b: new Finger('touch', 2, false),
+        }
+    }
+
+    const live = (seen: readonly Seen[]) =>
+        seen.filter((s) => s.kind === 'begin' || s.kind === 'change')
+    const terminals = (seen: readonly Seen[]) =>
+        seen.filter((s) => ['end', 'cancel', 'fail'].includes(s.kind))
+
+    /** The invariant under every branch: one end, repeating the last delivered geometry, with no duplicate before it. */
+    function expectLift(seen: readonly Seen[], time: number) {
+        expect(terminals(seen).map((s) => s.kind)).toEqual(['end'])
+        expect(seen.at(-1)!.kind).toBe('end')
+        const end = seen.at(-1)!.e!
+        const delivered = live(seen)
+        const last = delivered.at(-1)!.e!
+        expect(geometry(end)).toEqual(geometry(last))
+        expect(end.pointers).toBe(1) // a lift terminal counts the one pointer down
+        expect(end.time).toBe(time)
+        const before = delivered.at(-2)?.e
+        // a change that adds nothing over the one before it is a duplicate
+        if (before && delivered.at(-1)!.kind === 'change')
+            expect(geometry(last)).not.toEqual(geometry(before))
+    }
+
+    it('the first finger began the Pan; the second joins and leaves with no event; the first lifts where the last change left it: end only', () => {
+        const { el, seen, a, b } = twoFingers()
+        a.down(el, 0, 100, 0)
+        a.move(el, 10, 100, 8)
+        a.move(el, 20, 100, 16)
+        b.down(el, 100, 100, 24) // joins: the centroid is 60, nothing is delivered
+        b.up(el, 100, 100, 32) // leaves: the press re-anchors, nothing is delivered
+        a.up(el, 20, 100, 50)
+        expect(kinds(seen)).toEqual(['press', 'begin', 'change', 'end'])
+        const end = seen.at(-1)!.e!
+        expect(end.point).toEqual({ x: 20, y: 100 })
+        expect(end.travel).toEqual({ x: 10, y: 0 })
+        expectLift(seen, 50)
+    })
+
+    it('the same press, the first finger lifting after it moved: one change with the new geometry, then end', () => {
+        const { el, seen, a, b } = twoFingers()
+        a.down(el, 0, 100, 0)
+        a.move(el, 10, 100, 8)
+        a.move(el, 20, 100, 16)
+        b.down(el, 100, 100, 24)
+        b.up(el, 100, 100, 32)
+        a.up(el, 60, 100, 50)
+        expect(kinds(seen)).toEqual([
+            'press',
+            'begin',
+            'change',
+            'change',
+            'end',
+        ])
+        const change = seen.at(-2)!.e!
+        expect(change.point).toEqual({ x: 60, y: 100 })
+        expect(change.travel).toEqual({ x: 50, y: 0 })
+        expect(change.pointers).toBe(1)
+        expect(change.time).toBe(50)
+        expectLift(seen, 50)
+    })
+
+    it('the first finger leaves first, the second moves and lifts where it moved: end only', () => {
+        const { el, seen, a, b } = twoFingers()
+        a.down(el, 0, 100, 0)
+        a.move(el, 10, 100, 8)
+        a.move(el, 20, 100, 16)
+        b.down(el, 100, 100, 24)
+        a.up(el, 20, 100, 32) // not the last pointer: no event, the Pan continues on b
+        b.move(el, 130, 100, 40) // delivered
+        b.up(el, 130, 100, 60) // unchanged after that move
+        expect(kinds(seen).at(-1)).toBe('end')
+        expect(kinds(seen).slice(-2)).toEqual(['change', 'end'])
+        expectLift(seen, 60)
+        // the change before the end is the move at 40, not a lift change
+        expect(seen.at(-2)!.e!.time).toBe(40)
+    })
+
+    it('the first finger leaves first, the second lifts elsewhere: one change, then end', () => {
+        const { el, seen, a, b } = twoFingers()
+        a.down(el, 0, 100, 0)
+        a.move(el, 10, 100, 8)
+        a.move(el, 20, 100, 16)
+        b.down(el, 100, 100, 24)
+        a.up(el, 20, 100, 32)
+        b.move(el, 130, 100, 40)
+        b.up(el, 170, 100, 60)
+        expect(kinds(seen).slice(-3)).toEqual(['change', 'change', 'end'])
+        expect(seen.at(-2)!.e!.time).toBe(60)
+        expectLift(seen, 60)
+    })
+
+    it('the second finger leaves first, then the first moves and lifts where it moved: end only', () => {
+        const { el, seen, a, b } = twoFingers()
+        a.down(el, 0, 100, 0)
+        a.move(el, 10, 100, 8)
+        b.down(el, 100, 100, 16)
+        b.up(el, 100, 100, 24)
+        a.move(el, 40, 100, 32)
+        a.up(el, 40, 100, 48)
+        expect(kinds(seen).slice(-2)).toEqual(['change', 'end'])
+        expectLift(seen, 48)
+    })
+
+    it('a lift with the second finger still down is no lift: the Pan continues, and the last lift decides', () => {
+        const { el, seen, a, b } = twoFingers()
+        a.down(el, 0, 100, 0)
+        a.move(el, 10, 100, 8)
+        b.down(el, 100, 100, 16)
+        const before = seen.length
+        b.up(el, 100, 100, 24)
+        expect(seen.length).toBe(before) // nothing delivered, nothing ended
+        a.up(el, 10, 100, 40)
+        expectLift(seen, 40)
+    })
+})
+
 describe('a held LongPress lift (G-3.2, G-4.3)', () => {
     function held(track: boolean) {
         const clock = new ManualClock()
@@ -284,6 +416,171 @@ describe('a two-pointer recognizer ending on the first lift (G-3.2)', () => {
         expect(kinds(seen).filter((k) => k === 'end')).toHaveLength(1)
         expect(kinds(seen).at(-2)).not.toBe('end')
         expect(seen.at(-2)!.e).toBe(last)
+    })
+})
+
+describe.each([
+    [
+        'Pinch',
+        Pinch,
+        [
+            { x: 210, y: 100 },
+            { x: 240, y: 100 },
+        ],
+    ],
+    [
+        'Rotation',
+        Rotation,
+        [
+            { x: 200, y: 105 },
+            { x: 200, y: 140 },
+        ],
+    ],
+] as const)('the first lift of a two-pointer %s (G-3.2, G-4.4, G-4.5, B-J-03)', (name, Recognizer, [
+    first,
+    second,
+]) => {
+    /** A at (100,100); B joins at (200,100), moves to `first` (begins), then `second` (changes); A lifts `after` ms later, far from where it was. */
+    function lifted(after: number) {
+        const el = mount()
+        const seen: { kind: string; e: PinchEvent & RotationEvent }[] = []
+        const take = (kind: string) => (e: PinchEvent | RotationEvent) =>
+            void seen.push({ kind, e: e as PinchEvent & RotationEvent })
+        use(
+            new Recognizer({
+                onBegin: take('begin'),
+                onChange: take('change'),
+                onEnd: take('end'),
+            } as never)
+        ).attach(el)
+        const a = new Finger('touch', 1)
+        const b = new Finger('touch', 2, false)
+        a.down(el, 100, 100, 0)
+        b.down(el, 200, 100, 0)
+        b.move(el, first.x, first.y, 16)
+        b.move(el, second.x, second.y, 32)
+        a.up(el, 0, 0, 32 + after) // the leaving sample is not read
+        return seen
+    }
+
+    const GEOMETRY = [
+        'point',
+        'press',
+        'translation',
+        'travel',
+        'scale',
+        'zoom',
+        'rotation',
+        'turn',
+        'focal',
+        'pointerType',
+        'target',
+    ] as const
+
+    it('repeats every geometry field of the last delivered event, counts the pointer left, and stamps the lift', () => {
+        const seen = lifted(16)
+        expect(seen.map((s) => s.kind)).toEqual(['begin', 'change', 'end'])
+        const last = seen[1]!.e
+        const end = seen[2]!.e
+        for (const field of GEOMETRY)
+            expect(end[field], field).toEqual(last[field])
+        expect(last.pointers).toBe(2)
+        expect(end.pointers).toBe(1) // the one pointer still down: the one documented count
+        expect(end.time).toBe(48) // the lift's own time, not the last change's (32)
+    })
+
+    it("its velocities are read from the samples before the lift, at the lift's time: live inside the window, zero once stale", () => {
+        const near = lifted(16).at(-1)!.e
+        const stale = lifted(500).at(-1)!.e
+        const speed = name === 'Pinch' ? 'scaleVelocity' : 'rotationVelocity'
+        expect(Math.abs(near[speed])).toBeGreaterThan(0)
+        expect(
+            Math.abs(near.velocity.x) + Math.abs(near.velocity.y)
+        ).toBeGreaterThan(0)
+        expect(stale[speed]).toBe(0)
+        expect(stale.velocity).toEqual({ x: 0, y: 0 })
+        expect(stale.time).toBe(532)
+    })
+
+    it('ends once: no extra change, one terminal', () => {
+        const seen = lifted(16)
+        expect(seen.filter((s) => s.kind === 'end')).toHaveLength(1)
+        expect(seen.filter((s) => s.kind === 'change')).toHaveLength(1)
+    })
+})
+
+describe('a Pinch that begins with the fingers together has a defined zoom origin (G-4.4, B-J-02)', () => {
+    /** A at (0,0), B joins at (10,0): the base distance is 10. B moves onto A (scale 0, past the slop), then out to (5,0), then lifts. */
+    function coincident() {
+        const el = mount()
+        const seen: { kind: string; e: PinchEvent }[] = []
+        const take = (kind: string) => (e: PinchEvent) =>
+            void seen.push({ kind, e })
+        use(
+            new Pinch({
+                onPress: take('press'),
+                onBegin: take('begin'),
+                onChange: take('change'),
+                onEnd: take('end'),
+            })
+        ).attach(el)
+        const a = new Finger('touch', 1)
+        const b = new Finger('touch', 2, false)
+        a.down(el, 0, 0, 0)
+        b.down(el, 10, 0, 0)
+        b.move(el, 0, 0, 16)
+        b.move(el, 5, 0, 32)
+        b.up(el, 5, 0, 48)
+        return seen
+    }
+
+    it('zoom is 1 at begin and a finite factor after: every field is finite, and the terminal repeats the last delivered one', () => {
+        const seen = coincident()
+        expect(seen.map((s) => s.kind)).toEqual([
+            'press',
+            'begin',
+            'change',
+            'end',
+        ])
+        const begin = seen[1]!.e
+        expect(begin.scale).toBe(0)
+        expect(begin.zoom).toBe(1)
+        // the documented origin: the ratio is undefined at scale 0, so zoom = 1 + scale
+        expect(seen[2]!.e.scale).toBeCloseTo(0.5, 12)
+        expect(seen[2]!.e.zoom).toBeCloseTo(1.5, 12)
+        for (const { e } of seen) {
+            for (const v of [
+                e.scale,
+                e.zoom,
+                e.scaleVelocity,
+                e.focal.x,
+                e.focal.y,
+            ])
+                expect(Number.isFinite(v), `${e.scale} ${e.zoom}`).toBe(true)
+        }
+        const end = seen[3]!.e
+        expect(end.scale).toBe(seen[2]!.e.scale)
+        expect(end.zoom).toBe(seen[2]!.e.zoom)
+        expect(end.focal).toEqual(seen[2]!.e.focal)
+    })
+
+    it('a nonzero begin scale keeps the ratio (scale over the begin scale)', () => {
+        const el = mount()
+        const zooms: number[] = []
+        use(
+            new Pinch({
+                onBegin: (e) => void zooms.push(e.zoom),
+                onChange: (e) => void zooms.push(e.zoom),
+            })
+        ).attach(el)
+        const a = new Finger('touch', 1)
+        const b = new Finger('touch', 2, false)
+        a.down(el, 0, 0, 0)
+        b.down(el, 100, 0, 0)
+        b.move(el, 110, 0, 16) // scale 1.1: begin
+        b.move(el, 120, 0, 32) // scale 1.2
+        expect(zooms[0]).toBe(1)
+        expect(zooms[1]).toBeCloseTo(1.2 / 1.1, 12)
     })
 })
 

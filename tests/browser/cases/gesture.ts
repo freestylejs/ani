@@ -3,7 +3,7 @@
 // the arena and the kinematics with fakes; these cases prove the browser's
 // side of the contract:
 //
-// - G0–G8, GT1–GT7: the reference traces (packages/gesture/src/__tests__/
+// - G0–G8, GT1–GT7: the reference traces (packages/gesture/test-data/
 //   traces.ts) replayed as real mouse input through a `Pan`. The release
 //   velocity equals the §6.1 contract computed from the events an independent
 //   capture-phase listener saw (their own `timeStamp`s, coalesced samples
@@ -50,7 +50,7 @@ import {
 import {
     type PointerTrace,
     TRACES,
-} from '../../../packages/gesture/src/__tests__/traces'
+} from '../../../packages/gesture/test-data/traces'
 import { nextFrame } from './assert'
 
 interface TouchPoint {

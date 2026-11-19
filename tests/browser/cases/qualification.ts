@@ -857,7 +857,7 @@ export async function BED_APP_STORE(): Promise<string> {
  * write, and to the first frame the bubble leaves the lifted copy's box: the
  * layout handoff's release). The hold is a timer, not a measured input: the
  * long press itself has no input event of its own to time. It is 600 ms
- * against LongPress's default 500 ms: the margin keeps the press from racing
+ * against LongPress's default 0.5 s: the margin keeps the press from racing
  * the threshold under load.
  */
 export async function BED_MESSAGES_MENU(): Promise<string> {

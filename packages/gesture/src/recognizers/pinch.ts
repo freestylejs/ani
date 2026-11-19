@@ -21,7 +21,11 @@ class PinchCore extends TwoPointerCore<PinchEvent, PinchOptions> {
         return Object.freeze({
             ...base,
             scale: this.scale,
-            zoom: this.scale / this.scaleAtBegin,
+            // the ratio to the begin scale; fingers together at begin (scale 0)
+            // have no ratio, so zoom = 1 + scale there (G-4.4)
+            zoom: this.scaleAtBegin
+                ? this.scale / this.scaleAtBegin
+                : 1 + this.scale,
             scaleVelocity: this.scaleVelocity(time),
             focal: base.point,
         })
