@@ -16,7 +16,7 @@ import { type AniDevWarningCode, docsFor } from '../error'
 const here = dirname(fileURLToPath(import.meta.url))
 const REPO = join(here, '../../../..')
 
-export type CataloguePackage = 'core' | 'layout' | 'react'
+export type CataloguePackage = 'core' | 'layout' | 'react' | 'gesture'
 
 export interface CatalogueRow {
     readonly code: AniDevWarningCode

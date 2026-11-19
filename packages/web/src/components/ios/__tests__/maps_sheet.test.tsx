@@ -1,19 +1,22 @@
 // @vitest-environment jsdom
 
 import { Pan } from '@freestylejs/ani-gesture'
+import {
+    Finger,
+    pointerEvent,
+    stubPointerCapture,
+} from '@freestylejs/ani-gesture/testing'
 import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../core/src/testing/index'
-import { Finger } from '../../../../../gesture/src/__tests__/harness'
-import {
-    pointerEvent,
-    stubPointerCapture,
-} from '../../../../../gesture/src/__tests__/pointer'
 import { IosMapsSheet } from '../ios_maps_sheet'
 
-stubPointerCapture()
-
+let restoreCapture: (() => void) | undefined
+beforeEach(() => {
+    restoreCapture = stubPointerCapture()
+})
+afterEach(() => restoreCapture?.())
 let host: HTMLDivElement
 let root: Root
 beforeEach(() => {
@@ -274,7 +277,7 @@ it('touch: a drag on the search field never moves the sheet; focusing it raises 
     await render(<IosMapsSheet clock={mc.clock} onDetentChange={change} />)
     const field = host.querySelector<HTMLInputElement>('[data-sheet-search]')!
     const sheet = sheets()[0]!
-    const f = new Finger('touch', 1)
+    const f = new Finger({ kind: 'touch', id: 1 })
     await act(async () => {
         f.down(field, 200, 420, 0)
         f.move(field, 200, 450, 16)
@@ -297,7 +300,7 @@ it('touch: a drag that starts on a row moves the sheet and cancels the row click
     await render(<IosMapsSheet clock={mc.clock} onDetentChange={change} />)
     const row = host.querySelector<HTMLButtonElement>('[data-place="coffee"]')!
     const sheet = sheets()[0]!
-    const f = new Finger('touch', 1)
+    const f = new Finger({ kind: 'touch', id: 1 })
     // finger up from medium: the sheet takes it (the list waits at large)
     await act(async () => {
         f.down(row, 200, 500, 0)
@@ -348,7 +351,7 @@ it('touch: every release ends its hold, observed or not: the sheet takes the nex
     await render(<IosMapsSheet clock={mc.clock} onDetentChange={change} />)
     const grabber = host.querySelector<HTMLElement>('[data-sheet-grabber]')!
     const sheet = sheets()[0]!
-    const f = new Finger('touch', 1)
+    const f = new Finger({ kind: 'touch', id: 1 })
     const captured: boolean[] = []
     const drag = (y: number, dy: number, time: number) =>
         act(async () => {

@@ -1,17 +1,20 @@
 // @vitest-environment jsdom
+import {
+    pointerEvent,
+    stubPointerCapture,
+} from '@freestylejs/ani-gesture/testing'
 import { act, type ReactNode, StrictMode, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../core/src/testing/index'
-import {
-    pointerEvent,
-    stubPointerCapture,
-} from '../../../../../gesture/src/__tests__/pointer'
 import { IosAppStore } from '../ios_app_store'
 import { STORE_ITEMS } from '../store_shared'
 
-stubPointerCapture()
-
+let restoreCapture: (() => void) | undefined
+beforeEach(() => {
+    restoreCapture = stubPointerCapture()
+})
+afterEach(() => restoreCapture?.())
 let host: HTMLDivElement
 let root: Root
 beforeEach(() => {

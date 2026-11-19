@@ -5,15 +5,17 @@
  * stable callback ref, an unstable inline ref safe through its null-then-element
  * calls (G-3.5), StrictMode's double effects, and teardown on unmount.
  */
+import { Finger, stubPointerCapture } from '@freestylejs/ani-gesture/testing'
 import { StrictMode } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Finger } from '../../../../gesture/src/__tests__/harness'
-import { stubPointerCapture } from '../../../../gesture/src/__tests__/pointer'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, mount } from '../../__tests__/helpers'
 import { usePinch, useRotation } from '../index'
 
-stubPointerCapture()
-
+let restoreCapture: (() => void) | undefined
+beforeEach(() => {
+    restoreCapture = stubPointerCapture()
+})
+afterEach(() => restoreCapture?.())
 afterEach(() => {
     document.body.innerHTML = ''
     vi.restoreAllMocks()
@@ -71,8 +73,8 @@ const flush = () =>
 
 describe.each(CASES)('$name', (c) => {
     const touch = (el: Element, t0 = 0) => {
-        const A = new Finger('touch', 1, true)
-        const B = new Finger('touch', 2, false)
+        const A = new Finger({ kind: 'touch', id: 1, primary: true })
+        const B = new Finger({ kind: 'touch', id: 2, primary: false })
         A.down(el, 100, 100, t0)
         B.down(el, 200, 100, t0)
         return { A, B }

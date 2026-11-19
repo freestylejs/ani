@@ -2,7 +2,7 @@
  * The one-shot click canceller after a drag (G-5.6), UIKit's
  * `cancelsTouchesInView` for the web.
  */
-import { PLATFORM_CLOCK } from '../clock'
+import { PLATFORM_TIMERS } from '../timers'
 
 /** How long an armed canceller waits for the click (ms). */
 export const CLICK_CANCEL_MS = 300
@@ -27,7 +27,7 @@ export class ClickCanceller {
         this.disarm()
         this.elements = elements
         this.document.addEventListener('click', this.onClick, true)
-        this.timer = PLATFORM_CLOCK.setTimeout(
+        this.timer = PLATFORM_TIMERS.setTimeout(
             () => this.disarm(),
             CLICK_CANCEL_MS
         )
@@ -37,7 +37,7 @@ export class ClickCanceller {
         if (!this.elements) return
         this.elements = null
         this.document.removeEventListener('click', this.onClick, true)
-        PLATFORM_CLOCK.clearTimeout(this.timer)
+        PLATFORM_TIMERS.clearTimeout(this.timer)
         this.timer = null
     }
 }

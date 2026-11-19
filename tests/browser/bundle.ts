@@ -15,8 +15,20 @@ function aliases(root: string): Record<string, string> {
             root,
             'packages/core/src/testing/index.ts'
         ),
+        '@freestylejs/ani-core/adapter': join(
+            root,
+            'packages/core/src/adapter.ts'
+        ),
         '@freestylejs/ani-core': join(root, 'packages/core/src/index.ts'),
+        '@freestylejs/ani-layout/adapter': join(
+            root,
+            'packages/layout/src/adapter.ts'
+        ),
         '@freestylejs/ani-layout': join(root, 'packages/layout/src/index.ts'),
+        '@freestylejs/ani-gesture/testing': join(
+            root,
+            'packages/gesture/src/testing/index.ts'
+        ),
         '@freestylejs/ani-gesture': join(root, 'packages/gesture/src/index.ts'),
         '@freestylejs/ani-react': join(root, 'packages/react/src/index.ts'),
         '@freestylejs/ani-react/layout': join(

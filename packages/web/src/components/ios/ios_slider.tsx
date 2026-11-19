@@ -72,12 +72,11 @@ export function IosSlider(props: NumericControlProps) {
         })
         announce()
     }
-    /** The travel from the recognizer's begin: the slop it consumed never steps the level. */
-    const travel = ({ translation, startTranslation }: GestureEvent) =>
-        translation.y - startTranslation.y
+    // `event.travel` is the travel from the recognizer's begin: the slop it
+    // consumed never steps the level
     const move = (event: GestureEvent) => {
         const pose = sliderPose(
-            start.current.value - travel(event) / start.current.height,
+            start.current.value - event.travel.y / start.current.height,
             start.current.height
         )
         pendingPose.current = pose
@@ -135,7 +134,7 @@ export function IosSlider(props: NumericControlProps) {
         onBegin: move,
         onChange: move,
         onEnd(event) {
-            release(start.current.value - travel(event) / start.current.height)
+            release(start.current.value - event.travel.y / start.current.height)
         },
         onCancel(_event, reason) {
             if (reason !== 'unmount') abandon(true)

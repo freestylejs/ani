@@ -54,7 +54,7 @@ function runWindow(w: (typeof windows)[number]) {
             pinchSeen.push({
                 kind,
                 scale: e.scale,
-                startScale: e.startScale,
+                startScale: e.scale / e.zoom,
                 scaleVelocity: e.scaleVelocity,
                 pointers: e.pointers,
                 focal: e.focal,
@@ -154,7 +154,7 @@ describe.each(
         ).toBeGreaterThan(0)
     })
 
-    it('translation, translation - startTranslation and the centroid velocity equal the re-anchoring model and are continuous across the first lift', () => {
+    it('translation, travel and the centroid velocity equal the re-anchoring model and are continuous across the first lift', () => {
         const { panSeen } = runWindow(w)
         const model = panModel(w.events, 4)
         const moving = panSeen.filter((p) => p.e)
@@ -169,8 +169,14 @@ describe.each(
                 expected.translation.y,
                 9
             )
-            expect(got.startTranslation.x).toBeCloseTo(model.start.x, 9)
-            expect(got.startTranslation.y).toBeCloseTo(model.start.y, 9)
+            expect(got.translation.x - got.travel.x).toBeCloseTo(
+                model.start.x,
+                9
+            )
+            expect(got.translation.y - got.travel.y).toBeCloseTo(
+                model.start.y,
+                9
+            )
             expect(got.velocity.x, `event ${i}`).toBeCloseTo(
                 expected.velocity.x,
                 6
@@ -201,7 +207,7 @@ describe.each(
         )
         // without the shift the centroid would move `liftJump` px within the 32 ms window
         expect(spike).toBeLessThan(model.liftJump / 0.032 / 4)
-        // translation - startTranslation never leaps by more than a finger's reach in one event
+        // travel never leaps by more than a finger's reach in one event
         let largest = 0
         for (let i = 1; i < moving.length; i++)
             largest = Math.max(largest, step(moving[i - 1]!.e!, moving[i]!.e!))
@@ -256,7 +262,7 @@ describe.each(
                     void seen.push({
                         kind: 'press',
                         rotation: e.rotation,
-                        startRotation: e.startRotation,
+                        startRotation: e.rotation - e.turn,
                         rotationVelocity: e.rotationVelocity,
                         pointers: e.pointers,
                         focal: e.focal,
@@ -266,7 +272,7 @@ describe.each(
                     void seen.push({
                         kind: 'begin',
                         rotation: e.rotation,
-                        startRotation: e.startRotation,
+                        startRotation: e.rotation - e.turn,
                         rotationVelocity: e.rotationVelocity,
                         pointers: e.pointers,
                         focal: e.focal,
@@ -276,7 +282,7 @@ describe.each(
                     void seen.push({
                         kind: 'change',
                         rotation: e.rotation,
-                        startRotation: e.startRotation,
+                        startRotation: e.rotation - e.turn,
                         rotationVelocity: e.rotationVelocity,
                         pointers: e.pointers,
                         focal: e.focal,
@@ -286,7 +292,7 @@ describe.each(
                     void seen.push({
                         kind: 'end',
                         rotation: e.rotation,
-                        startRotation: e.startRotation,
+                        startRotation: e.rotation - e.turn,
                         rotationVelocity: e.rotationVelocity,
                         pointers: e.pointers,
                         focal: e.focal,

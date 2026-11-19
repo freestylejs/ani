@@ -134,14 +134,14 @@ describe('press origin, translation and startTranslation (D-G18)', () => {
                 events.push({
                     kind: 'begin',
                     translation: e.translation.x,
-                    start: e.startTranslation.x,
+                    start: e.translation.x - e.travel.x,
                     press: e.press.x,
                 }),
             onChange: (e) =>
                 events.push({
                     kind: 'change',
                     translation: e.translation.x,
-                    start: e.startTranslation.x,
+                    start: e.translation.x - e.travel.x,
                     press: e.press.x,
                 }),
         })
@@ -317,7 +317,8 @@ describe('capture (G-2.3)', () => {
         expect(captures.get(child)).toBeUndefined()
         f.up(child, 120, 100, 24)
         expect(captures.get(parent)).toBeUndefined()
-        expect(log).toEqual(['press', 'begin 12,0', 'end 20,0'])
+        // the lift moved the pointer: it is delivered through onChange first (G-3.2)
+        expect(log).toEqual(['press', 'begin 12,0', 'change 20,0', 'end 20,0'])
     })
 
     it('is released at the end whatever the reason', () => {
@@ -371,7 +372,13 @@ describe('capture (G-2.3)', () => {
         f.move(el, 112, 100, 16)
         f.move(el, 130, 100, 24)
         f.up(el, 140, 100, 32)
-        expect(log).toEqual(['press', 'begin 12,0', 'change 30,0', 'end 40,0'])
+        expect(log).toEqual([
+            'press',
+            'begin 12,0',
+            'change 30,0',
+            'change 40,0',
+            'end 40,0',
+        ])
         expect(reports).toEqual([
             {
                 code: 'ANI_DEV_GESTURE_CAPTURE_REFUSED',
@@ -668,7 +675,7 @@ describe('mouse and pen default prevention (G-5.5)', () => {
         expect(new Finger('mouse').down(el, 0, 0, 0).defaultPrevented).toBe(
             false
         )
-        const lp = use(new LongPress({ clock: new ManualClock() }))
+        const lp = use(new LongPress({ timers: new ManualClock() }))
         const el2 = mount()
         lp.attach(el2)
         expect(new Finger('mouse', 2).down(el2, 0, 0, 0).defaultPrevented).toBe(
@@ -687,7 +694,9 @@ describe('mouse and pen default prevention (G-5.5)', () => {
 
     it('is prevented for a LongPress with track', () => {
         const el = mount()
-        use(new LongPress({ track: true, clock: new ManualClock() })).attach(el)
+        use(new LongPress({ track: true, timers: new ManualClock() })).attach(
+            el
+        )
         expect(new Finger('mouse').down(el, 0, 0, 0).defaultPrevented).toBe(
             true
         )
@@ -788,7 +797,7 @@ describe('the click after a drag (G-5.6)', () => {
         for (const track of [false, true]) {
             const clock = new ManualClock()
             const el = mount()
-            const lp = use(new LongPress({ clock, track }))
+            const lp = use(new LongPress({ timers: clock, track }))
             lp.attach(el)
             const f = new Finger('mouse')
             f.down(el, 0, 0, 0)
@@ -801,7 +810,7 @@ describe('the click after a drag (G-5.6)', () => {
     it('a LongPress lifted before its hold arms nothing', () => {
         const clock = new ManualClock()
         const el = mount()
-        use(new LongPress({ clock })).attach(el)
+        use(new LongPress({ timers: clock })).attach(el)
         const f = new Finger('mouse')
         f.down(el, 0, 0, 0)
         clock.advance(100)
@@ -915,6 +924,7 @@ describe('handler isolation (G-3.2)', () => {
             'B.begin 4,0',
             'B.change 12,0',
             'B.change 20,0',
+            'B.change 28,0',
             'B.end 28,0',
         ])
         // the host got the first error exactly once
@@ -1047,7 +1057,7 @@ describe('diagnostics never change behaviour and the package writes no raw conso
         for (const spy of spies) expect(spy).not.toHaveBeenCalled()
     })
 
-    it('no source file of the package calls console', () => {
+    it('no source file of the package calls console except the one print site, which has exactly one call (G-8.1)', () => {
         const root = path.resolve(import.meta.dirname, '..')
         const files: string[] = []
         const walk = (dir: string) => {
@@ -1060,10 +1070,19 @@ describe('diagnostics never change behaviour and the package writes no raw conso
         }
         walk(root)
         expect(files.length).toBeGreaterThan(10)
-        for (const file of files)
-            expect(readFileSync(file, 'utf8'), file).not.toMatch(
-                /\bconsole\s*\./
-            )
+        const printSite = path.join(root, 'diagnostics_console.ts')
+        const CALL = /\bconsole\s*\.\s*(warn|error|log|info|debug|trace)\b/
+        for (const file of files) {
+            const text = readFileSync(file, 'utf8')
+            if (file === printSite) {
+                expect(
+                    text.split('\n').filter((line) => CALL.test(line)),
+                    file
+                ).toHaveLength(1)
+                continue
+            }
+            expect(text, file).not.toMatch(CALL)
+        }
     })
 
     it('PACKAGE_VERSION equals package.json', () => {
@@ -1123,7 +1142,7 @@ describe('property: exactly one terminal per press, in every path (seeded)', () 
         const double = new Tap({
             ...handlers(logs.double),
             taps: 2,
-            clock,
+            timers: clock,
             onRecognize: () => logs.double.push('tap'),
         })
         const pan = new Pan({
@@ -1133,14 +1152,14 @@ describe('property: exactly one terminal per press, in every path (seeded)', () 
         })
         const tap = new Tap({
             ...handlers(logs.tap),
-            clock,
+            timers: clock,
             requireFailureOf: rng() < 0.5 ? [double] : [],
             onRecognize: () => logs.tap.push('tap'),
         })
         const hold = new LongPress({
             ...handlers(logs.hold),
-            clock,
-            duration: 120,
+            timers: clock,
+            duration: 0.12,
             track: rng() < 0.5,
         })
         const pinch = new Pinch({ ...handlers(logs.pinch) })

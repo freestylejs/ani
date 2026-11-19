@@ -1,15 +1,40 @@
 import { defineConfig } from 'tsup'
 
-// No development build: the package has no development-only text (decision
-// O4 keeps the export pair to core, layout and react).
-export default defineConfig((options) => ({
-    entry: { index: 'src/index.ts' },
-    watch: options.watch ? ['src/**/*'] : false,
-    clean: true,
-    dts: true,
-    outDir: 'dist',
-    target: 'esnext',
-    format: ['cjs', 'esm'],
-    sourcemap: false,
-    treeshake: true,
-}))
+const entry = {
+    index: 'src/index.ts',
+    testing: 'src/testing/index.ts',
+}
+
+// Two builds, as in core, layout and react (G-8.1): production (`dist`) folds
+// `__ANI_DEV__` to false and drops every development message; development
+// (`dist/dev`, selected by the `development` export condition) keeps the
+// package's own warning texts and print site.
+export default defineConfig((options) => [
+    {
+        entry,
+        watch: options.watch ? ['src/**/*'] : false,
+        clean: true,
+        dts: true,
+        outDir: 'dist',
+        target: 'esnext',
+        format: ['cjs', 'esm'],
+        sourcemap: false,
+        treeshake: true,
+        define: { __ANI_DEV__: 'false' },
+        // fold the dead `if (false)` branches, so the shipped file itself
+        // carries no development text (the release sentinel greps it)
+        minifySyntax: true,
+    },
+    {
+        entry,
+        watch: options.watch ? ['src/**/*'] : false,
+        clean: false,
+        dts: false,
+        outDir: 'dist/dev',
+        target: 'esnext',
+        format: ['cjs', 'esm'],
+        sourcemap: false,
+        treeshake: true,
+        define: { __ANI_DEV__: 'true' },
+    },
+])

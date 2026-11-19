@@ -10,12 +10,12 @@ import { stubPointerCapture } from './pointer'
 stubPointerCapture()
 installDomCleanup()
 
-it('a Pinch begins past its slop and reports scale, startScale and the focal point', () => {
+it('a Pinch begins past its slop and reports scale, zoom and the focal point', () => {
     const el = mount()
     const seen: string[] = []
     const fmt = (name: string) => (e: PinchEvent) =>
         void seen.push(
-            `${name} ${e.scale.toFixed(3)} ${e.startScale.toFixed(3)} ${e.focal.x},${e.focal.y} ${e.pointers}`
+            `${name} ${e.scale.toFixed(3)} ${(e.scale / e.zoom).toFixed(3)} ${e.focal.x},${e.focal.y} ${e.pointers}`
         )
     use(
         new Pinch({
@@ -39,9 +39,9 @@ it('a Pinch begins past its slop and reports scale, startScale and the focal poi
         'press 1.000 1.000 100,100 1',
         'begin 1.100 1.100 155,100 2',
         'change 1.200 1.100 150,100 2',
-        // after a's lift the focal point is the remaining finger (G-2.5 re-anchors
-        // the translation, not the point); scale keeps its last two-pointer value
-        'end 1.200 1.100 210,100 1',
+        // the terminal repeats the last delivered geometry (G-3.2): the focal point
+        // and the scale are the two fingers' last; one pointer is left
+        'end 1.200 1.100 150,100 1',
     ])
 })
 
@@ -99,8 +99,7 @@ it('a Pan simultaneous with a Pinch: one grant each, no arbitration, translation
     const pan = new Pan({
         simultaneousWith: [pinch],
         onBegin: () => void log.push('pan.begin'),
-        onChange: (e) =>
-            void offsets.push(e.translation.x - e.startTranslation.x),
+        onChange: (e) => void offsets.push(e.travel.x),
         onEnd: () => void log.push('pan.end'),
         onFail: (r) => void log.push(`pan.fail ${r}`),
         onCancel: (_e, r) => void log.push(`pan.cancel ${r}`),

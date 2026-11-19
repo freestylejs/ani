@@ -89,13 +89,13 @@ Each press gets `onPress` once, then exactly one of `onEnd`, `onCancel`, `onFail
 |---|---|
 | `onPress(event)` | At touch-down, before recognition: catch a moving element, highlight, swell. |
 | `onBegin(event)` | A continuous recognizer was granted (the arena excluded its rivals). |
-| `onChange(event)` | Every later event while it is live, including the lift: if the up sample moved the pointer, one `onChange` carries it before `onEnd`. |
-| `onEnd(event)` | Lift. Its geometry equals the last `onBegin` or `onChange` (for a Pan, a LongPress, a Pinch and a Rotation); `event.velocity` includes the up sample. |
+| `onChange(event)` | Every later event while it is live. A Pan and a held LongPress also deliver a lift that moved the pointer here, once, before `onEnd`; a lift at the delivered position dispatches none. |
+| `onEnd(event)` | Lift. For a Pan, a held LongPress, a Pinch and a Rotation its geometry (`point`, `translation`, `travel`, `scale`, `zoom`, `rotation`, `turn`, `focal`) equals the last `onBegin` or `onChange`; it adds only `velocity` (the release velocity, up sample included) and `time` (the lift's). A Pan whose first movement past the slop is the up sample gets `onBegin` then `onEnd`. |
 | `onCancel(event, reason)` | Ended after `began`: `'browser'`, `'lost-capture'`, `'blur'`, `'unmount'`, `'input'`, `'handler'`, `'owner'`, `'arbitration'`. |
 | `onFail(reason)` | Ended before `began`: `'lifted'`, `'axis'`, `'slop'`, `'timeout'`, `'pointers'`, `'arbitration'`, or the pointer and owner reasons. |
 | `onRecognize(event)` | Tap only: the taps completed. |
 
-Treat an unknown reason like `'owner'`: new reasons may be added in a minor release.
+`CancelReason` and `FailReason` members change only in a major release; a handler may still treat an unknown reason like `'owner'` defensively.
 
 An event carries `point` (the centroid of the recognizer's pointers), `press`, `translation`
 (`point − press`, the slop included), `travel` (`translation` since the recognizing event: zero at
@@ -141,8 +141,8 @@ dispatches `onBegin` and then `onEnd`. Needs `touch-action`: `pan-y` for `axis: 
 
 ### `Tap(options)`
 
-`taps`, `slop`, `maxDuration` and `interval` (seconds; above 30 throws, since a millisecond value is
-the likely mistake), `timers`, `onRecognize`. The slop is measured on the
+`taps`, `slop`, `maxDuration` and `interval` (seconds; a finite value above 30 throws, since a
+millisecond value is the likely mistake; `maxDuration: Infinity` means no limit), `timers`, `onRecognize`. The slop is measured on the
 largest displacement of the press. A Tap never captures and never touches the native `click`:
 keep `onClick` on a `<button>`; use a Tap where `click` cannot do the job (several taps, waiting
 for failure, a surface that is not a control).
@@ -165,7 +165,7 @@ const rotate = new Rotation({ simultaneousWith: [pinch], onChange: (e) => turnTo
 
 ### `LongPress(options)`
 
-`duration` (seconds; above 30 throws), `allowableMovement`, `track`, `native`, `timers`. After the hold
+`duration` (seconds; a finite value above 30 throws), `allowableMovement`, `track`, `native`, `timers`. After the hold
 it is continuous: `onChange` on every move (the lift's own move included), `onEnd` at lift. `track: true` declares a drag after the hold
 (drag-to-select) and needs `touch-action: none`. With `native: 'suppress'` the library sets
 `-webkit-touch-callout`, `-webkit-user-select` and `user-select` to `none` on the element while it
@@ -212,7 +212,9 @@ a draggable card can stay a `<button>`.
   or viewport resize. `settled` is true at rest and while dragging. See the sheet-plus-list recipe.
 
 Every function throws `RangeError` with `code: 'ANI_GESTURE_INVALID_OPTIONS'` for a non-finite
-argument or one outside its domain; so do the recognizers' constructors and `update()`.
+argument or one outside its domain; so do the recognizers' constructors and `update()`, and a
+duration option above 30 (`ScrollModel`'s `bounceDuration` included) throws with "durations are in
+seconds" (`Tap.maxDuration: Infinity` is the one infinite value accepted).
 
 ## Diagnostics
 
@@ -356,7 +358,8 @@ No keyboard handling, no hover gestures, no swipe recognizer (a Pan with `projec
 swipe), no animation and no DOM writes beyond `touch-action`, the long-press native-UI properties
 and pointer capture.
 
-## Status
+## Evidence and open items
 
-Stable (1.0). The open evidence of `ARCHITECTURE.md` §12 is listed above under "Evidence" as not
-verified; it can retune a default value in a minor release and changes no API.
+What verifies this version, and what is not verified, is stated under "Evidence" above
+(`ARCHITECTURE.md` §12 lists the open recordings). A default threshold is a documented value, not
+API: retuning one is a minor release with a changelog row.

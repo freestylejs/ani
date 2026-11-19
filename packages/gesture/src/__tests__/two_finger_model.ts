@@ -78,7 +78,7 @@ export function twoPointerModel(
             ? contractVelocity(history).x
             : 0
     }
-    const emit = (what: TwoPointerEvent['kind']) =>
+    const emit = (what: TwoPointerEvent['kind'], leaving = 0) =>
         events.push({
             kind: what,
             scale,
@@ -87,7 +87,7 @@ export function twoPointerModel(
             startRotation,
             scaleVelocity: fresh(scales),
             rotationVelocity: fresh(rotations),
-            pointers: tracked.size,
+            pointers: tracked.size - leaving,
             focal: centroid(),
             time: lastTime,
         })
@@ -150,9 +150,15 @@ export function twoPointerModel(
                 tracked.set(row.id, { x: row.x, y: row.y })
                 recorded(row.t)
             } else lastTime = row.t // the lift is the event's time (G-1.4), not a sample
-            tracked.delete(row.id)
-            if (begun) emit('end')
-            else emit('fail')
+            if (begun) {
+                // the terminal repeats the last delivered geometry: the pointer
+                // leaves after the event (G-3.2), and is not counted in it
+                emit('end', 1)
+                tracked.delete(row.id)
+            } else {
+                tracked.delete(row.id)
+                emit('fail')
+            }
             done = true
         }
     }

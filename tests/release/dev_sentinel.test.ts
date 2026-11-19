@@ -18,13 +18,13 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 
 interface Row {
     code: string
-    package: 'core' | 'layout' | 'react'
+    package: 'core' | 'gesture' | 'layout' | 'react'
     fragments: string[]
     extra?: string[]
 }
 
 interface ErrorRow {
-    package: 'core' | 'layout' | 'react'
+    package: 'core' | 'gesture' | 'layout' | 'react'
     fragment: string
 }
 
@@ -99,7 +99,7 @@ test('the registry has one row per AniDevWarningCode', () => {
 })
 
 test('the production packages are built', () => {
-    for (const pkg of ['core', 'layout', 'react']) {
+    for (const pkg of ['core', 'gesture', 'layout', 'react']) {
         assert.ok(
             production(pkg).length > 0,
             `no production build of ${pkg}: run pnpm build`
@@ -111,7 +111,7 @@ test('the production packages are built', () => {
     }
 })
 
-for (const pkg of ['core', 'layout', 'react'] as const) {
+for (const pkg of ['core', 'gesture', 'layout', 'react'] as const) {
     test(`control: every registered string of ${pkg} is in its development build`, () => {
         const text = all(development(pkg))
         for (const { text: fragment, owner } of registered(pkg)) {
@@ -128,7 +128,12 @@ for (const pkg of PACKAGES) {
         const survivors: string[] = []
         for (const file of production(pkg)) {
             const text = readFileSync(file, 'utf8')
-            for (const owner of ['core', 'layout', 'react'] as const) {
+            for (const owner of [
+                'core',
+                'gesture',
+                'layout',
+                'react',
+            ] as const) {
                 for (const { text: fragment, owner: code } of registered(
                     owner
                 )) {
@@ -148,7 +153,7 @@ test('no registered development string survives in a minified consumer bundle', 
     const survivors: string[] = []
     for (const scenario of SCENARIOS) {
         const text = await bundleText(scenario)
-        for (const owner of ['core', 'layout', 'react'] as const) {
+        for (const owner of ['core', 'gesture', 'layout', 'react'] as const) {
             for (const { text: fragment, owner: code } of registered(owner)) {
                 if (text.includes(fragment)) {
                     survivors.push(`${scenario.name}: ${code}: "${fragment}"`)

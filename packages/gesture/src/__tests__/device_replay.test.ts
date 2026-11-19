@@ -208,7 +208,7 @@ describe('the 54 mouse presses: one Pan (6 px) and one Tap (10 px) on one elemen
                 },
             })
             const tap = new Tap({
-                clock,
+                timers: clock,
                 onRecognize: () => {
                     log.tap = 'recognized'
                 },
@@ -365,9 +365,16 @@ describe('the 39 single-finger touch drags and their velocities (G-4.1, G-6.1)',
             expect(begun).toBeGreaterThanOrEqual(0)
             const kinds = log.map((l) => l.kind)
             const after = press.moves.length - begun - 1
+            // the lift (G-3.2): an up sample at a new position is delivered through
+            // `onChange` before `onEnd`
+            const lastMove = press.moves.at(-1)!
+            const liftMoved =
+                press.end.type === 'u' &&
+                (press.end.x !== lastMove.x || press.end.y !== lastMove.y)
             expect(kinds).toEqual([
                 'begin',
                 ...Array<'change'>(after).fill('change'),
+                ...(liftMoved ? (['change'] as const) : []),
                 press.end.type === 'u' ? 'end' : 'cancel',
             ])
             // began: the dispatched position of that move, from the press (D-G18)
@@ -377,7 +384,7 @@ describe('the 39 single-finger touch drags and their velocities (G-4.1, G-6.1)',
                 x: move.x - press.down.x,
                 y: move.y - press.down.y,
             })
-            expect(began.startTranslation).toEqual(began.translation)
+            expect(began.travel).toEqual({ x: 0, y: 0 })
             expect(began.time).toBe(move.t)
             expect(began.pointers).toBe(1)
             expect(began.pointerType).toBe('touch')
@@ -406,7 +413,11 @@ describe('the 39 single-finger touch drags and their velocities (G-4.1, G-6.1)',
                     x: m.x - press.down.x,
                     y: m.y - press.down.y,
                 })
-                expect(change.startTranslation).toEqual(began.translation)
+                // travel: the translation since the recognizing event (G-4.1)
+                expect(change.travel).toEqual({
+                    x: change.translation.x - began.translation.x,
+                    y: change.translation.y - began.translation.y,
+                })
                 expected = contractVelocity(
                     pressHistory(
                         { ...press, moves: press.moves.slice(0, i + 1) },
@@ -418,6 +429,15 @@ describe('the 39 single-finger touch drags and their velocities (G-4.1, G-6.1)',
             }
             const last = log.at(-1)!
             if (press.end.type === 'u') {
+                // terminal geometry (G-3.2): onEnd repeats the last delivered geometry
+                const before = log.at(-2)!.e!
+                expect(last.e!.point).toEqual(before.point)
+                expect(last.e!.translation).toEqual(before.translation)
+                expect(last.e!.travel).toEqual(before.travel)
+                expect(last.e!.pointers).toBe(before.pointers)
+                // and the extra change is the lift's own, on the up sample's time
+                if (liftMoved) expect(before.time).toBe(press.end.t)
+                else expect(before.time).toBeLessThan(press.end.t + 1)
                 // onEnd: the up sample is included, translation and release velocity (§6.1)
                 const release = contractVelocity(pressHistory(press, true))
                 expect(last.e!.translation).toEqual({
@@ -487,7 +507,7 @@ describe('touch presses that never moved or never began, and the holds (G-4.2, G
             const el = mount()
             let outcome = 'none'
             const tap = new Tap({
-                clock,
+                timers: clock,
                 onRecognize: () => {
                     outcome = 'recognized'
                 },
@@ -539,7 +559,7 @@ describe('touch presses that never moved or never began, and the holds (G-4.2, G
             const log: string[] = []
             let beganAt = -1
             const lp = new LongPress({
-                clock,
+                timers: clock,
                 onBegin: (e) => {
                     log.push('begin')
                     beganAt = e.time
@@ -599,7 +619,7 @@ describe('touch presses that never moved or never began, and the holds (G-4.2, G
         )!
         const clock = new ManualClock()
         const el = mount()
-        const lp = new LongPress({ clock })
+        const lp = new LongPress({ timers: clock })
         lp.attach(el)
         const menus: boolean[] = []
         replay(hold, el, clock, ({ ev }) => {
@@ -700,8 +720,8 @@ describe('the 3 recorded browser cancels (G-5.7): negative fixtures of ANI_DEV_G
             )
             const clock = new ManualClock()
             const el = mount()
-            const tap = new Tap({ clock })
-            const lp = new LongPress({ clock })
+            const tap = new Tap({ timers: clock })
+            const lp = new LongPress({ timers: clock })
             tap.attach(el)
             lp.attach(el)
             replay(w, el, clock)
@@ -736,7 +756,7 @@ describe('the two pinch windows: a Pan through a finger joining and lifting (G-2
     })
 
     for (const [n, w] of pairWindows.entries())
-        it(`window ${n + 1}: translation, startTranslation and velocity equal the re-anchoring model at every event, and never jump`, async () => {
+        it(`window ${n + 1}: translation, travel and velocity equal the re-anchoring model at every event, and never jump`, async () => {
             const model = panModel(w.events, 4)
             const { log, detach } = panReplay(w)
             const kinds = log.map((l) => l.kind)
@@ -752,8 +772,14 @@ describe('the two pinch windows: a Pan through a finger joining and lifting (G-2
                     expected.translation.y,
                     9
                 )
-                expect(got.startTranslation.x).toBeCloseTo(model.start.x, 9)
-                expect(got.startTranslation.y).toBeCloseTo(model.start.y, 9)
+                expect(got.translation.x - got.travel.x).toBeCloseTo(
+                    model.start.x,
+                    9
+                )
+                expect(got.translation.y - got.travel.y).toBeCloseTo(
+                    model.start.y,
+                    9
+                )
                 expect(got.velocity.x, `event ${i}`).toBeCloseTo(
                     expected.velocity.x,
                     6

@@ -103,6 +103,7 @@ export function panModel(rows: readonly Ev[], slop: number): PanModel {
         } else if (row.type === 'u') {
             if (positions.size === 1) {
                 const previous = positions.get(row.id)!
+                const wasBegun = begun
                 positions.set(row.id, { x: row.x, y: row.y })
                 record(row.t)
                 const t = translation()
@@ -114,6 +115,13 @@ export function panModel(rows: readonly Ev[], slop: number): PanModel {
                         Math.hypot(row.x - previous.x, row.y - previous.y)
                     )
                 }
+                // a lift that moved a live Pan is delivered through onChange
+                // before onEnd (G-3.2)
+                if (wasBegun && (row.x !== previous.x || row.y !== previous.y))
+                    emit(
+                        'change',
+                        Math.hypot(row.x - previous.x, row.y - previous.y)
+                    )
                 if (begun)
                     emit(
                         'end',

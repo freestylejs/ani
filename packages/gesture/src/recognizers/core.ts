@@ -86,7 +86,8 @@ export abstract class RecognizerCore<
     protected kind: PointerKind = 'mouse'
     protected target: Element | null = null
     protected press: Point = ZERO
-    protected startTranslation: Point = ZERO
+    /** The translation at the recognizing event: the origin of `travel` (G-4.1). */
+    protected beganAt: Point = ZERO
     protected lastTime = 0
     /** The newest recorded centroid: an event built after the last pointer left reports it. */
     private lastX = 0
@@ -98,6 +99,8 @@ export abstract class RecognizerCore<
     private readonly history = new SampleRing()
     /** `onPress` already ran in this sequence (or series). */
     protected pressed = false
+    /** Pointers leaving with the terminal event being built: counted out of `pointers` (G-3.2). */
+    protected departing = 0
     /** A terminal was reached; the recognizer waits for its pointers to end. */
     protected settled = false
     /** A request is held by the arena (G-5.3). */
@@ -255,10 +258,27 @@ export abstract class RecognizerCore<
         if (!this.holds(pointer)) return
         if (reason === 'up' && sample) {
             if (this.pointers.size === 1) {
+                // the position the latest event delivered (G-3.2, "The lift")
+                const deliveredX = this.lastX
+                const deliveredY = this.lastY
+                const wasLive = this.isLive()
                 this.apply(pointer, sample)
                 // The up position is a sample: the criteria see it too (G-2.4).
                 if (!this.settled && this.state === 'possible')
                     this.evaluate(pointer)
+                // A lift that moved a live recognizer is delivered through
+                // `onChange` before the terminal, so `onEnd` repeats the last
+                // delivered geometry; a begin at the lift is `onBegin` then
+                // `onEnd`, with no `onChange` (G-3.2).
+                if (
+                    wasLive &&
+                    !this.settled &&
+                    this.isLive() &&
+                    (this.lastX !== deliveredX || this.lastY !== deliveredY)
+                ) {
+                    this.state = 'changed'
+                    this.emit('onChange', 'cancel')
+                }
             } else {
                 // A lift that leaves pointers down is no position sample (its
                 // coordinates leave the centroid, G-2.5), but it is the time of
@@ -352,6 +372,8 @@ export abstract class RecognizerCore<
 
     private activate(): void {
         if (!this.continuous) {
+            // the recognition is the recognizing event: travel starts here
+            this.beganAt = this.translation()
             this.terminal('recognized', true)
             const event = this.event(this.lastTime)
             Dispatch.isolate(() => this.emitRecognize(event))
@@ -367,7 +389,7 @@ export abstract class RecognizerCore<
                 this.arena.tracker.capture(pointer, element)
         if (this.settled || this.pointers.size === 0) return
         this.state = 'began'
-        this.startTranslation = this.translation()
+        this.beganAt = this.translation()
         this.beginning()
         this.arena?.markLive(this)
         this.emit('onBegin', 'cancel')
@@ -434,7 +456,7 @@ export abstract class RecognizerCore<
         this.criteriaMet = false
         this.pointers.clear()
         this.history.clear()
-        this.startTranslation = ZERO
+        this.beganAt = ZERO
         this.lastX = 0
         this.lastY = 0
         // the pressed element is not kept past its sequence (G-2.7)
@@ -556,17 +578,21 @@ export abstract class RecognizerCore<
     /** The common event fields (G-1.4). */
     protected baseEvent(time: number): GestureEvent {
         const point = this.point()
+        const x = point.x - this.press.x
+        const y = point.y - this.press.y
+        const from = this.beganAt
         return Object.freeze({
             point,
             press: this.press,
-            translation: {
-                x: point.x - this.press.x,
-                y: point.y - this.press.y,
-            },
-            startTranslation: this.startTranslation,
+            translation: { x, y },
+            // the shared zero at `onPress` and `onBegin`: no object per event there
+            travel:
+                x === from.x && y === from.y
+                    ? ZERO
+                    : { x: x - from.x, y: y - from.y },
             velocity: this.velocityAt(time),
             pointerType: this.kind,
-            pointers: this.pointers.size,
+            pointers: this.pointers.size - this.departing,
             target: this.target ?? (this.element as Element),
             time,
         })

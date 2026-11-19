@@ -135,7 +135,7 @@ async function bundleConsumer(options: {
     development: boolean
 }): Promise<string> {
     const entries = PACKAGES.filter((pkg) =>
-        ['core', 'layout', 'react'].includes(pkg.dir)
+        ['core', 'gesture', 'layout', 'react'].includes(pkg.dir)
     ).flatMap((pkg) => pkg.entries.map((entry) => specifier(pkg, entry)))
     const result = await build({
         stdin: {

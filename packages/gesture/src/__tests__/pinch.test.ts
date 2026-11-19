@@ -140,7 +140,7 @@ describe('criteria use every coalesced position, the event reports the dispatche
 })
 
 describe('scale, startScale and focal against the independent model', () => {
-    it('a pinch out, a change, then a lift: end repeats the last two-finger scale; the focal point is the remaining finger', () => {
+    it('a pinch out, a change, then a lift: end repeats the last two-finger scale and focal point; one pointer is left (G-3.2)', () => {
         const rows = [
             row.d(1, 100, 100, 0),
             row.d(2, 200, 100, 0),
@@ -162,10 +162,12 @@ describe('scale, startScale and focal against the independent model', () => {
         ])
         expect(seen[1]!.scale).toBeCloseTo(1.1, 12)
         expect(seen[2]!.scale).toBeCloseTo(1.2, 12)
+        // the terminal repeats the last delivered geometry: both fingers' focal, not the lone one's
         expect(seen[3]).toMatchObject({
             pointers: 1,
-            focal: { x: 210, y: 100 },
+            focal: seen[2]!.focal,
         })
+        expect(seen[3]!.focal).toEqual({ x: 150, y: 100 })
         expect(seen[3]!.scale).toBeCloseTo(1.2, 12)
         expect(seen[3]!.startScale).toBeCloseTo(1.1, 12)
     })

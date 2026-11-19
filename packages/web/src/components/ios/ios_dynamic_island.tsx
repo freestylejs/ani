@@ -376,8 +376,8 @@ export function IosDynamicIsland({
     // 'lifted'), after it the expansion stands. A cancel or any other failure
     // (the browser took the pointer, the finger moved off) never acts.
     const pressOptions = (lobe: Lobe, canExpand: () => boolean) => ({
-        duration: ISLAND_MOTION.press.decide * 1000,
-        clock: engine.timerClock,
+        duration: ISLAND_MOTION.press.decide,
+        timers: engine.timerClock,
         onPress: () => engine.pressDown(canExpand(), lobe),
         onBegin: () => engine.pressDecided(),
         onEnd: () => engine.pressEnded(),

@@ -2,7 +2,7 @@
 
 import { physics } from '@freestylejs/ani-core'
 import { useFollow, useTimeline } from '@freestylejs/ani-react'
-import { type GestureEvent, usePan } from '@freestylejs/ani-react/gesture'
+import { usePan } from '@freestylejs/ani-react/gesture'
 import {
     type ReactNode,
     useCallback,
@@ -304,16 +304,14 @@ function NotificationCard({
     }
     const id = item.id
     // One Pan per card, horizontal: a vertical drag stays the list's native scroll.
-    const travel = ({ translation, startTranslation }: GestureEvent) =>
-        translation.x - startTranslation.x
     const pan = usePan({
         axis: 'x',
         onBegin: () => engine.grab(id),
-        onChange: (event) => engine.drag(id, travel(event)),
+        // `event.travel` is from the recognizer's begin (the slop never steps
+        // the card); a lift that moved the pointer arrives through onChange
+        // before onEnd, so the release decides from the lift (G-3.2)
+        onChange: (event) => engine.drag(id, event.travel.x),
         onEnd: (event) => {
-            // the lift may be the only sample past (or back inside) a
-            // threshold: decide from the reported position, not the last move
-            engine.drag(id, travel(event))
             engine.release(id, event.velocity.x)
             onOpenChange()
         },

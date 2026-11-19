@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { GestureRangeError } from '../errors'
 import { Tap } from '../index'
-import type { Clock } from '../types'
+import type { Timers } from '../types'
 import {
     Finger,
     handlers,
@@ -23,7 +23,7 @@ function tapOn(options: ConstructorParameters<typeof Tap>[0] = {}) {
     const tap = use(
         new Tap({
             ...handlers(log),
-            clock,
+            timers: clock,
             onRecognize: () => log.push('tap'),
             ...options,
         })
@@ -55,8 +55,8 @@ describe('options (G-6.5, G-4.2)', () => {
         ['interval 0', () => new Tap({ interval: 0 })],
         ['interval NaN', () => new Tap({ interval: Number.NaN })],
         [
-            'a clock without setTimeout',
-            () => new Tap({ clock: { now: () => 0 } as unknown as Clock }),
+            'timers without setTimeout',
+            () => new Tap({ timers: { now: () => 0 } as unknown as Timers }),
         ],
         [
             'onRecognize that is not a function',
@@ -77,7 +77,7 @@ describe('options (G-6.5, G-4.2)', () => {
         expect(invalid(() => tap.update({ taps: 0 })).code).toBe(
             'ANI_GESTURE_INVALID_OPTIONS'
         )
-        expect(() => tap.update({ slop: 0, maxDuration: 1e9 })).not.toThrow()
+        expect(() => tap.update({ slop: 0, maxDuration: 30 })).not.toThrow()
     })
 
     it('maxDuration: Infinity is valid and means no duration limit', () => {
@@ -102,7 +102,7 @@ describe('options (G-6.5, G-4.2)', () => {
         const { clock, el, log, tap } = tapOn({
             maxDuration: Number.POSITIVE_INFINITY,
         })
-        tap.update({ maxDuration: 100 })
+        tap.update({ maxDuration: 0.1 })
         const f = new Finger('touch')
         f.down(el, 0, 0, 0)
         clock.advance(100)
@@ -236,7 +236,7 @@ describe('a single tap (G-4.2)', () => {
     })
 
     it('a custom maxDuration applies per press', () => {
-        const { clock, el, log } = tapOn({ maxDuration: 120 })
+        const { clock, el, log } = tapOn({ maxDuration: 0.12 })
         new Finger('touch').down(el, 0, 0, 0)
         clock.advance(120)
         expect(log).toEqual(['press', 'fail timeout'])
@@ -292,7 +292,7 @@ describe('a single tap (G-4.2)', () => {
 
     it('onRecognize may be absent', () => {
         const el = mount()
-        const tap = use(new Tap({ clock: new ManualClock() }))
+        const tap = use(new Tap({ timers: new ManualClock() }))
         tap.attach(el)
         const f = new Finger('touch')
         f.down(el, 0, 0, 0)
@@ -346,7 +346,7 @@ describe('several taps (G-3.2, G-4.2)', () => {
     })
 
     it('a custom interval applies', () => {
-        const { clock, el, log } = tapOn({ taps: 2, interval: 80 })
+        const { clock, el, log } = tapOn({ taps: 2, interval: 0.08 })
         const f = new Finger('touch')
         press(f, el, 0)
         clock.advance(80)

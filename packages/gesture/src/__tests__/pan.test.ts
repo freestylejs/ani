@@ -343,7 +343,7 @@ describe('re-anchoring (G-2.5): a finger joining or leaving never moves the cont
                 seen.push({
                     by,
                     translation: e.translation.x,
-                    start: e.startTranslation.x,
+                    start: e.translation.x - e.travel.x,
                     velocity: e.velocity.x,
                 }),
         })
@@ -376,7 +376,7 @@ describe('re-anchoring (G-2.5): a finger joining or leaving never moves the cont
         return { seen, log }
     }
 
-    it('translation, translation - startTranslation and velocity stay continuous across a join and a lift', () => {
+    it('translation, travel and velocity stay continuous across a join and a lift', () => {
         // Named mutation "delete the re-anchoring shift": without the shift, the centroid
         // moves 100 px at B's join and 100 px at A's lift, so the translation steps by
         // ~100 and the velocity reads thousands of px/s. Every bound below then fails.

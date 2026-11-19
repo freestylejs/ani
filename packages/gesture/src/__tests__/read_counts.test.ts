@@ -81,8 +81,8 @@ function setup() {
     const child = mount(el)
     const log: string[] = []
     const pan = use(new Pan({ onChange: () => log.push('change') }))
-    const tap = use(new Tap({ clock }))
-    const press = use(new LongPress({ clock, track: true }))
+    const tap = use(new Tap({ timers: clock }))
+    const press = use(new LongPress({ timers: clock, track: true }))
     pan.attach(el)
     tap.attach(el)
     press.attach(el)

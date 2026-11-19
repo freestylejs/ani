@@ -39,7 +39,14 @@ import type {
     FailReason,
     GestureEvent,
 } from '@freestylejs/ani-gesture'
-import { LongPress, Pan, Pinch, Rotation, Tap } from '@freestylejs/ani-gesture'
+import {
+    LongPress,
+    Pan,
+    Pinch,
+    PointerTracker,
+    Rotation,
+    Tap,
+} from '@freestylejs/ani-gesture'
 import {
     type PointerTrace,
     TRACES,
@@ -117,6 +124,22 @@ export const chromiumOnly = [
     'GX6',
     'GX7',
 ]
+
+/**
+ * A row that provokes a development diagnostic on purpose (an author's
+ * `touch-action`, an author's `user-select`) owns a sink for its length: the
+ * default route would print a `console.warn`, which the harness rejects in a
+ * development run (G-8.1).
+ */
+async function silenced<T>(run: () => Promise<T>): Promise<T> {
+    const tracker = PointerTracker.for(document)
+    tracker.setDiagnostic(() => undefined)
+    try {
+        return await run()
+    } finally {
+        tracker.setDiagnostic(null)
+    }
+}
 
 /** Where trace coordinate (0, 0) lands in the viewport. */
 const ORIGIN = { x: 400, y: 300 }
@@ -621,7 +644,8 @@ export async function GC3(): Promise<string> {
  * read back from the engine's computed style; an author value is never
  * written over; detach restores the element.
  */
-export async function GL1(): Promise<string> {
+export const GL1 = (): Promise<string> => silenced(gl1)
+async function gl1(): Promise<string> {
     const style = document.createElement('style')
     style.textContent = '.authored { touch-action: pan-x; }'
     document.head.append(style)
@@ -694,7 +718,8 @@ export async function GL1(): Promise<string> {
  * author values are untouched; detach
  * restores them.
  */
-export async function GL2(): Promise<string> {
+export const GL2 = (): Promise<string> => silenced(gl2)
+async function gl2(): Promise<string> {
     const userSelect = (element: Element) => {
         const computed = getComputedStyle(element)
         return (
@@ -1017,7 +1042,7 @@ export async function GN2(): Promise<string> {
 
 /**
  * GX1 (Chromium, CDP multi-touch, G-2.5): adding and lifting a second finger
- * re-anchors, so `translation − startTranslation` never jumps.
+ * re-anchors, so `travel` never jumps.
  */
 export async function GX1(): Promise<string> {
     const element = surface(
@@ -1026,7 +1051,7 @@ export async function GX1(): Promise<string> {
     const offsets: number[] = []
     const fingers: number[] = []
     const record = (event: GestureEvent) => {
-        offsets.push(event.translation.x - event.startTranslation.x)
+        offsets.push(event.travel.x)
         fingers.push(event.pointers)
     }
     const { log, handlers } = journal()
@@ -1064,10 +1089,8 @@ export async function GX1(): Promise<string> {
         if (!fingers.includes(2))
             throw new Error(`never two pointers: ${fingers}`)
         if (steps.some((d) => d < -1e-9 || d > 10 + 1e-9))
-            throw new Error(
-                `translation − startTranslation jumped: ${offsets.join(', ')}`
-            )
-        return `translation − startTranslation ${offsets.join(', ')} with pointers ${fingers.join(',')}: continuous across the add and the lift`
+            throw new Error(`travel jumped: ${offsets.join(', ')}`)
+        return `travel ${offsets.join(', ')} with pointers ${fingers.join(',')}: continuous across the add and the lift`
     } finally {
         pan.attach(null)
         element.remove()
@@ -1171,8 +1194,11 @@ export async function GX3(): Promise<string> {
         if (!b || !e) throw new Error(`log ${log.join(',')}`)
         if (b.pointerType !== 'touch')
             throw new Error(`pointerType ${b.pointerType}`)
-        if (b.startTranslation.x < 4 || b.startTranslation.x > 12)
-            throw new Error(`began at ${b.startTranslation.x} px`)
+        if (
+            b.translation.x - b.travel.x < 4 ||
+            b.translation.x - b.travel.x > 12
+        )
+            throw new Error(`began at ${b.translation.x - b.travel.x} px`)
         const want = contract(seen)
         const off = Math.hypot(e.velocity.x - want.x, e.velocity.y - want.y)
         if (!(off <= TOLERANCE_PX_S))
@@ -1181,7 +1207,7 @@ export async function GX3(): Promise<string> {
             )
         if (terminals(log).join(',') !== 'end')
             throw new Error(`terminals ${terminals(log)}`)
-        return `touch-action none before the press; began at ${b.startTranslation.x.toFixed(2)} px (touch slop 4); ${changes(log)} changes; release ${e.velocity.x.toFixed(1)} px/s = contract on ${seen.length} observed samples`
+        return `touch-action none before the press; began at ${(b.translation.x - b.travel.x).toFixed(2)} px (touch slop 4); ${changes(log)} changes; release ${e.velocity.x.toFixed(1)} px/s = contract on ${seen.length} observed samples`
     } finally {
         pan.attach(null)
         element.remove()
@@ -1526,7 +1552,8 @@ async function nativeUi(hold: Hold): Promise<string> {
  * not hold or multi-touch (`touchscreen.tap` only); GN1 covers it there with
  * synthetic events.
  */
-export const GX7 = (): Promise<string> => nativeUi(realTouchHold)
+export const GX7 = (): Promise<string> =>
+    silenced(() => nativeUi(realTouchHold))
 
 /**
  * GN1 (every engine, SYNTHETIC pointer events, G-5.8): the same contract with
@@ -1535,13 +1562,14 @@ export const GX7 = (): Promise<string> => nativeUi(realTouchHold)
  * prove the engine's own touch-hold behaviour, which only GX7 (real input,
  * Chromium) and the device record can.
  */
-export const GN1 = (): Promise<string> => nativeUi(syntheticTouchHold())
+export const GN1 = (): Promise<string> =>
+    silenced(() => nativeUi(syntheticTouchHold()))
 
 /**
  * GX5 (Chromium, CDP multi-touch, G-4.4, G-2.5): a Pinch and a simultaneous Pan
  * on one element through the real tracker and arena: one grant each, no
  * 'arbitration'; `scale` is the fingers' distance over their distance at the
- * second finger's landing; the Pan's `translation − startTranslation` stays
+ * second finger's landing; the Pan's `travel` stays
  * continuous across the first lift.
  */
 export async function GX5(): Promise<string> {
@@ -1561,8 +1589,7 @@ export async function GX5(): Promise<string> {
         onCancel: (_e, r) => void log.push(`pinch.cancel ${r}`),
         onFail: (r) => void log.push(`pinch.fail ${r}`),
     })
-    const track = (e: GestureEvent) =>
-        void offsets.push(e.translation.x - e.startTranslation.x)
+    const track = (e: GestureEvent) => void offsets.push(e.travel.x)
     const pan = new Pan({
         simultaneousWith: [pinch],
         onBegin: (e) => {
@@ -1632,9 +1659,7 @@ export async function GX5(): Promise<string> {
             next !== lifted + 60 ||
             atEnd !== next
         )
-            throw new Error(
-                `translation − startTranslation: ${offsets.join(', ')}`
-            )
+            throw new Error(`travel: ${offsets.join(', ')}`)
         return `${order.join(',')}; scale ${scales.map((v) => v.toFixed(2)).join(' ')}; Pan offset ${lifted} before a's lift, then +40 and +60 with b alone: the lift moves nothing`
     } finally {
         pinch.attach(null)

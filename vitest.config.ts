@@ -94,6 +94,10 @@ export default defineConfig({
             '@freestylejs/ani-layout': fileURLToPath(
                 new URL('./packages/layout/src/index.ts', import.meta.url)
             ),
+            // the more specific alias first: a string alias matches by prefix
+            '@freestylejs/ani-gesture/testing': fileURLToPath(
+                new URL('./packages/gesture/src/testing/index.ts', import.meta.url)
+            ),
             '@freestylejs/ani-gesture': fileURLToPath(
                 new URL('./packages/gesture/src/index.ts', import.meta.url)
             ),

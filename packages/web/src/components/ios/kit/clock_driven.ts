@@ -3,7 +3,7 @@ import {
     type Clock,
     defaultClock,
 } from '@freestylejs/ani-core'
-import type { Clock as TimerClock } from '@freestylejs/ani-gesture'
+import type { Timers as TimerClock } from '@freestylejs/ani-gesture'
 
 /** A bed's clock: the one it was given, else Ani's shared default. */
 export const clockOf = (clock: Clock | undefined): Clock =>

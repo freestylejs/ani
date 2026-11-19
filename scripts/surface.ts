@@ -56,6 +56,7 @@ export const ENTRIES: readonly SurfaceEntry[] = [
     entry('svelte', '', 'index', 'svelte'),
     entry('solid', '', 'index', 'solid'),
     entry('gesture', '', 'index', 'gesture'),
+    entry('gesture', '/testing', 'testing', 'gesture-testing'),
 ]
 
 /** The built declaration file of an entry. */

@@ -35,6 +35,23 @@ export function assertFinite(
         throw invalidOptions(`${name} must be a finite number.`)
 }
 
+/** The longest duration option (seconds, G-1.5): a larger value is a millisecond mistake. */
+const MAX_DURATION = 30
+
+/**
+ * Throws `invalidOptions` unless `value` is a finite duration in seconds,
+ * greater than 0 and at most 30 (G-1.5, G-6.5). A finite value above it
+ * reads as milliseconds and fails loudly.
+ */
+export function assertDuration(
+    value: unknown,
+    name: string
+): asserts value is number {
+    assertAtLeast(value, 0, name, true)
+    if (value > MAX_DURATION)
+        throw invalidOptions(`${name} is above 30: durations are in seconds.`)
+}
+
 /** Throws `invalidOptions` unless `value` is a finite number ≥ `min` (and > `min` when `strict`). */
 export function assertAtLeast(
     value: unknown,

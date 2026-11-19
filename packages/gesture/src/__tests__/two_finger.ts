@@ -43,9 +43,11 @@ export function observe(
             seen.push({
                 kind: what,
                 scale: e.scale,
-                startScale: e.startScale,
+                ...(e.zoom !== undefined && { startScale: e.scale / e.zoom }),
                 rotation: e.rotation,
-                startRotation: e.startRotation,
+                ...(e.turn !== undefined && {
+                    startRotation: e.rotation - e.turn,
+                }),
                 scaleVelocity: e.scaleVelocity,
                 rotationVelocity: e.rotationVelocity,
                 pointers: e.pointers,

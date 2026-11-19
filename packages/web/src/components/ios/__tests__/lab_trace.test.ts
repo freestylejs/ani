@@ -3,8 +3,11 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { sampleVelocity } from '@freestylejs/ani-gesture'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { PointerTrace } from '../../../../../gesture/src/__tests__/traces'
 import { toPointerTraces } from '../lab_instruments/convert'
+
+/** The converter's trace shape (the gesture package's fixture shape; no deep import). */
+type PointerTrace = ReturnType<typeof toPointerTraces>[number]
+
 import {
     bedOf,
     domRecorderHost,

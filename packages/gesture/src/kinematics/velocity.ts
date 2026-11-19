@@ -25,7 +25,7 @@
  * below apply the same rules to a caller's array (the public
  * {@link recordSample} and {@link sampleVelocity}).
  */
-import type { Point, Velocity } from '../types'
+import type { Velocity } from '../types'
 
 /** One position at an input event's own time. */
 export interface PointerSample {

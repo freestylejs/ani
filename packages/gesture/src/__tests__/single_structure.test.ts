@@ -37,7 +37,44 @@ const REMOVED = [
     /\bcreatePointerSession\b/,
     /\busePointerDrag\b/,
     /\bTOUCH_SLOP\b/,
+    // the v1 revision (G-11.1): begin-relative values replace the `start*` fields,
+    // seconds replace `bounceMs`
+    /\bstartTranslation\b/,
+    /\bstartScale\b/,
+    /\bstartRotation\b/,
+    /\bbounceMs\b/,
 ]
+
+/**
+ * Public gesture names the v1 revision removed (G-1.4, G-11.1). They are checked
+ * as imports from the package entry, not as words: core's own `Clock` and the
+ * gesture package's private velocity-estimator terms stay legal.
+ */
+const REMOVED_EXPORTS = new Set([
+    'Clock',
+    'createVelocityEstimator',
+    'VelocityEstimator',
+    'VELOCITY_WINDOW_MS',
+    'VELOCITY_MIN_SPAN_MS',
+    'VELOCITY_FALLBACK_MS',
+    'VELOCITY_MAX_SAMPLES',
+])
+
+/** The removed names `text` imports from `@freestylejs/ani-gesture`. */
+export function removedImports(text: string): string[] {
+    const found: string[] = []
+    for (const m of text.matchAll(
+        /(?:import|export)\s+(?:type\s+)?\{([^}]*)\}\s+from\s+['"]@freestylejs\/ani-gesture['"]/g
+    ))
+        for (const part of m[1]!.split(',')) {
+            const name = part
+                .trim()
+                .replace(/^type\s+/, '')
+                .split(/\s+as\s+/)[0]!
+            if (REMOVED_EXPORTS.has(name)) found.push(name)
+        }
+    return found
+}
 
 const ALLOWED_LISTENERS = ['packages/web/src/components/ios/lab_instruments/']
 
@@ -119,6 +156,8 @@ export function scanFiles(files: ReadonlyMap<string, string>): {
         if (!doc && !isSource(path)) continue
         for (const line of offences(text, REMOVED))
             removed.push(`${path}: ${line}`)
+        for (const name of removedImports(text))
+            removed.push(`${path}: imports the removed ${name}`)
         if (doc) {
             for (const line of offences(fencedCode(text), FOLLOWING))
                 following.push(`${path}: ${line}`)
@@ -174,6 +213,31 @@ describe('one gesture structure (G-11.1)', () => {
             expect(files.has(path), path).toBe(true)
             expect(reason.length).toBeGreaterThan(20)
         }
+    })
+
+    it('mutation: a removed public name is caught as an import from the entry; core Clock and private estimator terms are not', () => {
+        expect(
+            removedImports(
+                "import { Pan, type Clock } from '@freestylejs/ani-gesture'"
+            )
+        ).toEqual(['Clock'])
+        expect(
+            removedImports(
+                "export { createVelocityEstimator } from '@freestylejs/ani-gesture'"
+            )
+        ).toEqual(['createVelocityEstimator'])
+        expect(
+            removedImports("import type { Clock } from '@freestylejs/ani-core'")
+        ).toEqual([])
+        expect(
+            removedImports(
+                "import { Pan, Tap } from '@freestylejs/ani-gesture'"
+            )
+        ).toEqual([])
+        expect(
+            offences('const e = createVelocityEstimator()', REMOVED)
+        ).toEqual([])
+        expect(offences('e.startTranslation.x', REMOVED)).toHaveLength(1)
     })
 
     it('mutation: a bed that re-adds onPointerUp is caught', () => {

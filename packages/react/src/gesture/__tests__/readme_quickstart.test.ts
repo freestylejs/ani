@@ -6,21 +6,25 @@
  * cannot drift from the API again. Only the clock is substituted (a manual
  * clock, so the release can be stepped to its landing).
  */
+
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Pan } from '@freestylejs/ani-gesture'
+import {
+    pointerEvent,
+    stubPointerCapture,
+} from '@freestylejs/ani-gesture/testing'
 import { createLayoutGroup, type LayoutGroup } from '@freestylejs/ani-layout'
 import ts from 'typescript'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../core/src/testing/index'
-import {
-    pointerEvent,
-    stubPointerCapture,
-} from '../../../../gesture/src/__tests__/pointer'
 
-stubPointerCapture()
-
+let restoreCapture: (() => void) | undefined
+beforeEach(() => {
+    restoreCapture = stubPointerCapture()
+})
+afterEach(() => restoreCapture?.())
 // a path string: under jsdom the global URL is not Node's
 const README = join(
     dirname(fileURLToPath(import.meta.url)),

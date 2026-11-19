@@ -4,8 +4,13 @@
  * (real tracker, real arena, dispatched pointer events).
  */
 import { afterEach, vi } from 'vitest'
-import type { Clock } from '../types'
-import { type PointerOptions, pointerEvent } from './pointer'
+import { Diagnostics } from '../diagnostics'
+import { Finger as TestingFinger } from '../testing'
+import type { Timers } from '../types'
+
+// The gesture tests run as a production page unless a case turns the default
+// route on: no sink, no development checks, nothing printed (G-8.1).
+Diagnostics.defaultRoute(false)
 
 /** `ANI_PROPERTY_RUNS` (default 100): how many random cases a property test runs. */
 export function propertyRuns(): number {
@@ -26,7 +31,7 @@ export function seeded(seed: number): () => number {
 }
 
 /** A clock the test advances by hand. */
-export class ManualClock implements Clock {
+export class ManualClock implements Timers {
     time = 0
     private nextId = 1
     private readonly timers = new Map<number, { at: number; run: () => void }>()
@@ -110,89 +115,22 @@ export function mount(
 
 type Kind = 'touch' | 'mouse' | 'pen'
 
-/** A scripted pointer: down, move and up at explicit positions and times. */
-export class Finger {
-    constructor(
-        readonly kind: Kind = 'touch',
-        readonly id = 1,
-        private readonly primary = true
-    ) {}
-
-    private options(extra: PointerOptions = {}): PointerOptions {
-        return { kind: this.kind, id: this.id, primary: this.primary, ...extra }
+/**
+ * The public `Finger` (G-1.6) with this suite's positional constructor:
+ * `new Finger('touch', 2, false)`; times are always explicit in these tests.
+ */
+export class Finger extends TestingFinger {
+    constructor(kind: Kind = 'touch', id = 1, primary = true) {
+        super({ kind, id, primary })
     }
 
-    down(
+    /** The cancel of these tests carries time 0 unless given. */
+    override cancel(
         at: EventTarget,
-        x: number,
-        y: number,
-        time: number,
-        extra?: PointerOptions
+        time = 0,
+        options?: Parameters<TestingFinger['cancel']>[2]
     ): PointerEvent {
-        const event = pointerEvent(
-            'pointerdown',
-            x,
-            y,
-            time,
-            this.options(extra)
-        )
-        at.dispatchEvent(event)
-        return event
-    }
-
-    move(
-        at: EventTarget,
-        x: number,
-        y: number,
-        time: number,
-        extra?: PointerOptions
-    ): PointerEvent {
-        const event = pointerEvent(
-            'pointermove',
-            x,
-            y,
-            time,
-            this.options(extra)
-        )
-        at.dispatchEvent(event)
-        return event
-    }
-
-    up(
-        at: EventTarget,
-        x: number,
-        y: number,
-        time: number,
-        extra?: PointerOptions
-    ): PointerEvent {
-        const event = pointerEvent('pointerup', x, y, time, this.options(extra))
-        at.dispatchEvent(event)
-        return event
-    }
-
-    /** `pointercancel` carries (0, 0), as on iPadOS Safari (G-2.4). */
-    cancel(at: EventTarget, time = 0, extra?: PointerOptions): PointerEvent {
-        const event = pointerEvent(
-            'pointercancel',
-            0,
-            0,
-            time,
-            this.options(extra)
-        )
-        at.dispatchEvent(event)
-        return event
-    }
-
-    lostCapture(at: EventTarget): PointerEvent {
-        const event = pointerEvent(
-            'lostpointercapture',
-            0,
-            0,
-            0,
-            this.options()
-        )
-        at.dispatchEvent(event)
-        return event
+        return super.cancel(at, time, options)
     }
 }
 

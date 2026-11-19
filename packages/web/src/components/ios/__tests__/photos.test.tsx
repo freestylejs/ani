@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
+import {
+    captures,
+    Finger,
+    stubPointerCapture,
+} from '@freestylejs/ani-gesture/testing'
 import { act, type ReactNode, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../core/src/testing/index'
-import { Finger } from '../../../../../gesture/src/__tests__/harness'
-import {
-    captures,
-    stubPointerCapture,
-} from '../../../../../gesture/src/__tests__/pointer'
 import { IosPhotos } from '../ios_photos'
 import { DOUBLE_TAP_SCALE, ViewerGesture } from '../photo_gesture'
 
@@ -19,8 +19,11 @@ import { DOUBLE_TAP_SCALE, ViewerGesture } from '../photo_gesture'
 // are proven in `photo_gesture.test.ts`; the drawn geometry by the real
 // Chromium/WebKit cases `ios_touch_beds`.
 
-stubPointerCapture()
-
+let restoreCapture: (() => void) | undefined
+beforeEach(() => {
+    restoreCapture = stubPointerCapture()
+})
+afterEach(() => restoreCapture?.())
 /** Whether the photo can be driven (a browser-like computed transform). */
 let drivable = true
 let host: HTMLDivElement
@@ -138,7 +141,7 @@ it.each([
     'mouse',
 ] as const)('%s: a single tap toggles the chrome once the double tap has failed; a double tap zooms toward the tap and back, and never toggles it (mutation: single-not-waiting)', async (kind) => {
     const { mc } = await open()
-    const f = new Finger(kind, 1)
+    const f = new Finger({ kind: kind, id: 1 })
     const tap = (x: number, y: number, t: number) => {
         f.down(stage(), x, y, t)
         f.up(stage(), x, y, t + 40)
@@ -186,7 +189,7 @@ it.each([
     'mouse',
 ] as const)('%s: a short drag settles back and its click is cancelled; a downward flick dismisses; the moves read no layout (mutation: per-move layout read)', async (kind) => {
     const { mc, change } = await open()
-    const f = new Finger(kind, 1)
+    const f = new Finger({ kind: kind, id: 1 })
     // a short drag (40 px, under 16 % of 700) released after a 200 ms rest
     // (velocity 0) settles back and keeps the viewer
     await act(async () => {
@@ -227,8 +230,8 @@ it.each([
 
 it('touch: two fingers pinch the photo about their focal; the keyboard zooms in, out and to fit; Escape closes it unzoomed', async () => {
     const { mc, change } = await open()
-    const a = new Finger('touch', 1)
-    const b = new Finger('touch', 2, false)
+    const a = new Finger({ kind: 'touch', id: 1 })
+    const b = new Finger({ kind: 'touch', id: 2, primary: false })
     await act(async () => {
         a.down(stage(), 150, 300, 0)
         b.down(stage(), 250, 300, 0)
@@ -293,7 +296,7 @@ it.each([
     drivable = false
     const fails = vi.spyOn(ViewerGesture.prototype, 'panFail')
     const begins = vi.spyOn(ViewerGesture.prototype, 'panBegin')
-    const f = new Finger(kind, 1)
+    const f = new Finger({ kind: kind, id: 1 })
     await act(async () => {
         f.down(stage(), 200, 300, 0)
         f.move(stage(), 200, 360, 16)
@@ -338,7 +341,7 @@ const DURING: ReadonlyArray<readonly [string, (mc: Clock) => Promise<void>]> = [
         'a zoomed overscroll',
         async (mc) => {
             await key(mc, '+')
-            const f = new Finger('touch', 1)
+            const f = new Finger({ kind: 'touch', id: 1 })
             await act(async () => {
                 f.down(stage(), 200, 300, 0)
                 f.move(stage(), 205, 300, 10)
@@ -350,8 +353,8 @@ const DURING: ReadonlyArray<readonly [string, (mc: Clock) => Promise<void>]> = [
     [
         'a pinch',
         async () => {
-            const a = new Finger('touch', 1)
-            const b = new Finger('touch', 2, false)
+            const a = new Finger({ kind: 'touch', id: 1 })
+            const b = new Finger({ kind: 'touch', id: 2, primary: false })
             await act(async () => {
                 a.down(stage(), 150, 300, 0)
                 b.down(stage(), 250, 300, 0)
@@ -367,7 +370,7 @@ const DURING: ReadonlyArray<readonly [string, (mc: Clock) => Promise<void>]> = [
         'zoomed momentum',
         async (mc) => {
             await key(mc, '+')
-            const f = new Finger('touch', 1)
+            const f = new Finger({ kind: 'touch', id: 1 })
             await act(async () => {
                 f.down(stage(), 200, 300, 1000)
                 for (let i = 1; i <= 10; i++)
@@ -383,7 +386,7 @@ const DURING: ReadonlyArray<readonly [string, (mc: Clock) => Promise<void>]> = [
     [
         'a dismiss drag (a live hold)',
         async () => {
-            const f = new Finger('touch', 1)
+            const f = new Finger({ kind: 'touch', id: 1 })
             await act(async () => {
                 f.down(stage(), 200, 300, 0)
                 f.move(stage(), 200, 360, 16)
@@ -417,10 +420,22 @@ describe('a keyboard command supersedes a live touch (CP4-R2-D01)', () => {
         expect(zoomOf().scale).toBeCloseTo(2, 4)
         const fingers =
             kind === 'pan'
-                ? [{ f: new Finger('touch', 1), x: 200, y: 300 }]
+                ? [{ f: new Finger({ kind: 'touch', id: 1 }), x: 200, y: 300 }]
                 : [
-                      { f: new Finger('touch', 1), x: 150, y: 300 },
-                      { f: new Finger('touch', 2, false), x: 250, y: 300 },
+                      {
+                          f: new Finger({ kind: 'touch', id: 1 }),
+                          x: 150,
+                          y: 300,
+                      },
+                      {
+                          f: new Finger({
+                              kind: 'touch',
+                              id: 2,
+                              primary: false,
+                          }),
+                          x: 250,
+                          y: 300,
+                      },
                   ]
         let time = 1000
         const step = (dx: number, spread: number) => {

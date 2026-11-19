@@ -18,7 +18,6 @@ import {
     type TapOptions,
 } from '@freestylejs/ani-gesture'
 import { useEffect, useLayoutEffect, useState } from 'react'
-import { wireDiagnostics } from './diagnostics'
 
 // `useLayoutEffect` warns during SSR (React 18); effects never run there anyway.
 const useCommitEffect =
@@ -32,9 +31,6 @@ function useRecognizer<O, R extends Recognizer<unknown, O & object>>(
     useCommitEffect(() => {
         recognizer.update(options as Partial<O & object>)
     })
-    useEffect(() => {
-        wireDiagnostics(document)
-    }, [])
     return recognizer
 }
 

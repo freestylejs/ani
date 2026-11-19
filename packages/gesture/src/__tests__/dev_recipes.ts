@@ -1,14 +1,13 @@
 /**
- * The development-warning recipes of `@freestylejs/ani-react/gesture`: each
- * meets one `ANI_DEV_GESTURE_*` condition through the real gesture package
- * and the adapter's channel (`wireDiagnostics`), on a fresh element, so the
- * registry's once-per-(document, participant) rule can be checked.
+ * The development-warning recipes of `@freestylejs/ani-gesture`: each meets
+ * one `ANI_DEV_GESTURE_*` condition through the real package and its own
+ * development print site (G-8.1), on a fresh element, so the registry's
+ * once-per-(document, participant) rule can be checked.
  */
-import { LongPress, Pan, Tap } from '@freestylejs/ani-gesture'
 import { vi } from 'vitest'
-import type { Recipe } from '../../../../core/src/__tests__/dev_catalogue_kit'
-import { pointerEvent } from '../../../../gesture/src/__tests__/pointer'
-import { wireDiagnostics } from '../diagnostics'
+import type { Recipe } from '../../../core/src/__tests__/dev_catalogue_kit'
+import { LongPress, Pan, PointerTracker, Tap } from '../index'
+import { pointerEvent } from './pointer'
 
 /** Read by the capture stub of the calling test file. */
 export const capture = { refuse: false }
@@ -52,12 +51,12 @@ export const gestureRecipes: Record<string, Recipe> = {
         ;(other as unknown as Record<symbol, unknown>)[
             Symbol.for('@freestylejs/ani-gesture.tracker')
         ] = { version: '0.0.0-other' }
-        wireDiagnostics(other)
-        return { fire: () => wireDiagnostics(other) }
+        // constructing the tracker finds the other copy's slot
+        PointerTracker.for(other)
+        return { fire: () => void PointerTracker.for(other) }
     },
     // the browser refuses capture at began; subject: the Pan's element
     async ANI_DEV_GESTURE_CAPTURE_REFUSED() {
-        wireDiagnostics(document)
         const element = fresh()
         new Pan().attach(element)
         const refused = () => {
@@ -73,14 +72,12 @@ export const gestureRecipes: Record<string, Recipe> = {
     },
     // the author declares pan-y where a free Pan needs none; subject: the element
     async ANI_DEV_GESTURE_TOUCH_ACTION() {
-        wireDiagnostics(document)
         const element = fresh('touch-action: pan-y')
         new Pan().attach(element)
         return { fire: () => new Pan().attach(element) }
     },
     // the browser cancels a touch on an axis touch-action reserved; subject: the element
     async ANI_DEV_GESTURE_BROWSER_CANCEL() {
-        wireDiagnostics(document)
         const element = fresh()
         new Pan().attach(element)
         drag(element, 'pointercancel')
@@ -88,7 +85,6 @@ export const gestureRecipes: Record<string, Recipe> = {
     },
     // a Tap slop below the Pan slop on one element; subject: the Tap's element
     async ANI_DEV_GESTURE_SLOP_ORDER() {
-        wireDiagnostics(document)
         const element = fresh()
         new Tap({ slop: 2 }).attach(element)
         new Pan().attach(element)
@@ -97,7 +93,6 @@ export const gestureRecipes: Record<string, Recipe> = {
     },
     // an author user-select in the way of a LongPress; subject: the element
     async ANI_DEV_GESTURE_NATIVE_UI() {
-        wireDiagnostics(document)
         const element = fresh()
         const real = window.getComputedStyle.bind(window)
         const spy = vi

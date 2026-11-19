@@ -4,11 +4,11 @@
  */
 import type {
     CancelReason,
-    Clock,
     FailReason,
     GestureEvent,
     PinchEvent,
     RotationEvent,
+    Timers,
 } from '../types'
 import type { Recognizer } from './recognizer'
 
@@ -47,17 +47,22 @@ export interface PanOptions extends RecognizerOptions<GestureEvent> {
 export interface TapOptions extends RecognizerOptions<GestureEvent> {
     taps?: number
     slop?: number
+    /** Seconds per press (G-1.5); `Infinity` disables the limit. Default 0.5. */
     maxDuration?: number
+    /** Seconds between taps (G-1.5). Default 0.3. */
     interval?: number
-    clock?: Clock
+    /** Timers for the waiting (G-1.2); default the platform's. */
+    timers?: Timers
     onRecognize?(event: GestureEvent): void
 }
 
 export interface LongPressOptions extends RecognizerOptions<GestureEvent> {
+    /** Seconds of the hold (G-1.5). Default 0.5. */
     duration?: number
     allowableMovement?: number
     track?: boolean
-    clock?: Clock
+    /** Timers for the hold (G-1.2); default the platform's. */
+    timers?: Timers
     /** G-5.8; default `'suppress'`. */
     native?: 'suppress' | 'keep'
 }

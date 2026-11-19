@@ -38,7 +38,9 @@ const rank = (layer: Layer): number => LAYERS.indexOf(layer)
 
 /** Root files, one by one: the shared leaves and the facade. */
 const ROOT_FILES: Readonly<Record<string, Layer>> = {
-    'clock.ts': 'base',
+    'timers.ts': 'base',
+    'env.ts': 'base',
+    'diagnostics_console.ts': 'base',
     'diagnostics.ts': 'base',
     'dispatch.ts': 'base',
     'errors.ts': 'base',
@@ -54,6 +56,8 @@ const DIRECTORIES: Readonly<Record<string, Layer>> = {
     tracker: 'tracker',
     arena: 'arena',
     recognizers: 'recognizers',
+    // the `/testing` entry: a separate entry, side by side with the facade
+    testing: 'facade',
 }
 
 function layerOf(path: string): Layer | null {

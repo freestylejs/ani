@@ -536,14 +536,14 @@ describe('real recognizers: exclusive by default, relations, cycles', () => {
             const double = use(
                 new Tap({
                     taps: 2,
-                    clock,
+                    timers: clock,
                     onRecognize: () => log.push('double'),
                     onFail: (r) => log.push(`double.fail ${r}`),
                 })
             )
             const single = use(
                 new Tap({
-                    clock,
+                    timers: clock,
                     requireFailureOf: [double],
                     onRecognize: () => log.push('single'),
                     onFail: (r) => log.push(`single.fail ${r}`),
@@ -611,10 +611,10 @@ describe('real recognizers: exclusive by default, relations, cycles', () => {
         const clock = new ManualClock()
         const el = mount()
         const log: string[] = []
-        const double = use(new Tap({ taps: 2, clock }))
+        const double = use(new Tap({ taps: 2, timers: clock }))
         const single = use(
             new Tap({
-                clock,
+                timers: clock,
                 requireFailureOf: [double],
                 onRecognize: () => log.push('single'),
             })
@@ -637,12 +637,14 @@ describe('real recognizers: exclusive by default, relations, cycles', () => {
         const el = mount()
         const log: string[] = []
         const vx: number[] = []
-        const tap = use(new Tap({ slop: 12, clock: new ManualClock() }))
+        const tap = use(new Tap({ slop: 12, timers: new ManualClock() }))
         const pan = use(
             new Pan({
                 requireFailureOf: [tap],
                 onBegin: (e) => {
-                    log.push(`begin ${e.translation.x} ${e.startTranslation.x}`)
+                    log.push(
+                        `begin ${e.translation.x} ${e.translation.x - e.travel.x}`
+                    )
                     vx.push(e.velocity.x)
                 },
                 onChange: (e) => log.push(`change ${e.translation.x}`),
@@ -667,7 +669,7 @@ describe('real recognizers: exclusive by default, relations, cycles', () => {
     it('a held Pan granted inside an event begins at that event, whatever the attach order', () => {
         const el = mount()
         const log: string[] = []
-        const tap = use(new Tap({ slop: 12, clock: new ManualClock() }))
+        const tap = use(new Tap({ slop: 12, timers: new ManualClock() }))
         const pan = use(
             new Pan({
                 requireFailureOf: [tap],
@@ -1010,8 +1012,8 @@ describe('diagnostics from the arena (G-8.1)', () => {
             watch()
             const clock = new ManualClock()
             const el = mount()
-            use(new Tap({ clock })).attach(el)
-            use(new LongPress({ clock })).attach(el)
+            use(new Tap({ timers: clock })).attach(el)
+            use(new LongPress({ timers: clock })).attach(el)
             const f = new Finger('touch')
             f.down(el, 0, 0, 0)
             f.move(el, 0, 30, 8)

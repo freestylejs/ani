@@ -61,7 +61,7 @@ export const SCENARIOS: readonly SizeScenario[] = [
         description:
             'every recognizer, PointerTracker and the kinematics from ani-gesture',
         entry: use(
-            'Pan, Tap, LongPress, Pinch, Rotation, PointerTracker, createVelocityEstimator, project, snapTarget, decayPosition, rubberBand',
+            'Pan, Tap, LongPress, Pinch, Rotation, PointerTracker, recordSample, sampleVelocity, project, snapTarget, decayPosition, rubberBand',
             '@freestylejs/ani-gesture'
         ),
     },

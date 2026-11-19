@@ -81,7 +81,7 @@ kinematics + ScrollModel            pure functions and one pure class         (n
 ```ts
 export interface Point { readonly x: number; readonly y: number }
 export type PointerKind = 'touch' | 'pen' | 'mouse'
-// CancelReason and FailReason may gain members in a minor release: treat an unknown reason like 'owner'.
+// CancelReason and FailReason members change only in a major release (G-11.2); a handler may still treat an unknown reason like 'owner'.
 export type CancelReason = 'browser' | 'lost-capture' | 'blur' | 'unmount' | 'input' | 'handler' | 'owner' | 'arbitration'
 export type FailReason =
   | 'lifted' | 'axis' | 'slop' | 'timeout' | 'pointers' | 'arbitration'             // criteria and the arena
@@ -159,6 +159,7 @@ export class Rotation extends Recognizer<RotationEvent, RotationOptions> { const
 export declare class PointerTracker { private constructor(); static for(document: Document): PointerTracker; setDiagnostic(sink: DiagnosticSink | null): void }
 
 // kinematics (pure, §6)
+export const DECELERATION_NORMAL: 0.998   // UIScrollView's normal rate per ms; the fast rate 0.99 is a value, not an export
 export function project(velocity: number, rate: number): number
 export function decayPosition(x0: number, v0: number, rate: number, ms: number): number
 export function decayVelocity(v0: number, rate: number, ms: number): number
@@ -216,27 +217,31 @@ test holds these names and their `.d.ts` (G-11.2).
 drive recognizers in a test; no test in the repository imports `src/__tests__` from outside this package.
 ```ts
 export interface PointerOptions {
-  id?: number; kind?: PointerKind; button?: number; primary?: boolean; buttons?: number
+  id?: number; kind?: string; button?: number; primary?: boolean; buttons?: number   // kind: the pointerType
   coalesced?: readonly { x: number; y: number; time: number; id?: number; kind?: string }[]
-  failCoalesced?: boolean; noCoalesced?: boolean; time?: number
+  failCoalesced?: boolean; noCoalesced?: boolean
 }
 // a PointerEvent with explicit position and `timeStamp` (jsdom has neither a PointerEvent nor creation-time control)
 export function pointerEvent(type: string, x: number, y: number, time: number, options?: PointerOptions): PointerEvent
-// a scripted pointer: down, move and up at explicit positions; `time` is `options.time`, else `clock.now()`
+// a scripted pointer: down, move and up at explicit positions; `time` (ms) is the call's argument, else `clock.now()`
 export class Finger {
-  constructor(options?: { kind?: PointerKind; id?: number; primary?: boolean; clock?: { now(): number } })
-  down(at: EventTarget, x: number, y: number, options?: PointerOptions): PointerEvent
-  move(at: EventTarget, x: number, y: number, options?: PointerOptions): PointerEvent
-  up(at: EventTarget, x: number, y: number, options?: PointerOptions): PointerEvent
-  cancel(at: EventTarget, options?: PointerOptions): PointerEvent       // carries (0, 0), as iPadOS (G-2.4)
+  constructor(options?: { kind?: string; id?: number; primary?: boolean; clock?: { now(): number } })  // 'touch' (default), 'mouse', 'pen'
+  down(at: EventTarget, x: number, y: number, time?: number, options?: PointerOptions): PointerEvent
+  move(at: EventTarget, x: number, y: number, time?: number, options?: PointerOptions): PointerEvent
+  up(at: EventTarget, x: number, y: number, time?: number, options?: PointerOptions): PointerEvent
+  cancel(at: EventTarget, time?: number, options?: PointerOptions): PointerEvent   // carries (0, 0), as iPadOS (G-2.4)
   lostCapture(at: EventTarget): PointerEvent
 }
+// who holds which pointer, per element, under the stub
+export const captures: WeakMap<Element, number>
 // installs a pointer-capture stub on Element.prototype and returns its restore function; a framework-agnostic call
 // (a test calls it in its own setup and teardown); `throwOnSet` makes `setPointerCapture` refuse
 export function stubPointerCapture(options?: { throwOnSet?: () => boolean | string }): () => void
 ```
-- Timestamps come from the injected `clock` (a core manual clock's `now`, or any `{ now() }`) or from `options.time`;
-  a call with neither throws a `TypeError`, so a test never reads wall time by accident.
+- Timestamps come from the call's `time` argument or, when it gives none, from the injected `clock` (a core manual
+  clock's `now`, or any `{ now() }`); a call with neither throws a `TypeError`, so a test never reads wall time by
+  accident. The entry exports `pointerEvent`, `Finger`, `stubPointerCapture`, `captures` and the types of their
+  options; its declarations are held by their own committed snapshot (G-11.2).
 - There is no gesture DSL and no recorded-trace player in the entry; the device traces stay internal fixtures (§9).
 - The entry imports no test runner and no other Ani package.
 
@@ -357,22 +362,41 @@ export function stubPointerCapture(options?: { throwOnSet?: () => boolean | stri
   follows. Anything acquired in `onPress` is therefore always released, including when arbitration fails the
   recognizer.
 - **The lift (v1).** A press ends with the pointer's up sample, which can carry a position no earlier event
-  delivered. For a continuous recognizer whose geometry that sample can change (a Pan, and a LongPress after its
-  hold, which is continuous with or without `track`, G-4.3):
-  - when the up sample's position differs from the latest delivered position, the recognizer dispatches **one
-    `onChange` with that geometry and then `onEnd` with identical geometry** plus the release velocity;
-  - when it does not differ, it dispatches `onEnd` only: no duplicate `onChange`;
-  - when the up sample is the one that first passes the slop, the recognizer dispatches `onBegin` (with that
-    geometry) and then `onEnd`, and no `onChange` (G-4.1).
-  - **Terminal-geometry invariant, for every continuous recognizer (Pan, Pinch, Rotation, a LongPress after its
-    hold):** the geometry fields of `onEnd` (`point`, `translation`, `travel`, and `scale`, `zoom`, `rotation`,
-    `turn`, `focal` where they exist) equal those of the last delivered `onBegin` or `onChange`. State a handler
-    built from `onChange` is therefore never staler than the event of `onEnd`. `velocity` is the release velocity and
-    is the only field `onEnd` may add information to. A Pinch or Rotation ends when fewer than two pointers remain;
-    the leaving pointer's final sample is excluded from the centroid (G-2.5), so its terminal event repeats the last
-    delivered geometry and dispatches no extra `onChange`.
+  delivered. The rules, each pinned by a named test (`packages/gesture/src/__tests__/lift.test.ts` unless stated):
+  - **Scope.** The lift `onChange` applies to a **Pan** and to **every held LongPress**, with or without `track`:
+    after its hold a LongPress is continuous and reports `onChange` on every move whatever `track` says (`track`
+    only derives `touch-action`, G-4.3, G-5.4; `core.ts` emits `onChange` for every live recognizer; the test
+    "after began it is continuous" in `long_press.test.ts` pins it). Pinch and Rotation take no lift sample (below).
+    *Tests:* "a lift that moved the pointer arrives through onChange first"; "a lift that moved the pointer is
+    delivered through onChange before onEnd" and "track: false is continuous after the hold too".
+  - **A moved lift.** When the up sample's position differs from the latest delivered position, the recognizer
+    dispatches **one `onChange` with that geometry, then `onEnd`**. *Test:* the first two above, and the lift
+    property over the 39 recorded device drags in `device_replay.test.ts`.
+  - **An unmoved lift.** When the up sample is at the latest delivered position, the recognizer dispatches `onEnd`
+    only: no extra `onChange`, however late the lift. *Test:* "a lift at the delivered position dispatches no extra
+    onChange; onEnd keeps the later timestamp" (Pan) and "a lift at the delivered position dispatches no extra
+    onChange" (LongPress).
+  - **What `onEnd` may add over the last delivered event:** exactly two fields, `velocity` (the release velocity,
+    which includes the up sample) and `time` (the lift's own timestamp, which can be later than the last delivered
+    event when the position did not change). Every geometry field is identical. *Test:* the moved and unmoved cases
+    above compare `point`, `translation`, `travel` and `pointers`, and assert `time` and `velocity`.
+  - **Begin at the lift is a Pan rule only.** A Pan whose first movement past the slop is the up sample dispatches
+    `onBegin` (with that geometry), then `onEnd`, and no `onChange` (G-4.1); `travel` is `{ 0, 0 }` in both. A
+    LongPress begins on its timer, never at a lift; Pinch and Rotation take no up sample (below). *Test:* "a Pan that
+    first passes the slop with its up sample dispatches onBegin then onEnd".
+  - **Terminal-geometry invariant, for every continuous recognizer (Pan, a held LongPress, Pinch, Rotation):** the
+    geometry fields of `onEnd` (`point`, `translation`, `travel`, `pointers` and, where they exist, `scale`, `zoom`,
+    `rotation`, `turn`, `focal`) equal those of the last delivered `onBegin` or `onChange`, so state a handler built
+    from `onChange` is never staler than the event of `onEnd`. A Pinch or Rotation ends when fewer than two
+    pointers remain; the leaving pointer's final sample is excluded from the centroid (G-2.5) and the terminal is
+    built while both pointers still stand, so it repeats the last delivered geometry, dispatches no extra
+    `onChange`, and counts the leaving pointer out of `pointers`. *Test:* "onEnd repeats the last delivered point,
+    translation, travel, scale, zoom and focal" (Pinch), `pinch_fixture.test.ts` (both recorded pinches).
   - `onCancel` reports the last delivered geometry (G-2.4); it never adds an `onChange`.
-  - One terminal per press is unchanged; `onChange` is not a terminal.
+  - One terminal per press is unchanged; `onChange` is not a terminal. *Test:* "one terminal per press: exactly one
+    end and no cancel", and "a handler that throws on the lift change cancels with handler: no end follows".
+  - **Named mutations** (each must fail a test): remove the extra dispatch; dispatch it at an unchanged position;
+    end a Pinch after removing the leaving pointer.
 - **Synchronous.** Handlers run synchronously inside the DOM event that caused them. The only deferred calls are
   timers (the LongPress hold, the Tap interval and duration) and the detach microtask of G-3.5. This keeps
   layout's "commit before release" rule possible in one task. The extra `onChange` of the lift runs in the same
@@ -777,11 +801,16 @@ A finite duration option above 30 (`LongPress.duration`, `Tap.maxDuration`, `Tap
   - past a bound, it is a closed-form critically damped return with a 0.4 s response (*provisional*).
 - Paging is not provided; no bed needs it.
 - **Options.** `rate` defaults to 0.998 and `bounceDuration` to 0.4 seconds (*provisional*; replaces `bounceMs`,
-  G-1.5); `size` is the viewport extent used
-  by the rubber band; `drag()` implies `stop()`. The constructor, `set` and `setBounds` throw a `RangeError` with
-  `.code` `ANI_GESTURE_INVALID_OPTIONS` for a non-finite value or `min > max`; the constructor and `setBounds` also for `size ≤ 0`,
-  `rate` outside `(0, 1)`, `bounceDuration ≤ 0` or `bounceDuration > 30` ("durations are in seconds"), and `drag`,
-  `release` and `step` for a non-finite argument. The initial offset is `min`.
+  G-1.5); `size` is the viewport extent used by the rubber band; `drag()` implies `stop()`. The initial offset is
+  `min`.
+- **Validation, by signature (G-6.5).** Every failure is a `RangeError` with `.code` `ANI_GESTURE_INVALID_OPTIONS`.
+  - The **constructor**, which takes all the options: `min`, `max` and `size` finite and `min ≤ max`; `size > 0`;
+    `rate` strictly inside `(0, 1)`; `bounceDuration` a finite number in `(0, 30]` (above 30 the message says
+    "durations are in seconds").
+  - **`setBounds(min, max, now, size?)`**, which takes neither `rate` nor `bounceDuration`: `min` and `max` finite
+    with `min ≤ max`, `now` finite, and `size > 0` when given.
+  - **`set(offset)`**: a finite offset. **`drag(delta)`**, **`release(velocity, now)`** and **`step(now)`**: finite
+    arguments.
 - **Exact motion (D-G47).** Units: offsets in px, velocities in px/s, times in ms of the caller's clock (the `now`
   arguments are timestamps, G-1.5). Inside the model `bounceDuration` is converted to milliseconds once.
   - *Drag.* While dragging the model keeps the finger's unresisted position `raw`; the offset is `raw` inside the
@@ -793,8 +822,14 @@ A finite duration option above 30 (`LongPress.duration`, `Tap.maxDuration`, `Tap
   - *Release.* `release(v, now)` from inside the bounds decelerates with the closed form of §6.2 from
     `(offset, v, now)`; from past a bound it bounces at once. A deceleration that reaches a bound continues as a
     bounce from that bound, starting at the exact crossing time with the velocity of the closed form there.
-  - *Bounce.* With `y` the offset past the bound and `ω = 2π / (1000 · bounceDuration)` (per ms; `t` in ms), `y(t) = (y₀ + (v₀ + ω·y₀)·t)·e^(−ωt)`
-    (critically damped, the bound as rest). It rests at the bound at the first `step` where `|y| ≤ 0.5` px and the
+  - *Bounce.* The bound is the rest. All times are in ms and the model converts once: `ω = 2π / (1000 ·
+    bounceDuration)` per ms (`bounceDuration` in seconds), `t` is the ms since the bounce started, `y₀` is the offset
+    past the bound (px), `w₀ = v₀ / 1000` is the velocity at the start converted from px/s to px/ms, and
+    `y(t) = (y₀ + (w₀ + ω·y₀)·t)·e^(−ωt)` px (critically damped). Its velocity in px/s is
+    `1000 · e^(−ωt) · (w₀ − ω·(w₀ + ω·y₀)·t)`, which is `v₀` at `t = 0`: a release continues the finger's speed
+    with no step. Worked values (`bounceDuration` 0.4, so `ω = 2π/400 = 0.0157080` per ms): from the bound with
+    `v₀ = 1000` px/s (`y₀ = 0`, `w₀ = 1` px/ms), `y(16 ms) = 16 · e^(−0.25133) = 12.444` px; launched past the bound
+    with `y₀ = 50` px and `v₀ = 0`, `y(16 ms) = 50 · (1 + 0.25133) · e^(−0.25133) = 48.66` px, and the initial slope is 0. It rests at the bound at the first `step` where `|y| ≤ 0.5` px and the
     speed is at most 1 px/s. A slow bounce can meet that band near its peak and leave it again, so the moment of
     rest (never the offset before it, and never by more than 0.5 px) depends on the step times.
   - *Rest.* A deceleration rests at the time its speed falls to 1 px/s, at the closed form's offset there (at the
@@ -1044,7 +1079,7 @@ moves onto the recognizers (D-G17). There is one structure, with no second path.
   recognizer.
 - **What does not count.** A one-shot `pointerdown` action with no follow-up (a scrim that dismisses on touch,
   a demo that plays on press), and hover tracking (`pointermove` with no press). These stay as DOM handlers.
-- **Gate (G1, kept in CI).** A repo test fails on any removed symbol. It also fails on any `setPointerCapture`,
+- **Gate (G1, kept in CI).** A repo test fails on any removed symbol (`single_structure.test.ts`). It also fails on any `setPointerCapture`,
   `releasePointerCapture`, `pointerup`/`onPointerUp`, `pointercancel`/`onPointerCancel` or
   `lostpointercapture`/`onLostPointerCapture` outside `packages/gesture/src`. The only allow-listed file is the
   lab recorder, which observes and recognizes nothing. Mutation: re-adding one `onPointerUp` to a bed must fail
@@ -1086,15 +1121,19 @@ a hard replacement with no alias, bridge or second path (program G1).
 | `gesture/src/__tests__/pointer.ts`, `harness.ts` imported by path from `web` and `react` | `@freestylejs/ani-gesture/testing` (G-1.6) |
 | `physics.decay` in core | `project` (G-6.3) |
 
-The gate of §11 (a repo test that fails on any removed symbol) extends to this table: a removed name appearing in a
-source file of the repository fails it.
+The gate of §11 extends to this table, scoped to **removed public API**, not to words: `startTranslation`,
+`startScale`, `startRotation` and `bounceMs` appearing in a source file fail it; `Clock`, `createVelocityEstimator`,
+`VelocityEstimator` and the `VELOCITY_*` constants fail it only as **imports or re-exports from
+`@freestylejs/ani-gesture`**. Core's own `Clock` type and this package's private velocity-estimator code and
+constants (§6.1) stay legal. The public export snapshot (G-11.2) holds the absence from the entry itself.
 
 ### 11.2 Release requirements (G-11.2)
 - **API freeze.** §1.4 is the surface. A committed export snapshot test covers the names and the `.d.ts` of
   every entry (`.` and `./testing`); a snapshot diff requires a changeset whose bump is at least the classified
   change (removed or changed: major; added: minor). `PointerTracker` is an opaque type with `for()` and
-  `setDiagnostic()` only, and `Recognizer` is not subclassable. `CancelReason` and `FailReason` may gain members
-  in a minor release, and the README says to treat an unknown reason like `'owner'`. **A default threshold value
+  `setDiagnostic()` only, and `Recognizer` is not subclassable. **`CancelReason` and `FailReason` members change
+  only in a major release**: a union is a declaration, and the snapshot classifier treats a changed declaration as
+  major; a handler may still treat an unknown reason like `'owner'` defensively. **A default threshold value
   (a slop, a duration, a window) is a documented value, not API: retuning one is a minor release with a changelog
   row.** The manifest has explicit `exports` (`.`, `./testing`), no `"./*"`.
 - **Version.** The first publication is **1.0.0** (strategy §3.2, §3.5), independent of every other Ani package: the

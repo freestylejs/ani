@@ -40,6 +40,7 @@ test('every public entry of every published package has a snapshot', () => {
         'core/testing',
         'core/values',
         'gesture',
+        'gesture/testing',
         'layout',
         'layout/adapter',
         'react',

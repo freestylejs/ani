@@ -21,6 +21,7 @@ export const SOURCE_ENTRIES = {
     '@freestylejs/ani-core/testing': 'packages/core/src/testing/index.ts',
     '@freestylejs/ani-core/adapter': 'packages/core/src/adapter.ts',
     '@freestylejs/ani-gesture': 'packages/gesture/src/index.ts',
+    '@freestylejs/ani-gesture/testing': 'packages/gesture/src/testing/index.ts',
     '@freestylejs/ani-layout': 'packages/layout/src/index.ts',
     '@freestylejs/ani-layout/adapter': 'packages/layout/src/adapter.ts',
     '@freestylejs/ani-react': 'packages/react/src/index.ts',

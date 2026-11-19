@@ -5,7 +5,7 @@
  *
  * - **Pinch.** The content point under the focal at the pinch's start stays
  *   under the focal while the fingers spread and move: `s = s₀ ·
- *   scale / startScale`, `t = focal − s · p`. Past `[1, MAX_ZOOM]` the scale
+ *   zoom`, `t = focal − s · p`. Past `[1, MAX_ZOOM]` the scale
  *   resists (UIScrollView's band, in log space).
  * - **Pan.** One `ScrollModel` per axis drags the translation with the
  *   finger's travel and UIScrollView's rubber band past the bounds; content
@@ -179,7 +179,7 @@ export class PhotoZoom {
         this.focal = focal
     }
 
-    /** `factor` is the pinch's `scale / startScale`, so its slop never steps the photo. */
+    /** `factor` is the pinch's `zoom`, so its slop never steps the photo. */
     pinchTo(focal: Point, factor: number): void {
         const anchor = this.anchor
         if (!anchor) return

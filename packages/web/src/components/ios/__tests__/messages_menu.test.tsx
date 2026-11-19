@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
+
 import { readFileSync } from 'node:fs'
+import {
+    captures,
+    Finger,
+    stubPointerCapture,
+} from '@freestylejs/ani-gesture/testing'
 import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../core/src/testing/index'
-import { Finger } from '../../../../../gesture/src/__tests__/harness'
-import {
-    captures,
-    stubPointerCapture,
-} from '../../../../../gesture/src/__tests__/pointer'
 import {
     type IosMessageChoice,
     IosMessagesMenu,
@@ -30,8 +31,11 @@ const ALLOWABLE_PX = 10
 const KINDS = ['touch', 'pen', 'mouse'] as const
 type Kind = (typeof KINDS)[number]
 
-stubPointerCapture()
-
+let restoreCapture: (() => void) | undefined
+beforeEach(() => {
+    restoreCapture = stubPointerCapture()
+})
+afterEach(() => restoreCapture?.())
 type Manual = ReturnType<typeof createManualClock>
 
 let host: HTMLDivElement
@@ -235,7 +239,7 @@ const slide = async (f: Finger, id: string) => {
 }
 
 describe.each(KINDS)('%s', (kind: Kind) => {
-    const finger = (id = 1) => new Finger(kind, id)
+    const finger = (id = 1) => new Finger({ kind: kind, id: id })
 
     it('opens at the library default hold: 500 ms, not 499 ms', async () => {
         const mc = await mounted()
@@ -546,7 +550,7 @@ describe.each(KINDS)('%s', (kind: Kind) => {
         const mc = await mounted()
         const first = finger(1)
         // a real second touch is not primary
-        const second = new Finger(kind, 2, false)
+        const second = new Finger({ kind: kind, id: 2, primary: false })
         await down(first, bubble('m1'), 20, 20)
         await elapse(100, mc)
         await down(second, bubble('m2'), 20, 20)
@@ -572,7 +576,7 @@ describe.each(KINDS)('%s', (kind: Kind) => {
         const choices: IosMessageChoice[] = []
         const mc = await mounted({ onChoose: (c) => choices.push(c) })
         const first = finger(1)
-        const second = new Finger(kind, 2, false)
+        const second = new Finger({ kind: kind, id: 2, primary: false })
         await longPress(first, mc)
         await slide(first, 'reaction:love')
         expect(highlighted()).toEqual(['reaction:love'])
@@ -600,7 +604,7 @@ describe.each(KINDS)('%s', (kind: Kind) => {
         const first = finger(1)
         await longPress(first, mc)
         await up(first, list(), 20, 20)
-        const second = new Finger(kind, 2, false)
+        const second = new Finger({ kind: kind, id: 2, primary: false })
         const backdrop = q('.ani-msg-backdrop')
         await down(second, backdrop, 5, 5)
         await up(second, backdrop, 5, 5)
@@ -664,7 +668,7 @@ describe('the native policy (the LongPress default, nothing of the bed own)', ()
     ] as const)('a %s press: the list is leased from attach, selectstart is cancelled for the press only', async (kind) => {
         styleList()
         const mc = await mounted()
-        const f = new Finger(kind)
+        const f = new Finger({ kind: kind })
         const target = list()
         // the lease: written at attach where the computed value is the default
         expect(inline(target)).toBe('none')
@@ -682,7 +686,7 @@ describe('the native policy (the LongPress default, nothing of the bed own)', ()
     it('a mouse press cancels no selectstart and leaves the lease as it is', async () => {
         styleList()
         const mc = await mounted()
-        const f = new Finger('mouse')
+        const f = new Finger({ kind: 'mouse' })
         await down(f, bubble(), 20, 20)
         await elapse(HOLD_MS, mc)
         expect(inline(list())).toBe('none')
@@ -694,7 +698,7 @@ describe('the native policy (the LongPress default, nothing of the bed own)', ()
         styleList()
         const mc = await mounted()
         const target = list()
-        await down(new Finger('touch'), bubble(), 20, 20)
+        await down(new Finger({ kind: 'touch' }), bubble(), 20, 20)
         expect(inline(target)).toBe('none')
         await act(async () => root.unmount())
         expect(inline(target)).toBe('')
@@ -714,7 +718,7 @@ describe('the native policy (the LongPress default, nothing of the bed own)', ()
 
     it('a touch hold opens the menu once: its contextmenu was already cancelled by the library', async () => {
         const mc = await mounted()
-        const f = new Finger('touch')
+        const f = new Finger({ kind: 'touch' })
         await down(f, bubble('m2'), 20, 20)
         await elapse(HOLD_MS, mc)
         // the browser's own long-press contextmenu, late: cancelled, no second request
@@ -743,7 +747,7 @@ describe('reduced motion: no scale at all, a tint instead', () => {
         KINDS
     )('%s: the scale stays exactly 1 and the tint toggles', async (kind) => {
         const mc = await mounted({ reducedMotion: true })
-        const f = new Finger(kind)
+        const f = new Finger({ kind: kind })
         await down(f, bubble(), 20, 20)
         expect(wrapper().hasAttribute('data-pressing')).toBe(true)
         for (let i = 0; i < 20; i++) {
@@ -760,7 +764,7 @@ describe('reduced motion: no scale at all, a tint instead', () => {
     it('a held press under reduced motion still opens the menu with the bubble at rest size', async () => {
         const mc = await mounted({ reducedMotion: true })
         const pressed = wrapper()
-        await longPress(new Finger('touch'), mc)
+        await longPress(new Finger({ kind: 'touch' }), mc)
         expect(sheet()).not.toBeNull()
         expect(scaleOf(pressed)).toBe(1)
         expect(q('[data-message-lifted]').style.width).toBe('162px')
@@ -797,7 +801,7 @@ describe('the conversation (N4)', () => {
             configurable: true,
             get: () => 64,
         })
-        const f = new Finger('touch', 1)
+        const f = new Finger({ kind: 'touch', id: 1 })
         await longPress(f, mc, 'm4')
         expect(sheet()).not.toBeNull()
         expect(row.style.height).toBe('64px')
@@ -813,7 +817,7 @@ describe('the conversation (N4)', () => {
 
     it('the backdrop is the material and fades itself: nothing under it carries its own blur', async () => {
         const mc = await mounted()
-        const f = new Finger('touch', 1)
+        const f = new Finger({ kind: 'touch', id: 1 })
         await longPress(f, mc)
         const backdrop = q('.ani-msg-backdrop')
         expect(backdrop.children).toHaveLength(0)
@@ -822,7 +826,7 @@ describe('the conversation (N4)', () => {
 
     it('the bar pops on a spring: it overshoots its size a little, then rests at 1 (mutation: pop-tween)', async () => {
         const mc = await mounted()
-        const f = new Finger('touch', 1)
+        const f = new Finger({ kind: 'touch', id: 1 })
         await longPress(f, mc)
         const bar = q('.ani-msg-bar')
         const samples: number[] = []
@@ -998,7 +1002,7 @@ describe('instances and data', () => {
         const first = host.querySelector<HTMLElement>(
             '[data-instance="a"] [data-message-bubble="m1"]'
         )!
-        await down(new Finger('touch'), first, 20, 20)
+        await down(new Finger({ kind: 'touch' }), first, 20, 20)
         expect(
             host.querySelector('[data-instance="a"] [data-pressing]')
         ).not.toBeNull()

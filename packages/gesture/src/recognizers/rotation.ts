@@ -21,7 +21,7 @@ class RotationCore extends TwoPointerCore<RotationEvent, RotationOptions> {
         return Object.freeze({
             ...base,
             rotation: this.rotation,
-            startRotation: this.startRotation,
+            turn: this.rotation - this.rotationAtBegin,
             rotationVelocity: this.rotationVelocity(time),
             focal: base.point,
         })

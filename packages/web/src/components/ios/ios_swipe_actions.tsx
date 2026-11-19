@@ -1,7 +1,7 @@
 'use client'
 
 import { useTimeline } from '@freestylejs/ani-react'
-import { type GestureEvent, usePan } from '@freestylejs/ani-react/gesture'
+import { usePan } from '@freestylejs/ani-react/gesture'
 import {
     type KeyboardEvent,
     type ReactNode,
@@ -295,8 +295,6 @@ export function IosSwipeActions({
         group?.claim(engine)
         engine.open(side)
     }
-    const travel = ({ translation, startTranslation }: GestureEvent) =>
-        translation.x - startTranslation.x
     const pan = usePan({
         enabled: !disabled,
         axis: 'x',
@@ -305,13 +303,11 @@ export function IosSwipeActions({
             engine.grab()
         },
         // the travel is from the recognizer's begin: the slop it consumed
-        // never steps the row
-        onBegin: (event) => engine.drag(travel(event)),
-        onChange: (event) => engine.drag(travel(event)),
+        // never steps the row. A lift that moved the pointer arrives through
+        // onChange before onEnd, so the release decides from the lift.
+        onBegin: (event) => engine.drag(event.travel.x),
+        onChange: (event) => engine.drag(event.travel.x),
         onEnd(event) {
-            // the lift may be the only sample past a threshold: release from
-            // the reported position, not the last drawn move
-            engine.drag(travel(event))
             const { velocity } = event
             const decision = engine.release(velocity.x)
             if (decision.kind === 'perform') performed(decision.side)

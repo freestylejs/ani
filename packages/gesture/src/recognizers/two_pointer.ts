@@ -47,8 +47,8 @@ export abstract class TwoPointerCore<
     protected distance = 0
     protected scale = 1
     protected rotation = 0
-    protected startScale = 1
-    protected startRotation = 0
+    protected scaleAtBegin = 1
+    protected rotationAtBegin = 0
     /** Scalar histories (`x` only), fixed storage (G-11.2). */
     private readonly scales = new SampleRing()
     private readonly rotations = new SampleRing()
@@ -115,14 +115,23 @@ export abstract class TwoPointerCore<
     }
 
     protected override beginning(): void {
-        this.startScale = this.scale
-        this.startRotation = this.rotation
+        this.scaleAtBegin = this.scale
+        this.rotationAtBegin = this.rotation
     }
 
     protected lifted(pointer: TrackedPointer): void {
+        if (this.isLive()) {
+            // the terminal repeats the last delivered geometry (G-3.2): end
+            // while both pointers still stand, so `point`, `focal` and
+            // `translation` are not the lone remaining pointer's
+            this.departing = 1
+            this.end()
+            this.departing = 0
+            this.removePointer(pointer)
+            return
+        }
         this.removePointer(pointer)
-        if (this.isLive()) this.end()
-        else this.fail('pointers')
+        this.fail('pointers')
     }
 
     protected override cleared(): void {
@@ -131,8 +140,8 @@ export abstract class TwoPointerCore<
         this.distance = 0
         this.scale = 1
         this.rotation = 0
-        this.startScale = 1
-        this.startRotation = 0
+        this.scaleAtBegin = 1
+        this.rotationAtBegin = 0
         this.scales.clear()
         this.rotations.clear()
     }

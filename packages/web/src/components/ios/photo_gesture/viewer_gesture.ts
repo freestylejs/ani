@@ -217,7 +217,7 @@ export class ViewerGesture {
 
     pinchChange(event: PinchEvent): void {
         if (this.disposed) return
-        const factor = event.scale / event.startScale
+        const factor = event.zoom
         if (this.mode === 'zoom') {
             this.zoom.pinchTo(this.local(event.focal), factor)
             this.write()

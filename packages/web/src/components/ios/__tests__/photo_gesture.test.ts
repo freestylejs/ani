@@ -6,6 +6,7 @@
  * core follower on a manual clock; the dismiss hold is recorded. Each rule's
  * named mutation is killed by the test that says so.
  */
+
 import { follow } from '@freestylejs/ani-core'
 import {
     decayPosition,
@@ -18,23 +19,16 @@ import {
     rubberBand,
     Tap,
 } from '@freestylejs/ani-gesture'
-import { describe, expect, it } from 'vitest'
+import {
+    Finger,
+    pointerEvent,
+    stubPointerCapture,
+} from '@freestylejs/ani-gesture/testing'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
     type ManualClock as AniManualClock,
     createManualClock,
 } from '../../../../../core/src/testing/index'
-import {
-    loadWindows,
-    replay,
-} from '../../../../../gesture/src/__tests__/device'
-import {
-    Finger,
-    installDomCleanup,
-    ManualClock,
-    mount,
-    use,
-} from '../../../../../gesture/src/__tests__/harness'
-import { stubPointerCapture } from '../../../../../gesture/src/__tests__/pointer'
 import {
     bandScale,
     type DismissFrame,
@@ -45,13 +39,132 @@ import {
     ViewerGesture,
     zoomValues,
 } from '../photo_gesture'
+import pinchWindows from './fixtures/pinch_09_51_30.json'
 
-stubPointerCapture()
-installDomCleanup(() => PointerTracker.for(document).setDiagnostic(null))
+/** Timers the test advances by hand (the Tap and its failure wait). */
+class ManualClock {
+    time = 0
+    private nextId = 1
+    private readonly pending = new Map<
+        number,
+        { at: number; run: () => void }
+    >()
+    now(): number {
+        return this.time
+    }
+    setTimeout(callback: () => void, ms: number): unknown {
+        const id = this.nextId++
+        this.pending.set(id, { at: this.time + ms, run: callback })
+        return id
+    }
+    clearTimeout(handle: unknown): void {
+        this.pending.delete(handle as number)
+    }
+    /** Moves time forward, running every timer that falls due, in order. */
+    advance(ms: number): void {
+        const target = this.time + ms
+        for (;;) {
+            let next: [number, { at: number; run: () => void }] | null = null
+            for (const entry of this.pending)
+                if (
+                    entry[1].at <= target &&
+                    (!next || entry[1].at < next[1].at)
+                )
+                    next = entry
+            if (!next) break
+            this.pending.delete(next[0])
+            this.time = Math.max(this.time, next[1].at)
+            next[1].run()
+        }
+        this.time = target
+    }
+}
+
+const mounted: Element[] = []
+function mount(): HTMLElement {
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    mounted.push(element)
+    return element
+}
+interface Detachable {
+    attach(element: Element | null): void
+}
+const attached: Detachable[] = []
+function use<T extends Detachable>(recognizer: T): T {
+    attached.push(recognizer)
+    return recognizer
+}
+afterEach(async () => {
+    for (const recognizer of attached.splice(0)) recognizer.attach(null)
+    await Promise.resolve()
+    PointerTracker.for(document).setDiagnostic(null)
+    for (const element of mounted.splice(0)) element.remove()
+})
+
+/** One recorded pointer event of a press window (`fixtures/pinch_09_51_30.json`). */
+interface RecordedEvent {
+    readonly type: string
+    readonly id: number
+    readonly primary: boolean
+    readonly x: number
+    readonly y: number
+    readonly t: number
+    readonly buttons: number
+    readonly coalesced: readonly { x: number; y: number; t: number }[]
+}
+interface RecordedWindow {
+    readonly kind: 'touch'
+    readonly events: readonly RecordedEvent[]
+}
+
+/** Feeds a recorded window to `target` as dispatched pointer events, advancing the clock to each event's time first. */
+function replay(
+    window: RecordedWindow,
+    target: EventTarget,
+    clock: ManualClock
+): void {
+    const primary = new Map<number, boolean>()
+    clock.time = window.events[0]!.t
+    for (const ev of window.events) {
+        clock.advance(Math.max(0, ev.t - clock.time))
+        if (ev.type === 'd') primary.set(ev.id, ev.primary)
+        const name = {
+            d: 'pointerdown',
+            m: 'pointermove',
+            u: 'pointerup',
+            c: 'pointercancel',
+            g: 'gotpointercapture',
+            l: 'lostpointercapture',
+        }[ev.type]!
+        target.dispatchEvent(
+            pointerEvent(name, ev.x, ev.y, ev.t, {
+                id: ev.id,
+                kind: window.kind,
+                primary: primary.get(ev.id) ?? true,
+                ...(ev.type === 'm' && {
+                    buttons: ev.buttons,
+                    coalesced: ev.coalesced.map((s) => ({
+                        x: s.x,
+                        y: s.y,
+                        time: s.t,
+                    })),
+                }),
+            })
+        )
+    }
+}
+
+let restoreCapture: (() => void) | undefined
+beforeEach(() => {
+    restoreCapture = stubPointerCapture()
+})
+afterEach(() => restoreCapture?.())
 
 const BOX = { left: 0, top: 155, width: 390, height: 390 }
 const STAGE = { left: 0, top: 0, width: 390, height: 700 }
 const SPRING = { m: 1, k: 224, c: 30, tolerance: 0.001 }
+const TOLERANCE = { position: 0.001, speed: 0.001 }
 
 interface Logged {
     readonly kind: 'pan' | 'pinch'
@@ -70,6 +183,7 @@ function rig({
     const zoom = follow(zoomValues(IDENTITY), {
         clock: mc.clock,
         spring: SPRING,
+        tolerance: TOLERANCE,
     })
     const frames: DismissFrame[] = []
     const ends: { outcome: string; velocity: Point }[] = []
@@ -142,14 +256,14 @@ function rig({
     const double = use(
         new Tap({
             taps: 2,
-            clock: taps,
+            timers: taps,
             onRecognize: (e) => gesture.doubleTap(e.point),
         })
     )
     const single = use(
         new Tap({
             requireFailureOf: [double],
-            clock: taps,
+            timers: taps,
             onRecognize: () => void chrome++,
         })
     )
@@ -182,7 +296,7 @@ type Rig = ReturnType<typeof rig>
 
 /** Two quick taps at one point (client px), 80 ms apart. */
 function doubleTap(r: Rig, x: number, y: number, t: number) {
-    const f = new Finger('touch', 1)
+    const f = new Finger({ kind: 'touch', id: 1 })
     r.taps.time = t
     f.down(r.element, x, y, t)
     f.up(r.element, x, y, t + 40)
@@ -213,8 +327,8 @@ function zoomIn(r: Rig) {
 describe('pinch zoom (R2a)', () => {
     it('keeps the content point under the focal while the fingers spread and move (mutations: pan-while-pinching, scale-about-centre, scale-slop)', () => {
         const r = rig()
-        const a = new Finger('touch', 1)
-        const b = new Finger('touch', 2, false)
+        const a = new Finger({ kind: 'touch', id: 1 })
+        const b = new Finger({ kind: 'touch', id: 2, primary: false })
         a.down(r.element, 150, 350, 0)
         b.down(r.element, 250, 350, 0)
         // a symmetric spread: the centroid stays, the Pinch begins first
@@ -237,7 +351,7 @@ describe('pinch zoom (R2a)', () => {
         const held = contentUnder(first.pose, (first.event as PinchEvent).focal)
         for (const { event, pose } of pinches) {
             const e = event as PinchEvent
-            expect(pose.scale).toBeCloseTo(e.scale / e.startScale, 12)
+            expect(pose.scale).toBeCloseTo(e.zoom, 12)
             const under = contentUnder(pose, e.focal)
             expect(under.x).toBeCloseTo(held.x, 9)
             expect(under.y).toBeCloseTo(held.y, 9)
@@ -247,8 +361,8 @@ describe('pinch zoom (R2a)', () => {
 
     it('a finger lift hands the grip to the Pan with no jump (mutation: lift-jump)', () => {
         const r = rig()
-        const a = new Finger('touch', 1)
-        const b = new Finger('touch', 2, false)
+        const a = new Finger({ kind: 'touch', id: 1 })
+        const b = new Finger({ kind: 'touch', id: 2, primary: false })
         a.down(r.element, 150, 350, 0)
         b.down(r.element, 250, 350, 0)
         for (let i = 1; i <= 8; i++) {
@@ -270,8 +384,8 @@ describe('pinch zoom (R2a)', () => {
 
     it('a scale past the limits resists, and settles back to MAX_ZOOM or to fit (mutation: no-settle)', () => {
         const r = rig()
-        const a = new Finger('touch', 1)
-        const b = new Finger('touch', 2, false)
+        const a = new Finger({ kind: 'touch', id: 1 })
+        const b = new Finger({ kind: 'touch', id: 2, primary: false })
         a.down(r.element, 175, 350, 0)
         b.down(r.element, 215, 350, 0)
         // spread to ×6: the band shows less than the fingers ask
@@ -280,9 +394,7 @@ describe('pinch zoom (R2a)', () => {
             b.move(r.element, 215 + 10 * i, 350, 10 * i)
         }
         const spread = r.log.at(-1)!
-        const asked =
-            (spread.event as PinchEvent).scale /
-            (spread.event as PinchEvent).startScale
+        const asked = (spread.event as PinchEvent).zoom
         expect(asked).toBeGreaterThan(MAX_ZOOM)
         expect(spread.pose.scale).toBeGreaterThan(MAX_ZOOM)
         expect(spread.pose.scale).toBeLessThan(asked)
@@ -318,8 +430,8 @@ describe('zoomed pan (UIScrollView)', () => {
     it('a pinch can leave the photo further past a bound than the stage is wide; the Pan continues from there with no jump (mutation: pinch-to-pan band edge)', () => {
         const r = rig()
         zoomIn(r)
-        const a = new Finger('touch', 1)
-        const b = new Finger('touch', 2, false)
+        const a = new Finger({ kind: 'touch', id: 1 })
+        const b = new Finger({ kind: 'touch', id: 2, primary: false })
         a.down(r.element, 150, 400, 2000)
         b.down(r.element, 250, 400, 2000)
         // spread to begin the Pinch, then carry both fingers 800 px right
@@ -350,7 +462,7 @@ describe('zoomed pan (UIScrollView)', () => {
             BOX.left,
             STAGE.width
         )
-        const f = new Finger('touch', 1)
+        const f = new Finger({ kind: 'touch', id: 1 })
         f.down(r.element, 100, 400, 2000)
         f.move(r.element, 104, 400, 2010) // the slop: the photo stays
         for (let i = 1; i <= 25; i++)
@@ -372,7 +484,7 @@ describe('zoomed pan (UIScrollView)', () => {
     it('the release coasts on the ScrollModel closed form, and a finger landing stops it with no jump (mutation: momentum-by-spring)', () => {
         const r = rig()
         zoomIn(r)
-        const f = new Finger('touch', 1)
+        const f = new Finger({ kind: 'touch', id: 1 })
         f.down(r.element, 200, 400, 3000)
         for (let i = 1; i <= 10; i++)
             f.move(r.element, 200 - 5 * i, 400, 3000 + 10 * i)
@@ -402,7 +514,7 @@ describe('zoomed pan (UIScrollView)', () => {
     it('reduced motion: no momentum, the release lands at once', () => {
         const r = rig({ reduced: true })
         zoomIn(r)
-        const f = new Finger('touch', 1)
+        const f = new Finger({ kind: 'touch', id: 1 })
         f.down(r.element, 200, 400, 3000)
         for (let i = 1; i <= 10; i++)
             f.move(r.element, 200 - 5 * i, 400, 3000 + 10 * i)
@@ -434,7 +546,7 @@ describe('double tap and single tap', () => {
         r.taps.advance(1000)
         expect(r.chrome).toBe(0)
         // a single tap toggles the chrome once the double has failed
-        const f = new Finger('touch', 1)
+        const f = new Finger({ kind: 'touch', id: 1 })
         r.taps.time = 5000
         f.down(r.element, 200, 300, 5000)
         f.up(r.element, 200, 300, 5040)
@@ -449,7 +561,7 @@ describe('double tap and single tap', () => {
 describe('dismiss drag (R2b)', () => {
     it('the slop never steps the photo; x follows the finger 1:1 on both sides of the press row (mutations: slop-jump, x-gain)', () => {
         const r = rig()
-        const f = new Finger('touch', 1)
+        const f = new Finger({ kind: 'touch', id: 1 })
         // the press at the box's centre: the held point is the centre
         f.down(r.element, 195, 350, 0)
         f.move(r.element, 196, 352, 10)
@@ -475,8 +587,8 @@ describe('dismiss drag (R2b)', () => {
 
     it('a finger joining and lifting moves nothing (mutation: lift-jump)', () => {
         const r = rig()
-        const a = new Finger('touch', 1)
-        const b = new Finger('touch', 2, false)
+        const a = new Finger({ kind: 'touch', id: 1 })
+        const b = new Finger({ kind: 'touch', id: 2, primary: false })
         a.down(r.element, 195, 350, 0)
         for (let i = 1; i <= 4; i++) a.move(r.element, 195, 350 + 5 * i, 10 * i)
         const before = r.frames.at(-1)!
@@ -500,8 +612,8 @@ describe('dismiss drag (R2b)', () => {
 
     it('a pinch during the drag scales the dismissing photo about its focal; pinched larger, the release returns (mutation: pinch-ignored-in-dismiss)', () => {
         const r = rig()
-        const a = new Finger('touch', 1)
-        const b = new Finger('touch', 2, false)
+        const a = new Finger({ kind: 'touch', id: 1 })
+        const b = new Finger({ kind: 'touch', id: 2, primary: false })
         a.down(r.element, 195, 350, 0)
         for (let i = 1; i <= 8; i++) a.move(r.element, 195, 350 + 5 * i, 10 * i)
         b.down(r.element, 255, 390, 85)
@@ -534,9 +646,7 @@ describe('dismiss drag (R2b)', () => {
             expect(now.y).toBeCloseTo(held.y, 9)
         })
         const last = r.frames.at(-1)!
-        const factor =
-            (pinches.at(-1)!.event as PinchEvent).scale /
-            (pinches.at(-1)!.event as PinchEvent).startScale
+        const factor = (pinches.at(-1)!.event as PinchEvent).zoom
         expect(factor).toBeGreaterThan(1)
         expect(last.scale).toBeCloseTo((1 - 0.42 * last.progress) * factor, 12)
         // a flick down with the photo pinched larger returns it
@@ -549,7 +659,7 @@ describe('dismiss drag (R2b)', () => {
 
     it('a downward flick dismisses; a short drag held still returns; one layout read per press (mutation: per-move layout read)', () => {
         const r = rig()
-        const f = new Finger('touch', 1)
+        const f = new Finger({ kind: 'touch', id: 1 })
         f.down(r.element, 200, 300, 0)
         f.move(r.element, 200, 320, 16)
         f.move(r.element, 200, 340, 32)
@@ -566,9 +676,7 @@ describe('dismiss drag (R2b)', () => {
 })
 
 describe('replay: the recorded iPad pinches (09-51-30)', () => {
-    const windows = loadWindows().filter(
-        (w) => w.presses === 2 && w.file.includes('09-51-30')
-    )
+    const windows = pinchWindows.windows as readonly RecordedWindow[]
 
     it('has both pinch windows', () => {
         expect(windows).toHaveLength(2)
@@ -606,10 +714,7 @@ describe('replay: the recorded iPad pinches (09-51-30)', () => {
         for (const { event, pose } of pinches) {
             const e = event as PinchEvent
             // below ×1 the recorded fingers meet the band
-            expect(pose.scale).toBeCloseTo(
-                bandScale(e.scale / e.startScale),
-                12
-            )
+            expect(pose.scale).toBeCloseTo(bandScale(e.zoom), 12)
             const under = contentUnder(pose, e.focal, box)
             expect(under.x).toBeCloseTo(held.x, 6)
             expect(under.y).toBeCloseTo(held.y, 6)
@@ -646,7 +751,7 @@ describe('replay: the recorded iPad pinches (09-51-30)', () => {
 /** A flick left at ×2.5: the models coast (in range, inside the bounds). */
 function coast(r: Rig, t: number) {
     zoomIn(r)
-    const f = new Finger('touch', 1)
+    const f = new Finger({ kind: 'touch', id: 1 })
     f.down(r.element, 200, 400, t)
     for (let i = 1; i <= 10; i++)
         f.move(r.element, 200 - 5 * i, 400, t + 10 * i)
@@ -726,10 +831,14 @@ function command(r: Rig, key: Key) {
 function liveTouch(r: Rig, kind: 'pan' | 'pinch', t: number) {
     const fingers =
         kind === 'pan'
-            ? [{ f: new Finger('touch', 1), x: 200, y: 355 }]
+            ? [{ f: new Finger({ kind: 'touch', id: 1 }), x: 200, y: 355 }]
             : [
-                  { f: new Finger('touch', 1), x: 150, y: 355 },
-                  { f: new Finger('touch', 2, false), x: 250, y: 355 },
+                  { f: new Finger({ kind: 'touch', id: 1 }), x: 150, y: 355 },
+                  {
+                      f: new Finger({ kind: 'touch', id: 2, primary: false }),
+                      x: 250,
+                      y: 355,
+                  },
               ]
     let time = t
     for (const p of fingers) p.f.down(r.element, p.x, p.y, time)
@@ -800,7 +909,7 @@ describe('a command supersedes a live touch (CP4-R2-D01)', () => {
         // the touch held no photo (it was zoomed): nothing was let go
         expect(r.ends).toHaveLength(ended)
         // the next press
-        const f = new Finger('touch', 1)
+        const f = new Finger({ kind: 'touch', id: 1 })
         f.down(r.element, 200, 300, 9000)
         if (landed.scale > 1) {
             let last = r.pose()
@@ -827,7 +936,7 @@ describe('a command supersedes a live touch (CP4-R2-D01)', () => {
 
     it('during a dismiss drag: the photo returns, still, once; the touch, and a pinch joining it, move nothing; its flick dismisses nothing', () => {
         const r = rig()
-        const a = new Finger('touch', 1)
+        const a = new Finger({ kind: 'touch', id: 1 })
         a.down(r.element, 200, 300, 0)
         for (let i = 1; i <= 4; i++)
             a.move(r.element, 200, 300 + 10 * i, 16 * i)
@@ -840,7 +949,7 @@ describe('a command supersedes a live touch (CP4-R2-D01)', () => {
         r.mc.frames(3, 16)
         const landing = r.pose()
         a.move(r.element, 200, 360, 80)
-        const b = new Finger('touch', 2, false)
+        const b = new Finger({ kind: 'touch', id: 2, primary: false })
         b.down(r.element, 260, 360, 90)
         for (let i = 1; i <= 4; i++) {
             a.move(r.element, 200 - 5 * i, 360 + 20 * i, 90 + 16 * i)
@@ -858,7 +967,7 @@ describe('a command supersedes a live touch (CP4-R2-D01)', () => {
 
     it('a press not yet dragging: the held photo is let go; the drag that follows moves nothing', () => {
         const r = rig()
-        const f = new Finger('touch', 1)
+        const f = new Finger({ kind: 'touch', id: 1 })
         f.down(r.element, 200, 300, 0)
         r.gesture.fit()
         expect(r.ends).toEqual([
@@ -880,8 +989,8 @@ describe('a command supersedes a live touch (CP4-R2-D01)', () => {
     ] as const)('a touch left out of range, superseded, then %s: its terminal springs nothing back to the replaced pose (mutation: superseded-terminal-settles)', (how) => {
         const r = rig()
         zoomIn(r)
-        const a = new Finger('touch', 1)
-        const b = new Finger('touch', 2, false)
+        const a = new Finger({ kind: 'touch', id: 1 })
+        const b = new Finger({ kind: 'touch', id: 2, primary: false })
         a.down(r.element, 150, 355, 5000)
         b.down(r.element, 250, 355, 5000)
         for (let i = 1; i <= 8; i++) {
@@ -922,8 +1031,8 @@ describe('a command supersedes a live touch (CP4-R2-D01)', () => {
 
 /** A symmetric pinch: the centroid stays, so the Pan never begins. */
 function symmetric(r: Rig, steps: number) {
-    const a = new Finger('touch', 1)
-    const b = new Finger('touch', 2, false)
+    const a = new Finger({ kind: 'touch', id: 1 })
+    const b = new Finger({ kind: 'touch', id: 2, primary: false })
     a.down(r.element, 185, 350, 0)
     b.down(r.element, 205, 350, 0)
     for (let i = 1; i <= steps; i++) {
@@ -993,7 +1102,7 @@ describe('a press that catches motion and lifts without a drag (CP4-D03)', () =>
     /** Zoomed, dragged 200 px past a bound on `axis`, released still: the bounce runs. */
     function bounce(r: Rig, axis: 'x' | 'y') {
         zoomIn(r)
-        const f = new Finger('touch', 1)
+        const f = new Finger({ kind: 'touch', id: 1 })
         const dx = axis === 'x' ? 1 : 0
         const dy = axis === 'y' ? 1 : 0
         f.down(r.element, 100, 300, 2000)
@@ -1023,7 +1132,7 @@ describe('a press that catches motion and lifts without a drag (CP4-D03)', () =>
                 ? panRange(scale, BOX.width, BOX.left, STAGE.width)
                 : panRange(scale, BOX.height, BOX.top, STAGE.height)
         expect(r.pose()[axis]).toBeGreaterThan(range.max + 1)
-        const f = new Finger('touch', 1)
+        const f = new Finger({ kind: 'touch', id: 1 })
         f.down(r.element, 200, 400, 3000)
         if (end === 'lifted') f.up(r.element, 200, 400, 3600)
         else f.cancel(r.element, 3600)
@@ -1039,7 +1148,7 @@ describe('a press that catches motion and lifts without a drag (CP4-D03)', () =>
         a.up(r.element, ax, 350, t + 20)
         r.mc.frames(3, 16)
         expect(r.pose().scale).toBeGreaterThan(MAX_ZOOM)
-        const f = new Finger('touch', 1)
+        const f = new Finger({ kind: 'touch', id: 1 })
         f.down(r.element, 200, 400, 3000)
         f.up(r.element, 200, 400, 3600)
         r.mc.frames(240, 16)
@@ -1050,7 +1159,7 @@ describe('a press that catches motion and lifts without a drag (CP4-D03)', () =>
     it('momentum caught in range stays where it was caught: no fling is restored', () => {
         const r = rig()
         coast(r, 2000)
-        const f = new Finger('touch', 1)
+        const f = new Finger({ kind: 'touch', id: 1 })
         f.down(r.element, 200, 400, 3000)
         const caught = r.pose()
         f.up(r.element, 200, 400, 3600)
@@ -1064,7 +1173,7 @@ describe('teardown and refusal', () => {
     it('dispose is terminal: a deferred recognizer terminal after it moves and schedules nothing (mutation: dispose-not-terminal)', async () => {
         const r = rig()
         zoomIn(r)
-        const f = new Finger('touch', 1)
+        const f = new Finger({ kind: 'touch', id: 1 })
         f.down(r.element, 100, 400, 2000)
         f.move(r.element, 105, 400, 2010)
         f.move(r.element, 305, 400, 2020)
@@ -1087,7 +1196,7 @@ describe('teardown and refusal', () => {
 
     it('a photo that cannot be held declines the press: the Pan fails before it begins, and nothing moves (D-G42, mutation: refusal-continues)', () => {
         const r = rig({ hold: false })
-        const f = new Finger('touch', 1)
+        const f = new Finger({ kind: 'touch', id: 1 })
         f.down(r.element, 195, 350, 0)
         expect(r.pan.state).toBe('failed')
         f.move(r.element, 205, 360, 10)

@@ -14,6 +14,13 @@ const GESTURE_ERROR_SOURCE = join(PACKAGES, 'gesture/src/types.ts')
 const ERRORS_PAGE = join(PACKAGES, 'web/content/docs/errors.mdx')
 /** The one module allowed to print: the channel itself. */
 const CHANNEL = join(PACKAGES, 'core/src/dev.ts')
+/**
+ * The gesture package's own print site (gesture ARCHITECTURE G-8.1). Gesture
+ * imports no other Ani package (G-1.2), so it cannot reach `devWarn`; its
+ * development build prints through this one file, in core's format. Exactly
+ * one console call, held by a test below.
+ */
+const GESTURE_PRINT_SITE = join(PACKAGES, 'gesture/src/diagnostics_console.ts')
 const CONSOLE = /\bconsole\s*\.\s*(warn|error|log|info|debug|trace)\b/
 
 function sources(directory: string): string[] {
@@ -59,7 +66,7 @@ function headings(page: string): string[] {
 }
 
 describe('development warning channel', () => {
-    it('no package source prints to the console except core/src/dev.ts', () => {
+    it('no package source prints to the console except core/src/dev.ts and the gesture print site', () => {
         const files = librarySources()
         // the scan covers every package under packages/ (the docs site included)
         expect(
@@ -68,7 +75,7 @@ describe('development warning channel', () => {
         expect(files.length).toBeGreaterThan(100)
         const offenders: string[] = []
         for (const file of files) {
-            if (file === CHANNEL) continue
+            if (file === CHANNEL || file === GESTURE_PRINT_SITE) continue
             const lines = readFileSync(file, 'utf8').split('\n')
             lines.forEach((line, index) => {
                 if (CONSOLE.test(line)) {
@@ -79,6 +86,13 @@ describe('development warning channel', () => {
             })
         }
         expect(offenders).toEqual([])
+    })
+
+    it('the gesture print site has exactly one console call, behind the development flag', () => {
+        const text = readFileSync(GESTURE_PRINT_SITE, 'utf8')
+        const calls = text.split('\n').filter((line) => CONSOLE.test(line))
+        expect(calls).toHaveLength(1)
+        expect(text).toMatch(/if \(!DEV \|\| message === null\) return/)
     })
 
     it('the scan detects a raw console call (negative control)', () => {

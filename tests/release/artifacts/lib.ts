@@ -87,9 +87,9 @@ export const PACKAGES: readonly PackedPackage[] = [
     {
         dir: 'gesture',
         name: '@freestylejs/ani-gesture',
-        entries: [dual('', 'index')],
+        entries: [dual('', 'index'), dual('/testing', 'testing')],
         peers: {},
-        dev: false,
+        dev: true,
     },
     {
         dir: 'vue',

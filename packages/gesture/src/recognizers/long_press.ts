@@ -3,20 +3,21 @@
  * until lift. It owns the native long-press UI on touch and pen by default
  * (G-5.8).
  */
-import { PLATFORM_CLOCK } from '../clock'
+
 import { Dispatch } from '../dispatch'
-import { assertAtLeast, invalidOptions } from '../errors'
+import { assertAtLeast, assertDuration, invalidOptions } from '../errors'
 import type { TouchActionNeed } from '../lease/touch_action'
+import { PLATFORM_TIMERS } from '../timers'
 import type { TrackedPointer } from '../tracker/pointer'
-import type { Clock, GestureEvent } from '../types'
+import type { GestureEvent, Timers } from '../types'
 import { RecognizerCore } from './core'
 import type { LongPressOptions } from './options'
 import { Recognizer } from './recognizer'
-import { validateClock, validateCommon } from './validate'
+import { validateCommon, validateTimers } from './validate'
 
 /** LongPress's defaults: UIKit's documented 0.5 s and 10 pt (G-4.3). */
 export const LONG_PRESS_DEFAULTS = Object.freeze({
-    duration: 500,
+    duration: 0.5,
     allowableMovement: 10,
 })
 
@@ -27,9 +28,9 @@ class LongPressCore extends RecognizerCore<GestureEvent, LongPressOptions> {
 
     protected validate(options: LongPressOptions): LongPressOptions {
         validateCommon(options)
-        validateClock(options.clock)
+        validateTimers(options.timers)
         const duration = options.duration ?? LONG_PRESS_DEFAULTS.duration
-        assertAtLeast(duration, 0, 'duration', true)
+        assertDuration(duration, 'duration')
         const allowableMovement =
             options.allowableMovement ?? LONG_PRESS_DEFAULTS.allowableMovement
         assertAtLeast(allowableMovement, 0, 'allowableMovement')
@@ -42,8 +43,8 @@ class LongPressCore extends RecognizerCore<GestureEvent, LongPressOptions> {
         return { ...options, duration, allowableMovement, track, native }
     }
 
-    private get clock(): Clock {
-        return this.options.clock ?? PLATFORM_CLOCK
+    private get timers(): Timers {
+        return this.options.timers ?? PLATFORM_TIMERS
     }
 
     protected accepts(_pointer: TrackedPointer): boolean {
@@ -51,15 +52,15 @@ class LongPressCore extends RecognizerCore<GestureEvent, LongPressOptions> {
     }
 
     protected override joined(pointer: TrackedPointer): void {
-        this.holdTimer = this.clock.setTimeout(
+        this.holdTimer = this.timers.setTimeout(
             () =>
                 Dispatch.run(() => {
                     this.holdTimer = null
                     if (this.settled || this.state !== 'possible') return
-                    this.lastTime = this.clock.now()
+                    this.lastTime = this.timers.now()
                     this.meet()
                 }),
-            this.options.duration as number
+            (this.options.duration as number) * 1000
         )
         const element = this.element
         if (
@@ -88,7 +89,7 @@ class LongPressCore extends RecognizerCore<GestureEvent, LongPressOptions> {
 
     protected override stopped(): void {
         if (this.holdTimer !== null) {
-            this.clock.clearTimeout(this.holdTimer)
+            this.timers.clearTimeout(this.holdTimer)
             this.holdTimer = null
         }
         if (this.guarded && this.arena)

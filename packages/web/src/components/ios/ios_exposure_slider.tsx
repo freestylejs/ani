@@ -32,6 +32,8 @@ interface ControlledRelease {
     readonly target: number
     readonly velocity: number
     readonly generation: number
+    /** The pose the finger drew at the lift (the last event's geometry); `undefined` for a release in place. */
+    readonly drawn: number | undefined
 }
 const TICKS = Array.from({ length: 41 }, (_, index) => (index - 20) * 5)
 const CIRCUMFERENCE = 2 * Math.PI * 48
@@ -153,13 +155,12 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
         void motion.follower.set({ value: accepted, activity: 0 })
         announce()
     }
-    /** The travel from the recognizer's begin: the slop it consumed never steps the rail. */
-    const travel = ({ translation, startTranslation }: GestureEvent) =>
-        translation.x - startTranslation.x
+    // `event.travel` is the travel from the recognizer's begin: the slop it
+    // consumed never steps the rail
     const move = (event: GestureEvent) => {
         const presented = exposureDrag(
             start.current.value,
-            -travel(event) / start.current.pixelsPerStep
+            -event.travel.x / start.current.pixelsPerStep
         )
         const semantic = finiteClamp(presented, -100, 100)
         pendingDrag.current = { semantic, presented }
@@ -184,6 +185,11 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
         const target = Math.round(
             finiteClamp(presented + project(speed, RELEASE_RATE), -100, 100)
         )
+        // the pose the finger drew, from the last event's geometry: a lift's
+        // own change and its end run in one dispatch, before a batching owner
+        // has committed the value it was just offered, so the owner's prop
+        // cannot say yet where the finger was
+        const drawn = pendingDrag.current?.presented
         pendingDrag.current = null
         if (props.value === undefined) {
             const accepted = control.request(target)
@@ -201,10 +207,13 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
                 target,
                 velocity: speed,
                 generation: ++generation.current,
+                drawn,
             }
             // Callback return is not owner acceptance. Freeze this pose;
             // one release-state update guarantees a commit even when the
-            // owner rejects the proposal without changing any prop.
+            // owner rejects the proposal without changing any prop. The
+            // commit, where acceptance is known, starts an accepted release
+            // from the pose the finger drew.
             motion.follower.jump(motion.follower.value)
             control.request(target)
             setPendingRelease(release)
@@ -233,7 +242,7 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
         onBegin: move,
         onChange: move,
         onEnd(event) {
-            release(travel(event), event.velocity.x)
+            release(event.travel.x, event.velocity.x)
         },
         onCancel(_event, reason) {
             pressed.current = false
@@ -284,6 +293,17 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
                 motion.follower.jump({ value: presented, activity: 1 })
             } else {
                 const accepted = control.current.current
+                // an accepted release starts where the finger drew the lift
+                // (the event's geometry), as an uncontrolled one does; a
+                // rejected one keeps the controlled value it froze at
+                if (
+                    release &&
+                    !disabled &&
+                    props.value !== undefined &&
+                    accepted === release.target &&
+                    release.drawn !== undefined
+                )
+                    motion.follower.jump({ value: release.drawn })
                 const velocity = release
                     ? {
                           velocity: {

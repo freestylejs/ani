@@ -10,10 +10,12 @@ import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import * as entry from '../index'
 
-const INDEX = join(dirname(fileURLToPath(import.meta.url)), '../index.ts')
+const HERE = dirname(fileURLToPath(import.meta.url))
+const INDEX = join(HERE, '../index.ts')
+const TESTING = join(HERE, '../testing/index.ts')
 
-function surface(): string {
-    const program = ts.createProgram([INDEX], {
+function surface(entryFile: string = INDEX): string {
+    const program = ts.createProgram([entryFile], {
         strict: true,
         target: ts.ScriptTarget.ESNext,
         module: ts.ModuleKind.ESNext,
@@ -22,7 +24,7 @@ function surface(): string {
         noEmit: true,
     })
     const checker = program.getTypeChecker()
-    const source = program.getSourceFile(INDEX)!
+    const source = program.getSourceFile(entryFile)!
     const module = checker.getSymbolAtLocation(source)!
     const lines: string[] = []
     const exports = checker
@@ -92,11 +94,6 @@ describe('public surface (G-11.2)', () => {
             'Rotation',
             'ScrollModel',
             'Tap',
-            'VELOCITY_FALLBACK_MS',
-            'VELOCITY_MAX_SAMPLES',
-            'VELOCITY_MIN_SPAN_MS',
-            'VELOCITY_WINDOW_MS',
-            'createVelocityEstimator',
             'decayPosition',
             'decayVelocity',
             'finiteClamp',
@@ -110,5 +107,24 @@ describe('public surface (G-11.2)', () => {
 
     it('names, kinds, class members and type declarations match the committed snapshot', async () => {
         await expect(surface()).toMatchFileSnapshot('./surface/exports.txt')
+    })
+
+    it('the /testing entry (G-1.6) matches its committed snapshot', async () => {
+        await expect(surface(TESTING)).toMatchFileSnapshot(
+            './surface/testing.txt'
+        )
+    })
+
+    it('the removed names are not exported (G-1.4, G-11.1)', () => {
+        for (const name of [
+            'Clock',
+            'createVelocityEstimator',
+            'VelocityEstimator',
+            'VELOCITY_WINDOW_MS',
+            'VELOCITY_MIN_SPAN_MS',
+            'VELOCITY_FALLBACK_MS',
+            'VELOCITY_MAX_SAMPLES',
+        ])
+            expect(name in entry, name).toBe(false)
     })
 })

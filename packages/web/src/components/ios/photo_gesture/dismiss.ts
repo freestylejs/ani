@@ -1,13 +1,13 @@
 /**
  * The drag that dismisses an unzoomed photo, as pure numbers (R2b).
  *
- * - **Travel.** The finger's travel since the Pan began (`translation −
- *   startTranslation` as increments), so the slop never steps the photo, and
+ * - **Travel.** The finger's travel since the Pan began (`event.travel` as
+ *   increments), so the slop never steps the photo, and
  *   adding or lifting a finger moves nothing (G-2.5). Down shrinks and dims
  *   the photo; up resists (a rubber band continuous at 0); sideways is 1:1.
  * - **Grip.** The photo is held at one content point under an anchor: the
  *   press point plus the travel, or the pinch's focal while two fingers
- *   pinch. A pinch multiplies the dismiss scale by `scale / startScale`
+ *   pinch. A pinch multiplies the dismiss scale by `zoom`
  *   about its focal. Changing the grip re-derives the held point from the box
  *   drawn now, so the photo never jumps.
  */
@@ -87,7 +87,7 @@ export class DismissDrag {
         this.pinchFrom = this.pinch
     }
 
-    /** `factor` is the pinch's `scale / startScale`. */
+    /** `factor` is the pinch's `zoom`. */
     pinchTo(focal: Point, factor: number): void {
         const last = this.focal
         if (!last) return

@@ -10,13 +10,14 @@
  * optionally rounded as an engine rounds. The real engines' side is
  * `tests/browser/cases/scroll_binding.ts`.
  */
+
 import { Pan, ScrollModel } from '@freestylejs/ani-gesture'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Finger } from '../../../../../gesture/src/__tests__/harness'
 import {
     captures,
+    Finger,
     stubPointerCapture,
-} from '../../../../../gesture/src/__tests__/pointer'
+} from '@freestylejs/ani-gesture/testing'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
     allocate,
     type Consumer,
@@ -35,8 +36,11 @@ import {
     type SheetListObserver,
 } from '../scroll_binding'
 
-stubPointerCapture()
-
+let restoreCapture: (() => void) | undefined
+beforeEach(() => {
+    restoreCapture = stubPointerCapture()
+})
+afterEach(() => restoreCapture?.())
 describe('rules', () => {
     it('the echo rule: a fractional write read back rounded is not external; 2 px is', () => {
         expect(SCROLL_ECHO_PX).toBe(1)
@@ -375,7 +379,7 @@ function bind(port?: (scroller: HTMLElement) => Port, sheetOffset = 0) {
 
 /** A touch drag on the list: down, then `steps` moves of `dy` px each 16 ms apart, then up. */
 function drag(dy: number, steps: number, start = 400, lift = true): number {
-    const finger = new Finger('touch', 1)
+    const finger = new Finger({ kind: 'touch', id: 1 })
     let t = frames.now
     let y = start
     finger.down(fixture.scroller, 100, y, t)
@@ -435,7 +439,7 @@ describe('the binding (G-7.5)', () => {
         })
         binding.attach()
         const declines = vi.spyOn(Pan.prototype, 'cancel')
-        const finger = new Finger('touch', 1)
+        const finger = new Finger({ kind: 'touch', id: 1 })
         const t = frames.now
         finger.down(target(), 100, 400, t)
         expect(presses).toBe(1)

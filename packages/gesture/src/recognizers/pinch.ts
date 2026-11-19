@@ -21,7 +21,7 @@ class PinchCore extends TwoPointerCore<PinchEvent, PinchOptions> {
         return Object.freeze({
             ...base,
             scale: this.scale,
-            startScale: this.startScale,
+            zoom: this.scale / this.scaleAtBegin,
             scaleVelocity: this.scaleVelocity(time),
             focal: base.point,
         })

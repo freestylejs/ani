@@ -140,10 +140,13 @@ describe('validation: every RangeError carries ANI_GESTURE_INVALID_OPTIONS', () 
         ['rate negative', { rate: -0.5 }],
         ['rate above 1', { rate: 1.5 }],
         ['rate NaN', { rate: Number.NaN }],
-        ['bounceMs 0', { bounceMs: 0 }],
-        ['bounceMs negative', { bounceMs: -400 }],
-        ['bounceMs NaN', { bounceMs: Number.NaN }],
-        ['bounceMs Infinity', { bounceMs: Infinity }],
+        ['bounceDuration 0', { bounceDuration: 0 }],
+        ['bounceDuration negative', { bounceDuration: -0.4 }],
+        ['bounceDuration NaN', { bounceDuration: Number.NaN }],
+        ['bounceDuration Infinity', { bounceDuration: Infinity }],
+        // milliseconds by mistake (G-1.5): durations are in seconds
+        ['bounceDuration 400 (a millisecond value)', { bounceDuration: 400 }],
+        ['bounceDuration 30.001', { bounceDuration: 30.001 }],
     ]
     it.each(badOptions)('the constructor rejects %s', (_name, bad) => {
         const error = thrown(
@@ -153,11 +156,16 @@ describe('validation: every RangeError carries ANI_GESTURE_INVALID_OPTIONS', () 
         expect(error.code).toBe(INVALID)
     })
 
-    it('accepts the edges: min equal to max, rate and bounceMs at their defaults and beside them', () => {
+    it('accepts the edges: min equal to max, rate and bounceDuration at their defaults and beside them', () => {
         expect(() => new ScrollModel({ min: 3, max: 3, size: 1 })).not.toThrow()
         expect(() => new ScrollModel({ ...GOOD, rate: 0.001 })).not.toThrow()
         expect(() => new ScrollModel({ ...GOOD, rate: 0.9999 })).not.toThrow()
-        expect(() => new ScrollModel({ ...GOOD, bounceMs: 1 })).not.toThrow()
+        expect(
+            () => new ScrollModel({ ...GOOD, bounceDuration: 0.001 })
+        ).not.toThrow()
+        expect(
+            () => new ScrollModel({ ...GOOD, bounceDuration: 30 })
+        ).not.toThrow()
         expect(
             () => new ScrollModel({ min: -50, max: 50, size: 1e-3 })
         ).not.toThrow()
@@ -739,7 +747,7 @@ describe('crossing: momentum reaching a bound continues as a bounce from the exa
 // ---------------------------------------------------------------------------
 // 5. Bounce (§7.1 "Bounce")
 // ---------------------------------------------------------------------------
-describe('bounce: y(t) = (y0 + (v0 + ω y0) t) e^(−ωt), ω = 2π / bounceMs', () => {
+describe('bounce: y(t) = (y0 + (v0 + ω y0) t) e^(−ωt), ω = 2π / (1000 · bounceDuration)', () => {
     const T0 = 2000
     /** A model dragged `over` px past `bound` through the band, then released. */
     function pulled(
@@ -805,10 +813,12 @@ describe('bounce: y(t) = (y0 + (v0 + ω y0) t) e^(−ωt), ω = 2π / bounceMs',
         expect(y).toBeCloseTo(23.4199, 3)
     })
 
-    it('the bounceMs option sets the response: 200, 400 (default) and 800 ms', () => {
+    it('the bounceDuration option (seconds) sets the response: 0.2, 0.4 (default) and 0.8 s', () => {
         const traces = new Map<number, number[]>()
         for (const bounceMs of [200, 400, 800]) {
-            const { m, y0, bound } = pulled(250, 'max', 0, { bounceMs })
+            const { m, y0, bound } = pulled(250, 'max', 0, {
+                bounceDuration: bounceMs / 1000,
+            })
             const start: Start = { x: bound + y0, v: 0, t0: T0 }
             const times = every(T0, T0 + 3000, 25)
             expectMotion(
@@ -834,7 +844,7 @@ describe('bounce: y(t) = (y0 + (v0 + ω y0) t) e^(−ωt), ω = 2π / bounceMs',
         )
         // the default is 400
         const dflt = pulled(250, 'max', 0)
-        const explicit = pulled(250, 'max', 0, { bounceMs: 400 })
+        const explicit = pulled(250, 'max', 0, { bounceDuration: 0.4 })
         for (const dt of [10, 90, 300, 900])
             close(dflt.m.step(T0 + dt), explicit.m.step(T0 + dt), 12)
     })
@@ -857,7 +867,7 @@ describe('bounce: y(t) = (y0 + (v0 + ω y0) t) e^(−ωt), ω = 2π / bounceMs',
         const x0 = 900
         const v0 = 1500
         const start: Start = { x: x0, v: v0, t0: T0 }
-        const m = at(x0, { rate: 0.99, bounceMs: 300 })
+        const m = at(x0, { rate: 0.99, bounceDuration: 0.3 })
         m.release(v0, T0)
         expectMotion(m, start, BOUNDS, every(T0, T0 + 3000, 1000 / 60), {
             rate: 0.99,

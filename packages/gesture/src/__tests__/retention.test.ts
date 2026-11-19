@@ -39,9 +39,9 @@ async function drag(options: {
     const child = mount(el)
     const seen = new Seen()
     const payload = {}
-    const tap = new Tap({ clock, onRecognize: (e) => seen.record(e) })
+    const tap = new Tap({ timers: clock, onRecognize: (e) => seen.record(e) })
     const press = new LongPress({
-        clock,
+        timers: clock,
         track: true,
         onBegin: (e) => seen.record(e),
         onEnd: (e) => seen.record(e),
@@ -121,7 +121,7 @@ describe('after a detach (G-2.7)', () => {
                 onChange: (e) => seen.record(e),
             })
             const press = new LongPress({
-                clock,
+                timers: clock,
                 onBegin: (e) => seen.record(e),
             })
             pan.attach(el)
@@ -157,7 +157,7 @@ describe('after a detach (G-2.7)', () => {
             const el = mount()
             const tap = new Tap({
                 taps: 2,
-                clock,
+                timers: clock,
                 onRecognize: () => undefined,
             })
             tap.attach(el)

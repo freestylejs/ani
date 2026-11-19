@@ -1,3 +1,5 @@
+import { printDiagnostic } from './diagnostics_console'
+import { DEV } from './env'
 import type { DiagnosticSink } from './types'
 
 /** The development diagnostic codes (§8). */
@@ -10,20 +12,31 @@ export type DiagnosticCode =
     | 'ANI_DEV_GESTURE_NATIVE_UI'
 
 const sinks = new WeakMap<Document, DiagnosticSink>()
+/**
+ * Whether a document without a sink prints (G-8.1): the development build
+ * does, the production build never. The one seam is `defaultRoute`, which
+ * the package's own tests use to run their cases as a production page
+ * (no sink, no checks, nothing printed); it is not exported by the entry.
+ */
+let printByDefault = DEV
 
 /**
  * The per-document diagnostic channel. A diagnostic never changes behaviour:
- * without a sink nothing is computed beyond the check itself, and a throwing
- * sink is ignored.
+ * a throwing sink is ignored. With a sink the diagnostic goes to it; without
+ * one, a development build prints it (G-8.1) and a production build drops it.
  */
 export const Diagnostics = {
     set(document: Document, sink: DiagnosticSink | null): void {
         if (sink) sinks.set(document, sink)
         else sinks.delete(document)
     },
-    /** Whether `document` has a sink; checks that cost a style read run only then. */
+    /** Whether a diagnostic has a destination; checks that cost a style read run only then. */
     active(document: Document): boolean {
-        return sinks.has(document)
+        return sinks.has(document) || printByDefault
+    },
+    /** The test seam: `false` runs a case as a production page (see `printByDefault`). */
+    defaultRoute(on: boolean): void {
+        printByDefault = DEV && on
     },
     report(
         document: Document,
@@ -31,7 +44,10 @@ export const Diagnostics = {
         detail: Readonly<Record<string, unknown>>
     ): void {
         const sink = sinks.get(document)
-        if (!sink) return
+        if (!sink) {
+            if (printByDefault) printDiagnostic(document, code, detail)
+            return
+        }
         try {
             sink(code, Object.freeze({ ...detail }))
         } catch {

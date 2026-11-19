@@ -1,5 +1,5 @@
 import { invalidOptions } from '../errors'
-import type { Clock } from '../types'
+import type { Timers } from '../types'
 import type { RecognizerOptions } from './options'
 
 const HANDLERS = [
@@ -30,15 +30,15 @@ export function validateCommon<E>(options: RecognizerOptions<E>): void {
     }
 }
 
-/** Validates an injected clock. */
-export function validateClock(clock: Clock | undefined): void {
-    if (clock === undefined) return
+/** Validates injected timers. */
+export function validateTimers(timers: Timers | undefined): void {
+    if (timers === undefined) return
     if (
-        typeof clock?.now !== 'function' ||
-        typeof clock.setTimeout !== 'function' ||
-        typeof clock.clearTimeout !== 'function'
+        typeof timers?.now !== 'function' ||
+        typeof timers.setTimeout !== 'function' ||
+        typeof timers.clearTimeout !== 'function'
     )
         throw invalidOptions(
-            'clock must provide now, setTimeout and clearTimeout.'
+            'timers must provide now, setTimeout and clearTimeout.'
         )
 }

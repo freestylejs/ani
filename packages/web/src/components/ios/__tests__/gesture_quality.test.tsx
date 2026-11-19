@@ -1,21 +1,25 @@
 // @vitest-environment jsdom
+
 import { follow } from '@freestylejs/ani-core'
+import {
+    pointerEvent,
+    stubPointerCapture,
+} from '@freestylejs/ani-gesture/testing'
 import { act, type ReactNode, useLayoutEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../core/src/testing/index'
-import {
-    pointerEvent,
-    stubPointerCapture,
-} from '../../../../../gesture/src/__tests__/pointer'
 import { exposureNotch } from '../interaction_math'
 import { IosExposureSlider } from '../ios_exposure_slider'
 import { IosSlider } from '../ios_slider'
 import { IosSwipeActions } from '../ios_swipe_actions'
 
-stubPointerCapture()
-
+let restoreCapture: (() => void) | undefined
+beforeEach(() => {
+    restoreCapture = stubPointerCapture()
+})
+afterEach(() => restoreCapture?.())
 let host: HTMLDivElement
 let root: Root
 beforeEach(() => {

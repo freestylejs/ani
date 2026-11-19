@@ -308,7 +308,7 @@ describe('rotation values and velocity against the independent model', () => {
         expect(begun).toBeGreaterThan(60)
     })
 
-    it('the end after a lift repeats the last two-finger rotation, with the remaining finger as focal', () => {
+    it('the end after a lift repeats the last two-finger rotation and focal point; one pointer is left (G-3.2)', () => {
         const rows = orbit(100, 0, 0.1, 4)
         rows.splice(rows.length - 1, 1, row.u(1, 100, 100, 100))
         const { seen } = run('rotation', rows)
@@ -318,10 +318,8 @@ describe('rotation values and velocity against the independent model', () => {
         expect(end.pointers).toBe(1)
         const model = twoPointerModel(rows, 'rotation')
         expectModel('rotation', seen, model.events)
-        expect(end.focal).toEqual({
-            x: onCircle({ radius: 100 }, 0.4).x,
-            y: onCircle({ radius: 100 }, 0.4).y,
-        })
+        // the terminal repeats the last delivered geometry (G-3.2), the focal included
+        expect(end.focal).toEqual(seen.at(-2)!.focal)
     })
 })
 

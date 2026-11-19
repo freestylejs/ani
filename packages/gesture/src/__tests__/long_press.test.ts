@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { GestureRangeError } from '../errors'
 import { LongPress, Pan } from '../index'
 import { PointerTracker } from '../tracker/tracker'
-import type { Clock } from '../types'
+import type { Timers } from '../types'
 import {
     Finger,
     handlers,
@@ -23,7 +23,9 @@ function pressOn(
 ) {
     const clock = new ManualClock()
     const log: string[] = []
-    const lp = use(new LongPress({ ...handlers(log), clock, ...options }))
+    const lp = use(
+        new LongPress({ ...handlers(log), timers: clock, ...options })
+    )
     lp.attach(el)
     return { clock, el, log, lp }
 }
@@ -60,13 +62,13 @@ describe('options (G-6.5, G-4.3)', () => {
         ['track 1', () => new LongPress({ track: 1 as unknown as boolean })],
         ["native 'maybe'", () => new LongPress({ native: 'maybe' as 'keep' })],
         [
-            'a clock missing clearTimeout',
+            'timers missing clearTimeout',
             () =>
                 new LongPress({
-                    clock: {
+                    timers: {
                         now: () => 0,
                         setTimeout: () => 0,
-                    } as unknown as Clock,
+                    } as unknown as Timers,
                 }),
         ],
     ]
@@ -99,7 +101,8 @@ describe('hold, slop and lift (G-4.3)', () => {
         expect(log).toEqual(['press', 'begin 0,0'])
         expect(lp.state).toBe('began')
         f.up(el, 12, 10, 600)
-        expect(log).toEqual(['press', 'begin 0,0', 'end 2,0'])
+        // the lift moved the pointer: one change, then the end (G-3.2)
+        expect(log).toEqual(['press', 'begin 0,0', 'change 2,0', 'end 2,0'])
         expect(lp.state).toBe('possible')
         expect(clock.pending).toBe(0)
     })
@@ -113,7 +116,7 @@ describe('hold, slop and lift (G-4.3)', () => {
     })
 
     it('a custom duration and the default clock (vi fake timers) both work', () => {
-        const custom = pressOn({ duration: 120 })
+        const custom = pressOn({ duration: 0.12 })
         new Finger('touch').down(custom.el, 0, 0, 0)
         custom.clock.advance(119)
         expect(custom.log).toEqual(['press'])
@@ -183,6 +186,7 @@ describe('hold, slop and lift (G-4.3)', () => {
             'change 0.5,0',
             'change 400,0',
             'change 800,0',
+            'change 1200,0', // the lift's own movement (G-3.2)
         ])
         // 400 px / 8 ms = 50 000 px/s over the last two spans (window 32: base is the 508 sample)
         expect(ends[0]).toBeCloseTo(((1200 - 0.5) / 24) * 1000, 6)
@@ -252,7 +256,7 @@ describe('hold, slop and lift (G-4.3)', () => {
         const { clock, el, log, lp } = pressOn()
         const f = new Finger('touch')
         f.down(el, 0, 0, 0)
-        lp.update({ duration: 50 })
+        lp.update({ duration: 0.05 })
         clock.advance(500)
         expect(log).toEqual(['press', 'begin 0,0'])
         f.up(el, 0, 0, 600)
@@ -267,7 +271,9 @@ describe('hold, slop and lift (G-4.3)', () => {
         const lpLog: string[] = []
         const panLog: string[] = []
         use(new Pan({ ...handlers(panLog, 'pan') })).attach(el)
-        use(new LongPress({ ...handlers(lpLog, 'lp'), clock })).attach(el)
+        use(new LongPress({ ...handlers(lpLog, 'lp'), timers: clock })).attach(
+            el
+        )
         const f = new Finger('touch')
         f.down(el, 0, 0, 0)
         f.move(el, 6, 0, 8)
@@ -284,7 +290,7 @@ describe('hold, slop and lift (G-4.3)', () => {
         use(
             new LongPress({
                 ...handlers(lpLog, 'lp'),
-                clock,
+                timers: clock,
                 allowableMovement: 20,
             })
         ).attach(el)

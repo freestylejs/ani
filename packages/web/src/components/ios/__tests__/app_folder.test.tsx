@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
+import { pointerEvent } from '@freestylejs/ani-gesture/testing'
 import { act, type ReactNode, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../core/src/testing/index'
-import { pointerEvent } from '../../../../../gesture/src/__tests__/pointer'
 import { openLayout } from '../folder/folder_geometry'
 import { IosAppFolder } from '../ios_app_folder'
 

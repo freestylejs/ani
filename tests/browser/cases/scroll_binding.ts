@@ -33,6 +33,7 @@
 // each result; A needs a native pan and is skipped there.
 import {
     Pan,
+    PointerTracker,
     ScrollModel,
     type ScrollModelOptions,
 } from '@freestylejs/ani-gesture'
@@ -229,7 +230,21 @@ async function steady(read: () => number): Promise<number> {
  * load); with the binding there are 0 cancels and the Pan gets every move
  * after it began.
  */
+/**
+ * The control touch of A (touch-action `auto` on the scroller) provokes
+ * `ANI_DEV_GESTURE_TOUCH_ACTION` and `…BROWSER_CANCEL` on purpose: the row owns
+ * a sink so the default route prints no `console.warn` (G-8.1).
+ */
 export async function A(): Promise<string> {
+    const tracker = PointerTracker.for(document)
+    tracker.setDiagnostic(() => undefined)
+    try {
+        return await rowA()
+    } finally {
+        tracker.setDiagnostic(null)
+    }
+}
+async function rowA(): Promise<string> {
     const run = async (control: boolean) => {
         const host = document.createElement('div')
         host.style.cssText = 'position:fixed;left:0;top:0'

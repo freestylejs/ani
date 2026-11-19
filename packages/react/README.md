@@ -292,8 +292,9 @@ recognizers on one element share one callback ref that calls each `attach`.
 The library writes `touch-action` for you (a free Pan needs `none`) unless your CSS declares one.
 Handlers, events, reasons, defaults and the velocity contract are those of
 `@freestylejs/ani-gesture` (see its README): durations are seconds, an event carries `travel` (and
-`zoom`, `turn`) for values that must not step at `onBegin`, and the lift reaches `onChange` before
-`onEnd`. Tap and LongPress take a `timers` option (a core manual clock's `timers` in tests). The hooks
+`zoom`, `turn`) for values that must not step at `onBegin`, and a Pan or a held LongPress delivers a
+lift that moved the pointer through `onChange` before `onEnd` (an unmoved lift dispatches no extra
+`onChange`; `onEnd` adds only `velocity` and `time`). Tap and LongPress take a `timers` option (a core manual clock's `timers` in tests). The hooks
 add no diagnostics of their own: in development the gesture package prints its `ANI_DEV_GESTURE_*`
 warnings itself.
 

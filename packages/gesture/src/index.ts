@@ -16,15 +16,9 @@ export {
     type ScrollModelOptions,
 } from './kinematics/scroll_model'
 export {
-    createVelocityEstimator,
     type PointerSample,
     recordSample,
     sampleVelocity,
-    VELOCITY_FALLBACK_MS,
-    VELOCITY_MAX_SAMPLES,
-    VELOCITY_MIN_SPAN_MS,
-    VELOCITY_WINDOW_MS,
-    type VelocityEstimator,
 } from './kinematics/velocity'
 export type { RecognizerState } from './recognizers/core'
 export { LongPress } from './recognizers/long_press'
@@ -45,7 +39,6 @@ export { Tap } from './recognizers/tap'
 export { PointerTracker } from './tracker/tracker'
 export type {
     CancelReason,
-    Clock,
     DiagnosticSink,
     FailReason,
     GestureErrorCode,
@@ -54,5 +47,6 @@ export type {
     Point,
     PointerKind,
     RotationEvent,
+    Timers,
     Velocity,
 } from './types'

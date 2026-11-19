@@ -45,7 +45,14 @@ describe('smoke', () => {
         el.dispatchEvent(
             pointerEvent('pointerup', 125, 100, 1032, { kind: 'touch' })
         )
-        expect(log).toEqual(['press', 'begin 9', 'change 17', 'end 25 v781'])
+        // the lift moved the pointer: one change, then the end (G-3.2)
+        expect(log).toEqual([
+            'press',
+            'begin 9',
+            'change 17',
+            'change 25',
+            'end 25 v781',
+        ])
         expect(pan.state).toBe('possible')
         expect(el.style.touchAction).toBe('none')
         pan.attach(null)

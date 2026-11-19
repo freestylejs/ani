@@ -20,6 +20,16 @@
     "types": "./dist/index.d.ts",
     "exports": {
         ".": {
+            "development": {
+                "import": {
+                    "types": "./dist/index.d.ts",
+                    "default": "./dist/dev/index.js"
+                },
+                "require": {
+                    "types": "./dist/index.d.cts",
+                    "default": "./dist/dev/index.cjs"
+                }
+            },
             "import": {
                 "types": "./dist/index.d.ts",
                 "default": "./dist/index.js"
@@ -27,6 +37,26 @@
             "require": {
                 "types": "./dist/index.d.cts",
                 "default": "./dist/index.cjs"
+            }
+        },
+        "./testing": {
+            "development": {
+                "import": {
+                    "types": "./dist/testing.d.ts",
+                    "default": "./dist/dev/testing.js"
+                },
+                "require": {
+                    "types": "./dist/testing.d.cts",
+                    "default": "./dist/dev/testing.cjs"
+                }
+            },
+            "import": {
+                "types": "./dist/testing.d.ts",
+                "default": "./dist/testing.js"
+            },
+            "require": {
+                "types": "./dist/testing.d.cts",
+                "default": "./dist/testing.cjs"
             }
         }
     },

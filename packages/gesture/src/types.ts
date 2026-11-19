@@ -47,8 +47,12 @@ export type FailReason =
 /** A velocity in px/s. */
 export type Velocity = Point
 
-/** The timer source of the recognizers that wait (Tap, LongPress). */
-export interface Clock {
+/**
+ * The timer source of the recognizers that wait (Tap, LongPress): the
+ * platform's shape on purpose, so `now()` and the `ms` of `setTimeout` are
+ * milliseconds (G-1.5). Structural: any object with these members is one.
+ */
+export interface Timers {
     now(): number
     setTimeout(callback: () => void, ms: number): unknown
     clearTimeout(handle: unknown): void
@@ -71,10 +75,14 @@ export interface GestureEvent {
     readonly point: Point
     /** The centroid at press: the translation's origin, re-anchored when the finger count changes. */
     readonly press: Point
-    /** `point − press`. */
+    /** `point − press`: press-relative, the slop included (G-4.1). */
     readonly translation: Point
-    /** The translation at the recognizing event; subtract it to absorb the slop. */
-    readonly startTranslation: Point
+    /**
+     * `translation` since the recognizing event: `{ 0, 0 }` at `onPress` and
+     * `onBegin`, so an object positioned from it never steps by the slop
+     * (G-4.1). Continuous when a finger joins or leaves (G-2.5).
+     */
+    readonly travel: Point
     /** The centroid's velocity (px/s) under the velocity contract (G-6.1). */
     readonly velocity: Velocity
     readonly pointerType: PointerKind
@@ -89,8 +97,8 @@ export interface GestureEvent {
 /** A Pinch's event (G-4.4). */
 export interface PinchEvent extends GestureEvent {
     readonly scale: number
-    /** `scale` at the recognizing event. */
-    readonly startScale: number
+    /** `scale / scale at the recognizing event`: 1 at `onPress` and `onBegin` (G-4.4). */
+    readonly zoom: number
     /** 1/s. */
     readonly scaleVelocity: number
     readonly focal: Point
@@ -100,8 +108,8 @@ export interface PinchEvent extends GestureEvent {
 export interface RotationEvent extends GestureEvent {
     /** Radians, unwrapped across ±π. */
     readonly rotation: number
-    /** `rotation` at the recognizing event. */
-    readonly startRotation: number
+    /** `rotation − rotation at the recognizing event` (radians): 0 at `onPress` and `onBegin` (G-4.5). */
+    readonly turn: number
     /** rad/s. */
     readonly rotationVelocity: number
     readonly focal: Point

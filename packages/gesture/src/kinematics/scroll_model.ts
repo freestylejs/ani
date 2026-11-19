@@ -4,11 +4,16 @@
  * caller feeds it a Pan's deltas, steps it from its own frame loop and writes
  * the offset wherever it wants.
  *
- * Units: offsets in px, velocities in px/s, times in ms of the caller's clock.
+ * Units: offsets in px, velocities in px/s, times in ms of the caller's clock; the `bounceDuration` option is in seconds (G-1.5).
  * Motion after a release is a sequence of closed-form segments, so `step(now)`
  * is a function of `now` alone between transitions, whatever the frame rate.
  */
-import { assertAtLeast, assertFinite, invalidOptions } from '../errors'
+import {
+    assertAtLeast,
+    assertDuration,
+    assertFinite,
+    invalidOptions,
+} from '../errors'
 import { DECELERATION_NORMAL } from './decay'
 import { rubberBand } from './math'
 
@@ -18,8 +23,8 @@ const RESISTANCE = 0.55
 const REST_SPEED = 1
 /** A bounce this close to its bound (px), and slower than {@link REST_SPEED}, is at rest. */
 const REST_DISTANCE = 0.5
-/** The provisional bounce response (ms, G-7.1). */
-const BOUNCE_MS = 400
+/** The provisional bounce response (seconds, G-7.1). */
+const BOUNCE_DURATION = 0.4
 
 export interface ScrollModelOptions {
     readonly min: number
@@ -28,8 +33,8 @@ export interface ScrollModelOptions {
     readonly size: number
     /** The deceleration rate per ms (default 0.998). */
     readonly rate?: number
-    /** The bounce response (ms, default 400). */
-    readonly bounceMs?: number
+    /** The bounce response in seconds (default 0.4; at most 30, G-1.5). */
+    readonly bounceDuration?: number
 }
 
 /** §6.2 deceleration from `(x0, v0)` at `t0`: `x(t) = x0 + v0·(r^t − 1)/(1000·ln r)`. */
@@ -72,7 +77,7 @@ class Deceleration {
 
 /**
  * A critically damped return to `bound`: with `y` the offset past it and
- * `ω = 2π/bounceMs`, `y(t) = (y0 + (w0 + ω·y0)·t)·e^(−ωt)` (`w0` in px/ms).
+ * `ω = 2π/(1000·bounceDuration)`, `y(t) = (y0 + (w0 + ω·y0)·t)·e^(−ωt)` (`t` in ms, `w0` in px/ms).
  */
 class Bounce {
     private readonly w0: number
@@ -136,18 +141,18 @@ export class ScrollModel {
     constructor(options: ScrollModelOptions) {
         const { min, max, size } = options
         const rate = options.rate ?? DECELERATION_NORMAL
-        const bounceMs = options.bounceMs ?? BOUNCE_MS
+        const bounceDuration = options.bounceDuration ?? BOUNCE_DURATION
         assertBounds(min, max)
         assertAtLeast(size, 0, 'size', true)
         assertFinite(rate, 'rate')
         if (rate <= 0 || rate >= 1)
             throw invalidOptions('rate must lie in (0, 1).')
-        assertAtLeast(bounceMs, 0, 'bounceMs', true)
+        assertDuration(bounceDuration, 'bounceDuration')
         this.min = min
         this.max = max
         this.size = size
         this.lnRate = Math.log(rate)
-        this.omega = (2 * Math.PI) / bounceMs
+        this.omega = (2 * Math.PI) / (1000 * bounceDuration)
         this.current = min
         this.raw = min
     }
