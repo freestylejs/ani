@@ -179,6 +179,13 @@ Stop using the object after disposing it, or remove the call. Production builds 
 - **React:** call `useLayoutTrigger()` in the component that owns the state; or render the `LayoutGroup` inside that component, so its commits render the group; or wrap an imperative change in `useLayoutGroup().update(fn)`.
 - **Vanilla, Vue, Solid, Svelte:** call `group.update(mutate)`, or `group.capture()` in the same task before the change and `group.flush()` after it.
 
+## ANI_DEV_LAYOUT_OWNED_WRITE
+
+**Development builds only.** Code that is not Ani changed a property layout owns on a participant whose track is live (running or held), so the drawn pose no longer matches the run. During a run layout owns `translate`, `scale`, the corner radius while `radius` is on, `overflow-anchor` while its scroll fallback writes it, the `opacity` of a crossfade pair, and the `inert` attribute of a crossfade follower it holds; presence owns the `opacity` it animates. The check is measured, never guessed: it compares each `style` or `inert` record's old value with the current one, sets aside Ani's own writes, and verifies what layout last wrote at every capture, flush and observer delivery. A write that leaves no trace when layout looks (one layout overwrites in the same task) is not reported. Printed once per participant.
+
+- Animate `transform`, `filter`, `clip-path`, custom properties, or the `opacity` of an element that is neither under presence nor in a crossfade pair: they are an engine's, and layout composes with them (§6.1).
+- To move a participant by hand, `take()` it and `move()` the hold instead of writing `translate`.
+
 ## ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM
 
 **Development builds only.** A non-participant ancestor of a participant has a transform other than a translation (a scale, rotation, skew or 3D component in `transform`, `scale` or `rotate`). Layout assumes that ancestors which are not participants only translate, so the participant would animate at the wrong scale. Make that ancestor a participant, or remove its transform. Checked when the participant is added and again at its first flush, in the engine's next read phase; printed once per participant.

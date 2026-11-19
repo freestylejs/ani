@@ -142,8 +142,8 @@
         "detail": "§6.1: the ownership split (layout-owned versus engine-owned properties) and its multiplicative composition have no browser row. layout_ops:ONE_WRITER pins layout's own single writer, not an engine's `transform` composing with layout's move on one element (Mail composes them by care).",
         "owner": "P8 phase C/E (director)",
         "rules": ["§6.1-02", "§6.1-03"],
-        "status": "open",
-        "ruling": "2026-11-19: add the browser row X-COMPOSE (an engine's axis-aligned `transform` plus a layout move on one element; the drawn matrix is the product, per frame, Chromium and WebKit) and a row that layout never writes `transform`, `filter`, `clip-path` or custom properties. Strategy §3.3."
+        "status": "resolved",
+        "ruling": "2026-11-19: add the browser row X-COMPOSE (an engine's axis-aligned `transform` plus a layout move on one element; the drawn matrix is the product, per frame, Chromium and WebKit) and a row that layout never writes `transform`, `filter`, `clip-path` or custom properties. Strategy §3.3. Implemented 2026-11-19 (C/D fold J-CD-001): browser row layout_ops:X_COMPOSE (drawn box = layout pose times the engine map per frame, layout writes identical with and without the engine layer, Chromium and WebKit) with layout_ops:ONE_WRITER for the never-written properties; evidence .trace/ani_final_dx/cd_evidence/x_compose.log."
     },
     {
         "id": "F-15",
@@ -160,8 +160,8 @@
             "§7.6-06",
             "§7.6-07"
         ],
-        "status": "open",
-        "ruling": "2026-11-19: implement it in the layout development checks (dev/uncaptured.ts observer, the core write ledger) as two measurements: compare the first recorded old value with the current inline longhands or inert attribute, then verify layout's actively owned properties against its last write at capture, flush and observer delivery. Evaluate both before dropping covered records. Request old values for style and inert so a same-value record never counts as a foreign write. The ledger check covers opacity when presence animates it; layout also verifies the opacity it writes in an active crossfade. `overflow-anchor`, `border-radius` and `inert` are reserved only while layout writes them. The claim is limited to what is measured: a foreign write that leaves no trace is not reported. Rows: foreign inert removal with no later capture, covered change at its flush, foreign-then-layout and layout-then-foreign in one observer delivery without a later read phase, Ani-only batch, presence-only opacity written by Ani, unchanged re-render including a same-value inert record, held participant, conditional reservations, stats equality, dev sentinel. It is a measured fact, never a heuristic (strategy §1, §3.3)."
+        "status": "resolved",
+        "ruling": "2026-11-19: implement it in the layout development checks (dev/uncaptured.ts observer, the core write ledger) as two measurements: compare the first recorded old value with the current inline longhands or inert attribute, then verify layout's actively owned properties against its last write at capture, flush and observer delivery. Evaluate both before dropping covered records. Request old values for style and inert so a same-value record never counts as a foreign write. The ledger check covers opacity when presence animates it; layout also verifies the opacity it writes in an active crossfade. `overflow-anchor`, `border-radius` and `inert` are reserved only while layout writes them. The claim is limited to what is measured: a foreign write that leaves no trace is not reported. Rows: foreign inert removal with no later capture, covered change at its flush, foreign-then-layout and layout-then-foreign in one observer delivery without a later read phase, Ani-only batch, presence-only opacity written by Ani, unchanged re-render including a same-value inert record, held participant, conditional reservations, stats equality, dev sentinel. It is a measured fact, never a heuristic (strategy §1, §3.3). Implemented 2026-11-19 (C/D fold J-CD-001): layout/src/dev/owned_write.ts on the §7.5 observer and the core ledger, rows in owned_write.test.ts and the catalogue, mutants in .trace/ani_final_dx/cd_evidence/mut_owned.log."
     },
     {
         "id": "F-16",

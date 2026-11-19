@@ -412,6 +412,24 @@ const recipes: Record<string, Recipe> = {
         await change(90)
         return { subject: item, fire: () => change(140) }
     },
+    // §7.6 the owned-write check: a foreign `translate` on a running track
+    async ANI_DEV_LAYOUT_OWNED_WRITE() {
+        const { mc, group, elements } = await scene(1, {}, () => ({
+            radius: false,
+        }))
+        const a = elements[0]!
+        group.capture()
+        model.place(a, box(200))
+        void group.flush()
+        mc.frames(2)
+        await microtasks()
+        const write = async (x: number) => {
+            a.style.setProperty('translate', `${x}px 0px`)
+            await microtasks()
+        }
+        await write(5)
+        return { subject: a, fire: () => write(9) }
+    },
     async ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM() {
         const h = devChecks()
         const host = document.createElement('div')
@@ -501,7 +519,7 @@ describe('development warning catalogue: the registry', () => {
         const rows = loadRegistry().map((row) => row.code)
         expect([...rows].sort()).toEqual([...unionCodes()].sort())
         expect(new Set(rows).size).toBe(rows.length)
-        expect(unionCodes()).toHaveLength(30)
+        expect(unionCodes()).toHaveLength(31)
     })
 
     it('registers literal, development-only text for every row', () => {

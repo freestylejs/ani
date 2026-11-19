@@ -444,6 +444,9 @@ interface RetakeState {
 }
 
 /** A hold whose direct manipulation or landing is still live (§5.10). */
+/** A track that has written nothing yet (development checks). */
+const NO_WRITES: ReadonlyMap<string, string> = new Map()
+
 function isLiveHold(hold: DriveHold | null | undefined): hold is DriveHold {
     return (
         hold !== null &&
@@ -8837,6 +8840,15 @@ export function createLayoutGroup(
                       .map((p) => p.element),
               captureOpen: () => capture !== null,
               warn,
+              // §7.6: running or held tracks and what layout writes on them
+              liveTracks: () =>
+                  connectedParticipants()
+                      .filter((p) => p.drive !== null || isLiveHold(p.hold))
+                      .map((p) => ({
+                          element: p.element,
+                          written: p.drive?.written ?? NO_WRITES,
+                          inertHeld: (p.drive?.inert ?? null) !== null,
+                      })),
           })
         : null
 

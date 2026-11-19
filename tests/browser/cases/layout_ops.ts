@@ -3513,6 +3513,124 @@ export async function MUTATION(): Promise<string> {
     }
 }
 
+/* ─────────── an engine's transform composes with layout's pose (§6.1) ─────────── */
+
+/** Layout's inline `translate` / `scale` as numbers (CSS defaults for omitted axes). */
+function poseOf(element: HTMLElement): {
+    tx: number
+    ty: number
+    sx: number
+    sy: number
+} {
+    const t = element.style.translate.split(' ').filter(Boolean).map(parseFloat)
+    const s = element.style.scale.split(' ').filter(Boolean).map(parseFloat)
+    return {
+        tx: t[0] ?? 0,
+        ty: t[1] ?? 0,
+        sx: s[0] ?? 1,
+        sy: s[1] ?? s[0] ?? 1,
+    }
+}
+
+/**
+ * X-COMPOSE (§6.1, F-14): an engine writes an axis-aligned `transform` on a
+ * participant every frame while layout moves it. Per frame, the drawn box is
+ * the product of layout's pose and the engine's map (`translate · scale ·
+ * transform`, origin 0 0), and layout's own writes equal those of the same
+ * run without the engine, bit for bit: layout never converts or writes the
+ * engine's layer, and the engine never writes layout's.
+ */
+export async function X_COMPOSE(): Promise<string> {
+    const quiet = silenceWarnings()
+    const W = 80
+    const H = 60
+    /** The box layout moves to: a different size, so its pose scales. */
+    const BW = 160
+    const BH = 90
+    const run = async (engine: boolean) => {
+        const h = harness({ motion })
+        const a = node(h.root, boxAt(0, 0, W, H))
+        a.style.transform = 'translate(0px, 0px) scale(1)'
+        h.add(a, { radius: false })
+        h.group.capture()
+        await h.group.flush()
+        h.group.capture()
+        a.style.left = '300px'
+        a.style.top = '120px'
+        a.style.width = `${BW}px`
+        a.style.height = `${BH}px`
+        const track = h.group.flush()
+        // the engine: its own closed-form motion on the same clock
+        let time = 0
+        const layer = {
+            ex: 0,
+            es: 1,
+            update(dt: number) {
+                time += dt
+                this.ex = 40 * Math.sin(time * 9)
+                this.es = 1 + 0.25 * Math.sin(time * 5)
+                a.style.transform = `translate(${this.ex}px, 0px) scale(${this.es})`
+            },
+        }
+        if (engine) h.mc.clock.subscribe(layer)
+        const frames: {
+            written: string
+            pose: ReturnType<typeof poseOf>
+            ex: number
+            es: number
+            drawn: ReturnType<typeof viewBox>
+        }[] = []
+        const origin = viewBox(h.root)
+        for (let i = 0; i < 18; i++) {
+            h.mc.frame(FRAME_MS)
+            frames.push({
+                written: `${a.style.translate}|${a.style.scale}`,
+                pose: poseOf(a),
+                ex: layer.ex,
+                es: layer.es,
+                drawn: viewBox(a),
+            })
+        }
+        if (engine) h.mc.clock.unsubscribe(layer)
+        h.group.finish()
+        await track
+        h.dispose()
+        return { frames, origin }
+    }
+    try {
+        const plain = await run(false)
+        const composed = await run(true)
+        let worst = 0
+        let moved = 0
+        for (let i = 0; i < composed.frames.length; i++) {
+            const f = composed.frames[i]!
+            expectEqual(
+                f.written,
+                plain.frames[i]!.written,
+                `frame ${i}: layout's writes with and without the engine layer`
+            )
+            if (f.pose.sx !== 1 && f.pose.tx !== 0) moved++
+            // the drawn map at origin 0 0: B + L + Ls·(E + Es·(p − B))
+            const bx = composed.origin.x + 300
+            const by = composed.origin.y + 120
+            const expected = {
+                x: bx + f.pose.tx + f.pose.sx * f.ex,
+                y: by + f.pose.ty,
+                w: f.pose.sx * f.es * BW,
+                h: f.pose.sy * f.es * BH,
+            }
+            for (const key of ['x', 'y', 'w', 'h'] as const) {
+                worst = Math.max(worst, Math.abs(f.drawn[key] - expected[key]))
+            }
+        }
+        if (moved < 10) throw new Error(`layout moved on only ${moved} frames`)
+        expectClose(worst, 0, 0.05, 'drawn box = layout pose · engine map')
+        return `X_COMPOSE: ${composed.frames.length} frames; layout's writes identical with the engine layer; drawn box = product (worst ${worst.toFixed(4)} px)`
+    } finally {
+        quiet.restore()
+    }
+}
+
 /* ───────────── one writer per element/property/batch (browser) ───────────── */
 
 /**

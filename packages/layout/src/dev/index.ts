@@ -7,7 +7,17 @@
 import type { AniDevWarningCode } from '@freestylejs/ani-core'
 import { GeometryChecks } from './geometry'
 import { browserIO, type DevIO } from './io'
+import { OwnedWriteCheck } from './owned_write'
 import { UncapturedChangeCheck } from './uncaptured'
+
+/** A participant with a live track (running or held), as the owned-write check sees it (§7.6). */
+export interface LiveTrack {
+    readonly element: HTMLElement
+    /** The declarations layout is the active writer of, as last queued. */
+    readonly written: ReadonlyMap<string, string>
+    /** Layout holds this follower's `inert` attribute. */
+    readonly inertHeld: boolean
+}
 
 /** What the checks may know of their scope: read-only views and the warning channel. */
 export interface DevScopeView {
@@ -20,6 +30,8 @@ export interface DevScopeView {
     captureOpen(): boolean
     /** The scope's `devWarn` channel, keyed per (code, subject). */
     warn(code: AniDevWarningCode, subject: object, message: string): void
+    /** Participants with a live track (§7.6); none when omitted. */
+    liveTracks?(): readonly LiveTrack[]
 }
 
 export interface LayoutDevChecks {
@@ -41,7 +53,11 @@ export function createLayoutDevChecks(
     view: DevScopeView,
     io: DevIO = browserIO()
 ): LayoutDevChecks {
-    const uncaptured = new UncapturedChangeCheck(view, io)
+    const uncaptured = new UncapturedChangeCheck(
+        view,
+        io,
+        new OwnedWriteCheck(view)
+    )
     const geometry = new GeometryChecks(view, io)
     return {
         added: (element) => geometry.added(element),

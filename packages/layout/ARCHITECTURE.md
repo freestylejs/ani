@@ -1443,6 +1443,7 @@ subject with the same problem warns again; the first warning never masks a later
 | Code | Printed when | Subject |
 |---|---|---|
 | `ANI_DEV_LAYOUT_UNCAPTURED` | The uncaptured-change check (below) measured a participant whose layout box moved ≥ 1 px with no capture | participant |
+| `ANI_DEV_LAYOUT_OWNED_WRITE` | The owned-write check (§7.6) measured a foreign write of a reserved property (§6.1) on a participant with a live track, or of the `inert` attribute of a follower layout holds | participant |
 | `ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM` | A non-participant ancestor has a non-translating transform (§4.2), recorded at `add` (evaluated in the next read phase) or at the first flush | participant |
 | `ANI_DEV_LAYOUT_FIXED_DESCENDANT` | A viewport-fixed descendant sits inside a participant (§4.6), recorded at `add` (evaluated in the next read phase) | participant |
 | `ANI_DEV_LAYOUT_IN_FRAME_CAPTURE` | `capture()` or `update()` ran inside a clock frame (§4.1) | scope |
@@ -1806,6 +1807,7 @@ once, failing-first, when the row lands.
 | E4 App Store | Card, image and title nested ids; no gap > 0.5 px in image coverage; title size pinned; close and reopen |
 | E5 Notifications | First frame equals the enter transform; siblings final at t = 0 under popLayout; exit ≈ 0.2 s; bottom edge ± 1 px under scaleX; five adds 80 ms apart |
 | Reduced 2D Gallery | 16 tiles grid ↔ list, plus a detail view with a shared id; on-screen radii within their authored ends every frame |
+| X-COMPOSE engine `transform` plus a layout move and resize on one element (`layout_ops:X_COMPOSE`) | The drawn box is layout's pose times the engine's map every frame (≤ 0.05 px); layout's writes are identical with and without the engine layer; layout never writes an engine-owned property (`layout_ops:ONE_WRITER`) |
 | L-MEAS-1 chat delete under anchoring (page and panel) | No visible message moves > 0.5 px at any frame |
 | L-MEAS-2 kanban: card moved, column auto-scrolls in the layout effect | All participants start at their presented boxes; land on A |
 | L-MEAS-3 accordion + instant `scrollIntoView` | Participants start where seen; non-participants follow the scroll; exact settle |

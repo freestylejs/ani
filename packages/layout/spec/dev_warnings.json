@@ -25,6 +25,14 @@
         ]
     },
     {
+        "code": "ANI_DEV_LAYOUT_OWNED_WRITE",
+        "package": "layout",
+        "subject": "participant",
+        "fragments": [
+            "changed by code that is not Ani while layout owns it, so the drawn pose no longer matches the run."
+        ]
+    },
+    {
         "code": "ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM",
         "package": "layout",
         "subject": "participant",

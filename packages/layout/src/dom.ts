@@ -46,6 +46,39 @@ export function putAttribute(
 ): void {
     if (value === null) element.removeAttribute(name)
     else element.setAttribute(name, value)
+    // after the write, for the development checks (§7.5, §7.6)
+    if (DEV) {
+        noteOwnedWrite(element, name)
+        let written = lastAttributes.get(element)
+        if (written === undefined) {
+            written = new Map()
+            lastAttributes.set(element, written)
+        }
+        written.set(name, value)
+    }
+}
+
+/** Development only: layout's last applied writes, for the owned-write check (§7.6). */
+const lastStyles = new WeakMap<
+    Element,
+    Map<string, readonly [string, string]>
+>()
+const lastAttributes = new WeakMap<Element, Map<string, string | null>>()
+
+/** Layout's last applied value and priority of `property` on `element` (development). */
+export function lastStyleWrite(
+    element: Element,
+    property: string
+): readonly [string, string] | undefined {
+    return lastStyles.get(element)?.get(property)
+}
+
+/** Layout's last applied value of attribute `name` (`null`: removed), development. */
+export function lastAttributeWrite(
+    element: Element,
+    name: string
+): string | null | undefined {
+    return lastAttributes.get(element)?.get(name)
 }
 
 /** A CSS length as `px + pct · basis`. */
@@ -676,8 +709,19 @@ export function put(
 ): void {
     if (value === '') element.style.removeProperty(property)
     else element.style.setProperty(property, value, priority)
-    // after the write, for the uncaptured-change check (§7.5)
-    if (DEV) noteOwnedWrite(element, property)
+    // after the write, for the development checks (§7.5, §7.6)
+    if (DEV) {
+        noteOwnedWrite(element, property)
+        let written = lastStyles.get(element)
+        if (written === undefined) {
+            written = new Map()
+            lastStyles.set(element, written)
+        }
+        written.set(property, [
+            element.style.getPropertyValue(property),
+            element.style.getPropertyPriority(property),
+        ])
+    }
 }
 
 /** Owned declarations are important, so stylesheet rules cannot override them mid-run. */

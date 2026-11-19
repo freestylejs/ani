@@ -95,7 +95,7 @@ test('the registry has one row per AniDevWarningCode', () => {
             .matchAll(/'(ANI_DEV_[A-Z_]+)'/g),
     ].map((match) => match[1])
     assert.deepEqual(rows.map((row) => row.code).sort(), union.sort())
-    assert.equal(union.length, 30)
+    assert.equal(union.length, 31)
 })
 
 test('the production packages are built', () => {

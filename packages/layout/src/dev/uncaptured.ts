@@ -8,14 +8,16 @@
 import { ownedWritesOf } from '@freestylejs/ani-core/adapter'
 import { containsFlat } from '../dom'
 import type { DevScopeView } from './index'
+import { changedLonghands, expandLonghands } from './inline'
 import { type DevIO, describe, type LayoutBox } from './io'
+import type { OwnedWriteCheck } from './owned_write'
 
 const OPTIONS: MutationObserverInit = {
     childList: true,
     characterData: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ['class', 'style'],
+    attributeFilter: ['class', 'style', 'inert'],
     attributeOldValue: true,
 }
 
@@ -52,11 +54,6 @@ const paint = (longhand: string) =>
     PAINT.has(longhand) ||
     PAINT_PREFIX.some((prefix) => longhand.startsWith(prefix))
 
-const kebab = (key: string) =>
-    key.startsWith('--') || key.includes('-')
-        ? key
-        : key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
-
 /** What a set of records needs: a measurement, a silent re-baseline, or nothing. */
 interface Verdict {
     readonly authored: Set<Node>
@@ -71,24 +68,25 @@ export class UncapturedChangeCheck {
     private readonly baselines = new WeakMap<HTMLElement, LayoutBox>()
     /** Participants skipped as held: their next measurement is a baseline. */
     private readonly wasHeld = new WeakSet<HTMLElement>()
-    private scratch: CSSStyleDeclaration | null = null
-    private readonly longhands = new Map<string, readonly string[]>()
-
     constructor(
         private readonly view: DevScopeView,
-        private readonly io: DevIO
+        private readonly io: DevIO,
+        /** Consumes every batch first, covered ones included (§7.6). */
+        private readonly owned: OwnedWriteCheck
     ) {}
 
     /** A capture's read phase: what changed before it was uncovered. */
     captureRead(list: readonly { element: HTMLElement }[]): void {
         const records = this.observer?.takeRecords() ?? []
+        this.owned.records(records)
+        this.owned.verifyAll()
         if (records.length > 0) this.evaluate(records)
         this.syncParents(list)
     }
 
     /** A flush begins: changes since the capture are covered by it. */
     flushStart(): void {
-        this.observer?.takeRecords()
+        this.owned.records(this.observer?.takeRecords() ?? [])
     }
 
     /**
@@ -96,7 +94,8 @@ export class UncapturedChangeCheck {
      * through the same accessors as a later measurement.
      */
     flushRead(list: readonly { element: HTMLElement }[]): void {
-        this.observer?.takeRecords()
+        this.owned.records(this.observer?.takeRecords() ?? [])
+        this.owned.verifyAll()
         const memo = new Map<Element, readonly [number, number]>()
         for (const { element } of list)
             this.baselines.set(element, this.measure(element, memo))
@@ -136,6 +135,7 @@ export class UncapturedChangeCheck {
             this.observed.clear()
         }
         this.observer ??= new Observer((records) => {
+            this.owned.records(records)
             // a capture is open: it covers these changes
             if (this.view.captureOpen()) return
             this.evaluate(records)
@@ -217,6 +217,12 @@ export class UncapturedChangeCheck {
                     ? (target as Element)
                     : target.parentElement
             if (element && held.some((h) => containsFlat(h, element))) continue
+            // `inert` moves no box: only the owned-write check reads it
+            if (
+                record.type === 'attributes' &&
+                record.attributeName === 'inert'
+            )
+                continue
             if (
                 record.type === 'attributes' &&
                 record.attributeName === 'style'
@@ -231,7 +237,7 @@ export class UncapturedChangeCheck {
         for (const [target, old] of styles) {
             const root = this.rootOf(target)
             if (!root) continue
-            const changed = this.changedLonghands(old, target)
+            const changed = changedLonghands(old, target)
             if (changed.size === 0) continue
             const ani = this.ownedLonghands(target)
             let layout = false
@@ -262,64 +268,14 @@ export class UncapturedChangeCheck {
         return false
     }
 
-    private declaration(owner: Element): CSSStyleDeclaration {
-        this.scratch ??= owner.ownerDocument.createElement('div').style
-        return this.scratch
-    }
-
-    /** The longhands whose value or priority differs between two style texts. */
-    private changedLonghands(
-        old: string | null,
-        element: Element
-    ): Set<string> {
-        const parse = (text: string | null) => {
-            const scratch = this.declaration(element)
-            scratch.cssText = text ?? ''
-            const values = new Map<string, string>()
-            for (let i = 0; i < scratch.length; i++) {
-                const name = scratch.item(i)
-                values.set(
-                    name,
-                    `${scratch.getPropertyValue(name)}!${scratch.getPropertyPriority(name)}`
-                )
-            }
-            scratch.cssText = ''
-            return values
-        }
-        const before = parse(old)
-        const after = parse(element.getAttribute('style'))
-        const changed = new Set<string>()
-        for (const [name, value] of after)
-            if (before.get(name) !== value) changed.add(name)
-        for (const name of before.keys())
-            if (!after.has(name)) changed.add(name)
-        return changed
-    }
-
     /** The longhands Ani wrote on `element` whose records may be pending. */
     private ownedLonghands(element: Element): Set<string> {
         const written = ownedWritesOf(element)
         const longhands = new Set<string>()
         if (written === undefined) return longhands
         for (const key of written.keys())
-            for (const longhand of this.expand(key, element))
+            for (const longhand of expandLonghands(key, element))
                 longhands.add(longhand)
         return longhands
-    }
-
-    private expand(key: string, element: Element): readonly string[] {
-        const known = this.longhands.get(key)
-        if (known !== undefined) return known
-        const property = kebab(key)
-        const scratch = this.declaration(element)
-        // through `cssText` only: the scratch is detached, and no style API
-        // an author could instrument is called on the page's behalf
-        scratch.cssText = `${property}: initial`
-        const list: string[] = []
-        for (let i = 0; i < scratch.length; i++) list.push(scratch.item(i))
-        scratch.cssText = ''
-        const result = list.length > 0 ? list : [property]
-        this.longhands.set(key, result)
-        return result
     }
 }

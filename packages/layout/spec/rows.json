@@ -3132,22 +3132,48 @@
         "id": "§6.1-02",
         "section": "6.1",
         "quote": "**Engine-owned:** `transform`, the `opacity` of an element that is neither under presence nor in a",
-        "rows": [],
-        "note": "finding F-14: X-COMPOSE pins that layout never writes an engine-owned property"
+        "rows": [
+            {
+                "browser": "layout_ops:ONE_WRITER"
+            },
+            {
+                "browser": "layout_ops:X_COMPOSE"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "engine-owned properties are never reserved: transform, opacity, filter, custom properties"
+            }
+        ],
+        "fit": "direct"
     },
     {
         "id": "§6.1-03",
         "section": "6.1",
         "quote": "**Composition is multiplicative.** CSS composes `translate · rotate · scale · transform` (§3.2), so",
-        "rows": [],
-        "note": "finding F-14: X-COMPOSE: an engine transform plus layout's move on one element draws the product of the two maps"
+        "rows": [
+            {
+                "browser": "layout_ops:X_COMPOSE"
+            }
+        ],
+        "fit": "direct",
+        "mutation": ".trace/ani_final_dx/cd_evidence/x_compose.log:5"
     },
     {
         "id": "§6.1-04",
         "section": "6.1",
         "quote": "**One measured diagnostic.** A write of a layout-owned property that is not Ani's, on a",
-        "rows": [],
-        "note": "finding F-15: the check is specified in §7.6 and not implemented yet"
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "a foreign write of a reserved declaration is reported at its delivery, with no later capture"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "a foreign inert removal on a held crossfade follower is reported at delivery"
+            }
+        ],
+        "mutation": ".trace/ani_final_dx/cd_evidence/mut_owned.log:2",
+        "fit": "direct"
     },
     {
         "id": "§6.1-05",
@@ -4338,50 +4364,140 @@
         "id": "§7.6-01",
         "section": "7.6",
         "quote": "`ANI_DEV_LAYOUT_OWNED_WRITE` joins the catalogue of §7.5. It is printed once per participant when",
-        "rows": [],
-        "note": "finding F-15: the owned-write check is not implemented yet; its claim is limited to what is measured"
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "is printed once per participant"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "a foreign write of a reserved declaration is reported at its delivery, with no later capture"
+            }
+        ],
+        "mutation": ".trace/ani_final_dx/cd_evidence/mut_owned.log:2",
+        "fit": "direct"
     },
     {
         "id": "§7.6-02",
         "section": "7.6",
         "quote": "**Two measurements, no guess.** (1) *Records.* The observer of §7.5 delivers `style` and",
-        "rows": [],
-        "note": "finding F-15: rows: a foreign write found by a record, and one found only by verification on observer delivery without another capture or flush (layout writes the same property in the batch, the foreign value last)"
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "a foreign write of a reserved declaration is reported at its delivery, with no later capture"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "layout then foreign in one batch: the remaining difference is reported by verification"
+            }
+        ],
+        "mutation": ".trace/ani_final_dx/cd_evidence/mut_owned.log:13",
+        "fit": "direct"
     },
     {
         "id": "§7.6-03",
         "section": "7.6",
         "quote": "**Covered records are evaluated first.** At each capture and flush read phase the check takes the",
-        "rows": [],
-        "note": "finding F-15: rows: a style change between a capture and its flush warns at that flush; a foreign inert removal with no later capture warns from its record"
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "a covered foreign write between a capture and its flush is reported at that flush"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "a covered presence-opacity write is reported at the flush: only its record shows it"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "a foreign inert removal on a held crossfade follower is reported at delivery"
+            }
+        ],
+        "mutation": ".trace/ani_final_dx/cd_evidence/mut_owned.log:15",
+        "fit": "direct"
     },
     {
         "id": "§7.6-04",
         "section": "7.6",
         "quote": "**Cases.** A foreign `inert` removal on a held follower, with no capture after it, is reported",
-        "rows": [],
-        "note": "finding F-15: rows: foreign inert removal, covered change, foreign-then-layout (no warning), layout-then-foreign (warning), Ani-only batch and unchanged re-render including a same-value inert record (no warning)"
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "a foreign inert removal on a held crossfade follower is reported at delivery"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "foreign then layout in one batch: layout restores its value, no warning"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "layout then foreign in one batch: the remaining difference is reported by verification"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "Ani-only batches and an unchanged re-render are silent"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "a same-value inert record is silent"
+            }
+        ],
+        "mutation": ".trace/ani_final_dx/cd_evidence/mut_owned.log:18",
+        "fit": "direct"
     },
     {
         "id": "§7.6-05",
         "section": "7.6",
         "quote": "**Held elements are included.** A hold owns the drawn origin (§5.10), and a foreign write of a",
-        "rows": [],
-        "note": "finding F-15: needs a row on a held participant"
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "a held participant is included"
+            }
+        ],
+        "mutation": ".trace/ani_final_dx/cd_evidence/mut_owned.log:2",
+        "fit": "direct"
     },
     {
         "id": "§7.6-06",
         "section": "7.6",
         "quote": "**Cost.** The check reads inline declarations and attributes only, never layout, and counts",
-        "rows": [],
-        "note": "finding F-15: needs a stats-equality row and the dev sentinel"
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "counts nothing in stats"
+            }
+        ],
+        "mutation": ".trace/ani_final_dx/cd_evidence/mut_owned.log:2",
+        "fit": "direct"
     },
     {
         "id": "§7.6-07",
         "section": "7.6",
         "quote": "**Active writer and conditional reservations.** The active writer of `translate`, `scale`,",
-        "rows": [],
-        "note": "finding F-15: rows: presence-only opacity written by Ani never warns; overflow-anchor checked only while the S2 fallback writes it; border-radius only while radius is on"
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "presence-only opacity: Ani writes are silent, a foreign write is reported by the record"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "presence opacity is reserved only on a live track: settled, it is the author’s"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "a corner radius is reserved only while radius is on"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "engine-owned properties are never reserved: transform, opacity, filter, custom properties"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/owned_write.test.ts",
+                "name": "a reservation ends with the track: after the settle a write is the author’s own"
+            }
+        ],
+        "mutation": ".trace/ani_final_dx/cd_evidence/mut_owned.log:28",
+        "fit": "direct"
     },
     {
         "id": "§8-01",

@@ -78,6 +78,6 @@ describe('development warning catalogue: core registry rows', () => {
             'ANI_DEV_CONFLICTING_WRITERS',
             'ANI_DEV_DISPOSED_USE',
         ])
-        expect(unionCodes()).toHaveLength(30)
+        expect(unionCodes()).toHaveLength(31)
     })
 })
