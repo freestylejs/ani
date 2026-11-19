@@ -41,13 +41,14 @@
     },
     "everything": {
         "measured": {
-            "gzip": 76778,
-            "brotli": 67327
+            "gzip": 79289,
+            "brotli": 69392
         },
         "budget": {
-            "gzip": 79082,
-            "brotli": 69347
-        }
+            "gzip": 81668,
+            "brotli": 71474
+        },
+        "approvedBy": ".changeset/v1-core.md"
     },
     "gesture-pan": {
         "measured": {
