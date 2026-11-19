@@ -228,7 +228,7 @@ interface PresenceMotion<G extends GroupableRecord> { readonly present: G; reado
 *interface* · `import type { PresenceOptions } from '@freestylejs/ani-layout'`
 
 ```text
-interface PresenceOptions { readonly clock?: AnimationClockInterface; readonly reducedMotion?: ReducedMotionPolicy; readonly resolver?: Resolver<Record<string, number>>; readonly maxExit?: number; }
+interface PresenceOptions { readonly clock?: AnimationClockInterface | undefined; readonly reducedMotion?: ReducedMotionPolicy; readonly resolver?: Resolver<Record<string, number>>; readonly maxExit?: number; }
 ```
 
 ## `retimeViewTransition`

@@ -25,7 +25,7 @@ type PresenceExitResult = 'exited' | 'timeout' | 'interrupted' | 'disposed';
 interface PresenceHandle { readonly phase: 'present' | 'entering' | 'exiting' | 'exited'; enter(): Promise<RunResult>; exit(): Promise<PresenceExitResult>; dispose(): void; readonly disposed: boolean; }
 type PresenceKey = string | number;
 interface PresenceMotion<G extends GroupableRecord> { readonly present: G; readonly exit: AnimationNode<G>; readonly enter?: AnimationNode<G>; readonly initial?: G; }
-interface PresenceOptions { readonly clock?: AnimationClockInterface; readonly reducedMotion?: ReducedMotionPolicy; readonly resolver?: Resolver<Record<string, number>>; readonly maxExit?: number; }
+interface PresenceOptions { readonly clock?: AnimationClockInterface | undefined; readonly reducedMotion?: ReducedMotionPolicy; readonly resolver?: Resolver<Record<string, number>>; readonly maxExit?: number; }
 function retimeViewTransition(motion: ViewTransitionMotion, names?: readonly string[] | undefined): number
 function shareElement(element: HTMLElement, id: string): () => void
 type SnapReason = 'culled' | 'capped' | 'unsupported' | 'stale' | 'reduced' | 'disabled' | 'failed';

@@ -255,9 +255,10 @@ export interface PresenceOptions {
     /**
      * Drives the motion and exit watchdog (§9.6). Defaults to `defaultClock`
      * for `createPresence`, or the enclosing group's clock then `defaultClock`
-     * for React `usePresence`.
+     * for React `usePresence`. `undefined` is not given, so an optional clock
+     * is forwarded as is (also under `exactOptionalPropertyTypes`).
      */
-    readonly clock?: AnimationClockInterface
+    readonly clock?: AnimationClockInterface | undefined
     readonly reducedMotion?: ReducedMotionPolicy
     readonly resolver?: Resolver<Record<string, number>>
     /**
