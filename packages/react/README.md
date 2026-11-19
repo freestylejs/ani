@@ -301,14 +301,14 @@ warnings itself.
 import { useRef } from 'react'
 import { useLongPress, usePan } from '@freestylejs/ani-react/gesture'
 
-function Thumb({ thumb }: { thumb: { x: number } }) {
+function Thumb({ thumb, openMenu }: { thumb: { x: number }; openMenu: () => void }) {
     const start = useRef(0)
     const pan = usePan({
         axis: 'x',
         onBegin: () => (start.current = thumb.x),
         onChange: (event) => place(start.current + event.travel.x), // no step at onBegin
     })
-    const menu = useLongPress({ duration: 0.4, onBegin: open }) // seconds
+    const menu = useLongPress({ duration: 0.4, onBegin: openMenu }) // seconds
     return (
         <div
             ref={(element) => {

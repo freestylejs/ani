@@ -104,7 +104,7 @@ The **Codemod** column says what `ani-codemod` does:
 | Node classes as values (`SegmentNode`, `SequenceNode`, ...) | removed; the types remain, build nodes with `a.ani`, `a.sequence`, ... | no |
 | `dynamicSpring` instance methods `init()` and `reset()` | removed; the spring state lives in the timeline | no |
 | `EventManager`, `calculateSegmentState`, `PlanRuntime`, `TimelineBase` | removed | no |
-| `applyStyleSheet(element, style)` | `timeline.bind(element)` (`createStyleSheet` stays for server rendering) | no |
+| `applyStyleSheet(element, style)` | `timeline.bind(element)` (`createStyleSheet` stays for server rendering, from `@freestylejs/ani-core/adapter`) | no |
 | Binding `events` and `cleanupEvents` options | your framework's event handlers | no |
 | Event handler context `ctx.play(...)`, `ctx.current` | `timeline.play(...)`, `timeline.value` | no |
 | React `useAniRef(ref, { timeline, ... })` returning a controller | `useAniRef(timeline, options)` returning `{ ref, style }` | no |
@@ -286,7 +286,7 @@ timeline.dispose()
 
 ### Writing styles
 
-`applyStyleSheet(element, style)` is removed. `timeline.bind(element)` writes the value in the commit phase, only for declarations that changed. `createStyleSheet(values, resolver?)` stays for the first server-rendered paint.
+`applyStyleSheet(element, style)` is removed. `timeline.bind(element)` writes the value in the commit phase, only for declarations that changed. `createStyleSheet(values, resolver?)` stays for the first server-rendered paint, now imported from `@freestylejs/ani-core/adapter`.
 
 ---
 

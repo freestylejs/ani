@@ -612,10 +612,16 @@ With the default `'raf'` engine, layout and the other style writers own separate
 | `translate`, `scale` | Layout | Your own values, inline or from a stylesheet (Tailwind `translate-x-2`, `hover:scale-105`), are kept: layout composes its motion with them during a run and restores them exactly at the end. A change of them during a run applies when the run ends. |
 | `transform` | Presence and Ani timelines | Never written by layout. Presence enters and exits, `useAniRef` and other Ani animations write here. |
 | `transform-origin` | You | Read once per change. A size animation scales around it. |
-| `opacity` | Presence and you | Layout writes it only for a `layoutId` crossfade pair. |
+| `opacity` | Layout for a crossfade pair, presence for a presence element, you for any other element | Layout writes it only for a `layoutId` crossfade pair; presence writes the `opacity` of a presence element. Your engine writes neither on those elements. |
+| `filter`, `clip-path`, custom properties | You | Never written by layout; they compose with its pose. |
+| `overflow-anchor` | Layout, only while its scroll fallback needs it | Saved and restored with the run. |
 | `border-radius` | Layout when `radius` is on | Restored at the end of the run. |
 | the `inert` attribute | Layout, only on an exiting crossfade follower | Saved when the crossfade starts (present or absent, and its value) and restored byte for byte on reversal, unmount, abort and dispose. Never set when focus is inside the follower. |
 | `rotate`, skew | You | An element with them, or under a non-participant ancestor that rotates, skews or scales, jumps with `'unsupported'`. |
+
+The two sides compose multiplicatively: CSS applies `translate`, `rotate`, `scale`, then `transform`, so your axis-aligned `transform` sits inside layout's pose and is never converted by layout. There is no call that hands an element between layout and an engine; input crosses through [`take`, `move`, `release` and `cancel`](#direct-manipulation).
+
+In development, a write of a layout-owned property by code that is not Ani, on a participant whose track is live, warns `ANI_DEV_LAYOUT_OWNED_WRITE` once per participant. The check reports what it measures: a foreign write that Ani's own write of the same property overwrote in the same batch leaves nothing to report. To move a participant by hand, [`take`](#direct-manipulation) it and `move` the hold instead of writing `translate`.
 
 **CSS transitions.** A CSS transition on `translate`, `scale` or `all` would animate layout's own writes, so the element jumps with `'unsupported'` and a development warning. Tailwind's `transition` and `transition-all` include them; use `transition-colors`, `transition-opacity` or a `transition-property` list without them. A running CSS animation of `translate` or `scale` jumps the same way.
 
@@ -895,7 +901,7 @@ interface LayoutDiagnostic {
 }
 ```
 
-Development warnings use one coded channel: `[ANI_DEV_…] message <docs url>`, printed once per (code, element), or per handle, group or document for a warning that concerns no single element. Each code has an entry in the [error reference](/en/docs/errors). Production builds print nothing to the console; the diagnostics stream above is the production channel. The development checks (an uncaptured layout change, a non-translating ancestor transform, a viewport-fixed descendant inside a participant) read outside `stats`, so production read counts are unchanged.
+Development warnings use one coded channel: `[ANI_DEV_…] message <docs url>`, printed once per (code, element), or per handle, group or document for a warning that concerns no single element. Each code has an entry in the [error reference](/en/docs/errors). Production builds print nothing to the console; the diagnostics stream above is the production channel. The development checks (an uncaptured layout change, a foreign write of an owned property, a non-translating ancestor transform, a viewport-fixed descendant inside a participant) read outside `stats`, so production read counts are unchanged.
 
 A flush and every frame callback run inside one transactional boundary. On an internal exception the engine restores every owned declaration and the crossfade follower's `inert` byte-identically, cancels browser animations, clears pending writes, invalidates holds, releases presence holds, disarms the frame marker and listeners, stops the clock subscription, resolves every affected report `'failed'` and emits `internal-error` with action `'abort'`. A failed report lists only the participants the transaction touched and the affected run nodes; the style and `inert` restore remains conservative for the whole scope. `flush()` never rejects.
 

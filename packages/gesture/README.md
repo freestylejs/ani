@@ -70,6 +70,8 @@ it is `{ x: 0, y: 0 }` at `onBegin` and the finger's displacement since the Pan 
 the object never steps by the slop.
 
 ```ts
+import { Pan } from '@freestylejs/ani-gesture'
+
 let start = 0 // the thumb's position at onBegin
 const slider = new Pan({
     axis: 'x',
@@ -160,6 +162,8 @@ join. Before `began`, a lift leaves fewer than two fingers and fails with `'poin
 `touch-action: none`. Combine them, or a Pan with either, through `simultaneousWith`:
 
 ```ts
+import { Pinch, Rotation } from '@freestylejs/ani-gesture'
+
 const pinch = new Pinch({ onChange: (e) => zoomAbout(e.focal, baseScale * e.zoom) })
 const rotate = new Rotation({ simultaneousWith: [pinch], onChange: (e) => turnTo(baseAngle + e.turn) })
 ```
@@ -238,14 +242,17 @@ gesture ends (it can change at any time), keep following the finger as usual, an
 coast with the landing:
 
 ```ts
+import { Pan, snapTarget } from '@freestylejs/ani-gesture'
+
+const home = 0 // the card's resting x
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const points = [0, 300, 600]
 
 const pan = new Pan({
     axis: 'x',
-    onChange: (event) => place(origin + event.travel.x), // direct: unchanged
+    onChange: (event) => place(home + event.travel.x), // direct: unchanged
     onEnd(event) {
-        const here = origin + event.travel.x
+        const here = home + event.travel.x
         if (reduced()) place(snapTarget(here, 0, points)) // no coast: the nearest point, at once
         else coastTo(snapTarget(here, event.velocity.x, points), event.velocity.x)
     },
@@ -334,12 +341,13 @@ LongPress on manual time.
 
 ```ts
 import { createManualClock } from '@freestylejs/ani-core/testing'
+import { LongPress } from '@freestylejs/ani-gesture'
 import { Finger, stubPointerCapture } from '@freestylejs/ani-gesture/testing'
 
 const manual = createManualClock()
 const restore = stubPointerCapture()
 const finger = new Finger({ kind: 'touch', clock: { now: () => manual.now } })
-const longPress = new LongPress({ duration: 0.5, timers: manual.timers, onBegin: open })
+const longPress = new LongPress({ duration: 0.5, timers: manual.timers, onBegin: openMenu })
 longPress.attach(card)
 finger.down(card, 10, 10)
 manual.advance(500) // the hold fires: 0.5 s on the manual clock, no fake global timers

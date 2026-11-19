@@ -22,7 +22,7 @@ A key feature of this API is its **end-to-end type safety**. The entire animatio
 
 ### Example
 
-```typescript
+```typescript live
 import * as a from "@freestylejs/ani-core";
 
 // 1. Define the animation structure.
@@ -63,7 +63,9 @@ The `rafTimeline.play()` method accepts a configuration object that allows you t
 -   `delay`: An initial delay in **seconds** before the animation starts (finite and `>= 0`: a number out of range makes `play()` throw a `RangeError`, a value that is not a number a `TypeError`). It equals a `delay` node of the same length in front of the tree.
 -   `velocity`: Initial per-property velocity (units per second) that seeds dynamic springs.
 
-```typescript
+```typescript live
+import * as a from '@freestylejs/ani-core'
+
 // 1. Define the structure. G is inferred as { y: number }.
 const recoverAnimation = a.sequence([
   a.ani({ to: { y: -15 }, duration: 0.3 }), // Overshoot stage
@@ -95,7 +97,7 @@ myTimeline.play({
 -   `value` is a frozen snapshot (or `null`); `velocity` is the per-property velocity (zeros unless `PLAYING`, `null` before the first advanced frame).
 -   `play()` takes the config only (`interrupt` is a config key; the style mapping is `bind(target, { resolver })`). An extra argument throws a `TypeError` before anything changes.
 -   The clock runs each frame in phases. `update` only computes; bound styles are written and `onUpdate` callbacks run in the **commit** phase, after every timeline on the clock has computed. A frame notifies **once**: the frame a run ends notifies once with `ENDED` and the final value, and a frame that wraps a repeat notifies once with the post-wrap value. `play()`, `seek()` and `reset()` still notify synchronously.
--   `bind(target, [{ resolver }])` writes the value to `target.style` (via `createStyleSheet`; `resolver` maps the animated values to style declarations) before the listeners of the same notification run, and only the declarations that changed since that binding's previous write. A timeline that already has a value writes it immediately. An invalid `target` (not an element or an object with a `style` object) throws a `TypeError` synchronously. The returned function unbinds (idempotent, styles are kept). Positional (array) values cannot be styled: the first write reports a `TypeError` asynchronously and drops the binding. A failing write is isolated per binding and reported asynchronously.
+-   `bind(target, [{ resolver }])` writes the value to `target.style` (via `createStyleSheet` of `@freestylejs/ani-core/adapter`; `resolver` maps the animated values to style declarations) before the listeners of the same notification run, and only the declarations that changed since that binding's previous write. A timeline that already has a value writes it immediately. An invalid `target` (not an element or an object with a `style` object) throws a `TypeError` synchronously. The returned function unbinds (idempotent, styles are kept). Positional (array) values cannot be styled: the first write reports a `TypeError` asynchronously and drops the binding. A failing write is isolated per binding and reported asynchronously.
 -   All `onUpdate` callbacks of one notification receive the **same** `state` object (read-only). Errors thrown by callbacks are rethrown asynchronously and do not affect other callbacks.
 -   Same-property overlap: the most recently started segment produces the value; segments that start at one instant are ordered by declaration, and the later one wins. Times within 1e-9 s of each other are **one instant**: sums taken in different orders (a loop's `i * period`, a sequence's durations added one by one) leave the same instant a few ulps apart, and the plan stores one value per instant. A zero-length segment applies at its start time, so a time sampled at that instant shows its value. Each segment's `from` is the value at its start. `rafTimeline` and `waapiTimeline` follow the same rule.
 -   Per-frame cost depends on the number of animated properties, not on the number of segments.
@@ -104,8 +106,10 @@ myTimeline.play({
 
 `drive(progress, config)` makes the time follow an external progress value (scroll position, a scrubbed gesture) instead of the clock. It starts a run from `config.from` (`keyframes` and `durations` are honored; `repeat`, `delay` and `velocity` are ignored) and replaces the current run, so a pending `play()` promise resolves `'interrupted'`.
 
-```ts
-const reveal = rafTimeline(a.ani({ to: { opacity: 1, translateY: 0 }, duration: 1 }))
+```ts live
+import * as a from '@freestylejs/ani-core'
+
+const reveal = a.rafTimeline(a.ani({ to: { opacity: 1, translateY: 0 }, duration: 1 }))
 reveal.bind(hero)
 const stop = reveal.drive(() => Math.min(1, window.scrollY / 400), { from: { opacity: 0, translateY: 40 } })
 ```
@@ -146,7 +150,7 @@ const stop = reveal.drive(() => Math.min(1, window.scrollY / 400), { from: { opa
 | `status` | `'IDLE' \| 'PLAYING' \| 'PAUSED' \| 'ENDED'`. |
 | `duration` | Total duration (seconds) of the current plan. |
 
-`isRafTimeline(value)` is a type guard that is `true` for a timeline made by `rafTimeline` and for the facade returned by `createTimelineController`.
+`isRafTimeline(value)` is a type guard that is `true` for a timeline made by `rafTimeline` and for the facade returned by `createTimelineController` (`@freestylejs/ani-core/adapter`).
 
 #### Type Definitions
 
@@ -216,6 +220,8 @@ N elements animated with N `rafTimeline`s cost N subscriptions, N plan compilati
 ### Example
 
 ```typescript
+import * as a from '@freestylejs/ani-core'
+
 const cards = a.rafGroup(a.ani({ to: { opacity: 1, translateY: 0 }, duration: 0.35 }), {
     stagger: (i) => Math.min(i, 20) * 0.03,
 })
@@ -264,6 +270,8 @@ Each key is a closed-form spring channel on the follower's own time (core ARCHIT
 ### Example
 
 ```typescript
+import * as a from '@freestylejs/ani-core'
+
 const scroll = a.follow({ y: 0 })
 scroll.bind(list, { resolver: { y: (v) => ({ key: 'transform', value: `translateY(${-v}px)` }) } })
 
@@ -346,6 +354,8 @@ class SheetEngine extends FrameEngine {
 ### API Reference
 
 ```typescript
+import type { Animatable, Clock, Spring, SpringOptions, Timers } from '@freestylejs/ani-core'
+
 function channel(initial: number, tolerance?: ChannelTolerance): Channel;
 const JUMP: ChannelMotion;
 type ChannelMotion =
@@ -369,6 +379,8 @@ abstract class FrameEngine implements Animatable {
   readonly disposed: boolean;
   readonly now: number;          // seconds, engine time
   readonly timers: Timers;       // milliseconds, on engine time
+  update(dt: number): void;      // the clock's frame callbacks (Animatable)
+  commit(): void;
   dispose(): void;
   protected readonly reduced: boolean;
   protected motion(m: ChannelMotion): ChannelMotion;
@@ -620,7 +632,7 @@ function ani<G extends Groupable>(
 
 ### Example
 
-```typescript
+```typescript live
 import * as a from "@freestylejs/ani-core";
 
 // 1. Define an animation that fades in, waits, and then moves.
@@ -666,7 +678,7 @@ interface DelayOptions {
 function delay(
   duration: number,
   options?: DelayOptions
-): SegmentNode<PreserveRecord>;
+): SegmentNode<Record<string, any>>;
 ```
 
 ### Related Components
@@ -681,7 +693,7 @@ function delay(
 
 ### Example
 
-```typescript
+```typescript live
 import * as a from "@freestylejs/ani-core";
 
 // 1. Define two separate animation segments.
@@ -892,7 +904,7 @@ function stagger<const Children extends readonly AnimationNode<Groupable>[]>(
 
 ### Example
 
-```typescript
+```typescript live
 import * as a from "@freestylejs/ani-core";
 
 // 1. Define an animation that pulses an element's scale.
@@ -1014,9 +1026,9 @@ The standard CSS easing curves as `bezier` presets.
 
 The physical spring of [`physics`](#physics) as a timing (core ARCHITECTURE C-7.1). `spring` is `{ duration, bounce? }` (perceptual duration in seconds, bounce in (−1, 1), default 0) or a `physics.spring(...)`.
 
--   **Real time, closed form.** The segment moves on `physics.spring` from its start: the value at a time is exact, independent of the frame rate, and the same after any `seek`. The RAF and WAAPI engines draw the same values.
--   **Velocity.** Playing over a running animation keeps its velocity; `play({ velocity })` seeds it.
--   **Ends when settled** (the displacement within `tolerance.position` and the speed within `tolerance.speed`, `1e-3` each by default, in the values' units) **or at the segment `duration`**, whichever comes first, and lands on `to`. The segment's `duration` is a cap, not a stretch; a timeline made only of springs may end before its nominal duration.
+-   **Real time, closed form.** The segment moves on `physics.spring` from its start: the value at a time is exact, independent of the frame rate, and the same after any `seek`. The WAAPI compiler samples the same evaluation every 1/60 s and at every plan instant (each keyframe equals the RAF value at its time to 1e-9) and the browser interpolates linearly between samples.
+-   **Velocity.** In the RAF engine, playing over a running spring keeps its velocity and `play({ velocity })` seeds it. A WAAPI run starts from rest: it keeps the position only across an interruption.
+-   **Ends at the first of two times and lands on `to` there.** The exact settle time `spring.settleTime(from − to, v₀, tolerance)` (the displacement within `tolerance.position` and the speed within `tolerance.speed`, `1e-3` each by default, in the values' units): the landing is a step of at most the tolerance. Or the segment `duration`, a hard cap: the landing is a jump of whatever the spring had left, in both engines. Choose a `duration` at or above the settle time for a landing within the tolerance. The segment's `duration` is a cap, not a stretch; a timeline made only of springs may end before its nominal duration.
 -   **State lives in the timeline** (per segment and property), so one instance can be shared.
 -   Invalid input throws: a number out of range is a `RangeError`, a value that is not a number a `TypeError` (code `ANI_INVALID_CONFIG`); the removed `{ m, k, c }` form is a `TypeError` (code `ANI_REMOVED_API`).
 -   Coming from SwiftUI's `.spring(response:dampingFraction:)`: `duration = response`, `bounce = 1 − ζ` for `ζ ≤ 1` and `1/ζ − 1` for `ζ > 1`.
@@ -1024,13 +1036,23 @@ The physical spring of [`physics`](#physics) as a timing (core ARCHITECTURE C-7.
 ### API Reference
 
 ```typescript
-const a = {
-  // ...
-  timing: {
-    linear: () => LinearTimingFunction;
-    bezier: (opt: BezierTimingFunctionOpt) => BezierTimingFunction;
-    spring: (spring: SpringOptions | Spring, options?: SpringTimingOptions) => SpringTimingFunction;
-  }
+import type {
+  BezierTimingFunction,
+  LinearTimingFunction,
+  Spring,
+  SpringOptions,
+  SpringTimingFunction,
+} from '@freestylejs/ani-core'
+
+// `a.timing`
+const timing: {
+  linear: () => LinearTimingFunction;
+  bezier: (opt: BezierTimingFunctionOpt) => BezierTimingFunction;
+  spring: (spring: SpringOptions | Spring, options?: SpringTimingOptions) => SpringTimingFunction;
+  ease: () => BezierTimingFunction;
+  easeIn: () => BezierTimingFunction;
+  easeOut: () => BezierTimingFunction;
+  easeInOut: () => BezierTimingFunction;
 }
 
 interface BezierTimingFunctionOpt {
@@ -1134,10 +1156,28 @@ The controller owns its timelines: call `dispose()` when the owner goes away.
 #### Type Definitions
 
 ```typescript
+import type {
+    AniGroup,
+    AnimationClockInterface,
+    AnimationStateShape,
+    BindOptions,
+    ExtractAnimationNode,
+    GetTimeline,
+    RafTimelineConfig,
+    ReducedMotionPolicy,
+    RunResult,
+    TimelineStatus,
+} from '@freestylejs/ani-core'
+
+// The value of a machine: the group its animation nodes share
+type StateValue<AnimationStates extends AnimationStateShape> = AniGroup<
+    ExtractAnimationNode<AnimationStates[keyof AnimationStates]>
+>;
+
 // Configuration object
 type StateProps<AnimationStates extends AnimationStateShape> = {
     initial: keyof AnimationStates;
-    initialValue: AniGroup<ExtractAnimationNode<AnimationStates[keyof AnimationStates]>>;
+    initialValue: StateValue<AnimationStates>;
     states: AnimationStates;
     clock?: AnimationClockInterface;
     reducedMotion?: ReducedMotionPolicy;
@@ -1153,9 +1193,9 @@ interface StateController<AnimationStates extends AnimationStateShape> {
         >>
     ): Promise<RunResult>;
     state: () => keyof AnimationStates;
-    readonly value: AniGroup<ExtractAnimationNode<AnimationStates[keyof AnimationStates]>>;
+    readonly value: StateValue<AnimationStates>;
     bind(target: { style: CSSStyleDeclaration } | HTMLElement, options?: BindOptions): () => void;
-    onUpdate(callback: (frame: { state: AniGroup<...>; status: TimelineStatus }) => void): () => void;
+    onUpdate(callback: (frame: { state: StateValue<AnimationStates>; status: TimelineStatus }) => void): () => void;
     onTransition(
         callback: (state: keyof AnimationStates, timeline: GetTimeline<AnimationStates>) => void
     ): () => void;
@@ -1185,17 +1225,17 @@ import * as a from "@freestylejs/ani-core";
 import { createClock } from "@freestylejs/ani-core";
 
 let now = 0;
-let pending: ((t: number) => void) | null = null;
+const frames: Array<(t: number) => void> = [];
 const clock = createClock({
-  requestFrame: (cb) => { pending = cb; return 1; },
-  cancelFrame: () => { pending = null; },
+  requestFrame: (cb) => frames.push(cb),
+  cancelFrame: () => { frames.length = 0; },
   now: () => now,
 });
 
 const timeline = a.rafTimeline(a.ani({ to: { x: 100 }, duration: 1 }), { clock });
 timeline.play({ from: { x: 0 } });
 now += 100;
-pending?.(now); // one frame
+frames.shift()?.(now); // one frame
 ```
 
 ### Usage & Concepts
@@ -1285,6 +1325,8 @@ The clock owns the preference (`createClock({ reducedMotion })`, read-only `cloc
 ```typescript
 import * as a from "@freestylejs/ani-core";
 
+const node = a.ani({ to: { x: 100 }, duration: 1 });
+
 const t = a.rafTimeline(node); // 'jump' (default)
 const capped = a.rafTimeline(node, { reducedMotion: { maxDuration: 0.2 } });
 const essential = a.rafTimeline(node, { reducedMotion: "ignore" });
@@ -1320,9 +1362,10 @@ const essential = a.rafTimeline(node, { reducedMotion: "ignore" });
 The engine animates numbers only. A **codec** turns a display value into a number vector (to animate) and back (to display). Codecs live in their own entry point that the engine never imports; the root entry does not export them.
 
 ```typescript
+import * as a from '@freestylejs/ani-core'
 import { color } from '@freestylejs/ani-core/values'
 
-const tint = rafTimeline(a.ani({ to: color.encode('#ff3366'), duration: 0.4 }))
+const tint = a.rafTimeline(a.ani({ to: color.encode('#ff3366'), duration: 0.4 }))
 tint.onUpdate(({ state }) => { swatch.style.backgroundColor = color.decode(state) })
 tint.play({ from: color.encode('rgb(51 85 255)') })
 ```
@@ -1349,6 +1392,11 @@ Decoded numbers have at most 4 decimals. Invalid input (and a vector of the wron
 
 ```typescript
 import { createStyleSheet, createTimelineController } from "@freestylejs/ani-core/adapter";
+```
+
+```typescript
+import type { Groupable, RafTimeline, RafTimelineConfig, Resolver } from '@freestylejs/ani-core'
+
 function createStyleSheet(values: Record<string, number>, resolver?: Resolver<Record<string, number>>): Record<string, any>;
 function createTimelineController<G extends Groupable>(
   getTimeline: () => RafTimeline<G>,

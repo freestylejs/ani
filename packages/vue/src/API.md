@@ -94,6 +94,8 @@ Returns `readonly [value, controller]`: a `Ref<AniGroup<G>>` and the timeline co
 > **A function ref and an initial style that bind an element to a timeline.**
 
 ```ts
+import type { ComponentPublicInstance, ComputedRef, Ref, StyleValue } from 'vue'
+
 function useAniRef<G>(
   timeline: RafTimeline<G> | Ref<RafTimeline<G>>,
   options?: { initialValue?: AniGroup<G>; resolver?: Resolver<Record<string, number>> }
@@ -133,6 +135,8 @@ const { ref, style } = useAniRef(timeline, { initialValue: { translateX: 0 } });
 > **Function refs that bind a list of elements to one group, one ref per index.**
 
 ```ts
+import type { ComponentPublicInstance, ComputedRef, Ref, StyleValue } from 'vue'
+
 function useAniGroup<G>(
   group: RafGroup<G> | Ref<RafGroup<G>>,
   options?: { initialValue?: AniGroup<G>; resolver?: Resolver<Record<string, number>> }
@@ -159,6 +163,8 @@ function useAniGroup<G>(
 > **A composable for managing and transitioning between multiple animation states.**
 
 ```ts
+import type { ComponentPublicInstance, ComputedRef, Ref, StyleValue } from 'vue'
+
 function useAniStates<const S extends AnimationStateShape>(
   config: StateProps<S> & { resolver?: Resolver<Record<string, number>> }
 ): {
@@ -210,6 +216,8 @@ const { ref, style, state, transitionTo } = useAniStates({
 > **A spring follower bound to an element, disposed with the component.**
 
 ```ts
+import type { ComponentPublicInstance, ComputedRef, StyleValue } from 'vue'
+
 function useFollow<G extends Record<string, number>>(
   initial: G,
   options?: FollowOptions & { resolver?: Resolver<Record<string, number>> }

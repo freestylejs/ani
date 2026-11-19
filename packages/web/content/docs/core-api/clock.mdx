@@ -58,7 +58,7 @@ defaultClock.size;                           // number of timelines currently dr
 
 A subscriber implements `update` and may add `read` and `commit`. The rule: **read in `read`, compute in `update`, write in `commit`.**
 
-```typescript
+```typescript live
 import { defaultClock } from "@freestylejs/ani-core";
 
 defaultClock.subscribe({

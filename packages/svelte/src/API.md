@@ -39,6 +39,10 @@ These Svelte utilities integrate the `@freestylejs/ani-core` animation engine wi
 
 ```svelte
 <script>
+  import * as a from '@freestylejs/ani-core';
+  import { useAni } from '@freestylejs/ani-svelte';
+
+  const myTimeline = a.rafTimeline(a.ani({ to: { count: 100 }, duration: 5 }));
   const [value, timeline] = useAni(myTimeline, { count: 0 });
 </script>
 
@@ -64,6 +68,12 @@ Returns `readonly [Readable<AniGroup<G>>, RafTimeline<G>]`.
 
 ```svelte
 <script>
+  import * as a from '@freestylejs/ani-core';
+  import { useAniRef, useTimeline } from '@freestylejs/ani-svelte';
+
+  const timeline = useTimeline(() =>
+    a.rafTimeline(a.ani({ to: { translateX: 100, opacity: 1 }, duration: 1 }))
+  );
   const { action, style } = useAniRef(timeline, {
     initialValue: { translateX: 0, opacity: 0 },
   });
@@ -93,7 +103,12 @@ Returns `{ action: Action<HTMLElement>, style: string | undefined }`.
 
 ```svelte
 <script>
-  const group = useTimeline(() => rafGroup(node, { stagger: 0.1 }));
+  import * as a from '@freestylejs/ani-core';
+  import { useAniGroup, useTimeline } from '@freestylejs/ani-svelte';
+
+  const items = ['a', 'b', 'c'];
+  const node = a.ani({ to: { opacity: 1 }, duration: 0.3 });
+  const group = useTimeline(() => a.rafGroup(node, { stagger: 0.1 }));
   const { action, style } = useAniGroup(group, { initialValue: { opacity: 0 } });
 </script>
 
@@ -122,6 +137,9 @@ Returns `{ action: Action<HTMLElement, number>, style: string | undefined }`.
 
 ```svelte
 <script>
+  import * as a from '@freestylejs/ani-core';
+  import { useAniStates } from '@freestylejs/ani-svelte';
+
   const { action, style, state, transitionTo } = useAniStates({
     initial: 'idle',
     initialValue: { scale: 1 },
@@ -155,6 +173,8 @@ Returns `{ action, style, state, transitionTo, machine }`.
 
 ```svelte
 <script>
+  import { useFollow } from '@freestylejs/ani-svelte';
+
   const { action, style, follower } = useFollow({ translateX: 0, translateY: 0 });
 </script>
 
@@ -169,7 +189,8 @@ Returns `{ action, style, state, transitionTo, machine }`.
 | Name | Type | Description |
 | :--- | :--- | :--- |
 | `initial` | `G extends Record<string, number>` | Initial value; its keys are fixed. |
-| `options.spring` | `{ m, k, c, tolerance? }` | (Optional) Spring constants. |
+| `options.spring` | `{ duration, bounce? } \| Spring` | (Optional) The follower's spring (default `{ duration: 0.5, bounce: 0 }`). |
+| `options.tolerance` | `{ position?, speed? }` | (Optional) When a key counts as settled, in the key's units (default `1e-3` each). |
 | `options.clock` | `AnimationClockInterface` | (Optional) Clock that drives the follower. |
 | `options.resolver` | `Resolver<Record<string, number>>` | (Optional) Maps values to style declarations. |
 

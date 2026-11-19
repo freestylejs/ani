@@ -9,7 +9,7 @@ The `rafTimeline` is the execution engine for any animation you create. It takes
 
 ### Example
 
-```typescript
+```typescript live
 import * as a from "@freestylejs/ani-core";
 
 // 1. Define the animation structure.
@@ -138,7 +138,7 @@ An invalid config still throws synchronously before anything changes; no promise
 
 `drive(progress, config)` makes the time follow an external progress value (scroll position, a scrubbed gesture) instead of the clock. It starts a run from `config.from` (`keyframes` and `durations` are honored; `repeat`, `delay` and `velocity` are ignored) and replaces the current run, so a pending `play()` promise resolves `'interrupted'`.
 
-```ts
+```ts live
 import * as a from "@freestylejs/ani-core";
 
 const hero = document.querySelector<HTMLElement>(".hero")!

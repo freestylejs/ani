@@ -3,7 +3,7 @@ title: follow (a value that chases a target)
 description: A spring-driven value that keeps its velocity when the target changes, so repeated input builds on where the motion is heading.
 ---
 
-`follow` creates a value that springs toward a **target**. Setting a new target keeps the current velocity, so the motion never stops or kinks at an intermediate input. It is built on `rafTimeline` with a `dynamicSpring` timing, and ends once the spring has settled.
+`follow` creates a value that springs toward a **target**. Setting a new target keeps the current velocity, so the motion never stops or kinks at an intermediate input. Each key is a closed-form spring on the follower's own time, and the follower ends once every spring has settled.
 
 ### Example
 

@@ -69,7 +69,7 @@ Since `waapiTimeline` compiles to native `CSS` Keyframes, standard easing functi
 | :--- | :--- |
 | `linear()` | **Compiles** to `linear`. Recommended. |
 | `bezier()` | **Compiles** to `cubic-bezier(...)` when its segment maps 1:1 onto a keyframe interval; if adjacent segments subdivide the interval, it is **sampled** (60fps) so the curve is not restarted at split points. |
-| `spring()` | **Sampled** from the same closed form as the RAF engine, from the segment start and with no state shared between runs, into high-density linear keyframes (60fps). A spring may settle before its nominal duration. |
+| `spring()` | **Sampled** from the same closed form as the RAF engine, from the segment start and with no state shared between runs, into high-density linear keyframes (60fps). A spring may settle before its nominal duration; at a `duration` cap it lands with a jump, as in the RAF engine. |
 | *User Custom* | **Sampled**, provided the function is stateless (pure function of time) or declares `stateful` (see [Custom Timing Functions](/en/docs/core-api/advanced/custom_timing_function)). |
 
 > **Note:** Using `spring()` or subdivided `bezier()` timings with `waapiTimeline` will generate a larger number of keyframes to approximate the curve. This is generally performant but significantly more verbose than standard `CSS` easing.

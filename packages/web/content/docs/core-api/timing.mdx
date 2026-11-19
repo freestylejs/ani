@@ -33,7 +33,7 @@ The library provides several ready-to-use timing functions accessible via `a.tim
 | `linear()`      | **A constant rate of change**. No acceleration or deceleration.              |
 | `bezier(opt)`   | A **cubic bezier curve** for classic easing effects. |
 | `ease()`, `easeIn()`, `easeOut()`, `easeInOut()` | The standard CSS easing curves, as `bezier` presets. |
-| `spring(spring, { tolerance? })` | **The physical spring**, in closed form and real time: it starts moving at the segment's start, keeps the velocity, and ends when it settles, or at the segment `duration`, whichever comes first. |
+| `spring(spring, { tolerance? })` | **The physical spring**, in closed form and real time: it starts moving at the segment's start, keeps the velocity in `rafTimeline`, and ends when it settles, or at the segment `duration` (a cap: the landing is then a jump), whichever comes first. |
 
 `bezier` and the `ease*` presets solve the curve to about 1e-12 of the progress, and two times an ulp apart give progress values an ulp-scale apart (no jumps), so the same animation evaluates the same wherever a loop is represented.
 
@@ -49,9 +49,9 @@ There is one spring in Ani, `{ duration, bounce }` (the vocabulary of SwiftUI's 
 
 Properties of a segment driven by `spring`:
 
--   **Real time.** The value at a time is an exact closed form from the segment's start: independent of the frame rate, the same after any `seek`, and the same in the RAF and WAAPI engines (the WAAPI compiler samples the same evaluation).
--   **Velocity.** Playing over a running animation keeps its velocity, so retargeting is smooth. Pass `velocity` to `play()` to seed it explicitly, for example the pointer velocity after a drag.
--   **The segment `duration` is a cap, not a stretch.** The segment ends when the spring settles, at the latest at its `duration`, and lands on `to`. A spring never speeds up or slows down to fit the segment: change the spring's own `duration` to change its speed. A timeline made only of springs may therefore end **before** its nominal `duration`.
+-   **Real time.** The value at a time is an exact closed form from the segment's start: independent of the frame rate and the same after any `seek`. The WAAPI compiler samples the same evaluation (every 1/60 s, each keyframe equal to the RAF value at its time), and the browser interpolates linearly between samples.
+-   **Velocity.** With `rafTimeline`, playing over a running spring keeps its velocity, so retargeting is smooth, and `velocity` passed to `play()` seeds it explicitly, for example the pointer velocity after a drag. A `waapiTimeline` run starts from rest: it keeps only the position across an interruption.
+-   **The segment ends at the first of two times and lands on `to` there.** The exact settle time, from `Spring.settleTime`: the spring's displacement and speed are within the `tolerance`, so the landing is a step of at most the tolerance. Or the segment's `duration`, a hard cap: the landing is a jump of whatever the spring had left. Choose a segment `duration` at or above the settle time for a landing within the tolerance. A spring never speeds up or slows down to fit the segment: change the spring's own `duration` to change its speed. A timeline made only of springs may therefore end **before** its nominal `duration`.
 -   **State lives inside the timeline** (per segment and property), so one `spring` instance can be shared by many segments, properties and timelines.
 -   Invalid input throws: a number out of range is a `RangeError`, a value that is not a number (also a numeric string) a `TypeError`. The `{ m, k, c }` form of earlier versions is removed and throws `ANI_REMOVED_API`; see the [migration guide](/en/docs/guides/migration-v2#springs).
 

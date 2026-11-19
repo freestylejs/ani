@@ -45,7 +45,7 @@ After mount, `ref` binds the element to the timeline, and the core writes every 
 
 -   **Vue:** `:style="style"`. **Solid:** `style={style()}`. **Svelte:** `{style}`, a CSS declaration string.
 -   Without `initialValue`, `style` is `undefined` and the server renders no animated style.
--   Without a binding, build the same object with `createStyleSheet(values, resolver?)`. See [Styles & Building Bindings](/en/docs/core-api/advanced/building-bindings).
+-   Without a binding, build the same object with `createStyleSheet(values, resolver?)` from `@freestylejs/ani-core/adapter`. See [Styles & Building Bindings](/en/docs/core-api/advanced/building-bindings).
 
 ### Rules for your own code
 

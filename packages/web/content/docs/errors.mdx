@@ -32,7 +32,7 @@ try {
 
 Invalid input throws synchronously and the call changes nothing. A failure inside a frame never throws into the clock; it is reported and the other animations keep running.
 
-Binding authors can make an ANI error of a native class with `createAniError(Kind, code, message)`, where `Kind` is `TypeError`, `RangeError` or `Error`.
+Binding authors can make an ANI error of a native class with `createAniError(Kind, code, message)` from `@freestylejs/ani-core/adapter`, where `Kind` is `TypeError`, `RangeError` or `Error`.
 
 ## ANI_INVALID_NODE
 

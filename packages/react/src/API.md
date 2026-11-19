@@ -24,6 +24,8 @@ These React hooks integrate the `@freestylejs/ani-core` animation engine with Re
 ## `useTimeline`
 
 ```ts
+import type { DependencyList } from 'react'
+
 function useTimeline<T extends { dispose(): void }>(
     factory: () => T,
     deps?: DependencyList
@@ -33,6 +35,9 @@ function useTimeline<T extends { dispose(): void }>(
 Constructs an inert candidate on the first render. For unchanged committed dependencies, returns the same committed instance with its progress intact, even if an intervening speculative dependency change suspends and is abandoned. A changed dependency creates a render candidate; only a successful commit retires the preceding object. Disposes committed objects on unmount (one microtask later) or on replacement (synchronously). Under StrictMode effect replay the committed instance stays the same object and is not disposed. The pure-construction rule above applies to all candidates; `dispose()` is not a render-abort callback.
 
 ```tsx
+import * as a from '@freestylejs/ani-core'
+import { useTimeline } from '@freestylejs/ani-react'
+
 const timeline = useTimeline(() =>
     a.rafTimeline(a.ani({ to: { x: 1 }, duration: 1 }))
 )
@@ -52,6 +57,9 @@ function useAni<G>(
 Subscribes to `timeline` (with `useSyncExternalStore`) and re-renders on every update. `initialValue` is read on the first render only: it is the value shown until the timeline has one, and the value rendered on the server. The controller is stable per `timeline`. The hook never disposes the timeline. For high-frequency style updates use `useAniRef`.
 
 ```tsx
+import * as a from '@freestylejs/ani-core'
+import { useAni, useTimeline } from '@freestylejs/ani-react'
+
 const timeline = useTimeline(() =>
     a.rafTimeline(a.ani({ to: { count: 100 }, duration: 5 }))
 )
@@ -63,6 +71,8 @@ const [value, controller] = useAni(timeline, { count: 0 })
 ## `useAniRef`
 
 ```ts
+import type { CSSProperties } from 'react'
+
 function useAniRef<G>(
     timeline: RafTimeline<G>,
     options?: { initialValue?: AniGroup<G>; resolver?: Resolver<Record<string, number>> }
@@ -72,8 +82,16 @@ function useAniRef<G>(
 `ref` binds the element with `timeline.bind` and is stable per `timeline`. Attaching binds (and writes the current value), detaching or unmounting unbinds, a new `timeline` rebinds the current element. It works for elements rendered by child components and mounted later. `style` is the initial inline style from `initialValue` (`undefined` without it), stable across renders. The `resolver` is read when an element attaches.
 
 ```tsx
-const { ref, style } = useAniRef(timeline, { initialValue: { opacity: 0 } })
-return <div ref={ref} style={style} />
+import * as a from '@freestylejs/ani-core'
+import { useAniRef, useTimeline } from '@freestylejs/ani-react'
+
+function Fade() {
+    const timeline = useTimeline(() =>
+        a.rafTimeline(a.ani({ to: { opacity: 1 }, duration: 0.4 }))
+    )
+    const { ref, style } = useAniRef(timeline, { initialValue: { opacity: 0 } })
+    return <div ref={ref} style={style} />
+}
 ```
 
 ---
@@ -81,6 +99,8 @@ return <div ref={ref} style={style} />
 ## `useAniGroup`
 
 ```ts
+import type { CSSProperties } from 'react'
+
 function useAniGroup<G>(
     group: RafGroup<G>,
     options?: { initialValue?: AniGroup<G>; resolver?: Resolver<Record<string, number>> }
@@ -90,8 +110,16 @@ function useAniGroup<G>(
 `ref(index)` returns the same function per index (while `group` is the same) and binds with `group.bindAt(index, element)`. Removing an element unbinds only its index; a new `group` rebinds the current elements.
 
 ```tsx
-const { ref, style } = useAniGroup(group, { initialValue: { opacity: 0 } })
-return items.map((item, i) => <li key={item} ref={ref(i)} style={style} />)
+import * as a from '@freestylejs/ani-core'
+import { useAniGroup, useTimeline } from '@freestylejs/ani-react'
+
+function List({ items }: { items: string[] }) {
+    const group = useTimeline(() =>
+        a.rafGroup(a.ani({ to: { opacity: 1 }, duration: 0.3 }), { stagger: 0.05 })
+    )
+    const { ref, style } = useAniGroup(group, { initialValue: { opacity: 0 } })
+    return items.map((item, i) => <li key={item} ref={ref(i)} style={style} />)
+}
 ```
 
 ---
@@ -99,6 +127,8 @@ return items.map((item, i) => <li key={item} ref={ref(i)} style={style} />)
 ## `useAniStates`
 
 ```ts
+import type { CSSProperties } from 'react'
+
 function useAniStates<const S extends AnimationStateShape>(
     config: StateProps<S> & { resolver?: Resolver<Record<string, number>> }
 ): {
@@ -113,6 +143,12 @@ function useAniStates<const S extends AnimationStateShape>(
 Owns the machine (`createStates`); `config` is read on the first render only. `ref` binds the element with `machine.bind`, so it follows every timeline of the machine. `state` re-renders on transitions, including transitions made on `machine` directly. `transitionTo` is stable and returns the run's promise (`'disposed'` after unmount).
 
 ```tsx
+import * as a from '@freestylejs/ani-core'
+import { useAniStates } from '@freestylejs/ani-react'
+
+const idleNode = a.ani({ to: { opacity: 0.7 }, duration: 0.3 })
+const hoverNode = a.ani({ to: { opacity: 1 }, duration: 0.3 })
+
 const { ref, style, state, transitionTo } = useAniStates({
     initial: 'idle',
     initialValue: { opacity: 0.7 },
@@ -125,6 +161,8 @@ const { ref, style, state, transitionTo } = useAniStates({
 ## `useFollow`
 
 ```ts
+import type { CSSProperties } from 'react'
+
 function useFollow<G extends Record<string, number>>(
     initial: G,
     options?: FollowOptions & { resolver?: Resolver<Record<string, number>> | undefined }
@@ -138,6 +176,8 @@ function useFollow<G extends Record<string, number>>(
 Owns the follower (`follow`); `initial` and `options` are read on the first render only. `ref` binds the element with `follower.bind`; `style` is built from `initial`. `follower` is one object for the component's lifetime (StrictMode's effect replay keeps it) and is disposed one microtask after unmount.
 
 ```tsx
+import { useFollow } from '@freestylejs/ani-react'
+
 const { ref, style, follower } = useFollow({ translateX: 0 })
 // onPointerMove={(e) => follower.set({ translateX: e.clientX })}
 ```

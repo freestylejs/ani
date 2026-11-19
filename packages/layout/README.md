@@ -58,6 +58,11 @@ console.log(report.status) // 'ended' once every item has settled
 change happens somewhere else:
 
 ```ts
+import { createLayoutGroup } from '@freestylejs/ani-layout'
+
+const list = document.querySelector<HTMLUListElement>('#list')!
+const group = createLayoutGroup({ motion: { duration: 0.3 } })
+
 group.capture() // read the boxes before the change
 list.prepend(list.lastElementChild!) // any synchronous DOM change
 const run = await group.flush() // read the boxes after it and start the run
@@ -148,6 +153,9 @@ is written.
 A participant can be taken as the user's finger:
 
 ```ts
+import { createLayoutGroup } from '@freestylejs/ani-layout'
+
+const group = createLayoutGroup({ motion: { duration: 0.3 } })
 const item = document.querySelector<HTMLLIElement>('#card')!
 group.add(item, { layout: true })
 
@@ -162,6 +170,15 @@ When the end of the gesture changes the layout (a detent, a reorder, a dismissal
 change first and release second, in the same task:
 
 ```ts
+import { createLayoutGroup } from '@freestylejs/ani-layout'
+
+const group = createLayoutGroup({ motion: { duration: 0.3 } })
+const sheet = document.querySelector<HTMLElement>('#sheet')!
+const item = document.querySelector<HTMLLIElement>('#card')!
+group.add(item, { layout: true })
+const velocity = { x: 0, y: 900 } // from the gesture
+
+const drive = group.take(item)
 void group.update(() => sheet.classList.add('expanded')) // moves A; do not await it here
 void drive.release(velocity) // lands at the new A with the finger's velocity
 ```
@@ -438,8 +455,10 @@ warning about no single element. The docs URL points at the code's entry in the
 [error reference](https://freestyle-ani.vercel.app/en/docs/errors) (cause, consequence, remedy).
 Production builds print nothing. The development checks also report a layout change that no
 capture covered (`ANI_DEV_LAYOUT_UNCAPTURED`: a participant's layout box moved by 1 px or more),
-a non-translating transform on a non-participant ancestor (`ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM`)
-and a viewport-fixed descendant inside a participant (`ANI_DEV_LAYOUT_FIXED_DESCENDANT`). Held
+a foreign write of a property layout owns on a participant with a live track
+(`ANI_DEV_LAYOUT_OWNED_WRITE`, see "Layout and your own engine"), a non-translating transform on a
+non-participant ancestor (`ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM`) and a viewport-fixed descendant inside
+a participant (`ANI_DEV_LAYOUT_FIXED_DESCENDANT`). Held
 elements are excluded from the uncaptured check. These checks read outside `stats`, so a
 production build's read counts are unchanged.
 
