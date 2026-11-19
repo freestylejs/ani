@@ -119,11 +119,10 @@ importers:
         version: link:../core
 
   packages/react:
-    dependencies:
+    devDependencies:
       '@freestylejs/ani-core':
         specifier: workspace:^
         version: link:../core
-    devDependencies:
       '@freestylejs/ani-gesture':
         specifier: workspace:^
         version: link:../gesture
@@ -141,31 +140,28 @@ importers:
         version: 19.2.1(react@19.2.1)
 
   packages/solid:
-    dependencies:
+    devDependencies:
       '@freestylejs/ani-core':
         specifier: workspace:^
         version: link:../core
-    devDependencies:
       solid-js:
         specifier: ^1.9.10
         version: 1.9.10
 
   packages/svelte:
-    dependencies:
+    devDependencies:
       '@freestylejs/ani-core':
         specifier: workspace:^
         version: link:../core
-    devDependencies:
       svelte:
         specifier: ^5.43.5
         version: 5.43.14
 
   packages/vue:
-    dependencies:
+    devDependencies:
       '@freestylejs/ani-core':
         specifier: workspace:^
         version: link:../core
-    devDependencies:
       vue:
         specifier: ^3.5.24
         version: 3.5.25(typescript@6.0.2)
