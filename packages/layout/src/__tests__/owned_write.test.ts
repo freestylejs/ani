@@ -6,7 +6,15 @@
 // record's old value against the current one (explained by the write ledger),
 // and layout's active declarations against its last applied write.
 import { timing } from '@freestylejs/ani-core'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+    afterEach,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    type MockInstance,
+    vi,
+} from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
 import { linkPresence } from '../presence_link'
 import { layoutRuntime } from '../runtime'
@@ -18,7 +26,7 @@ const motion = { duration: 0.32, timing: timing.linear() }
 const CODE = 'ANI_DEV_LAYOUT_OWNED_WRITE'
 
 let model: RectModel
-let warn: ReturnType<typeof vi.spyOn>
+let warn: MockInstance<typeof console.warn>
 const stops: (() => void)[] = []
 
 beforeEach(() => {
