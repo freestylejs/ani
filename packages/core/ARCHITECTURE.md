@@ -33,11 +33,11 @@ physics (pure)      spring · settleTime · perceptual                  no clock
 Channel (pure)      legs of closed-form motion on its owner's time    no clock, no DOM
 Clock               frames, phases, time, reduced motion, visibility
 FrameEngine         a numbers-first renderer on a Clock (abstract)    subscribes only while something moves
-follow              keyed followers: one Channel per key on a private FrameEngine
+follow              keyed followers: one Channel per key on the follower’s frame time
 timelines           rafTimeline / rafGroup / states (frame clock), waapiTimeline (document timeline)
 ```
-Imports point downward only. `Channel` depends on physics; `FrameEngine` on the clock and `Channel`'s motion type;
-`follow` on both.
+Imports point downward only. `Channel` depends on physics, and `FrameEngine` and `follow` each depend on the
+clock and `Channel`.
 
 ## 2. Time
 
@@ -273,10 +273,11 @@ The segment's `duration` is a cap, not a stretch: the spring's own `duration` se
 independent and exact under seek. The WAAPI compiler samples the same evaluation, every 1/60 s and at every plan
 instant, so each keyframe equals the RAF value at its time to 1e-9. Between samples WAAPI interpolates linearly (the
 chord error of the curve), and a cap's landing is a left-hand keyframe followed by `to` at the same offset, so both
-engines jump at the cap. The compiler takes the landing from the same evaluation, whatever its size: the lane's value
-just before the cap (`2 × END_TOLERANCE` earlier) is the left keyframe whenever the lane's linear course over the
-last `4 × END_TOLERANCE` misses the value at the cap by more than the closed form's rounding (`5e-14` of the lane's
-magnitude); a spring that settled before its cap reads `to` there and has none. There is no second spring timing (`timing.dynamicSpring` is removed) and no
+engines jump at the cap. The compiler checks the spring driving the lane just before the boundary. When that
+spring ends there, its evaluation at the cap with the duration clamp disabled determines whether it lands.
+If that value differs from the target, the compiler writes the lane's value `2 × END_TOLERANCE` before the cap
+as the left keyframe, regardless of the lane's magnitude. A spring that settled before the cap reads its target
+at the cap even with the clamp disabled. There is no second spring timing (`timing.dynamicSpring` is removed) and no
 `{ m, k, c }` input (`ANI_REMOVED_API`). Layout's `type: 'timing'` takes stateless curves only; its physical spring is
 `type: 'spring'` with the same `{ duration, bounce }`.
 

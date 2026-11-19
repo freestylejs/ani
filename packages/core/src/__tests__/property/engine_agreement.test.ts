@@ -713,14 +713,15 @@ describe('P4: RAF/WAAPI agreement', () => {
     function cappedSpring(
         to: number,
         duration: number,
-        tolerance: { position: number; speed: number }
+        tolerance: { position: number; speed: number },
+        initial = 0
     ): { c: Case; groups: readonly OffsetGroup[] } {
         const node = ani({
             to: { y: to },
             duration,
             timing: timing.spring({ duration: 2, bounce: 0.9 }, { tolerance }),
         })
-        const from = { y: 0 }
+        const from = { y: initial }
         const plan = sortedPlan(node)
         const total = planDuration(plan)
         const c: Case = {
@@ -757,6 +758,22 @@ describe('P4: RAF/WAAPI agreement', () => {
         expect(() =>
             checkKeyframes(c, groupByOffset(smoothed, c.duration))
         ).toThrow(/spring cap/)
+    })
+
+    it('preserves a representable hard-cap jump on a large lane baseline', () => {
+        const initial = 1e8
+        const to = initial + 5e-7
+        const { c, groups } = cappedSpring(
+            to,
+            0.5,
+            { position: 1e-12, speed: 1e-12 },
+            initial
+        )
+        const end = groups[groups.length - 1]!
+        const before = valuesAt(c.line, 0.5 - CAP_LIMIT_READ).y!
+        expect(to - before).toBeGreaterThan(KEYFRAME_TOLERANCE)
+        expect(numericValue(end.first.y)).toBe(before)
+        expect(numericValue(end.last.y)).toBe(to)
     })
 
     it('a spring that settles before its cap has no landing keyframe', () => {

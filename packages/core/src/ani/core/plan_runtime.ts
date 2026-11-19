@@ -559,7 +559,12 @@ export class PlanRuntime {
     }
 
     /** Value of entry `e` at `local` without touching the live state. */
-    private sampleDetached(e: number, local: number, lane: number): number {
+    sampleDetached(
+        e: number,
+        local: number,
+        lane: number,
+        duration = this.c.eDur[e]!
+    ): number {
         const fn = this.c.eTiming[e]!
         if (this.c.eKind[e] === 2) {
             // same easing as `run`, so a snapshot continues the segment
@@ -574,7 +579,7 @@ export class PlanRuntime {
         ctx.dt = 0
         ctx.from = this.eFrom[e]!
         ctx.to = this.c.eTo[e]!
-        ctx.duration = this.c.eDur[e]!
+        ctx.duration = duration
         ctx.state = this.c.eStateful[e] ? {} : undefined
         ctx.velocity = this.seedFor(e, lane)
         const r = fn.step(local, ctx)
@@ -597,6 +602,11 @@ export class PlanRuntime {
      */
     public evaluate(time: number, dt: number): void {
         this.run(time, dt, false)
+    }
+
+    /** The winning entry for a lane at the last evaluated time. */
+    entryAtLastRead(lane: number): number {
+        return this.cursor[lane]!
     }
 
     /**

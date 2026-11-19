@@ -9,6 +9,7 @@ import { createStyleSheet, type Resolver } from '~/style'
 import {
     BezierTimingFunction,
     LinearTimingFunction,
+    SpringTimingFunction,
     TimingFunction,
 } from '~/timing'
 import { END_TOLERANCE } from '~/utils/time/is_end'
@@ -34,8 +35,7 @@ const CAP_LIMIT_OFFSET = 2 * END_TOLERANCE
 // smaller differences are the limit offset's doing, not a jump (lanes that
 // are not a stateful timing's cap: zero-length jumps)
 const JUMP_EPSILON = 1e-6
-// a capped lane's residual at or below this share of its magnitude is the
-// closed form's rounding, not a landing (C-7.1); far below the 1e-9 gate
+// Rounding allowance for custom stateful timings, which have no spring cap read.
 const CAP_NOISE = 5e-14
 
 type Interval = 'linear' | string | null
@@ -135,10 +135,12 @@ export function compileToKeyframes<G extends Groupable>(
     const keys = Object.keys(record)
     const initialValues = keys.map((key) => record[key]!)
     // each compile owns its runtime: physics state never leaks between runs
-    const runtime = new PlanRuntime(
-        compilePlan(plan as ExecutionPlan<Groupable>, keys, keys.length),
-        initialValues
+    const compiled = compilePlan(
+        plan as ExecutionPlan<Groupable>,
+        keys,
+        keys.length
     )
+    const runtime = new PlanRuntime(compiled, initialValues)
 
     const styleOf = (values: ArrayLike<number>): Record<string, any> => {
         const state: Record<string, number> = {}
@@ -214,20 +216,41 @@ export function compileToKeyframes<G extends Groupable>(
         }
     }
 
-    // A capped lane's landing, written into `before` when the lane really
-    // jumps at `time`, however small the jump (C-7.1): its course, extrapolated
-    // linearly from two reads just before the cap, misses the value at the cap
-    // by more than the closed form's rounding. A lane moving fast but
-    // continuously is no jump; a spring that settled before the cap reads `to`
-    // exactly. The left keyframe is the nearer read.
+    // A built-in spring's cap is decided by the winning entry's own
+    // evaluation (C-7.1). Use the existing left sample for the keyframe.
     const landed = new Set<number>()
     const landCaps = (time: number, lanes: number[], before: number[]) => {
         runtime.evaluate(time - CAP_LIMIT_OFFSET, SAMPLE_RATE)
         const near = runtime.values.slice()
+        const customLanes: number[] = []
+        for (const k of lanes) {
+            const entry = runtime.entryAtLastRead(k)
+            if (
+                entry < compiled.laneOff[k]! ||
+                compiled.eTiming[entry]!.constructor !== SpringTimingFunction
+            ) {
+                customLanes.push(k)
+                continue
+            }
+            const start = compiled.eStart[entry]!
+            const cap = compiled.eDur[entry]!
+            // Plan instants can be unified within END_TOLERANCE.
+            if (Math.abs(start + cap - time) > END_TOLERANCE) continue
+            // Check the cap with only the duration clamp disabled. The
+            // spring's own settle time still applies.
+            const atCap = runtime.sampleDetached(entry, cap, k, Infinity)
+            if (atCap !== compiled.eTo[entry]) {
+                before[k] = near[k]!
+                landed.add(k)
+            }
+        }
+
+        // Custom stateful timings keep the existing course comparison.
+        if (customLanes.length === 0) return
         runtime.evaluate(time - 2 * CAP_LIMIT_OFFSET, SAMPLE_RATE)
         const far = runtime.values.slice()
         runtime.evaluate(time, SAMPLE_RATE)
-        for (const k of lanes) {
+        for (const k of customLanes) {
             const at = runtime.values[k]!
             const course = 2 * near[k]! - far[k]!
             const noise =
