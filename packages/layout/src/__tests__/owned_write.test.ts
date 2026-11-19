@@ -297,11 +297,13 @@ describe('§7.6 the owned-write check', () => {
         expect(owned()).toHaveLength(0)
         card.removeAttribute('inert')
         await microtasks()
+        expect(card.hasAttribute('inert')).toBe(false)
         expect(owned()).toHaveLength(1)
         const line = String(owned()[0]![0])
         expect(line).toContain('`inert` attribute')
-        // an attribute change: the interaction fact, no visual claim
-        expect(line).toContain('cannot be focused or clicked')
+        expect(line).toContain(
+            'While the attribute is present, the follower cannot be focused or clicked'
+        )
         expect(line).not.toMatch(/pose|!important/)
     })
 

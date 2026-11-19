@@ -1549,8 +1549,9 @@ because nothing remains to measure.
 - **The message states the measurement.** It names the changed declaration or attribute and what
   its writer does next, nothing it did not measure: a declaration at layout's `!important` priority
   (layout's next write replaces it, the settle restores the authored value), an opacity presence
-  animates (overwritten every frame of the enter or exit), a held follower's `inert` (kept inert,
-  so it cannot be focused or clicked during the crossfade). It claims no visual consequence.
+  animates (overwritten every frame of the enter or exit), a held follower's `inert` (the follower
+  cannot be focused or clicked while the attribute is present, and layout restores the authored attribute
+  when it releases ownership). The measurement is limited to the changed attribute.
 
 - **Two measurements, no guess.** (1) *Records.* The observer of §7.5 delivers `style` and
   `inert` attribute records with old values. For each element and attribute, compare the first

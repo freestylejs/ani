@@ -30,7 +30,7 @@
         "subject": "participant",
         "fragments": ["changed by code that is not Ani"],
         "extra": [
-            "attribute changed by code that is not Ani. Layout keeps a held follower inert, so it cannot be focused or clicked during the crossfade",
+            "attribute changed by code that is not Ani. While the attribute is present, the follower cannot be focused or clicked",
             "changed by code that is not Ani while presence animates it. Presence writes that opacity every frame of its enter or exit",
             "priority while layout owns it. Layout cannot take that value in as the author's"
         ]

@@ -146,7 +146,7 @@ export class OwnedWriteCheck {
         const subject = describe(element)
         const message =
             property === 'inert'
-                ? `A crossfade follower layout holds (${subject}) had its \`inert\` attribute changed by code that is not Ani. Layout keeps a held follower inert, so it cannot be focused or clicked during the crossfade, and restores the authored attribute when it lets the follower go; leave \`inert\` on that element to layout while it is held.`
+                ? `A crossfade follower layout holds (${subject}) had its \`inert\` attribute changed by code that is not Ani. While the attribute is present, the follower cannot be focused or clicked. Layout restores the authored attribute when it releases ownership. Leave \`inert\` on that element to layout while it is held.`
                 : writer === 'presence'
                   ? `A layout participant (${subject}) had its \`opacity\` changed by code that is not Ani while presence animates it. Presence writes that opacity every frame of its enter or exit, so the change is overwritten; animate the opacity of a child, or leave it to presence.`
                   : `A layout participant (${subject}) had its \`${property}\` changed by code that is not Ani at layout's own \`!important\` priority while layout owns it. Layout cannot take that value in as the author's: its next write replaces it and the settle restores the authored value. Replace a translate, scale or radius with a plain inline write (taken in at the next flush), or animate transform, filter, clip-path or custom properties instead.`
