@@ -3153,8 +3153,13 @@
         "id": "§6.1-05",
         "section": "6.1",
         "quote": "**No bridge.** Layout has no call that hands an element to an engine or an engine to layout. Input",
-        "rows": [],
-        "note": "finding F-17: an absence: the declaration snapshot of the entry pins it once the snapshots exist"
+        "rows": [
+            {
+                "vitest": "scripts/surface.test.ts",
+                "name": "every public entry of every published package has a snapshot"
+            }
+        ],
+        "fit": "topic"
     },
     {
         "id": "§7.1-01",
@@ -3256,22 +3261,57 @@
         "id": "§7.1-06",
         "section": "7.1",
         "quote": "**Entries.** The package has two entries. `@freestylejs/ani-layout` is the product API:",
-        "rows": [],
-        "note": "finding F-17: the /adapter entry, the explicit export list and the unexported helpers are phase A"
+        "rows": [
+            {
+                "vitest": "tests/release/contract.test.ts",
+                "name": "every published manifest has explicit exports that match the surface snapshots"
+            },
+            {
+                "vitest": "scripts/surface.test.ts",
+                "name": "every public entry of every published package has a snapshot"
+            }
+        ],
+        "fit": "direct"
     },
     {
         "id": "§7.1-07",
         "section": "7.1",
         "quote": "**The surface is pinned.** The declaration snapshot of each entry is built from the packed",
-        "rows": [],
-        "note": "finding F-17: snapshots, the changeset classifier and explicit exports are phase A"
+        "rows": [
+            {
+                "vitest": "scripts/surface.test.ts",
+                "name": "J-012 controls: a protected signature change and a reached type change"
+            },
+            {
+                "vitest": "scripts/surface.test.ts",
+                "name": "removing a subpath (its snapshot, or its manifest export) is a major change"
+            },
+            {
+                "vitest": "scripts/surface.test.ts",
+                "name": "the lock range: A1 alone passes"
+            }
+        ],
+        "fit": "direct"
     },
     {
         "id": "§7.1-08",
         "section": "7.1",
         "quote": "**One version group.** `ani-core`, `ani-layout`, `ani-react`, `ani-vue`, `ani-svelte` and",
-        "rows": [],
-        "note": "finding F-18: the changesets fixed group and the peer ranges are phase A"
+        "rows": [
+            {
+                "vitest": "tests/release/contract.test.ts",
+                "name": "core, layout, react, vue, svelte and solid are one fixed group"
+            },
+            {
+                "vitest": "tests/release/contract.test.ts",
+                "name": "every Ani peer range is the caret of the peered package version"
+            },
+            {
+                "vitest": "tests/release/contract.test.ts",
+                "name": "core is a peer dependency of layout and of every adapter"
+            }
+        ],
+        "fit": "direct"
     },
     {
         "id": "§7.1-09",
@@ -4304,21 +4344,21 @@
     {
         "id": "§7.6-02",
         "section": "7.6",
-        "quote": "**Two measurements, no guess.** (1) *Records.* Each delivered `style` record of the participant",
+        "quote": "**Two measurements, no guess.** (1) *Records.* The observer of §7.5 delivers `style` and",
         "rows": [],
         "note": "finding F-15: rows: a foreign write found by a record, and one found only by the flush verification (an Ani write of the same property in the same batch, the foreign value last)"
     },
     {
         "id": "§7.6-03",
         "section": "7.6",
-        "quote": "**Covered records are evaluated first.** Both measurements consume the delivered batch of each",
+        "quote": "**Covered records are evaluated first.** At each capture and flush read phase the check takes the",
         "rows": [],
-        "note": "finding F-15: row: a style change between a capture and its flush warns at that flush"
+        "note": "finding F-15: rows: a style change between a capture and its flush warns at that flush; a foreign inert removal with no later capture warns from its record"
     },
     {
         "id": "§7.6-04",
         "section": "7.6",
-        "quote": "**Cases.** A foreign `inert` removal on a held follower warns at the next delivery or read",
+        "quote": "**Cases.** A foreign `inert` removal on a held follower, with no capture after it, is reported",
         "rows": [],
         "note": "finding F-15: rows: foreign inert removal, covered change, foreign-then-Ani (no warning), Ani-then-foreign (warning), Ani-only batch and unchanged re-render (no warning)"
     },
@@ -4335,6 +4375,13 @@
         "quote": "**Cost.** The check reads inline declarations and attributes only, never layout, and counts",
         "rows": [],
         "note": "finding F-15: needs a stats-equality row and the dev sentinel"
+    },
+    {
+        "id": "§7.6-07",
+        "section": "7.6",
+        "quote": "**Active writer and conditional reservations.** The active writer of `translate`, `scale`,",
+        "rows": [],
+        "note": "finding F-15: rows: presence-only opacity written by Ani never warns; overflow-anchor checked only while the S2 fallback writes it; border-radius only while radius is on"
     },
     {
         "id": "§8-01",

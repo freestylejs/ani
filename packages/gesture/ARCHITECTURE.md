@@ -1128,12 +1128,11 @@ The gate of §11 extends to this table, scoped to **removed public API**, not to
 constants (§6.1) stay legal. The public export snapshot (G-11.2) holds the absence from the entry itself.
 
 ### 11.2 Release requirements (G-11.2)
-- **API freeze.** §1.4 is the surface. A committed export snapshot test covers the names and the `.d.ts` of
-  every entry (`.` and `./testing`); a snapshot diff requires a changeset whose bump is at least the classified
-  change (removed or changed: major; added: minor). `PointerTracker` is an opaque type with `for()` and
-  `setDiagnostic()` only, and `Recognizer` is not subclassable. **`CancelReason` and `FailReason` members change
-  only in a major release**: a union is a declaration, and the snapshot classifier treats a changed declaration as
-  major; a handler may still treat an unknown reason like `'owner'` defensively. **A default threshold value
+- **API freeze.** §1.4 is the surface. The committed snapshots of every entry (`.` and `./testing`: `surface/gesture.txt`,
+  `surface/gesture-testing.txt`) and the release rule belong to core `ARCHITECTURE.md` C-10.1, applied here unchanged.
+  `PointerTracker` is an opaque type with `for()` and `setDiagnostic()` only, and `Recognizer` is not subclassable.
+  **A member that joins `CancelReason` or `FailReason` is a minor release** (C-10.1: a union that only gains members),
+  and removing or renaming one is major; a handler treats an unknown reason like `'owner'`, as the types promise. **A default threshold value
   (a slop, a duration, a window) is a documented value, not API: retuning one is a minor release with a changelog
   row.** The manifest has explicit `exports` (`.`, `./testing`), no `"./*"`.
 - **Version.** The first publication is **1.0.0** (strategy §3.2, §3.5), independent of every other Ani package: the

@@ -274,6 +274,40 @@ key; production builds carry no message text. A warning states a measured fact (
 used, a conflicting writer); a heuristic is never printed.
 
 ## 10. Surface and versions (C-10.1)
-The declaration snapshot of every entry is committed; a change to it requires a changeset whose bump is at least the
-classified change (removed or changed = major, added = minor). Core, layout, react, vue, svelte and solid version in one
-lockstep group; gesture versions independently. The adapters take core as a peer dependency.
+This is the one release rule of every package. Layout §7.1, gesture G-11.2, `CONTRIBUTING.md` and the gates refer to it
+and restate nothing.
+
+**Basis.** The declaration snapshot of every public entry (`surface/*.txt`) is built by `scripts/surface.ts` from the
+packed declarations, `packages/<dir>/dist/<stem>.d.ts`, the file a consumer's compiler reads, and never from source. It
+holds every exported name with its kind and signature; each class's header and its public **and protected** members (the
+subclass contract of `FrameEngine`; private members are not part of it); each exported type's declaration; and, as
+`reached` lines, the declarations of the same bundle that those reach (the shape behind `LayoutMotion`). An alias keeps
+its identity (`type SegmentNode<G> = SegmentNode$1<G>`). The snapshot is committed. `pnpm surface:check`, run after the
+build in `test:ci`, fails when a build differs from it, and the packed-artifact gate, also in `test:ci` after the
+build, proves that each packed entry exports exactly the snapshot's value names, under attw and publint.
+
+**Bump floor.** A change to a snapshot requires a changeset, added or modified since the base, that names the package or
+a package of its fixed group at least at: **major** for a removed or changed line and for a removed entry (a snapshot, or
+an `exports` subpath of the manifest); **minor** for an added line, an added entry, and a string-literal union (a reason,
+a development or an error code) that only gains members. A union that loses a member, a removed or renamed code, is
+major, which is the code-catalogue rule. A default value is not part of a declaration (gesture G-11.2).
+
+**Base.** `--base`, else `ANI_SURFACE_BASE`, else `ANI_SIZE_BASE` (CI sets it: the pull request's merge base), else the
+merge base with `origin/main`. With none, or a ref that does not resolve, the gate fails; it never passes for want of a
+base. A base that predates the lock is compared with the first commit of the range that adds `surface/`, which is
+accepted only if it changes nothing but lock tooling, so that it is a no-behavior introduction; every later edit of the
+range is classified against it. A range with no such commit has no lock and fails.
+
+**Versions and format.** Core, layout, react, vue, svelte and solid version in one lockstep group (`fixed` in
+`.changeset/config.json`); gesture versions independently. The adapters and layout take core as a peer dependency.
+Entries are explicit (`exports`, no `"./*"`); an `/adapter` entry is stable only within one release of the group.
+
+| Change | What the checks see | Verdict |
+|---|---|---|
+| a function, constant or type is added to an entry | a snapshot line is added | minor |
+| a signature, a class header, a public or protected member, or a reached type changes | a snapshot line changes | major |
+| a reason or a code joins a union | the union line only gains members | minor |
+| a development or an error code is removed or renamed | the union line loses a member | major |
+| an entry is removed | its snapshot, or its `exports` subpath, is gone | major |
+| a name is added to an `/adapter` entry | a snapshot line is added | minor |
+| a default threshold changes | no declaration changes | none (a documented value) |

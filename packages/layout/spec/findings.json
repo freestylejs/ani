@@ -157,10 +157,11 @@
             "§7.6-03",
             "§7.6-04",
             "§7.6-05",
-            "§7.6-06"
+            "§7.6-06",
+            "§7.6-07"
         ],
         "status": "open",
-        "ruling": "2026-11-19: implement it in the layout development checks (dev/uncaptured.ts observer, the core write ledger) as two measurements: delivered records (style longhands, the inert attribute) and the read-phase verification of each reserved inline declaration against layout's last write, both consuming the batch before it is dropped as covered. The claim is limited to what is measured: a foreign write that leaves no trace is not reported. Rows: foreign inert removal, covered change at its flush, foreign-then-Ani and Ani-then-foreign in one batch, Ani-only batch, unchanged re-render, held participant, stats equality, dev sentinel. It is a measured fact, never a heuristic (strategy §1, §3.3)."
+        "ruling": "2026-11-19: implement it in the layout development checks (dev/uncaptured.ts observer, the core write ledger) as two measurements: delivered records (`style` longhands; the `inert` attribute, which the observer's attribute filter gains) and the read-phase verification of each reserved property layout is the active writer of, both consuming the batch (takeRecords at the read phase, deliveries between phases) before it is dropped as covered. The active writer of an element under presence's `opacity` is presence, so only the ledger check applies to it; `overflow-anchor`, `border-radius` and `inert` are reserved only while layout writes them. The claim is limited to what is measured: a foreign write that leaves no trace is not reported. Rows: foreign inert removal with no later capture, covered change at its flush, foreign-then-Ani and Ani-then-foreign in one batch, Ani-only batch, presence-only opacity written by Ani, unchanged re-render, held participant, conditional reservations, stats equality, dev sentinel. It is a measured fact, never a heuristic (strategy §1, §3.3)."
     },
     {
         "id": "F-16",
@@ -182,20 +183,20 @@
     {
         "id": "F-17",
         "kind": "missing-implementation",
-        "detail": "§7.1: the entries rule is not implemented: layout exports mergeLayoutMotion, sameLayoutMotion, validateMotion, validateMotionLayers, reconcilePresence, settlePresence, hasDOM, isActiveViewTransition, reducedLayoutMotion and cssEasing from its root entry and `export type *` from types.ts, has no /adapter entry, and no declaration snapshot pins any entry. The release rule is shared (core ARCHITECTURE C-10.1): exact declarations (names, kinds, signatures, members), a removed or changed declaration is major, an added one minor, a union that only gains members minor, a removed dev or error code major.",
+        "detail": "§7.1: the entries rule was not implemented when it was written: layout exported mergeLayoutMotion, sameLayoutMotion, validateMotion, validateMotionLayers, reconcilePresence, settlePresence, hasDOM, isActiveViewTransition, reducedLayoutMotion and cssEasing from its root entry and `export type *` from types.ts, had no /adapter entry, and no declaration snapshot pinned any entry.",
         "owner": "P8 phase A (helper B)",
         "rules": ["§6.1-05", "§7.1-06", "§7.1-07"],
-        "status": "open",
-        "ruling": "2026-11-19: phase A adds the /adapter entry, the explicit export list, unexports the three helpers no entry needs, and commits one declaration snapshot per entry with the changeset classifier (baseline commit first, shrink commit second). Strategy §3.5. The snapshots are read from the packed declarations (scripts/surface.ts, committed in A1)."
+        "status": "resolved",
+        "ruling": "2026-11-19: resolved by checkpoint A. The /adapter entry, the explicit type list and the unexported helpers are in; one declaration snapshot per entry (surface/*.txt, from the packed declarations: names, kinds, signatures, class headers with public and protected members, type declarations and the declarations they reach) with the classifier and its base rules, which are core ARCHITECTURE C-10.1 and nowhere else. Rows: the contract test of explicit exports against the snapshot entries, and the surface tests (inventory, protected and reached-type controls, removed entry)."
     },
     {
         "id": "F-18",
         "kind": "missing-implementation",
-        "detail": "§7.1: the version group is not configured: .changeset/config.json has `fixed: []`, react and layout carry ranges `^0.2.0` / `^0.1.0`, and core is a `dependencies` entry of react, vue, svelte and solid.",
+        "detail": "§7.1: the version group was not configured when it was written: .changeset/config.json had `fixed: []`, react and layout carried ranges `^0.2.0` / `^0.1.0`, and core was a `dependencies` entry of react, vue, svelte and solid.",
         "owner": "P8 phase A (helper B)",
         "rules": ["§7.1-08"],
-        "status": "open",
-        "ruling": "2026-11-19: phase A sets the changesets `fixed` group {core, layout, react, vue, svelte, solid}, peers `^3.0.0` (gesture `^1.0.0`, independent), core as a peerDependency of the adapters, and prepares the changesets only; nothing is published (G3). Strategy §3.5."
+        "status": "resolved",
+        "ruling": "2026-11-19: resolved by checkpoint A. `.changeset/config.json` has the `fixed` group {core, layout, react, vue, svelte, solid}; every Ani peer range is the caret of the peered package's version and core is a peerDependency (and a workspace devDependency) of layout and of every adapter; `changeset status` computes 3.0.0 for the group and 1.0.0 for gesture; the lockfile is synchronized with the adapter manifests. Rows: the release contract tests."
     },
     {
         "id": "F-19",

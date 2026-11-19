@@ -1218,14 +1218,11 @@ function sameLayoutMotion(a: LayoutMotion | undefined, b: LayoutMotion | undefin
   `reconcilePresence`, `settlePresence` and `hasDOM`. A helper that no entry needs
   (`isActiveViewTransition`, `reducedLayoutMotion`, `cssEasing`) is not exported.
 - **The surface is pinned.** The declaration snapshot of each entry is built from the packed
-  declarations and lists every exported name with its kind, signature, class members and type
-  declaration; a list of names alone is not a snapshot. The release rule is shared by every
-  package and stated in core `ARCHITECTURE.md` C-10.1: a removed or changed declaration is major,
-  an added one minor (a union that only gains members is minor), and a removed or renamed
-  development or error code is major. A change needs a changeset that names the package, or a
-  package of its fixed group, at least at that bump. The package manifest has explicit `exports`
-  and no `"./*"` pattern; `ani-core` is a peer dependency; the packed-artifact gate runs attw and
-  publint on every tarball.
+  declarations by `scripts/surface.ts` and committed (`surface/layout.txt`,
+  `surface/layout-adapter.txt`). The release rule (the basis, the bump floor with its additive-union
+  case, removed entries and codes, the base and the changeset) is core `ARCHITECTURE.md` C-10.1 and
+  applies to these entries unchanged; this package states no rule of its own. The package
+  manifest has explicit `exports` and no `"./*"` pattern, and `ani-core` is a peer dependency.
 - **One version group.** `ani-core`, `ani-layout`, `ani-react`, `ani-vue`, `ani-svelte` and
   `ani-solid` are released together under one version number, so the `/adapter` entries of
   `ani-core` and `ani-layout` are stable only within one release of the group. `ani-gesture`
@@ -1473,7 +1470,8 @@ channel: they work in production and are emitted whether or not a warning prints
 
 **Uncaptured-change check.** In development the scope observes the parent of each participant
 (its `parentNode`, an element or a shadow root) with its subtree: child lists, text
-(`characterData`) and the `class` and `style` attributes. Coverage is exact:
+(`characterData`) and the `class`, `style` and `inert` attributes (an `inert` record is read by the
+owned-write check of §7.6 only; the uncaptured-change check below ignores it). Coverage is exact:
 - a change made before a capture (taken from the observer at the capture's read phase) is
   uncovered;
 - a change made between a capture and its flush is covered (taken and dropped at the flush), and
@@ -1482,8 +1480,8 @@ channel: they work in production and are emitted whether or not a warning prints
 
 An uncovered batch first sets aside **Ani's own writes**. Every Ani style writer (core's style
 writer, behind every timeline, group, follower, presence and binding; layout's owned-style writes;
-`view-transition-name`) notes `(element, property)` in core's development write ledger right after
-it writes; a `style` record is reduced to the longhands that changed, and the ledger's are
+layout's writes of the `inert` attribute, noted under the name `inert`; `view-transition-name`) notes
+`(element, property)` in core's development write ledger right after it writes; a `style` record is reduced to the longhands that changed, and the ledger's are
 subtracted. The ledger is keyed by element, not by writer (an unbind or restore write counts), and
 an entry is cleared once the observers have been delivered its record. If Ani-owned longhands that
 can change layout remain alone (a follower writing a sibling's `width`, a custom property), the
@@ -1523,34 +1521,46 @@ they observe and read nothing and production read counts stay exact.
 ### 7.6 The owned-write check
 
 `ANI_DEV_LAYOUT_OWNED_WRITE` joins the catalogue of §7.5. It is printed once per participant when
-layout measures a foreign write: an inline `translate`, `scale`, `border-radius` (while `radius` is
-on) or `opacity` (of a crossfade pair or an element under presence) of a participant with a live
-track (running or held), or the `inert` attribute of a crossfade follower that layout holds, that
-differs from what layout wrote and that Ani did not write. The subject is the participant. The
-claim is limited to what is measured: a foreign write that leaves no trace when layout looks is
-not reported, because nothing remains to measure.
+layout measures a foreign write: a change of a reserved property (§6.1) of a participant with a
+live track (running or held), by something that is not the property's active writer and not Ani.
+The subject is the participant. The claim is limited to what is measured: a foreign write that
+leaves no trace when layout looks is not reported, because nothing remains to measure.
 
-- **Two measurements, no guess.** (1) *Records.* Each delivered `style` record of the participant
-  names the longhands that changed between its `oldValue` and the element's inline style; each
-  `inert` attribute record names the attribute; a reserved property that is not in the write
-  ledger of §7.5 is a foreign write. (2) *Verification.* At every capture and flush read phase,
-  for each participant with a live track, layout compares the inline declaration of each reserved
-  property (value and priority) with the one it last wrote, and the `inert` attribute of a held
-  follower with the value it saved or set. A difference is a foreign write. (2) needs no ledger,
-  so it also finds a foreign write that the property-level ledger of (1) would hide because Ani
-  wrote the same property in the same batch, as long as the foreign value is still there.
-- **Covered records are evaluated first.** Both measurements consume the delivered batch of each
-  read phase before the uncaptured-change check of §7.5 drops it as covered by a capture, so a
-  foreign write made between a capture and its flush is reported at that flush.
-- **Cases.** A foreign `inert` removal on a held follower warns at the next delivery or read
-  phase. A covered style change followed by the flush of the same task warns at that flush. A
+- **Two measurements, no guess.** (1) *Records.* The observer of §7.5 delivers `style` and
+  `inert` attribute records of a participant's element. A `style` record names the longhands that
+  changed between its `oldValue` and the element's inline style; an `inert` record names the
+  attribute. A reserved property that is not in the write ledger of §7.5 is a foreign write. The
+  ledger notes layout's `inert` writes as `inert`, so layout's own set and restore of it never
+  count. (2) *Verification.* At every capture and flush read phase, for each participant with a
+  live track, layout compares each reserved property **it is the active writer of** (below) with
+  what it last wrote: the inline declaration, value and priority, and the `inert` attribute of a
+  held follower with the value it saved or set. A difference is a foreign write. (2) needs no
+  ledger, so it also finds a foreign write that the property-level ledger of (1) would hide because
+  Ani wrote the same property in the same batch, as long as the foreign value is still there.
+- **Covered records are evaluated first.** At each capture and flush read phase the check takes the
+  observer's pending records (`takeRecords()`), and it receives the records the observer delivers
+  between phases. Both measurements consume that batch before the uncaptured-change check of §7.5
+  drops it as covered by a capture, so a foreign write made between a capture and its flush is
+  reported at that flush, and an `inert` record needs no new capture to be seen.
+- **Cases.** A foreign `inert` removal on a held follower, with no capture after it, is reported
+  when the observer delivers its record, and by (2) at the next read phase if it was not delivered.
+  A covered `style` change followed by the flush of the same task is reported at that flush. A
   batch with a foreign write and then an Ani write of the same property leaves no trace and does
   not warn; an Ani write and then a foreign write leaves a differing declaration and warns. A
-  batch of Ani's own writes, or a re-render that writes an unchanged declaration, never warns.
+  batch of Ani's own writes, an Ani write of a presence element's `opacity` (it is in the ledger),
+  and a re-render that writes an unchanged declaration (no record) never warn.
 - **Held elements are included.** A hold owns the drawn origin (§5.10), and a foreign write of a
   reserved property is the same fault.
 - **Cost.** The check reads inline declarations and attributes only, never layout, and counts
   nothing in `stats`. Production builds never construct it (`DEV` is false).
+- **Active writer and conditional reservations.** The active writer of `translate`, `scale`,
+  `border-radius`, `overflow-anchor`, `inert` and of the `opacity` of a crossfade pair is layout;
+  of the `opacity` of an element under presence it is presence, a core writer. A property is
+  reserved from its writer's first write of it to its restore (settle, reversal, unmount, dispose,
+  abort): `border-radius` only while `radius` is on, `overflow-anchor` only while the S2 fallback
+  writes it (§6), `inert` only on a follower layout holds. Measurement (2) applies to the
+  properties layout writes; the `opacity` of an element under presence has no value layout expects,
+  so only measurement (1) checks it.
 
 ## 8. Accessibility contract
 
