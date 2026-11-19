@@ -284,7 +284,7 @@ describe('documented edge semantics', () => {
     })
 
     it('only held-by-settling-spring timelines end early; delay() keeps its time', () => {
-        const spring = () => timing.dynamicSpring({ m: 1, k: 100, c: 20 })
+        const spring = () => timing.spring({ duration: 0.628319, bounce: 0 })
         const clock = new ManualClock()
         const early = rafTimeline(
             ani({ to: { x: 10 }, duration: 100, timing: spring() }),

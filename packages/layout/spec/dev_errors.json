@@ -5,7 +5,7 @@
     },
     {
         "package": "layout",
-        "fragment": "must be stateless; a stateful timing such as timing.dynamicSpring cannot be evaluated at an arbitrary time."
+        "fragment": "must be stateless; a stateful timing such as timing.spring cannot be evaluated at an arbitrary time."
     },
     {
         "package": "layout",

@@ -339,12 +339,12 @@ describe('FOL: follow()', () => {
             expect(f.status).toBe('IDLE')
         })
 
-        const badSprings: [string, { m: number; k: number; c: number }][] = [
-            ['m = 0', { m: 0, k: 170, c: 26 }],
-            ['negative k', { m: 1, k: -1, c: 26 }],
-            ['k = 0', { m: 1, k: 0, c: 26 }],
-            ['negative c', { m: 1, k: 170, c: -1 }],
-            ['NaN m', { m: Number.NaN, k: 170, c: 26 }],
+        const badSprings: [string, { duration: number; bounce?: number }][] = [
+            ['duration = 0', { duration: 0 }],
+            ['negative duration', { duration: -1 }],
+            ['NaN duration', { duration: Number.NaN }],
+            ['bounce = 1', { duration: 0.5, bounce: 1 }],
+            ['bounce = -1', { duration: 0.5, bounce: -1 }],
         ]
         for (const [label, spring] of badSprings) {
             it(`A7: spring options with ${label} throw RangeError`, () => {
@@ -355,6 +355,25 @@ describe('FOL: follow()', () => {
                 expect(m.clock.size).toBe(0)
             })
         }
+
+        it('A7: the removed `{ m, k, c }` spring throws ANI_REMOVED_API', () => {
+            const m = createManualClock()
+            let error: unknown
+            try {
+                follow<Y>(
+                    { y: 0 },
+                    {
+                        clock: m.clock,
+                        spring: { m: 1, k: 170, c: 26 } as never,
+                    }
+                )
+            } catch (caught) {
+                error = caught
+            }
+            expect(error).toBeInstanceOf(TypeError)
+            expect((error as { code?: string }).code).toBe('ANI_REMOVED_API')
+            expect(m.clock.size).toBe(0)
+        })
     })
 
     it('A8: bind writes the initial value at once and follows the motion', async () => {
@@ -479,8 +498,8 @@ describe('FOL: follow()', () => {
 
     it('A10: followers with different springs are independent', async () => {
         const m = createManualClock()
-        const stiff = { m: 1, k: 600, c: 50 }
-        const soft = { m: 1, k: 40, c: 8 }
+        const stiff = { duration: 0.25, bounce: 0 }
+        const soft = { duration: 1, bounce: 0.35 }
         const a1 = follow<Y>({ y: 0 }, { clock: m.clock, spring: stiff })
         const a2 = follow<Y>({ y: 0 }, { clock: m.clock, spring: soft })
 
@@ -522,11 +541,11 @@ describe('FOL: follow()', () => {
         const m = createManualClock()
         const stiff = follow<Y>(
             { y: 0 },
-            { clock: m.clock, spring: { m: 1, k: 900, c: 60 } }
+            { clock: m.clock, spring: { duration: 0.2, bounce: 0 } }
         )
         const soft = follow<Y>(
             { y: 0 },
-            { clock: m.clock, spring: { m: 1, k: 30, c: 10 } }
+            { clock: m.clock, spring: { duration: 1.2, bounce: 0.3 } }
         )
         void stiff.set({ y: 100 })
         void soft.set({ y: 100 })

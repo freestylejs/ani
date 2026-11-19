@@ -34,8 +34,8 @@ describe('MIG3a: `import * as a` covers every 1.x `a.<name>` call site', () => {
             a.timing.easeOut(),
             a.timing.easeInOut(),
             a.timing.bezier({ p2: { x: 0.25, y: 0.1 }, p3: { x: 0.25, y: 1 } }),
-            a.timing.spring({ m: 1, k: 320, c: 34 }),
-            a.timing.dynamicSpring({ m: 1, k: 320, c: 34 }),
+            a.timing.spring({ duration: 0.351241, bounce: 0.0496711 }),
+            a.timing.spring({ duration: 0.351241, bounce: 0.0496711 }),
         ]
         for (const preset of presets) {
             expect(preset).toBeInstanceOf(TimingFunction)

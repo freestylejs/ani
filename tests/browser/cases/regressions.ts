@@ -29,6 +29,7 @@ import {
     settled,
     sleep,
 } from './layout_frames'
+import { springCurve } from './spring_curve'
 
 export const pageOptions = {}
 
@@ -372,7 +373,7 @@ export async function Jank(): Promise<string> {
         clock: mc.clock,
         motion: {
             duration: 0.6,
-            timing: timing.spring({ m: 1, k: 120, c: 18 }),
+            timing: springCurve(0.178),
         },
     })
     const e = document.createElement('div')
@@ -639,7 +640,7 @@ export async function Fuzz(): Promise<string> {
                               timing: pick([
                                   timing.linear(),
                                   timing.easeOut(),
-                                  timing.spring({ m: 1, k: 170, c: 22 }),
+                                  springCurve(0.156),
                               ]),
                           },
                       }

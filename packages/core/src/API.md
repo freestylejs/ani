@@ -259,7 +259,7 @@ cards.play({ from: { opacity: 0, translateY: 12 } })
 
 > **A value that chases a target with a spring and keeps its velocity when the target changes.**
 
-Built on `rafTimeline` with a `dynamicSpring` timing. Repeated input builds on where the motion is heading (`target`), not where it currently is.
+Each key is a closed-form spring channel on the follower's own time (core ARCHITECTURE C-6). Repeated input builds on where the motion is heading (`target`), not where it currently is.
 
 ### Example
 
@@ -273,7 +273,7 @@ window.addEventListener('keydown', () => void scroll.set({ y: scroll.target.y + 
 
 ### Usage & Concepts
 
--   Keys are fixed by `initial`. `set` / `jump` merge a partial record; an unknown key or a non-record throws `TypeError`, a non-finite number `RangeError`, synchronously and changing nothing (code `ANI_INVALID_CONFIG`; `ANI_INVALID_OPTIONS` for `initial`). `spring` is validated like `dynamicSpring`: a number out of range is a `RangeError`, a value that is not a number a `TypeError` (code `ANI_INVALID_NODE`).
+-   Keys are fixed by `initial`. `set` / `jump` merge a partial record; an unknown key or a non-record throws `TypeError`, a non-finite number `RangeError`, synchronously and changing nothing (code `ANI_INVALID_CONFIG`; `ANI_INVALID_OPTIONS` for `initial`). `spring` is validated like `physics.spring`: a number out of range is a `RangeError`, a value that is not a number a `TypeError` (code `ANI_INVALID_CONFIG`); the removed `{ m, k, c }` form is a `TypeError` (code `ANI_REMOVED_API`).
 -   `set(partial, [{ velocity }])`: `target` changes immediately, the value springs toward it and the current velocity carries over (`velocity` overrides it per key). The promise resolves `'ended'` (settled; also at once for a `set` to the current target while idle), `'interrupted'` (a later `set` / `jump`) or `'disposed'`.
 -   Time origin. A follower knows when its value became true: at construction, at each `jump()` or landing, and at each frame that advances it. A `set()` from idle with a non-zero `velocity` continues the motion that velocity describes from that instant: its first frame advances by `clock.startDelta(origin)`, the time since then, at most one ordinary frame. A drag fed by `jump()` and released with `set(target, { velocity })` therefore neither stalls (release dispatched just before a frame) nor lags (release mid-interval), and moves like a layout drive released on the same spring. A follower at rest for longer than a frame starts one ordinary frame on. A `set()` from idle without velocity starts at the `set()` instant (the clock's subscriber rule, lag-smoothed, not clamped). A `set()` while `PLAYING` continues the running motion from its current value and velocity. A clock that only implements `subscribe`/`unsubscribe` cannot measure time, so its own first delta applies.
 -   `jump(partial)`: value and target change at once, velocity 0, `IDLE`; bound targets are written and listeners notified synchronously; a pending `set` resolves `'interrupted'`.
@@ -286,7 +286,7 @@ window.addEventListener('keydown', () => void scroll.set({ y: scroll.target.y + 
 
 | Member | Description |
 | :--- | :--- |
-| `follow(initial, [{ spring, clock, reducedMotion }])` | `spring` is `{ m, k, c, tolerance? }`, default `{ m: 1, k: 170, c: 26 }`. `reducedMotion` is `'jump'` (default) or `'ignore'`. |
+| `follow(initial, [{ spring, tolerance, clock, reducedMotion }])` | `spring` is `{ duration, bounce? }` or a `Spring`, default `{ duration: 0.5, bounce: 0 }`. `tolerance` is `{ position?, speed? }`, default `1e-3` each. `reducedMotion` is `'jump'` (default) or `'ignore'`. |
 | `set(target, [{ velocity }])` | Returns `Promise<RunResult>`. |
 | `jump(value)` | Lands at once. |
 | `bind(target, [{ resolver }])` | Returns an unbind function. |
@@ -294,6 +294,93 @@ window.addEventListener('keydown', () => void scroll.set({ y: scroll.target.y + 
 | `dispose()` | Stop for good. |
 | `value`, `velocity`, `target`, `status` | Frozen current value, units/s (zeros when idle), where it is heading, `'IDLE' \| 'PLAYING'`. |
 | `disposed` | `true` once `dispose()` ran. |
+
+---
+
+## `channel`, `JUMP`, `FrameEngine`
+
+> **Numbers-first motion: one animated number in closed form, and the base of a renderer that owns several of them on a clock.**
+
+Use them when a component computes its own frame (a sheet, a stack, an island) instead of animating a declared record. Every value is exact at any time; nothing integrates.
+
+### Example
+
+```typescript
+import { channel, FrameEngine, type Clock } from "@freestylejs/ani-core";
+
+class SheetEngine extends FrameEngine {
+  private readonly y = channel(0);
+  constructor(private readonly el: HTMLElement, clock?: Clock) {
+    super(clock);
+  }
+  /** A command: keeps the drawn value and velocity. */
+  open(): void {
+    this.y.retarget(-400, this.now, { kind: "spring", spring: { duration: 0.5, bounce: 0.1 } });
+    this.wake();
+  }
+  /** A finger's release: starts from the finger's own state. */
+  release(value: number, velocity: number): void {
+    this.y.launch(0, this.now, { kind: "spring", spring: { duration: 0.45, bounce: 0 } }, { value, velocity });
+    this.wake();
+  }
+  protected step(): void {}
+  protected moving(time: number): boolean {
+    return !this.y.settledAt(time);
+  }
+  protected draw(time: number): void {
+    this.el.style.transform = `translateY(${this.y.valueAt(time)}px)`;
+  }
+}
+```
+
+### Usage & Concepts
+
+-   `channel(initial, tolerance?)` rests at `initial` (`tolerance` `{ position, speed }`, default `0.01` / `0.5` per second, decides when a spring leg is settled). Times are seconds on the owner's clock (core ARCHITECTURE C-4).
+-   `retarget(to, at, motion)` is a command: it heads for `to` from the state drawn at `at + delay`, its velocity included. `launch(to, at, motion, from)` starts from an explicit `{ value, velocity }` (a release); delayed, it carries on from `from` toward the previous heading until the delay ends. `jump(value)` lands at once.
+-   A motion is `{ kind: 'spring', spring, delay?, reduced? }` (`spring` is `{ duration, bounce }` or a `physics.spring`), `{ kind: 'tween', duration, delay? }` (a smootherstep that starts and ends at rest) or `JUMP`. A tween starts from rest; a spring keeps the velocity.
+-   `valueAt(time)` and `velocityAt(time)` allocate nothing; `settledAt(time)`, `target` and `settlesAt` describe the plan.
+-   `FrameEngine(clock?)` (default `defaultClock`) subscribes only while `moving(time)` is true or a callback is scheduled. Each frame runs due `schedule(at, run)` callbacks in (time, insertion) order, then `step(time)`, then `draw(time)` in the commit phase. `now` is the engine's time in seconds (between frames: the last frame plus the time since, so a command neither stalls nor lags); `wake()` subscribes. `timers` is a millisecond `Timers` on the engine's time, for a gesture recognizer that must decide on the motion's frames.
+-   `motion(m)` applies reduced motion: with the clock's preference on, a spring becomes `m.reduced` (or `JUMP`); a tween or a jump is kept. `dispose()` stops for good; a later `wake()` does nothing and warns `ANI_DEV_DISPOSED_USE` in development.
+-   Invalid input throws `ANI_INVALID_CONFIG` (`RangeError` for a number out of range, `TypeError` otherwise); a `{ m, k, c }` spring throws `ANI_REMOVED_API`.
+
+### API Reference
+
+```typescript
+function channel(initial: number, tolerance?: ChannelTolerance): Channel;
+const JUMP: ChannelMotion;
+type ChannelMotion =
+  | { kind: 'spring'; spring: SpringOptions | Spring; delay?: number; reduced?: ChannelMotion }
+  | { kind: 'tween'; duration: number; delay?: number }
+  | { kind: 'jump' };
+interface ChannelState { value: number; velocity: number }
+interface ChannelTolerance { position: number; speed: number }
+interface Channel {
+  readonly target: number;
+  readonly settlesAt: number;
+  valueAt(time: number): number;
+  velocityAt(time: number): number;
+  settledAt(time: number): boolean;
+  retarget(to: number, at: number, motion: ChannelMotion): void;
+  launch(to: number, at: number, motion: ChannelMotion, from: ChannelState): void;
+  jump(value: number): void;
+}
+abstract class FrameEngine implements Animatable {
+  constructor(clock?: Clock);
+  readonly disposed: boolean;
+  readonly now: number;          // seconds, engine time
+  readonly timers: Timers;       // milliseconds, on engine time
+  dispose(): void;
+  protected readonly clock: Clock;
+  protected readonly reduced: boolean;
+  protected motion(m: ChannelMotion): ChannelMotion;
+  protected wake(): void;
+  protected schedule(at: number, run: (at: number) => void): number;
+  protected cancel(id: number): void;
+  protected abstract step(time: number): void;
+  protected abstract moving(time: number): boolean;
+  protected abstract draw(time: number): void;
+}
+```
 
 ---
 
@@ -886,22 +973,22 @@ function loop<G extends Groupable>(
 
 ## `timing` (`a.timing`)
 
-`timing` is a named export of the root entry (`import { timing } from '@freestylejs/ani-core'`, or `a.timing` through the namespace). It holds the presets `linear`, `bezier`, `spring`, `dynamicSpring`, `ease`, `easeIn`, `easeOut` and `easeInOut`.
+`timing` is a named export of the root entry (`import { timing } from '@freestylejs/ani-core'`, or `a.timing` through the namespace). It holds the presets `linear`, `bezier`, `spring`, `ease`, `easeIn`, `easeOut` and `easeInOut`.
 
 > **A collection of functions that control the rate of change of an animation over time.**
 
-Timing functions, often called "easing functions," are mathematical formulas that determine an animation's acceleration and deceleration. They are the key to making animations feel natural and lifelike. You can apply a timing function to any `ani` node or to an entire composition like `sequence` or `parallel`.
+Curves (`linear`, `bezier` and the CSS presets) map the segment's progress to its value over the segment's `duration`. `spring` is the physical spring: it moves in real time and ends when it settles. You can apply a timing function to any `ani` node or to an entire composition like `sequence` or `parallel`.
 
 ### Example
 
 ```typescript
 import * as a from "@freestylejs/ani-core";
 
-// Use a spring-like bounce effect for the animation.
+// A slightly bouncy spring with a perceptual duration of 0.5 s.
 const myAnimation = a.ani({
   to: { y: 100 },
-  duration: 1,
-  timing: a.timing.spring({ m: 1, k: 100, c: 10 }), // Mass, stiffness, damping
+  duration: 2, // a cap: the spring ends when it settles (about 1 s here)
+  timing: a.timing.spring({ duration: 0.5, bounce: 0.2 }),
 });
 
 const myTimeline = a.rafTimeline(myAnimation);
@@ -920,27 +1007,20 @@ Creates a cubic Bézier curve. This is a versatile function that can create a wi
 
 -   `opt`: An object with `p2` and `p3` coordinates, e.g., `{ p2: {x: 0.42, y: 0}, p3: {x: 0.58, y: 1} }`.
 
-#### `spring(opt)`
-
-Simulates a physical spring. This is great for creating bouncy, organic animations.
-
--   `opt`: An object with physical properties:
-    -   `m`: Mass (heaviness)
-    -   `k`: Spring constant (stiffness)
-    -   `c`: Damping constant (resistance)
-
 #### `ease()`, `easeIn()`, `easeOut()`, `easeInOut()`
 
 The standard CSS easing curves as `bezier` presets.
 
-#### `dynamicSpring(opt)`
+#### `spring(spring, [{ tolerance }])`
 
-A physically simulated spring (RK4 with fixed substeps of at most 1/120 s) for interactive animations. It uses the same options as `spring`.
+The physical spring of [`physics`](#physics) as a timing (core ARCHITECTURE C-7.1). `spring` is `{ duration, bounce? }` (perceptual duration in seconds, bounce in (−1, 1), default 0) or a `physics.spring(...)`.
 
--   **Frame-rate independent:** the value depends on the time into the segment, not on the frame `dt`. `seek` re-simulates deterministically from the segment start.
--   **Ends when settled or at the segment `duration`**, whichever comes first, and snaps to `to`. A timeline made only of springs may end before its nominal duration. `opt.tolerance` (default `1e-3`) sets the settling threshold.
--   **State lives in the timeline** (per segment and property), so one instance can be shared. Playing over a running animation keeps the velocity; `play({ velocity })` seeds it.
--   Options are validated: `m > 0`, `k > 0`, `c >= 0` (`RangeError`; a value that is not a number, also a numeric string, is a `TypeError`). `spring` also validates, never mutates the options object, and supports `c = 0`.
+-   **Real time, closed form.** The segment moves on `physics.spring` from its start: the value at a time is exact, independent of the frame rate, and the same after any `seek`. The RAF and WAAPI engines draw the same values.
+-   **Velocity.** Playing over a running animation keeps its velocity; `play({ velocity })` seeds it.
+-   **Ends when settled** (the displacement within `tolerance.position` and the speed within `tolerance.speed`, `1e-3` each by default, in the values' units) **or at the segment `duration`**, whichever comes first, and lands on `to`. The segment's `duration` is a cap, not a stretch; a timeline made only of springs may end before its nominal duration.
+-   **State lives in the timeline** (per segment and property), so one instance can be shared.
+-   Invalid input throws: a number out of range is a `RangeError`, a value that is not a number a `TypeError` (code `ANI_INVALID_CONFIG`); the removed `{ m, k, c }` form is a `TypeError` (code `ANI_REMOVED_API`).
+-   Coming from SwiftUI's `.spring(response:dampingFraction:)`: `duration = response`, `bounce = 1 − ζ` for `ζ ≤ 1` and `1/ζ − 1` for `ζ > 1`.
 
 ### API Reference
 
@@ -950,8 +1030,7 @@ const a = {
   timing: {
     linear: () => LinearTimingFunction;
     bezier: (opt: BezierTimingFunctionOpt) => BezierTimingFunction;
-    spring: (opt: SpringTimingFunctionOpt) => SpringTimingFunction;
-    dynamicSpring: (opt: SpringTimingFunctionOpt) => DynamicSpringTimingFunction;
+    spring: (spring: SpringOptions | Spring, options?: SpringTimingOptions) => SpringTimingFunction;
   }
 }
 
@@ -960,11 +1039,8 @@ interface BezierTimingFunctionOpt {
   p3: { x: number; y: number };
 }
 
-interface SpringTimingFunctionOpt {
-  m: number; // Mass (> 0)
-  k: number; // Spring constant (> 0)
-  c: number; // Damping constant (>= 0)
-  tolerance?: number; // settling threshold, default 1e-3
+interface SpringTimingOptions {
+  tolerance?: { position?: number; speed?: number }; // settling rule, 1e-3 each
 }
 
 // Custom timing functions
@@ -1165,7 +1241,7 @@ By default timelines share one process-wide clock with a **single** `requestAnim
 
 ## `physics`
 
-> **Pure numeric physics: the physical spring, its settle time, its perceptual timeline, and the decay projection of a released gesture.**
+> **Pure numeric physics: the physical spring, its settle time and its perceptual timeline.**
 
 ### Example
 
@@ -1178,7 +1254,6 @@ const v0 = 0; // px/s
 const x = spring.at(0.2, x0, v0); // displacement after 0.2 s
 const settle = physics.settleTime(spring, x0, v0); // 0.918 s (1.67 D)
 const p = physics.perceptual(0.2, spring.duration); // 0..1, exactly 1 at D
-const coast = physics.decay(1200); // px a 1200 px/s release coasts at rate 0.998
 ```
 
 ### Usage & Concepts
@@ -1187,10 +1262,9 @@ const coast = physics.decay(1200); // px a 1200 px/s release coasts at rate 0.99
 -   `at(t, x0, v0)` is the displacement from the target and `velocity(t, x0, v0)` its derivative, in closed form for every damping (stateless, exact near critical damping, no overflow when heavily overdamped), for finite `t`, `x0` and `v0` (`t <= 0` holds `x0` and `v0`). `at(0) = x0`, `velocity(0) = v0`: a retarget from the presented position and velocity is continuous.
 -   `settleTime(x0, v0, { position = 0.1, speed = 1 })` is the first time after which the displacement stays within `position` and the speed within `speed` (finite `x0` and `v0`; finite `position > 0` and `speed > 0`), computed exactly from the closed form (the last exit from each tolerance). `Infinity` beyond 10⁴ s.
 -   `perceptual(t, D) = min(1, s(t)/s(D))` with `s(t) = 1 − (1 + ω₀t)e^(−ω₀t)`, for finite `t` (`0` for `t <= 0`, `1` for `t >= D`) and finite `D > 0`: monotone, exactly 1 at `D`, independent of bounce. Use it for what should finish when the motion *looks* done (fades, release of exit holds); the physical settle comes later.
--   `decay(v, rate = 0.998)` is `(v/1000)·r/(1 − r)` for finite `v` and `rate` strictly inside `(0, 1)`: the distance a release coasts under per-millisecond deceleration (UIKit's normal rate 0.998, fast 0.99).
 -   Invalid (non-finite or out-of-range) parameters throw `AniError('ANI_INVALID_CONFIG')`.
--   `springConstants(spring | { duration, bounce? }, mass = 1)` converts the perceptual spring to the mass-spring-damper constants `{ m, k, c }` that `follow`'s `spring` option takes: `m = mass`, `k = m·ω₀²`, `c = 2·m·ζ·ω₀`, from the same `omega` and `zeta` as `physics.spring`. It is the only conversion between the two vocabularies, so a follower and a layout spring of one `{ duration, bounce }` are one physical spring. They still agree to numerical tolerance, not bit for bit: `follow` integrates numerically (RK4 with fixed substeps of at most 1/120 s, like `timing.dynamicSpring`) while `physics.spring` is closed form, and a follower's `tolerance` is in value units where layout's settle tolerance is in px.
--   `timing.spring` is unrelated: it stays a timing curve over a duration.
+-   `physics.spring` is the only spring input of Ani: `follow`, channels and timelines all take `{ duration, bounce }` (or a `Spring`). There is no `{ m, k, c }` input and no conversion helper. A release projection is gesture's `project` (core ARCHITECTURE C-3.3).
+-   `timing.spring(spring)` is this spring as a timeline timing (closed form, real time, see [`timing`](#timing-atiming)).
 
 ### API Reference
 
@@ -1199,9 +1273,7 @@ const coast = physics.decay(1200); // px a 1200 px/s release coasts at rate 0.99
 | `physics.spring({ duration, bounce? })` | A `Spring`: `{ duration, bounce, omega, zeta, at(t, x0, v0), velocity(t, x0, v0), settleTime(x0, v0, tolerance?) }`. |
 | `physics.settleTime(spring, x0, v0, tolerance?)` | `spring.settleTime` as a free function. |
 | `physics.perceptual(t, duration)` | Perceptual progress, 0–1. |
-| `physics.decay(velocity, rate?)` | Projected coast distance in px. |
-| `physics.springConstants(spring, mass?)` | `{ m, k, c }` for `follow({ spring })`; `spring` is a `Spring` or `{ duration, bounce? }`; `mass` defaults to 1. |
-| `Spring`, `SpringOptions`, `SettleTolerance`, `SpringConstants` | Types. |
+| `Spring`, `SpringOptions`, `SettleTolerance` | Types. |
 
 ---
 
@@ -1267,14 +1339,17 @@ Decoded numbers have at most 4 decimals. Invalid input (and a vector of the wron
 
 ---
 
-## `createStyleSheet`, `createTimelineController`
+## Adapter entry (`@freestylejs/ani-core/adapter`)
 
-> **The helpers behind the framework bindings.**
+> **What Ani's own sibling packages (layout and the framework bindings) need from core.** It is not application API and is stable only within one release of the version group (core ARCHITECTURE C-1.2, C-10.1).
 
 -   `createStyleSheet(values, resolver?)` converts animation values to a style object: transform properties (`translateX`, `rotate`, `scale`, ...) are joined into one `transform`; length properties get `px`; anything else is passed through (`x` is **not** a transform shorthand, use `translateX`). A `resolver` entry returns a custom `{ key, value }`. It is what server rendering uses for the first paint; on the client, `bind()` writes the styles.
 -   `createTimelineController(getTimeline, hooks?)` returns a stable facade that forwards every public member of the timeline to `getTimeline()` at call time (so it never goes stale when a state machine swaps timelines). `hooks.onPlay(config)` runs before each forwarded `play()`, `hooks.onReset()` after each `reset()`. `dispose()` is forwarded as is: bindings only call it on timelines they created.
+-   `createAniError(Kind, code, message, options?)` makes an ani error (see [Errors](#errors)).
+-   `devWarn`, `devKey`, `DEV`, `noteOwnedWrite`, `ownedWritesOf`, `normalizeRepeatCount` and `toIterationCount` serve the bindings' development checks and loop counts.
 
 ```typescript
+import { createStyleSheet, createTimelineController } from "@freestylejs/ani-core/adapter";
 function createStyleSheet(values: Record<string, number>, resolver?: Resolver<Record<string, number>>): Record<string, any>;
 function createTimelineController<G extends Groupable>(
   getTimeline: () => RafTimeline<G>,
@@ -1290,7 +1365,7 @@ function createTimelineController<G extends Groupable>(
 
 -   Errors stay native: a wrong type is a `TypeError`, a value out of range a `RangeError`. A numeric string (`'1'`) is a wrong type, never coerced; a non-finite number (`NaN`, `Infinity` where it is not allowed) is a value out of range. A number where an object belongs (`physics.spring(5)`) is a wrong type. A count that differs (a `keyframes` / `durations` list or a group `from` array against its nodes or targets) is a `RangeError`; a structure that differs (an array against a record, another key set, another lane count between a segment and `from`) is a `TypeError`. Each carries `code` and `docs` (`https://ani.freestylejs.dev/docs/errors#<code in lowercase>`), and its message starts with `[CODE] `.
 -   `error instanceof AniError` is true for every ani error, including those native instances. `isAniError(value)` is the type guard `value is Error & { code: AniErrorCode; docs: string }`; it is false for plain errors, non-errors and look-alikes with an unknown code.
--   `createAniError(Kind, code, message, options?)` makes such an error (`Kind` is `TypeError`, `RangeError` or `Error`). It is for binding authors; application code does not need it.
+-   `createAniError(Kind, code, message, options?)` (from `@freestylejs/ani-core/adapter`) makes such an error (`Kind` is `TypeError`, `RangeError` or `Error`). It is for binding authors; application code does not need it.
 -   Invalid input throws synchronously and changes nothing. Failures inside a frame are reported to the clock, never thrown into it.
 
 | Code | Class | Meaning |
@@ -1300,7 +1375,7 @@ function createTimelineController<G extends Groupable>(
 | `ANI_INVALID_CONFIG` | `TypeError` / `RangeError` | A wrong `play` / `drive` / `seek` / group `play` config or argument (`from`, shape, non-finite number, `delay`, `count`, `keyframes`, `durations`, `velocity`, seek time). |
 | `ANI_UNKNOWN_STATE` | `RangeError` | `transitionTo` with a name that is not a state; `createStates` with an `initial` that is not a state. |
 | `ANI_INVALID_OPTIONS` | `TypeError` / `RangeError` | Wrong factory or clock options, `reducedMotion` policy, `bind` / `bindAt` target or index, or binding primitive arguments. |
-| `ANI_REMOVED_API` | `TypeError` | A 1.x call shape; the message names the 2.0 form. |
+| `ANI_REMOVED_API` | `TypeError` | A removed call shape (a 1.x form, a `{ m, k, c }` spring); the message names the current form. |
 | `ANI_CODEC_MISMATCH` | `AniError` | A value codec can not parse or encode its input. |
 | `ANI_SUBSCRIBER_QUARANTINED` | `AniError` | Reported once a clock subscriber failed in 3 consecutive ticks. |
 
@@ -1324,20 +1399,15 @@ function createAniError<E extends Error>(
 -   `devWarn(code, message, key)`, `devKey(owner, aspect)`, `noteOwnedWrite(target, property)` and `ownedWritesOf(target)` are exported for Ani's own packages (`@freestylejs/ani-layout`, the framework bindings). `noteOwnedWrite` and `ownedWritesOf` are the development-only ledger of Ani's own style writes, which the layout engine's uncaptured-change check uses to tell Ani's writes from an author's. Every style writer notes its writes; production builds note nothing. All four are **internal**: their signatures may change in any release, and application code must not call them.
 
 
-## Surface audit (2.0)
+## Surface (3.0)
 
-The root export list is intentional:
+The public surface is pinned: `surface/core.txt`, `surface/core-values.txt`, `surface/core-testing.txt` and
+`surface/core-adapter.txt` hold the exact declarations of each packed entry, and a change to them needs a changeset of
+the matching size (core ARCHITECTURE C-10.1).
 
-- `normalizeRepeatCount` and `toIterationCount` are kept public: they define the
-  repeat/iteration contract shared by the RAF and WAAPI engines.
-- `compileToKeyframes` is kept public: it is the WAAPI compilation primitive and
-  is used by integrations that build their own `Animation` objects. Its input
-  types `ExecutionPlan` and `ExecutionSegment` are exported from the root for
-  that reason; callers can type a plan without importing internal modules.
-- `DEV` is kept public: external error factories can use the same
-  `DEV ? longMessage : ''` pattern as core and keep production messages minimal.
-
-`ExecutionPlan` and `ExecutionSegment` are public, type-only views of the
-compiled plan. The runtime implementation that evaluates the plan and the
-value-style internals are not exported. `dist/index.d.ts` contains no internal
-export; the root entry is the public surface.
+- The root entry is application API. `compileToKeyframes` and its input types `ExecutionPlan` and `ExecutionSegment`
+  stay public for integrations that build their own `Animation` objects; the runtime that evaluates a plan is internal.
+- `@freestylejs/ani-core/adapter` holds what the sibling packages need (`createAniError`, `createStyleSheet`,
+  `createTimelineController`, `DEV`, `devWarn`, `devKey`, `noteOwnedWrite`, `ownedWritesOf`, `normalizeRepeatCount`,
+  `toIterationCount`); it is stable only within one release of the version group.
+- `./values` holds the value codecs; `./testing` the manual clock.

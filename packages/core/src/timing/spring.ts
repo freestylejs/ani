@@ -1,146 +1,117 @@
+import { createAniError } from '~/error'
 import { numericError } from '~/error/numeric'
+import {
+    type SettleTolerance,
+    type Spring,
+    type SpringOptions,
+    springOf,
+} from '~/physics/spring'
 import { TimingFunction, type TimingFunctionContext } from './function'
 
 declare const __ANI_DEV__: boolean
 
-export interface SpringTimingFunctionOpt {
+/** `timing.spring`'s settling rule, in the animated values' units. */
+export interface SpringTimingOptions {
     /**
-     * Mass constant.
+     * The segment ends once the displacement stays within `position` and the
+     * speed within `speed` (units/s).
+     * @default { position: 1e-3, speed: 1e-3 }
      */
-    m: number
-    /**
-     * Spring constant.
-     */
-    k: number
-    /**
-     * Damping constant.
-     */
-    c: number
-    /**
-     * End of spring animation threshold.
-     * @default 1e-3
-     */
-    tolerance?: number
+    readonly tolerance?: SettleTolerance | undefined
 }
-export class SpringTimingFunction extends TimingFunction {
-    public readonly opt: SpringTimingFunctionOpt
 
-    public constructor(opt: SpringTimingFunctionOpt) {
+const DEFAULT_TOLERANCE = 1e-3
+
+interface SpringTimingState {
+    /** the segment the cached settle time belongs to */
+    from: number
+    to: number
+    seed: number
+    /** exact time after which the motion stays within the tolerances */
+    settle: number
+    /** velocity at the last queried time (units/s), read by the runtime */
+    velocity: number
+}
+
+function tolerance(
+    value: number | undefined,
+    name: 'position' | 'speed'
+): number {
+    if (value === undefined) return DEFAULT_TOLERANCE
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+        return value
+    }
+    throw numericError(
+        'ANI_INVALID_CONFIG',
+        __ANI_DEV__
+            ? `[timing.spring] \`tolerance.${name}\` must be a finite number > 0, received ${String(value)}.`
+            : '',
+        value
+    )
+}
+
+/**
+ * The physical spring as a timing (core ARCHITECTURE C-3.1, C-7): the segment
+ * moves from `from` to `to` on `physics.spring` in closed form, in real time,
+ * seeded with the timeline's velocity (`play({ velocity })`, a retarget over a
+ * running spring). Ends at the exact settle time or at the segment `duration`,
+ * whichever is first, and lands on `to`. A pure function of the queried time:
+ * frame-rate independent and exact under seek.
+ */
+export class SpringTimingFunction extends TimingFunction {
+    public override readonly stateful = true
+    /** The physical spring this timing evaluates. */
+    public readonly spring: Spring
+    private readonly position: number
+    private readonly speed: number
+    private readonly standaloneState: Partial<SpringTimingState> = {}
+
+    public constructor(
+        spring: SpringOptions | Spring,
+        options: SpringTimingOptions = {}
+    ) {
         super()
-        const { m, k, c } = opt as { m: unknown; k: unknown; c: unknown }
-        if (
-            typeof m !== 'number' ||
-            typeof k !== 'number' ||
-            typeof c !== 'number' ||
-            !(m > 0) ||
-            !(k > 0) ||
-            !(c >= 0)
-        ) {
-            throw numericError(
-                'ANI_INVALID_NODE',
+        this.spring = springOf(spring, 'timing.spring')
+        if (typeof options !== 'object' || options === null) {
+            throw createAniError(
+                TypeError,
+                'ANI_INVALID_CONFIG',
                 __ANI_DEV__
-                    ? `[SpringTimingFunction] requires m > 0, k > 0 and c >= 0, received m=${opt.m}, k=${opt.k}, c=${opt.c}.`
-                    : '',
-                opt.m,
-                opt.k,
-                opt.c
+                    ? `[timing.spring] options must be an object, received ${String(options)}.`
+                    : ''
             )
         }
-        const DEFAULT_TOLERANCE = 1e-3 as const
-        // own copy: never mutate (or alias) the caller's option object
-        this.opt = { ...opt, tolerance: opt.tolerance || DEFAULT_TOLERANCE }
+        const settle = options.tolerance ?? {}
+        this.position = tolerance(settle.position, 'position')
+        this.speed = tolerance(settle.speed, 'speed')
     }
 
     public step(
         time: number,
         context: TimingFunctionContext
-    ): {
-        value: number
-        endOfAnimation: boolean
-    } {
-        // mass-spring-damper
-        // ODE
-        const m = this.opt.m
-        const k = this.opt.k
-        const c = this.opt.c
-        const tolerance = this.opt.tolerance!
-
-        // Initial D
-        const d0 = context.from - context.to
-
-        const wN = Math.sqrt(k / m)
-        const zetta = c / (2 * Math.sqrt(m * k))
-
-        if (zetta === 0) {
-            // Undamped: never settles, so the settling-time scaling below is
-            // undefined (Infinity * 0 = NaN at time 0). Run in natural time
-            // and end with the segment duration.
-            return {
-                value: d0 * Math.cos(wN * time) + context.to,
-                endOfAnimation: time >= context.duration,
-            }
+    ): { value: number; endOfAnimation: boolean } {
+        const s = (context.state ??
+            this.standaloneState) as Partial<SpringTimingState>
+        const { from, to } = context
+        const seed = context.velocity ?? 0
+        if (s.from !== from || s.to !== to || s.seed !== seed) {
+            s.from = from
+            s.to = to
+            s.seed = seed
+            s.settle = this.spring.settleTime(from - to, seed, {
+                position: this.position,
+                speed: this.speed,
+            })
         }
-
-        if (zetta < 1) {
-            // under-damped system
-            const settlingTime = (-1 / (zetta * wN)) * Math.log(tolerance)
-            const t = context?.duration
-                ? (settlingTime / context.duration) * time
-                : time
-
-            const C1 = d0
-            const C2 = (zetta / Math.sqrt(1 - zetta ** 2)) * d0
-            const ode =
-                Math.exp(-zetta * wN * t) *
-                    (C1 * Math.cos(wN * Math.sqrt(1 - zetta ** 2) * t) +
-                        C2 * Math.sin(wN * Math.sqrt(1 - zetta ** 2) * t)) +
-                context.to
-
-            return {
-                value: ode,
-                // Envelope-based: amplitude is bounded by |d0| * tolerance past
-                // the settling time, which makes the predicate sticky.
-                endOfAnimation: t >= settlingTime,
-            }
+        if (time >= context.duration || time >= s.settle!) {
+            s.velocity = 0
+            return { value: to, endOfAnimation: true }
         }
-
-        if (zetta === 1) {
-            // critically-damped system
-            const settlingTime = (-1 / wN) * Math.log(tolerance)
-            const t = context?.duration
-                ? (settlingTime / context.duration) * time
-                : time
-
-            const C1 = d0
-            const C2 = wN * d0
-            const ode = (C1 + C2 * t) * Math.exp(-wN * t) + context.to
-
-            return {
-                value: ode,
-                endOfAnimation: t >= settlingTime,
-            }
-        }
-
-        // overdamped system (zetta > 1)
-        const settlingTime = (-1 / (zetta * wN)) * Math.log(tolerance)
-        const t = context?.duration
-            ? (settlingTime / context.duration) * time
-            : time
-
-        const delta = Math.sqrt(zetta ** 2 - 1)
-        const lambda1 = -zetta * wN + wN * delta
-        const lambda2 = -zetta * wN - wN * delta
-
-        const C2 = (-lambda1 * d0) / (lambda2 - lambda1)
-        const C1 = d0 - C2
-
-        // ODE solution
-        const ode =
-            C1 * Math.exp(lambda1 * t) + C2 * Math.exp(lambda2 * t) + context.to
-
+        const x0 = from - to
+        s.velocity = this.spring.velocity(time, x0, seed)
         return {
-            value: ode,
-            endOfAnimation: t >= settlingTime,
+            value: to + this.spring.at(time, x0, seed),
+            endOfAnimation: false,
         }
     }
 }

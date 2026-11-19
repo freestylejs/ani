@@ -688,12 +688,18 @@ describe('M6: dynamic springs in a periodic loop', () => {
             a.ani({
                 to: { x: 100 },
                 duration: 1,
-                timing: a.timing.dynamicSpring({ m: 1, k: 120, c: 6 }),
+                timing: a.timing.spring({
+                    duration: 0.573574,
+                    bounce: 0.726139,
+                }),
             }),
             a.ani({
                 to: { x: 0 },
                 duration: 1,
-                timing: a.timing.dynamicSpring({ m: 1, k: 80, c: 4 }),
+                timing: a.timing.spring({
+                    duration: 0.702481,
+                    bounce: 0.776393,
+                }),
             }),
         ]) as AnimationNode<X>
 

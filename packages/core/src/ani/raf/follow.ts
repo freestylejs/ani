@@ -1,5 +1,6 @@
 import { prefersReducedMotion, type RunResult } from '~/ani/core'
 import { devKey, devWarn } from '~/dev'
+import { type Channel, type ChannelMotion, channel } from '~/engine/channel'
 import { createAniError } from '~/error'
 import { numericError } from '~/error/numeric'
 import {
@@ -9,34 +10,29 @@ import {
     isTimedClock,
     type TimedClock,
 } from '~/loop'
-import { ani } from '~/nodes'
-import type { Resolver } from '~/style/create_sheet'
-import { timing as presets } from '~/timing'
-import { RafAniTimeline } from './timeline'
+import { type Spring, type SpringOptions, springOf } from '~/physics/spring'
+import { createStyleSheet, type Resolver } from '~/style/create_sheet'
+import { createStyleWriter, type StyleWriter } from '~/style/writer'
 
 declare const __ANI_DEV__: boolean
 
-/** Spring constants of a {@link follow}er, validated like `dynamicSpring`. */
-export interface FollowSpring {
-    /** Mass constant. */
-    m: number
-    /** Spring constant. */
-    k: number
-    /** Damping constant. */
-    c: number
-    /**
-     * Distance and speed under which the follower counts as settled.
-     * @default 1e-3
-     */
-    tolerance?: number
+/** When a follower counts as settled, in its keys' units (ARCHITECTURE C-6.1). */
+export interface FollowTolerance {
+    /** @default 1e-3 */
+    readonly position?: number
+    /** Units per second. @default 1e-3 */
+    readonly speed?: number
 }
 
 export interface FollowOptions {
     /**
-     * Spring that pulls the value toward the target.
-     * @default { m: 1, k: 170, c: 26 }
+     * The spring that pulls each key toward its target: `{ duration, bounce }`
+     * (ARCHITECTURE C-3.1) or a `Spring` from `physics.spring`.
+     * @default { duration: 0.5, bounce: 0 }
      */
-    spring?: FollowSpring
+    spring?: SpringOptions | Spring
+    /** When the follower counts as settled. */
+    tolerance?: FollowTolerance
     /**
      * Clock that drives the follower. Defaults to the shared clock.
      */
@@ -107,10 +103,11 @@ export interface Follower<G extends Record<string, number>> {
     readonly disposed: boolean
 }
 
-const DEFAULT_SPRING: FollowSpring = { m: 1, k: 170, c: 26 }
-
-/** Upper bound of one motion (seconds); a spring that has not settled snaps to its target. */
-const HORIZON = 600
+const DEFAULT_SPRING: SpringOptions = Object.freeze({
+    duration: 0.5,
+    bounce: 0,
+})
+const DEFAULT_TOLERANCE = 1e-3
 
 function describe(value: unknown): string {
     return Array.isArray(value)
@@ -145,13 +142,55 @@ function resolveFollowReducedMotion(policy: unknown): 'jump' | 'ignore' {
     )
 }
 
+function resolveSpring(source: unknown): Spring {
+    return springOf(source as SpringOptions | Spring, 'follow')
+}
+
+function resolveTolerance(source: unknown): {
+    position: number
+    speed: number
+} {
+    if (source === undefined)
+        return { position: DEFAULT_TOLERANCE, speed: DEFAULT_TOLERANCE }
+    if (typeof source !== 'object' || source === null) {
+        throw createAniError(
+            TypeError,
+            'ANI_INVALID_OPTIONS',
+            __ANI_DEV__
+                ? `[follow] \`tolerance\` must be { position?, speed? }, received ${describe(source)}.`
+                : ''
+        )
+    }
+    const { position = DEFAULT_TOLERANCE, speed = DEFAULT_TOLERANCE } =
+        source as FollowTolerance
+    for (const [name, value] of [
+        ['position', position],
+        ['speed', speed],
+    ] as const) {
+        if (
+            typeof value !== 'number' ||
+            !Number.isFinite(value) ||
+            value <= 0
+        ) {
+            throw numericError(
+                'ANI_INVALID_OPTIONS',
+                __ANI_DEV__
+                    ? `[follow] \`tolerance.${name}\` must be a finite number > 0, received ${String(value)}.`
+                    : '',
+                value
+            )
+        }
+    }
+    return { position, speed }
+}
+
 /**
  * Creates a value that chases a target with a spring. Setting a new target
  * keeps the current velocity, so repeated input builds on where the motion is
  * heading (`target`) instead of where it currently is.
  *
  * @param initial Initial value; its keys are fixed for the follower's life.
- * @param options Spring constants and clock.
+ * @param options Spring, tolerance, clock and reduced-motion policy.
  */
 export function follow<G extends Record<string, number>>(
     initial: G,
@@ -160,6 +199,18 @@ export function follow<G extends Record<string, number>>(
     return new FollowerImpl<G>(initial, options)
 }
 
+interface Binding {
+    readonly writer: StyleWriter
+    readonly resolver: Resolver<Record<string, number>> | undefined
+}
+
+/**
+ * The follower: one closed-form `Channel` per key (ARCHITECTURE C-6.2) on the
+ * follower's own time, which advances only by the clock's frames. A `set`
+ * between frames starts at the last frame's time, as a timeline's run does;
+ * from idle with a velocity it starts at the instant the value became true
+ * (C-6.3, D9).
+ */
 class FollowerImpl<G extends Record<string, number>>
     implements Follower<G>, Animatable
 {
@@ -169,29 +220,29 @@ class FollowerImpl<G extends Record<string, number>>
     private readonly _reducedMotion: 'jump' | 'ignore'
     private readonly _keys: readonly string[]
     private readonly _zeros: Readonly<G>
-    private readonly _timeline: RafAniTimeline<Record<string, number>>
+    private readonly _channels: readonly Channel[]
+    private readonly _motion: ChannelMotion
     private readonly _listeners = new Set<(frame: FollowFrame<G>) => void>()
-
+    private readonly _bindings = new Set<Binding>()
+    /** The follower's time (seconds): advanced only by frames. */
+    private _time = 0
+    private _value: Readonly<G>
     private _target: Readonly<G>
-    private _initial: Readonly<G>
-    // velocity of the latest play(), until a frame has advanced
-    private _seed: Readonly<G>
-    private _muted = false
-    private _landing = false
-    // number of runs started, to tell whether a nested play replaced one
-    private _runs = 0
+    private _subscribed = false
+    /** Time origin (ms) the first update of a velocity-seeded run consumes. */
+    private _origin: number | null = null
+    /** Settled during the last update: the commit lands and resolves. */
+    private _settling = false
+    private _run: ((result: RunResult) => void) | null = null
+    /** Reduced motion: the target the next commit lands on. */
+    private _pendingJump: Readonly<G> | null = null
     private _disposed = false
-    private _lastValue: Readonly<G> | null = null
     /**
      * When the current value became true (the clock's `now()` domain):
      * construction, a `jump()` or landing, or the frame that advanced it.
      * `null` on a clock that does not measure time.
      */
     private _valueAt: number | null
-    private _pendingJump: {
-        target: Readonly<G>
-        resolve: (result: RunResult) => void
-    } | null = null
 
     constructor(initial: G, options: FollowOptions) {
         if (
@@ -233,66 +284,31 @@ class FollowerImpl<G extends Record<string, number>>
             start[key] = value
             zeros[key] = 0
         }
-        const spring = options.spring ?? DEFAULT_SPRING
-        const timing = presets.dynamicSpring({ ...spring })
-
+        const spring = resolveSpring(options.spring ?? DEFAULT_SPRING)
+        const tolerance = resolveTolerance(options.tolerance)
+        this._reducedMotion = resolveFollowReducedMotion(options.reducedMotion)
         this._clock = options.clock ?? defaultClock
         this._timed = isTimedClock(this._clock) ? this._clock : null
         this._valueAt = this._timed ? this._timed.now() : null
-        this._reducedMotion = resolveFollowReducedMotion(options.reducedMotion)
         this._keys = keys
-        this._initial = Object.freeze(start) as Readonly<G>
-        this._target = this._initial
+        this._motion = { kind: 'spring', spring }
+        this._channels = keys.map((key) => channel(start[key]!, tolerance))
+        this._value = Object.freeze(start) as Readonly<G>
+        this._target = this._value
         this._zeros = Object.freeze(zeros) as Readonly<G>
-        this._seed = this._zeros
-        this._timeline = new RafAniTimeline<Record<string, number>>(
-            ani({ to: start, duration: HORIZON, timing }),
-            { clock: this._clock, reducedMotion: 'ignore' }
-        )
-        this._timeline.onUpdate((frame) => {
-            // muted notifications (a run's start, priming) change no value
-            if (this._muted) return
-            if (this._timed) this._valueAt = this._timed.now()
-            if (this._listeners.size === 0) return
-            const payload: FollowFrame<G> = {
-                state: frame.state as Readonly<G>,
-                status: this.status,
-            }
-            for (const listener of this._listeners) {
-                try {
-                    listener(payload)
-                } catch (error) {
-                    queueMicrotask(() => {
-                        throw error
-                    })
-                }
-            }
-        })
-    }
-
-    /** @private Internal clock update callback. */
-    update(_dt: number): void {
-        // No-op during update; follower lands and notifies in commit phase
-    }
-
-    /** @private Internal clock commit callback. */
-    commit(): void {
-        const pending = this._pendingJump
-        if (!pending) return
-        this._pendingJump = null
-        this._clock.unsubscribe(this)
-        this._land(pending.target)
-        pending.resolve('ended')
     }
 
     get value(): Readonly<G> {
-        if (this._disposed) return this._lastValue ?? this._initial
-        return (this._timeline.value as Readonly<G> | null) ?? this._initial
+        return this._value
     }
 
     get velocity(): Readonly<G> {
-        if (this.status === 'IDLE') return this._zeros
-        return (this._timeline.velocity as Readonly<G> | null) ?? this._seed
+        if (this.status === 'IDLE' || this._pendingJump !== null)
+            return this._zeros
+        const velocity: Record<string, number> = {}
+        for (let i = 0; i < this._keys.length; i++)
+            velocity[this._keys[i]!] = this._channels[i]!.velocityAt(this._time)
+        return Object.freeze(velocity) as Readonly<G>
     }
 
     get target(): Readonly<G> {
@@ -300,13 +316,15 @@ class FollowerImpl<G extends Record<string, number>>
     }
 
     get status(): FollowStatus {
-        if (this._disposed || this._landing) return 'IDLE'
-        if (this._pendingJump !== null) return 'PLAYING'
-        return this._timeline.status === 'PLAYING' ? 'PLAYING' : 'IDLE'
+        if (this._disposed) return 'IDLE'
+        return this._subscribed ? 'PLAYING' : 'IDLE'
+    }
+
+    get disposed(): boolean {
+        return this._disposed
     }
 
     set(target: Partial<G>, options?: FollowSetOptions<G>): Promise<RunResult> {
-        const fromIdle = this.status === 'IDLE'
         const merged = this._merge(this._target, target, 'set')
         const carried = this._overrideVelocity(options?.velocity)
         if (this._disposed) {
@@ -319,52 +337,53 @@ class FollowerImpl<G extends Record<string, number>>
             }
             return Promise.resolve('disposed')
         }
-
+        const fromIdle = this.status === 'IDLE'
         if (
-            this.status === 'IDLE' &&
+            fromIdle &&
             this._equal(merged, this._target) &&
             (carried === null || this._equal(carried, this._zeros))
         ) {
             return Promise.resolve('ended')
         }
-
         const seed = carried ?? this.velocity
         this._target = merged
-        this._seed = seed
-
-        if (this._pendingJump !== null) {
-            const prev = this._pendingJump
-            this._pendingJump = null
-            this._clock.unsubscribe(this)
-            prev.resolve('interrupted')
-        }
-
-        const isReduced =
-            this._reducedMotion === 'jump' && prefersReducedMotion(this._clock)
-
-        if (isReduced) {
-            if (this._timeline.status === 'PLAYING') {
-                this._timeline.pause()
-            }
-            this._seed = this._zeros
-            let resolve!: (result: RunResult) => void
-            const promise = new Promise<RunResult>((done) => {
-                resolve = done
-            })
-            this._pendingJump = { target: merged, resolve }
-            this._clock.subscribe(this)
+        this._interrupt()
+        const promise = new Promise<RunResult>((resolve) => {
+            this._run = resolve
+        })
+        if (
+            this._reducedMotion === 'jump' &&
+            prefersReducedMotion(this._clock)
+        ) {
+            // the running spring stops where it is; the next commit lands
+            for (let i = 0; i < this._keys.length; i++)
+                this._channels[i]!.jump(this._value[this._keys[i]!]!)
+            this._pendingJump = merged
+            this._settling = false
+            this._subscribe()
             return promise
         }
-
+        const time = this._time
+        for (let i = 0; i < this._keys.length; i++) {
+            const key = this._keys[i]!
+            this._channels[i]!.launch(merged[key]!, time, this._motion, {
+                value: this._channels[i]!.valueAt(time),
+                velocity: seed[key]!,
+            })
+        }
+        this._settling = false
         // D9: a velocity from idle is the motion the value had when it became
         // true, so the run continues from that instant (at most one frame back)
-        const origin =
-            fromIdle && !this._equal(seed, this._zeros) ? this._valueAt : null
-        return this._run(this.value, merged, seed, true, origin)
+        this._origin =
+            fromIdle && this._timed && !this._equal(seed, this._zeros)
+                ? this._valueAt
+                : null
+        this._subscribe()
+        return promise
     }
 
     jump(value: Partial<G>): void {
-        const merged = this._merge(this.value, value, 'jump')
+        const merged = this._merge(this._value, value, 'jump')
         if (this._disposed) {
             if (__ANI_DEV__) {
                 devWarn(
@@ -375,14 +394,12 @@ class FollowerImpl<G extends Record<string, number>>
             }
             return
         }
-        if (this._pendingJump !== null) {
-            const prev = this._pendingJump
-            this._pendingJump = null
-            this._clock.unsubscribe(this)
-            prev.resolve('interrupted')
-        }
+        this._interrupt()
+        this._pendingJump = null
+        this._settling = false
+        this._origin = null
         this._target = merged
-        this._seed = this._zeros
+        this._unsubscribe()
         this._land(merged)
     }
 
@@ -400,8 +417,16 @@ class FollowerImpl<G extends Record<string, number>>
             }
             return () => undefined
         }
-        if (this._timeline.value === null) this._prime()
-        return this._timeline.bind(target, options)
+        const binding: Binding = {
+            writer: createStyleWriter(target),
+            resolver: options?.resolver,
+        }
+        this._bindings.add(binding)
+        this._write(binding)
+        return () => {
+            if (!this._bindings.delete(binding)) return
+            binding.writer.release()
+        }
     }
 
     onUpdate(listener: (frame: FollowFrame<G>) => void): () => void {
@@ -421,67 +446,129 @@ class FollowerImpl<G extends Record<string, number>>
         }
     }
 
-    /** `true` once `dispose()` ran. */
-    get disposed(): boolean {
-        return this._disposed
-    }
-
     dispose(): void {
         if (this._disposed) return
-        if (this._pendingJump !== null) {
-            const prev = this._pendingJump
-            this._pendingJump = null
-            this._clock.unsubscribe(this)
-            prev.resolve('disposed')
-        }
-        this._lastValue = this.value
         this._disposed = true
-        this._timeline.dispose()
+        this._unsubscribe()
+        this._pendingJump = null
+        for (const binding of this._bindings) binding.writer.release()
+        this._bindings.clear()
         this._listeners.clear()
+        const run = this._run
+        this._run = null
+        run?.('disposed')
     }
 
-    /** Gives the timeline the initial value (without notifying) so it can be bound. */
-    private _prime(): void {
-        this._muted = true
-        try {
-            this._land(this._initial)
-        } finally {
-            this._muted = false
+    /** @private The clock's update phase: advance the follower's time. */
+    update(dt: number): void {
+        if (this._disposed || !this._subscribed || this._pendingJump !== null)
+            return
+        let delta = dt
+        if (this._origin !== null && this._timed) {
+            delta = this._timed.startDelta(this._origin)
         }
+        this._origin = null
+        this._time += delta
+        const time = this._time
+        let settled = true
+        const next: Record<string, number> = {}
+        for (let i = 0; i < this._keys.length; i++) {
+            const c = this._channels[i]!
+            next[this._keys[i]!] = c.valueAt(time)
+            if (!c.settledAt(time)) settled = false
+        }
+        this._value = Object.freeze(next) as Readonly<G>
+        if (this._timed) this._valueAt = this._timed.now()
+        this._settling = settled
     }
 
-    /**
-     * Puts the timeline at `value`, paused. A listener that starts a new run
-     * while this one notifies keeps its run: only the landing run is paused.
-     */
+    /** @private The clock's commit phase: land, write and notify. */
+    commit(): void {
+        if (this._disposed || !this._subscribed) return
+        const landing = this._pendingJump
+        if (landing !== null) {
+            this._pendingJump = null
+            this._unsubscribe()
+            this._land(landing)
+            this._resolve('ended')
+            return
+        }
+        if (this._settling) {
+            this._settling = false
+            this._unsubscribe()
+            for (let i = 0; i < this._keys.length; i++)
+                this._channels[i]!.jump(this._value[this._keys[i]!]!)
+        }
+        for (const binding of this._bindings) this._write(binding)
+        this._notify()
+        if (!this._subscribed) this._resolve('ended')
+    }
+
+    private _subscribe(): void {
+        if (this._subscribed) return
+        this._subscribed = true
+        this._clock.subscribe(this)
+    }
+
+    private _unsubscribe(): void {
+        if (!this._subscribed) return
+        this._subscribed = false
+        this._clock.unsubscribe(this)
+    }
+
+    /** Resolves the running `set` as `interrupted`, if any. */
+    private _interrupt(): void {
+        const run = this._run
+        this._run = null
+        run?.('interrupted')
+    }
+
+    private _resolve(result: RunResult): void {
+        const run = this._run
+        this._run = null
+        run?.(result)
+    }
+
+    /** Puts every key at `value` now: written and notified at once. */
     private _land(value: Readonly<G>): void {
-        this._landing = true
+        for (let i = 0; i < this._keys.length; i++)
+            this._channels[i]!.jump(value[this._keys[i]!]!)
+        this._value = value
+        if (this._timed) this._valueAt = this._timed.now()
+        for (const binding of this._bindings) this._write(binding)
+        this._notify()
+    }
+
+    private _write(binding: Binding): void {
         try {
-            const id = this._runs + 1
-            void this._run(value, value, this._zeros, false)
-            if (this._runs === id) this._timeline.pause()
-        } finally {
-            this._landing = false
+            binding.writer.write(
+                createStyleSheet(
+                    this._value as Record<string, number>,
+                    binding.resolver
+                )
+            )
+        } catch (error) {
+            queueMicrotask(() => {
+                throw error
+            })
         }
     }
 
-    private _run(
-        from: Readonly<G>,
-        to: Readonly<G>,
-        velocity: Readonly<G>,
-        quiet: boolean,
-        origin: number | null = null
-    ): Promise<RunResult> {
-        this._runs++
-        const wasMuted = this._muted
-        if (quiet) this._muted = true
-        try {
-            const config = { from, keyframes: [to], velocity }
-            return origin === null
-                ? this._timeline.play(config)
-                : this._timeline.playFrom(config, origin)
-        } finally {
-            this._muted = wasMuted
+    private _notify(): void {
+        if (this._listeners.size === 0) return
+        const payload: FollowFrame<G> = {
+            state: this._value,
+            status: this.status,
+        }
+        for (const listener of [...this._listeners]) {
+            if (this._disposed) return
+            try {
+                listener(payload)
+            } catch (error) {
+                queueMicrotask(() => {
+                    throw error
+                })
+            }
         }
     }
 

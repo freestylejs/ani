@@ -22,12 +22,12 @@ class Box extends FrameEngine {
         this.x.retarget(to, this.now, this.motion(SNAP))
         this.wake()
     }
-    release(to: number, velocity: number, origin?: number) {
+    release(to: number, velocity: number) {
         this.x.launch(to, this.now, this.motion(SNAP), {
             value: this.x.valueAt(this.now),
             velocity,
         })
-        this.wake(origin)
+        this.wake()
     }
     at(at: number, run: (at: number) => void) {
         return this.schedule(at, run)
@@ -102,15 +102,18 @@ describe('the engine keeps its own time (C-5.2)', () => {
         expect(box.time).toBeCloseTo(last + 0.005, 12)
     })
 
-    it('wake(origin) applies the time since origin at once, at most one frame', () => {
+    it('a release between frames starts at the last frame plus the time since it, and the next frame continues from there', () => {
         const m = createManualClock()
-        const a = new Box(m.clock)
-        const origin = m.now - 8
-        a.release(0, 600, origin)
-        expect(a.time).toBeCloseTo(0.008, 12)
-        const b = new Box(m.clock)
-        b.release(0, 600, m.now - 10_000)
-        expect(b.time).toBeLessThanOrEqual(0.0175)
+        const box = new Box(m.clock)
+        box.moveTo(50)
+        m.frame(16)
+        m.advance(6)
+        box.release(0, 600)
+        const start = box.time
+        expect(start).toBeCloseTo(box.steps[0]! + 0.006, 12)
+        expect(box.x.velocityAt(start)).toBeCloseTo(600, 9)
+        m.frame(10)
+        expect(box.steps[1]).toBeCloseTo(box.steps[0]! + 0.016, 12)
     })
 })
 
@@ -119,13 +122,18 @@ describe('scheduling on the engine time (C-5.3)', () => {
         const m = createManualClock()
         const box = new Box(m.clock)
         const seen: string[] = []
-        box.at(0.03, (at) => seen.push(`b@${at}`))
-        box.at(0.01, (at) => seen.push(`a@${at}`))
-        box.at(0.03, (at) => seen.push(`c@${at}`))
+        // each entry also records how many steps ran before it
+        const mark = (name: string) => (at: number) =>
+            seen.push(`${name}@${at}#${box.steps.length}`)
+        box.at(0.03, mark('b'))
+        box.at(0.01, mark('a'))
+        box.at(0.03, mark('c'))
         m.frame(16)
-        expect(seen).toEqual(['a@0.01'])
+        expect(seen).toEqual(['a@0.01#0'])
+        expect(box.steps).toHaveLength(1)
         m.frame(16)
-        expect(seen).toEqual(['a@0.01', 'b@0.03', 'c@0.03'])
+        expect(seen).toEqual(['a@0.01#0', 'b@0.03#1', 'c@0.03#1'])
+        expect(box.steps).toHaveLength(2)
     })
 
     it('a callback scheduled by a due callback for a time already reached runs in the same frame', () => {
@@ -167,7 +175,7 @@ describe('scheduling on the engine time (C-5.3)', () => {
 })
 
 describe('reduced motion resolution (C-5.5)', () => {
-    it('motion(m) is m normally, its reduced substitute when the clock asks, else JUMP', () => {
+    it('motion(m) is m normally; reduced, a spring becomes its substitute (JUMP without one) and a tween or a jump is kept', () => {
         const m = createManualClock()
         const box = new Box(m.clock)
         expect(box.resolve(SNAP)).toBe(SNAP)
@@ -176,7 +184,9 @@ describe('reduced motion resolution (C-5.5)', () => {
         expect(box.resolve({ kind: 'spring', spring: { duration: 0.3 } })).toBe(
             JUMP
         )
-        expect(box.resolve({ kind: 'tween', duration: 0.5 })).toBe(JUMP)
+        const tween: ChannelMotion = { kind: 'tween', duration: 0.5 }
+        expect(box.resolve(tween)).toBe(tween)
+        expect(box.resolve(JUMP)).toBe(JUMP)
     })
 
     it('a reduced engine animates by its substitute', () => {

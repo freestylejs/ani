@@ -6,7 +6,6 @@ import {
     BezierTimingFunction,
     LinearTimingFunction,
     type ReducedMotionPolicy,
-    SpringTimingFunction,
     type TimingFunction,
     timing,
 } from '@freestylejs/ani-core'
@@ -252,7 +251,7 @@ export function validateMotion(value: unknown, label = 'motion'): void {
         throw invalidOptions(
             'type',
             DEV
-                ? `${label}.timing must be stateless; a stateful timing such as timing.dynamicSpring cannot be evaluated at an arbitrary time. Use type: 'spring'.`
+                ? `${label}.timing must be stateless; a stateful timing such as timing.spring cannot be evaluated at an arbitrary time. Use type: 'spring' with the same { duration, bounce }.`
                 : ''
         )
     }
@@ -415,8 +414,6 @@ function bezierSlope0(fn: BezierTimingFunction): number {
 /** Exact `raw′(0)` for core timings; `null` for a custom timing. */
 function rawSlope0(fn: TimingFunction): number | null {
     if (fn instanceof LinearTimingFunction) return 1
-    // the mass-spring-damper starts at rest
-    if (fn instanceof SpringTimingFunction) return 0
     if (fn instanceof BezierTimingFunction) return bezierSlope0(fn)
     return null
 }

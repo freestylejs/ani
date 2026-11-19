@@ -15,9 +15,8 @@ import { announceSeeds, propertyRuns, snapshot } from './helpers'
 const CASES = propertyRuns(200)
 const BASE_SEED = 0xa42001
 announceSeeds('frame_rate_independence', BASE_SEED, CASES)
-const STATELESS_TOLERANCE = 1e-9
-/** dynamicSpring tolerance: 1e-4 of the key's observed value range. */
-const DYNAMIC_RANGE_FACTOR = 1e-4
+/** Relative to the value's magnitude (time accumulation noise). */
+const TOLERANCE = 1e-9
 
 interface Schedule {
     label: string
@@ -61,22 +60,12 @@ function seekAt(
     })
 }
 
-function rangeOf(values: readonly number[]): number {
-    let min = Number.POSITIVE_INFINITY
-    let max = Number.NEGATIVE_INFINITY
-    for (const value of values) {
-        if (value < min) min = value
-        if (value > max) max = value
-    }
-    return max - min
-}
-
 describe('P2: frame-rate independence', () => {
     it('agrees at shared timestamps for 60/144 fps and irregular frames', () => {
         for (let i = 0; i < CASES; i++) {
             const seed = BASE_SEED + i
             const rng = mulberry32(seed)
-            const { node, keys, from, hasDynamicSpring } = generateTree(rng)
+            const { node, keys, from } = generateTree(rng)
             const duration = node.duration
             // A tree of only zero-length segments has no positive shared
             // timestamp to compare; the frame schedules never advance.
@@ -115,27 +104,20 @@ describe('P2: frame-rate independence', () => {
             }
 
             for (const key of keys) {
-                const observed: number[] = []
-                for (let j = 0; j < times.length; j++) {
-                    observed.push(reference[j]![key]!)
-                    for (const entry of schedules) {
-                        observed.push(entry.values[j]![key]!)
-                    }
-                }
-                const tolerance = hasDynamicSpring
-                    ? DYNAMIC_RANGE_FACTOR * Math.max(rangeOf(observed), 1)
-                    : STATELESS_TOLERANCE
                 for (const entry of schedules) {
                     for (let j = 0; j < times.length; j++) {
                         const message = caseMessage(
                             seed,
                             `key "${key}" at t=${times[j]} (${entry.schedule.label})`
                         )
+                        const expected = reference[j]![key]!
                         const difference = Math.abs(
-                            entry.values[j]![key]! - reference[j]![key]!
+                            entry.values[j]![key]! - expected
                         )
+                        // schedules reach a timestamp by different sums of
+                        // frame deltas: the time differs in its last bits
                         expect(difference, message).toBeLessThanOrEqual(
-                            tolerance
+                            TOLERANCE * Math.max(1, Math.abs(expected))
                         )
                     }
                 }

@@ -138,6 +138,16 @@ const cases: Array<[string, string, Kind, () => unknown]> = [
         () => a.follow({ x: Number.NaN }),
     ],
     [
+        'follow { m, k, c } spring',
+        'ANI_REMOVED_API',
+        TypeError,
+        () =>
+            a.follow(
+                { x: 0 },
+                { clock: clock(), spring: { m: 1, k: 170, c: 26 } as never }
+            ),
+    ],
+    [
         'reducedMotion policy',
         'ANI_INVALID_OPTIONS',
         TypeError,

@@ -64,13 +64,17 @@ function invalid(message: string, ...subjects: readonly unknown[]): Error {
 function assertInitialState(x0: number, v0: number): void {
     if (typeof x0 !== 'number' || !Number.isFinite(x0)) {
         throw invalid(
-            `spring initial displacement x0 must be finite, received ${String(x0)}.`,
+            __ANI_DEV__
+                ? `spring initial displacement x0 must be finite, received ${String(x0)}.`
+                : '',
             x0
         )
     }
     if (typeof v0 !== 'number' || !Number.isFinite(v0)) {
         throw invalid(
-            `spring initial velocity v0 must be finite, received ${String(v0)}.`,
+            __ANI_DEV__
+                ? `spring initial velocity v0 must be finite, received ${String(v0)}.`
+                : '',
             v0
         )
     }
@@ -79,7 +83,9 @@ function assertInitialState(x0: number, v0: number): void {
 function assertEvalArgs(t: number, x0: number, v0: number): void {
     if (typeof t !== 'number' || !Number.isFinite(t)) {
         throw invalid(
-            `spring time must be a finite number of seconds, received ${String(t)}.`,
+            __ANI_DEV__
+                ? `spring time must be a finite number of seconds, received ${String(t)}.`
+                : '',
             t
         )
     }
@@ -240,7 +246,9 @@ class PhysicalSpring implements Spring {
             !(ev > 0)
         ) {
             throw invalid(
-                'settle tolerances must be finite numbers > 0.',
+                __ANI_DEV__
+                    ? 'settle tolerances must be finite numbers > 0.'
+                    : '',
                 ex,
                 ev
             )
@@ -386,7 +394,9 @@ export function spring(options: SpringOptions): Spring {
         duration <= 0
     ) {
         throw invalid(
-            `spring duration must be a finite number of seconds > 0, received ${String(duration)}.`,
+            __ANI_DEV__
+                ? `spring duration must be a finite number of seconds > 0, received ${String(duration)}.`
+                : '',
             duration
         )
     }
@@ -397,7 +407,9 @@ export function spring(options: SpringOptions): Spring {
         bounce >= 1
     ) {
         throw invalid(
-            `spring bounce must be a finite number strictly inside (-1, 1), received ${String(bounce)}.`,
+            __ANI_DEV__
+                ? `spring bounce must be a finite number strictly inside (-1, 1), received ${String(bounce)}.`
+                : '',
             bounce
         )
     }
@@ -405,36 +417,28 @@ export function spring(options: SpringOptions): Spring {
 }
 
 /**
- * The mass-spring-damper constants of a spring, in the vocabulary of
- * `follow({ spring })`: `m` mass, `k` stiffness, `c` damping.
+ * The spring a public `spring` option names (C-3.1): a `Spring` as given,
+ * `{ duration, bounce }` through `spring()`. The removed `{ m, k, c }` form
+ * throws `ANI_REMOVED_API` (`TypeError`) naming `owner`; every other invalid
+ * input throws as `spring()` does.
  */
-export interface SpringConstants {
-    readonly m: number
-    readonly k: number
-    readonly c: number
-}
-
-/**
- * The constants `{ m, k, c }` of the physical spring of `spring` (a `Spring`
- * or its `{ duration, bounce }` options) carrying `mass` (default 1):
- * `m = mass`, `k = m·ω₀²`, `c = 2·m·ζ·ω₀`, from the spring's own `omega` and
- * `zeta`. It is the one conversion between the perceptual and the
- * mass-spring-damper vocabularies. Throws `ANI_INVALID_CONFIG` for invalid
- * spring options or a `mass` that is not a finite number > 0.
- */
-export function springConstants(
-    source: Spring | SpringOptions,
-    mass = 1
-): SpringConstants {
-    const physical = source instanceof PhysicalSpring ? source : spring(source)
-    if (typeof mass !== 'number' || !Number.isFinite(mass) || mass <= 0) {
-        throw invalid(
-            `springConstants mass must be a finite number > 0, received ${String(mass)}.`,
-            mass
-        )
+export function springOf(
+    source: SpringOptions | Spring,
+    owner: string
+): Spring {
+    if (typeof source === 'object' && source !== null) {
+        if (typeof (source as Spring).at === 'function') return source as Spring
+        if ('m' in source || 'k' in source || 'c' in source) {
+            throw createAniError(
+                TypeError,
+                'ANI_REMOVED_API',
+                __ANI_DEV__
+                    ? `[${owner}] a spring is \`{ duration, bounce }\` (ARCHITECTURE C-3.1); the \`{ m, k, c }\` form was removed. SwiftUI \`response\` is \`duration\`, \`dampingFraction ζ\` is \`bounce = 1 − ζ\` (ζ ≤ 1) or \`1/ζ − 1\` (ζ > 1).`
+                    : ''
+            )
+        }
     }
-    const { omega, zeta } = physical
-    return { m: mass, k: mass * omega * omega, c: 2 * mass * zeta * omega }
+    return spring(source as SpringOptions)
 }
 
 /** `settleTime` of a spring, as a free function. */
@@ -468,7 +472,9 @@ export function settleTime(
 export function perceptual(t: number, duration: number): number {
     if (typeof t !== 'number' || !Number.isFinite(t)) {
         throw invalid(
-            `perceptual time must be a finite number of seconds, received ${String(t)}.`,
+            __ANI_DEV__
+                ? `perceptual time must be a finite number of seconds, received ${String(t)}.`
+                : '',
             t
         )
     }
@@ -478,7 +484,9 @@ export function perceptual(t: number, duration: number): number {
         duration <= 0
     ) {
         throw invalid(
-            `perceptual duration must be a finite number of seconds > 0, received ${String(duration)}.`,
+            __ANI_DEV__
+                ? `perceptual duration must be a finite number of seconds > 0, received ${String(duration)}.`
+                : '',
             duration
         )
     }
@@ -491,28 +499,3 @@ export function perceptual(t: number, duration: number): number {
 
 /** `s(D) = 1 − (1 + 2π)e^(−2π) ≈ 0.986399`. */
 const PERCEPTUAL_END = 1 - (1 + 2 * Math.PI) * Math.exp(-2 * Math.PI)
-
-/**
- * Distance (px) a release at `velocity` (px/s) coasts under exponential
- * deceleration of `rate` per millisecond: `(v/1000)·r/(1 − r)`. UIKit's normal
- * rate is 0.998, its fast rate 0.99.
- */
-export function decay(velocity: number, rate = 0.998): number {
-    if (typeof velocity !== 'number' || !Number.isFinite(velocity)) {
-        throw invalid(
-            `decay velocity must be finite, received ${String(velocity)}.`,
-            velocity
-        )
-    }
-    if (
-        typeof rate !== 'number' ||
-        !Number.isFinite(rate) ||
-        !(rate > 0 && rate < 1)
-    ) {
-        throw invalid(
-            `decay rate must be strictly inside (0, 1), received ${String(rate)}.`,
-            rate
-        )
-    }
-    return ((velocity / 1000) * rate) / (1 - rate)
-}

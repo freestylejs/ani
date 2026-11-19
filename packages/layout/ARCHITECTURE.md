@@ -632,10 +632,10 @@ c(τ) = A + (B − A)·(1 − e(τ)) + k·τ·(1 − τ)²,   k = v·D + (B − 
   equation.
 - **Delay** applies to a node at rest at the flush: before it, the channels hold B. A node moving
   at the flush starts its new track at once, so its velocity is never dropped.
-- A stateful timing (`timing.dynamicSpring`) or a curve that starts vertically (a bezier with
-  `x1 = 0` and `y1 ≠ 0`, or a custom timing whose initial secants do not converge) throws
-  `ANI_INVALID_OPTIONS` when the option is given: `k` must be finite. `timing.spring` stays a
-  timing curve; it is not the physical spring.
+- A stateful timing (`timing.spring`, core C-7.1: the physical spring, which layout spells
+  `type: 'spring'`) or a curve that starts vertically (a bezier with `x1 = 0` and `y1 ≠ 0`, or a
+  custom timing whose initial secants do not converge) throws `ANI_INVALID_OPTIONS` when the option
+  is given: `k` must be finite.
 
 ### 5.3 Spring track
 
@@ -1813,7 +1813,7 @@ once, failing-first, when the row lands.
 | S4 a held element re-laid out by 0.37 px steps in a fractional parent, and an inner scroller (not its `offsetParent`) scrolled under a hold, at DPR 1, 2 and 3 | Drawn origin within `HOLD_OFFSET_QUANTUM` of `H` under the re-layouts; the inner scroll is a camera move (drawn origin at `H` within 0.01 px); reports the integer read's error and the parent-relative candidate's exactness and scroll misread |
 | L-DRIVE-ORDER release with an open, unflushed capture; `update(commit)` then `release(v)` | `ANI_DEV_DRIVE_RELEASE_ORDER` once per handle in the first; no warning and a landing at the new A in the second |
 | L-DRIVE-5 reduced motion on at take, toggled while held, three policies at release | Per §5.10 and §9.4 |
-| X-ENGINE one gesture through a layout drive and a core `follow` on the same spring (`physics.springConstants`): moves before each frame, release mid-interval and just before a frame, 60/120 Hz (`layout_drive:X_ENGINE`) | Layout offset and follower value agree ≤ 0.5 px on every held and released frame (the follower continues from its value's time origin, core D9); no warnings |
+| X-ENGINE one gesture through a layout drive and a core `follow` on the same `{ duration, bounce }` spring: moves before each frame, release mid-interval and just before a frame, 60/120 Hz (`layout_drive:X_ENGINE`) | Layout offset and follower value agree ≤ 0.5 px on every held and released frame (the follower continues from its value's time origin, core D9); no warnings |
 | L-OPS-1 kill switch mid-run and mid-P3-hold (crossfade/presence hold), explicit and implicit scopes | Per §7.2; the drive-hold kill switch is L-DRIVE-4 in P4 |
 | L-OPS-2 injected engine exceptions (measure, write, `animate`) | `'failed'`; styles byte-identical; no listener or subscription left |
 | L-OPS-2b (in case `L_OPS_2`, after the engine faults) injected user-callback exceptions (`onSnap`, diagnostic listener) | `callback-error`; engine state unchanged; styles byte-identical; asynchronous development rethrow |

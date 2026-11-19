@@ -7,7 +7,6 @@ import { compileToKeyframes, type WebAniKeyframe } from '~/ani/waapi/compiler'
 import { ani, sequence } from '~/nodes'
 import {
     BezierTimingFunction,
-    DynamicSpringTimingFunction,
     LinearTimingFunction,
     SpringTimingFunction,
     TimingFunction,
@@ -71,8 +70,8 @@ const LEFT_LIMIT_SLOPE_MARGIN = 2
  * travelled distance except for beziers with `p3.x` ~ 1, hence the margin.
  */
 const BEZIER_PROGRESS_ERROR = 1e-6
-/** Default settling tolerance of `DynamicSpringTimingFunction`. */
-const DYNAMIC_SPRING_SETTLE_SNAP = 1e-3
+/** Default settling tolerance of `timing.spring`. */
+const SPRING_SETTLE_SNAP = 1e-3
 const SLOPE_BASELINES = [1e-6, 1e-5, 1e-4]
 /** Spacing of the compiler's samples (FPS in `keyframe_compiler.ts`). */
 const SAMPLE_SPACING = 1 / 60
@@ -229,10 +228,7 @@ function springSnapsAt(plan: Plan, key: string, time: number): boolean {
         return false
     }
     const own = timingOf(driver, key)
-    return (
-        own instanceof SpringTimingFunction ||
-        own instanceof DynamicSpringTimingFunction
-    )
+    return own instanceof SpringTimingFunction
 }
 
 /** Last segment (ties: later declaration) writing `key` that started before `time`. */
@@ -264,8 +260,8 @@ function engineNoise(c: Case, key: string, time: number): number {
     const driver = driverBefore(c.plan, key, time)
     if (driver === null) return 0
     const timing = timingOf(driver, key)
-    if (timing instanceof DynamicSpringTimingFunction) {
-        return DYNAMIC_SPRING_SETTLE_SNAP
+    if (timing instanceof SpringTimingFunction) {
+        return SPRING_SETTLE_SNAP
     }
     if (!(timing instanceof BezierTimingFunction)) return 0
     const start = valuesAt(c.line, driver.startTime)[key]!
@@ -467,7 +463,17 @@ function worstIntervalRatio(
         const tb = c.timeOf(groups[g + 1]!.offset)
         const kind = intervalKind(c.plan, ta, tb)
         const bounds: AnimationRecord = {}
-        for (const key of c.keys) bounds[key] = EXACT_EASING_TOLERANCE
+        // a keyframe at a jump holds the left-hand limit, which the compiler
+        // reads END_TOLERANCE / 2 early: on a steep segment that offset alone
+        // moves the value by the slope times it
+        const startValues = valuesAt(c.line, ta)
+        const midValues = valuesAt(c.line, (ta + tb) / 2)
+        for (const key of c.keys) {
+            const slope =
+                Math.abs(midValues[key]! - startValues[key]!) /
+                Math.max((tb - ta) / 2, TIME_EPSILON)
+            bounds[key] = EXACT_EASING_TOLERANCE + slope * END_TOLERANCE
+        }
         if (kind === 'sampled') {
             const { curvature, end } = maxCurvature(c, ta, tb - LEFT_LIMIT_GAP)
             const snapped = valuesAt(c.line, tb - SPRING_SNAP_READ)

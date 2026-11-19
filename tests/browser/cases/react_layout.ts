@@ -46,6 +46,7 @@ import {
 } from '../../../packages/layout/src/__tests__/oracle'
 import { expectClose, expectEqual } from './assert'
 import { silenceWarnings } from './layout_kit'
+import { springCurve } from './spring_curve'
 
 export const pageOptions = {}
 
@@ -1136,7 +1137,7 @@ export async function RL7(): Promise<string> {
 // scaleX 0.9 / 0.2 s; spring; origin centre-bottom; layout 'position';
 // popLayout; five adds 80 ms apart
 const TOAST = { w: 300, h: 48, gap: 8 }
-const TOAST_SPRING = timing.spring({ m: 1, k: 170, c: 26 })
+const TOAST_SPRING = springCurve(0.003)
 const TOAST_ENTER = 0.4
 const TOAST_EXIT = 0.2
 const TOAST_LAYOUT = 0.4
@@ -1767,8 +1768,8 @@ export async function J16(): Promise<string> {
     const linear = timing.linear()
     const spring = (order: 'mkc' | 'ckm') =>
         order === 'mkc'
-            ? timing.spring({ m: 1, k: 200, c: 20 })
-            : timing.spring({ c: 20, k: 200, m: 1 })
+            ? timing.bezier({ p2: { x: 0.3, y: 0 }, p3: { x: 0.2, y: 1 } })
+            : timing.bezier({ p3: { y: 1, x: 0.2 }, p2: { y: 0, x: 0.3 } })
     const runs: Array<{
         label: string
         app: (mc: ManualClock, x: number, late: boolean) => ReactNode

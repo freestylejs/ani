@@ -151,11 +151,11 @@ describe('FSOLID: createFollow', () => {
         const dispose = createRoot((d) => {
             const fast = createFollow(start, {
                 clock: stiff.clock,
-                spring: { m: 1, k: 2000, c: 90 },
+                spring: { duration: 0.1405, bounce: -0.0062 },
             }).follower
             const slow = createFollow(start, {
                 clock: soft.clock,
-                spring: { m: 1, k: 10, c: 6 },
+                spring: { duration: 1.987, bounce: 0.0513 },
             }).follower
             void fast.set({ opacity: 1 })
             void slow.set({ opacity: 1 })

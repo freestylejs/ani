@@ -389,7 +389,7 @@ describe('FSVELTE: useFollow', () => {
     })
 
     it('F8: spring and clock options reach the follower', () => {
-        const spring = { m: 1, k: 400, c: 40 }
+        const spring = { duration: 0.3142, bounce: 0 }
         const mine = clockOf()
         const reference = clockOf()
         const { follower } = useFollow(

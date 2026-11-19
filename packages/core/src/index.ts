@@ -18,8 +18,8 @@ export type {
     FollowFrame,
     FollowOptions,
     FollowSetOptions,
-    FollowSpring,
     FollowStatus,
+    FollowTolerance,
     GetTimeline,
     OnUpdateCallback,
     RafGroup,
@@ -96,7 +96,6 @@ export type {
 export type {
     SettleTolerance,
     Spring,
-    SpringConstants,
     SpringOptions,
 } from './physics'
 export { physics } from './physics'
@@ -104,13 +103,12 @@ export type { Resolver, StylesheetSupportedLiteral } from './style'
 export type {
     BezierTimingFunctionOpt,
     Coord,
-    SpringTimingFunctionOpt,
+    SpringTimingOptions,
     TimingFunctionContext,
     TimingState,
 } from './timing'
 export {
     BezierTimingFunction,
-    DynamicSpringTimingFunction,
     LinearTimingFunction,
     SpringTimingFunction,
     TimingFunction,

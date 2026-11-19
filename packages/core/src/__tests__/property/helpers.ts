@@ -2,7 +2,7 @@ import { expect } from 'vitest'
 import type { ExecutionPlan, Groupable } from '~/ani/core'
 import { buildPlan } from '~/ani/core/plan_builder'
 import type { AnimationNode } from '~/nodes'
-import { DynamicSpringTimingFunction } from '~/timing'
+import { SpringTimingFunction } from '~/timing'
 import type { AnimationRecord } from './gen'
 
 /**
@@ -43,7 +43,7 @@ export function snapshot(value: ValueRecord): AnimationRecord {
     return out
 }
 
-/** Default settling tolerance of `DynamicSpringTimingFunction`. */
+/** Default settling tolerance of `timing.spring`. */
 export const DEFAULT_SETTLE_TOLERANCE = 1e-3
 
 export interface PlanOutcome {
@@ -51,7 +51,7 @@ export interface PlanOutcome {
     final: AnimationRecord
     /** Keys touched by a zero-length segment starting at t=0. */
     zeroStartKeys: Set<string>
-    /** Keys whose dynamic spring is already settled at t=0. */
+    /** Keys whose spring is already settled at t=0. */
     settledAtStartKeys: Set<string>
 }
 
@@ -72,11 +72,11 @@ export function planOutcome(
             if (segment.startTime === 0 && segment.node.duration === 0) {
                 zeroStartKeys.add(key)
             }
-            // a dynamic spring already within tolerance of `to` snaps at t=0
+            // a spring already within tolerance of `to` lands at t=0
             if (
                 segment.startTime === 0 &&
                 segment.node.duration > 0 &&
-                timing instanceof DynamicSpringTimingFunction &&
+                timing instanceof SpringTimingFunction &&
                 Math.abs(from[key]! - to[key]!) <= DEFAULT_SETTLE_TOLERANCE
             ) {
                 settledAtStartKeys.add(key)

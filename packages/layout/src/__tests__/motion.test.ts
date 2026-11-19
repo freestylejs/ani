@@ -16,6 +16,7 @@ import {
     validateMotionLayers,
     validateReducedMotion,
 } from '../motion'
+import { stretchedSpring } from './stretched_spring'
 
 /** e(τ) = √τ: an infinite initial slope no momentum term can cancel. */
 class SqrtTiming extends TimingFunction {
@@ -56,10 +57,10 @@ describe('motion: validation throws ANI_INVALID_OPTIONS synchronously', () => {
         ],
         ['not a timing', { motion: { timing: 'ease' } }],
         [
-            'stateful timing',
+            'stateful timing (the physical timing.spring is type: spring)',
             {
                 motion: {
-                    timing: timing.dynamicSpring({ m: 1, k: 100, c: 10 }),
+                    timing: timing.spring({ duration: 0.6, bounce: 0.3 }),
                 },
             },
         ],
@@ -102,7 +103,7 @@ describe('motion: validation throws ANI_INVALID_OPTIONS synchronously', () => {
                     motion: {
                         duration: 0,
                         delay: 0.1,
-                        timing: timing.spring({ m: 1, k: 100, c: 10 }),
+                        timing: stretchedSpring({ m: 1, k: 100, c: 10 }),
                     },
                 })
             )
@@ -261,7 +262,7 @@ describe('motion: track option equality (J-016)', () => {
         for (const other of [
             timing.easeIn(),
             timing.linear(),
-            timing.spring({ m: 1, k: 170, c: 26 }),
+            stretchedSpring({ m: 1, k: 170, c: 26 }),
         ]) {
             expect(sameTrackOptions({}, { motion: { timing: other } })).toBe(
                 false
@@ -270,8 +271,12 @@ describe('motion: track option equality (J-016)', () => {
     })
 
     it('compares timing parameters independently of key order', () => {
-        const a = { motion: { timing: timing.spring({ m: 1, k: 200, c: 20 }) } }
-        const b = { motion: { timing: timing.spring({ c: 20, k: 200, m: 1 }) } }
+        const a = {
+            motion: { timing: stretchedSpring({ m: 1, k: 200, c: 20 }) },
+        }
+        const b = {
+            motion: { timing: stretchedSpring({ c: 20, k: 200, m: 1 }) },
+        }
         expect(sameTrackOptions(a, b)).toBe(true)
         const bezier = (x: number) =>
             timing.bezier({ p2: { x, y: 0 }, p3: { y: 1, x: 0.58 } })
@@ -287,7 +292,7 @@ describe('motion: track option equality (J-016)', () => {
         for (const b of [
             { motion: { duration: 0.9 } },
             { motion: { delay: 0.1 } },
-            { motion: { timing: timing.spring({ m: 1, k: 200, c: 21 }) } },
+            { motion: { timing: stretchedSpring({ m: 1, k: 200, c: 21 }) } },
             { motion: { timing: timing.easeOut() } },
             { layout: 'position' as const },
             { layoutAnchor: { x: 0, y: 0 } },
@@ -303,7 +308,7 @@ describe('motion: curves', () => {
         for (const fn of [
             timing.linear(),
             timing.easeInOut(),
-            timing.spring({ m: 1, k: 50, c: 3 }),
+            stretchedSpring({ m: 1, k: 50, c: 3 }),
         ]) {
             const curve = curveOf(fn)
             expect(curve.value(0)).toBe(0)
@@ -316,7 +321,7 @@ describe('motion: curves', () => {
     it('a spring starts at rest; linear has slope 1', () => {
         expect(curveOf(timing.linear()).slope0).toBeCloseTo(1, 6)
         expect(
-            Math.abs(curveOf(timing.spring({ m: 1, k: 200, c: 20 })).slope0)
+            Math.abs(curveOf(stretchedSpring({ m: 1, k: 200, c: 20 })).slope0)
         ).toBeLessThan(0.05)
     })
 

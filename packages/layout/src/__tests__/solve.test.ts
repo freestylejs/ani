@@ -47,6 +47,7 @@ import {
     settleOracle,
     springOracle,
 } from './oracle'
+import { stretchedSpring } from './stretched_spring'
 
 const TOL = 1e-9
 
@@ -60,10 +61,11 @@ function timings(random: () => number): TimingFunction {
             p3: { x: random(), y: random() * 2 - 0.5 },
         })
     }
-    return timing.spring({
-        m: 1,
-        k: 100 + random() * 300,
-        c: 8 + random() * 30,
+    // a back-out curve: starts at rest, overshoots, settles at 1 (a
+    // built-in, so its start slope is exact)
+    return timing.bezier({
+        p2: { x: random() * 0.5, y: 0 },
+        p3: { x: 0.3 + random() * 0.4, y: 1 + random() * 0.6 },
     })
 }
 
@@ -483,7 +485,7 @@ describe('solve: track endpoints and velocity', () => {
     const fns: [string, TimingFunction][] = [
         ['linear', timing.linear()],
         ['easeOut', timing.easeOut()],
-        ['spring', timing.spring({ m: 1, k: 180, c: 12 })],
+        ['spring', stretchedSpring({ m: 1, k: 180, c: 12 })],
     ]
     for (const [name, fn] of fns) {
         it(`${name}: c(0) = B, c(1) = A, c′(0) = v`, () => {

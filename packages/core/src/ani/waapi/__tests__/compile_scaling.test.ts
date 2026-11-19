@@ -82,7 +82,7 @@ describe('compileToKeyframes parity with the raf engine', () => {
     })
 
     it('dynamic springs are sampled with isolated, repeatable state', () => {
-        const spring = timing.dynamicSpring({ m: 1, k: 100, c: 10 })
+        const spring = timing.spring({ duration: 0.628319, bounce: 0.5 })
         const node = ani({ to: { x: 100 }, duration: 3, timing: spring })
 
         const clock = new ManualClock()

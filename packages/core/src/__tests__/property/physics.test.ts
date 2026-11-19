@@ -364,31 +364,12 @@ describe('physics.perceptual', () => {
     })
 })
 
-describe('physics.decay', () => {
-    it('D1: projects v·r/(1 − r) per millisecond', () => {
-        expect(physics.decay(1000)).toBeCloseTo(0.998 / 0.002, 9)
-        expect(physics.decay(-2000, 0.99)).toBeCloseTo(-2 * 99, 9)
-        for (const rate of [
-            0,
-            -0.5,
-            1,
-            1.2,
-            Number.NaN,
-            Number.POSITIVE_INFINITY,
-            Number.NEGATIVE_INFINITY,
-        ]) {
-            expect(() => physics.decay(1, rate)).toThrow(
-                expect.objectContaining({ code: 'ANI_INVALID_CONFIG' })
-            )
-        }
-        for (const v of [
-            Number.NaN,
-            Number.POSITIVE_INFINITY,
-            Number.NEGATIVE_INFINITY,
-        ]) {
-            expect(() => physics.decay(v)).toThrow(
-                expect.objectContaining({ code: 'ANI_INVALID_CONFIG' })
-            )
-        }
+describe('physics has one spring vocabulary and no projection (C-3.1, C-3.3)', () => {
+    it('exposes spring, settleTime and perceptual only: no springConstants, no decay', () => {
+        expect(Object.keys(physics).sort()).toEqual([
+            'perceptual',
+            'settleTime',
+            'spring',
+        ])
     })
 })

@@ -1410,7 +1410,7 @@
     {
         "id": "§5.2-05",
         "section": "5.2",
-        "quote": "A stateful timing (`timing.dynamicSpring`) or a curve that starts vertically (a bezier with `x1 = 0` and `y1",
+        "quote": "A stateful timing (`timing.spring`, core C-7.1: the physical spring, which layout spells `type: 'spring'`) or a curve that starts vertically",
         "rows": [
             {
                 "vitest": "packages/layout/src/__tests__/motion.test.ts",

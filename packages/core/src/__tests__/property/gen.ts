@@ -100,7 +100,6 @@ export interface GeneratedTree {
     keys: PropertyKey[]
     from: AnimationRecord
     /** True when any leaf timing is a dynamic spring. */
-    hasDynamicSpring: boolean
 }
 
 function round3(value: number): number {
@@ -119,15 +118,13 @@ function randomKeys(rng: Rng, allowed: readonly PropertyKey[]): PropertyKey[] {
 
 function springOptions(rng: Rng) {
     return {
-        m: round3(rng.range(0.5, 3)),
-        k: round3(rng.range(50, 400)),
-        c: round3(rng.range(2, 40)),
+        duration: round3(rng.range(0.15, 1.2)),
+        bounce: round3(rng.range(-0.6, 0.6)),
     }
 }
 
 interface BuildContext {
     remaining: number
-    hasDynamicSpring: boolean
     endlessCount: number | undefined
     foldedLoops: boolean
     gridTimes: boolean
@@ -156,11 +153,8 @@ function randomTiming(rng: Rng, context: BuildContext): TimingFunction {
                 p2: { x: round3(rng.range(0, 1)), y: round3(rng.range(0, 1)) },
                 p3: { x: round3(rng.range(0, 1)), y: round3(rng.range(0, 1)) },
             })
-        case 6:
-            return timing.spring(springOptions(rng))
         default:
-            context.hasDynamicSpring = true
-            return timing.dynamicSpring(springOptions(rng))
+            return timing.spring(springOptions(rng))
     }
 }
 
@@ -252,7 +246,6 @@ export function generateTree(
     const keys = randomKeys(rng, options.keys ?? PROPERTY_KEYS)
     const context: BuildContext = {
         remaining: MAX_LEAVES,
-        hasDynamicSpring: false,
         endlessCount: options.endlessCount,
         foldedLoops: options.foldedLoops ?? true,
         gridTimes: options.gridTimes ?? false,
@@ -262,7 +255,7 @@ export function generateTree(
     for (const key of keys) {
         from[key] = round3(rng.range(-MAX_VALUE, MAX_VALUE))
     }
-    return { node, keys, from, hasDynamicSpring: context.hasDynamicSpring }
+    return { node, keys, from }
 }
 
 /** Message prefix that makes every failure reproducible from its seed. */

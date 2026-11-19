@@ -8,13 +8,12 @@ import { announceSeeds, propertyRuns, snapshot } from './helpers'
 /**
  * P1: `seek(t)` is a pure time-domain override. The value at `t` must not
  * depend on which times were sought before, nor on how many seeks a timeline
- * already performed (stateful dynamic springs included).
+ * already performed (stateful springs included: closed form, so exactly).
  */
 
 const CASES = propertyRuns(200)
 const BASE_SEED = 0xa41001
 announceSeeds('seek_determinism', BASE_SEED, CASES)
-const DYNAMIC_SPRING_TOLERANCE = 1e-9
 
 type Snapshots = Record<number, AnimationRecord>
 
@@ -39,7 +38,7 @@ describe('P1: seek determinism', () => {
         for (let i = 0; i < CASES; i++) {
             const seed = BASE_SEED + i
             const rng = mulberry32(seed)
-            const { node, keys, from, hasDynamicSpring } = generateTree(rng)
+            const { node, keys, from } = generateTree(rng)
             const duration = node.duration
 
             const times: number[] = []
@@ -68,23 +67,8 @@ describe('P1: seek determinism', () => {
                         seed,
                         `key "${key}" at t=${times[j]}`
                     )
-                    if (hasDynamicSpring) {
-                        expect(
-                            Math.abs(ascending[j]![key]! - fresh[j]![key]!),
-                            message
-                        ).toBeLessThanOrEqual(DYNAMIC_SPRING_TOLERANCE)
-                        expect(
-                            Math.abs(descending[j]![key]! - fresh[j]![key]!),
-                            message
-                        ).toBeLessThanOrEqual(DYNAMIC_SPRING_TOLERANCE)
-                    } else {
-                        expect(ascending[j]![key]!, message).toBe(
-                            fresh[j]![key]!
-                        )
-                        expect(descending[j]![key]!, message).toBe(
-                            fresh[j]![key]!
-                        )
-                    }
+                    expect(ascending[j]![key]!, message).toBe(fresh[j]![key]!)
+                    expect(descending[j]![key]!, message).toBe(fresh[j]![key]!)
                 }
             }
         }

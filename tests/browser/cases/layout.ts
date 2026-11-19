@@ -33,6 +33,7 @@ import {
 } from '../../../packages/layout/src/__tests__/oracle'
 import { measure } from '../../../packages/layout/src/dom'
 import { expectClose, expectEqual } from './assert'
+import { springCurve } from './spring_curve'
 
 export const pageOptions = {}
 
@@ -560,7 +561,7 @@ export async function T2(): Promise<string> {
         )
         const linear = timing.linear()
         const easeOut = timing.easeOut()
-        const spring = timing.spring({ m: 1, k: 170, c: 26 })
+        const spring = springCurve(0.003)
         h.add(parent, { motion: { duration: 0.3, timing: linear } })
         h.add(child, {
             layout: 'position',
@@ -2030,10 +2031,10 @@ export async function J16(): Promise<string> {
             h.root,
             'left: 0; top: 200px; width: 40px; height: 40px; transform-origin: 0 0;'
         )
-        const spring = { m: 1, k: 200, c: 20 }
+        const curve = { p2: { x: 0.3, y: 0 }, p3: { x: 0.2, y: 1 } }
         h.add(e)
         h.add(late, { motion: { delay: 0.5 } })
-        h.add(sprung, { motion: { timing: timing.spring(spring) } })
+        h.add(sprung, { motion: { timing: timing.bezier(curve) } })
         const elements = [e, late, sprung]
         const before = elements.map(pageBox)
         h.group.capture()
@@ -2049,7 +2050,7 @@ export async function J16(): Promise<string> {
             }),
             spec(before[2]!, after[2]!, {
                 duration: 1,
-                timing: timing.spring(spring),
+                timing: timing.bezier(curve),
             }),
         ]
         // equal effective options: defaults, inherited fields, key order
@@ -2083,7 +2084,10 @@ export async function J16(): Promise<string> {
                     h.group.set(late, { motion: { delay: 0.5, duration: 1 } })
                     h.group.set(sprung, {
                         motion: {
-                            timing: timing.spring({ c: 20, k: 200, m: 1 }),
+                            timing: timing.bezier({
+                                p3: { y: 1, x: 0.2 },
+                                p2: { y: 0, x: 0.3 },
+                            }),
                         },
                     })
                     void h.group.flush()
@@ -2094,7 +2098,7 @@ export async function J16(): Promise<string> {
         )
         expectEqual(done.value!.status, 'ended', 'never interrupted')
         const defaults = await defaultTimingLeg()
-        return `${sets} flushes with equivalent options (defaults, inherited fields, spring key order; inside the delay too); on the oracle, max error ${worst.toFixed(4)} px; ${defaults}`
+        return `${sets} flushes with equivalent options (defaults, inherited fields, curve key order; inside the delay too); on the oracle, max error ${worst.toFixed(4)} px; ${defaults}`
     } finally {
         h.dispose()
     }

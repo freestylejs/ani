@@ -32,7 +32,7 @@ export interface RafTimelineConfig<G extends Groupable>
     /**
      * Initial velocity per value, in units per second (same shape as `from`;
      * record velocities may be partial). Seeds stateful timings such as
-     * `dynamicSpring`; ignored by stateless timings.
+     * `timing.spring`; ignored by stateless timings.
      *
      * Playing over a running animation without this option continues from
      * the current `velocity` automatically.

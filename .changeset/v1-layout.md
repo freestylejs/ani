@@ -8,3 +8,4 @@ Ani v1: the layout surface is explicit and pinned (see the `v1-core` changeset f
 - **Breaking: explicit types.** The root entry lists its types by name instead of `export type * from './types'`.
 - `supportsLinearEasing` and `supportsViewTransition` stay public feature probes.
 - Core is a peer dependency; the package exports exactly `.` and `./adapter`.
+- **Breaking: `type: 'timing'` takes stateless curves only**, so `timing.spring` (now the physical, stateful spring) throws there: layout's physical spring is `type: 'spring'` with the same `{ duration, bounce }`.

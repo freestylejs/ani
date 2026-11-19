@@ -10,7 +10,7 @@ const spring = () =>
     ani({
         to: { x: 100 },
         duration: 2,
-        timing: timing.dynamicSpring({ m: 1, k: 100, c: 10 }),
+        timing: timing.spring({ duration: 0.628319, bounce: 0.5 }),
     })
 
 describe('rafTimeline reduced motion', () => {
@@ -84,7 +84,7 @@ describe('rafTimeline reduced motion', () => {
         const stiff = ani({
             to: { x: 800 },
             duration: 2,
-            timing: timing.dynamicSpring({ m: 1, k: 100, c: 10 }),
+            timing: timing.spring({ duration: 0.628319, bounce: 0.5 }),
         })
         const make = () => {
             const m = createManualClock({
@@ -128,7 +128,7 @@ describe('rafTimeline reduced motion', () => {
         const slow = ani({
             to: { x: 100 },
             duration: 2,
-            timing: timing.dynamicSpring({ m: 1, k: 0.001, c: 0.001 }),
+            timing: timing.spring({ duration: 198.692, bounce: 0.984189 }),
         })
         const t = rafTimeline<{ x: number }>(slow, {
             clock: m.clock,

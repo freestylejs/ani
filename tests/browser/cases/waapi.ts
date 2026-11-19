@@ -16,6 +16,7 @@ import {
 } from '../../../packages/layout/src/__tests__/oracle'
 import { expectEqual } from './assert'
 import { DT, FRAME_MS, pageBox, sleep, spec } from './layout_frames'
+import { springCurve } from './spring_curve'
 
 export const pageOptions = {}
 
@@ -64,7 +65,7 @@ function report(promise: Promise<LayoutReport>): {
 const TIMINGS: [string, TimingFunction][] = [
     ['linear', timing.linear()],
     ['ease-out', timing.easeOut()],
-    ['spring', timing.spring({ m: 1, k: 170, c: 22 })],
+    ['spring', springCurve(0.156)],
 ]
 
 /** Same move on both engines; the WAAPI animation is paused and seeked to each frame's time. */
@@ -133,7 +134,7 @@ export async function W1(): Promise<string> {
 /** A retarget starts from the drawn box, without a velocity term (§10), on the oracle. */
 export async function W2(): Promise<string> {
     const root = stage()
-    const fn = timing.spring({ m: 1, k: 170, c: 22 })
+    const fn = springCurve(0.156)
     const group = createLayoutGroup({
         engine: 'waapi',
         motion: { duration: 0.5, timing: fn },

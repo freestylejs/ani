@@ -39,25 +39,21 @@ function createStates<AnimationStates extends AnimationStateShape>(config: State
 const defaultClock: Clock
 function delay(duration: number, options?: DelayOptions | undefined): SegmentNode<PreserveRecord>
 interface DelayOptions { id?: AnimationId; }
-class DynamicSpringTimingFunction
-  readonly opt: SpringTimingFunctionOpt;
-  readonly stateful = true;
-  constructor(opt: SpringTimingFunctionOpt);
-  step(time: number, context: TimingFunctionContext): { value: number; endOfAnimation: boolean; };
 type ExecutionPlan<G extends Groupable> = Array<ExecutionSegment<G>>;
 interface ExecutionSegment<G extends Groupable> { node: SegmentNode<G>; startTime: number; endTime: number; slot?: number; }
 type ExtractAnimationNode<AnimeNode> = AnimeNode extends AnimationNode<infer Group> ? Group : never;
 function follow<G extends Record<string, number>>(initial: G, options?: FollowOptions | undefined): Follower<G>
 interface Follower<G extends Record<string, number>> { readonly value: Readonly<G>; readonly velocity: Readonly<G>; readonly target: Readonly<G>; readonly status: FollowStatus; set(target: Partial<G>, options?: FollowSetOptions<G>): Promise<RunResult>; jump(value: Partial<G>): void; bind(target: { style: CSSStyleDeclaration; } | HTMLElement, options?: { resolver?: Resolver<Record<string, number>>; }): () => void; onUpdate(listener: (frame: FollowFrame<G>) => void): () => void; dispose(): void; readonly disposed: boolean; }
 interface FollowFrame<G extends Record<string, number>> { state: Readonly<G>; status: FollowStatus; }
-interface FollowOptions { spring?: FollowSpring; clock?: AnimationClockInterface; reducedMotion?: 'jump' | 'ignore'; }
+interface FollowOptions { spring?: SpringOptions | Spring; tolerance?: FollowTolerance; clock?: AnimationClockInterface; reducedMotion?: 'jump' | 'ignore'; }
 interface FollowSetOptions<G extends Record<string, number>> { velocity?: Partial<G>; }
-interface FollowSpring { m: number; k: number; c: number; tolerance?: number; }
 type FollowStatus = 'IDLE' | 'PLAYING';
+interface FollowTolerance { readonly position?: number; readonly speed?: number; }
 class FrameEngine
   constructor(clock?: Clock);
   get disposed(): boolean;
   readonly timers: Timers;
+  get now(): number;
   update(dt: number): void;
   commit(): void;
   dispose(): void;
@@ -77,7 +73,7 @@ interface NodeOptions { timing?: TimingFunction | undefined; id?: AnimationId | 
 type OnUpdateCallback<G extends Groupable> = (current: { state: AniGroup<G>; status: TimelineStatus; }) => void;
 function parallel<const Children extends CompositionChildren>(children: Children, options?: NodeOptions | undefined): ParallelNode<Children>
 type ParallelNode<Children extends CompositionChildren> = ParallelNode<Children>;
-const physics: { readonly spring: (options: SpringOptions) => Spring; readonly settleTime: (s: Spring, x0: number, v0: number, tolerance?: SettleTolerance | undefined) => number; readonly perceptual: (t: number, duration: number) => number; readonly decay: (velocity: number, rate?: number | undefined) => number; readonly springConstants: (source: SpringOptions | Spring, mass?: number | undefined) => SpringConstants; }
+const physics: { readonly spring: (options: SpringOptions) => Spring; readonly settleTime: (s: Spring, x0: number, v0: number, tolerance?: SettleTolerance | undefined) => number; readonly perceptual: (t: number, duration: number) => number; }
 function rafGroup<G extends Groupable>(node: AnimationNode<G>, options?: RafGroupOptions | undefined): RafGroup<G>
 interface RafGroup<G extends Groupable> { readonly status: TimelineStatus; readonly duration: number; readonly count: number; play(config: RafGroupPlayConfig<G>): Promise<RunResult>; pause(): void; resume(): void; seek(time: number): void; reset(): void; dispose(): void; readonly disposed: boolean; valueAt(index: number): Readonly<AniGroup<G>> | null; bind(targets: ArrayLike<{ style: CSSStyleDeclaration; }>, options?: RafGroupBindOptions): () => void; bindAt(index: number, target: { style: CSSStyleDeclaration; } | HTMLElement, options?: RafGroupBindOptions): () => void; onUpdate(listener: (frame: RafGroupFrame<G>) => void): () => void; }
 interface RafGroupBindOptions { resolver?: Resolver<Record<string, number>>; }
@@ -99,13 +95,13 @@ function sequence<const Children extends CompositionChildren>(children: Children
 type SequenceNode<Children extends CompositionChildren> = SequenceNode<Children>;
 interface SettleTolerance { readonly position?: number | undefined; readonly speed?: number | undefined; }
 interface Spring { readonly duration: number; readonly bounce: number; readonly omega: number; readonly zeta: number; at(t: number, x0: number, v0: number): number; velocity(t: number, x0: number, v0: number): number; settleTime(x0: number, v0: number, tolerance?: SettleTolerance): number; }
-interface SpringConstants { readonly m: number; readonly k: number; readonly c: number; }
 interface SpringOptions { readonly duration: number; readonly bounce?: number | undefined; }
 class SpringTimingFunction
-  readonly opt: SpringTimingFunctionOpt;
-  constructor(opt: SpringTimingFunctionOpt);
+  readonly stateful = true;
+  readonly spring: Spring;
+  constructor(spring: SpringOptions | Spring, options?: SpringTimingOptions);
   step(time: number, context: TimingFunctionContext): { value: number; endOfAnimation: boolean; };
-interface SpringTimingFunctionOpt { m: number; k: number; c: number; tolerance?: number; }
+interface SpringTimingOptions { readonly tolerance?: SettleTolerance | undefined; }
 function stagger<const Children extends CompositionChildren>(children: Children, options: StaggerOptions): StaggerNode<Children>
 type StaggerNode<Children extends CompositionChildren> = StaggerNode<Children>;
 interface StaggerOptions extends NodeOptions { offset: number; }
@@ -115,7 +111,7 @@ type StylesheetSupportedLiteral = TransformPropertiesLiteral | PxPropertiesLiter
 interface TimelineCommonConfig<G extends Groupable> { from: G; repeat?: number; delay?: number; keyframes?: Array<G | 'keep'>; durations?: Array<number | 'keep'>; }
 type TimelineStatus = 'IDLE' | 'PLAYING' | 'PAUSED' | 'ENDED';
 interface Timers { now(): number; setTimeout(callback: () => void, ms: number): unknown; clearTimeout(handle: unknown): void; }
-const timing: { readonly bezier: (opt: BezierTimingFunctionOpt) => BezierTimingFunction; readonly spring: (opt: SpringTimingFunctionOpt) => SpringTimingFunction; readonly dynamicSpring: (opt: SpringTimingFunctionOpt) => DynamicSpringTimingFunction; readonly linear: () => LinearTimingFunction; readonly ease: () => BezierTimingFunction; readonly easeIn: () => BezierTimingFunction; readonly easeOut: () => BezierTimingFunction; readonly easeInOut: () => BezierTimingFunction; }
+const timing: { readonly bezier: (opt: BezierTimingFunctionOpt) => BezierTimingFunction; readonly spring: (spring: SpringOptions | Spring, options?: SpringTimingOptions | undefined) => SpringTimingFunction; readonly linear: () => LinearTimingFunction; readonly ease: () => BezierTimingFunction; readonly easeIn: () => BezierTimingFunction; readonly easeOut: () => BezierTimingFunction; readonly easeInOut: () => BezierTimingFunction; }
 class TimingFunction
   readonly stateful?: boolean;
   abstract step(time: number, context: TimingFunctionContext): { value: number; endOfAnimation: boolean; };

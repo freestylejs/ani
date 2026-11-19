@@ -6,11 +6,7 @@
 
 import { createAniError } from '../error'
 import { numericError } from '../error/numeric'
-import {
-    spring as physicalSpring,
-    type Spring,
-    type SpringOptions,
-} from '../physics/spring'
+import { type Spring, type SpringOptions, springOf } from '../physics/spring'
 
 declare const __ANI_DEV__: boolean
 
@@ -120,7 +116,9 @@ function invalid(message: string, ...subjects: readonly unknown[]): Error {
 function assertFinite(name: string, value: number): void {
     if (typeof value !== 'number' || !Number.isFinite(value))
         throw invalid(
-            `${name} must be a finite number, received ${String(value)}.`,
+            __ANI_DEV__
+                ? `${name} must be a finite number, received ${String(value)}.`
+                : '',
             value
         )
 }
@@ -134,7 +132,7 @@ function resolveSpring(source: SpringOptions | Spring): Spring {
     const key = `${options?.duration}/${options?.bounce ?? 0}`
     let found = springs.get(key)
     if (!found) {
-        found = physicalSpring(options)
+        found = springOf(options, 'channel')
         springs.set(key, found)
     }
     return found
@@ -145,7 +143,9 @@ function delayOf(motion: ChannelMotion): number {
     const delay = motion.delay ?? 0
     if (typeof delay !== 'number' || !Number.isFinite(delay) || delay < 0)
         throw invalid(
-            `a motion delay must be a finite number of seconds >= 0, received ${String(delay)}.`,
+            __ANI_DEV__
+                ? `a motion delay must be a finite number of seconds >= 0, received ${String(delay)}.`
+                : '',
             delay
         )
     return delay
@@ -171,7 +171,9 @@ function assertMotion(motion: ChannelMotion): void {
         const d = motion.duration
         if (typeof d !== 'number' || !Number.isFinite(d) || d < 0)
             throw invalid(
-                `a tween duration must be a finite number of seconds >= 0, received ${String(d)}.`,
+                __ANI_DEV__
+                    ? `a tween duration must be a finite number of seconds >= 0, received ${String(d)}.`
+                    : '',
                 d
             )
     }
@@ -193,7 +195,9 @@ class SpringChannel implements Channel {
             !Number.isFinite(tolerance.speed)
         )
             throw invalid(
-                'a channel tolerance must be { position, speed } with finite values > 0.',
+                __ANI_DEV__
+                    ? 'a channel tolerance must be { position, speed } with finite values > 0.'
+                    : '',
                 tolerance?.position,
                 tolerance?.speed
             )
@@ -265,7 +269,12 @@ class SpringChannel implements Channel {
         assertFinite('a channel time', at)
         assertMotion(motion)
         if (typeof from !== 'object' || from === null)
-            throw invalid('a launch needs a { value, velocity } state.', from)
+            throw invalid(
+                __ANI_DEV__
+                    ? 'a launch needs a { value, velocity } state.'
+                    : '',
+                from
+            )
         assertFinite('a launch value', from.value)
         assertFinite('a launch velocity', from.velocity)
         const delay = delayOf(motion)

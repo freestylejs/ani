@@ -361,7 +361,10 @@ describe('react layout adapter', () => {
 
     it('nests groups into one scope: namespaced ids, merged motion, a warning for scope options', async () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(noop)
-        const spring = a.timing.spring({ m: 1, k: 300, c: 30 })
+        const curve = a.timing.bezier({
+            p2: { x: 0.25, y: 0 },
+            p3: { x: 0.1, y: 1 },
+        })
         function App() {
             return (
                 <LayoutGroup id="page" motion={{ duration: 0.5 }}>
@@ -373,7 +376,7 @@ describe('react layout adapter', () => {
                         <Item
                             id="x"
                             layoutId="hero"
-                            motion={{ timing: spring }}
+                            motion={{ timing: curve }}
                         />
                     </LayoutGroup>
                 </LayoutGroup>
@@ -391,7 +394,7 @@ describe('react layout adapter', () => {
                     type: 'timing',
                     duration: 0.5,
                     delay: 0.1,
-                    timing: spring,
+                    timing: curve,
                 },
             })
             // the nested threshold is not a scope option
@@ -505,7 +508,10 @@ describe('react layout adapter', () => {
                         layoutAnchor={{ x: 0.5, y: 0 }}
                         // a new timing object every render, equal by value
                         motion={{
-                            timing: a.timing.spring({ m: 1, k: 200, c: 20 }),
+                            timing: a.timing.bezier({
+                                p2: { x: 0.3, y: 0 },
+                                p3: { x: 0.2, y: 1 },
+                            }),
                         }}
                     />
                 </LayoutGroup>
@@ -556,21 +562,30 @@ describe('react layout adapter', () => {
             await view.unmount()
         }
 
-        function Spring({ order }: { order: 'mkc' | 'ckm' | 'k' }) {
-            const spring =
-                order === 'mkc'
-                    ? a.timing.spring({ m: 1, k: 200, c: 20 })
-                    : order === 'ckm'
-                      ? a.timing.spring({ c: 20, k: 200, m: 1 })
-                      : a.timing.spring({ m: 1, k: 210, c: 20 })
+        function Curve({ order }: { order: 'p2p3' | 'p3p2' | 'other' }) {
+            const curve =
+                order === 'p2p3'
+                    ? a.timing.bezier({
+                          p2: { x: 0.3, y: 0 },
+                          p3: { x: 0.2, y: 1 },
+                      })
+                    : order === 'p3p2'
+                      ? a.timing.bezier({
+                            p3: { y: 1, x: 0.2 },
+                            p2: { y: 0, x: 0.3 },
+                        })
+                      : a.timing.bezier({
+                            p2: { x: 0.31, y: 0 },
+                            p3: { x: 0.2, y: 1 },
+                        })
             return (
                 <LayoutGroup>
-                    <Item id="b" motion={{ timing: spring }} />
+                    <Item id="b" motion={{ timing: curve }} />
                     <Item
                         id="c"
                         // the default timing, written out
                         motion={
-                            order === 'mkc'
+                            order === 'p2p3'
                                 ? {}
                                 : { duration: 0.35, timing: a.timing.easeOut() }
                         }
@@ -578,16 +593,16 @@ describe('react layout adapter', () => {
                 </LayoutGroup>
             )
         }
-        const springs = await mount(<Spring order="mkc" />)
+        const curves = await mount(<Curve order="p2p3" />)
         try {
             const fake = live().at(-1)!
-            await springs.rerender(<Spring order="ckm" />)
-            await springs.rerender(<Spring order="mkc" />)
+            await curves.rerender(<Curve order="p3p2" />)
+            await curves.rerender(<Curve order="p2p3" />)
             expect(sets(fake)).toBe(0)
-            await springs.rerender(<Spring order="k" />)
+            await curves.rerender(<Curve order="other" />)
             expect(sets(fake)).toBe(1)
         } finally {
-            await springs.unmount()
+            await curves.unmount()
         }
     })
 

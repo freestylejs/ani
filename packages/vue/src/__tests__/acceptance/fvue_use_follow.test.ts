@@ -134,13 +134,16 @@ describe('vue useFollow', () => {
         const stiff = mountFollow(() =>
             useFollow(
                 { opacity: 0 },
-                { clock: m.clock, spring: { m: 1, k: 2000, c: 90 } }
+                {
+                    clock: m.clock,
+                    spring: { duration: 0.1405, bounce: -0.0062 },
+                }
             )
         )
         const soft = mountFollow(() =>
             useFollow(
                 { opacity: 0 },
-                { clock: m.clock, spring: { m: 1, k: 20, c: 9 } }
+                { clock: m.clock, spring: { duration: 1.405, bounce: -0.0062 } }
             )
         )
         void stiff.result.follower.set({ opacity: 1 })

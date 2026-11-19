@@ -53,10 +53,11 @@ export abstract class FrameEngine implements Animatable {
     }
 
     /**
-     * The engine's time in seconds (C-5.2). Asleep, it stands still; awake
-     * between frames, it is the last frame's time plus the time since it.
+     * The engine's time in seconds (C-5.2), read-only. Asleep, it stands
+     * still; awake between frames, it is the last frame's time plus the time
+     * since it.
      */
-    protected get now(): number {
+    get now(): number {
         const at = this.#frameAt
         if (!this.#subscribed || at === null || this.clock.inFrame)
             return this.#time
@@ -68,18 +69,22 @@ export abstract class FrameEngine implements Animatable {
         return this.clock.reducedMotion
     }
 
-    /** `motion` for the current preference: its `reduced` substitute, else a jump (C-5.5). */
+    /**
+     * `motion` for the current preference (C-5.5): under reduced motion a
+     * spring becomes its `reduced` substitute, `JUMP` without one; a tween or
+     * a jump is kept (it is already a substitute's shape).
+     */
     protected motion(motion: ChannelMotion): ChannelMotion {
-        if (!this.clock.reducedMotion) return motion
-        return (motion.kind === 'spring' ? motion.reduced : undefined) ?? JUMP
+        if (motion.kind !== 'spring' || !this.clock.reducedMotion) return motion
+        return motion.reduced ?? JUMP
     }
 
     /**
-     * Subscribes to the clock (idempotent). `origin` (ms, the clock's `now()`
-     * domain) is when the state just started was true: the time from it to
-     * now, at most one frame, is applied at once (C-5.2).
+     * Subscribes to the clock (idempotent). The first update then advances by
+     * the clock's delta for a joining subscriber: the time since this wake
+     * (C-5.2).
      */
-    protected wake(origin?: number): void {
+    protected wake(): void {
         if (this.#disposed) {
             if (__ANI_DEV__) {
                 devWarn(
@@ -91,11 +96,8 @@ export abstract class FrameEngine implements Animatable {
             return
         }
         if (this.#subscribed) return
-        const now = this.clock.now()
-        if (origin !== undefined && Number.isFinite(origin) && origin < now)
-            this.#time += this.clock.startDelta(origin)
         this.#subscribed = true
-        this.#frameAt = now
+        this.#frameAt = this.clock.now()
         this.clock.subscribe(this)
     }
 

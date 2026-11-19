@@ -64,7 +64,10 @@ describe('rafGroup', () => {
             ani({
                 to: { x: 100 },
                 duration: 30,
-                timing: timing.dynamicSpring({ m: 1, k: 170, c: 26 }),
+                timing: timing.spring({
+                    duration: 0.481898,
+                    bounce: 0.00294551,
+                }),
             }),
             { clock, stagger: 0.1 }
         )
@@ -95,7 +98,7 @@ describe('rafGroup', () => {
 
     it('does not inherit velocity from targets that already finished', () => {
         const clock = new ManualClock()
-        const spring = timing.dynamicSpring({ m: 1, k: 100, c: 10 })
+        const spring = timing.spring({ duration: 0.628319, bounce: 0.5 })
         const node = ani({ to: { x: 800 }, duration: 2, timing: spring })
         const group = rafGroup(node, { clock, stagger: 0.5 })
         group.play({ from: { x: 0 }, count: 2 })

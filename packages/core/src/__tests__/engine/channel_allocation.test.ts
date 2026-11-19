@@ -35,7 +35,7 @@ function young(): number {
 }
 
 describe('channel readings allocate no object (C-4.5)', () => {
-    it('valueAt + velocityAt over a spring, a delayed leg and a tween', () => {
+    it('valueAt + velocityAt over a spring, a delayed leg and a tween', async () => {
         const c = channel(0)
         c.launch(
             300,
@@ -56,7 +56,11 @@ describe('channel readings allocate no object (C-4.5)', () => {
                 sink[0] = sink[0]! + c.valueAt(t) + c.velocityAt(t)
             }
         }
-        read(200_000)
+        // warm, then yield so concurrent optimization can land before measuring
+        for (let round = 0; round < 5; round++) {
+            read(200_000)
+            await new Promise((resolve) => setTimeout(resolve, 20))
+        }
         const empty = (() => {
             let least = Number.POSITIVE_INFINITY
             for (let r = 0; r < ROUNDS; r++) {

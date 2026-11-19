@@ -100,7 +100,7 @@ const run = await group.flush() // read the boxes after it and start the run
 `delay` in seconds (default `0`, applies to an element at rest when the change happens); `timing`
 (default `timing.easeOut()`), or `{ type: 'spring', duration?, bounce? }` for the physical spring
 (`bounce` strictly inside (−1, 1), default `0`, critically damped). The timing must be stateless and start with
-a finite slope: `timing.dynamicSpring` and a bezier with `x1 = 0` and `y1 ≠ 0` throw.
+a finite slope: `timing.spring` (stateful; use `type: 'spring'`) and a bezier with `x1 = 0` and `y1 ≠ 0` throw.
 
 Layers merge by kind, outermost first: a layer that names `type: 'spring'`, `timing` or
 `type: 'timing'` selects the kind; a kind switch keeps only `delay`; `duration`, `timing` and

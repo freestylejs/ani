@@ -41,10 +41,20 @@ Imports point downward only. `Channel` depends on physics; `FrameEngine` on the 
 
 ## 2. Time
 
-### 2.1 Domains (C-2.1)
+### 2.1 Domains and first updates (C-2.1)
 `clock.now()` is milliseconds in the frame timestamps' domain. `update(dt)` receives seconds, lag-smoothed, capped
-by `maxDeltaTime` and multiplied by `timeScale`. A time origin (when a motion's start state was true) is stamped with
-`now()`; its first update advances `startDelta(origin)` (at most one ordinary frame).
+by `maxDeltaTime` and multiplied by `timeScale`. The first update of a subscriber follows exactly one of these rules
+(decisions D7/D9; layout's release and retarget rules R1 are layout's and unchanged):
+
+| Case | First `dt` |
+|---|---|
+| arming an idle clock | the frame delta from the arming instant (an ordinary first frame) |
+| joining a running clock (an ordinary join) | the time from the subscribe instant to the frame being run, lag-smoothed and scaled like any delta |
+| an explicit time origin (a timeline's `playFrom`, `follow`'s D9 seed, layout R1) | `startDelta(origin)`: the time from the origin to that frame, at most one ordinary frame, capped and scaled |
+| a clock without `now`/`startDelta` (a bare `AnimationClockInterface`) | the `dt` it passes; no origin exists |
+
+An explicit origin is used only where this document or layout's names it; an ordinary join never takes
+`startDelta`.
 
 ### 2.2 Phases (C-2.2)
 A frame runs queued `read` callbacks, then every subscriber's `read`, `update` and `commit` in that order. `read`
@@ -103,26 +113,51 @@ Any time is evaluable exactly, so a manual clock replays bit for bit. `tolerance
 ### 4.2 Motions (C-4.2)
 ```ts
 type ChannelMotion =
-  | { kind: 'spring'; spring: SpringOptions | Spring; delay?: number; reduced?: ChannelMotion }
-  | { kind: 'tween'; duration: number; delay?: number }
-  | { kind: 'jump' }
-const JUMP: ChannelMotion
+  | { readonly kind: 'spring'; readonly spring: SpringOptions | Spring; readonly delay?: number; readonly reduced?: ChannelMotion }
+  | { readonly kind: 'tween'; readonly duration: number; readonly delay?: number }
+  | { readonly kind: 'jump' }
+const JUMP: ChannelMotion                                    // frozen { kind: 'jump' }
+interface ChannelTolerance { readonly position: number; readonly speed: number }   // finite, > 0
+interface ChannelState { readonly value: number; readonly velocity: number }
+interface Channel {
+  readonly target: number
+  readonly settlesAt: number
+  valueAt(time: number): number
+  velocityAt(time: number): number
+  settledAt(time: number): boolean
+  retarget(to: number, at: number, motion: ChannelMotion): void
+  launch(to: number, at: number, motion: ChannelMotion, from: ChannelState): void
+  jump(value: number): void
+}
+function channel(initial: number, tolerance?: ChannelTolerance): Channel
 ```
-A `tween` moves by the quintic smootherstep `u³(6u² − 15u + 10)` from rest to rest; it is the shape of reduced-motion
-substitutes. `reduced` is the motion's substitute under reduced motion (§5.5); a `Channel` itself never reads a
-preference. `delay` is seconds (≥ 0).
+A `spring` leg carries the velocity it starts with. A `tween` moves by the quintic smootherstep `u³(6u² − 15u + 10)`
+from rest to rest (it starts at velocity 0 whatever the channel had: it is the shape of reduced-motion substitutes,
+not a physical motion); a zero-duration tween is a jump. A `jump` lands at once. `reduced` is a spring's substitute
+under reduced motion (§5.5); a `Channel` itself never reads a preference. `delay` is seconds (≥ 0).
 
 ### 4.3 Retarget (C-4.3)
-`retarget(to, at, motion)` is a command. The new leg starts at `at + delay` from the state the channel has then
-(value **and** velocity), so a command never drops momentum. It has no velocity parameter. Legs planned to start at or
-after the new start are replaced; legs before it keep running (a delayed retarget continues the current motion until
-its delay, J-002).
+`retarget(to, at, motion)` is a command. The new leg starts at `s = at + delay` from the value the channel has at
+`s`; a spring motion also takes the velocity it has at `s`, so a spring command never drops momentum (a tween starts
+from rest, a jump lands). It has no velocity parameter. Legs planned to start at or after `s` are replaced; legs
+before it keep running, so a delayed retarget continues the current plan, queued legs included, until its delay
+(J-002).
 
 ### 4.4 Launch (C-4.4)
 `launch(to, at, motion, from)` starts from the explicit state `from = { value, velocity }`: a finger's release (its
 velocity as delivered, never sign-clamped) or a swell folded into the change that ends it. Undelayed, the leg starts at
-`at` from `from`. Delayed, the channel carries on from `from` toward its previous heading on the same spring until
-`at + delay`, then turns toward `to` from the state it has then.
+`at` from `from` (a tween ignores `from.velocity`, a jump lands). Delayed by `d > 0`, every leg planned at or after `at`
+is dropped and a carry leg starts at `at` from `from`: for a spring motion it heads, on that motion's spring, for the
+channel's `target` read before the call (the last planned leg's target, a queued leg's included; the resting value of a
+fresh or jumped channel); for a tween or a jump it holds `from.value` at velocity 0. At `at + d` the motion's leg
+starts from the carry leg's state as `retarget` does.
+
+| Case | Just before the turn | At the turn | After |
+|---|---|---|---|
+| delayed spring `retarget` | the running plan | its value and velocity | the new spring from that state |
+| delayed spring `launch` on a moving channel | carry on the new spring from `from` toward the old `target` | the carry's state | the new spring toward `to` |
+| delayed spring `launch` on a fresh or jumped channel | carry from `from` toward the resting value | the carry's state | the new spring toward `to` |
+| delayed tween/jump `launch`, or a plan with a tween | `from.value` held (or the tween's own course) | that value, velocity 0 | the tween from rest, or the landing |
 
 ### 4.5 Jump and reading (C-4.5)
 `jump(value)` lands at once and drops every planned leg. `valueAt(t)` and `velocityAt(t)` evaluate the leg running at
@@ -144,11 +179,18 @@ subscribes to the clock only while `moving(time)` is true or a scheduled callbac
 nothing. It reads no layout in a frame.
 
 ### 5.2 Time (C-5.2)
-`now` is the engine's time in seconds. Awake inside a frame, it is the frame's time. Awake between frames, it is the last
-frame's time plus `clock.startDelta(lastFrame)`, so an input handled between frames neither stalls nor lags. Asleep,
-time stands still: a motion started then begins at that instant, and the first frame after the wake advances it by the
-time since the wake. `wake(origin?)` subscribes (idempotent); `origin` (ms, the `now()` domain, default `clock.now()`)
-is the instant the started state was true, e.g. the pointer event that released it.
+`now` (a public read-only getter: callers and tests may read engine time; only the engine moves it) is the engine's time in seconds; it advances only by the clock's `dt` (C-2.1). Awake inside a frame, it is the
+frame's time. Awake between frames, it is the last frame's time plus `clock.startDelta(lastFrame)`, so an input handled
+between frames (a command, a release) neither stalls nor lags. Asleep, time stands still: a motion started then begins
+at that instant. `wake()` subscribes (idempotent; protected, no parameter); its first update is an ordinary join or an
+ordinary first frame (C-2.1), so it advances by the time since the wake. The millisecond `clock.now()` is the input
+timestamp domain (pointer events); engine time is seconds.
+
+| Observation | Expected |
+|---|---|
+| idle engine, command at `T`, first frame at `T + 16 ms` | the command starts at the asleep time `t₀`; the frame's `now` is `t₀ + 0.016` |
+| awake, a command 6 ms after a frame at `t₁` | it starts at `t₁ + 0.006`; the next frame (10 ms later) is at `t₁ + 0.016` |
+| a callback scheduled for `t` | runs on the first frame whose time is ≥ `t`, before `step` |
 
 ### 5.3 Scheduling and timers (C-5.3)
 `schedule(at, run)` runs `run(at)` on the first frame whose time is at or after `at` (seconds, engine time), in (at,
@@ -162,8 +204,10 @@ on the same frames as the motion it drives.
 frame). Both are the clock's entry points, not the caller's.
 
 ### 5.5 Reduced motion (C-5.5)
-`reduced` is `clock.reducedMotion`. `motion(m)` resolves a motion for the current preference: `reduced ? (m.reduced ??
-JUMP) : m`. Engines pass every motion through `motion(m)`; the substitute's design is the engine author's.
+`reduced` is `clock.reducedMotion`. `motion(m)` resolves a motion for the current preference: with the preference off it
+returns `m`; with it on, a `spring` becomes `m.reduced` (or `JUMP` without one), and a `tween` or a `jump` is returned
+unchanged (both are already a substitute's shape). Engines pass every motion through `motion(m)`; the substitute's
+design is the engine author's.
 
 ### 5.6 Dispose (C-5.6)
 `dispose()` stops for good: pending callbacks are dropped, the engine unsubscribes, nothing is drawn after it, and
@@ -180,14 +224,20 @@ engine, naming `useTimeline` (React) as the owner that keeps an engine alive acr
 `'ignore'` (a `{ maxDuration }` throws: a spring has no duration).
 
 ### 6.2 Motion (C-6.2)
-Each key is a `Channel` on a private `FrameEngine`, closed form. `set` merges the target and launches every changed key
-from its current state (value and velocity; `options.velocity` replaces the velocity of the given keys), so repeated
-input builds on where the motion is heading. The promise resolves `'ended'` once every key settles, `'interrupted'` when
+Each key is a `Channel`, closed form, on the follower's own time, which advances only by the clock's `dt` (the
+follower is its own `Animatable`; it works on a bare `AnimationClockInterface`). `set` merges the target and launches
+every key at the follower's current time from its current value with the carried velocity (`options.velocity` replaces
+the velocity of the given keys), so repeated input builds on where the motion is heading. A `set` between frames on a
+running follower starts at the last frame's time, as a timeline's run does, and the next update advances the ordinary
+`dt`. The promise resolves `'ended'` once every key settles, `'interrupted'` when
 a later `set`/`jump` replaces the motion, `'disposed'` after `dispose()`.
 
 ### 6.3 Time origin (C-6.3, D9)
-A velocity-seeded `set` from idle continues from the instant the value became true (construction, a `jump`, a landing,
-or the frame that advanced it), at most one frame back (`startDelta`).
+A `set` from idle whose seed velocity is non-zero for some key, on a clock that measures time, continues from the
+instant the value became true (construction, a `jump`, a landing, or the frame that advanced it): its first update
+advances `startDelta(origin)`, at most one ordinary frame. A `set` from idle with a zero or omitted seed takes the
+clock's ordinary join or first-frame delta (C-2.1). On a bare clock there is no origin: the first update advances the
+`dt` the clock passes.
 
 ### 6.4 Reduced motion, bind, listeners (C-6.4)
 Under `'jump'` with the clock's preference on, `set` lands at the next commit, velocity 0, and resolves `'ended'`. `bind`
@@ -196,8 +246,20 @@ clock frame while moving and the synchronous notification of `jump`; a throwing 
 does not stop the others.
 
 ## 7. Timelines
-`rafTimeline`, `rafGroup`, `createStates` and `waapiTimeline` are specified in `src/API.md`. Their spring timing input is
-`{ duration, bounce }` (C-3.1); `timing.spring` / `timing.dynamicSpring` take no `{ m, k, c }`.
+`rafTimeline`, `rafGroup`, `createStates` and `waapiTimeline` are specified in `src/API.md`.
+
+### 7.1 The spring timing (C-7.1)
+`timing.spring(spring, { tolerance? })` is the one spring timing: `spring` is `SpringOptions` or a `Spring` (C-3.1),
+`tolerance` is `{ position?, speed? }` in the values' units (default `1e-3` each). A segment it drives moves from
+`from` to `to` on `physics.spring` in closed form, in real time from the segment's start, seeded with the timeline's
+velocity (`play({ velocity })`, or the running velocity when a play interrupts a moving spring). It ends at the exact
+settle time (`Spring.settleTime(from − to, v₀, tolerance)`) or at the segment's `duration`, whichever is first, and
+lands on `to` (a step of at most the tolerance). It is stateful (the runtime gives it a state slot and reads its
+velocity) and a pure function of the queried time: frame-rate independent, exact under seek, and the same in the RAF
+and WAAPI engines (the WAAPI compiler samples the same evaluation). The segment's `duration` is a cap, not a stretch:
+the spring's own `duration` sets its speed. There is no second spring timing (`timing.dynamicSpring` is removed) and no
+`{ m, k, c }` input (`ANI_REMOVED_API`). Layout's `type: 'timing'` takes stateless curves only; its physical spring is
+`type: 'spring'` with the same `{ duration, bounce }`.
 
 ## 8. Reduced motion (C-8.1)
 | Consumer | Policy |

@@ -3,7 +3,7 @@
 // point plus the offset under scroll, a live ancestor scale and re-layout;
 // release carries the supplied velocity exactly once; descendants ride one
 // inherited displacement h(t) with their own residuals.
-import { ani, follow, physics, timing } from '@freestylejs/ani-core'
+import { ani, follow, timing } from '@freestylejs/ani-core'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import {
     createLayoutGroup,
@@ -4114,7 +4114,7 @@ type ReleaseTiming = 'mid-interval' | 'frame-aligned'
  * One gesture through both engines (§4.5, core `follow` time origin, D9): a
  * layout drive (take, a move per frame, release with v) and a core follower
  * (a jump per frame, `set()` with v) on the same spring
- * (`physics.springConstants`) draw the same offset on every frame. Each move
+ * (`{ duration, bounce }`, core C-3.1) draw the same offset on every frame. Each move
  * is dispatched before its frame's callbacks (rAF-aligned input); the release
  * is dispatched mid-interval or just before a frame. Returns the worst
  * per-frame difference in px; throws above `TOL`.
@@ -4129,7 +4129,7 @@ async function crossEngineRelease(
         { x: 0, y: 0 },
         {
             clock: h.mc.clock,
-            spring: physics.springConstants({ duration, bounce: 0 }),
+            spring: { duration, bounce: 0 },
         }
     )
     const label = `${frameMs} ms frames, ${release}`
