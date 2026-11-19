@@ -7,6 +7,7 @@ import {
     createStyleSheet,
     devKey,
     devWarn,
+    noteOwnedWrite,
 } from '@freestylejs/ani-core/adapter'
 import {
     createPresence,
@@ -717,9 +718,28 @@ export function usePresence<
         }
     }, [popping, context?.token])
 
+    const style = popStyle ?? (applyInitial ? initialStyle : undefined)
+    // The returned style is presence's own output, written through React's
+    // `style` prop: in development its changed keys are noted in Ani's write
+    // ledger right after the commit (layout's owned-write check, §7.6).
+    const renderedStyle = useRef<CSSProperties | undefined>(undefined)
+    useIsoLayoutEffect(() => {
+        const previous = renderedStyle.current
+        renderedStyle.current = style
+        if (!DEV || previous === style) return
+        const element = elementRef.current
+        if (!element) return
+        for (const key of new Set([
+            ...Object.keys(previous ?? {}),
+            ...Object.keys(style ?? {}),
+        ])) {
+            noteOwnedWrite(element, key)
+        }
+    })
+
     return {
         ref,
-        style: popStyle ?? (applyInitial ? initialStyle : undefined),
+        style,
         isPresent: context?.present ?? true,
         custom: context?.custom,
     }
