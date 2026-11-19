@@ -3,7 +3,9 @@
 import * as a from '@freestylejs/ani-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
+import { ExitWatchdog } from '../exit_watchdog'
 import { createPresence } from '../presence'
+import { presenceOf } from '../presence_link'
 import type { PresenceMotion } from '../types'
 
 type Shape = {
@@ -35,6 +37,7 @@ function element(): HTMLElement {
 afterEach(() => {
     document.body.innerHTML = ''
     vi.useRealTimers()
+    vi.restoreAllMocks()
 })
 
 describe('createPresence', () => {
@@ -89,45 +92,158 @@ describe('createPresence', () => {
         presence.dispose()
     })
 
-    it('releases on the wall-clock watchdog', async () => {
-        vi.useFakeTimers()
+    it('releases on the clock watchdog: the sum of frame dt reaches maxExit', async () => {
         const clock = createManualClock()
         const node = element()
         const presence = createPresence(node, motion, {
             clock: clock.clock,
-            maxExitMs: 10,
+            maxExit: 0.05,
         })
 
         const exit = presence.exit()
-        vi.advanceTimersByTime(11)
+        // the machine and the armed watchdog
+        expect(clock.clock.size).toBe(2)
+        clock.frames(3, 16)
+        expect(presence.phase).toBe('exiting')
+        clock.frame(16)
         expect(await exit).toBe('timeout')
         expect(presence.phase).toBe('exited')
         expect(clock.clock.size).toBe(0)
         presence.dispose()
     })
 
-    it('uses exit duration + 1s for a long finite exit by default', async () => {
+    it('no frames, no expiry: wall time alone never times an exit out', async () => {
         vi.useFakeTimers()
         const clock = createManualClock()
         const node = element()
-        const long = {
-            ...motion,
-            exit: a.ani({
-                to: motion.initial,
-                duration: 20,
-                timing: a.timing.linear(),
-            }),
-        } satisfies PresenceMotion<Shape>
-        const presence = createPresence(node, long, { clock: clock.clock })
-        const exit = presence.exit()
-
-        vi.advanceTimersByTime(20_999)
+        const presence = createPresence(node, motion, {
+            clock: clock.clock,
+            maxExit: 0.01,
+        })
+        let settled = false
+        void presence.exit().then(() => {
+            settled = true
+        })
+        vi.advanceTimersByTime(60_000)
+        await Promise.resolve()
+        expect(settled).toBe(false)
         expect(presence.phase).toBe('exiting')
-        vi.advanceTimersByTime(1)
+        presence.dispose()
+    })
+
+    it('follows the clock timeScale: a slowed exit inside maxExit is not timed out', async () => {
+        // 0.2 s of exit at timeScale 0.25 takes 0.8 s of frames; a wall-time
+        // watchdog of 0.3 s would cut it, the clock-time sum does not
+        const clock = createManualClock({ timeScale: 0.25 })
+        const node = element()
+        const presence = createPresence(node, motion, {
+            clock: clock.clock,
+            maxExit: 0.3,
+        })
+        const exit = presence.exit()
+        clock.frames(60, 16)
+        expect(await exit).toBe('exited')
+        presence.dispose()
+    })
+
+    it('defaults to exit duration + 1 s of clock time for a held exit', async () => {
+        const clock = createManualClock()
+        const node = element()
+        const presence = createPresence(node, motion, { clock: clock.clock })
+        const exit = presence.exit()
+        // a crossfade that never releases holds the ended exit
+        presenceOf(node)!.hold(new Promise<void>(() => undefined))
+        clock.frames(118, 10)
+        await Promise.resolve()
+        expect(presence.phase).toBe('exiting')
+        clock.frames(3, 10)
         expect(await exit).toBe('timeout')
         expect(presence.phase).toBe('exited')
         expect(clock.clock.size).toBe(0)
         presence.dispose()
+    })
+
+    it('a later exit starts a fresh sum; enter disarms', async () => {
+        const clock = createManualClock()
+        const node = element()
+        const presence = createPresence(node, motion, {
+            clock: clock.clock,
+            maxExit: 0.1,
+        })
+        const first = presence.exit()
+        clock.frames(4, 16)
+        // the machine before the change, plus the armed watchdog
+        expect(clock.clock.size).toBe(2)
+        const enter = presence.enter()
+        // enter disarms at once: only the machine's enter is subscribed
+        expect(clock.clock.size).toBe(1)
+        expect(await first).toBe('interrupted')
+        clock.frames(20, 16)
+        expect(await enter).toBe('ended')
+        expect(clock.clock.size).toBe(0)
+        const second = presence.exit()
+        clock.frames(5, 16)
+        expect(presence.phase).toBe('exiting')
+        clock.frames(2, 16)
+        expect(await second).toBe('timeout')
+        presence.dispose()
+    })
+
+    it('a paused clock does not expire the exit; resumed, the sum goes on', async () => {
+        const clock = createManualClock()
+        const presence = createPresence(element(), motion, {
+            clock: clock.clock,
+            maxExit: 0.05,
+        })
+        const exit = presence.exit()
+        clock.frames(2, 16)
+        clock.clock.pause()
+        clock.frames(50, 16)
+        await Promise.resolve()
+        expect(presence.phase).toBe('exiting')
+        clock.clock.resume()
+        clock.frames(3, 16)
+        expect(await exit).toBe('timeout')
+        presence.dispose()
+    })
+
+    it('without a clock option the exit and its watchdog run on defaultClock', () => {
+        const subscribe = vi.spyOn(a.defaultClock, 'subscribe')
+        const unsubscribe = vi.spyOn(a.defaultClock, 'unsubscribe')
+        const presence = createPresence(element(), motion, { maxExit: 5 })
+        void presence.exit()
+        const watchdogs = subscribe.mock.calls.filter(
+            ([animatable]) => animatable instanceof ExitWatchdog
+        )
+        expect(watchdogs).toHaveLength(1)
+        presence.dispose()
+        expect(unsubscribe).toHaveBeenCalledWith(watchdogs[0]![0])
+    })
+
+    it('maxExit Infinity arms nothing', () => {
+        const clock = createManualClock()
+        const presence = createPresence(element(), motion, {
+            clock: clock.clock,
+            maxExit: Infinity,
+        })
+        void presence.exit()
+        expect(clock.clock.size).toBe(1)
+        presence.dispose()
+    })
+
+    it.each([
+        ['negative', -1, RangeError],
+        ['NaN', Number.NaN, RangeError],
+        ['a string', '1', TypeError],
+    ] as const)('maxExit %s throws ANI_INVALID_OPTIONS at creation', (_label, value, kind) => {
+        let error: unknown
+        try {
+            createPresence(element(), motion, { maxExit: value as never })
+        } catch (caught) {
+            error = caught
+        }
+        expect(error).toBeInstanceOf(kind)
+        expect((error as { code?: string }).code).toBe('ANI_INVALID_OPTIONS')
     })
 
     it('re-enters from the live exit value when no enter ran first', async () => {

@@ -3,11 +3,13 @@ import {
     type AnimationStateShape,
     ani,
     createStates,
+    defaultClock,
     type GroupableRecord,
     type RunResult,
     type StateProps,
     timing,
 } from '@freestylejs/ani-core'
+import { ExitWatchdog, resolveMaxExit } from './exit_watchdog'
 import { linkPresence } from './presence_link'
 import type {
     PresenceExitResult,
@@ -16,7 +18,8 @@ import type {
     PresenceOptions,
 } from './types'
 
-const DEFAULT_MAX_EXIT_MS = 10_000
+/** The watchdog's limit (s) when the exit has no finite duration (§9.6). */
+const ENDLESS_MAX_EXIT = 10
 const SNAP_DURATION = 0.01
 
 function jumpNode<G extends GroupableRecord>(present: G): AnimationNode<G> {
@@ -46,12 +49,16 @@ function exitResult(result: RunResult): PresenceExitResult {
  *
  * The element is owned by the caller. `createPresence` owns the state machine,
  * the exit/enter timelines and the watchdog. It never unmounts anything.
+ * The exit and its watchdog run on one clock: `options.clock`, else
+ * `defaultClock` (ARCHITECTURE §9.6).
  */
 export function createPresence<G extends GroupableRecord>(
     element: HTMLElement,
     motion: PresenceMotion<G>,
     options: PresenceOptions = {}
 ): PresenceHandle {
+    const maxExit = resolveMaxExit(options.maxExit, 'createPresence')
+    const clock = options.clock ?? defaultClock
     const present = jumpNode(motion.present)
     const enter = motion.enter ?? present
     const machine = createStates({
@@ -62,7 +69,7 @@ export function createPresence<G extends GroupableRecord>(
             exit: motion.exit,
         },
         initialValue: motion.present,
-        clock: options.clock,
+        clock,
         reducedMotion: options.reducedMotion,
     } as unknown as StateProps<AnimationStateShape>)
 
@@ -81,7 +88,7 @@ export function createPresence<G extends GroupableRecord>(
     let transitioned = false
     let exitGeneration = 0
     let enterGeneration = 0
-    let timer: ReturnType<typeof setTimeout> | null = null
+    const watchdog = new ExitWatchdog(clock)
     let resolveExit: ((result: PresenceExitResult) => void) | null = null
     let exitPromise: Promise<PresenceExitResult> | null = null
     // layout crossfades this exit must outlive (presence_link.ts)
@@ -99,16 +106,9 @@ export function createPresence<G extends GroupableRecord>(
         },
     })
 
-    const clearTimer = (): void => {
-        if (timer !== null) {
-            clearTimeout(timer)
-            timer = null
-        }
-    }
-
     const finishExit = (result: PresenceExitResult): void => {
         if (result === 'exited' || result === 'timeout') phase = 'exited'
-        clearTimer()
+        watchdog.disarm()
         const resolve = resolveExit
         resolveExit = null
         exitPromise = null
@@ -116,16 +116,11 @@ export function createPresence<G extends GroupableRecord>(
     }
 
     const armWatchdog = (generation: number): void => {
-        clearTimer()
-        const configured = options.maxExitMs
-        if (configured === Infinity) return
         const duration = machine.timeline().duration
-        const fallback = Number.isFinite(duration)
-            ? duration * 1000 + 1000
-            : DEFAULT_MAX_EXIT_MS
-        const delay = configured ?? fallback
-        if (!Number.isFinite(delay) || delay < 0) return
-        timer = setTimeout(() => {
+        const limit =
+            maxExit ??
+            (Number.isFinite(duration) ? duration + 1 : ENDLESS_MAX_EXIT)
+        watchdog.arm(limit, () => {
             if (
                 disposed ||
                 phase !== 'exiting' ||
@@ -135,7 +130,7 @@ export function createPresence<G extends GroupableRecord>(
             }
             machine.dispose()
             finishExit('timeout')
-        }, delay)
+        })
     }
 
     const handle: PresenceHandle = {
@@ -145,7 +140,6 @@ export function createPresence<G extends GroupableRecord>(
 
         enter(): Promise<RunResult> {
             if (disposed) return Promise.resolve('disposed')
-            clearTimer()
             if (phase === 'exiting') {
                 exitGeneration++
                 finishExit('interrupted')
@@ -207,7 +201,7 @@ export function createPresence<G extends GroupableRecord>(
             disposed = true
             exitGeneration++
             enterGeneration++
-            clearTimer()
+            watchdog.disarm()
             finishExit('disposed')
             phase = 'exited'
             offTransition()

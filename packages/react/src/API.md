@@ -155,7 +155,7 @@ The layout entry is optional (peer `@freestylejs/ani-layout`). Its contract is `
 | `useLayoutDrive()` | A dispatcher: `take(element)` routes to the scope that owns the element. `release()`/`cancel()` return `Promise<'ended' \| 'interrupted' \| 'invalidated' \| 'disposed'>`. |
 | `<AnimatePresence initial? mode? custom? onExitComplete?>` | Keeps departing children mounted until their exit finishes. `mode` is `'sync'`, `'popLayout'` or `'wait'`. `custom` is data passed to every child's `usePresence().custom`, including a departing child whose props are frozen (use it for an exit direction that depends on the change that removed the child). It is data, not an exit-variant resolver: it is never called and names no variant, and the exit motion stays the one the child mounted with. |
 | `usePresence(motion, options?)` | `{ ref, style, isPresent, custom }` for one element's enter and exit. |
-| `usePresenceControl(options?)` | `{ isPresent, safeToRemove }` for a hand-written exit. |
+| `usePresenceControl({ maxExit? })` | `{ isPresent, safeToRemove }` for a hand-written exit; its watchdog is `maxExit` seconds (default 10) of the presence clock. |
 
 **Recipes.** The layout guide carries tested recipes for resizing cards (a `layout: true` surface, text as `layout: 'position'` participants, presence on an inner layer), the focus rule (`focus-in-follower`), `AnimatePresence` `custom`, and mount-then-raise (two flushes or a presence `enter`; there is no `layoutEnter`).
 

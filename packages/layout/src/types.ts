@@ -255,8 +255,12 @@ export interface PresenceOptions {
     readonly clock?: AnimationClockInterface
     readonly reducedMotion?: ReducedMotionPolicy
     readonly resolver?: Resolver<Record<string, number>>
-    /** Wall-clock watchdog. Default: exit duration + 1s; 10s if endless. */
-    readonly maxExitMs?: number
+    /**
+     * Exit watchdog limit in seconds of the clock's time (ARCHITECTURE §9.6):
+     * a finite number ≥ 0 or `Infinity` (disables). Default: the exit's
+     * duration + 1 s, or 10 s when it has no finite duration.
+     */
+    readonly maxExit?: number
 }
 
 export type PresenceExitResult =

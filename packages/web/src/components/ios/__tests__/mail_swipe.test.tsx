@@ -12,11 +12,6 @@ beforeEach(() => {
     ;(
         globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
     ).IS_REACT_ACT_ENVIRONMENT = true
-    // The rows leave through presence on the manual clock; its exit watchdog
-    // (exit duration + 1 s of wall time, the documented safety net) must not
-    // race a loaded run, so wall timers are held (the sequence harness's
-    // `maxExitMs: 1e9`, for a bed that does not expose it).
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     host = document.createElement('div')
     document.body.append(host)
     root = createRoot(host)
@@ -39,7 +34,6 @@ afterEach(async () => {
     await act(async () => root.unmount())
     host.remove()
     vi.restoreAllMocks()
-    vi.useRealTimers()
 })
 async function render(node: ReactNode) {
     await act(async () => root.render(node))

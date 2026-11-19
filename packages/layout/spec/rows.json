@@ -4894,50 +4894,164 @@
         "id": "§9.6-01",
         "section": "9.6",
         "quote": "An exit that never ends (an endless loop in the exit record, a machine that stopped, a crossfade",
-        "rows": [],
-        "note": "finding F-16: the accumulator replaces the wall setTimeout of presence.ts"
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/presence.test.ts",
+                "name": "releases on the clock watchdog: the sum of frame dt reaches maxExit"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/presence.test.ts",
+                "name": "defaults to exit duration + 1 s of clock time for a held exit"
+            }
+        ],
+        "fit": "direct",
+        "mutation": ".trace/ani_final_dx/c_evidence/mut_watchdog.log:17"
     },
     {
         "id": "§9.6-02",
         "section": "9.6",
         "quote": "**An accumulator on the clock.** The watchdog is one `Animatable` subscribed to the presence's",
-        "rows": [],
-        "note": "finding F-16: row: a timeScale 0.25 exit does not time out, on a manual clock only"
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/presence.test.ts",
+                "name": "releases on the clock watchdog: the sum of frame dt reaches maxExit"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/presence.test.ts",
+                "name": "follows the clock timeScale: a slowed exit inside maxExit is not timed out"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/presence.test.ts",
+                "name": "a paused clock does not expire the exit; resumed, the sum goes on"
+            },
+            {
+                "vitest": "packages/react/src/layout/__tests__/presence.test.tsx",
+                "name": "follows the group clock timeScale: a slowed exit is not cut by maxExit"
+            }
+        ],
+        "fit": "direct",
+        "mutation": ".trace/ani_final_dx/c_evidence/mut_watchdog.log:1"
     },
     {
         "id": "§9.6-03",
         "section": "9.6",
         "quote": "**Seconds.** `maxExit` is a finite number of seconds ≥ 0 or `Infinity`. Any other value throws",
-        "rows": [],
-        "note": "finding F-16: the option is still maxExitMs in milliseconds"
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/presence.test.ts",
+                "name": "throws ANI_INVALID_OPTIONS at creation"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/presence.test.ts",
+                "name": "maxExit Infinity arms nothing"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/presence.test.ts",
+                "name": "defaults to exit duration + 1 s of clock time for a held exit"
+            },
+            {
+                "vitest": "packages/react/src/layout/__tests__/presence.test.tsx",
+                "name": "usePresenceControl maxExit"
+            }
+        ],
+        "fit": "direct",
+        "mutation": ".trace/ani_final_dx/c_evidence/mut_watchdog.log:1"
     },
     {
         "id": "§9.6-04",
         "section": "9.6",
         "quote": "**Expiry.** When the sum reaches `maxExit` while the phase is still `'exiting'`, the handle",
-        "rows": [],
-        "note": "finding F-16: rows: expiry while running, while waiting for holds, and disarm by enter, dispose and unmount"
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/presence.test.ts",
+                "name": "releases on the clock watchdog: the sum of frame dt reaches maxExit"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/presence.test.ts",
+                "name": "defaults to exit duration + 1 s of clock time for a held exit"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/presence.test.ts",
+                "name": "a later exit starts a fresh sum; enter disarms"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/presence.test.ts",
+                "name": "without a clock option the exit and its watchdog run on defaultClock"
+            },
+            {
+                "vitest": "packages/react/src/layout/__tests__/presence.test.tsx",
+                "name": "arm on defaultClock; unmount disarms"
+            }
+        ],
+        "fit": "direct",
+        "mutation": ".trace/ani_final_dx/c_evidence/mut_watchdog.log:17"
     },
     {
         "id": "§9.6-05",
         "section": "9.6",
         "quote": "**No frames, no expiry.** A clock that delivers no frames advances neither the exit nor the",
-        "rows": [],
-        "note": "finding F-16: row: a paused clock does not expire the exit"
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/presence.test.ts",
+                "name": "no frames, no expiry: wall time alone never times an exit out"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/presence.test.ts",
+                "name": "a paused clock does not expire the exit; resumed, the sum goes on"
+            },
+            {
+                "vitest": "packages/react/src/layout/__tests__/presence.test.tsx",
+                "name": "no frames, no expiry: wall time alone never releases a control registrant"
+            }
+        ],
+        "fit": "direct",
+        "mutation": ".trace/ani_final_dx/c_evidence/mut_watchdog.log:1"
     },
     {
         "id": "§9.6-06",
         "section": "9.6",
         "quote": "**React.** `usePresenceControl({ maxExit })` (a registrant that has no presence handle, default",
-        "rows": [],
-        "note": "finding F-16: usePresenceControl still arms a wall setTimeout of 10 s"
+        "rows": [
+            {
+                "vitest": "packages/react/src/layout/__tests__/presence.test.tsx",
+                "name": "releases a custom exit through the control watchdog on the group clock"
+            },
+            {
+                "vitest": "packages/react/src/layout/__tests__/presence.test.tsx",
+                "name": "keeps a newer control watchdog when an old completion runs"
+            },
+            {
+                "vitest": "packages/react/src/layout/__tests__/presence.test.tsx",
+                "name": "no frames, no expiry: wall time alone never releases a control registrant"
+            }
+        ],
+        "fit": "direct",
+        "mutation": ".trace/ani_final_dx/c_evidence/mut_watchdog.log:5"
     },
     {
         "id": "§9.6-07",
         "section": "9.6",
-        "quote": "**One clock.** Every presence consumer selects its watchdog clock by one rule: an explicit",
-        "rows": [],
-        "note": "finding F-16: rows: explicit clock wins; group clock; defaultClock; AnimatePresence without a group; element-less usePresenceControl; timeScale 0.25 and pause on each"
+        "quote": "**One clock.** A presence's exit and its watchdog run on one clock, selected by one rule: an",
+        "rows": [
+            {
+                "vitest": "packages/react/src/layout/__tests__/presence.test.tsx",
+                "name": "one clock: usePresence runs its exit and watchdog on the group clock, an explicit clock wins"
+            },
+            {
+                "vitest": "packages/react/src/layout/__tests__/presence.test.tsx",
+                "name": "without a LayoutGroup, usePresence and usePresenceControl arm on defaultClock"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/presence.test.ts",
+                "name": "without a clock option the exit and its watchdog run on defaultClock"
+            },
+            {
+                "vitest": "packages/react/src/layout/__tests__/presence.test.tsx",
+                "name": "releases a custom exit through the control watchdog on the group clock"
+            }
+        ],
+        "fit": "direct",
+        "mutation": ".trace/ani_final_dx/c_evidence/mut_watchdog.log:5"
     },
     {
         "id": "§10-01",

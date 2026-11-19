@@ -1679,7 +1679,7 @@ a watchdog at `exit()`.
 
 ```ts
 interface PresenceOptions {
-  readonly clock?: AnimationClockInterface   // default defaultClock
+  readonly clock?: AnimationClockInterface   // the exit's and the watchdog's clock; default by the one-clock rule
   readonly reducedMotion?: ReducedMotionPolicy
   readonly resolver?: Resolver<Record<string, number>>
   readonly maxExit?: number                  // seconds; default: exit duration + 1, or 10 when endless; Infinity disables
@@ -1703,12 +1703,22 @@ interface PresenceOptions {
   watchdog, and a hidden document suspends both together under the clock's lag rule.
 - **React.** `usePresenceControl({ maxExit })` (a registrant that has no presence handle, default
   10 s) follows the same rule on the clock that the one-clock rule below selects.
-- **One clock.** Every presence consumer selects its watchdog clock by one rule: an explicit
-  `PresenceOptions.clock` (`createPresence`, `usePresence(motion, { clock })`) wins; otherwise the
-  clock of the enclosing `LayoutGroup`'s scope; otherwise `defaultClock`. It holds for
-  `AnimatePresence` without a `LayoutGroup` and for a `usePresenceControl` registrant with no
-  element. At expiry a registrant that has no presence machine reports its exit exactly as its
-  `safeToRemove()` does.
+- **One clock.** A presence's exit and its watchdog run on one clock, selected by one rule: an
+  explicit `PresenceOptions.clock` wins; otherwise the clock of the enclosing `LayoutGroup`'s scope
+  where an enclosing scope is known; otherwise `defaultClock`. Vanilla `createPresence(element,
+  motion, options)` has no group association (a handle is not added to a group): its clock is
+  `options.clock`, else `defaultClock`, and a caller that wants a group's clock passes it. React
+  `usePresence(motion, options)` knows its enclosing `LayoutGroup`: `options.clock`, else that
+  group's clock, else `defaultClock` (also for `AnimatePresence` without a `LayoutGroup`).
+  `usePresenceControl({ maxExit })` (no element, no machine) uses the enclosing `LayoutGroup`'s
+  clock, else `defaultClock`, and at expiry reports its exit exactly as its `safeToRemove()` does.
+
+  | Case | Clock | No frames | Paused | `timeScale` 0.25, exit 0.2 s, `maxExit` 0.3 |
+  |---|---|---|---|---|
+  | explicit option inside a group | the explicit clock | no expiry | no expiry | ends `'exited'` (0.2 s of clock time < 0.3) |
+  | React, group only | the group's clock | no expiry | no expiry | ends `'exited'` |
+  | vanilla, no option | `defaultClock` | no expiry | no expiry | ends `'exited'` |
+  | element-less control, `maxExit` 0.04 | the group's clock, else `defaultClock` | no expiry | no expiry | reports at 0.04 s of clock time |
 
 ## 10. WAAPI engine (`engine: 'waapi'`)
 

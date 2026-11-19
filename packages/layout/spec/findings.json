@@ -176,8 +176,8 @@
             "§9.6-06",
             "§9.6-07"
         ],
-        "status": "open",
-        "ruling": "2026-11-19: replace both setTimeout sites by one accumulator on the presence's clock (no frame, no expiry; follows timeScale and pause), rename the option, validate it, and convert the browser rows that wait on wall time (the FIN-P7-1 lesson). A row on a manual clock at timeScale 0.25 must show no timeout. Strategy §3.3. One clock rule (§9.6-07): an explicit PresenceOptions.clock, else the enclosing LayoutGroup's clock, else defaultClock, for createPresence, usePresence, AnimatePresence without a group and a usePresenceControl registrant; rows per source under manual frames, timeScale 0.25 and pause."
+        "status": "resolved",
+        "ruling": "2026-11-19: replace both setTimeout sites by one accumulator on the presence's clock (no frame, no expiry; follows timeScale and pause), rename the option, validate it, and convert the browser rows that wait on wall time (the FIN-P7-1 lesson). A row on a manual clock at timeScale 0.25 must show no timeout. Strategy §3.3. One clock rule (§9.6-07): an explicit PresenceOptions.clock, else the enclosing LayoutGroup's clock, else defaultClock, for createPresence, usePresence, AnimatePresence without a group and a usePresenceControl registrant; rows per source under manual frames, timeScale 0.25 and pause. Resolved 2026-11-19 (phase C): layout/src/exit_watchdog.ts ExitWatchdog (an Animatable that sums the clock dt while armed) replaces both setTimeout sites; maxExit in seconds, validated by resolveMaxExit; usePresence passes the clock of the one-clock rule to createPresence, so the exit and its watchdog share it; usePresenceControl arms on the group clock or defaultClock. Rows in presence.test.ts (layout, react) under manual frames, timeScale 0.25 and pause; mutants M1-M4 killed (.trace/ani_final_dx/c_evidence/mut_watchdog.log)."
     },
     {
         "id": "F-17",

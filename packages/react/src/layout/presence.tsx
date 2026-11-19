@@ -1,4 +1,8 @@
-import type { GroupableRecord } from '@freestylejs/ani-core'
+import {
+    type AnimationClockInterface,
+    defaultClock,
+    type GroupableRecord,
+} from '@freestylejs/ani-core'
 import {
     createStyleSheet,
     devKey,
@@ -13,7 +17,9 @@ import {
     type PresenceOptions,
 } from '@freestylejs/ani-layout'
 import {
+    ExitWatchdog,
     reconcilePresence,
+    resolveMaxExit,
     settlePresence,
 } from '@freestylejs/ani-layout/adapter'
 import {
@@ -522,6 +528,21 @@ export interface UsePresenceResult<E extends HTMLElement> {
     custom: unknown
 }
 
+/** `usePresenceControl`'s watchdog limit (s) without `maxExit` (§9.6). */
+const CONTROL_MAX_EXIT = 10
+
+/**
+ * The presence clock by the one-clock rule (layout ARCHITECTURE §9.6): an
+ * explicit `clock` wins, else the enclosing `LayoutGroup`'s, else
+ * `defaultClock`. The exit and its watchdog run on it.
+ */
+function presenceClock(
+    explicit: AnimationClockInterface | undefined,
+    group: AnimationClockInterface | undefined
+): AnimationClockInterface {
+    return explicit ?? group ?? defaultClock
+}
+
 /**
  * Creates a per-element presence handle bound to the surrounding
  * AnimatePresence. The returned style is undefined at rest; it carries
@@ -531,9 +552,13 @@ export function usePresence<
     G extends GroupableRecord,
     E extends HTMLElement = HTMLElement,
 >(motion: PresenceMotion<G>, options?: PresenceOptions): UsePresenceResult<E> {
+    resolveMaxExit(options?.maxExit, 'usePresence')
     const context = useContext(PresenceContext)
     const contextRef = useRef(context)
     contextRef.current = context
+    const groupClock = useContext(LayoutContext)?.scope.clock
+    const groupClockRef = useRef(groupClock)
+    groupClockRef.current = groupClock
     const motionRef = useRef(motion)
     motionRef.current = motion
     const optionsRef = useRef(options)
@@ -587,11 +612,11 @@ export function usePresence<
             detaching.current = false
             if (handle.current && bound.current === element) return
             release()
-            handle.current = createPresence(
-                element,
-                motionRef.current,
-                optionsRef.current
-            )
+            const options = optionsRef.current
+            handle.current = createPresence(element, motionRef.current, {
+                ...options,
+                clock: presenceClock(options?.clock, groupClockRef.current),
+            })
             bound.current = element
             registration.current = current.register(element.ownerDocument)
         },
@@ -683,21 +708,26 @@ export function usePresence<
     }
 }
 
-export function usePresenceControl(options?: { maxExitMs?: number }): {
+/**
+ * A presence registrant without a presence handle (a custom exit). Its
+ * watchdog (`maxExit` seconds, default 10) runs on the clock of the one-clock
+ * rule and, at expiry, reports the exit exactly as `safeToRemove()` does.
+ */
+export function usePresenceControl(options?: { maxExit?: number }): {
     isPresent: boolean
     safeToRemove: () => void
 } {
+    const maxExit =
+        resolveMaxExit(options?.maxExit, 'usePresenceControl') ??
+        CONTROL_MAX_EXIT
     const context = useContext(PresenceContext)
     const contextRef = useRef(context)
     contextRef.current = context
-    const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-    const clear = () => {
-        if (timer.current !== null) {
-            clearTimeout(timer.current)
-            timer.current = null
-        }
-    }
+    const clock = presenceClock(
+        undefined,
+        useContext(LayoutContext)?.scope.clock
+    )
+    const watchdog = useMemo(() => new ExitWatchdog(clock), [clock])
 
     const registration = useRef<number | null>(null)
     useIsoLayoutEffect(() => {
@@ -708,26 +738,22 @@ export function usePresenceControl(options?: { maxExitMs?: number }): {
         return () => {
             current.unregister(id)
             registration.current = null
-            clear()
         }
     }, [])
 
     useIsoLayoutEffect(() => {
-        clear()
         const current = contextRef.current
         if (!current || current.present) return
         const token = current.token
-        const delay = options?.maxExitMs ?? 10_000
-        if (delay === Infinity) return
-        timer.current = setTimeout(() => {
-            timer.current = null
+        watchdog.arm(maxExit, () => {
             const active = contextRef.current
             const id = registration.current
             if (active && id !== null && active.token === token) {
                 active.reportExit(id, token)
             }
-        }, delay)
-    }, [context?.present, context?.token, options?.maxExitMs])
+        })
+        return () => watchdog.disarm()
+    }, [context?.present, context?.token, maxExit, watchdog])
 
     const token = context?.token
     return {
@@ -736,7 +762,7 @@ export function usePresenceControl(options?: { maxExitMs?: number }): {
             const current = contextRef.current
             const id = registration.current
             if (!current || id === null || current.token !== token) return
-            clear()
+            watchdog.disarm()
             current.reportExit(id, token)
         },
     }

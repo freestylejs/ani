@@ -464,8 +464,9 @@ full.
   watchdog; its `disposed` is `true` once `dispose()` ran. The watchdog runs on the presence's clock,
   not on wall time, so it follows `timeScale`, stops with a paused clock and is driven by a manual
   clock. `maxExit` is in seconds: the default is the exit's duration plus 1, or 10 when the exit is
-  endless, and `Infinity` disables it. The clock is an explicit `clock` option, else the enclosing
-  group's clock, else `defaultClock`. While it exits, the participants at or inside that element
+  endless, and `Infinity` disables it. The clock is the explicit `clock` option, else `defaultClock` (a
+  vanilla handle has no group association: pass a group's clock to share it); React's `usePresence`
+  uses the enclosing `LayoutGroup`'s clock when no `clock` is given. While it exits, the participants at or inside that element
   count as exiting for a `layoutId` handoff and crossfade.
 - `viewTransition(update, { share, types, motion })`, `shareElement(element, id)` and
   `retimeViewTransition(motion, names?)` wrap the browser's View Transitions for discrete swaps

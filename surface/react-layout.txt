@@ -9,5 +9,5 @@ function useLayoutGroup(): LayoutGroupControl
 interface UseLayoutOptions<E extends HTMLElement> extends LayoutOptions { ref?: Ref<E>; }
 function useLayoutTrigger(): void
 function usePresence<G extends GroupableRecord, E extends HTMLElement = HTMLElement>(motion: PresenceMotion<G>, options?: PresenceOptions | undefined): UsePresenceResult<E>
-function usePresenceControl(options?: { maxExitMs?: number | undefined; } | undefined): { isPresent: boolean; safeToRemove: () => void; }
+function usePresenceControl(options?: { maxExit?: number | undefined; } | undefined): { isPresent: boolean; safeToRemove: () => void; }
 interface UsePresenceResult<E extends HTMLElement> { ref: RefCallback<E>; style: CSSProperties | undefined; isPresent: boolean; custom: unknown; }

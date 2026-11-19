@@ -454,7 +454,7 @@ export async function runSequence(
         if (item.spec.presence) {
             item.presence = createPresence(item.el, presenceMotion as never, {
                 clock: mc.clock,
-                maxExitMs: 1e9,
+                maxExit: Infinity,
                 resolver: LIFT as never,
             })
         }

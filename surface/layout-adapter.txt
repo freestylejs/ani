@@ -1,6 +1,13 @@
+class ExitWatchdog
+  constructor(clock: AnimationClockInterface);
+  get armed(): boolean;
+  arm(limit: number, onExpire: () => void): void;
+  disarm(): void;
+  update(dt: number): void;
 function hasDOM(): boolean
 function mergeLayoutMotion(layers: readonly (LayoutMotion | undefined)[]): LayoutMotion
 function reconcilePresence<T>(previous: readonly PresenceEntry<T>[], next: Iterable<readonly [key: PresenceKey, item: T]>): readonly PresenceEntry<T>[]
+function resolveMaxExit(value: unknown, owner: string): number | undefined
 function sameLayoutMotion(a: LayoutMotion | undefined, b: LayoutMotion | undefined): boolean
 function settlePresence<T>(entries: readonly PresenceEntry<T>[], key: PresenceKey, token: number): readonly PresenceEntry<T>[]
 function validateMotion(value: unknown, label?: string | undefined): void
