@@ -200,6 +200,24 @@ function assertMotion(motion: ChannelMotion): void {
     }
 }
 
+function legValueAt(leg: Leg, time: number): number {
+    if (time >= leg.end) return leg.to
+    const dt = time - leg.start
+    if (leg.spring !== null)
+        return leg.to + leg.spring.at(dt, leg.from - leg.to, leg.velocity)
+    if (dt <= 0) return leg.from
+    return leg.from + (leg.to - leg.from) * smoother(dt / leg.tween)
+}
+
+function legVelocityAt(leg: Leg, time: number): number {
+    if (time >= leg.end) return 0
+    const dt = time - leg.start
+    if (leg.spring !== null)
+        return leg.spring.velocity(dt, leg.from - leg.to, leg.velocity)
+    if (dt <= 0) return 0
+    return ((leg.to - leg.from) * smootherSlope(dt / leg.tween)) / leg.tween
+}
+
 class SpringChannel implements Channel {
     private legs: Leg[] = []
     private resting: number
@@ -246,22 +264,12 @@ class SpringChannel implements Channel {
             const first = this.legs[0]
             return first === undefined ? this.resting : first.from
         }
-        if (time >= leg.end) return leg.to
-        const dt = time - leg.start
-        if (leg.spring !== null)
-            return leg.to + leg.spring.at(dt, leg.from - leg.to, leg.velocity)
-        if (dt <= 0) return leg.from
-        return leg.from + (leg.to - leg.from) * smoother(dt / leg.tween)
+        return legValueAt(leg, time)
     }
 
     velocityAt(time: number): number {
         const leg = this.legAt(time)
-        if (leg === undefined || time >= leg.end) return 0
-        const dt = time - leg.start
-        if (leg.spring !== null)
-            return leg.spring.velocity(dt, leg.from - leg.to, leg.velocity)
-        if (dt <= 0) return 0
-        return ((leg.to - leg.from) * smootherSlope(dt / leg.tween)) / leg.tween
+        return leg === undefined ? 0 : legVelocityAt(leg, time)
     }
 
     retarget(to: number, at: number, motion: ChannelMotion): void {
@@ -272,7 +280,8 @@ class SpringChannel implements Channel {
         const spring = springOfMotion(motion)
         const value = this.valueAt(start)
         const velocity = this.velocityAt(start)
-        this.plan(to, at, start, motion, spring, value, velocity)
+        const leg = this.motionLeg(to, start, motion, spring, value, velocity)
+        this.install(leg, at)
     }
 
     launch(
@@ -294,32 +303,47 @@ class SpringChannel implements Channel {
         assertFinite('a launch value', from.value)
         assertFinite('a launch velocity', from.velocity)
         const delay = delayOf(motion)
-        // everything is validated before the plan changes (C-4.6)
         const spring = springOfMotion(motion)
         if (delay === 0) {
-            this.plan(to, at, at, motion, spring, from.value, from.velocity)
+            const leg = this.motionLeg(
+                to,
+                at,
+                motion,
+                spring,
+                from.value,
+                from.velocity
+            )
+            this.install(leg, at)
             return
         }
         // Delayed: carry on from `from` toward the previous heading until the
         // delay (J-002). A spring carries its velocity; a tween or a jump
         // holds the value (a substitute is not physical).
-        const heading = this.target
-        this.drop(at)
-        if (spring !== null) {
-            this.push(at, from.value, from.velocity, heading, spring, 0)
-        } else {
-            this.push(at, from.value, 0, from.value, null, 0)
-        }
+        const carry =
+            spring === null
+                ? this.makeLeg(at, from.value, 0, from.value, null, 0)
+                : this.makeLeg(
+                      at,
+                      from.value,
+                      from.velocity,
+                      this.target,
+                      spring,
+                      0
+                  )
         const start = at + delay
-        this.plan(
+        const turn = this.motionLeg(
             to,
-            at,
             start,
             motion,
             spring,
-            this.valueAt(start),
-            this.velocityAt(start)
+            legValueAt(carry, start),
+            legVelocityAt(carry, start)
         )
+        // Either spring leg can reject its initial state while computing
+        // settle time. The original plan stays intact until both are ready.
+        this.drop(at)
+        this.legs.push(carry)
+        this.install(turn, at)
     }
 
     jump(value: number): void {
@@ -328,38 +352,36 @@ class SpringChannel implements Channel {
         this.resting = value
     }
 
-    /** Replaces the legs from `start` on with one leg from `(value, velocity)`. */
-    private plan(
+    /** Replaces the legs from the new leg's start onward. */
+    private install(leg: Leg, now: number): void {
+        this.drop(leg.start)
+        this.prune(now)
+        this.legs.push(leg)
+    }
+
+    private motionLeg(
         to: number,
-        now: number,
         start: number,
         motion: ChannelMotion,
         spring: Spring | null,
         value: number,
         velocity: number
-    ): void {
-        this.drop(start)
-        this.prune(now)
-        if (motion.kind === 'jump') {
-            this.push(start, to, 0, to, null, 0)
-            return
-        }
-        if (motion.kind === 'tween') {
-            if (motion.duration === 0) this.push(start, to, 0, to, null, 0)
-            else this.push(start, value, 0, to, null, motion.duration)
-            return
-        }
-        this.push(start, value, velocity, to, spring, 0)
+    ): Leg {
+        if (motion.kind === 'jump')
+            return this.makeLeg(start, to, 0, to, null, 0)
+        if (motion.kind === 'tween')
+            return this.makeLeg(start, value, 0, to, null, motion.duration)
+        return this.makeLeg(start, value, velocity, to, spring, 0)
     }
 
-    private push(
+    private makeLeg(
         start: number,
         from: number,
         velocity: number,
         to: number,
         spring: Spring | null,
         tween: number
-    ): void {
+    ): Leg {
         // a spring leg ends at its exact settle time (C-3.2); one that does
         // not settle within 10^4 s never ends
         const end =
@@ -367,7 +389,7 @@ class SpringChannel implements Channel {
             (spring === null
                 ? tween
                 : spring.settleTime(from - to, velocity, this.tolerance))
-        this.legs.push({ start, from, velocity, to, spring, tween, end })
+        return { start, from, velocity, to, spring, tween, end }
     }
 
     /** Drops the legs planned to start at or after `start`. */

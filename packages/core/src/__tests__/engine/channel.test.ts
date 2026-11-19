@@ -324,6 +324,67 @@ describe('a rejected command changes nothing, whatever ran before it (C-4.6)', (
     })
 })
 
+describe('a delayed zero-duration tween retarget (C-4.2, C-4.3)', () => {
+    it('keeps the resting value until the turn', () => {
+        const c = channel(10)
+        c.retarget(50, 0, { kind: 'tween', duration: 0, delay: 0.3 })
+        expect(c.valueAt(0.299)).toBe(10)
+        expect(c.valueAt(0.3)).toBe(50)
+        expect(c.velocityAt(0.3)).toBe(0)
+    })
+})
+
+describe('a spring rejects a non-finite displacement (C-4.6)', () => {
+    const large = Number.MAX_VALUE
+    const motion = { kind: 'spring', spring: { duration: 1000 } } as const
+    const build = (target = 50) => {
+        const c = channel(-large / 2)
+        c.retarget(target, 0, { kind: 'tween', duration: 0.1, delay: 0.3 })
+        return c
+    }
+
+    it.each([
+        ['immediate retarget', (c: Ch) => c.retarget(large, 0.1, motion)],
+        [
+            'delayed retarget',
+            (c: Ch) => c.retarget(large, 0.1, { ...motion, delay: 0.1 }),
+        ],
+        [
+            'immediate launch',
+            (c: Ch) =>
+                c.launch(large, 0.1, motion, {
+                    value: -large / 2,
+                    velocity: 0,
+                }),
+        ],
+        [
+            'delayed launch at the carry',
+            (c: Ch) =>
+                c.launch(
+                    80,
+                    0.1,
+                    { ...motion, delay: 0.1 },
+                    { value: large, velocity: 0 }
+                ),
+        ],
+        [
+            'delayed launch at the turn',
+            (c: Ch) =>
+                c.launch(
+                    large,
+                    0.1,
+                    { ...motion, delay: 0.1 },
+                    { value: -large / 2, velocity: 0 }
+                ),
+        ],
+    ] as const)('leaves the queued plan intact on a rejected %s', (name, command) => {
+        const c = build(name.endsWith('carry') ? -large : 50)
+        const before = planOf(c)
+        expect(() => command(c)).toThrow(RangeError)
+        expect(planOf(c)).toEqual(before)
+    })
+})
+
 describe('a spring leg ends at its exact settle time, no other horizon (C-4.1, C-3.2)', () => {
     const DEFAULT = { position: 0.01, speed: 0.5 }
 
