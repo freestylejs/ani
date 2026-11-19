@@ -112,6 +112,30 @@ function memberLines(declaration: ts.ClassDeclaration): string[] {
     return lines
 }
 
+/**
+ * A declaration's text under the name the entry exports it by. A consumer imports the
+ * exported name, so that name leads the line; when it is not the declaration's own name
+ * (`export { type Pan as Pan2 }`, a bundler's `Pan$1`) the target keeps its identity in a
+ * trailing note. Renaming a public type is therefore the removal of the old line and the
+ * addition of a new one, whatever the runtime exports do.
+ */
+function asExported(
+    text: string,
+    declaration: ts.Declaration,
+    exportedName: string
+): string {
+    const own = (declaration as ts.NamedDeclaration).name?.getText()
+    if (!own || own === exportedName) return text
+    const escaped = own.replace(/[$]/g, '\\$&')
+    const renamed = text.replace(
+        new RegExp(
+            `\\b(type|interface|enum|namespace|class)(\\s+)${escaped}(?![\\w$])`
+        ),
+        `$1$2${exportedName}`
+    )
+    return `${renamed} /* declared as ${own} */`
+}
+
 /** The snapshot text of one entry. */
 export function surfaceOf(target: SurfaceEntry): string {
     const file = declarationFile(target)
@@ -191,7 +215,9 @@ export function surfaceOf(target: SurfaceEntry): string {
         }
         for (const d of symbol.declarations ?? []) visit(d)
         if (ts.isClassDeclaration(declaration)) {
-            lines.push(`${kind}${classHeader(declaration)}`)
+            lines.push(
+                `${kind}${asExported(classHeader(declaration), declaration, exported.name)}`
+            )
             lines.push(...memberLines(declaration))
             continue
         }
@@ -218,7 +244,8 @@ export function surfaceOf(target: SurfaceEntry): string {
             )
             continue
         }
-        for (const d of symbol.declarations ?? []) lines.push(flat(d.getText()))
+        for (const d of symbol.declarations ?? [])
+            lines.push(asExported(flat(d.getText()), d, exported.name))
     }
     // the reached declarations, after the exports, by name
     const byName = [...reached.entries()].sort(([x], [y]) =>

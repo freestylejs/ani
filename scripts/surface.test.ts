@@ -8,6 +8,8 @@ import {
     existsSync,
     mkdirSync,
     mkdtempSync,
+    readdirSync,
+    readFileSync,
     rmSync,
     writeFileSync,
 } from 'node:fs'
@@ -45,6 +47,45 @@ test('every committed snapshot is the surface of its built declarations (positiv
     skip: !BUILT && 'run pnpm build first',
 }, () => {
     assert.deepEqual(checkSurface(), [])
+})
+
+// The CommonJS declarations a require consumer resolves carry the same surface as the ESM ones:
+// the `.d.cts` files of a package's dist, read as `.d.ts` (their `.cjs` specifiers dropped).
+test('the ESM and the CJS declarations of every entry project the same snapshot', {
+    skip: !BUILT && 'run pnpm build first',
+}, () => {
+    // beside the package (not in its dist, which a pack reads), so `react` and the other
+    // dependencies resolve exactly as they do for the ESM declarations
+    const copies = new Set<string>()
+    try {
+        for (const entry of ENTRIES) {
+            const dist = dirname(declarationFile(entry))
+            const copy = join(dirname(dist), `.cjs-parity-${process.pid}`)
+            copies.add(copy)
+            mkdirSync(copy, { recursive: true })
+            for (const name of readdirSync(dist)) {
+                if (!name.endsWith('.d.cts')) continue
+                const text = readFileSync(join(dist, name), 'utf8').replace(
+                    /(['"])(\.\/[^'"]+)\.cjs\1/g,
+                    '$1$2$1'
+                )
+                writeFileSync(
+                    join(copy, name.replace(/\.d\.cts$/, '.d.ts')),
+                    text
+                )
+            }
+            const source = join(copy, `${entry.stem}.d.ts`)
+            assert.ok(existsSync(source), `${entry.snapshot}: no .d.cts`)
+            assert.equal(
+                surfaceOf({ ...entry, source }),
+                surfaceOf(entry),
+                `${entry.snapshot}: the CJS declarations differ`
+            )
+        }
+    } finally {
+        for (const copy of copies)
+            rmSync(copy, { recursive: true, force: true })
+    }
 })
 
 test('every public entry of every published package has a snapshot', () => {
@@ -558,5 +599,91 @@ test('J-012 controls: a protected signature change and a reached type change eac
             )
         ),
         base
+    )
+})
+
+// J-012 (second trial): a renamed public type, a type-only export under another name, is the
+// removal of the old name and the addition of the new one, even when the runtime exports are
+// identical and the declarations themselves do not change.
+const EXPORTS = (list: string): string =>
+    [
+        'declare class Pan$1 { slop: number; begin(): void; }',
+        'type Pan = Pan$1;',
+        'declare class Tap { count: number; }',
+        'interface PanOptions { slop?: number }',
+        'declare function usePan(options?: PanOptions): Pan$1;',
+        `export { ${list} }`,
+    ].join('\n')
+
+const RENAME_BASE = 'type Pan, Tap, type PanOptions, usePan'
+
+test('J-012 rename controls: a type-only export, a type alias and a class under another name each leave the name that was removed', () => {
+    const base = walkDts(EXPORTS(RENAME_BASE))
+    assert.match(base, /^type Pan = Pan\$1;$/m)
+    const renames: [string, RegExp, string][] = [
+        [
+            'type Pan as Pan2, Tap, type PanOptions, usePan',
+            /^type Pan2 = Pan\$1; \/\* declared as Pan \*\/$/m,
+            'a named alias',
+        ],
+        [
+            'type Pan, Tap, type PanOptions as PanOpts, usePan',
+            /^interface PanOpts \{ slop\?: number \} \/\* declared as PanOptions \*\/$/m,
+            'a type-only interface export',
+        ],
+        [
+            'type Pan, Tap as Touch, type PanOptions, usePan',
+            /^class Touch \/\* declared as Tap \*\/$/m,
+            'a class',
+        ],
+        [
+            'type Pan, Tap, type PanOptions, usePan as useDrag',
+            /^function useDrag\(/m,
+            'a function',
+        ],
+    ]
+    for (const [list, line, what] of renames) {
+        const renamed = walkDts(EXPORTS(list))
+        assert.notEqual(renamed, base, `${what}: the snapshot changes`)
+        assert.match(renamed, line, `${what}: the new name leads its line`)
+        assert.equal(classify(base, renamed), 'major', `${what}: major`)
+    }
+    // the same names, whatever the export list's order: nothing changes
+    assert.equal(
+        walkDts(EXPORTS('usePan, type PanOptions, Tap, type Pan')),
+        base
+    )
+})
+
+test('J-012 rename controls: after the snapshot is recorded, an absent or a minor approval fails and a major one passes', () => {
+    const before = walkDts(EXPORTS(RENAME_BASE))
+    const after = walkDts(
+        EXPORTS('type Pan as Pan2, Tap, type PanOptions, usePan')
+    )
+    const react = ENTRIES.find(
+        (e) => e.dir === 'react' && e.subpath === '/gesture'
+    ) as SurfaceEntry
+    const changes = [change(react, before, after)]
+    assert.match(
+        gate(locked({ changes }))[0] ?? '',
+        /needs a major changeset.*none was added/
+    )
+    assert.match(
+        gate(
+            locked({
+                changes,
+                changesets: [set({ '@freestylejs/ani-react': 'minor' })],
+            })
+        )[0] ?? '',
+        /at most minor/
+    )
+    assert.deepEqual(
+        gate(
+            locked({
+                changes,
+                changesets: [set({ '@freestylejs/ani-react': 'major' })],
+            })
+        ),
+        []
     )
 })
