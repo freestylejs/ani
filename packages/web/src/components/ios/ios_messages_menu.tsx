@@ -112,7 +112,7 @@ const LIFT_Y = 6
  * visible well before the 500 ms hold (LongPress's default, D-G30) completes.
  */
 const PRESS_SCALE = 0.95
-const PRESS_SPRING = physics.springConstants({ duration: 0.35, bounce: 0 })
+const PRESS_SPRING = { duration: 0.35, bounce: 0 }
 type PressFollower = Follower<{ scale: number }>
 /**
  * Cancel reasons after which an open menu stays: the browser took the touch
@@ -148,21 +148,26 @@ const FADE = {
     }),
     exit: ani({ to: { opacity: 0 }, duration: 0.2, timing: timing.easeOut() }),
 }
-/** The bar and the menu grow out of the bubble on a spring (a small overshoot) and shrink back on a critically damped one. */
+/**
+ * The bar and the menu grow out of the bubble on a spring (a small overshoot)
+ * and shrink back on a critically damped one, in real time (core C-7.1). A
+ * segment's duration is only the cap: the spring's settle for a unit move.
+ */
 const POP_IN = physics.spring({ duration: 0.32, bounce: 0.18 })
 const POP_OUT = physics.spring({ duration: 0.2, bounce: 0 })
+const POP_SETTLE = { position: 1e-3, speed: 1e-3 }
 const POP = {
     initial: { opacity: 0, scaleX: 0.86, scaleY: 0.86 },
     present: { opacity: 1, scaleX: 1, scaleY: 1 },
     enter: ani({
         to: { opacity: 1, scaleX: 1, scaleY: 1 },
-        duration: POP_IN.settleTime(1, 0),
-        timing: timing.spring(physics.springConstants(POP_IN)),
+        duration: POP_IN.settleTime(1, 0, POP_SETTLE),
+        timing: timing.spring(POP_IN),
     }),
     exit: ani({
         to: { opacity: 0, scaleX: 0.9, scaleY: 0.9 },
-        duration: POP_OUT.settleTime(1, 0),
-        timing: timing.spring(physics.springConstants(POP_OUT)),
+        duration: POP_OUT.settleTime(1, 0, POP_SETTLE),
+        timing: timing.spring(POP_OUT),
     }),
 }
 
@@ -253,7 +258,8 @@ function Bubble({
         { scale: 1 },
         {
             ...(clock && { clock }),
-            spring: { ...PRESS_SPRING, tolerance: 0.001 },
+            spring: PRESS_SPRING,
+            tolerance: { position: 0.001, speed: 0.001 },
             // `none` at rest: no transform, no containing block, nothing for
             // layout's ancestor check to see
             resolver: {

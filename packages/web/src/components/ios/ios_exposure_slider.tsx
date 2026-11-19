@@ -92,7 +92,8 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
         { value: initial.current, activity: 0 },
         {
             ...(clock !== undefined && { clock }),
-            spring: { m: 1, k: 350, c: 35, tolerance: 0.001 },
+            spring: { duration: 0.3359, bounce: 0.0646 },
+            tolerance: { position: 0.001, speed: 0.001 },
             resolver: {
                 value: (value) => ({ key: '--ani-rail-value', value }),
                 activity: (value) => ({ key: '--ani-rail-activity', value }),

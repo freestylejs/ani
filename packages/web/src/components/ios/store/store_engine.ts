@@ -1,12 +1,11 @@
 import type { Clock } from '@freestylejs/ani-core'
-import { ClockDriven } from '../kit/clock_driven'
 import {
     type ChannelMotion,
-    INSTANT,
-    SpringChannel,
-    type SpringConfig,
-    spring,
-} from '../kit/spring_channel'
+    channel,
+    FrameEngine,
+    JUMP,
+} from '@freestylejs/ani-core'
+import { type SwiftSpring, swiftSpring } from '../motion'
 import type { SheetPress } from '../scroll_binding'
 import {
     articleFrame,
@@ -79,12 +78,12 @@ interface Caught {
     readonly closing: boolean
 }
 
-const OPEN: SpringConfig = { response: 0.5, dampingFraction: 0.82 }
-const CLOSE: SpringConfig = { response: 0.44, dampingFraction: 0.9 }
-const BACK: SpringConfig = { response: 0.36, dampingFraction: 0.86 }
-const FADE: SpringConfig = { response: 0.3, dampingFraction: 1 }
-const PRESS: SpringConfig = { response: 0.22, dampingFraction: 0.8 }
-const RELEASE: SpringConfig = { response: 0.32, dampingFraction: 0.62 }
+const OPEN: SwiftSpring = { response: 0.5, dampingFraction: 0.82 }
+const CLOSE: SwiftSpring = { response: 0.44, dampingFraction: 0.9 }
+const BACK: SwiftSpring = { response: 0.36, dampingFraction: 0.86 }
+const FADE: SwiftSpring = { response: 0.3, dampingFraction: 1 }
+const PRESS: SwiftSpring = { response: 0.22, dampingFraction: 0.8 }
+const RELEASE: SwiftSpring = { response: 0.32, dampingFraction: 0.62 }
 const REDUCED = 0.2
 
 const PX = { position: 0.05, speed: 2 }
@@ -93,7 +92,7 @@ const UNIT = { position: 0.0005, speed: 0.005 }
 type Phase = 'closed' | 'open' | 'closing'
 
 class Pressable {
-    readonly scale = new SpringChannel(1, UNIT)
+    readonly scale = channel(1, UNIT)
     private written = ''
     constructor(public element: HTMLElement) {}
     draw(time: number, hidden: boolean) {
@@ -107,7 +106,7 @@ class Pressable {
     }
 }
 
-export class StoreEngine extends ClockDriven {
+export class StoreEngine extends FrameEngine {
     private readonly cards = new Map<string, Pressable>()
     private surface: ArticleSurface | null = null
     private id: string | null = null
@@ -119,18 +118,18 @@ export class StoreEngine extends ClockDriven {
     private titled = true
     private caught: Caught | null = null
     private readonly frame = {
-        x: new SpringChannel(0, PX),
-        y: new SpringChannel(0, PX),
-        t: new SpringChannel(0, PX),
-        w: new SpringChannel(0, PX),
-        h: new SpringChannel(0, PX),
-        r: new SpringChannel(STORE.cardRadius, PX),
-        k: new SpringChannel(1, UNIT),
+        x: channel(0, PX),
+        y: channel(0, PX),
+        t: channel(0, PX),
+        w: channel(0, PX),
+        h: channel(0, PX),
+        r: channel(STORE.cardRadius, PX),
+        k: channel(1, UNIT),
     }
-    private readonly scrim = new SpringChannel(0, UNIT)
-    private readonly chrome = new SpringChannel(0, UNIT)
+    private readonly scrim = channel(0, UNIT)
+    private readonly chrome = channel(0, UNIT)
     /** The surface's own opacity: 1, except for the reduced-motion crossfade. */
-    private readonly fade = new SpringChannel(1, UNIT)
+    private readonly fade = channel(1, UNIT)
     private written = {
         transform: '',
         clip: '',
@@ -162,7 +161,7 @@ export class StoreEngine extends ClockDriven {
     press(id: string) {
         const card = this.cards.get(id)
         if (!card || this.reduced) return
-        card.scale.set(STORE.press, this.now, spring(PRESS))
+        card.scale.retarget(STORE.press, this.now, swiftSpring(PRESS))
         this.wake()
     }
 
@@ -170,7 +169,11 @@ export class StoreEngine extends ClockDriven {
     release(id: string) {
         const card = this.cards.get(id)
         if (!card) return
-        card.scale.set(1, this.now, this.reduced ? INSTANT : spring(RELEASE))
+        card.scale.retarget(
+            1,
+            this.now,
+            this.reduced ? JUMP : swiftSpring(RELEASE)
+        )
         this.wake()
     }
 
@@ -232,14 +235,14 @@ export class StoreEngine extends ClockDriven {
         }
         card.scale.jump(1)
         if (reduced) {
-            this.setFrame(target, time, INSTANT)
-            this.fade.set(1, time, { kind: 'tween', duration: REDUCED })
-            this.scrim.set(1, time, { kind: 'tween', duration: REDUCED })
-            this.chrome.set(1, time, { kind: 'tween', duration: REDUCED })
+            this.setFrame(target, time, JUMP)
+            this.fade.retarget(1, time, { kind: 'tween', duration: REDUCED })
+            this.scrim.retarget(1, time, { kind: 'tween', duration: REDUCED })
+            this.chrome.retarget(1, time, { kind: 'tween', duration: REDUCED })
         } else {
-            this.setFrame(target, time, spring(OPEN))
-            this.scrim.set(1, time, spring(FADE))
-            this.chrome.set(1, time, spring(FADE, 0.12))
+            this.setFrame(target, time, swiftSpring(OPEN))
+            this.scrim.retarget(1, time, swiftSpring(FADE))
+            this.chrome.retarget(1, time, swiftSpring(FADE, 0.12))
         }
         this.draw(time)
         this.wake()
@@ -283,17 +286,17 @@ export class StoreEngine extends ClockDriven {
         }
         const target = cardFrame(this.cardRect(card.element))
         if (this.reduced) {
-            this.setFrame(this.pose(time), time, INSTANT, {}, start)
-            this.fade.set(0, time, { kind: 'tween', duration: REDUCED })
-            this.scrim.set(0, time, { kind: 'tween', duration: REDUCED })
-            this.chrome.set(0, time, { kind: 'tween', duration: REDUCED })
+            this.setFrame(this.pose(time), time, JUMP, {}, start)
+            this.fade.retarget(0, time, { kind: 'tween', duration: REDUCED })
+            this.scrim.retarget(0, time, { kind: 'tween', duration: REDUCED })
+            this.chrome.retarget(0, time, { kind: 'tween', duration: REDUCED })
         } else {
-            this.setFrame(target, time, spring(CLOSE), velocity, start)
-            this.scrim.set(0, time, spring(FADE))
-            this.chrome.set(
+            this.setFrame(target, time, swiftSpring(CLOSE), velocity, start)
+            this.scrim.retarget(0, time, swiftSpring(FADE))
+            this.chrome.retarget(
                 0,
                 time,
-                spring({ response: 0.16, dampingFraction: 1 })
+                swiftSpring({ response: 0.16, dampingFraction: 1 })
             )
         }
         this.draw(time)
@@ -379,12 +382,12 @@ export class StoreEngine extends ClockDriven {
         const id = this.id
         this.phase = 'open'
         if (this.reduced) {
-            this.scrim.set(1, time, { kind: 'tween', duration: REDUCED })
-            this.chrome.set(1, time, { kind: 'tween', duration: REDUCED })
-            this.fade.set(1, time, { kind: 'tween', duration: REDUCED })
+            this.scrim.retarget(1, time, { kind: 'tween', duration: REDUCED })
+            this.chrome.retarget(1, time, { kind: 'tween', duration: REDUCED })
+            this.fade.retarget(1, time, { kind: 'tween', duration: REDUCED })
         } else {
-            this.scrim.set(1, time, spring(FADE))
-            this.chrome.set(1, time, spring(FADE))
+            this.scrim.retarget(1, time, swiftSpring(FADE))
+            this.chrome.retarget(1, time, swiftSpring(FADE))
         }
         if (id !== null) this.options.onReopen(id)
     }
@@ -526,14 +529,14 @@ export class StoreEngine extends ClockDriven {
             const value = start[key]
             const speed = velocity[key]
             if (value === undefined && speed === undefined) {
-                channel.set(frame[key], time, motion)
+                channel.retarget(frame[key], time, motion)
                 continue
             }
-            if (motion.kind === 'instant' && value !== undefined) {
+            if (motion.kind === 'jump' && value !== undefined) {
                 channel.jump(value)
                 continue
             }
-            channel.set(frame[key], time, motion, {
+            channel.launch(frame[key], time, motion, {
                 value: value ?? channel.valueAt(time),
                 velocity: speed ?? channel.velocityAt(time),
             })
@@ -575,7 +578,7 @@ export class StoreEngine extends ClockDriven {
         this.setFrame(
             articleFrame(this.article, this.fills),
             time,
-            this.reduced ? INSTANT : spring(BACK),
+            this.reduced ? JUMP : swiftSpring(BACK),
             velocity
         )
         this.draw(time)

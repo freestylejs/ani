@@ -1,8 +1,12 @@
 'use client'
 
-import type { Clock } from '@freestylejs/ani-core'
+import { type Clock, defaultClock } from '@freestylejs/ani-core'
 import { finiteClamp } from '@freestylejs/ani-gesture'
 import { type SVGProps, useEffect, useLayoutEffect, useRef } from 'react'
+
+/** A bed's clock: the one it was given, else Ani's shared default. */
+export const clockOf = (clock: Clock | undefined): Clock =>
+    clock ?? defaultClock
 
 export interface IosMotionProps {
     readonly clock?: Clock | undefined

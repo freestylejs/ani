@@ -1,6 +1,5 @@
 'use client'
 
-import { physics } from '@freestylejs/ani-core'
 import type {
     LayoutDriveHandle,
     LayoutDriveResult,
@@ -216,10 +215,8 @@ const SHEET: LayoutMotion = {
     duration: SHEET_DURATION,
     bounce: 0,
 }
-const SHADE_SPRING = {
-    ...physics.springConstants({ duration: SHEET_DURATION }),
-    tolerance: 0.05,
-}
+const SHADE_SPRING = { duration: SHEET_DURATION, bounce: 0 }
+const SHADE_TOLERANCE = { position: 0.05, speed: 0.05 }
 
 const CSS = `${BASE_CSS}
 .ani-ios.ani-ios-maps{position:absolute;inset:0;overflow:hidden;background:#f2efe9;color:#000;container-type:size;--top-large:56px;--top-medium:calc(100cqh * .5);--top-collapsed:calc(100cqh - 118px)}
@@ -604,6 +601,7 @@ export function IosMapsSheet({
         {
             ...(clock && { clock }),
             spring: SHADE_SPRING,
+            tolerance: SHADE_TOLERANCE,
             resolver: {
                 top: (v: number) => {
                     const g = geometry()

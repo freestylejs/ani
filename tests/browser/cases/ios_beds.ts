@@ -50,11 +50,11 @@ import {
     ISLAND_METRICS,
     ISLAND_MOTION,
 } from '../../../packages/web/src/components/ios/island/island_tables'
-import { physicalSpring } from '../../../packages/web/src/components/ios/kit/spring_channel'
 import {
     IOS_EXAMPLES,
     type IosExampleId,
 } from '../../../packages/web/src/components/ios/lab'
+import { physicalOf } from '../../../packages/web/src/components/ios/motion'
 import { STORE_ITEMS } from '../../../packages/web/src/components/ios/store_shared'
 import { macrotask, microtasks } from './layout_frames'
 import { boxGap, drawnBitmap, drawnCard, uncovered } from './store_frames'
@@ -447,7 +447,7 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             // the steepest the two springs move a unit progress, per frame (+25 %)
             let fastest = 0
             for (const config of [FOLDER_OPEN, FOLDER_CLOSE]) {
-                const spring = physicalSpring(config)
+                const spring = physicalOf(config)
                 for (let t = 0; t <= 1; t += 0.001)
                     fastest = Math.max(
                         fastest,
@@ -2121,7 +2121,7 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 response: number
                 dampingFraction: number
             }) => {
-                const s = physicalSpring(config)
+                const s = physicalOf(config)
                 let v = 0
                 for (let t = 0; t <= 1; t += 0.001)
                     v = Math.max(v, Math.abs(s.velocity(t, span, 0)))
@@ -2547,7 +2547,7 @@ async function islandCapsulePress(
         ISLAND_MOTION.body.expand,
         ISLAND_MOTION.body.collapse,
     ]) {
-        const spring = physicalSpring(config)
+        const spring = physicalOf(config)
         for (let t = 0; t <= 1; t += 0.001)
             fastest = Math.max(fastest, Math.abs(spring.velocity(t, span, 0)))
     }
@@ -2634,7 +2634,7 @@ async function islandPressCorner(
         throw new Error('the swell did not round the corner out')
     /** The largest |x''| a spring from rest reaches over a unit span. */
     const accel = (config: { response: number; dampingFraction: number }) => {
-        const s = physicalSpring(config)
+        const s = physicalOf(config)
         let a = 0
         for (let t = 0; t <= 1; t += 0.0005)
             a = Math.max(

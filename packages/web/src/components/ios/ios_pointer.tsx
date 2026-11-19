@@ -3,7 +3,6 @@
 import { useTimeline } from '@freestylejs/ani-react'
 import { useTap } from '@freestylejs/ani-react/gesture'
 import { type PointerEvent, useCallback, useId, useRef, useState } from 'react'
-import { clockOf } from './kit/clock_driven'
 import { PointerEngine } from './pointer/pointer_engine'
 import type {
     PointerEffect,
@@ -13,6 +12,7 @@ import type {
 import {
     ActionIcon,
     BASE_CSS,
+    clockOf,
     type IosMotionProps,
     useCommitEffect,
 } from './shared'

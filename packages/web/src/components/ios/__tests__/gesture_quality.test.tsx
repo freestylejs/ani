@@ -596,7 +596,8 @@ it.each([
         { value: 30 },
         {
             clock: mc.clock,
-            spring: { m: 1, k: 350, c: 35, tolerance: 0.001 },
+            spring: { duration: 0.3359, bounce: 0.0646 },
+            tolerance: { position: 0.001, speed: 0.001 },
         }
     )
     try {
@@ -641,7 +642,8 @@ it('keyboard in the same batch supersedes a pending controlled release', async (
         { value: 30 },
         {
             clock: mc.clock,
-            spring: { m: 1, k: 350, c: 35, tolerance: 0.001 },
+            spring: { duration: 0.3359, bounce: 0.0646 },
+            tolerance: { position: 0.001, speed: 0.001 },
         }
     )
     try {
@@ -671,7 +673,8 @@ it('a later owner update cannot replay a rejected release velocity', async () =>
         { value: 25 },
         {
             clock: mc.clock,
-            spring: { m: 1, k: 350, c: 35, tolerance: 0.001 },
+            spring: { duration: 0.3359, bounce: 0.0646 },
+            tolerance: { position: 0.001, speed: 0.001 },
         }
     )
     try {

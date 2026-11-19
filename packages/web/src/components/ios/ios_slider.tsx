@@ -48,7 +48,9 @@ export function IosSlider(props: NumericControlProps) {
         { value: control.current.current, translateY: 0, scaleX: 1, scaleY: 1 },
         {
             ...(clock !== undefined && { clock }),
-            spring: { m: 1, k: 200, c: 60, tolerance: 0.001 },
+            // UIKit-like critically over-damped thumb (ζ ≈ 2.12)
+            spring: { duration: 0.4443, bounce: -0.5286 },
+            tolerance: { position: 0.001, speed: 0.001 },
             resolver: {
                 value: (value) => ({
                     key: '--ani-level',

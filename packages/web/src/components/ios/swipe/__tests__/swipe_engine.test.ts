@@ -2,6 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../../core/src/testing/index'
+import { stateOf } from '../../motion'
 import { type SwipeRowElements, SwipeRowEngine } from '../swipe_engine'
 import {
     ACTION_WIDTH,
@@ -196,21 +197,21 @@ describe('SwipeRowEngine', () => {
         const { mc, engine } = setup()
         engine.open('trailing')
         mc.frames(4, 16)
-        const before = engine.x.stateAt(engine.now)
+        const before = stateOf(engine.x, engine.now)
         expect(before.velocity).toBeLessThan(-100)
         engine.close()
-        const after = engine.x.stateAt(engine.now)
+        const after = stateOf(engine.x, engine.now)
         expect(after.value).toBeCloseTo(before.value, 9)
         expect(after.velocity).toBeCloseTo(before.velocity, 6)
         mc.frame(16)
         expect(engine.offset).toBeLessThan(before.value)
         // the opposite side, and a performed action, from a moving row
         mc.frames(3, 16)
-        const moving = engine.x.stateAt(engine.now)
+        const moving = stateOf(engine.x, engine.now)
         engine.open('leading')
         expect(engine.x.velocityAt(engine.now)).toBeCloseTo(moving.velocity, 6)
         mc.frames(3, 16)
-        const opening = engine.x.stateAt(engine.now)
+        const opening = stateOf(engine.x, engine.now)
         engine.perform('leading')
         expect(engine.x.velocityAt(engine.now)).toBeCloseTo(opening.velocity, 6)
         // a release keeps the finger's velocity, zero included
@@ -258,10 +259,10 @@ describe('SwipeRowEngine destructive departures (N4-J-003)', () => {
         mc.frames(60, 16)
         engine.close()
         mc.frames(4, 16)
-        const before = engine.x.stateAt(engine.now)
+        const before = stateOf(engine.x, engine.now)
         expect(before.velocity).toBeGreaterThan(100)
         engine.perform('trailing')
-        const after = engine.x.stateAt(engine.now)
+        const after = stateOf(engine.x, engine.now)
         expect(after.value).toBeCloseTo(before.value, 9)
         expect(after.velocity).toBeCloseTo(before.velocity, 6)
         // a frame on it is still moving right, then the spring takes it off
@@ -283,10 +284,10 @@ describe('SwipeRowEngine destructive departures (N4-J-003)', () => {
         mc.frames(60, 16)
         engine.close()
         mc.frames(4, 16)
-        const before = engine.x.stateAt(engine.now)
+        const before = stateOf(engine.x, engine.now)
         expect(before.velocity).toBeLessThan(-100)
         engine.perform('leading')
-        const after = engine.x.stateAt(engine.now)
+        const after = stateOf(engine.x, engine.now)
         expect(after.value).toBeCloseTo(before.value, 9)
         expect(after.velocity).toBeCloseTo(before.velocity, 6)
         mc.frames(120, 16)
@@ -304,7 +305,7 @@ describe('SwipeRowEngine destructive departures (N4-J-003)', () => {
             kind: 'perform',
             side: 'trailing',
         })
-        expect(engine.x.stateAt(engine.now)).toEqual({
+        expect(stateOf(engine.x, engine.now)).toEqual({
             value: -WIDTH * 0.9,
             velocity,
         })

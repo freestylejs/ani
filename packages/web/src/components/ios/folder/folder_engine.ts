@@ -1,11 +1,6 @@
 import type { Clock } from '@freestylejs/ani-core'
-import { ClockDriven } from '../kit/clock_driven'
-import {
-    type ChannelMotion,
-    SpringChannel,
-    type SpringConfig,
-    spring,
-} from '../kit/spring_channel'
+import { type ChannelMotion, channel, FrameEngine } from '@freestylejs/ani-core'
+import { type SwiftSpring, swiftSpring } from '../motion'
 import {
     type Box,
     fadesAt,
@@ -48,17 +43,17 @@ export interface FolderEngineOptions {
 }
 
 /** The zoom open: quick, with a touch of overshoot. */
-export const OPEN: SpringConfig = { response: 0.42, dampingFraction: 0.84 }
+export const OPEN: SwiftSpring = { response: 0.42, dampingFraction: 0.84 }
 /** The zoom closed: critically damped onto the icon (no bounce at the grid). */
-export const CLOSE: SpringConfig = { response: 0.36, dampingFraction: 1 }
+export const CLOSE: SwiftSpring = { response: 0.36, dampingFraction: 1 }
 /** Reduced motion: the open folder's fade. */
 export const FADE = 0.2
 
-export class FolderEngine extends ClockDriven {
+export class FolderEngine extends FrameEngine {
     /** 0 is the icon on the Home Screen, 1 the open folder. */
-    readonly progress = new SpringChannel(0, { position: 0.0005, speed: 0.01 })
+    readonly progress = channel(0, { position: 0.0005, speed: 0.01 })
     /** The surface's own opacity: 1 but in a reduced-motion fade. */
-    private readonly shown = new SpringChannel(1, {
+    private readonly shown = channel(1, {
         position: 0.002,
         speed: 0.02,
     })
@@ -154,10 +149,10 @@ export class FolderEngine extends ClockDriven {
                 const from = fadingOut ? this.shown.valueAt(time) : 0
                 this.progress.jump(1)
                 this.shown.jump(from)
-                this.shown.set(1, time, fade)
+                this.shown.retarget(1, time, fade)
             } else {
                 // the open folder fades out where it is, then the icon is back
-                this.shown.set(0, time, fade)
+                this.shown.retarget(0, time, fade)
                 const at = this.shown.settlesAt
                 this.fadeTimer = this.schedule(at, () => {
                     this.fadeTimer = null
@@ -167,10 +162,15 @@ export class FolderEngine extends ClockDriven {
             }
         } else {
             this.shown.jump(1)
-            this.progress.set(to, time, spring(to === 1 ? OPEN : CLOSE), {
-                value: this.progress.valueAt(time),
-                velocity: this.progress.velocityAt(time),
-            })
+            this.progress.launch(
+                to,
+                time,
+                swiftSpring(to === 1 ? OPEN : CLOSE),
+                {
+                    value: this.progress.valueAt(time),
+                    velocity: this.progress.velocityAt(time),
+                }
+            )
         }
         this.draw(time)
         this.wake()

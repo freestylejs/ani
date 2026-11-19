@@ -163,7 +163,7 @@ afterEach(() => restoreCapture?.())
 
 const BOX = { left: 0, top: 155, width: 390, height: 390 }
 const STAGE = { left: 0, top: 0, width: 390, height: 700 }
-const SPRING = { m: 1, k: 224, c: 30, tolerance: 0.001 }
+const SPRING = { duration: 0.4198, bounce: -0.0022 }
 const TOLERANCE = { position: 0.001, speed: 0.001 }
 
 interface Logged {

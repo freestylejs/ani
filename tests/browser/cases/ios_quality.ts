@@ -908,7 +908,8 @@ export async function ExposureControlledRelease(): Promise<string> {
                 { value: beforeRelease },
                 {
                     clock: mc.clock,
-                    spring: { m: 1, k: 350, c: 35, tolerance: 0.001 },
+                    spring: { duration: 0.3359, bounce: 0.0646 },
+                    tolerance: { position: 0.001, speed: 0.001 },
                 }
             )
             if (zeroVelocity)

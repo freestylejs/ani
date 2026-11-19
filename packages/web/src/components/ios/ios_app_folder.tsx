@@ -18,8 +18,12 @@ import {
     LABEL_HEIGHT,
     PAGE,
 } from './folder/folder_geometry'
-import { clockOf } from './kit/clock_driven'
-import { BASE_CSS, type IosMotionProps, useCommitEffect } from './shared'
+import {
+    BASE_CSS,
+    clockOf,
+    type IosMotionProps,
+    useCommitEffect,
+} from './shared'
 
 export interface IosFolderItem {
     readonly id: string

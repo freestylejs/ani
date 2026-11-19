@@ -1,4 +1,4 @@
-import type { DelayedSpring, SpringConfig } from '../kit/spring_channel'
+import type { DelayedSwiftSpring, SwiftSpring } from '../motion'
 
 /**
  * The island's geometry and timing, in points and seconds.
@@ -77,10 +77,10 @@ export type ShapeTransition =
 
 /** How one transition's content layers come and go (islandcn `ContentMotion`, subset). */
 export interface ContentMotion {
-    readonly enter: DelayedSpring
-    readonly exit: DelayedSpring
+    readonly enter: DelayedSwiftSpring
+    readonly exit: DelayedSwiftSpring
     /** The trailing slot of an incoming compact layer, when it comes later. */
-    readonly trailingEnter?: DelayedSpring
+    readonly trailingEnter?: DelayedSwiftSpring
     /** Extra delay of the detached capsule's incoming content. */
     readonly bubbleDelay?: number
     /** The leaving layer's peak blur (px) and the incoming layer's starting blur. */
@@ -96,7 +96,7 @@ export interface ContentMotion {
     readonly sharpen: number
 }
 
-const s = (response: number, dampingFraction: number): SpringConfig => ({
+const s = (response: number, dampingFraction: number): SwiftSpring => ({
     response,
     dampingFraction,
 })
@@ -104,7 +104,7 @@ const d = (
     response: number,
     dampingFraction: number,
     delay: number
-): DelayedSpring => ({ response, dampingFraction, delay })
+): DelayedSwiftSpring => ({ response, dampingFraction, delay })
 
 type PerTransition<T> = { readonly [K in ShapeTransition]: T }
 
@@ -123,7 +123,7 @@ export const ISLAND_MOTION = {
         unsplit: s(0.487, 0.794),
         dismiss: s(0.432, 1.019),
         resize: s(0.5, 0.82),
-    } satisfies PerTransition<SpringConfig>,
+    } satisfies PerTransition<SwiftSpring>,
     /** Height and top. */
     body: {
         appear: d(0.483, 0.62, 0),
@@ -138,7 +138,7 @@ export const ISLAND_MOTION = {
         unsplit: d(0.5, 0.74, 0),
         dismiss: d(0.442, 0.97, 0),
         resize: d(0.5, 0.82, 0),
-    } satisfies PerTransition<DelayedSpring>,
+    } satisfies PerTransition<DelayedSwiftSpring>,
     corner: {
         appear: d(0.483, 0.62, 0),
         expand: d(0.448, 0.87, 0.018),
@@ -152,7 +152,7 @@ export const ISLAND_MOTION = {
         unsplit: d(0.5, 0.74, 0),
         dismiss: d(0.442, 0.97, 0),
         resize: d(0.5, 0.82, 0),
-    } satisfies PerTransition<DelayedSpring>,
+    } satisfies PerTransition<DelayedSwiftSpring>,
     /**
      * A change that shows another activity, or collapses, aims its edges at
      * the idle shape first and turns toward its target this long after it

@@ -414,20 +414,20 @@ describe('IslandEngine', () => {
 
     it('the timer clock runs recognizer timers on the island time', () => {
         let fired = 0
-        const handle = engine.timerClock.setTimeout(() => {
+        const handle = engine.timers.setTimeout(() => {
             fired += 1
         }, 100)
         run(0.09, () => 0)
         expect(fired).toBe(0)
         run(0.03, () => 0)
         expect(fired).toBe(1)
-        engine.timerClock.setTimeout(() => {
+        engine.timers.setTimeout(() => {
             fired += 10
         }, 50)
-        const cancel = engine.timerClock.setTimeout(() => {
+        const cancel = engine.timers.setTimeout(() => {
             fired += 100
         }, 50)
-        engine.timerClock.clearTimeout(cancel)
+        engine.timers.clearTimeout(cancel)
         run(0.1, () => 0)
         expect(fired).toBe(11)
         expect(handle).not.toBe(cancel)

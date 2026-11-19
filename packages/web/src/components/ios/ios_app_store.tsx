@@ -3,14 +3,13 @@
 import { useTimeline } from '@freestylejs/ani-react'
 import { useTap } from '@freestylejs/ani-react/gesture'
 import { useCallback, useRef, useState } from 'react'
-import { clockOf } from './kit/clock_driven'
 import {
     DetentSheetAxis,
     NATIVE_SCROLLER_CLASS,
     NATIVE_SCROLLER_CSS,
     SheetListBinding,
 } from './scroll_binding'
-import { useCommitEffect } from './shared'
+import { clockOf, useCommitEffect } from './shared'
 import { type ArticleSurface, StoreEngine } from './store/store_engine'
 import type { Photo } from './store/store_geometry'
 import {

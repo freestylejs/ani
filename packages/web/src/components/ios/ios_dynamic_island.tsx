@@ -31,8 +31,12 @@ import {
     restShape,
 } from './island/island_geometry'
 import { ISLAND_MOTION, ISLAND_METRICS as M } from './island/island_tables'
-import { clockOf } from './kit/clock_driven'
-import { BASE_CSS, type IosMotionProps, useCommitEffect } from './shared'
+import {
+    BASE_CSS,
+    clockOf,
+    type IosMotionProps,
+    useCommitEffect,
+} from './shared'
 
 /**
  * Every state the island can show. `music-expanded` and `call` are expanded;
@@ -377,7 +381,7 @@ export function IosDynamicIsland({
     // (the browser took the pointer, the finger moved off) never acts.
     const pressOptions = (lobe: Lobe, canExpand: () => boolean) => ({
         duration: ISLAND_MOTION.press.decide,
-        timers: engine.timerClock,
+        timers: engine.timers,
         onPress: () => engine.pressDown(canExpand(), lobe),
         onBegin: () => engine.pressDecided(),
         onEnd: () => engine.pressEnded(),

@@ -1,6 +1,5 @@
 'use client'
 
-import { physics } from '@freestylejs/ani-core'
 import { useFollow, useTimeline } from '@freestylejs/ani-react'
 import { usePan } from '@freestylejs/ani-react/gesture'
 import {
@@ -12,9 +11,13 @@ import {
     useState,
 } from 'react'
 import { Glyph, IosDevice } from './device'
-import { clockOf } from './kit/clock_driven'
 import { type CardElements, StackEngine } from './notifications/stack_engine'
-import { BASE_CSS, type IosMotionProps, useCommitEffect } from './shared'
+import {
+    BASE_CSS,
+    clockOf,
+    type IosMotionProps,
+    useCommitEffect,
+} from './shared'
 
 export interface IosNotification {
     readonly id: string
@@ -196,10 +199,8 @@ const ARRIVALS: readonly Omit<IosNotification, 'id'>[] = [
 ]
 
 /** The Restore button's fade (a follower on the bed clock). */
-const RESTORE_SPRING = {
-    ...physics.springConstants({ duration: 0.3, bounce: 0 }),
-    tolerance: 0.001,
-}
+const RESTORE_SPRING = { duration: 0.3, bounce: 0 }
+const RESTORE_TOLERANCE = { position: 0.001, speed: 0.001 }
 
 const CSS = `${BASE_CSS}
 .ani-ios.ani-ios-lock{position:absolute;inset:0;overflow:hidden;color:#fff;font-size:15px;user-select:none;-webkit-user-select:none;background:radial-gradient(120% 70% at 12% -5%,#6a4bff 0%,#6a4bff00 58%),radial-gradient(90% 60% at 100% 38%,#ff5d8f 0%,#ff5d8f00 62%),radial-gradient(110% 60% at 0% 78%,#2ea8ff 0%,#2ea8ff00 60%),linear-gradient(180deg,#1b1e4f 0%,#3b1d5e 52%,#120f24 100%)}
@@ -593,7 +594,7 @@ export function IosNotificationsStack({
 
     const restore = useFollow(
         { opacity: items.length ? 0 : 1 },
-        { clock, spring: RESTORE_SPRING }
+        { clock, spring: RESTORE_SPRING, tolerance: RESTORE_TOLERANCE }
     )
     useEffect(() => {
         void restore.follower.set({ opacity: items.length ? 0 : 1 })

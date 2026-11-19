@@ -1,6 +1,6 @@
 'use client'
 
-import { ani, defaultClock, physics, timing } from '@freestylejs/ani-core'
+import { ani, defaultClock, timing } from '@freestylejs/ani-core'
 import type { LayoutDriveHandle, LayoutMotion } from '@freestylejs/ani-layout'
 import { useFollow } from '@freestylejs/ani-react'
 import { usePan, usePinch, useTap } from '@freestylejs/ani-react/gesture'
@@ -266,10 +266,9 @@ export const PHOTOS: readonly IosPhoto[] = [
 
 /** Zoom spring: perceptual 0.42 s with a hint of bounce, like the native photo zoom. */
 const ZOOM: LayoutMotion = { type: 'spring', duration: 0.42, bounce: 0.12 }
-const DIM_SPRING = {
-    ...physics.springConstants({ duration: 0.42 }),
-    tolerance: 0.001,
-}
+const DIM_SPRING = { duration: 0.42, bounce: 0 }
+/** Follower tolerance of the viewer's dim and zoom (opacity and scale units). */
+const FINE = { position: 0.001, speed: 0.001 }
 /** A shared node only needs to exist until the crossfade owns it. */
 const HOLD = {
     present: { translateY: 0 },
@@ -387,13 +386,7 @@ function Thumb({
 }
 
 /** The zoom's settle: the viewer's 0.42 s, critically damped (UIScrollView's zoom bounce does not overshoot). */
-const ZOOM_SPRING = {
-    ...physics.springConstants({
-        duration: ZOOM_SETTLE_SECONDS,
-        bounce: 0,
-    }),
-    tolerance: 0.001,
-}
+const ZOOM_SPRING = { duration: ZOOM_SETTLE_SECONDS, bounce: 0 }
 
 /** One `+` or `-` key press zooms by this factor. */
 const KEY_ZOOM = 2
@@ -425,12 +418,17 @@ function Viewer({
     const fade = usePresence(FADE, options)
     const stageEl = useRef<HTMLDivElement | null>(null)
     const cropEl = useRef<HTMLDivElement | null>(null)
-    const follow = { ...(clock && { clock }), spring: DIM_SPRING }
+    const follow = {
+        ...(clock && { clock }),
+        spring: DIM_SPRING,
+        tolerance: FINE,
+    }
     const dim = useFollow({ opacity: 1 }, follow)
     const chrome = useFollow({ opacity: 1 }, follow)
     const zoom = useFollow<ZoomValues>(zoomValues(IDENTITY), {
         ...(clock && { clock }),
         spring: ZOOM_SPRING,
+        tolerance: FINE,
     })
     const bitmap = useLayout<HTMLImageElement>({
         layoutId: `bitmap-${photo.id}`,

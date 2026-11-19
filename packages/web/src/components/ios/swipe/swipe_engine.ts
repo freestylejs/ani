@@ -1,12 +1,11 @@
 import type { Clock } from '@freestylejs/ani-core'
-import { ClockDriven } from '../kit/clock_driven'
 import {
     type ChannelMotion,
-    INSTANT,
-    SpringChannel,
-    type SpringConfig,
-    spring,
-} from '../kit/spring_channel'
+    channel,
+    FrameEngine,
+    JUMP,
+} from '@freestylejs/ani-core'
+import { type SwiftSpring, swiftSpring } from '../motion'
 import {
     armed,
     dragOffset,
@@ -55,19 +54,19 @@ export interface SwipeRowOptions {
 }
 
 /** The content's spring toward rest or open: UIKit's swipe snap, nearly critical. */
-const SNAP: SpringConfig = { response: 0.38, dampingFraction: 0.92 }
+const SNAP: SwiftSpring = { response: 0.38, dampingFraction: 0.92 }
 /** A performed destructive action carries the content off the row. */
-const FLY: SpringConfig = { response: 0.3, dampingFraction: 1 }
+const FLY: SwiftSpring = { response: 0.3, dampingFraction: 1 }
 /** The outermost action growing over the others when the full swipe arms. */
-const EXPAND: SpringConfig = { response: 0.26, dampingFraction: 0.86 }
+const EXPAND: SwiftSpring = { response: 0.26, dampingFraction: 0.86 }
 const REDUCED: ChannelMotion = { kind: 'tween', duration: 0.2 }
 
-export class SwipeRowEngine extends ClockDriven {
+export class SwipeRowEngine extends FrameEngine {
     /** The content's offset (px): positive shows the leading actions. */
-    readonly x = new SpringChannel(0, { position: 0.05, speed: 2 })
+    readonly x = channel(0, { position: 0.05, speed: 2 })
     private readonly expansion = {
-        leading: new SpringChannel(0, { position: 0.002, speed: 0.02 }),
-        trailing: new SpringChannel(0, { position: 0.002, speed: 0.02 }),
+        leading: channel(0, { position: 0.002, speed: 0.02 }),
+        trailing: channel(0, { position: 0.002, speed: 0.02 }),
     }
     private elements: SwipeRowElements | null = null
     private width = 0
@@ -210,10 +209,10 @@ export class SwipeRowEngine extends ClockDriven {
         if (this.sides[side].destructive) {
             this.performing = true
             const time = this.now
-            this.x.set(
+            this.x.launch(
                 sign * this.width,
                 time,
-                this.reduced ? REDUCED : spring(FLY),
+                this.reduced ? REDUCED : swiftSpring(FLY),
                 // as given: a command's own velocity (even one still heading
                 // the other way turns on the spring), or the finger's
                 { value: this.x.valueAt(time), velocity }
@@ -234,7 +233,7 @@ export class SwipeRowEngine extends ClockDriven {
     private settle(to: number, velocity: number) {
         const time = this.now
         this.performing = false
-        this.x.set(to, time, this.reduced ? REDUCED : spring(SNAP), {
+        this.x.launch(to, time, this.reduced ? REDUCED : swiftSpring(SNAP), {
             value: this.x.valueAt(time),
             velocity,
         })
@@ -245,11 +244,11 @@ export class SwipeRowEngine extends ClockDriven {
     /** Arms (or disarms) the full swipe of `side`; the other side disarms. */
     private arm(on: boolean, side: SwipeSide | null) {
         const time = this.now
-        const motion = this.reduced ? INSTANT : spring(EXPAND)
+        const motion = this.reduced ? JUMP : swiftSpring(EXPAND)
         for (const name of ['leading', 'trailing'] as const) {
             const to = on && name === side ? 1 : 0
             if (this.expansion[name].target !== to)
-                this.expansion[name].set(to, time, motion)
+                this.expansion[name].retarget(to, time, motion)
         }
         this.isArmed = on && side !== null
     }

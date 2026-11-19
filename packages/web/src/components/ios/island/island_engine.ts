@@ -1,12 +1,13 @@
 import type { Clock } from '@freestylejs/ani-core'
-import { ClockDriven } from '../kit/clock_driven'
 import {
+    type Channel,
     type ChannelMotion,
     type ChannelState,
-    INSTANT,
-    SpringChannel,
-    spring,
-} from '../kit/spring_channel'
+    channel,
+    FrameEngine,
+    JUMP,
+} from '@freestylejs/ani-core'
+import { headFor, stateOf, swiftSpring } from '../motion'
 import {
     type Box,
     followBox,
@@ -32,7 +33,7 @@ import {
 /**
  * The Dynamic Island's renderer, on Ani's clock and physical springs.
  *
- * Every animated property of the shape is one `SpringChannel` (closed form,
+ * Every animated property of the shape is one `Channel` (closed form,
  * `physics.spring`): the edges, top, height, corner, the detached capsule's
  * edges, the press swell and the shadow. A presentation change retargets them
  * per transition (islandcn's fitted choreography, `island_tables.ts`): edges
@@ -118,7 +119,7 @@ interface Rect {
 interface StatusBox extends Rect {
     readonly element: HTMLElement | SVGElement
     /** 1 shown, 0 hidden: decided by the drawn island each frame, faded on its own channel. */
-    readonly shown: SpringChannel
+    readonly shown: Channel
     written: string
 }
 
@@ -140,7 +141,7 @@ interface Rendered {
 
 /** One slot of a content layer: where it rests, and how present it is. */
 class ContentSlot {
-    readonly presence = new SpringChannel(0, UNIT)
+    readonly presence = channel(0, UNIT)
     direction: 'in' | 'out' = 'in'
     motion: ContentMotion = MOTION.contentTiming.resize
     private carry: (Rendered & { readonly from: number }) | null = null
@@ -167,7 +168,7 @@ class ContentSlot {
         else if (direction !== this.direction) this.carry = null
         this.direction = direction
         this.motion = motion
-        this.presence.set(direction === 'in' ? 1 : 0, time, timing)
+        this.presence.retarget(direction === 'in' ? 1 : 0, time, timing)
     }
 
     /** opacity, blur, scale for presence `p` on this slot's way in or out. */
@@ -286,20 +287,20 @@ interface Press {
     decided: boolean
 }
 
-export class IslandEngine extends ClockDriven {
+export class IslandEngine extends FrameEngine {
     private readonly channels = {
-        left: new SpringChannel(-M.idle.width / 2, PX),
-        right: new SpringChannel(M.idle.width / 2, PX),
-        top: new SpringChannel(M.top, PX),
-        height: new SpringChannel(M.idle.height, PX),
-        radius: new SpringChannel(M.idle.height / 2, PX),
-        bubbleLeft: new SpringChannel(M.idle.width / 2 - M.idle.height, PX),
-        bubbleRight: new SpringChannel(M.idle.width / 2, PX),
-        bubbleHeight: new SpringChannel(0, PX),
-        squish: new SpringChannel(0, UNIT),
+        left: channel(-M.idle.width / 2, PX),
+        right: channel(M.idle.width / 2, PX),
+        top: channel(M.top, PX),
+        height: channel(M.idle.height, PX),
+        radius: channel(M.idle.height / 2, PX),
+        bubbleLeft: channel(M.idle.width / 2 - M.idle.height, PX),
+        bubbleRight: channel(M.idle.width / 2, PX),
+        bubbleHeight: channel(0, PX),
+        squish: channel(0, UNIT),
         /** The capsule's own swell (a press on the split's detached lobe). */
-        bubbleSquish: new SpringChannel(0, UNIT),
-        shadow: new SpringChannel(0, UNIT),
+        bubbleSquish: channel(0, UNIT),
+        shadow: channel(0, UNIT),
     }
     private readonly layers = new Map<string, ContentLayer>()
     private presented: Presentation = 'idle'
@@ -372,7 +373,7 @@ export class IslandEngine extends ClockDriven {
                 right: (r.right - frame.left) * k,
                 top: (r.top - frame.top) * k,
                 bottom: (r.bottom - frame.top) * k,
-                shown: new SpringChannel(1, UNIT),
+                shown: channel(1, UNIT),
                 written: '',
             })
         }
@@ -397,10 +398,10 @@ export class IslandEngine extends ClockDriven {
             }
             const target = gap < STATUS_CLEAR ? 0 : 1
             if (target !== box.shown.target) {
-                box.shown.set(
+                box.shown.retarget(
                     target,
                     time,
-                    this.reduced ? tween() : spring(STATUS_FADE)
+                    this.reduced ? tween() : swiftSpring(STATUS_FADE)
                 )
                 started = true
             }
@@ -416,12 +417,12 @@ export class IslandEngine extends ClockDriven {
     /** The outline drawn at `time`, swell included: value and velocity per edge. */
     pose(time: number) {
         const c = this.channels
-        const L = c.left.stateAt(time)
-        const R = c.right.stateAt(time)
-        const T = c.top.stateAt(time)
-        const H = c.height.stateAt(time)
-        const Rad = c.radius.stateAt(time)
-        const S = c.squish.stateAt(time)
+        const L = stateOf(c.left, time)
+        const R = stateOf(c.right, time)
+        const T = stateOf(c.top, time)
+        const H = stateOf(c.height, time)
+        const Rad = stateOf(c.radius, time)
+        const S = stateOf(c.squish, time)
         const g = 1 + S.value * M.press.swell
         const vg = S.velocity * M.press.swell
         const cx = (L.value + R.value) / 2
@@ -467,10 +468,10 @@ export class IslandEngine extends ClockDriven {
     /** The capsule's edges and height at `time`, swollen about its centre (value and velocity). */
     private bubblePose(time: number) {
         const c = this.channels
-        const L = c.bubbleLeft.stateAt(time)
-        const R = c.bubbleRight.stateAt(time)
-        const H = c.bubbleHeight.stateAt(time)
-        const S = c.bubbleSquish.stateAt(time)
+        const L = stateOf(c.bubbleLeft, time)
+        const R = stateOf(c.bubbleRight, time)
+        const H = stateOf(c.bubbleHeight, time)
+        const S = stateOf(c.bubbleSquish, time)
         const g = 1 + S.value * M.press.swell
         const vg = S.velocity * M.press.swell
         const cx = (L.value + R.value) / 2
@@ -538,14 +539,22 @@ export class IslandEngine extends ClockDriven {
         this.dropPressTimers()
         const last = this.press
         if (last && last.lobe !== lobe)
-            this.swellOf(last.lobe).set(0, time, spring(MOTION.press.release))
+            this.swellOf(last.lobe).retarget(
+                0,
+                time,
+                swiftSpring(MOTION.press.release)
+            )
         this.press = { down: time, expandable, decided: false, lobe }
         if (this.mode === 'reduced') return
-        this.swellOf(lobe).set(1, time, spring(MOTION.press.swell))
+        this.swellOf(lobe).retarget(1, time, swiftSpring(MOTION.press.swell))
         if (!expandable)
             this.pressTimers.push(
                 this.schedule(time + MOTION.press.holdReturn, (at) =>
-                    this.swellOf(lobe).set(0, at, spring(MOTION.press.release))
+                    this.swellOf(lobe).retarget(
+                        0,
+                        at,
+                        swiftSpring(MOTION.press.release)
+                    )
                 )
             )
         this.wake()
@@ -582,10 +591,10 @@ export class IslandEngine extends ClockDriven {
         if (this.mode === 'reduced') return
         this.pressTimers.push(
             this.schedule(at, (when) =>
-                this.swellOf(press.lobe).set(
+                this.swellOf(press.lobe).retarget(
                     0,
                     when,
-                    spring(MOTION.press.release)
+                    swiftSpring(MOTION.press.release)
                 )
             )
         )
@@ -603,11 +612,15 @@ export class IslandEngine extends ClockDriven {
         this.press = null
         this.dropPressTimers()
         if (this.mode === 'reduced') return
-        this.swellOf(press.lobe).set(0, this.now, spring(MOTION.press.release))
+        this.swellOf(press.lobe).retarget(
+            0,
+            this.now,
+            swiftSpring(MOTION.press.release)
+        )
         this.wake()
     }
 
-    private swellOf(lobe: Lobe): SpringChannel {
+    private swellOf(lobe: Lobe): Channel {
         return lobe === 'bubble'
             ? this.channels.bubbleSquish
             : this.channels.squish
@@ -679,17 +692,17 @@ export class IslandEngine extends ClockDriven {
             target.height > idle.height + 1 &&
             heightNow < idle.height + 0.05 * (target.height - idle.height)
         if (mode === 'spring' && opening) {
-            c.shadow.set(0, time, INSTANT)
-            c.shadow.set(
+            c.shadow.retarget(0, time, JUMP)
+            c.shadow.retarget(
                 1,
                 time,
-                spring(
+                swiftSpring(
                     kind === 'pressExpand'
                         ? MOTION.shadowRampPress
                         : MOTION.shadowRamp
                 )
             )
-        } else c.shadow.set(1, time, INSTANT)
+        } else c.shadow.retarget(1, time, JUMP)
 
         if (mode === 'reduced') {
             for (const key of [
@@ -702,13 +715,13 @@ export class IslandEngine extends ClockDriven {
                 'bubbleRight',
                 'bubbleHeight',
             ] as const)
-                c[key].set(
+                c[key].retarget(
                     target[key],
                     time,
-                    key === 'bubbleHeight' ? INSTANT : tween()
+                    key === 'bubbleHeight' ? JUMP : tween()
                 )
-            c.squish.set(0, time, tween())
-            c.bubbleSquish.set(0, time, tween())
+            c.squish.retarget(0, time, tween())
+            c.bubbleSquish.retarget(0, time, tween())
             return
         }
 
@@ -726,19 +739,19 @@ export class IslandEngine extends ClockDriven {
         const start: Partial<
             Record<'left' | 'right' | 'top' | 'height' | 'radius', ChannelState>
         > = {}
-        const sq = c.squish.stateAt(time)
+        const sq = stateOf(c.squish, time)
         if (Math.abs(sq.value) > 1e-4 || Math.abs(sq.velocity) > 1e-3) {
             Object.assign(start, this.pose(time))
             c.squish.jump(0)
         }
         // The capsule's own swell folds in the same way (its edges and height).
-        const bs = c.bubbleSquish.stateAt(time)
+        const bs = stateOf(c.bubbleSquish, time)
         const bubbleFolded =
             Math.abs(bs.value) > 1e-4 || Math.abs(bs.velocity) > 1e-3
                 ? this.bubblePose(time)
                 : null
         if (bubbleFolded) c.bubbleSquish.jump(0)
-        const rightNow = start.right ?? c.right.stateAt(time)
+        const rightNow = start.right ?? stateOf(c.right, time)
         const bubbleShown = c.bubbleHeight.valueAt(time) >= 0.5
         const h = target.bubbleHeight || M.split.height
 
@@ -750,64 +763,75 @@ export class IslandEngine extends ClockDriven {
         if (parting || (kind === 'collapseSplit' && target.bubbleHeight > 0)) {
             // The capsule grows out of the pill's trailing end: its right edge
             // rides the shape's spring, its left edge parts and the neck pinches.
-            c.bubbleHeight.set(target.bubbleHeight, time, INSTANT)
-            c.bubbleRight.set(idle.right, time, spring(edges), rightNow)
-            c.bubbleLeft.set(idle.right - h, time, spring(edges), {
+            c.bubbleHeight.retarget(target.bubbleHeight, time, JUMP)
+            c.bubbleRight.launch(idle.right, time, swiftSpring(edges), rightNow)
+            c.bubbleLeft.launch(idle.right - h, time, swiftSpring(edges), {
                 value: rightNow.value - h,
                 velocity: rightNow.velocity,
             })
             if (parting) {
-                c.bubbleRight.set(target.bubbleRight, time, spring(edges, via))
-                c.bubbleLeft.set(
+                c.bubbleRight.retarget(
+                    target.bubbleRight,
+                    time,
+                    swiftSpring(edges, via)
+                )
+                c.bubbleLeft.retarget(
                     target.bubbleLeft,
                     time,
-                    spring(MOTION.bubble.split, MOTION.bubble.split.delay)
+                    swiftSpring(MOTION.bubble.split, MOTION.bubble.split.delay)
                 )
             } else {
                 const out = MOTION.bubble.collapseSplit
-                c.bubbleRight.set(
+                c.bubbleRight.retarget(
                     target.bubbleRight,
                     time,
-                    spring(out, out.delay)
+                    swiftSpring(out, out.delay)
                 )
-                c.bubbleLeft.set(
+                c.bubbleLeft.retarget(
                     target.bubbleLeft,
                     time,
-                    spring(out, out.delay)
+                    swiftSpring(out, out.delay)
                 )
             }
         } else if (kind === 'unsplit' && bubbleShown) {
             // The capsule closes its gap and slides in under the sensor as its own lobe.
             const bh = c.bubbleHeight.valueAt(time)
-            c.bubbleLeft.set(
+            headFor(
+                c.bubbleLeft,
                 target.right - bh,
                 time,
-                spring(MOTION.bubble.unsplit),
+                swiftSpring(MOTION.bubble.unsplit),
                 bubbleFolded?.left
             )
-            c.bubbleRight.set(
+            headFor(
+                c.bubbleRight,
                 target.right,
                 time,
-                spring(MOTION.bubble.unsplitSlide),
+                swiftSpring(MOTION.bubble.unsplitSlide),
                 bubbleFolded?.right
             )
             if (bubbleFolded) c.bubbleHeight.jump(bubbleFolded.height.value)
-            c.bubbleHeight.set(0, time, {
-                kind: 'spring',
-                spring: { response: 0, dampingFraction: 1 },
+            c.bubbleHeight.retarget(0, time, {
+                kind: 'tween',
+                duration: 0,
                 delay: MOTION.bubble.unsplitAbsorb,
             })
         } else if (bubbleShown && target.bubbleHeight === 0) {
             // Anything else that ends the split merges the capsule within a tick.
             const bubbleRight =
-                bubbleFolded?.right ?? c.bubbleRight.stateAt(time)
+                bubbleFolded?.right ?? stateOf(c.bubbleRight, time)
             if (bubbleRight.value > rightNow.value) start.right = bubbleRight
             // A pressed capsule is taller than the pill: it stays the
             // outline's trailing lobe (below) and settles its swell under it,
             // never dropping out in a tick.
             if (bubbleFolded)
-                c.bubbleHeight.set(0, time, spring(edges), bubbleFolded.height)
-            else c.bubbleHeight.set(0, time, INSTANT)
+                c.bubbleHeight.launch(
+                    0,
+                    time,
+                    swiftSpring(edges),
+                    bubbleFolded.height
+                )
+            else c.bubbleHeight.retarget(0, time, JUMP)
         } else if (!bubbleShown) {
             c.bubbleHeight.jump(0)
             c.bubbleRight.jump(target.right)
@@ -815,15 +839,15 @@ export class IslandEngine extends ClockDriven {
         }
 
         const edge = (
-            channel: SpringChannel,
+            channel: Channel,
             to: number,
             idleTo: number,
             from?: ChannelState
         ) => {
             if (via > 0) {
-                channel.set(idleTo, time, spring(edges), from)
-                channel.set(to, time, spring(second, via))
-            } else channel.set(to, time, spring(edges), from)
+                headFor(channel, idleTo, time, swiftSpring(edges), from)
+                channel.retarget(to, time, swiftSpring(second, via))
+            } else headFor(channel, to, time, swiftSpring(edges), from)
         }
         edge(c.left, target.left, idle.left, start.left)
         edge(c.right, target.right, idle.right, start.right)
@@ -838,27 +862,37 @@ export class IslandEngine extends ClockDriven {
                 bubbleFolded.left
             )
         }
-        c.height.set(
+        headFor(
+            c.height,
             target.height,
             time,
-            spring(body, body.delay),
+            swiftSpring(body, body.delay),
             start.height
         )
-        c.radius.set(
+        headFor(
+            c.radius,
             target.radius,
             time,
-            spring(corner, corner.delay),
+            swiftSpring(corner, corner.delay),
             start.radius
         )
         if ((kind === 'collapse' || kind === 'alertCollapse') && via > 0) {
-            c.top.set(
+            headFor(
+                c.top,
                 target.top - MOTION.collapseLift,
                 time,
-                spring(body),
+                swiftSpring(body),
                 start.top
             )
-            c.top.set(target.top, time, spring(second, via))
-        } else c.top.set(target.top, time, spring(body, body.delay), start.top)
+            c.top.retarget(target.top, time, swiftSpring(second, via))
+        } else
+            headFor(
+                c.top,
+                target.top,
+                time,
+                swiftSpring(body, body.delay),
+                start.top
+            )
     }
 
     private crossfade(
@@ -875,10 +909,10 @@ export class IslandEngine extends ClockDriven {
             latest = Number.POSITIVE_INFINITY
         ): ChannelMotion =>
             timingMode === 'instant'
-                ? INSTANT
+                ? JUMP
                 : timingMode === 'reduced'
                   ? tween()
-                  : spring(
+                  : swiftSpring(
                         base,
                         Math.max(0, Math.min(base.delay + extra, latest))
                     )
@@ -986,8 +1020,8 @@ export class IslandEngine extends ClockDriven {
             out.push(most)
         }
         const covers = (start: number) => {
-            const probe = new SpringChannel(0, UNIT)
-            probe.set(1, time, spring(motion.enter, start))
+            const probe = channel(0, UNIT)
+            probe.retarget(1, time, swiftSpring(motion.enter, start))
             for (let i = 0; i <= span; i++) {
                 const p = clamp(probe.valueAt(time + i * STEP), 0, 1)
                 const shown = mode === 'reduced' ? p : p ** motion.fade

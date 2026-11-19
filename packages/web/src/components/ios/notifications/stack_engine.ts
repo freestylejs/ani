@@ -1,13 +1,13 @@
 import type { Clock } from '@freestylejs/ani-core'
-import { ClockDriven } from '../kit/clock_driven'
 import {
+    type Channel,
     type ChannelMotion,
     type ChannelState,
-    INSTANT,
-    SpringChannel,
-    type SpringConfig,
-    spring,
-} from '../kit/spring_channel'
+    channel,
+    FrameEngine,
+    JUMP,
+} from '@freestylejs/ani-core'
+import { headFor, type SwiftSpring, stateOf, swiftSpring } from '../motion'
 import {
     type CardBox,
     type CardPose,
@@ -65,13 +65,13 @@ export interface StackEngineOptions {
     readonly onReachable?: () => void
 }
 
-const LAYOUT: SpringConfig = { response: 0.42, dampingFraction: 0.86 }
+const LAYOUT: SwiftSpring = { response: 0.42, dampingFraction: 0.86 }
 /** A command's retarget: each channel keeps the velocity it has. */
 const KEEP = Symbol('keep')
-const SNAP: SpringConfig = { response: 0.36, dampingFraction: 0.88 }
-const FLY: SpringConfig = { response: 0.34, dampingFraction: 1 }
-const ARRIVE: SpringConfig = { response: 0.52, dampingFraction: 0.74 }
-const FADE: SpringConfig = { response: 0.28, dampingFraction: 1 }
+const SNAP: SwiftSpring = { response: 0.36, dampingFraction: 0.88 }
+const FLY: SwiftSpring = { response: 0.34, dampingFraction: 1 }
+const ARRIVE: SwiftSpring = { response: 0.52, dampingFraction: 0.74 }
+const FADE: SwiftSpring = { response: 0.28, dampingFraction: 1 }
 /** The cascade of an expanding stack, per card. */
 const CASCADE = 0.022
 /** The cascade of Clear All, per card. */
@@ -84,12 +84,12 @@ const clamp = (v: number, min: number, max: number) =>
     Math.min(max, Math.max(min, v))
 
 class Card {
-    readonly y: SpringChannel
-    readonly x = new SpringChannel(0, PX)
-    readonly scale: SpringChannel
-    readonly dim: SpringChannel
-    readonly content: SpringChannel
-    readonly glass: SpringChannel
+    readonly y: Channel
+    readonly x = channel(0, PX)
+    readonly scale: Channel
+    readonly dim: Channel
+    readonly content: Channel
+    readonly glass: Channel
     height = 0
     width = 0
     /** Where the current drag began. */
@@ -110,14 +110,14 @@ class Card {
         public elements: CardElements,
         pose: CardPose
     ) {
-        this.y = new SpringChannel(pose.y, PX)
-        this.scale = new SpringChannel(pose.scale, UNIT)
-        this.dim = new SpringChannel(pose.dim, UNIT)
-        this.content = new SpringChannel(pose.content, UNIT)
-        this.glass = new SpringChannel(pose.glass, UNIT)
+        this.y = channel(pose.y, PX)
+        this.scale = channel(pose.scale, UNIT)
+        this.dim = channel(pose.dim, UNIT)
+        this.content = channel(pose.content, UNIT)
+        this.glass = channel(pose.glass, UNIT)
     }
 
-    get channels(): readonly SpringChannel[] {
+    get channels(): readonly Channel[] {
         return [this.y, this.x, this.scale, this.dim, this.content, this.glass]
     }
 
@@ -194,12 +194,12 @@ class Card {
     }
 }
 
-export class StackEngine extends ClockDriven {
+export class StackEngine extends FrameEngine {
     private readonly cards = new Map<string, Card>()
     private order: string[] = []
     private expanded = false
     private surface: StackSurface | null = null
-    private header = new SpringChannel(0, UNIT)
+    private header = channel(0, UNIT)
     /** The cards a drag moves together: one card, or the whole collapsed stack. */
     private dragging: string[] = []
     private open: string[] = []
@@ -302,12 +302,12 @@ export class StackEngine extends ClockDriven {
                 : layout.height
         if (this.surface) this.surface.space.style.height = `${this.height}px`
         const reduced = this.reduced
-        const go = (config: SpringConfig, delay = 0): ChannelMotion =>
+        const go = (config: SwiftSpring, delay = 0): ChannelMotion =>
             options.instant
-                ? INSTANT
+                ? JUMP
                 : reduced
                   ? { kind: 'tween', duration: 0.2 }
-                  : spring(config, delay)
+                  : swiftSpring(config, delay)
         const arriving = new Set(options.arriving ?? [])
         this.open = this.open.filter(
             (id) => this.order.includes(id) && !changed
@@ -322,8 +322,8 @@ export class StackEngine extends ClockDriven {
                 card.glass.jump(0)
                 card.content.jump(0)
                 card.dim.jump(pose.dim)
-                card.y.set(pose.y, time, spring(ARRIVE))
-                card.scale.set(pose.scale, time, spring(ARRIVE))
+                card.y.retarget(pose.y, time, swiftSpring(ARRIVE))
+                card.scale.retarget(pose.scale, time, swiftSpring(ARRIVE))
             } else {
                 const from = shift
                     ? {
@@ -331,21 +331,21 @@ export class StackEngine extends ClockDriven {
                           velocity: card.y.velocityAt(time),
                       }
                     : undefined
-                card.y.set(pose.y, time, go(LAYOUT, delay), from)
-                card.scale.set(pose.scale, time, go(LAYOUT, delay))
+                headFor(card.y, pose.y, time, go(LAYOUT, delay), from)
+                card.scale.retarget(pose.scale, time, go(LAYOUT, delay))
             }
-            card.dim.set(pose.dim, time, go(FADE, delay))
-            card.content.set(
+            card.dim.retarget(pose.dim, time, go(FADE, delay))
+            card.content.retarget(
                 pose.content,
                 time,
                 go(FADE, delay + (pose.content > 0 && changed ? 0.06 : 0))
             )
-            card.glass.set(pose.glass, time, go(FADE, delay))
+            card.glass.retarget(pose.glass, time, go(FADE, delay))
             if (
                 !this.dragging.includes(card.id) &&
                 !this.open.includes(card.id)
             )
-                card.x.set(0, time, go(SNAP))
+                card.x.retarget(0, time, go(SNAP))
         })
         cards.forEach((card, index) => {
             const style = card.elements.card.style
@@ -363,7 +363,7 @@ export class StackEngine extends ClockDriven {
         })
         const shown = expanded && placed.length > 0 ? 1 : 0
         if (shown !== this.header.target || options.instant)
-            this.header.set(shown, time, go(FADE, shown ? 0.05 : 0))
+            this.header.retarget(shown, time, go(FADE, shown ? 0.05 : 0))
         this.writeHeaderAccess()
         this.draw(time)
         this.wake()
@@ -380,7 +380,7 @@ export class StackEngine extends ClockDriven {
             if (!ids.includes(other)) this.close(other)
         this.dragging = ids
         for (const card of this.cardsOf(ids)) {
-            const x = card.x.stateAt(time).value
+            const x = stateOf(card.x, time).value
             card.x.jump(x)
             card.grabbed = x
         }
@@ -531,13 +531,13 @@ export class StackEngine extends ClockDriven {
         const time = this.now
         const motion: ChannelMotion = this.reduced
             ? { kind: 'tween', duration: 0.2 }
-            : spring(SNAP)
+            : swiftSpring(SNAP)
         for (const card of this.cardsOf(ids)) {
             const from: ChannelState =
                 velocity === KEEP
-                    ? card.x.stateAt(time)
+                    ? stateOf(card.x, time)
                     : { value: card.x.valueAt(time), velocity }
-            card.x.set(x, time, motion, from)
+            card.x.launch(x, time, motion, from)
         }
         const lead = ids[0]
         this.open = this.open.filter((other) => !ids.includes(other))
@@ -559,13 +559,13 @@ export class StackEngine extends ClockDriven {
             const to = direction * ((card.width || 340) + 48)
             const from: ChannelState =
                 velocity === KEEP
-                    ? card.x.stateAt(time)
+                    ? stateOf(card.x, time)
                     : { value: card.x.valueAt(time), velocity }
             const motion: ChannelMotion = this.reduced
                 ? { kind: 'tween', duration: 0.2, delay: index * stagger }
-                : spring(FLY, index * stagger)
-            if (index * stagger === 0) card.x.set(to, time, motion, from)
-            else card.x.set(to, time, motion)
+                : swiftSpring(FLY, index * stagger)
+            if (index * stagger === 0) card.x.launch(to, time, motion, from)
+            else card.x.retarget(to, time, motion)
         })
         this.arrange(this.order, this.expanded)
     }

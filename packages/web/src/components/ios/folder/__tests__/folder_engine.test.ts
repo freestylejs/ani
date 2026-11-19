@@ -2,7 +2,7 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../../core/src/testing/index'
-import { physicalSpring } from '../../kit/spring_channel'
+import { physicalOf, stateOf } from '../../motion'
 import {
     CLOSE,
     FADE,
@@ -157,7 +157,7 @@ describe('folder engine', () => {
         // the steepest the two springs move a unit progress, per 16 ms
         let fastest = 0
         for (const config of [OPEN, CLOSE]) {
-            const s = physicalSpring(config)
+            const s = physicalOf(config)
             for (let t = 0; t <= 1; t += 0.001)
                 fastest = Math.max(fastest, Math.abs(s.velocity(t, 1, 0)))
         }
@@ -174,9 +174,9 @@ describe('folder engine', () => {
             mc.frame(16)
             poses.push(drawn(elements.surface))
         }
-        const before = engine.progress.stateAt(engine.now)
+        const before = stateOf(engine.progress, engine.now)
         engine.hide()
-        const after = engine.progress.stateAt(engine.now)
+        const after = stateOf(engine.progress, engine.now)
         // the turn keeps value and velocity
         expect(after.value).toBeCloseTo(before.value, 12)
         expect(after.velocity).toBeCloseTo(before.velocity, 9)

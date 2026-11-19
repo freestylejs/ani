@@ -1,16 +1,9 @@
 'use client'
 
-import {
-    ani,
-    type Clock,
-    physics,
-    rafTimeline,
-    timing,
-} from '@freestylejs/ani-core'
+import { ani, type Clock, rafTimeline, timing } from '@freestylejs/ani-core'
 import { useFollow } from '@freestylejs/ani-react'
 import { useEffect, useRef, useState } from 'react'
-import { clockOf } from '../kit/clock_driven'
-import { useCommitEffect } from '../shared'
+import { clockOf, useCommitEffect } from '../shared'
 
 /**
  * In-place content of the island: numbers that turn over digit by digit and a
@@ -216,7 +209,7 @@ export function IslandNumber({
 }
 
 /** islandcn `IslandProgress`: the fill springs to each new value (response 0.97, damping 0.74). */
-const FILL = physics.springConstants({ duration: 0.97, bounce: 1 - 0.74 })
+const FILL = { duration: 0.97, bounce: 1 - 0.74 }
 
 export function IslandProgress({
     value,

@@ -12,11 +12,11 @@ import {
     useState,
 } from 'react'
 import { Glyph, type GlyphName } from './device'
-import { clockOf } from './kit/clock_driven'
 import {
     ActionIcon,
     type ActionIconName,
     BASE_CSS,
+    clockOf,
     type IosMotionProps,
     useCommitEffect,
 } from './shared'

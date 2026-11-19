@@ -1,12 +1,12 @@
 import type { Clock } from '@freestylejs/ani-core'
-import { ClockDriven } from '../kit/clock_driven'
 import {
+    type Channel,
     type ChannelMotion,
     type ChannelState,
-    SpringChannel,
-    type SpringConfig,
-    spring,
-} from '../kit/spring_channel'
+    channel,
+    FrameEngine,
+} from '@freestylejs/ani-core'
+import { type SwiftSpring, swiftSpring } from '../motion'
 import {
     driftOf,
     FREE_SIZE,
@@ -48,39 +48,39 @@ export interface PointerEngineOptions {
 }
 
 /** A shape morph and the centre's offset: quick, a touch of overshoot. */
-export const MORPH: SpringConfig = { response: 0.3, dampingFraction: 0.82 }
+export const MORPH: SwiftSpring = { response: 0.3, dampingFraction: 0.82 }
 /** A control's drift toward the cursor. */
-export const DRIFTING: SpringConfig = { response: 0.22, dampingFraction: 0.9 }
+export const DRIFTING: SwiftSpring = { response: 0.22, dampingFraction: 0.9 }
 /** A control rising under the pointer (and settling back). */
-export const LIFTING: SpringConfig = { response: 0.34, dampingFraction: 0.72 }
+export const LIFTING: SwiftSpring = { response: 0.34, dampingFraction: 0.72 }
 /** The pointer's opacity. */
-export const FADING: SpringConfig = { response: 0.18, dampingFraction: 1 }
+export const FADING: SwiftSpring = { response: 0.18, dampingFraction: 1 }
 /** A press and its end. */
-export const PRESSING: SpringConfig = { response: 0.2, dampingFraction: 1 }
+export const PRESSING: SwiftSpring = { response: 0.2, dampingFraction: 1 }
 const REDUCED: ChannelMotion = { kind: 'tween', duration: 0.15 }
 
 interface Control {
-    readonly dx: SpringChannel
-    readonly dy: SpringChannel
-    readonly lift: SpringChannel
-    readonly press: SpringChannel
+    readonly dx: Channel
+    readonly dy: Channel
+    readonly lift: Channel
+    readonly press: Channel
 }
 
 const px = () => ({ position: 0.01, speed: 0.5 })
 
-export class PointerEngine extends ClockDriven {
+export class PointerEngine extends FrameEngine {
     private elements: PointerElements | null = null
     private targets: readonly PointerTarget[] = []
     private current: PointerTarget | null = null
     private pressed: string | null = null
     private inside = false
     private cursor = { x: 0, y: 0 }
-    private readonly ox = new SpringChannel(0, px())
-    private readonly oy = new SpringChannel(0, px())
-    private readonly w = new SpringChannel(FREE_SIZE, px())
-    private readonly h = new SpringChannel(FREE_SIZE, px())
-    private readonly r = new SpringChannel(FREE_SIZE / 2, px())
-    private readonly alpha = new SpringChannel(0, {
+    private readonly ox = channel(0, px())
+    private readonly oy = channel(0, px())
+    private readonly w = channel(FREE_SIZE, px())
+    private readonly h = channel(FREE_SIZE, px())
+    private readonly r = channel(FREE_SIZE / 2, px())
+    private readonly alpha = channel(0, {
         position: 0.002,
         speed: 0.02,
     })
@@ -131,7 +131,11 @@ export class PointerEngine extends ClockDriven {
             this.h.jump(shape.h)
             this.r.jump(shape.r)
             if (next) this.engage(next, time)
-            this.alpha.set(this.alphaFor(next), time, this.motion(FADING))
+            this.alpha.retarget(
+                this.alphaFor(next),
+                time,
+                this.motionOf(FADING)
+            )
         } else if (next?.id !== this.current?.id) this.morph(next, time)
         else if (next && next.effect !== 'beam') this.drift(next, time)
         this.draw(time)
@@ -145,7 +149,7 @@ export class PointerEngine extends ClockDriven {
         if (this.current) this.disengage(this.current, time)
         this.current = null
         if (at) this.alpha.jump(0)
-        else this.alpha.set(0, time, this.motion(FADING))
+        else this.alpha.retarget(0, time, this.motionOf(FADING))
         this.draw(time)
         this.wake()
     }
@@ -154,12 +158,16 @@ export class PointerEngine extends ClockDriven {
     press(id: string) {
         this.pressed = id
         const time = this.now
-        this.control(id).press.set(PRESSED_SCALE, time, this.motion(PRESSING))
+        this.control(id).press.retarget(
+            PRESSED_SCALE,
+            time,
+            this.motionOf(PRESSING)
+        )
         if (this.current?.id === id)
-            this.alpha.set(
+            this.alpha.retarget(
                 this.alphaFor(this.current),
                 time,
-                this.motion(FADING)
+                this.motionOf(FADING)
             )
         this.draw(time)
         this.wake()
@@ -169,12 +177,12 @@ export class PointerEngine extends ClockDriven {
     unpress(id: string) {
         if (this.pressed === id) this.pressed = null
         const time = this.now
-        this.control(id).press.set(1, time, this.motion(PRESSING))
+        this.control(id).press.retarget(1, time, this.motionOf(PRESSING))
         if (this.current?.id === id)
-            this.alpha.set(
+            this.alpha.retarget(
                 this.alphaFor(this.current),
                 time,
-                this.motion(FADING)
+                this.motionOf(FADING)
             )
         this.draw(time)
         this.wake()
@@ -187,8 +195,8 @@ export class PointerEngine extends ClockDriven {
 
     /* ───────────────────────── shapes ───────────────────────── */
 
-    private motion(config: SpringConfig): ChannelMotion {
-        return this.reduced ? REDUCED : spring(config)
+    private motionOf(config: SwiftSpring): ChannelMotion {
+        return this.reduced ? REDUCED : swiftSpring(config)
     }
 
     private alphaFor(target: PointerTarget | null): number {
@@ -202,10 +210,10 @@ export class PointerEngine extends ClockDriven {
         let found = this.controls.get(id)
         if (!found) {
             found = {
-                dx: new SpringChannel(0, px()),
-                dy: new SpringChannel(0, px()),
-                lift: new SpringChannel(0, { position: 0.001, speed: 0.01 }),
-                press: new SpringChannel(1, { position: 0.0005, speed: 0.005 }),
+                dx: channel(0, px()),
+                dy: channel(0, px()),
+                lift: channel(0, { position: 0.001, speed: 0.01 }),
+                press: channel(1, { position: 0.0005, speed: 0.005 }),
             }
             this.controls.set(id, found)
         }
@@ -270,37 +278,51 @@ export class PointerEngine extends ClockDriven {
             value,
             velocity,
         })
-        const morph = this.motion(MORPH)
-        this.ox.set(0, time, morph, offset(drawn.x - wanted.x, speed.x - now.x))
-        this.oy.set(0, time, morph, offset(drawn.y - wanted.y, speed.y - now.y))
+        const morph = this.motionOf(MORPH)
+        this.ox.launch(
+            0,
+            time,
+            morph,
+            offset(drawn.x - wanted.x, speed.x - now.x)
+        )
+        this.oy.launch(
+            0,
+            time,
+            morph,
+            offset(drawn.y - wanted.y, speed.y - now.y)
+        )
         const shape = shapeOf(next, this.cursor.x, this.cursor.y, this.reduced)
-        this.w.set(shape.w, time, morph)
-        this.h.set(shape.h, time, morph)
-        this.r.set(shape.r, time, morph)
-        this.alpha.set(this.alphaFor(next), time, this.motion(FADING))
+        this.w.retarget(shape.w, time, morph)
+        this.h.retarget(shape.h, time, morph)
+        this.r.retarget(shape.r, time, morph)
+        this.alpha.retarget(this.alphaFor(next), time, this.motionOf(FADING))
     }
 
     private engage(target: PointerTarget, time: number) {
         if (target.effect === 'beam') return
         this.drift(target, time)
         if (target.effect === 'lift')
-            this.control(target.id).lift.set(1, time, this.motion(LIFTING))
+            this.control(target.id).lift.retarget(
+                1,
+                time,
+                this.motionOf(LIFTING)
+            )
     }
 
     private disengage(target: PointerTarget, time: number) {
         if (target.effect === 'beam') return
         const c = this.control(target.id)
-        c.dx.set(0, time, this.motion(DRIFTING))
-        c.dy.set(0, time, this.motion(DRIFTING))
-        c.lift.set(0, time, this.motion(LIFTING))
+        c.dx.retarget(0, time, this.motionOf(DRIFTING))
+        c.dy.retarget(0, time, this.motionOf(DRIFTING))
+        c.lift.retarget(0, time, this.motionOf(LIFTING))
     }
 
     private drift(target: PointerTarget, time: number) {
         const d = driftOf(target, this.cursor.x, this.cursor.y, this.reduced)
         const c = this.control(target.id)
-        const motion = this.motion(DRIFTING)
-        if (c.dx.target !== d.x) c.dx.set(d.x, time, motion)
-        if (c.dy.target !== d.y) c.dy.set(d.y, time, motion)
+        const motion = this.motionOf(DRIFTING)
+        if (c.dx.target !== d.x) c.dx.retarget(d.x, time, motion)
+        if (c.dy.target !== d.y) c.dy.retarget(d.y, time, motion)
     }
 
     /* ───────────────────────── frame ───────────────────────── */
