@@ -238,6 +238,125 @@ test('the test:ci check rejects a script without the packed-artifact gate or wit
     )
 })
 
+/** A step that runs the full gate or the packed-artifact gate alone. */
+const RUNS_GATE = /run: pnpm test:(?:ci|artifacts)\s*$/m
+
+/**
+ * The jobs of a workflow file: `[name, text]` for each top-level key under `jobs:`.
+ */
+export function jobsOf(workflow: string): [string, string][] {
+    const body = workflow.split(/^jobs:\n/m)[1] ?? ''
+    const jobs: [string, string][] = []
+    const heads = [...body.matchAll(/^ {2}([\w-]+):\n/gm)]
+    heads.forEach((head, at) => {
+        const end = heads[at + 1]?.index ?? body.length
+        jobs.push([head[1] as string, body.slice(head.index, end)])
+    })
+    return jobs
+}
+
+/**
+ * What a job that runs the packed-artifact gate (`pnpm test:ci`, `pnpm test:artifacts`)
+ * must set up: the declared floor Node as a binary, before the current Node is set up.
+ * A job that skips it fails the gate's Node matrix on a clean runner.
+ */
+export function nodeFloorProblems(job: string): string[] {
+    if (!RUNS_GATE.test(job)) return []
+    const floor = job.indexOf('uses: ./.github/actions/node-floor')
+    const current = job.search(
+        /uses: actions\/setup-node@v\d+\n\s+name: Setup Node\.js/
+    )
+    const problems: string[] = []
+    if (floor < 0) problems.push('does not set up the floor Node')
+    else if (current >= 0 && floor > current)
+        problems.push('sets up the floor Node after the current Node')
+    return problems
+}
+
+// J-015: every job that runs `test:ci` or `test:artifacts` supplies the floor binary the
+// packed-artifact gate's Node matrix needs (the main test job, the artifacts job and publish).
+test('every workflow job that runs the packed-artifact gate sets up the floor Node first', async () => {
+    const root = new URL('../../', import.meta.url)
+    const { readdir } = await import('node:fs/promises')
+    const gated: string[] = []
+    for (const file of await readdir(new URL('.github/workflows/', root))) {
+        if (!file.endsWith('.yml')) continue
+        const workflow = await readFile(
+            new URL(`.github/workflows/${file}`, root),
+            'utf8'
+        )
+        for (const [name, job] of jobsOf(workflow)) {
+            if (!RUNS_GATE.test(job)) continue
+            gated.push(`${file}:${name}`)
+            assert.deepEqual(nodeFloorProblems(job), [], `${file} job ${name}`)
+        }
+    }
+    assert.deepEqual(gated.sort(), [
+        'publish.yml:publish',
+        'test.yml:artifacts',
+        'test.yml:test',
+    ])
+})
+
+test('the floor Node action reads engines.node and records the binary the gate reads', async () => {
+    const root = new URL('../../', import.meta.url)
+    const action = await readFile(
+        new URL('.github/actions/node-floor/action.yml', root),
+        'utf8'
+    )
+    assert.match(action, /using: composite/)
+    assert.match(action, /packages\/core\/package\.json'\)\.engines\.node/)
+    assert.match(
+        action,
+        /node-version: \$\{\{ steps\.floor\.outputs\.node \}\}/
+    )
+    assert.match(
+        action,
+        /ANI_ARTIFACT_NODE_OLD=\$\(command -v node\)" >> "\$GITHUB_ENV"/
+    )
+    // the variable the harness reads is the one the action writes
+    const lib = await readFile(
+        new URL('tests/release/artifacts/lib.ts', root),
+        'utf8'
+    )
+    assert.match(lib, /process\.env\.ANI_ARTIFACT_NODE_OLD/)
+})
+
+test('the floor-Node check rejects a gated job without it or with it after the current Node', () => {
+    const good = [
+        '  test:',
+        '    steps:',
+        '      - uses: ./.github/actions/node-floor',
+        '        name: Setup the oldest supported Node',
+        '      - uses: actions/setup-node@v4',
+        '        name: Setup Node.js',
+        '      - name: Verify',
+        '        run: pnpm test:ci',
+    ].join('\n')
+    assert.deepEqual(nodeFloorProblems(good), [])
+    assert.match(
+        nodeFloorProblems(
+            good.replace('      - uses: ./.github/actions/node-floor\n', '')
+        ).join(),
+        /does not set up the floor Node/
+    )
+    const after = [
+        '  test:',
+        '    steps:',
+        '      - uses: actions/setup-node@v4',
+        '        name: Setup Node.js',
+        '      - uses: ./.github/actions/node-floor',
+        '      - name: Verify',
+        '        run: pnpm test:ci',
+    ].join('\n')
+    assert.match(nodeFloorProblems(after).join(), /after the current Node/)
+    // a job that runs no gate needs nothing
+    assert.deepEqual(
+        nodeFloorProblems('  lint:\n    steps:\n      - run: pnpm check\n'),
+        []
+    )
+})
+
 // The packed-artifact gate (3.D): the tarballs, not src, are what is tested as
 // published. This contract links the release to the CI job that runs it.
 test('the packed-artifact gate runs in CI and covers every published package', async () => {
@@ -252,7 +371,7 @@ test('the packed-artifact gate runs in CI and covers every published package', a
     assert.ok(job, 'test.yml has no `artifacts` job')
     assert.match(job, /pnpm test:artifacts\b(?!-)/)
     assert.match(job, /pnpm test:artifacts-browser/)
-    assert.match(job, /ANI_ARTIFACT_NODE_OLD/)
+    assert.match(job, /uses: \.\/\.github\/actions\/node-floor/)
     const scripts = (
         JSON.parse(await readFile(new URL('package.json', root), 'utf8')) as {
             scripts: Record<string, string>

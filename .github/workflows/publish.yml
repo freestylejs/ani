@@ -48,6 +48,11 @@ jobs:
         with:
           run_install: false
 
+      # the packed-artifact gate (`pnpm test:artifacts`, inside `test:ci`) runs on the current Node and on
+      # the floor `engines.node` declares: the floor binary comes first, the current Node is set up after it
+      - uses: ./.github/actions/node-floor
+        name: Setup the oldest supported Node
+
       - uses: actions/setup-node@v4
         name: Setup Node.js
         with:

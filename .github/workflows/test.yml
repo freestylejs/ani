@@ -47,6 +47,11 @@ jobs:
           # version comes from the `packageManager` field
           run_install: false
 
+      # the packed-artifact gate (`pnpm test:artifacts`, inside `test:ci`) runs on the current Node and on
+      # the floor `engines.node` declares: the floor binary comes first, the current Node is set up after it
+      - uses: ./.github/actions/node-floor
+        name: Setup the oldest supported Node
+
       - uses: actions/setup-node@v4
         name: Setup Node.js
         with:
@@ -157,17 +162,8 @@ jobs:
           # version comes from the `packageManager` field
           run_install: false
 
-      - name: Read the Node floor from engines
-        id: floor
-        run: echo "node=$(node -p "require('./packages/core/package.json').engines.node.match(/\\d+/)[0]")" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/node-floor
         name: Setup the oldest supported Node
-        with:
-          node-version: ${{ steps.floor.outputs.node }}
-
-      - name: Record the oldest Node
-        run: echo "ANI_ARTIFACT_NODE_OLD=$(command -v node)" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v4
         name: Setup Node.js

@@ -1,0 +1,23 @@
+name: Node floor
+description: >-
+  Installs the oldest supported Node (the floor `engines.node` of packages/core
+  declares: one authority) and records its binary in ANI_ARTIFACT_NODE_OLD for
+  the packed-artifact gate (tests/release/artifacts). The caller sets up the
+  current Node after this step. Contract: tests/release/contract.test.ts.
+
+runs:
+  using: composite
+  steps:
+    - name: Read the Node floor from engines
+      id: floor
+      shell: bash
+      run: echo "node=$(node -p "require('./packages/core/package.json').engines.node.match(/\\d+/)[0]")" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/setup-node@v4
+      name: Setup the oldest supported Node
+      with:
+        node-version: ${{ steps.floor.outputs.node }}
+
+    - name: Record the oldest Node
+      shell: bash
+      run: echo "ANI_ARTIFACT_NODE_OLD=$(command -v node)" >> "$GITHUB_ENV"
