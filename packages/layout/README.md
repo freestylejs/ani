@@ -1,6 +1,6 @@
 # @freestylejs/ani-layout
 
-Layout animation, presence and View Transition helpers for ANI 2.
+Layout animation, presence and View Transition helpers for Ani.
 
 Mark elements, change the DOM, and every marked element whose box changed animates from where
 it was drawn to where layout put it. The default `'raf'` engine runs on Ani's clock and writes
@@ -16,12 +16,20 @@ observe every degradation in production.
 pnpm add @freestylejs/ani-core @freestylejs/ani-layout
 ```
 
+`@freestylejs/ani-core` is a peer dependency: install it beside layout so one copy of its clock and
+warning channel serves the page.
+
+Entries: `@freestylejs/ani-layout` is the product API. `@freestylejs/ani-layout/adapter` holds the
+helpers a framework adapter needs (motion merge and validation, presence reconciliation); it is not
+application API and is stable only within one release of the version group.
+
 For React, use `@freestylejs/ani-react/layout` (`useLayout`, `LayoutGroup`, `useLayoutGroup`,
-`AnimatePresence`, `usePresence`, `usePresenceControl`, `useLayoutDrive`, and `useLayoutTrigger`, which the
-published adapter does not have yet). The published pair is `@freestylejs/ani-layout` 0.2.0 with
-`@freestylejs/ani-react` 2.0.0 (optional layout peer `^0.2.0`); upgrade both together. Changes made
-since those releases ship in the next release. See the
+`useLayoutTrigger`, `AnimatePresence`, `usePresence`, `usePresenceControl`, `useLayoutDrive`). See the
 [Layout guide](https://freestyle-ani.vercel.app/en/docs/guides/layout).
+
+Versions: `@freestylejs/ani-core`, `ani-layout`, `ani-react`, `ani-vue`, `ani-svelte` and `ani-solid`
+are released together under one version number, so any one of them works with the others of the same
+release. `@freestylejs/ani-gesture` imports none of them and is versioned alone.
 
 ## Quick start
 
@@ -336,6 +344,24 @@ print nothing, except that a reduced-motion release or residual that no path can
   its participants without the viewport-fixed test; register the moved container as a participant
   to cover it.
 
+## Layout and your own engine
+
+An engine is any code that writes styles of an element every frame (a follower, a renderer of your
+own). It shares a participant with layout through this split:
+
+| Owner | Properties |
+|---|---|
+| Layout | `translate`, `scale`, `border-radius` while `radius` is on, `overflow-anchor` (S2 fallback), `inert` on an exiting crossfade follower, `opacity` of a crossfade pair or of an element under presence |
+| Your engine | `transform`, `opacity` of any other element, `filter`, `clip-path`, custom properties, anything layout does not list |
+
+The two compose multiplicatively: CSS applies `translate`, `rotate`, `scale`, then `transform`, so
+your axis-aligned `transform` (translation and scale) sits inside layout's pose and is never
+converted by layout. A rotation, skew or 3D transform snaps the subtree `'unsupported'`, and a
+non-participant ancestor may only translate. There is no call that hands an element between layout
+and an engine: input crosses through `take`, `move`, `release` and `cancel`. In development, a write
+of a layout-owned property that is not Ani's, on a participant with a live track, warns
+`ANI_DEV_LAYOUT_OWNED_WRITE`. The contract is `ARCHITECTURE.md` §6.1 and §7.6.
+
 ## Accessibility
 
 - Layout never changes DOM order, never moves focus, and never owns `tabindex`, roles or ARIA. A
@@ -425,9 +451,12 @@ full.
 
 ## Presence and View Transitions
 
-- `createPresence(element, motion, options?)` gives one element an enter and an exit, with a
-  watchdog; its `disposed` is `true` once `dispose()` ran. While it exits, the participants at or inside that element count as exiting for a
-  `layoutId` handoff and crossfade.
+- `createPresence(element, motion, options?)` gives one element an enter and an exit, with an exit
+  watchdog; its `disposed` is `true` once `dispose()` ran. The watchdog runs on the presence's clock,
+  not on wall time, so it follows `timeScale`, stops with a paused clock and is driven by a manual
+  clock. `maxExit` is in seconds: the default is the exit's duration plus 1, or 10 when the exit is
+  endless, and `Infinity` disables it. While it exits, the participants at or inside that element
+  count as exiting for a `layoutId` handoff and crossfade.
 - `viewTransition(update, { share, types, motion })`, `shareElement(element, id)` and
   `retimeViewTransition(motion, names?)` wrap the browser's View Transitions for discrete swaps
   such as route changes. `ViewTransitionMotion` accepts only `type?: 'timing'`, `duration` and
@@ -438,11 +467,11 @@ full.
   transition rather than silently exceeding the cap. Without browser support the validated
   update runs once without a transition and resolves `'unsupported'`.
 
-## Migrating to 0.2.0
+## Migrating from the earlier surfaces
 
 The typed `LayoutGroup.captureAdded(element)` replaces the hidden symbol lifecycle of earlier
-builds. Upgrade the React adapter and layout together; an older adapter/layout pair is not bridged.
-Custom adapters implement the same bounded mount contract in `ARCHITECTURE.md` §7.1.
+builds; there is no bridge. Custom adapters implement the same bounded mount contract in
+`ARCHITECTURE.md` §7.1.
 View Transition motion is timing-only; use the RAF layout engine for physical spring motion.
 A zero-duration, zero-delay timing jump settles synchronously without an extra frame.
 
@@ -467,7 +496,7 @@ code written against those surfaces must use the final API below.
   and `supportsFlip` are removed (`onError` is `onSnap`). `layout` now defaults to `true`, not
   `'position'`, so size animates unless you ask for `'position'`.
 
-## Release status and evidence
+## Evidence
 
 `ARCHITECTURE.md` v4 and `NATIVE_QUALITY.md` define the current contracts. The native-interaction
 showcase uses physical layout springs and LayoutDrive. Code/test readiness, geometry/lifetime,

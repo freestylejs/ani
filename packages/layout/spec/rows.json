@@ -3118,6 +3118,45 @@
         "fit": "direct"
     },
     {
+        "id": "§6.1-01",
+        "section": "6.1",
+        "quote": "**Layout-owned on a participant:** `translate`, `scale`, `border-radius` while `radius` is on,",
+        "rows": [
+            {
+                "browser": "layout_ops:ONE_WRITER"
+            }
+        ],
+        "fit": "topic"
+    },
+    {
+        "id": "§6.1-02",
+        "section": "6.1",
+        "quote": "**Engine-owned:** `transform`, the `opacity` of an element that is neither under presence nor in a",
+        "rows": [],
+        "note": "finding F-14: X-COMPOSE pins that layout never writes an engine-owned property"
+    },
+    {
+        "id": "§6.1-03",
+        "section": "6.1",
+        "quote": "**Composition is multiplicative.** CSS composes `translate · rotate · scale · transform` (§3.2), so",
+        "rows": [],
+        "note": "finding F-14: X-COMPOSE: an engine transform plus layout's move on one element draws the product of the two maps"
+    },
+    {
+        "id": "§6.1-04",
+        "section": "6.1",
+        "quote": "**One measured diagnostic.** A write of a layout-owned property that is not Ani's, on a",
+        "rows": [],
+        "note": "finding F-15: the check is specified in §7.6 and not implemented yet"
+    },
+    {
+        "id": "§6.1-05",
+        "section": "6.1",
+        "quote": "**No bridge.** Layout has no call that hands an element to an engine or an engine to layout. Input",
+        "rows": [],
+        "note": "finding F-17: an absence: the declaration snapshot of the entry pins it once the snapshots exist"
+    },
+    {
         "id": "§7.1-01",
         "section": "7.1",
         "quote": "`captureAdded(element)` is the public typed post-mount lifecycle port. In the same task's live, unaged,",
@@ -3212,6 +3251,27 @@
             }
         ],
         "fit": "topic"
+    },
+    {
+        "id": "§7.1-06",
+        "section": "7.1",
+        "quote": "**Entries.** The package has two entries. `@freestylejs/ani-layout` is the product API:",
+        "rows": [],
+        "note": "finding F-17: the /adapter entry, the explicit export list and the unexported helpers are phase A"
+    },
+    {
+        "id": "§7.1-07",
+        "section": "7.1",
+        "quote": "**The surface is pinned.** The declaration snapshot of each entry, built from the packed",
+        "rows": [],
+        "note": "finding F-17: snapshots, the changeset classifier and explicit exports are phase A"
+    },
+    {
+        "id": "§7.1-08",
+        "section": "7.1",
+        "quote": "**One version group.** `ani-core`, `ani-layout`, `ani-react`, `ani-vue`, `ani-svelte` and",
+        "rows": [],
+        "note": "finding F-18: the changesets fixed group and the peer ranges are phase A"
     },
     {
         "id": "§7.2-01",
@@ -4228,6 +4288,41 @@
         "fit": "direct"
     },
     {
+        "id": "§7.6-01",
+        "section": "7.6",
+        "quote": "`ANI_DEV_LAYOUT_OWNED_WRITE` joins the catalogue of §7.5. It is printed when the observer of §7.5",
+        "rows": [],
+        "note": "finding F-15: the owned-write check is not implemented yet"
+    },
+    {
+        "id": "§7.6-02",
+        "section": "7.6",
+        "quote": "**A measured fact.** The check fires on an observed change of a longhand that layout owns at",
+        "rows": [],
+        "note": "finding F-15: needs a true-positive and a false-positive row (an unchanged re-render writes nothing)"
+    },
+    {
+        "id": "§7.6-03",
+        "section": "7.6",
+        "quote": "**Independent of coverage.** It runs on every delivered batch, whether or not a capture is open,",
+        "rows": [],
+        "note": "finding F-15: needs a row with a capture open"
+    },
+    {
+        "id": "§7.6-04",
+        "section": "7.6",
+        "quote": "**Held elements are included.** A hold owns the drawn origin (§5.10), and a foreign write of an",
+        "rows": [],
+        "note": "finding F-15: needs a row on a held participant"
+    },
+    {
+        "id": "§7.6-05",
+        "section": "7.6",
+        "quote": "**Cost.** The check reads nothing and counts nothing in `stats`. Production builds never",
+        "rows": [],
+        "note": "finding F-15: needs a stats-equality row and the dev sentinel"
+    },
+    {
         "id": "§8-01",
         "section": "8",
         "quote": "Layout never changes DOM order, never moves focus, and never owns `tabindex`, roles or ARIA. A keyed reorder",
@@ -4780,6 +4875,48 @@
         ],
         "fit": "direct",
         "mutation": ".trace/ani_production_grade/p3f_terminal_mutants.log:8"
+    },
+    {
+        "id": "§9.6-01",
+        "section": "9.6",
+        "quote": "An exit that never ends (an endless loop in the exit record, a machine that stopped, a crossfade",
+        "rows": [],
+        "note": "finding F-16: the accumulator replaces the wall setTimeout of presence.ts"
+    },
+    {
+        "id": "§9.6-02",
+        "section": "9.6",
+        "quote": "**An accumulator on the clock.** The watchdog is one `Animatable` subscribed to the presence's",
+        "rows": [],
+        "note": "finding F-16: row: a timeScale 0.25 exit does not time out, on a manual clock only"
+    },
+    {
+        "id": "§9.6-03",
+        "section": "9.6",
+        "quote": "**Seconds.** `maxExit` is a finite number of seconds ≥ 0 or `Infinity`. Any other value throws",
+        "rows": [],
+        "note": "finding F-16: the option is still maxExitMs in milliseconds"
+    },
+    {
+        "id": "§9.6-04",
+        "section": "9.6",
+        "quote": "**Expiry.** When the sum reaches `maxExit` while the phase is still `'exiting'`, the handle",
+        "rows": [],
+        "note": "finding F-16: rows: expiry while running, while waiting for holds, and disarm by enter, dispose and unmount"
+    },
+    {
+        "id": "§9.6-05",
+        "section": "9.6",
+        "quote": "**No frames, no expiry.** A clock that delivers no frames advances neither the exit nor the",
+        "rows": [],
+        "note": "finding F-16: row: a paused clock does not expire the exit"
+    },
+    {
+        "id": "§9.6-06",
+        "section": "9.6",
+        "quote": "**React.** `usePresenceControl({ maxExit })` (a registrant that has no presence handle, default",
+        "rows": [],
+        "note": "finding F-16: usePresenceControl still arms a wall setTimeout of 10 s"
     },
     {
         "id": "§10-01",

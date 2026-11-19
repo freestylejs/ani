@@ -8,7 +8,10 @@ React hooks for the FreestyleJS animation library. Frames are written to the DOM
 npm install @freestylejs/ani-core @freestylejs/ani-react
 ```
 
-`react` `>=18.0.0` is a peer dependency.
+`react` (`>=18.0.0`) and `@freestylejs/ani-core` are peer dependencies: install core beside the
+adapter so one copy of its clock and warning channel serves the page. `ani-core`, `ani-layout`,
+`ani-react`, `ani-vue`, `ani-svelte` and `ani-solid` are released together under one version number;
+`@freestylejs/ani-gesture` is versioned alone.
 
 ## Quick start
 
@@ -63,10 +66,9 @@ See `src/API.md` for the single ownership contract.
 
 `@freestylejs/ani-react/layout` animates layout changes on commits that render a participant,
 group, presence owner or `useLayoutTrigger()` caller. It needs the optional peer
-`@freestylejs/ani-layout` (`^0.2.0`) and uses its typed `captureAdded` lifecycle directly. Upgrade
-the pair together; there is no symbol-protocol fallback. `useLayoutTrigger` and the `/gesture` entry
-are not in the published 2.0.0 and ship in the next release. The base React entry does not require
-layout:
+`@freestylejs/ani-layout` of the same release and uses its typed `captureAdded` lifecycle and its
+`/adapter` entry directly; there is no symbol-protocol fallback. The base React entry does not
+require layout:
 
 ```sh
 npm install @freestylejs/ani-layout
@@ -198,7 +200,14 @@ styles: it carries `initial` from the first render (also on the server) until th
 finished, and the position of an exiting child under `popLayout`. Layout owns `inert` on an exiting
 crossfade follower; `isPresent` is for your own inert/disabled states. `usePresenceControl()`
 returns `{ isPresent, safeToRemove }` for an exit you run yourself; it takes no part in a
-crossfade.
+crossfade. Its watchdog (`usePresenceControl({ maxExit })`, seconds, default 10, `Infinity`
+disables) runs on the scope's clock, like the presence watchdog of `createPresence`, so it follows
+`timeScale`, pause and a manual clock.
+
+Your own engine on a participant owns `transform`, `filter`, `clip-path` and custom properties;
+layout owns `translate`, `scale`, `border-radius` (radius on) and the opacity of a crossfade pair or
+a presence element. The split and its measured warning are in the layout README, "Layout and your
+own engine".
 
 See the [Layout guide](https://freestyle-ani.vercel.app/en/docs/guides/layout) for the full
 presence, accessibility and shared-element contracts.
@@ -212,7 +221,7 @@ changes are: `useLayout` now accepts all `LayoutOptions` (not only `layout` and 
 string; `useLayoutDrive` is new; there is no snapshot API, no `play()`, no `deps` and no facade.
 The vanilla migration table is in the layout README.
 
-### Release status
+### Evidence
 
 The adapter claims what its current gates prove: the React layout rows of the browser suite in
 Chromium and WebKit (React 18.3 and 19) and the unit suites. It makes no native-device claim; the
@@ -222,7 +231,7 @@ the evidence contract and the bench commands.
 ## Pointer gestures
 
 `@freestylejs/ani-react/gesture` exports `usePan`, `useTap`, `useLongPress`, `usePinch` and `useRotation`, one hook per
-recognizer of `@freestylejs/ani-gesture`. It needs that optional peer (`^0.1.0`):
+recognizer of `@freestylejs/ani-gesture`. It needs that optional peer (`^1.0.0`, versioned alone):
 
 ```sh
 npm install @freestylejs/ani-gesture
@@ -238,6 +247,8 @@ function Card() {
     const drive = useLayoutDrive()
     const card = useRef<HTMLDivElement | null>(null)
     const held = useRef<LayoutDriveHandle | null>(null)
+    // taken at the press, the card follows `translation` (press-relative) from the first pixel; an object
+    // that is not taken at the press follows `event.travel` and never steps by the slop
     const follow = (event: GestureEvent) => held.current?.move(event.translation)
     const handBack = () => {
         void held.current?.cancel()
@@ -277,8 +288,34 @@ recognizers on one element share one callback ref that calls each `attach`.
 
 The library writes `touch-action` for you (a free Pan needs `none`) unless your CSS declares one.
 Handlers, events, reasons, defaults and the velocity contract are those of
-`@freestylejs/ani-gesture` (see its README). In development, gesture diagnostics are printed as
-`ANI_DEV_GESTURE_*` warnings.
+`@freestylejs/ani-gesture` (see its README): durations are seconds, an event carries `travel` (and
+`zoom`, `turn`) for values that must not step at `onBegin`, and the lift reaches `onChange` before
+`onEnd`. Tap and LongPress take a `timers` option (a core manual clock's `timers` in tests). The hooks
+add no diagnostics of their own: in development the gesture package prints its `ANI_DEV_GESTURE_*`
+warnings itself.
+
+```tsx
+import { useRef } from 'react'
+import { useLongPress, usePan } from '@freestylejs/ani-react/gesture'
+
+function Thumb({ thumb }: { thumb: { x: number } }) {
+    const start = useRef(0)
+    const pan = usePan({
+        axis: 'x',
+        onBegin: () => (start.current = thumb.x),
+        onChange: (event) => place(start.current + event.travel.x), // no step at onBegin
+    })
+    const menu = useLongPress({ duration: 0.4, onBegin: open }) // seconds
+    return (
+        <div
+            ref={(element) => {
+                pan.attach(element)
+                menu.attach(element)
+            }}
+        />
+    )
+}
+```
 
 ## Documentation
 
