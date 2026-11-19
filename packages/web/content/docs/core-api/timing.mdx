@@ -33,63 +33,51 @@ The library provides several ready-to-use timing functions accessible via `a.tim
 | `linear()`      | **A constant rate of change**. No acceleration or deceleration.              |
 | `bezier(opt)`   | A **cubic bezier curve** for classic easing effects. |
 | `ease()`, `easeIn()`, `easeOut()`, `easeInOut()` | The standard CSS easing curves, as `bezier` presets. |
-| `spring(opt)`   | A **duration-based**, **closed-form spring** for bouncy UI effects. The whole oscillation is fitted into the segment duration. |
-| `dynamicSpring(opt)` | A **simulated spring** for interactive animations. It settles by physics, or at the segment duration, whichever comes first. |
+| `spring(spring, { tolerance? })` | **The physical spring**, in closed form and real time: it starts moving at the segment's start, keeps the velocity, and ends when it settles, or at the segment `duration`, whichever comes first. |
 
 `bezier` and the `ease*` presets solve the curve to about 1e-12 of the progress, and two times an ulp apart give progress values an ulp-scale apart (no jumps), so the same animation evaluates the same wherever a loop is represented.
 
-Spring options are `m` (mass), `k` (stiffness), `c` (damping) and an optional `tolerance`.
-
--   `m > 0`, `k > 0` and `c >= 0` are required. Invalid numbers throw a `RangeError` when the function is created, a value that is not a number (also a numeric string) a `TypeError`.
--   The option object you pass is never modified. `c = 0` (undamped) is supported and finite.
-
 ---
 
-### `spring` vs. `dynamicSpring`
+### `spring`
 
-The library offers two spring functions for different scenarios.
+There is one spring in Ani, `{ duration, bounce }` (the vocabulary of SwiftUI's `.spring(duration:bounce:)`), and `timing.spring` is that spring as a timing. The same two numbers drive `physics.spring`, a layout `motion: { type: 'spring' }`, `follow` and `Channel`.
 
-| Feature         | `spring`                       | `dynamicSpring`                           |
-| :-------------- | :--------------------------------------------------- | :--------------------------------------------------- |
-| **Purpose**    | **Static fixed** animation.        | **Interactive dynamic** animations.   |
-| **Duration**    | **Fixed**. The curve is fitted to the duration. | **Bounded**. Ends when the spring settles, or at the duration. |
-| **Physics**     | Closed-form curve of time.                            | Simulation with velocity. Can be seeded and retargeted with velocity. |
-| **Determinism** | Pure function of time.                                | Pure function of the segment time: independent of frame rate. |
+-   `duration` is the **perceptual duration** in seconds: the time the motion takes to look done. It sets the spring's speed.
+-   `bounce` is strictly between -1 and 1. `0` is critically damped (no overshoot), positive values overshoot, negative values are overdamped (slower, no overshoot).
+-   `spring` also takes a `physics.spring(...)` you already have, and an optional `{ tolerance: { position?, speed? } }`, the displacement and speed in the values' units under which the spring counts as settled (`1e-3` each).
 
-#### A. When to Use `spring`
+Properties of a segment driven by `spring`:
 
-Use the `spring` timing function when you need a spring-like, bouncy effect that **must complete within a specific timeframe**.
-
--   **Situation Example:** Animate a modal window appearing on screen. You want it to have a slight "overshoot" bounce, but the entire animation must finish in exactly 400ms.
+-   **Real time.** The value at a time is an exact closed form from the segment's start: independent of the frame rate, the same after any `seek`, and the same in the RAF and WAAPI engines (the WAAPI compiler samples the same evaluation).
+-   **Velocity.** Playing over a running animation keeps its velocity, so retargeting is smooth. Pass `velocity` to `play()` to seed it explicitly, for example the pointer velocity after a drag.
+-   **The segment `duration` is a cap, not a stretch.** The segment ends when the spring settles, at the latest at its `duration`, and lands on `to`. A spring never speeds up or slows down to fit the segment: change the spring's own `duration` to change its speed. A timeline made only of springs may therefore end **before** its nominal `duration`.
+-   **State lives inside the timeline** (per segment and property), so one `spring` instance can be shared by many segments, properties and timelines.
+-   Invalid input throws: a number out of range is a `RangeError`, a value that is not a number (also a numeric string) a `TypeError`. The `{ m, k, c }` form of earlier versions is removed and throws `ANI_REMOVED_API`; see the [migration guide](/en/docs/guides/migration-v2#springs).
 
 ```typescript
 import * as a from "@freestylejs/ani-core";
 
+// A modal that overshoots slightly. The spring looks done after 0.35 s;
+// the segment duration is the cap if the values are large.
 const modalAppear = a.ani({
   to: { scale: 1, opacity: 1 },
-  duration: 0.4, // The animation is guaranteed to finish in 0.4s
-  timing: a.timing.spring({ m: 1, k: 180, c: 12 }),
+  duration: 0.8,
+  timing: a.timing.spring({ duration: 0.35, bounce: 0.2 }),
 });
 ```
 
-#### B. When to Use `dynamicSpring`
+#### Fling and release
 
-Use `dynamicSpring` for animations that **react to user input or other dynamic conditions**. It integrates the physics with fixed substeps (at most 1/120 s), so the result depends on the time into the segment, **not on the frame rate**.
-
--   The `duration` is an upper bound: the segment ends early when position and velocity are within `tolerance` of the target (default `1e-3`), and snaps to `to`. A timeline made only of springs may therefore end **before** its nominal `duration`.
--   `seek(t)` is meaningful: the spring is re-simulated deterministically from the segment start.
--   Playing over a running animation keeps the velocity, so retargeting is smooth. Pass `velocity` to `play()` to seed it explicitly (for example the pointer velocity after a drag).
--   State lives inside the timeline, so one `dynamicSpring` instance can be shared by many segments, properties and timelines.
-
--   **Situation Example:** A draggable card that can be "flung". On release it springs back with a momentum that depends on how fast it was thrown.
+Because the spring keeps the velocity, it suits animations that **react to user input**. A draggable card that can be "flung" springs back with a momentum that depends on how fast it was thrown.
 
 ```typescript
 import * as a from "@freestylejs/ani-core";
 
 const cardReturn = a.ani({
   to: { x: 0, y: 0 },
-  duration: 2, // upper bound; usually settles earlier
-  timing: a.timing.dynamicSpring({ m: 1, k: 200, c: 20 }),
+  duration: 2, // a cap; the spring usually settles earlier
+  timing: a.timing.spring({ duration: 0.45, bounce: 0.3 }),
 });
 
 const cardTimeline = a.rafTimeline(cardReturn);
@@ -107,7 +95,15 @@ cardTimeline.play({
 });
 ```
 
-> Use `spring` (not `dynamicSpring`) when you need a guaranteed fixed duration.
+If an animation must take **exactly** a given time, use a curve (`bezier`, `ease*`, `linear`): a spring has no fixed length.
+
+#### From SwiftUI
+
+| SwiftUI | Ani |
+| :-- | :-- |
+| `.spring(duration: d, bounce: b)` | `{ duration: d, bounce: b }` |
+| `.spring(response: r, dampingFraction: ζ)` | `duration = r`, `bounce = 1 − ζ` for `ζ ≤ 1`, `bounce = 1/ζ − 1` for `ζ > 1` |
+| `.smooth`, `.snappy`, `.bouncy` | `bounce` `0`, `0.15`, `0.3` (the duration is `0.5` unless you set it) |
 
 -  **Dynamic ball** example
 

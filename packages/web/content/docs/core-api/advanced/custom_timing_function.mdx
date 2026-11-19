@@ -123,7 +123,7 @@ class Follow extends TimingFunction {
 }
 ```
 
-The built-in [`dynamicSpring`](/en/docs/core-api/timing) is such a timing: fixed substeps (RK4), settles by physics or at the segment duration, deterministic under `seek`.
+The built-in [`spring`](/en/docs/core-api/timing) is such a timing: it keeps its state in the timeline, settles by physics or at the segment duration, and is a closed form of the segment time, so it is deterministic under `seek`.
 
 > A timeline whose animated properties are driven only by stateful timings ends as soon as all of them report `endOfAnimation`, which can be **before** the nominal duration.
 

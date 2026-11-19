@@ -33,7 +33,8 @@ description: A Svelte action for an element that chases a target with a spring, 
 | Name | Type | Description |
 | :--- | :--- | :--- |
 | `initial` | `G extends Record<string, number>` | Initial value; its keys are fixed. |
-| `options.spring` | `{ m, k, c, tolerance? }` | (Optional) Spring constants. |
+| `options.spring` | `{ duration, bounce? } \| Spring` | (Optional) The follower's spring (default `{ duration: 0.5, bounce: 0 }`). |
+| `options.tolerance` | `{ position?, speed? }` | (Optional) When a key counts as settled, in the key's units (default `1e-3` each). |
 | `options.clock` | `AnimationClockInterface` | (Optional) Clock that drives the follower. |
 | `options.resolver` | `Resolver<Record<string, number>>` | (Optional) Maps values to style declarations. |
 

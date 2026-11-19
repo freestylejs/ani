@@ -53,7 +53,7 @@ a.ani({
   to: { x: 100, opacity: 1 },
   duration: 1,
   timing: {
-    x: a.timing.spring({ m: 1, k: 120, c: 14 }),
+    x: a.timing.spring({ duration: 0.4, bounce: 0.25 }),
     opacity: a.timing.linear(),
   },
 });

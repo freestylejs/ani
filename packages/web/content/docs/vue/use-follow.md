@@ -13,7 +13,7 @@ import { useFollow } from "@freestylejs/ani-vue";
 
 const { ref, style, follower } = useFollow(
   { translateX: 0, translateY: 0 },
-  { spring: { m: 1, k: 170, c: 26 } }
+  { spring: { duration: 0.5, bounce: 0 } }
 );
 
 const onMove = (event: PointerEvent) =>
@@ -40,7 +40,8 @@ const onMove = (event: PointerEvent) =>
 | Name | Type | Description |
 | :--- | :--- | :--- |
 | `initial` | `G extends Record<string, number>` | Initial value; its keys are fixed. |
-| `options.spring` | `{ m, k, c }` | (Optional) Spring constants. |
+| `options.spring` | `{ duration, bounce? } \| Spring` | (Optional) The follower's spring (default `{ duration: 0.5, bounce: 0 }`). |
+| `options.tolerance` | `{ position?, speed? }` | (Optional) When a key counts as settled, in the key's units (default `1e-3` each). |
 | `options.clock` | `AnimationClockInterface` | (Optional) Custom clock. |
 | `options.resolver` | `Resolver<Record<string, number>>` | (Optional) Custom style resolver. |
 
