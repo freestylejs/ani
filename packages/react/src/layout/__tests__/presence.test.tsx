@@ -432,6 +432,63 @@ describe('react presence', () => {
         }
     })
 
+    it('reverses from the drawn value on the new group clock', async () => {
+        const oldClock = createManualClock()
+        const newClock = createManualClock()
+        const motion = {
+            ...fadeOut,
+            initial: { opacity: 0 },
+            enter: a.ani({
+                to: { opacity: 1 },
+                duration: 0.2,
+                timing: a.timing.linear(),
+            }),
+        }
+        function Element() {
+            const presence = usePresence(motion)
+            return (
+                <div
+                    ref={presence.ref}
+                    style={{
+                        opacity: motion.present.opacity,
+                        ...presence.style,
+                    }}
+                    data-fade=""
+                />
+            )
+        }
+        function App({ show, clock }: { show: boolean; clock: a.Clock }) {
+            return (
+                <LayoutGroup clock={clock}>
+                    <AnimatePresence initial={false}>
+                        {show && <Element key="same" />}
+                    </AnimatePresence>
+                </LayoutGroup>
+            )
+        }
+        const view = await mount(<App show={true} clock={oldClock.clock} />)
+        const node = () =>
+            view.container.querySelector<HTMLElement>('[data-fade]')
+        try {
+            await view.rerender(<App show={false} clock={oldClock.clock} />)
+            await act(async () => oldClock.frames(5, 16))
+            const element = node()
+            const opacity = Number(element?.style.opacity)
+            expect(opacity).toBeCloseTo(0.6)
+            await view.rerender(<App show={true} clock={newClock.clock} />)
+            expect(node()).toBe(element)
+            expect(Number(element?.style.opacity)).toBe(opacity)
+            await act(async () => oldClock.frames(20, 16))
+            expect(Number(element?.style.opacity)).toBe(opacity)
+            await act(async () => newClock.frames(5, 16))
+            expect(Number(element?.style.opacity)).toBeCloseTo(0.76)
+            await act(async () => newClock.frames(20, 16))
+            expect(Number(element?.style.opacity)).toBe(1)
+        } finally {
+            await view.unmount()
+        }
+    })
+
     it('follows the group clock timeScale: a slowed exit is not cut by maxExit', async () => {
         // 0.2 s of exit at 0.25 takes 50 frames of 16 ms; an unscaled sum
         // would reach maxExit 0.3 at frame 19 and release it mid-fade

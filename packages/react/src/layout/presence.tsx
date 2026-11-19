@@ -1,5 +1,7 @@
 import {
+    type Animatable,
     type AnimationClockInterface,
+    type Clock,
     defaultClock,
     type GroupableRecord,
 } from '@freestylejs/ani-core'
@@ -545,6 +547,39 @@ function presenceClock(
 }
 
 /**
+ * New presence phases join the clock selected by their commit. A departing
+ * timeline or watchdog still unsubscribes from the clock it joined.
+ */
+class PresencePhaseClock implements AnimationClockInterface {
+    private readonly subscriptions = new Map<Animatable, Clock>()
+
+    constructor(public current: Clock) {}
+
+    get reducedMotion(): boolean {
+        return this.current.reducedMotion
+    }
+
+    now(): number {
+        return this.current.now()
+    }
+
+    startDelta(origin: number): number {
+        return this.current.startDelta(origin)
+    }
+
+    subscribe(animatable: Animatable): void {
+        const clock = this.subscriptions.get(animatable) ?? this.current
+        clock.subscribe(animatable)
+        this.subscriptions.set(animatable, clock)
+    }
+
+    unsubscribe(animatable: Animatable): void {
+        this.subscriptions.get(animatable)?.unsubscribe(animatable)
+        this.subscriptions.delete(animatable)
+    }
+}
+
+/**
  * Creates a per-element presence handle bound to the surrounding
  * AnimatePresence. The returned style is undefined at rest; it carries
  * `motion.initial` for the first enter and popLayout positioning during exit.
@@ -567,9 +602,7 @@ export function usePresence<
     const elementRef = useRef<E | null>(null)
     const binding = useRef<{
         element: E
-        clock: AnimationClockInterface
-        motion: PresenceMotion<G>
-        options: PresenceOptions | undefined
+        phaseClock: PresencePhaseClock | null
         handle: PresenceHandle
     } | null>(null)
     const registration = useRef<number | null>(null)
@@ -617,14 +650,20 @@ export function usePresence<
             if (binding.current?.element === element) return
             release()
             const options = optionsRef.current
-            const motion = motionRef.current
-            const clock = presenceClock(options?.clock, groupClockRef.current)
+            const phaseClock =
+                options?.clock === undefined
+                    ? new PresencePhaseClock(
+                          groupClockRef.current ?? defaultClock
+                      )
+                    : null
+            const clock = phaseClock ?? options?.clock ?? defaultClock
             binding.current = {
                 element,
-                clock,
-                motion,
-                options,
-                handle: createPresence(element, motion, { ...options, clock }),
+                phaseClock,
+                handle: createPresence(element, motionRef.current, {
+                    ...options,
+                    clock,
+                }),
             }
             registration.current = current.register(element.ownerDocument)
         },
@@ -659,15 +698,10 @@ export function usePresence<
         // The same phase keeps its clock, including during a group change.
         if (started.current === phase) return
         started.current = phase
-        const clock = presenceClock(bound.options?.clock, groupClockRef.current)
-        if (bound.clock !== clock) {
-            bound.handle.dispose()
-            bound.handle = createPresence(bound.element, bound.motion, {
-                ...bound.options,
-                clock,
-            })
-            bound.clock = clock
-        }
+        // Keep the handle so an interruption carries its drawn value and
+        // velocity across the clock change into the next phase.
+        if (bound.phaseClock)
+            bound.phaseClock.current = groupClockRef.current ?? defaultClock
         const active = bound.handle
         // a settled run of a replaced handle or of an earlier phase is stale
         const live = () =>
