@@ -2,6 +2,7 @@ import { defineConfig } from 'tsup'
 
 const entry = {
     index: 'src/index.ts',
+    adapter: 'src/adapter.ts',
 }
 
 export default defineConfig((options) => [
@@ -9,6 +10,8 @@ export default defineConfig((options) => [
         entry,
         watch: options.watch ? ['src/**/*'] : false,
         clean: true,
+        // one shared chunk per format, so the adapter entry and the root share their modules
+        splitting: true,
         dts: true,
         outDir: 'dist',
         target: 'esnext',
@@ -24,6 +27,7 @@ export default defineConfig((options) => [
         entry,
         watch: options.watch ? ['src/**/*'] : false,
         clean: false,
+        splitting: true,
         dts: false,
         outDir: 'dist/dev',
         target: 'esnext',

@@ -61,6 +61,7 @@ export const PACKAGES: readonly PackedPackage[] = [
             dual('', 'index'),
             dual('/values', 'values'),
             dual('/testing', 'testing'),
+            dual('/adapter', 'adapter'),
         ],
         peers: {},
         dev: true,
@@ -68,7 +69,7 @@ export const PACKAGES: readonly PackedPackage[] = [
     {
         dir: 'layout',
         name: '@freestylejs/ani-layout',
-        entries: [dual('', 'index')],
+        entries: [dual('', 'index'), dual('/adapter', 'adapter')],
         peers: {},
         dev: true,
     },

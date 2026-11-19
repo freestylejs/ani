@@ -148,7 +148,7 @@
     {
         "id": "F-15",
         "kind": "missing-implementation",
-        "detail": "§6.1 and §7.6: the development warning ANI_DEV_LAYOUT_OWNED_WRITE (a non-Ani write of a layout-owned property on a participant with a live track) is specified but not implemented: no code, no row in spec/dev_warnings.json, no errors.mdx anchor, no AniDevWarningCode member.",
+        "detail": "§6.1 and §7.6: the development warning ANI_DEV_LAYOUT_OWNED_WRITE (a foreign write of a reserved property on a participant with a live track, or of the `inert` attribute of a held follower) is specified but not implemented: no code, no row in spec/dev_warnings.json, no errors.mdx anchor, no AniDevWarningCode member.",
         "owner": "P8 phase C (director)",
         "rules": [
             "§6.1-04",
@@ -156,10 +156,11 @@
             "§7.6-02",
             "§7.6-03",
             "§7.6-04",
-            "§7.6-05"
+            "§7.6-05",
+            "§7.6-06"
         ],
         "status": "open",
-        "ruling": "2026-11-19: implement it in the layout development checks (dev/uncaptured.ts observer, the core write ledger), with a true-positive and a false-positive row, a covered-batch row, a held-participant row, a stats-equality row, the dev sentinel and the catalogue row. It is a measured fact, never a heuristic (strategy §1, §3.3)."
+        "ruling": "2026-11-19: implement it in the layout development checks (dev/uncaptured.ts observer, the core write ledger) as two measurements: delivered records (style longhands, the inert attribute) and the read-phase verification of each reserved inline declaration against layout's last write, both consuming the batch before it is dropped as covered. The claim is limited to what is measured: a foreign write that leaves no trace is not reported. Rows: foreign inert removal, covered change at its flush, foreign-then-Ani and Ani-then-foreign in one batch, Ani-only batch, unchanged re-render, held participant, stats equality, dev sentinel. It is a measured fact, never a heuristic (strategy §1, §3.3)."
     },
     {
         "id": "F-16",
@@ -172,19 +173,20 @@
             "§9.6-03",
             "§9.6-04",
             "§9.6-05",
-            "§9.6-06"
+            "§9.6-06",
+            "§9.6-07"
         ],
         "status": "open",
-        "ruling": "2026-11-19: replace both setTimeout sites by one accumulator on the presence's clock (no frame, no expiry; follows timeScale and pause), rename the option, validate it, and convert the browser rows that wait on wall time (the FIN-P7-1 lesson). A row on a manual clock at timeScale 0.25 must show no timeout. Strategy §3.3."
+        "ruling": "2026-11-19: replace both setTimeout sites by one accumulator on the presence's clock (no frame, no expiry; follows timeScale and pause), rename the option, validate it, and convert the browser rows that wait on wall time (the FIN-P7-1 lesson). A row on a manual clock at timeScale 0.25 must show no timeout. Strategy §3.3. One clock rule (§9.6-07): an explicit PresenceOptions.clock, else the enclosing LayoutGroup's clock, else defaultClock, for createPresence, usePresence, AnimatePresence without a group and a usePresenceControl registrant; rows per source under manual frames, timeScale 0.25 and pause."
     },
     {
         "id": "F-17",
         "kind": "missing-implementation",
-        "detail": "§7.1: the entries rule is not implemented: layout exports mergeLayoutMotion, sameLayoutMotion, validateMotion, validateMotionLayers, reconcilePresence, settlePresence, hasDOM, isActiveViewTransition, reducedLayoutMotion and cssEasing from its root entry and `export type *` from types.ts, has no /adapter entry, and no declaration snapshot pins any entry.",
+        "detail": "§7.1: the entries rule is not implemented: layout exports mergeLayoutMotion, sameLayoutMotion, validateMotion, validateMotionLayers, reconcilePresence, settlePresence, hasDOM, isActiveViewTransition, reducedLayoutMotion and cssEasing from its root entry and `export type *` from types.ts, has no /adapter entry, and no declaration snapshot pins any entry. The release rule is shared (core ARCHITECTURE C-10.1): exact declarations (names, kinds, signatures, members), a removed or changed declaration is major, an added one minor, a union that only gains members minor, a removed dev or error code major.",
         "owner": "P8 phase A (helper B)",
         "rules": ["§6.1-05", "§7.1-06", "§7.1-07"],
         "status": "open",
-        "ruling": "2026-11-19: phase A adds the /adapter entry, the explicit export list, unexports the three helpers no entry needs, and commits one declaration snapshot per entry with the changeset classifier (baseline commit first, shrink commit second). Strategy §3.5."
+        "ruling": "2026-11-19: phase A adds the /adapter entry, the explicit export list, unexports the three helpers no entry needs, and commits one declaration snapshot per entry with the changeset classifier (baseline commit first, shrink commit second). Strategy §3.5. The snapshots are read from the packed declarations (scripts/surface.ts, committed in A1)."
     },
     {
         "id": "F-18",
@@ -194,5 +196,14 @@
         "rules": ["§7.1-08"],
         "status": "open",
         "ruling": "2026-11-19: phase A sets the changesets `fixed` group {core, layout, react, vue, svelte, solid}, peers `^3.0.0` (gesture `^1.0.0`, independent), core as a peerDependency of the adapters, and prepares the changesets only; nothing is published (G3). Strategy §3.5."
+    },
+    {
+        "id": "F-19",
+        "kind": "missing-implementation",
+        "detail": "§7.1: the v1 framework scope is a statement only. No recipe page and no smoke test shows layout in Vue, Svelte or Solid (createLayoutGroup from the lifecycle hook, add, update, take, dispose).",
+        "owner": "P8 phase E (helper B)",
+        "rules": ["§7.1-09"],
+        "status": "open",
+        "ruling": "2026-11-19: phase E writes one recipe and one smoke test per framework (mount, add a participant, update with a reorder, dispose) and the layout guide states the scope; no adapter code is added (strategy §3.4, §4)."
     }
 ]

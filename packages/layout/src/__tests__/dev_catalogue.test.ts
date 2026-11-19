@@ -5,7 +5,8 @@
 // triggered once through the real code path, and its row asserts the code
 // string, the registered message text, the subject and the once-per-(code,
 // subject) key. The registry is packages/layout/spec/dev_warnings.json.
-import { devKey, devWarn, timing } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core'
+import { devKey, devWarn } from '@freestylejs/ani-core/adapter'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
     defineCatalogue,

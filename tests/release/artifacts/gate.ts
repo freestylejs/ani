@@ -2,8 +2,10 @@
 // when it passes) so a mutant can be asserted to fail the same check.
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { ENTRIES as SURFACE, valueNames } from '../../../scripts/surface.ts'
 import {
     atLeast,
+    type Entry,
     PACKAGES,
     type PackedPackage,
     ROOT,
@@ -135,6 +137,18 @@ function exportTargets(value: unknown): string[] {
 interface ExportsEntry {
     specifier: string
     cjs: boolean
+    /** The value names the committed surface snapshot lists for this entry. */
+    values: string[] | null
+}
+
+/** The value names of an entry's committed surface snapshot (surface/*.txt), or null. */
+function snapshotValues(pkg: PackedPackage, entry: Entry): string[] | null {
+    const known = SURFACE.find(
+        (e) => e.dir === pkg.dir && e.subpath === entry.subpath
+    )
+    if (!known) return null
+    const path = join(ROOT, known.snapshot)
+    return existsSync(path) ? valueNames(readFileSync(path, 'utf8')) : null
 }
 
 /** import() and require() of every entry, under `bin`, with/without `development`. */
@@ -150,6 +164,7 @@ export function checkExports(
         if (development && !pkg.dev) continue
         for (const entry of pkg.entries) {
             entries.push({
+                values: snapshotValues(pkg, entry),
                 specifier: specifier(pkg, entry),
                 cjs:
                     entry.cjs &&
@@ -238,7 +253,18 @@ export function lint(pkg: PackedPackage, tarball: string): string[] {
         )
     }
     const ignore = pkg.attwIgnore ? ['--ignore-rules', ...pkg.attwIgnore] : []
-    const attw = run(tool('attw'), [tarball, '--format', 'ascii', ...ignore])
+    // Subpath entries (`/layout`, `/values`, `/adapter`) are declared in `exports`
+    // only, so they need `moduleResolution` node16, nodenext or bundler; attw's
+    // node10 resolution cannot see them, and the package says so (README). The
+    // single-entry packages are checked under every resolution.
+    const profile = pkg.entries.length > 1 ? ['--profile', 'node16'] : []
+    const attw = run(tool('attw'), [
+        tarball,
+        '--format',
+        'ascii',
+        ...profile,
+        ...ignore,
+    ])
     if (attw.status !== 0) {
         failures.push(
             `attw ${pkg.name}: ${attw.stdout.trim().split('\n').slice(0, 8).join(' | ')}`

@@ -19,26 +19,6 @@
     "module": "./dist/index.js",
     "types": "./dist/index.d.ts",
     "exports": {
-        "./*": {
-            "development": {
-                "import": {
-                    "types": "./dist/*.d.ts",
-                    "default": "./dist/dev/*.js"
-                },
-                "require": {
-                    "types": "./dist/*.d.cts",
-                    "default": "./dist/dev/*.cjs"
-                }
-            },
-            "import": {
-                "types": "./dist/*.d.ts",
-                "default": "./dist/*.js"
-            },
-            "require": {
-                "types": "./dist/*.d.cts",
-                "default": "./dist/*.cjs"
-            }
-        },
         ".": {
             "development": {
                 "import": {
@@ -58,6 +38,46 @@
                 "types": "./dist/index.d.cts",
                 "default": "./dist/index.cjs"
             }
+        },
+        "./layout": {
+            "development": {
+                "import": {
+                    "types": "./dist/layout.d.ts",
+                    "default": "./dist/dev/layout.js"
+                },
+                "require": {
+                    "types": "./dist/layout.d.cts",
+                    "default": "./dist/dev/layout.cjs"
+                }
+            },
+            "import": {
+                "types": "./dist/layout.d.ts",
+                "default": "./dist/layout.js"
+            },
+            "require": {
+                "types": "./dist/layout.d.cts",
+                "default": "./dist/layout.cjs"
+            }
+        },
+        "./gesture": {
+            "development": {
+                "import": {
+                    "types": "./dist/gesture.d.ts",
+                    "default": "./dist/dev/gesture.js"
+                },
+                "require": {
+                    "types": "./dist/gesture.d.cts",
+                    "default": "./dist/dev/gesture.cjs"
+                }
+            },
+            "import": {
+                "types": "./dist/gesture.d.ts",
+                "default": "./dist/gesture.js"
+            },
+            "require": {
+                "types": "./dist/gesture.d.cts",
+                "default": "./dist/gesture.cjs"
+            }
         }
     },
     "scripts": {
@@ -66,10 +86,8 @@
         "dev": "pnpm build --sourcemap --watch",
         "ts:typecheck": "tsc --noEmit --skipLibCheck"
     },
-    "dependencies": {
-        "@freestylejs/ani-core": "workspace:^"
-    },
     "peerDependencies": {
+        "@freestylejs/ani-core": "^2.0.0",
         "@freestylejs/ani-gesture": "^0.1.0",
         "@freestylejs/ani-layout": "^0.2.0",
         "react": ">=18.0.0",
@@ -87,6 +105,7 @@
         }
     },
     "devDependencies": {
+        "@freestylejs/ani-core": "workspace:^",
         "@freestylejs/ani-gesture": "workspace:^",
         "@freestylejs/ani-layout": "workspace:^",
         "@types/react": "^19.2.2",

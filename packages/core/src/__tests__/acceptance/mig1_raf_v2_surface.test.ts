@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { RunResult } from '~/ani/core'
+import { createTimelineController } from '../../adapter'
 import * as a from '../../index'
 import {
     createClock,
-    createTimelineController,
     isRafTimeline,
     type RafTimeline,
     type RafTimelineConfig,

@@ -6,9 +6,8 @@ import {
     type AniDevWarningCode,
     type Clock,
     defaultClock,
-    devKey,
-    devWarn,
 } from '@freestylejs/ani-core'
+import { devKey, devWarn } from '@freestylejs/ani-core/adapter'
 import { createLayoutDevChecks } from './dev'
 import {
     ANCHOR_PROPERTY,
@@ -2827,11 +2826,11 @@ export function createLayoutGroup(
         // An undrawn moving residual keeps its start velocity below. A retake
         // passes the state it took before the caught landing settled
         const pendingRest =
-            restOrigin !== undefined
-                ? restOrigin
-                : d.origin !== null && !(d.track?.moving ?? false)
-                  ? d.origin
-                  : null
+            restOrigin === undefined
+                ? d.origin !== null && !(d.track?.moving ?? false)
+                    ? d.origin
+                    : null
+                : restOrigin
         const undrawnFromRest = pendingRest !== null
         const moving =
             !undrawnFromRest &&
@@ -3819,7 +3818,9 @@ export function createLayoutGroup(
         // the size continuation is independent of the release origin: plan it
         // now if the presented size differs from A beyond the hold tolerance,
         // or re-aim one that ends elsewhere (5.A R1), so the landing settles
-        if (!hold.size.near(target.w, target.h)) {
+        if (hold.size.near(target.w, target.h)) {
+            hold.size.settleAt(target.w, target.h)
+        } else {
             const continued = hold.size.track
             aimHeldSize(
                 p,
@@ -3831,8 +3832,6 @@ export function createLayoutGroup(
                 reduced,
                 continued ? trackEndTime(continued) - hold.size.elapsed : null
             )
-        } else {
-            hold.size.settleAt(target.w, target.h)
         }
         const size = { w: hold.size.w, h: hold.size.h }
         const before: Box = {

@@ -1,4 +1,5 @@
-import { type Clock, createAniError } from '@freestylejs/ani-core'
+import type { Clock } from '@freestylejs/ani-core'
+import { createAniError } from '@freestylejs/ani-core/adapter'
 import {
     createLayoutGroup,
     type LayoutDriveHandle,
@@ -7,11 +8,13 @@ import {
     type LayoutMotion,
     type LayoutOptions,
     type LayoutReport,
+} from '@freestylejs/ani-layout'
+import {
     mergeLayoutMotion,
     sameLayoutMotion,
     validateMotion,
     validateMotionLayers,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/adapter'
 import { createContext, type Ref, type RefCallback } from 'react'
 import { flushSync } from 'react-dom'
 import { DEV } from './env'

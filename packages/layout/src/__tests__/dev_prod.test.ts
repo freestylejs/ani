@@ -44,7 +44,7 @@ async function runScope(dev: boolean): Promise<void> {
             },
         }
     })
-    const core = await import('@freestylejs/ani-core')
+    const core = await import('@freestylejs/ani-core/adapter')
     const { createManualClock } = await import(
         '../../../core/src/testing/index'
     )

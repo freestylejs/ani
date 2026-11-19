@@ -1,12 +1,8 @@
 // @vitest-environment jsdom
 
 import * as a from '@freestylejs/ani-core'
-import {
-    createClock,
-    createStyleSheet,
-    type RafGroup,
-    rafGroup,
-} from '@freestylejs/ani-core'
+import { createClock, type RafGroup, rafGroup } from '@freestylejs/ani-core'
+import { createStyleSheet } from '@freestylejs/ani-core/adapter'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
     type ComponentPublicInstance,

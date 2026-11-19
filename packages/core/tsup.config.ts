@@ -4,6 +4,7 @@ const entry = {
     index: 'src/index.ts',
     values: 'src/values/index.ts',
     testing: 'src/testing/index.ts',
+    adapter: 'src/adapter.ts',
 }
 
 export default defineConfig((options) => [

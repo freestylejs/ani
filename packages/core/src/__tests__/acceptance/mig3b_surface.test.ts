@@ -41,8 +41,6 @@ const kept = [
     'defaultClock',
     'isRafTimeline',
     'isWaapiTimeline',
-    'createStyleSheet',
-    'createTimelineController',
     'TimingFunction',
 ] as const
 

@@ -4,7 +4,7 @@
 // write ledger, hold exclusion, dedup and the Q-C walks. jsdom has no layout,
 // so the boxes come from an injected reader; real geometry is certified by the
 // browser rows (tests/browser/cases/fp_corpus.ts).
-import { noteOwnedWrite } from '@freestylejs/ani-core'
+import { noteOwnedWrite } from '@freestylejs/ani-core/adapter'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createLayoutDevChecks, type DevIO } from '../dev'
 import { nonTranslating } from '../dev/geometry'

@@ -201,8 +201,11 @@ finished, and the position of an exiting child under `popLayout`. Layout owns `i
 crossfade follower; `isPresent` is for your own inert/disabled states. `usePresenceControl()`
 returns `{ isPresent, safeToRemove }` for an exit you run yourself; it takes no part in a
 crossfade. Its watchdog (`usePresenceControl({ maxExit })`, seconds, default 10, `Infinity`
-disables) runs on the scope's clock, like the presence watchdog of `createPresence`, so it follows
-`timeScale`, pause and a manual clock.
+disables) runs on a clock chosen like the one of every presence consumer: an explicit
+`usePresence(motion, { clock })` option wins, else the enclosing `LayoutGroup`'s clock, else
+`defaultClock` (so `AnimatePresence` without a group and a registrant without an element are
+covered). It follows `timeScale`, pause and a manual clock, and at expiry reports the exit as
+`safeToRemove()` would.
 
 Your own engine on a participant owns `transform`, `filter`, `clip-path` and custom properties;
 layout owns `translate`, `scale`, `border-radius` (radius on) and the opacity of a crossfade pair or

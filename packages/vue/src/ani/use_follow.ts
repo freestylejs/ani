@@ -1,10 +1,10 @@
 import {
-    createStyleSheet,
     type Follower,
     type FollowOptions,
     follow,
     type Resolver,
 } from '@freestylejs/ani-core'
+import { createStyleSheet } from '@freestylejs/ani-core/adapter'
 import {
     type ComputedRef,
     computed,

@@ -23,6 +23,10 @@ Entries: `@freestylejs/ani-layout` is the product API. `@freestylejs/ani-layout/
 helpers a framework adapter needs (motion merge and validation, presence reconciliation); it is not
 application API and is stable only within one release of the version group.
 
+Layout has one framework adapter in v1, the React one. In Vue, Svelte and Solid use the vanilla API
+(`createLayoutGroup` from the component's lifecycle hook); a recipe and a smoke test per framework
+are part of the documentation.
+
 For React, use `@freestylejs/ani-react/layout` (`useLayout`, `LayoutGroup`, `useLayoutGroup`,
 `useLayoutTrigger`, `AnimatePresence`, `usePresence`, `usePresenceControl`, `useLayoutDrive`). See the
 [Layout guide](https://freestyle-ani.vercel.app/en/docs/guides/layout).
@@ -358,9 +362,13 @@ The two compose multiplicatively: CSS applies `translate`, `rotate`, `scale`, th
 your axis-aligned `transform` (translation and scale) sits inside layout's pose and is never
 converted by layout. A rotation, skew or 3D transform snaps the subtree `'unsupported'`, and a
 non-participant ancestor may only translate. There is no call that hands an element between layout
-and an engine: input crosses through `take`, `move`, `release` and `cancel`. In development, a write
-of a layout-owned property that is not Ani's, on a participant with a live track, warns
-`ANI_DEV_LAYOUT_OWNED_WRITE`. The contract is `ARCHITECTURE.md` §6.1 and §7.6.
+and an engine: input crosses through `take`, `move`, `release` and `cancel`. The `opacity` row is a
+reservation: layout writes it only for a crossfade pair and presence writes a presence element's,
+and your engine writes neither. In development, a foreign write of a reserved property on a
+participant with a live track (or of `inert` on a held follower) warns
+`ANI_DEV_LAYOUT_OWNED_WRITE`; it reports what it measures, so a foreign write that Ani's own write
+of the same property overwrote in the same batch leaves nothing to report. The contract is
+`ARCHITECTURE.md` §6.1 and §7.6.
 
 ## Accessibility
 
@@ -379,9 +387,10 @@ of a layout-owned property that is not Ani's, on a participant with a live track
   Layout does not set `inert` in this case, because that would move focus; the author moves it.
 - Reduced motion only shortens or removes the motion; these rules do not change.
 - The drive seam is the direct-manipulation contract (see [Direct manipulation](#direct-manipulation)).
-  The gesture (`@freestylejs/ani-gesture`) owns pointer capture and the velocity contract and offers
-  a keyboard hook; key bindings and announcements are the component's; layout owns the styles and
-  the hold state.
+  The gesture (`@freestylejs/ani-gesture`) owns pointer capture and the velocity contract and does
+  no keyboard handling; the component's own `keydown` handler maps keys to `take`, `move`,
+  `release` and `cancel`, and owns key bindings and announcements; layout owns the styles and the
+  hold state.
 
 ## Runtime and diagnostics
 
@@ -455,7 +464,8 @@ full.
   watchdog; its `disposed` is `true` once `dispose()` ran. The watchdog runs on the presence's clock,
   not on wall time, so it follows `timeScale`, stops with a paused clock and is driven by a manual
   clock. `maxExit` is in seconds: the default is the exit's duration plus 1, or 10 when the exit is
-  endless, and `Infinity` disables it. While it exits, the participants at or inside that element
+  endless, and `Infinity` disables it. The clock is an explicit `clock` option, else the enclosing
+  group's clock, else `defaultClock`. While it exits, the participants at or inside that element
   count as exiting for a `layoutId` handoff and crossfade.
 - `viewTransition(update, { share, types, motion })`, `shareElement(element, id)` and
   `retimeViewTransition(motion, names?)` wrap the browser's View Transitions for discrete swaps

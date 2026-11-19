@@ -8,7 +8,7 @@ Solid primitives for the FreestyleJS animation library. Frames are written to th
 npm install @freestylejs/ani-core @freestylejs/ani-solid
 ```
 
-`solid-js` `>=1.8.0` is a peer dependency.
+`solid-js` `>=1.8.0` is a peer dependency. `@freestylejs/ani-core` is a peer dependency too: install it beside the adapter, as above, so one copy of its clock and warning channel serves the page. `ani-core`, `ani-layout`, `ani-react`, `ani-vue`, `ani-svelte` and `ani-solid` are released together under one version number; `@freestylejs/ani-gesture` is versioned alone. Vue, Svelte and Solid use gesture and layout through their framework-free APIs (`attach`, `createLayoutGroup`); a recipe for each is part of the documentation.
 
 ## Quick start
 

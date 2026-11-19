@@ -1,0 +1,7 @@
+function hasDOM(): boolean
+function mergeLayoutMotion(layers: readonly (LayoutMotion | undefined)[]): LayoutMotion
+function reconcilePresence<T>(previous: readonly PresenceEntry<T>[], next: Iterable<readonly [key: PresenceKey, item: T]>): readonly PresenceEntry<T>[]
+function sameLayoutMotion(a: LayoutMotion | undefined, b: LayoutMotion | undefined): boolean
+function settlePresence<T>(entries: readonly PresenceEntry<T>[], key: PresenceKey, token: number): readonly PresenceEntry<T>[]
+function validateMotion(value: unknown, label?: string | undefined): void
+function validateMotionLayers(layers: readonly (LayoutMotion | undefined)[], engine?: "raf" | "waapi" | undefined): void

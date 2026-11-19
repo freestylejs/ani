@@ -1,43 +1,47 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import * as adapter from '~/adapter'
 import * as core from '~/index'
 import * as a from '~/index'
+import * as testing from '~/testing'
+import * as values from '~/values'
 
-// Names the public API keeps from before the V2 surface. The removed 1.x names
-// are covered by the `mig3b_surface` acceptance test.
-const KEPT_EXPORTS = [
-    'BezierTimingFunction',
-    'DynamicSpringTimingFunction',
-    'LinearTimingFunction',
-    'SpringTimingFunction',
-    'TimingFunction',
-    'compileToKeyframes',
-    'createStates',
-    'createStyleSheet',
-    'normalizeRepeatCount',
-    'rafTimeline',
-    'toIterationCount',
-    'waapiTimeline',
-]
-
-const NAMESPACE = [
-    'ani',
-    'createClock',
-    'createStates',
-    'delay',
-    'loop',
-    'parallel',
-    'physics',
-    'rafTimeline',
-    'sequence',
-    'stagger',
-    'timing',
-    'waapiTimeline',
-]
+/** The value names of a committed surface snapshot (`surface/<name>.txt`, read from the packed declarations). */
+const snapshot = (name: string): string[] => {
+    const text = readFileSync(
+        new URL(`../../../../surface/${name}.txt`, import.meta.url),
+        'utf8'
+    )
+    const names = new Set<string>()
+    for (const match of text.matchAll(/^(?:class|function|const) ([\w$]+)/gm)) {
+        names.add(match[1] as string)
+    }
+    return [...names].sort()
+}
 
 describe('public api surface', () => {
-    it('keeps the exports that are not part of the 1.x removal', () => {
-        expect(Object.keys(core)).toEqual(expect.arrayContaining(KEPT_EXPORTS))
-        expect(Object.keys(a)).toEqual(expect.arrayContaining(NAMESPACE))
+    it('every entry exports exactly the value names of its committed surface snapshot', () => {
+        expect(Object.keys(core).sort()).toEqual(snapshot('core'))
+        expect(Object.keys(values).sort()).toEqual(snapshot('core-values'))
+        expect(Object.keys(testing).sort()).toEqual(snapshot('core-testing'))
+    })
+
+    it('the adapter entry holds what sibling packages need and the root does not export it', () => {
+        expect(Object.keys(adapter).sort()).toEqual([
+            'DEV',
+            'createAniError',
+            'createStyleSheet',
+            'createTimelineController',
+            'devKey',
+            'devWarn',
+            'normalizeRepeatCount',
+            'noteOwnedWrite',
+            'ownedWritesOf',
+            'toIterationCount',
+        ])
+        for (const name of Object.keys(adapter)) {
+            expect(Object.keys(core)).not.toContain(name)
+        }
     })
 
     it('exposes the clock factory', () => {
@@ -45,9 +49,9 @@ describe('public api surface', () => {
         expect(a.createClock).toBe(core.createClock)
     })
 
-    it('exposes the shared binding helpers', () => {
-        expect(typeof core.createTimelineController).toBe('function')
-        expect(typeof core.createStyleSheet).toBe('function')
+    it('exposes the shared binding helpers through the adapter entry', () => {
+        expect(typeof adapter.createTimelineController).toBe('function')
+        expect(typeof adapter.createStyleSheet).toBe('function')
     })
 
     it('createClock returns an independent clock with a size', () => {

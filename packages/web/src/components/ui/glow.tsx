@@ -1,6 +1,6 @@
 'use client'
 
-import * as a from '@freestylejs/ani-core/index'
+import * as a from '@freestylejs/ani-core'
 import type React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { rand } from '@/lib/math/rand'

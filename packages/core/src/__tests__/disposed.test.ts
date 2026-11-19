@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createTimelineController } from '~/adapter'
 import {
     ani,
     createStates,
-    createTimelineController,
     follow,
     rafGroup,
     rafTimeline,

@@ -4,13 +4,13 @@
  */
 import {
     BezierTimingFunction,
-    createAniError,
     LinearTimingFunction,
     type ReducedMotionPolicy,
     SpringTimingFunction,
     type TimingFunction,
     timing,
 } from '@freestylejs/ani-core'
+import { createAniError } from '@freestylejs/ani-core/adapter'
 import { DEV } from './env'
 
 /**

@@ -3,7 +3,7 @@ title: Styles & Building Bindings
 description: How animation values become CSS, and the helpers to write your own framework binding.
 ---
 
-The framework bindings are thin layers over a few core pieces. They are public, so you can use them to integrate Ani with any other UI layer.
+The framework bindings are thin layers over a few core pieces. They live in the `@freestylejs/ani-core/adapter` entry, so you can use them to integrate Ani with any other UI layer; it is the entry for binding authors, not application API, and it is stable within one release of the packages.
 
 ### From values to CSS: `createStyleSheet`
 
@@ -23,7 +23,7 @@ All transform functions are joined in key order into **one** `transform` string.
 > A property such as `x` is **not** a transform shorthand: it is passed through as a style key named `x`. Use `translateX`, or map it with a resolver.
 
 ```typescript
-import { createStyleSheet } from "@freestylejs/ani-core";
+import { createStyleSheet } from "@freestylejs/ani-core/adapter";
 
 const style = createStyleSheet({ translateX: 100, opacity: 0.5 });
 // { transform: 'translateX(100px)', opacity: 0.5 }
@@ -75,6 +75,7 @@ State machines replace their timeline on every transition. `createTimelineContro
 
 ```typescript
 import * as a from "@freestylejs/ani-core";
+import { createTimelineController } from "@freestylejs/ani-core/adapter";
 
 const states = a.createStates({
   initial: "idle",
@@ -82,7 +83,7 @@ const states = a.createStates({
   states: { idle: a.ani({ to: { opacity: 1 }, duration: 0.2 }) },
 });
 
-const controller = a.createTimelineController(() => states.timeline(), {
+const controller = createTimelineController(() => states.timeline(), {
   onPlay: (config) => console.log(config.from), // runs before each forwarded play()
   onReset: () => console.log("reset"), // runs after each forwarded reset()
 });

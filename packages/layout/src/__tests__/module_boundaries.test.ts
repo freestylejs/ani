@@ -91,7 +91,10 @@ export function boundaryViolations(source: string): string[] {
             ) {
                 violations.push(`imports ${entry.from}, not a pure module`)
             }
-        } else if (entry.from === '@freestylejs/ani-core') {
+        } else if (
+            entry.from === '@freestylejs/ani-core' ||
+            entry.from === '@freestylejs/ani-core/adapter'
+        ) {
             for (const name of entry.names) {
                 if (!CORE_ALLOWED.has(name))
                     violations.push(

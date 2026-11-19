@@ -36,10 +36,12 @@ test('every public entry of every published package has a snapshot', () => {
     const entries = ENTRIES.map((e) => `${e.dir}${e.subpath}`).sort()
     assert.deepEqual(entries, [
         'core',
+        'core/adapter',
         'core/testing',
         'core/values',
         'gesture',
         'layout',
+        'layout/adapter',
         'react',
         'react/gesture',
         'react/layout',

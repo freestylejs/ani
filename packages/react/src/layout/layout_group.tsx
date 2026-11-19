@@ -1,4 +1,4 @@
-import { devKey, devWarn } from '@freestylejs/ani-core'
+import { devKey, devWarn } from '@freestylejs/ani-core/adapter'
 import type { LayoutGroupOptions } from '@freestylejs/ani-layout'
 import {
     createElement,

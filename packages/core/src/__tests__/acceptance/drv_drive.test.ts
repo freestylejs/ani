@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { RunResult } from '~/ani/core'
+import { createTimelineController } from '../../adapter'
 import * as a from '../../index'
 import {
-    createTimelineController,
     type RafTimeline,
     type RafTimelineConfig,
     rafTimeline,

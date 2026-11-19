@@ -4,7 +4,7 @@
  * and topology/lifecycle decisions; feature.ts owns isolated capability probes.
  */
 
-import { noteOwnedWrite } from '@freestylejs/ani-core'
+import { noteOwnedWrite } from '@freestylejs/ani-core/adapter'
 import { DEV } from './env'
 import { layoutFault } from './fault'
 import type { Box } from './geometry'

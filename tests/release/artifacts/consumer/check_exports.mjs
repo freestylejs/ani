@@ -1,7 +1,7 @@
 // Runs inside the temp consumer, under the Node being qualified: imports and
 // requires every public entry of the packed packages, and compares them.
 //   node [--conditions=development] check_exports.mjs '<entries json>'
-// An entry: { specifier, esm: true, cjs: boolean }. `cjs: false` marks an
+// An entry: { specifier, cjs: boolean, values: string[] | null }. `cjs: false` marks an
 // ESM-only entry, which a require must not be asked to load.
 import { createRequire } from 'node:module'
 
@@ -23,6 +23,18 @@ for (const entry of entries) {
         const esmNames = names(esm)
         if (esmNames.length === 0)
             failures.push(`${specifier}: import has no exports`)
+        // the packed entry exports exactly the value names of its committed
+        // surface snapshot (scripts/surface.ts): the snapshot is what ships
+        if (Array.isArray(entry.values)) {
+            const expected = [...entry.values].sort()
+            const missing = expected.filter((n) => !esmNames.includes(n))
+            const extra = esmNames.filter((n) => !expected.includes(n))
+            if (missing.length || extra.length) {
+                failures.push(
+                    `${specifier}: the packed exports differ from surface snapshot (only in the snapshot: ${missing.join(',') || '-'}; only packed: ${extra.join(',') || '-'})`
+                )
+            }
+        }
         let esmPath = null
         if (typeof import.meta.resolve === 'function') {
             try {

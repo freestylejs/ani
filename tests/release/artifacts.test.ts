@@ -289,7 +289,7 @@ test("mutant: a stripped 'use client' fails F-09", () => {
 test('mutant: a workspace range and a leaked src file fail the tarball check', () => {
     const broken = mutateTarball(tarballs.react as string, (dir) => {
         edit(join(dir, 'package.json'), (m) => {
-            m.dependencies['@freestylejs/ani-core'] = 'workspace:^'
+            m.peerDependencies['@freestylejs/ani-core'] = 'workspace:^'
         })
         writeFileSync(join(dir, 'leak.ts'), 'export {}\n')
     })

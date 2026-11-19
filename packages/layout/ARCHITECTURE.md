@@ -136,7 +136,8 @@ is blocked) is not promised for layout; it exists only as the optional WAAPI eng
 | P1 | The presence exit watchdog is an `Animatable` accumulator on the group's clock; `maxExitMs` becomes `maxExit` (seconds); no wall `setTimeout` remains in layout or its React binding | §9.6 |
 | P2 | The ownership of one element between layout and an engine is a public statement: layout-owned and engine-owned properties, multiplicative composition, one measured diagnostic, one browser row (X-COMPOSE), no bridge API | §6.1, §7.6 |
 | P3 | `@freestylejs/ani-layout/adapter` carries the adapter-only helpers; the root entry exports an explicit list of values and types (no `export type *`) | §7.1, §7.4 |
-| P4 | Release shape: core, layout, react, vue, svelte and solid move together (one version group, first lockstep release 3.0.0); gesture is independent (1.0.0); peers `^3.0.0` and `^1.0.0`; the declaration snapshot of each entry pins the surface | §7.1 |
+| P4 | Release shape: core, layout, react, vue, svelte and solid move together (one version group, first lockstep release 3.0.0); gesture is independent (1.0.0); peers `^3.0.0` and `^1.0.0`; the declaration snapshot of each entry pins the surface under the one shared release rule of core `ARCHITECTURE.md` C-10.1 | §7.1 |
+| P6 | v1 framework scope: layout has a React adapter only; Vue, Svelte and Solid use the vanilla API through a recipe and one smoke test each | §7.1 |
 | P5 | `physics.decay` leaves core (gesture `project` is the one projection) | §7.4 |
 
 ## 3. Model
@@ -1090,9 +1091,12 @@ An engine is any code that writes styles of an element every frame (a follower, 
 renderer). It shares an element with layout only by the split below, which restates the table of
 §6 for its author.
 
-- **Layout-owned on a participant:** `translate`, `scale`, `border-radius` while `radius` is on,
-  `overflow-anchor` under the S2 fallback, `inert` on an exiting crossfade follower, and `opacity`
-  of a crossfade pair or of an element under presence. An engine never writes these on a participant.
+- **Reserved from engines on a participant:** `translate`, `scale`, `border-radius` while `radius`
+  is on, `overflow-anchor` under the S2 fallback, the `inert` attribute on an exiting crossfade
+  follower, and `opacity` of a crossfade pair or of an element under presence. Reservation is not
+  write authority, which the table of §6 assigns per property: layout writes `opacity` only for a
+  crossfade pair (§5.8), presence writes the `opacity` of a presence element, and an engine never
+  writes any of them on a participant.
 - **Engine-owned:** `transform`, the `opacity` of an element that is neither under presence nor in a
   crossfade pair, `filter`, `clip-path`, custom properties and every property the table of §6 does
   not list. Layout never writes them.
@@ -1103,7 +1107,8 @@ renderer). It shares an element with layout only by the split below, which resta
   snaps the subtree `'unsupported'` (§4.2), and a non-participant ancestor of a participant may only
   translate.
 - **One measured diagnostic.** A write of a layout-owned property that is not Ani's, on a
-  participant with a live track, warns `ANI_DEV_LAYOUT_OWNED_WRITE` (§7.6).
+  participant with a live track, warns `ANI_DEV_LAYOUT_OWNED_WRITE`, and so does a foreign change
+  of the `inert` attribute of a follower that layout holds (§7.6).
 - **No bridge.** Layout has no call that hands an element to an engine or an engine to layout. Input
   crosses the seam through `take`, `move`, `release` and `cancel` (§5.10); otherwise layout and an
   engine meet on one element only through this split.
@@ -1212,14 +1217,23 @@ function sameLayoutMotion(a: LayoutMotion | undefined, b: LayoutMotion | undefin
   not: `mergeLayoutMotion`, `sameLayoutMotion`, `validateMotion`, `validateMotionLayers`,
   `reconcilePresence`, `settlePresence` and `hasDOM`. A helper that no entry needs
   (`isActiveViewTransition`, `reducedLayoutMotion`, `cssEasing`) is not exported.
-- **The surface is pinned.** The declaration snapshot of each entry, built from the packed
-  declarations, is the list of public names. A change to a snapshot needs a changeset whose bump is
-  at least the change classified as removed or changed (major) or added (minor). The package
-  manifest has explicit `exports` and no `"./*"` pattern; `ani-core` is a peer dependency.
+- **The surface is pinned.** The declaration snapshot of each entry is built from the packed
+  declarations and lists every exported name with its kind, signature, class members and type
+  declaration; a list of names alone is not a snapshot. The release rule is shared by every
+  package and stated in core `ARCHITECTURE.md` C-10.1: a removed or changed declaration is major,
+  an added one minor (a union that only gains members is minor), and a removed or renamed
+  development or error code is major. A change needs a changeset that names the package, or a
+  package of its fixed group, at least at that bump. The package manifest has explicit `exports`
+  and no `"./*"` pattern; `ani-core` is a peer dependency; the packed-artifact gate runs attw and
+  publint on every tarball.
 - **One version group.** `ani-core`, `ani-layout`, `ani-react`, `ani-vue`, `ani-svelte` and
   `ani-solid` are released together under one version number, so the `/adapter` entries of
   `ani-core` and `ani-layout` are stable only within one release of the group. `ani-gesture`
   imports none of them and is versioned alone.
+- **Frameworks.** In v1 layout has one adapter, `@freestylejs/ani-react/layout`. Vue, Svelte and
+  Solid have no layout adapter and no layout entry: they use `createLayoutGroup` with `add`,
+  `set`, `update` and `take` from their lifecycle hooks, shown by one recipe and checked by one
+  smoke test each (phase E). An adapter for them is additive and is not part of v1.
 
 ### 7.2 Runtime and diagnostics
 
@@ -1300,7 +1314,7 @@ useLayoutTrigger(): void             // capture in render + flush in a layout ef
 useLayoutDrive(): LayoutDrive        // a dispatcher (below)
 <AnimatePresence initial? mode?: 'sync' | 'popLayout' | 'wait' custom? onExitComplete?>
 usePresence(motion, options?): { ref, style, isPresent, custom }
-usePresenceControl(options?: { maxExit?: number }): { isPresent, safeToRemove }   // §9.6
+usePresenceControl(options?: { maxExit?: number }): { isPresent, safeToRemove }   // §9.6, clock by its one-clock rule
 ```
 
 - A participant with no `LayoutGroup` joins an implicit root scope: one per `(clock, document)`
@@ -1508,21 +1522,35 @@ they observe and read nothing and production read counts stay exact.
 
 ### 7.6 The owned-write check
 
-`ANI_DEV_LAYOUT_OWNED_WRITE` joins the catalogue of §7.5. It is printed when the observer of §7.5
-delivers a `style` mutation of a participant that has a live track (running or held) whose changed
-longhands include a layout-owned property of §6.1 and that the write ledger of §7.5 does not
-account for. The subject is the participant: one warning per participant.
+`ANI_DEV_LAYOUT_OWNED_WRITE` joins the catalogue of §7.5. It is printed once per participant when
+layout measures a foreign write: an inline `translate`, `scale`, `border-radius` (while `radius` is
+on) or `opacity` (of a crossfade pair or an element under presence) of a participant with a live
+track (running or held), or the `inert` attribute of a crossfade follower that layout holds, that
+differs from what layout wrote and that Ani did not write. The subject is the participant. The
+claim is limited to what is measured: a foreign write that leaves no trace when layout looks is
+not reported, because nothing remains to measure.
 
-- **A measured fact.** The check fires on an observed change of a longhand that layout owns at
-  that moment, after the same subtraction of Ani's own writes as the uncaptured-change check. It
-  guesses nothing: a re-render that writes an unchanged declaration produces no changed longhand
-  and no warning.
-- **Independent of coverage.** It runs on every delivered batch, whether or not a capture is open,
-  because a covered batch can still contain a write that layout owns.
-- **Held elements are included.** A hold owns the drawn origin (§5.10), and a foreign write of an
-  owned property is the same fault.
-- **Cost.** The check reads nothing and counts nothing in `stats`. Production builds never
-  construct it (`DEV` is false).
+- **Two measurements, no guess.** (1) *Records.* Each delivered `style` record of the participant
+  names the longhands that changed between its `oldValue` and the element's inline style; each
+  `inert` attribute record names the attribute; a reserved property that is not in the write
+  ledger of §7.5 is a foreign write. (2) *Verification.* At every capture and flush read phase,
+  for each participant with a live track, layout compares the inline declaration of each reserved
+  property (value and priority) with the one it last wrote, and the `inert` attribute of a held
+  follower with the value it saved or set. A difference is a foreign write. (2) needs no ledger,
+  so it also finds a foreign write that the property-level ledger of (1) would hide because Ani
+  wrote the same property in the same batch, as long as the foreign value is still there.
+- **Covered records are evaluated first.** Both measurements consume the delivered batch of each
+  read phase before the uncaptured-change check of §7.5 drops it as covered by a capture, so a
+  foreign write made between a capture and its flush is reported at that flush.
+- **Cases.** A foreign `inert` removal on a held follower warns at the next delivery or read
+  phase. A covered style change followed by the flush of the same task warns at that flush. A
+  batch with a foreign write and then an Ani write of the same property leaves no trace and does
+  not warn; an Ani write and then a foreign write leaves a differing declaration and warns. A
+  batch of Ani's own writes, or a re-render that writes an unchanged declaration, never warns.
+- **Held elements are included.** A hold owns the drawn origin (§5.10), and a foreign write of a
+  reserved property is the same fault.
+- **Cost.** The check reads inline declarations and attributes only, never layout, and counts
+  nothing in `stats`. Production builds never construct it (`DEV` is false).
 
 ## 8. Accessibility contract
 
@@ -1659,7 +1687,7 @@ interface PresenceOptions {
 ```
 
 - **An accumulator on the clock.** The watchdog is one `Animatable` subscribed to the presence's
-  clock (under React, the scope's clock) only while it is armed. It adds each frame's `dt` in
+  clock (the clock the one-clock rule below selects) only while it is armed. It adds each frame's `dt` in
   seconds and fires when the sum reaches `maxExit`. It follows the clock's `timeScale`, stands still
   with a paused clock and is driven by a manual clock's frames. Layout and its React binding use no
   wall-clock timer (`setTimeout`) for it.
@@ -1674,7 +1702,13 @@ interface PresenceOptions {
 - **No frames, no expiry.** A clock that delivers no frames advances neither the exit nor the
   watchdog, and a hidden document suspends both together under the clock's lag rule.
 - **React.** `usePresenceControl({ maxExit })` (a registrant that has no presence handle, default
-  10 s) follows the same rule on its scope's clock.
+  10 s) follows the same rule on the clock that the one-clock rule below selects.
+- **One clock.** Every presence consumer selects its watchdog clock by one rule: an explicit
+  `PresenceOptions.clock` (`createPresence`, `usePresence(motion, { clock })`) wins; otherwise the
+  clock of the enclosing `LayoutGroup`'s scope; otherwise `defaultClock`. It holds for
+  `AnimatePresence` without a `LayoutGroup` and for a `usePresenceControl` registrant with no
+  element. At expiry a registrant that has no presence machine reports its exit exactly as its
+  `safeToRemove()` does.
 
 ## 10. WAAPI engine (`engine: 'waapi'`)
 

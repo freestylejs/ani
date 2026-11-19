@@ -82,6 +82,12 @@ export default defineConfig({
         alias: {
             // Binding tests run against core *source*, so they never depend on a
             // stale/missing git-ignored `core/dist` (no build-order coupling).
+            '@freestylejs/ani-core/adapter': fileURLToPath(
+                new URL('./packages/core/src/adapter.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-layout/adapter': fileURLToPath(
+                new URL('./packages/layout/src/adapter.ts', import.meta.url)
+            ),
             '@freestylejs/ani-core': fileURLToPath(
                 new URL('./packages/core/src/index.ts', import.meta.url)
             ),

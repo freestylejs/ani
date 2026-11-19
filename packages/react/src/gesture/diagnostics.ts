@@ -1,4 +1,5 @@
-import { type AniDevWarningCode, devKey, devWarn } from '@freestylejs/ani-core'
+import type { AniDevWarningCode } from '@freestylejs/ani-core'
+import { devKey, devWarn } from '@freestylejs/ani-core/adapter'
 import { PointerTracker } from '@freestylejs/ani-gesture'
 import { DEV } from '../layout/env'
 

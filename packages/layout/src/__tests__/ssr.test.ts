@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import * as adapter from '../adapter'
 import * as layout from '../index'
 
 describe('layout package without DOM', () => {
     it('imports and exposes the public surface in Node', () => {
         expect(typeof layout.createPresence).toBe('function')
-        expect(typeof layout.reconcilePresence).toBe('function')
-        expect(typeof layout.settlePresence).toBe('function')
-        expect(layout.hasDOM()).toBe(false)
+        expect(typeof adapter.reconcilePresence).toBe('function')
+        expect(typeof adapter.settlePresence).toBe('function')
+        expect(adapter.hasDOM()).toBe(false)
         expect(layout.supportsViewTransition()).toBe(false)
     })
 

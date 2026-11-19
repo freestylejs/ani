@@ -21,27 +21,112 @@ const manifest = async (name: string): Promise<Manifest> =>
         )
     ) as Manifest
 
-// This is the ABI boundary, not a requirement to remove valid core timing APIs.
-// The new adapter cannot mount against the old symbol-only layout release.
-test('the native-layout release pair excludes the symbol-only layout ABI', async () => {
-    const [layout, react] = await Promise.all([
-        manifest('layout'),
-        manifest('react'),
-    ])
-    assert.equal(layout.version, '0.2.0')
-    assert.equal(layout.peerDependencies?.['@freestylejs/ani-core'], '^2.0.0')
-    assert.equal(react.version, '2.0.0')
-    assert.equal(react.peerDependencies?.['@freestylejs/ani-layout'], '^0.2.0')
-    assert.equal(
-        react.peerDependenciesMeta?.['@freestylejs/ani-layout']?.optional,
-        true,
-        'the base React entry must still work without the layout entry'
+const GROUP = [
+    '@freestylejs/ani-core',
+    '@freestylejs/ani-layout',
+    '@freestylejs/ani-react',
+    '@freestylejs/ani-solid',
+    '@freestylejs/ani-svelte',
+    '@freestylejs/ani-vue',
+]
+const DIRS = ['core', 'layout', 'react', 'solid', 'svelte', 'vue']
+
+// The release shape (strategy §3.5, core ARCHITECTURE C-10.1): one fixed group
+// released under one version number, gesture alone, every peer range the caret of
+// the peered package's current version (changesets keeps it so at `version`).
+test('core, layout, react, vue, svelte and solid are one fixed group; gesture is outside it', async () => {
+    const config = JSON.parse(
+        await readFile(
+            new URL('../../.changeset/config.json', import.meta.url),
+            'utf8'
+        )
+    ) as { fixed: string[][] }
+    assert.equal(config.fixed.length, 1)
+    assert.deepEqual([...(config.fixed[0] ?? [])].sort(), GROUP)
+    const gesture = await manifest('gesture')
+    assert.ok(!GROUP.includes(gesture.name))
+    for (const field of ['dependencies', 'peerDependencies'] as const) {
+        assert.deepEqual(
+            Object.keys(gesture[field] ?? {}).filter((n) =>
+                n.startsWith('@freestylejs/')
+            ),
+            [],
+            `gesture imports no other Ani package (${field})`
+        )
+    }
+})
+
+test('every Ani peer range is the caret of the peered package version', async () => {
+    const all = await Promise.all(
+        [...DIRS, 'gesture'].map(async (dir) => manifest(dir))
     )
+    const version = new Map(all.map((m) => [m.name, m.version]))
+    for (const m of all) {
+        for (const [name, range] of Object.entries(m.peerDependencies ?? {})) {
+            if (!name.startsWith('@freestylejs/')) continue
+            assert.equal(
+                range,
+                `^${version.get(name)}`,
+                `${m.name} peers ${name} at ${range}`
+            )
+        }
+    }
+})
+
+test('core is a peer dependency of layout and of every adapter, never a dependency', async () => {
+    for (const dir of ['layout', 'react', 'vue', 'svelte', 'solid']) {
+        const m = (await manifest(dir)) as Manifest & {
+            devDependencies?: Record<string, string>
+        }
+        assert.ok(
+            m.peerDependencies?.['@freestylejs/ani-core'],
+            `${m.name} must peer core`
+        )
+        assert.equal(
+            m.dependencies?.['@freestylejs/ani-core'],
+            undefined,
+            `${m.name} must not depend on core`
+        )
+        assert.equal(
+            m.devDependencies?.['@freestylejs/ani-core'],
+            'workspace:^',
+            `${m.name} develops against the workspace core`
+        )
+    }
+    const react = await manifest('react')
+    for (const optional of [
+        '@freestylejs/ani-layout',
+        '@freestylejs/ani-gesture',
+    ]) {
+        assert.equal(
+            react.peerDependenciesMeta?.[optional]?.optional,
+            true,
+            'the base React entry must still work without the layout and gesture entries'
+        )
+    }
+})
+
+// Explicit entries: no `"./*"`, and the subpaths a package exports are exactly
+// the entries of its surface snapshots (scripts/surface.ts).
+test('every published manifest has explicit exports that match the surface snapshots', async () => {
+    const { ENTRIES } = await import('../../scripts/surface.ts')
+    for (const dir of [...DIRS, 'gesture']) {
+        const exported = Object.keys(
+            ((await manifest(dir)) as unknown as { exports: object }).exports
+        ).sort()
+        const wanted = ENTRIES.filter((e) => e.dir === dir)
+            .map((e) => (e.subpath === '' ? '.' : `.${e.subpath}`))
+            .sort()
+        assert.deepEqual(exported, wanted, `${dir} exports`)
+        assert.ok(
+            !exported.some((key) => key.includes('*')),
+            `${dir} has a pattern export`
+        )
+    }
 })
 
 test('the release carries immutable core inputs and the showcase installs its layout peer', async () => {
-    const [core, web] = await Promise.all([manifest('core'), manifest('web')])
-    assert.equal(core.version, '2.0.0')
+    const web = await manifest('web')
     assert.equal(web.dependencies?.['@freestylejs/ani-layout'], 'workspace:^')
 })
 
@@ -52,8 +137,12 @@ for (const exactOptionalPropertyTypes of [false, true]) {
         const roots = [
             'core/dist/index.d.ts',
             'core/dist/index.d.cts',
+            'core/dist/adapter.d.ts',
+            'core/dist/adapter.d.cts',
             'layout/dist/index.d.ts',
             'layout/dist/index.d.cts',
+            'layout/dist/adapter.d.ts',
+            'layout/dist/adapter.d.cts',
             'react/dist/layout.d.ts',
             'react/dist/layout.d.cts',
         ].map((path) =>

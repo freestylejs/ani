@@ -3,10 +3,10 @@
 import * as a from '@freestylejs/ani-core'
 import {
     createClock,
-    createStyleSheet,
     type RafTimeline,
     rafTimeline,
 } from '@freestylejs/ani-core'
+import { createStyleSheet } from '@freestylejs/ani-core/adapter'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
     type ComponentPublicInstance,

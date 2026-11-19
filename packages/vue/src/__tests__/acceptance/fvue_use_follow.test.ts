@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { createClock, createStyleSheet } from '@freestylejs/ani-core'
+import { createClock } from '@freestylejs/ani-core'
+import { createStyleSheet } from '@freestylejs/ani-core/adapter'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, defineComponent, h, nextTick } from 'vue'
 import { createManualClockWith } from '../../../../core/src/__tests__/integration/harness'

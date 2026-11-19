@@ -1,9 +1,9 @@
+import type { GroupableRecord } from '@freestylejs/ani-core'
 import {
     createStyleSheet,
     devKey,
     devWarn,
-    type GroupableRecord,
-} from '@freestylejs/ani-core'
+} from '@freestylejs/ani-core/adapter'
 import {
     createPresence,
     type PresenceEntry,
@@ -11,9 +11,11 @@ import {
     type PresenceKey,
     type PresenceMotion,
     type PresenceOptions,
+} from '@freestylejs/ani-layout'
+import {
     reconcilePresence,
     settlePresence,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/adapter'
 import {
     type CSSProperties,
     Fragment,

@@ -1,9 +1,5 @@
-import {
-    createAniError,
-    DEV,
-    type Groupable,
-    type RafGroup,
-} from '@freestylejs/ani-core'
+import type { Groupable, RafGroup } from '@freestylejs/ani-core'
+import { createAniError, DEV } from '@freestylejs/ani-core/adapter'
 import {
     type ComputedRef,
     computed,

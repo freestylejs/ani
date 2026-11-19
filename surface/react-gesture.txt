@@ -1,24 +1,19 @@
 type CancelReason = 'browser' | 'lost-capture' | 'blur' | 'unmount' | 'input' | 'handler' | 'owner' | 'arbitration';
 type FailReason = 'lifted' | 'axis' | 'slop' | 'timeout' | 'pointers' | 'arbitration' | 'browser' | 'blur' | 'unmount' | 'input' | 'handler' | 'owner';
 interface GestureEvent { readonly point: Point; readonly press: Point; readonly translation: Point; readonly startTranslation: Point; readonly velocity: Velocity; readonly pointerType: PointerKind; readonly pointers: number; readonly target: Element; readonly time: number; }
-class LongPress
-  constructor(options?: LongPressOptions);
+type LongPress = LongPress;
 interface LongPressOptions extends RecognizerOptions<GestureEvent> { duration?: number; allowableMovement?: number; track?: boolean; clock?: Clock; native?: 'suppress' | 'keep'; }
-class Pan
-  constructor(options?: PanOptions);
+type Pan = Pan;
 interface PanOptions extends RecognizerOptions<GestureEvent> { axis?: 'x' | 'y' | null; slop?: Slop; maxPointers?: number; }
-class Pinch
-  constructor(options?: PinchOptions);
+type Pinch = Pinch;
 interface PinchEvent extends GestureEvent { readonly scale: number; readonly startScale: number; readonly scaleVelocity: number; readonly focal: Point; }
 interface PinchOptions extends RecognizerOptions<PinchEvent> { slop?: number; }
 interface Point { readonly x: number; readonly y: number; }
 type PointerKind = 'touch' | 'pen' | 'mouse';
-class Rotation
-  constructor(options?: RotationOptions);
+type Rotation = Rotation;
 interface RotationEvent extends GestureEvent { readonly rotation: number; readonly startRotation: number; readonly rotationVelocity: number; readonly focal: Point; }
 interface RotationOptions extends RecognizerOptions<RotationEvent> { slop?: number; }
-class Tap
-  constructor(options?: TapOptions);
+type Tap = Tap;
 interface TapOptions extends RecognizerOptions<GestureEvent> { taps?: number; slop?: number; maxDuration?: number; interval?: number; clock?: Clock; onRecognize?(event: GestureEvent): void; }
 function useLongPress(options?: LongPressOptions | undefined): LongPress
 function usePan(options?: PanOptions | undefined): Pan

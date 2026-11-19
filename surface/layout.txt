@@ -1,8 +1,5 @@
 function createLayoutGroup(options?: LayoutGroupOptions | undefined): LayoutGroup
 function createPresence<G extends GroupableRecord>(element: HTMLElement, motion: PresenceMotion<G>, options?: PresenceOptions | undefined): PresenceHandle
-function cssEasing(timingFunction: TimingFunction): string
-function hasDOM(): boolean
-function isActiveViewTransition(): boolean
 interface LayoutAnchor { readonly x: number; readonly y: number; }
 interface LayoutDiagnostic { readonly version: 1; readonly code: LayoutDiagnosticCode; readonly scope: number; readonly run: number | null; readonly engine: 'raf' | 'waapi'; readonly action: LayoutDiagnosticAction; readonly element?: HTMLElement; readonly reason?: SnapReason; readonly metrics: LayoutDiagnosticMetrics; readonly error?: unknown; }
 type LayoutDiagnosticAction = 'none' | 'snap' | 'enter' | 'finish' | 'abort';
@@ -23,24 +20,17 @@ const layoutRuntime: LayoutRuntime
 interface LayoutRuntime { readonly mode: 'animate' | 'snap'; setMode(mode: 'animate' | 'snap'): void; onDiagnostic(listener: (event: LayoutDiagnostic) => void): () => void; }
 interface LayoutStats { readonly captures: number; readonly reads: number; readonly rects: number; readonly offsets: number; readonly styles: number; readonly layoutOffsets: number; readonly probes: number; readonly parents: number; readonly tracks: number; readonly holds: number; readonly lastMovers: number; }
 type LayoutStatus = 'failed' | 'disposed' | 'disabled' | 'capped' | 'interrupted' | 'ended' | 'reduced' | 'stale' | 'no-change';
-function mergeLayoutMotion(layers: readonly (LayoutMotion | undefined)[]): LayoutMotion
 interface PresenceEntry<T> { readonly key: PresenceKey; readonly item: T; readonly present: boolean; readonly token: number; }
 type PresenceExitResult = 'exited' | 'timeout' | 'interrupted' | 'disposed';
 interface PresenceHandle { readonly phase: 'present' | 'entering' | 'exiting' | 'exited'; enter(): Promise<RunResult>; exit(): Promise<PresenceExitResult>; dispose(): void; readonly disposed: boolean; }
 type PresenceKey = string | number;
 interface PresenceMotion<G extends GroupableRecord> { readonly present: G; readonly exit: AnimationNode<G>; readonly enter?: AnimationNode<G>; readonly initial?: G; }
 interface PresenceOptions { readonly clock?: AnimationClockInterface; readonly reducedMotion?: ReducedMotionPolicy; readonly resolver?: Resolver<Record<string, number>>; readonly maxExitMs?: number; }
-function reconcilePresence<T>(previous: readonly PresenceEntry<T>[], next: Iterable<readonly [key: PresenceKey, item: T]>): readonly PresenceEntry<T>[]
-function reducedLayoutMotion(clock: { readonly reducedMotion?: boolean | undefined; } | undefined, policy: ReducedMotionPolicy | undefined): ReducedLayoutMotion
 function retimeViewTransition(motion: ViewTransitionMotion, names?: readonly string[] | undefined): number
-function sameLayoutMotion(a: LayoutMotion | undefined, b: LayoutMotion | undefined): boolean
-function settlePresence<T>(entries: readonly PresenceEntry<T>[], key: PresenceKey, token: number): readonly PresenceEntry<T>[]
 function shareElement(element: HTMLElement, id: string): () => void
 type SnapReason = 'culled' | 'capped' | 'unsupported' | 'stale' | 'reduced' | 'disabled' | 'failed';
 function supportsLinearEasing(): boolean
 function supportsViewTransition(): boolean
-function validateMotion(value: unknown, label?: string | undefined): void
-function validateMotionLayers(layers: readonly (LayoutMotion | undefined)[], engine?: "raf" | "waapi" | undefined): void
 function viewTransition(update: () => void | Promise<void>, options?: ViewTransitionOptions | undefined): Promise<ViewTransitionResult>
 type ViewTransitionMotion = Pick<LayoutTimingMotion, 'type' | 'duration' | 'timing'>;
 interface ViewTransitionOptions { readonly share?: Iterable<string>; readonly types?: readonly string[]; readonly motion?: ViewTransitionMotion; readonly reducedMotion?: ReducedMotionPolicy; readonly clock?: Pick<Clock, 'reducedMotion'>; }

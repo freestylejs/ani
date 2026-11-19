@@ -3120,7 +3120,7 @@
     {
         "id": "§6.1-01",
         "section": "6.1",
-        "quote": "**Layout-owned on a participant:** `translate`, `scale`, `border-radius` while `radius` is on,",
+        "quote": "**Reserved from engines on a participant:** `translate`, `scale`, `border-radius` while `radius`",
         "rows": [
             {
                 "browser": "layout_ops:ONE_WRITER"
@@ -3262,7 +3262,7 @@
     {
         "id": "§7.1-07",
         "section": "7.1",
-        "quote": "**The surface is pinned.** The declaration snapshot of each entry, built from the packed",
+        "quote": "**The surface is pinned.** The declaration snapshot of each entry is built from the packed",
         "rows": [],
         "note": "finding F-17: snapshots, the changeset classifier and explicit exports are phase A"
     },
@@ -3272,6 +3272,13 @@
         "quote": "**One version group.** `ani-core`, `ani-layout`, `ani-react`, `ani-vue`, `ani-svelte` and",
         "rows": [],
         "note": "finding F-18: the changesets fixed group and the peer ranges are phase A"
+    },
+    {
+        "id": "§7.1-09",
+        "section": "7.1",
+        "quote": "**Frameworks.** In v1 layout has one adapter, `@freestylejs/ani-react/layout`. Vue, Svelte and",
+        "rows": [],
+        "note": "finding F-19: the vanilla recipe and the smoke test per framework are phase E"
     },
     {
         "id": "§7.2-01",
@@ -4290,35 +4297,42 @@
     {
         "id": "§7.6-01",
         "section": "7.6",
-        "quote": "`ANI_DEV_LAYOUT_OWNED_WRITE` joins the catalogue of §7.5. It is printed when the observer of §7.5",
+        "quote": "`ANI_DEV_LAYOUT_OWNED_WRITE` joins the catalogue of §7.5. It is printed once per participant when",
         "rows": [],
-        "note": "finding F-15: the owned-write check is not implemented yet"
+        "note": "finding F-15: the owned-write check is not implemented yet; its claim is limited to what is measured"
     },
     {
         "id": "§7.6-02",
         "section": "7.6",
-        "quote": "**A measured fact.** The check fires on an observed change of a longhand that layout owns at",
+        "quote": "**Two measurements, no guess.** (1) *Records.* Each delivered `style` record of the participant",
         "rows": [],
-        "note": "finding F-15: needs a true-positive and a false-positive row (an unchanged re-render writes nothing)"
+        "note": "finding F-15: rows: a foreign write found by a record, and one found only by the flush verification (an Ani write of the same property in the same batch, the foreign value last)"
     },
     {
         "id": "§7.6-03",
         "section": "7.6",
-        "quote": "**Independent of coverage.** It runs on every delivered batch, whether or not a capture is open,",
+        "quote": "**Covered records are evaluated first.** Both measurements consume the delivered batch of each",
         "rows": [],
-        "note": "finding F-15: needs a row with a capture open"
+        "note": "finding F-15: row: a style change between a capture and its flush warns at that flush"
     },
     {
         "id": "§7.6-04",
         "section": "7.6",
-        "quote": "**Held elements are included.** A hold owns the drawn origin (§5.10), and a foreign write of an",
+        "quote": "**Cases.** A foreign `inert` removal on a held follower warns at the next delivery or read",
         "rows": [],
-        "note": "finding F-15: needs a row on a held participant"
+        "note": "finding F-15: rows: foreign inert removal, covered change, foreign-then-Ani (no warning), Ani-then-foreign (warning), Ani-only batch and unchanged re-render (no warning)"
     },
     {
         "id": "§7.6-05",
         "section": "7.6",
-        "quote": "**Cost.** The check reads nothing and counts nothing in `stats`. Production builds never",
+        "quote": "**Held elements are included.** A hold owns the drawn origin (§5.10), and a foreign write of a",
+        "rows": [],
+        "note": "finding F-15: needs a row on a held participant"
+    },
+    {
+        "id": "§7.6-06",
+        "section": "7.6",
+        "quote": "**Cost.** The check reads inline declarations and attributes only, never layout, and counts",
         "rows": [],
         "note": "finding F-15: needs a stats-equality row and the dev sentinel"
     },
@@ -4917,6 +4931,13 @@
         "quote": "**React.** `usePresenceControl({ maxExit })` (a registrant that has no presence handle, default",
         "rows": [],
         "note": "finding F-16: usePresenceControl still arms a wall setTimeout of 10 s"
+    },
+    {
+        "id": "§9.6-07",
+        "section": "9.6",
+        "quote": "**One clock.** Every presence consumer selects its watchdog clock by one rule: an explicit",
+        "rows": [],
+        "note": "finding F-16: rows: explicit clock wins; group clock; defaultClock; AnimatePresence without a group; element-less usePresenceControl; timeScale 0.25 and pause on each"
     },
     {
         "id": "§10-01",

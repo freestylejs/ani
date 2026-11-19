@@ -1,4 +1,4 @@
-import { createAniError, DEV } from '@freestylejs/ani-core'
+import { createAniError, DEV } from '@freestylejs/ani-core/adapter'
 import { onDestroy } from 'svelte'
 
 /**

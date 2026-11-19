@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import vm from 'node:vm'
 import ts from 'typescript'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as adapter from '../../adapter'
 import * as core from '../../index'
 import * as testing from '../../testing/index'
 import * as values from '../../values/index'
@@ -127,6 +128,9 @@ describe('P3B: every docs code example is a test', () => {
                 paths: {
                     '@freestylejs/ani-core': [
                         resolve(repoRoot, 'packages/core/src/index.ts'),
+                    ],
+                    '@freestylejs/ani-core/adapter': [
+                        resolve(repoRoot, 'packages/core/src/adapter.ts'),
                     ],
                     '@freestylejs/ani-core/testing': [
                         resolve(repoRoot, 'packages/core/src/testing/index.ts'),
@@ -254,6 +258,7 @@ describe('P3B: every docs code example is a test', () => {
 
         const customRequire = (spec: string): unknown => {
             if (spec === '@freestylejs/ani-core') return core
+            if (spec === '@freestylejs/ani-core/adapter') return adapter
             if (spec === '@freestylejs/ani-core/testing') return testing
             if (spec === '@freestylejs/ani-core/values') return values
             throw new Error(`Unexpected import in core runner: ${spec}`)

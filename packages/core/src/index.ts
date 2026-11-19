@@ -11,7 +11,6 @@ export type {
     SegmentTiming,
     TimelineCommonConfig,
 } from './ani/core'
-export { normalizeRepeatCount, toIterationCount } from './ani/core'
 export type {
     AnimationStateShape,
     BindOptions,
@@ -53,9 +52,6 @@ export {
     isWaapiTimeline,
     waapiTimeline,
 } from './ani/waapi'
-export type { TimelineControllerHooks } from './binding'
-export { createTimelineController } from './binding'
-export { devKey, devWarn, noteOwnedWrite, ownedWritesOf } from './dev'
 export type {
     Channel,
     ChannelMotion,
@@ -64,9 +60,8 @@ export type {
     Timers,
 } from './engine'
 export { channel, FrameEngine, JUMP } from './engine'
-export { DEV } from './env'
 export type { AniDevWarningCode, AniErrorCode } from './error'
-export { AniError, createAniError, isAniError } from './error'
+export { AniError, isAniError } from './error'
 export type {
     Animatable,
     AnimationClockInterface,
@@ -106,7 +101,6 @@ export type {
 } from './physics'
 export { physics } from './physics'
 export type { Resolver, StylesheetSupportedLiteral } from './style'
-export { createStyleSheet } from './style'
 export type {
     BezierTimingFunctionOpt,
     Coord,

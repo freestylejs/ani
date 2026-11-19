@@ -5,7 +5,7 @@
  * participants' transform-free boxes against the last flush, so a paint-only
  * change can never warn and a real move always does.
  */
-import { ownedWritesOf } from '@freestylejs/ani-core'
+import { ownedWritesOf } from '@freestylejs/ani-core/adapter'
 import { containsFlat } from '../dom'
 import type { DevScopeView } from './index'
 import { type DevIO, describe, type LayoutBox } from './io'

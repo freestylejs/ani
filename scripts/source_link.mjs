@@ -12,16 +12,17 @@ const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 /**
  * Every workspace specifier the web app can import, and the source entry it
  * resolves to. Subpath keys mirror each package's `exports` map
- * (core: `./*`, react: `./*`, gesture: `.` only); `scripts/source_link.test.mjs` fails when the
+ * (explicit subpaths, no `./*` pattern); `scripts/source_link.test.mjs` fails when the
  * web app imports a specifier that is missing here.
  */
 export const SOURCE_ENTRIES = {
     '@freestylejs/ani-core': 'packages/core/src/index.ts',
-    '@freestylejs/ani-core/index': 'packages/core/src/index.ts',
     '@freestylejs/ani-core/values': 'packages/core/src/values/index.ts',
     '@freestylejs/ani-core/testing': 'packages/core/src/testing/index.ts',
+    '@freestylejs/ani-core/adapter': 'packages/core/src/adapter.ts',
     '@freestylejs/ani-gesture': 'packages/gesture/src/index.ts',
     '@freestylejs/ani-layout': 'packages/layout/src/index.ts',
+    '@freestylejs/ani-layout/adapter': 'packages/layout/src/adapter.ts',
     '@freestylejs/ani-react': 'packages/react/src/index.ts',
     '@freestylejs/ani-react/gesture': 'packages/react/src/gesture/index.ts',
     '@freestylejs/ani-react/layout': 'packages/react/src/layout/index.ts',

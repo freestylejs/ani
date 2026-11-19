@@ -1,11 +1,9 @@
 import {
     type AniDevWarningCode,
-    devKey,
-    devWarn,
-    noteOwnedWrite,
     type TimingFunction,
     timing,
 } from '@freestylejs/ani-core'
+import { devKey, devWarn, noteOwnedWrite } from '@freestylejs/ani-core/adapter'
 import { cssEasing } from './easing'
 import { DEV } from './env'
 import { hasDOM, reducedLayoutMotion, supportsViewTransition } from './feature'
