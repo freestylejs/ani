@@ -12,7 +12,6 @@ import type {
 import {
     ActionIcon,
     BASE_CSS,
-    clockOf,
     type IosMotionProps,
     useCommitEffect,
 } from './shared'
@@ -107,10 +106,7 @@ export function IosPointer({
     onPress,
     disabled = false,
 }: IosPointerProps) {
-    const engine = useTimeline(
-        () => new PointerEngine({ clock: clockOf(clock) }),
-        [clock]
-    )
+    const engine = useTimeline(() => new PointerEngine({ clock }), [clock])
     const [appearance, setAppearance] = useState<'light' | 'dark'>('light')
     const surface = useRef<HTMLDivElement | null>(null)
     const dot = useRef<HTMLDivElement | null>(null)

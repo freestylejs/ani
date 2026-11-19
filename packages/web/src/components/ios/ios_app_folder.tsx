@@ -18,12 +18,7 @@ import {
     LABEL_HEIGHT,
     PAGE,
 } from './folder/folder_geometry'
-import {
-    BASE_CSS,
-    clockOf,
-    type IosMotionProps,
-    useCommitEffect,
-} from './shared'
+import { BASE_CSS, type IosMotionProps, useCommitEffect } from './shared'
 
 export interface IosFolderItem {
     readonly id: string
@@ -280,10 +275,7 @@ export function IosAppFolder({
         if (latest.current.controlled === undefined) setLocal(value)
         latest.current.onOpenChange?.(value)
     }, [])
-    const engine = useTimeline(
-        () => new FolderEngine({ clock: clockOf(clock) }),
-        [clock]
-    )
+    const engine = useTimeline(() => new FolderEngine({ clock }), [clock])
     const stage = useRef<HTMLDivElement | null>(null)
     const cell = useRef<HTMLButtonElement | null>(null)
     const surface = useRef<HTMLDialogElement | null>(null)

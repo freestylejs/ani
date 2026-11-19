@@ -48,7 +48,8 @@ export interface SwipeSideOptions {
 }
 
 export interface SwipeRowOptions {
-    readonly clock: Clock
+    /** Default `defaultClock` (FrameEngine). */
+    readonly clock?: Clock | undefined
     /** The side whose actions show changed (drawn, not targeted). */
     readonly onShown?: ((side: SwipeSide | null) => void) | undefined
 }

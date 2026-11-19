@@ -349,9 +349,8 @@ function coverStyle(photo: IosPhoto): CSSProperties {
 function Thumb({
     photo,
     onOpen,
-    clock,
 }: { photo: IosPhoto; onOpen: () => void } & IosMotionProps) {
-    const hold = usePresence(HOLD, clock ? { clock } : {})
+    const hold = usePresence(HOLD)
     const crop = useLayout<HTMLButtonElement>({
         layoutId: `crop-${photo.id}`,
         radius: false,
@@ -410,23 +409,23 @@ function Viewer({
     onClose,
     clock,
 }: { photo: IosPhoto; onClose: () => void } & IosMotionProps) {
-    const options = clock ? { clock } : {}
+    // inside the bed's LayoutGroup: presence runs on the group's clock (§9.6)
     const group = useLayoutGroup()
     const drive = useLayoutDrive()
-    const hold = usePresence(HOLD, options)
-    const backdrop = usePresence(FADE, options)
-    const fade = usePresence(FADE, options)
+    const hold = usePresence(HOLD)
+    const backdrop = usePresence(FADE)
+    const fade = usePresence(FADE)
     const stageEl = useRef<HTMLDivElement | null>(null)
     const cropEl = useRef<HTMLDivElement | null>(null)
     const follow = {
-        ...(clock && { clock }),
+        clock,
         spring: DIM_SPRING,
         tolerance: FINE,
     }
     const dim = useFollow({ opacity: 1 }, follow)
     const chrome = useFollow({ opacity: 1 }, follow)
     const zoom = useFollow<ZoomValues>(zoomValues(IDENTITY), {
-        ...(clock && { clock }),
+        clock,
         spring: ZOOM_SPRING,
         tolerance: FINE,
     })
@@ -783,7 +782,6 @@ export function IosPhotos({
                                             <Thumb
                                                 key={p.id}
                                                 photo={p}
-                                                clock={clock}
                                                 onOpen={() => change(p.id)}
                                             />
                                         )}

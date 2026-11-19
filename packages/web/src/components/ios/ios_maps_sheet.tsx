@@ -599,7 +599,7 @@ export function IosMapsSheet({
     const shade = useFollow(
         { top: 1e4 },
         {
-            ...(clock && { clock }),
+            clock,
             spring: SHADE_SPRING,
             tolerance: SHADE_TOLERANCE,
             resolver: {

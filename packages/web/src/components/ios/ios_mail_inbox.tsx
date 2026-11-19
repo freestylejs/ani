@@ -181,7 +181,7 @@ function MailRow({
     onFlag: () => void
     onTrash: () => void
 } & IosMotionProps) {
-    const presence = usePresence(ROW_PRESENCE, clock ? { clock } : {})
+    const presence = usePresence(ROW_PRESENCE)
     // Rows only reorder vertically and keep their size: position-only layout.
     const ref = useLayout<HTMLLIElement>({
         layout: 'position',
@@ -226,7 +226,7 @@ function MailRow({
             inert={leaving}
         >
             <IosSwipeActions
-                {...(clock && { clock })}
+                clock={clock}
                 disabled={leaving}
                 label={`${message.sender}, ${message.subject}, ${message.time}${unread ? ', unread' : ''}${flagged ? ', flagged' : ''}`}
                 leftActions={left}
@@ -250,8 +250,8 @@ function MailRow({
     )
 }
 
-function EmptyState({ query, clock }: { query: string } & IosMotionProps) {
-    const presence = usePresence(FADE_PRESENCE, clock ? { clock } : {})
+function EmptyState({ query }: { query: string }) {
+    const presence = usePresence(FADE_PRESENCE)
     return (
         <li
             ref={presence.ref}
@@ -379,7 +379,7 @@ export function IosMailInbox({
     return (
         <LayoutGroup
             id={`ios-mail-${instance}`}
-            {...(clock && { clock })}
+            clock={clock}
             motion={LIST_MOTION}
         >
             <style>{CSS}</style>
@@ -452,11 +452,7 @@ export function IosMailInbox({
                                         />
                                     ))}
                                     {visible.length === 0 && (
-                                        <EmptyState
-                                            key="empty"
-                                            query={query}
-                                            clock={clock}
-                                        />
+                                        <EmptyState key="empty" query={query} />
                                     )}
                                 </AnimatePresence>
                             </ul>

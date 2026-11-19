@@ -39,7 +39,8 @@ export interface FolderMeasure {
 }
 
 export interface FolderEngineOptions {
-    readonly clock: Clock
+    /** Default `defaultClock` (FrameEngine). */
+    readonly clock?: Clock | undefined
 }
 
 /** The zoom open: quick, with a touch of overshoot. */

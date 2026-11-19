@@ -225,7 +225,7 @@ export function IslandProgress({
         { p: value },
         {
             spring: FILL,
-            clock: clockOf(clock),
+            clock,
             resolver: {
                 p: (v: number) => ({
                     key: 'transform',

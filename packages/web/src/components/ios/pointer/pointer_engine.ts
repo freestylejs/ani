@@ -44,7 +44,8 @@ export interface PointerElements {
 }
 
 export interface PointerEngineOptions {
-    readonly clock: Clock
+    /** Default `defaultClock` (FrameEngine). */
+    readonly clock?: Clock | undefined
 }
 
 /** A shape morph and the centre's offset: quick, a touch of overshoot. */

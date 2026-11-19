@@ -16,7 +16,6 @@ import {
     ActionIcon,
     type ActionIconName,
     BASE_CSS,
-    clockOf,
     type IosMotionProps,
     useCommitEffect,
 } from './shared'
@@ -200,7 +199,7 @@ export function IosSwipeActions({
     const engine = useTimeline(
         () =>
             new SwipeRowEngine({
-                clock: clockOf(clock),
+                clock,
                 onShown: (side) => shown(side),
             }),
         [clock]
