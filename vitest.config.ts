@@ -85,6 +85,15 @@ export default defineConfig({
             '@freestylejs/ani-core/adapter': fileURLToPath(
                 new URL('./packages/core/src/adapter.ts', import.meta.url)
             ),
+            '@freestylejs/ani-core/testing': fileURLToPath(
+                new URL('./packages/core/src/testing/index.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-core/values': fileURLToPath(
+                new URL('./packages/core/src/values/index.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-react/layout': fileURLToPath(
+                new URL('./packages/react/src/layout/index.ts', import.meta.url)
+            ),
             '@freestylejs/ani-layout/adapter': fileURLToPath(
                 new URL('./packages/layout/src/adapter.ts', import.meta.url)
             ),

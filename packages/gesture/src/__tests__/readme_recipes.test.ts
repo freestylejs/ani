@@ -94,28 +94,28 @@ describe('README recipes (G-11.2)', () => {
                 advance: (ms: number) => clock.advance(ms),
             }
         }
-        const open = vi.fn()
+        const openMenu = vi.fn()
         const card = document.createElement('div')
         document.body.append(card)
-        // `onBegin: open` in the example: the hold fires on the manual clock
+        // `onBegin: openMenu` in the example: the hold fires on the manual clock
         const run = new Function(
             'createManualClock',
             'Finger',
             'stubPointerCapture',
             'LongPress',
-            'open',
+            'openMenu',
             'card',
-            `const holder = { LongPress: function (o) { return new LongPress({ ...o, onBegin: open }) } }\n${code.replace('new LongPress(', 'new holder.LongPress(')}`
+            `const holder = { LongPress: function (o) { return new LongPress({ ...o, onBegin: openMenu }) } }\n${code.replace('new LongPress(', 'new holder.LongPress(')}`
         )
         run(
             createManualClock,
             Finger,
             stubPointerCapture,
             LongPress,
-            open,
+            openMenu,
             card
         )
-        expect(open).toHaveBeenCalledTimes(1)
+        expect(openMenu).toHaveBeenCalledTimes(1)
         card.remove()
     })
 })

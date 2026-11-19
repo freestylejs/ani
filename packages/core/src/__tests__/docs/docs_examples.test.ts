@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { relative, resolve } from 'node:path'
 import vm from 'node:vm'
 import ts from 'typescript'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7,7 +8,13 @@ import * as adapter from '../../adapter'
 import * as core from '../../index'
 import * as testing from '../../testing/index'
 import * as values from '../../values/index'
-import { type ExtractedFence, extractDocsFences } from './extractor'
+import { typecheckFences } from './check'
+import {
+    type ExtractedFence,
+    extractDocsFences,
+    extractFences,
+    publicDocFiles,
+} from './extractor'
 
 interface FakeEffect {
     target: Element
@@ -103,150 +110,13 @@ describe('P3B: every docs code example is a test', () => {
     it(
         'type-checks every ts / typescript / tsx / vue / svelte fence in ONE ts.Program',
         () => {
-            const checkableFences = fences.filter(
-                (f) => f.nocheck === undefined
-            )
-            const ambientFile = resolve(__dirname, 'ambient.d.ts')
-            const virtualMap = new Map<string, string>()
-
-            for (const fence of checkableFences) {
-                virtualMap.set(fence.virtualPath, fence.virtualCode)
-            }
-
-            const compilerOptions: ts.CompilerOptions = {
-                strict: true,
-                target: ts.ScriptTarget.ES2021,
-                module: ts.ModuleKind.ESNext,
-                moduleResolution: ts.ModuleResolutionKind.Bundler,
-                lib: [
-                    'lib.dom.d.ts',
-                    'lib.dom.iterable.d.ts',
-                    'lib.esnext.d.ts',
-                ],
-                ignoreDeprecations: '6.0',
-                baseUrl: repoRoot,
-                paths: {
-                    '@freestylejs/ani-core': [
-                        resolve(repoRoot, 'packages/core/src/index.ts'),
-                    ],
-                    '@freestylejs/ani-core/adapter': [
-                        resolve(repoRoot, 'packages/core/src/adapter.ts'),
-                    ],
-                    '@freestylejs/ani-core/testing': [
-                        resolve(repoRoot, 'packages/core/src/testing/index.ts'),
-                    ],
-                    '@freestylejs/ani-core/values': [
-                        resolve(repoRoot, 'packages/core/src/values/index.ts'),
-                    ],
-                    '@freestylejs/ani-react': [
-                        resolve(repoRoot, 'packages/react/src/index.ts'),
-                    ],
-                    '@freestylejs/ani-layout': [
-                        resolve(repoRoot, 'packages/layout/src/index.ts'),
-                    ],
-                    // the gesture package and its React hooks, from source like the rest
-                    // (an example that imports the recognizers is checked against them)
-                    '@freestylejs/ani-gesture': [
-                        resolve(repoRoot, 'packages/gesture/src/index.ts'),
-                    ],
-                    '@freestylejs/ani-react/gesture': [
-                        resolve(
-                            repoRoot,
-                            'packages/react/src/gesture/index.ts'
-                        ),
-                    ],
-                    '@freestylejs/ani-vue': [
-                        resolve(repoRoot, 'packages/vue/src/index.ts'),
-                    ],
-                    '@freestylejs/ani-solid': [
-                        resolve(repoRoot, 'packages/solid/src/index.ts'),
-                    ],
-                    '@freestylejs/ani-svelte': [
-                        resolve(repoRoot, 'packages/svelte/src/index.ts'),
-                    ],
-                    '~/*': [resolve(repoRoot, 'packages/core/src/*')],
-                },
-                noEmit: true,
-                skipLibCheck: true,
-                jsx: ts.JsxEmit.ReactJSX,
-                allowJs: true,
-                checkJs: true,
-            }
-
-            const host = ts.createCompilerHost(compilerOptions)
-            const originalGetSourceFile = host.getSourceFile
-            host.getSourceFile = (
-                fileName,
-                languageVersion,
-                onError,
-                shouldCreateNewSourceFile
-            ) => {
-                const normalized = resolve(fileName)
-                if (virtualMap.has(normalized)) {
-                    return ts.createSourceFile(
-                        normalized,
-                        virtualMap.get(normalized)!,
-                        languageVersion
-                    )
-                }
-                return originalGetSourceFile(
-                    fileName,
-                    languageVersion,
-                    onError,
-                    shouldCreateNewSourceFile
+            expect(
+                typecheckFences(
+                    repoRoot,
+                    fences,
+                    resolve(__dirname, 'ambient.d.ts')
                 )
-            }
-
-            const originalFileExists = host.fileExists
-            host.fileExists = (fileName) => {
-                const normalized = resolve(fileName)
-                if (virtualMap.has(normalized)) return true
-                return originalFileExists(fileName)
-            }
-
-            const originalReadFile = host.readFile
-            host.readFile = (fileName) => {
-                const normalized = resolve(fileName)
-                if (virtualMap.has(normalized))
-                    return virtualMap.get(normalized)
-                return originalReadFile(fileName)
-            }
-
-            const program = ts.createProgram({
-                rootNames: [ambientFile, ...virtualMap.keys()],
-                options: compilerOptions,
-                host,
-            })
-
-            const diagnostics: string[] = []
-            for (const fence of checkableFences) {
-                const sf = program.getSourceFile(fence.virtualPath)
-                if (!sf) {
-                    diagnostics.push(
-                        `${fence.filePath}:${fence.codeLine}: Virtual source file not found: ${fence.virtualPath}`
-                    )
-                    continue
-                }
-                const diags: readonly ts.Diagnostic[] = [
-                    ...program.getSyntacticDiagnostics(sf),
-                    ...program.getSemanticDiagnostics(sf),
-                ]
-                for (const d of diags) {
-                    const pos =
-                        d.start === undefined
-                            ? undefined
-                            : sf.getLineAndCharacterOfPosition(d.start)
-                    const line = pos ? pos.line + 1 : fence.codeLine
-                    const col = pos ? pos.character + 1 : 1
-                    const msg = ts.flattenDiagnosticMessageText(
-                        d.messageText,
-                        '\n'
-                    )
-                    diagnostics.push(`${fence.filePath}:${line}:${col} ${msg}`)
-                }
-            }
-
-            expect(diagnostics).toEqual([])
+            ).toEqual([])
         },
         TYPECHECK_TIMEOUT_MS
     )
@@ -331,6 +201,8 @@ describe('P3B: every docs code example is a test', () => {
             ]
             globalAny.container = document.createElement('div')
             globalAny.box = document.createElement('div')
+            for (const name of ['hero', 'list', 'swatch', 'card', 'sheet'])
+                globalAny[name] = document.createElement('div')
         })
 
         afterEach(() => {
@@ -338,20 +210,9 @@ describe('P3B: every docs code example is a test', () => {
             vi.restoreAllMocks()
         })
 
-        // Illustrative snippets that intentionally leave a timeline playing;
-        // the harness resets the default clock after every fence. Anything not
-        // listed here must release its subscription before the reset.
-        const LIVE_EXAMPLES = new Set([
-            'packages/web/content/docs/core-api/clock.mdx:62',
-            'packages/web/content/docs/core-api/delay.mdx:11',
-            'packages/web/content/docs/core-api/dynamic_timeline.mdx:13',
-            'packages/web/content/docs/core-api/dynamic_timeline.mdx:142',
-            'packages/web/content/docs/core-api/group.mdx:42',
-            'packages/web/content/docs/core-api/loop.mdx:11',
-            'packages/web/content/docs/core-api/loop.mdx:30',
-            'packages/web/content/docs/core-api/loop.mdx:85',
-            'packages/web/content/docs/core-api/sequence.mdx:11',
-        ])
+        // A fence marked `live` is an illustrative snippet that intentionally leaves a timeline
+        // playing; the harness resets the default clock after every fence. Any other must
+        // release its subscription before the reset.
 
         it.each(
             runnableFences
@@ -421,11 +282,130 @@ describe('P3B: every docs code example is a test', () => {
                 ).toBeUndefined()
             }
 
-            if (!LIVE_EXAMPLES.has(`${fence.filePath}:${fence.codeLine}`)) {
+            if (!fence.live) {
                 expect(core.defaultClock.size).toBe(0)
             }
             testing.resetDefaultClock()
             expect(core.defaultClock.size).toBe(0)
         })
+    })
+})
+
+describe('P8-E: a removed API fails the docs check (negative controls)', () => {
+    const repoRoot = resolve(__dirname, '../../../../..')
+    const ambient = resolve(__dirname, 'ambient.d.ts')
+    const check = (markdown: string): string[] =>
+        typecheckFences(
+            repoRoot,
+            extractFences(
+                repoRoot,
+                'packages/web/content/docs/probe.md',
+                markdown
+            ),
+            ambient
+        )
+
+    it('accepts a block that uses the v1 API (positive control)', () => {
+        expect(
+            check(
+                [
+                    '```ts',
+                    "import * as a from '@freestylejs/ani-core'",
+                    'const t = a.rafTimeline(a.ani({ to: { x: 1 }, duration: 1, timing: a.timing.spring({ duration: 0.5, bounce: 0.2 }) }))',
+                    't.dispose()',
+                    '```',
+                ].join('\n')
+            )
+        ).toEqual([])
+    })
+
+    it.each([
+        ['a removed timing', 'a.timing.dynamicSpring({ m: 1, k: 100, c: 10 })'],
+        [
+            'the spring constants form',
+            'a.timing.spring({ m: 1, k: 100, c: 10 })',
+        ],
+        [
+            'a removed export',
+            "import { createVelocityEstimator } from '@freestylejs/ani-gesture'",
+        ],
+        [
+            'a renamed option',
+            "import { Pan } from '@freestylejs/ani-gesture'\nnew Pan({ clock: { now: () => 0 } })",
+        ],
+        [
+            'a removed presence option',
+            "import { usePresenceControl } from '@freestylejs/ani-react/layout'\nusePresenceControl({ maxExitMs: 500 })",
+        ],
+    ])('rejects %s in a usage block', (_name, line) => {
+        const code = line.startsWith('import ')
+            ? line
+            : `import * as a from '@freestylejs/ani-core'\n${line}`
+        expect(check(['```ts', code, '```'].join('\n')).length).toBeGreaterThan(
+            0
+        )
+    })
+
+    it('rejects a declaration listing that names a removed type', () => {
+        expect(
+            check(
+                '```ts\nfunction spring(constants: SpringConstants): void\n```'
+            ).join('\n')
+        ).toMatch(/SpringConstants/)
+    })
+
+    it('treats a declaration listing as ambient and a usage block as a program', () => {
+        const [listing, program] = extractFences(
+            repoRoot,
+            'packages/web/content/docs/probe.md',
+            '```ts\nfunction f(x: number): number\n```\n\n```ts\nconst y = 1\n```\n'
+        )
+        expect(listing?.signature).toBe(true)
+        expect(program?.signature).toBe(false)
+    })
+})
+
+describe('P8-E: no trace of a removed API in the public documents', () => {
+    const repoRoot = resolve(__dirname, '../../../../..')
+    // a removed name, in any public document that is not the migration guide or the codemod
+    const REMOVED =
+        /\b(?:dynamicSpring|springConstants|physics\.decay|maxExitMs|bounceMs|createVelocityEstimator|VelocityEstimator)\b|\{ m, k, c \}/
+    // the places that state a removal: the migration guide, the codemod, and a line that says it is removed
+    const STATES_REMOVAL = /ANI_REMOVED_API|\bremoved\b|\bno `\{ m, k, c \}`/
+    const exempt = (file: string): boolean =>
+        file.endsWith('guides/migration-v2.mdx') ||
+        file.startsWith('packages/codemod/')
+
+    const traces = (file: string, text: string): string[] =>
+        text
+            .split('\n')
+            .flatMap((line, at) =>
+                REMOVED.test(line) &&
+                !STATES_REMOVAL.test(line) &&
+                !exempt(file)
+                    ? [`${file}:${at + 1}: ${line.trim().slice(0, 100)}`]
+                    : []
+            )
+
+    it('finds none in the READMEs, the API.md files and the docs site', () => {
+        const found = publicDocFiles(repoRoot).flatMap((path) =>
+            traces(relative(repoRoot, path), readFileSync(path, 'utf8'))
+        )
+        expect(found).toEqual([])
+    })
+
+    it('finds a removed name that no removal statement covers (negative control)', () => {
+        expect(
+            traces('packages/x/README.md', 'new Pan({ maxExitMs: 5 })')
+        ).toHaveLength(1)
+        expect(
+            traces('packages/x/README.md', 'timing.dynamicSpring(...)')
+        ).toHaveLength(1)
+        expect(
+            traces(
+                'packages/x/README.md',
+                'the `{ m, k, c }` form is removed (`ANI_REMOVED_API`)'
+            )
+        ).toEqual([])
     })
 })
