@@ -99,13 +99,13 @@ export interface GestureEvent {
   readonly travel: Point           // translation − translation at the recognizing event: {0,0} at onPress and onBegin (G-4.1)
   readonly velocity: Velocity      // px/s, §6.1
   readonly pointerType: PointerKind
-  readonly pointers: number
+  readonly pointers: number        // pointers down at this event; at a lift terminal, the one still down (G-3.2, "Terminal fields")
   readonly target: Element         // composedPath()[0] of the pointerdown when an Element, else the nearest Element ancestor of event.target
   readonly time: number            // the event's timeStamp
 }
 export interface PinchEvent extends GestureEvent {
   readonly scale: number
-  readonly zoom: number                                      // scale / scale at the recognizing event: 1 at onPress and onBegin (G-4.4)
+  readonly zoom: number                                      // scale / scale at the recognizing event: 1 at onPress and onBegin; 1 + scale when that scale is 0 (G-4.4)
   readonly scaleVelocity: number; readonly focal: Point
 }
 export interface RotationEvent extends GestureEvent {
@@ -201,7 +201,8 @@ test holds these names and their `.d.ts` (G-11.2).
 ### 1.5 Time units (G-1.5)
 - **Option durations, delays and intervals are seconds**, matching core and layout: `LongPress.duration` (0.5),
   `Tap.maxDuration` (0.5), `Tap.interval` (0.3) and `ScrollModelOptions.bounceDuration` (0.4). `Tap.maxDuration` may
-  be `Infinity` (no limit).
+  be `Infinity`, the duration's no-limit sentinel. `Infinity` is a duration value only: it is not an option error
+  elsewhere (`Pan.maxPointers: Infinity` is valid and means no cap).
 - **Timestamps are milliseconds**, because they are platform timestamps: `GestureEvent.time`, `PointerSample.time`,
   `Timers.now()`, the `now` argument of `ScrollModel.release/step/setBounds`, and the `ms` of `Timers.setTimeout`
   (which mirrors the platform's signature). **Velocities are per second** (px/s, 1/s, rad/s). The per-millisecond
@@ -209,7 +210,7 @@ test holds these names and their `.d.ts` (G-11.2).
   states them.
 - **Guard.** A finite duration option above 30 throws a `RangeError` with `.code` `ANI_GESTURE_INVALID_OPTIONS`
   whose message says "durations are in seconds" (G-6.5), so a millisecond value (`500`) fails loudly. A zero is
-  allowed where it was allowed before; `Infinity` is allowed only for `Tap.maxDuration`.
+  allowed where it was allowed before; of the duration options only `Tap.maxDuration` accepts `Infinity`.
 - A recognizer converts a duration option to milliseconds once, for `Timers.setTimeout`.
 
 ### 1.6 Testing entry (G-1.6)
@@ -238,9 +239,10 @@ export const captures: WeakMap<Element, number>
 // (a test calls it in its own setup and teardown); `throwOnSet` makes `setPointerCapture` refuse
 export function stubPointerCapture(options?: { throwOnSet?: () => boolean | string }): () => void
 ```
-- Timestamps come from the call's `time` argument or, when it gives none, from the injected `clock` (a core manual
+- Timestamps come from the call's positional `time` argument (the fourth of `down`, `move`, `up`; the second of
+  `cancel`; `PointerOptions` has no `time`) or, when it gives none, from the injected `clock` (a core manual
   clock's `now`, or any `{ now() }`); a call with neither throws a `TypeError`, so a test never reads wall time by
-  accident. The entry exports `pointerEvent`, `Finger`, `stubPointerCapture`, `captures` and the types of their
+  accident. `lostCapture` is the one synthetic exception: it takes no time and its event carries `timeStamp` 0. The entry exports `pointerEvent`, `Finger`, `stubPointerCapture`, `captures` and the types of their
   options; its declarations are held by their own committed snapshot (G-11.2).
 - There is no gesture DSL and no recorded-trace player in the entry; the device traces stay internal fixtures (§9).
 - The entry imports no test runner and no other Ani package.
@@ -369,34 +371,48 @@ export function stubPointerCapture(options?: { throwOnSet?: () => boolean | stri
     "after began it is continuous" in `long_press.test.ts` pins it). Pinch and Rotation take no lift sample (below).
     *Tests:* "a lift that moved the pointer arrives through onChange first"; "a lift that moved the pointer is
     delivered through onChange before onEnd" and "track: false is continuous after the hold too".
-  - **A moved lift.** When the up sample's position differs from the latest delivered position, the recognizer
-    dispatches **one `onChange` with that geometry, then `onEnd`**. *Test:* the first two above, and the lift
+  - **Delivered geometry.** The *last delivered geometry* is the geometry the most recent `onBegin` or `onChange`
+    handed to a handler. A finger that joins or leaves moves the centroid and re-anchors `press` (G-2.5) with no
+    handler call, so it never changes the delivered geometry; the lift is compared with what a handler last
+    received, not with the tracker's newest centroid.
+  - **A moved lift.** When the up sample's position (`point`, hence `translation` and `travel`) differs from the
+    last delivered geometry, the recognizer dispatches **one `onChange` with that geometry, then `onEnd`**. *Test:* the first two above, and the lift
     property over the 39 recorded device drags in `device_replay.test.ts`.
-  - **An unmoved lift.** When the up sample is at the latest delivered position, the recognizer dispatches `onEnd`
-    only: no extra `onChange`, however late the lift. *Test:* "a lift at the delivered position dispatches no extra
+  - **An unmoved lift.** When the up sample is at the last delivered position, the recognizer dispatches `onEnd`
+    only: no extra `onChange`, however late the lift, and whatever fingers joined or left in between. *Test:* "a lift at the delivered position dispatches no extra
     onChange; onEnd keeps the later timestamp" (Pan) and "a lift at the delivered position dispatches no extra
     onChange" (LongPress).
-  - **What `onEnd` may add over the last delivered event:** exactly two fields, `velocity` (the release velocity,
-    which includes the up sample) and `time` (the lift's own timestamp, which can be later than the last delivered
-    event when the position did not change). Every geometry field is identical. *Test:* the moved and unmoved cases
-    above compare `point`, `translation`, `travel` and `pointers`, and assert `time` and `velocity`.
+  - **Terminal fields (one list, every continuous recognizer: Pan, a held LongPress, Pinch, Rotation).** `onEnd`
+    after a lift compared with the last delivered `onBegin` or `onChange`:
+    - *identical:* `point`, `press`, `translation`, `travel`, `pointerType`, `target`, and where they exist `scale`,
+      `zoom`, `rotation`, `turn`, `focal`. State a handler built from `onChange` is never staler than the event of
+      `onEnd`;
+    - *differs by rule:* `time`, the lift's own timestamp (later than the last delivered event when nothing moved;
+      a Pinch or Rotation takes the time of the leaving pointer's event but not its coordinates, G-2.5);
+      `velocity`, `scaleVelocity` and `rotationVelocity`, read at that time: a Pan and a held LongPress include the
+      up sample (the release velocity), a Pinch and a Rotation derive them from the samples before the lift (the
+      leaving sample is excluded) and read 0 once the newest sample is older than the fallback span (§6.1);
+      `pointers`, the pointers down at the terminal: 1. A Pan or LongPress ends with its last pointer, so it is
+      1 there; a Pinch or Rotation ends when fewer than two remain, so it counts the one still down, not the
+      leaving one (it was 2 in the last delivered event).
+    *Test:* "a Pan lift" cases compare `point`, `press`, `translation`, `travel`, assert `pointers` 1, `time` and
+    `velocity`; the two-pointer cases (`describe.each` over Pinch and Rotation) compare every geometry field and
+    assert `pointers`, `time` and the velocities, live inside the window and 0 once stale.
   - **Begin at the lift is a Pan rule only.** A Pan whose first movement past the slop is the up sample dispatches
     `onBegin` (with that geometry), then `onEnd`, and no `onChange` (G-4.1); `travel` is `{ 0, 0 }` in both. A
     LongPress begins on its timer, never at a lift; Pinch and Rotation take no up sample (below). *Test:* "a Pan that
     first passes the slop with its up sample dispatches onBegin then onEnd".
-  - **Terminal-geometry invariant, for every continuous recognizer (Pan, a held LongPress, Pinch, Rotation):** the
-    geometry fields of `onEnd` (`point`, `translation`, `travel`, `pointers` and, where they exist, `scale`, `zoom`,
-    `rotation`, `turn`, `focal`) equal those of the last delivered `onBegin` or `onChange`, so state a handler built
-    from `onChange` is never staler than the event of `onEnd`. A Pinch or Rotation ends when fewer than two
-    pointers remain; the leaving pointer's final sample is excluded from the centroid (G-2.5) and the terminal is
-    built while both pointers still stand, so it repeats the last delivered geometry, dispatches no extra
-    `onChange`, and counts the leaving pointer out of `pointers`. *Test:* "onEnd repeats the last delivered point,
-    translation, travel, scale, zoom and focal" (Pinch), `pinch_fixture.test.ts` (both recorded pinches).
+  - **Terminal-geometry invariant** is the *identical* line of the list above. A Pinch or Rotation ends when fewer
+    than two pointers remain; the leaving pointer's final sample is excluded from the centroid (G-2.5) and the
+    terminal is built while both pointers still stand, so it repeats the last delivered geometry and dispatches no
+    extra `onChange`. *Test:* "repeats every geometry field of the last delivered event, counts the pointer left,
+    and stamps the lift" (Pinch and Rotation), `pinch_fixture.test.ts` (both recorded pinches).
   - `onCancel` reports the last delivered geometry (G-2.4); it never adds an `onChange`.
   - One terminal per press is unchanged; `onChange` is not a terminal. *Test:* "one terminal per press: exactly one
     end and no cancel", and "a handler that throws on the lift change cancels with handler: no end follows".
   - **Named mutations** (each must fail a test): remove the extra dispatch; dispatch it at an unchanged position;
-    end a Pinch after removing the leaving pointer.
+    end a Pinch or Rotation after removing the leaving pointer; compare the lift with the tracker's newest centroid
+    instead of the last delivered geometry (a silent join or leave then adds or hides a change).
 - **Synchronous.** Handlers run synchronously inside the DOM event that caused them. The only deferred calls are
   timers (the LongPress hold, the Tap interval and duration) and the detach microtask of G-3.5. This keeps
   layout's "commit before release" rule possible in one task. The extra `onChange` of the lift runs in the same
@@ -558,7 +574,12 @@ Evidence: in `09-55-11` a touch hold settled 6.1 px from the press 17 ms after d
 - **Values:**
   - `scale` = the pointers' distance divided by their distance when the second pointer joined;
   - `zoom` = `scale / (scale at the recognizing event)`: 1 at `onPress` and `onBegin`, the change since the pinch
-    began at every later event (v1). It is the value that does not step at `began`, as `travel` is for a Pan; an
+    began at every later event (v1). **Degenerate origin:** a Pinch can begin with the fingers together (the
+    distance is 0 when the slop is met, so `scale` at the recognizing event is 0) and no ratio to 0 exists; there
+    `zoom = 1 + scale` (1 at `onBegin`, finite at every later event, and continuous with the ratio's meaning "a
+    factor of the size at begin"). A nonzero begin `scale` keeps the ratio. `zoom` is never `NaN` or infinite, and
+    the terminal repeats the last delivered `zoom` (G-3.2). *Test:* "zoom is 1 at begin and a finite factor after"
+    (coincidence, separation, lift) and "a nonzero begin scale keeps the ratio" in `lift.test.ts`. It is the value that does not step at `began`, as `travel` is for a Pan; an
     object's size is its start size times `zoom`. `startScale` does not exist;
   - `focal` = their centroid, re-anchored per G-2.5;
   - `scaleVelocity` (1/s) from the distance history, under §6.1's window rules.
@@ -583,8 +604,9 @@ Evidence: in `09-55-11` a touch hold settled 6.1 px from the press 17 ms after d
   first two pointers of the press (a third does not join), takes the base distance and angle at the second
   pointer's join (coincident fingers wait for a distance), and keeps `scale` and `rotation` at their last
   two-pointer values once a finger has left.
-- The terminal-geometry invariant of G-3.2 holds for both: `onEnd` repeats the last delivered `scale`, `zoom`,
-  `rotation`, `turn` and `focal`.
+- The terminal fields of G-3.2 hold for both: `onEnd` repeats the last delivered `scale`, `zoom`, `rotation`,
+  `turn` and `focal`; `pointers`, `time` and the velocities differ by the rules listed there. Rotation has no
+  degenerate origin: `turn` is a difference, defined at any begin rotation.
 - Combine Pinch and Rotation by declaring them simultaneous (G-5.2).
 - No rotation recording exists (§12): the rule is proved by property tests only.
 
@@ -786,7 +808,7 @@ its domain (`r ∉ (0, 1)`, `limit ≤ 0`). Every thrown `RangeError` carries `.
 throw the same `RangeError` (for example `taps: 0`, a negative slop, `duration <= 0`, `maxPointers < 1`).
 A finite duration option above 30 (`LongPress.duration`, `Tap.maxDuration`, `Tap.interval`,
 `ScrollModelOptions.bounceDuration`) throws the same `RangeError` with the message "durations are in seconds"
-(G-1.5); `Infinity` is accepted only for `Tap.maxDuration`. A `timers` value that lacks `now`, `setTimeout` or
+(G-1.5); of the duration options only `Tap.maxDuration` accepts `Infinity` (no limit); `Pan.maxPointers` accepts `Infinity` as well (no cap). A `timers` value that lacks `now`, `setTimeout` or
 `clearTimeout` throws the same error.
 
 ## 7. Scroll model (G3)

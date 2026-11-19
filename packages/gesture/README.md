@@ -90,7 +90,7 @@ Each press gets `onPress` once, then exactly one of `onEnd`, `onCancel`, `onFail
 | `onPress(event)` | At touch-down, before recognition: catch a moving element, highlight, swell. |
 | `onBegin(event)` | A continuous recognizer was granted (the arena excluded its rivals). |
 | `onChange(event)` | Every later event while it is live. A Pan and a held LongPress also deliver a lift that moved the pointer here, once, before `onEnd`; a lift at the delivered position dispatches none. |
-| `onEnd(event)` | Lift. For a Pan, a held LongPress, a Pinch and a Rotation its geometry (`point`, `translation`, `travel`, `scale`, `zoom`, `rotation`, `turn`, `focal`) equals the last `onBegin` or `onChange`; it adds only `velocity` (the release velocity, up sample included) and `time` (the lift's). A Pan whose first movement past the slop is the up sample gets `onBegin` then `onEnd`. |
+| `onEnd(event)` | Lift. Its geometry (`point`, `press`, `translation`, `travel`, and `scale`, `zoom`, `rotation`, `turn`, `focal` where they exist) equals the last `onBegin` or `onChange` the handler received, for a Pan, a held LongPress, a Pinch and a Rotation. It differs in `time` (the lift's), the velocities (`velocity`; `scaleVelocity`, `rotationVelocity`) and `pointers` (1, the one pointer down at the end). A Pan or LongPress release velocity includes the up sample; a Pinch or Rotation ends when its first finger lifts, takes the time of that event but not its coordinates, and reads its velocities from the samples before the lift (0 once they are stale). A Pan whose first movement past the slop is the up sample gets `onBegin` then `onEnd`. |
 | `onCancel(event, reason)` | Ended after `began`: `'browser'`, `'lost-capture'`, `'blur'`, `'unmount'`, `'input'`, `'handler'`, `'owner'`, `'arbitration'`. |
 | `onFail(reason)` | Ended before `began`: `'lifted'`, `'axis'`, `'slop'`, `'timeout'`, `'pointers'`, `'arbitration'`, or the pointer and owner reasons. |
 | `onRecognize(event)` | Tap only: the taps completed. |
@@ -134,7 +134,7 @@ is a minor release with a changelog row.
 ### `Pan(options)`
 
 A continuous drag of one or more pointers. `axis: 'x' | 'y' | null`, `slop` (a number or
-`{ touch, mouse, pen }`), `maxPointers`. `translation` is measured from the press: the slop decides
+`{ touch, mouse, pen }`), `maxPointers` (an integer of at least 1; the default `Infinity` means no cap). `translation` is measured from the press: the slop decides
 when a Pan begins, never where from; `travel` is the part since it began. Adding or lifting a finger
 re-anchors, so the content never jumps. A press that first passes the slop with its up sample
 dispatches `onBegin` and then `onEnd`. Needs `touch-action`: `pan-y` for `axis: 'x'`, `pan-x` for `axis: 'y'`, `none` otherwise.
@@ -154,7 +154,8 @@ second finger landed), `zoom` (`scale` since the pinch began: 1 at `onBegin`), `
 `focal` (their centroid); `RotationEvent` adds `rotation` (radians, unwrapped across ±π, from the second
 finger's landing), `turn` (`rotation` since it began: 0 at `onBegin`) and `rotationVelocity` (rad/s). At
 `onPress` (one finger) `scale` and `zoom` are 1, `rotation` and `turn` 0. Scale an object by its start size
-times `zoom`, so the pinch's slop never steps it. A third finger does not
+times `zoom`, so the pinch's slop never steps it. A pinch that begins with the fingers together (`scale` 0) has
+no ratio: `zoom` is `1 + scale` there, so it is 1 at `onBegin` and always finite. A third finger does not
 join. Before `began`, a lift leaves fewer than two fingers and fails with `'pointers'`; after it, ends. Both need
 `touch-action: none`. Combine them, or a Pan with either, through `simultaneousWith`:
 
@@ -214,7 +215,8 @@ a draggable card can stay a `<button>`.
 Every function throws `RangeError` with `code: 'ANI_GESTURE_INVALID_OPTIONS'` for a non-finite
 argument or one outside its domain; so do the recognizers' constructors and `update()`, and a
 duration option above 30 (`ScrollModel`'s `bounceDuration` included) throws with "durations are in
-seconds" (`Tap.maxDuration: Infinity` is the one infinite value accepted).
+seconds". `Infinity` is accepted by one duration option, `Tap.maxDuration` (no limit); it is not a general
+error elsewhere: `Pan`'s `maxPointers: Infinity` is valid.
 
 ## Diagnostics
 
@@ -324,8 +326,9 @@ under `prefers-reduced-motion: reduce`.
 `@freestylejs/ani-gesture/testing` drives recognizers in jsdom without a private harness:
 `pointerEvent(type, x, y, time, options?)` builds a `PointerEvent` with a position and a `timeStamp`
 (jsdom has neither), `new Finger({ kind?, id?, clock? })` scripts `down`, `move`, `up`, `cancel` and
-`lostCapture` on an element (timestamps from `options.time` or an injected `{ now() }`; neither is a
-`TypeError`), and `stubPointerCapture()` installs a pointer-capture stub and returns its restore
+`lostCapture` on an element (the timestamp is the positional `time` argument of `down`, `move`, `up` and
+`cancel`, else the injected `clock`'s `now()`; neither is a `TypeError`; `lostCapture` is the one synthetic
+event, with a `timeStamp` of 0), and `stubPointerCapture()` installs a pointer-capture stub and returns its restore
 function. Pass `ManualClock.timers` from `@freestylejs/ani-core/testing` as `timers` to run a Tap or a
 LongPress on manual time.
 
