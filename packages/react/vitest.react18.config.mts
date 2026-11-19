@@ -25,6 +25,28 @@ export default defineConfig({
     },
     resolve: {
         alias: [
+            // subpath entries first: an alias is a prefix match, so the package roots below
+            // would otherwise swallow them (`.../index.ts/adapter`)
+            {
+                find: '@freestylejs/ani-core/adapter',
+                replacement: resolve(here, '../core/src/adapter.ts'),
+            },
+            {
+                find: '@freestylejs/ani-core/testing',
+                replacement: resolve(here, '../core/src/testing/index.ts'),
+            },
+            {
+                find: '@freestylejs/ani-core/values',
+                replacement: resolve(here, '../core/src/values/index.ts'),
+            },
+            {
+                find: '@freestylejs/ani-layout/adapter',
+                replacement: resolve(here, '../layout/src/adapter.ts'),
+            },
+            {
+                find: '@freestylejs/ani-gesture/testing',
+                replacement: resolve(here, '../gesture/src/testing/index.ts'),
+            },
             {
                 find: '@freestylejs/ani-core',
                 replacement: resolve(here, '../core/src/index.ts'),
