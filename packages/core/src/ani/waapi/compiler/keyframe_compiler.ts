@@ -31,8 +31,12 @@ const LIMIT_OFFSET = END_TOLERANCE / 2
 // outside the runtime's end tolerance: a segment ending here still runs, so a
 // stateful timing's state just before its cap is read (C-7.1)
 const CAP_LIMIT_OFFSET = 2 * END_TOLERANCE
-// smaller differences are the limit offset's doing, not a jump
+// smaller differences are the limit offset's doing, not a jump (lanes that
+// are not a stateful timing's cap: zero-length jumps)
 const JUMP_EPSILON = 1e-6
+// a capped lane's residual at or below this share of its magnitude is the
+// closed form's rounding, not a landing (C-7.1); far below the 1e-9 gate
+const CAP_NOISE = 5e-14
 
 type Interval = 'linear' | string | null
 
@@ -211,9 +215,12 @@ export function compileToKeyframes<G extends Groupable>(
     }
 
     // A capped lane's landing, written into `before` when the lane really
-    // jumps at `time`: its course extrapolated from two reads just before
-    // the cap must miss the value at the cap (a lane moving fast but
-    // continuously is no jump); the left keyframe is the nearer read.
+    // jumps at `time`, however small the jump (C-7.1): its course, extrapolated
+    // linearly from two reads just before the cap, misses the value at the cap
+    // by more than the closed form's rounding. A lane moving fast but
+    // continuously is no jump; a spring that settled before the cap reads `to`
+    // exactly. The left keyframe is the nearer read.
+    const landed = new Set<number>()
     const landCaps = (time: number, lanes: number[], before: number[]) => {
         runtime.evaluate(time - CAP_LIMIT_OFFSET, SAMPLE_RATE)
         const near = runtime.values.slice()
@@ -221,9 +228,13 @@ export function compileToKeyframes<G extends Groupable>(
         const far = runtime.values.slice()
         runtime.evaluate(time, SAMPLE_RATE)
         for (const k of lanes) {
+            const at = runtime.values[k]!
             const course = 2 * near[k]! - far[k]!
-            if (Math.abs(course - runtime.values[k]!) > JUMP_EPSILON) {
+            const noise =
+                CAP_NOISE * Math.max(1, Math.abs(at), Math.abs(near[k]!))
+            if (Math.abs(course - at) > noise) {
                 before[k] = near[k]!
+                landed.add(k)
             }
         }
     }
@@ -233,6 +244,7 @@ export function compileToKeyframes<G extends Groupable>(
         const capped = time > 0 ? capEnds.get(time) : undefined
         if (!jumpTimes.has(time) && capped === undefined) return null
         let before: number[]
+        landed.clear()
         if (jumpTimes.has(time)) before = valuesBefore(time)
         else {
             runtime.evaluate(time, SAMPLE_RATE)
@@ -260,10 +272,14 @@ export function compileToKeyframes<G extends Groupable>(
         const keyframe: WebAniKeyframe = { offset, ...styleAt(currT) }
 
         if (before !== null) {
-            // properties that do not jump keep their exact value
+            // properties that do not jump keep their exact value; a capped
+            // lane found landing jumps whatever its size
             let jumps = false
             for (let k = 0; k < before.length; k++) {
-                if (Math.abs(before[k]! - runtime.values[k]!) > JUMP_EPSILON) {
+                if (
+                    landed.has(k) ||
+                    Math.abs(before[k]! - runtime.values[k]!) > JUMP_EPSILON
+                ) {
                     jumps = true
                 } else {
                     before[k] = runtime.values[k]!

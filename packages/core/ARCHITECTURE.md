@@ -273,7 +273,10 @@ The segment's `duration` is a cap, not a stretch: the spring's own `duration` se
 independent and exact under seek. The WAAPI compiler samples the same evaluation, every 1/60 s and at every plan
 instant, so each keyframe equals the RAF value at its time to 1e-9. Between samples WAAPI interpolates linearly (the
 chord error of the curve), and a cap's landing is a left-hand keyframe followed by `to` at the same offset, so both
-engines jump at the cap. There is no second spring timing (`timing.dynamicSpring` is removed) and no
+engines jump at the cap. The compiler takes the landing from the same evaluation, whatever its size: the lane's value
+just before the cap (`2 × END_TOLERANCE` earlier) is the left keyframe whenever the lane's linear course over the
+last `4 × END_TOLERANCE` misses the value at the cap by more than the closed form's rounding (`5e-14` of the lane's
+magnitude); a spring that settled before its cap reads `to` there and has none. There is no second spring timing (`timing.dynamicSpring` is removed) and no
 `{ m, k, c }` input (`ANI_REMOVED_API`). Layout's `type: 'timing'` takes stateless curves only; its physical spring is
 `type: 'spring'` with the same `{ duration, bounce }`.
 

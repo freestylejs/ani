@@ -59,8 +59,6 @@ const LEFT_LIMIT_GAP = 1e-7
 const JUMP_LIMIT_READ = END_TOLERANCE / 2
 /** The compiler's left-limit offset at a stateful timing's cap (outside it). */
 const CAP_LIMIT_READ = 2 * END_TOLERANCE
-/** Below this a left-hand difference is not a jump to the compiler. */
-const JUMP_EPSILON = 1e-6
 /**
  * Left-hand limit slack, in multiples of the local slope times the gap: the
  * compiler reads the limit ~5e-10 s before the keyframe, the test reads it
@@ -438,8 +436,8 @@ function checkKeyframes(c: Case, groups: readonly OffsetGroup[]): void {
         }
         for (const key of keys) {
             // a spring lands on `to` at its cap: the left-hand keyframe is its
-            // state just before, read where the compiler reads it; a landing
-            // under JUMP_EPSILON is not a jump and has no left keyframe
+            // state just before, read where the compiler reads it, however
+            // small the landing (C-7.1); a settled spring has none
             if (springEndsAt(plan, key, time)) {
                 expect(
                     Math.abs(capped[key]! - numericValue(group.first[key])),
@@ -447,10 +445,7 @@ function checkKeyframes(c: Case, groups: readonly OffsetGroup[]): void {
                         seed,
                         `value at the spring cap before t=${time} key "${key}"`
                     )
-                ).toBeLessThanOrEqual(
-                    KEYFRAME_TOLERANCE +
-                        (group.first === group.last ? JUMP_EPSILON : 0)
-                )
+                ).toBeLessThanOrEqual(KEYFRAME_TOLERANCE)
                 continue
             }
             let slope = 0
@@ -534,11 +529,9 @@ function worstIntervalRatio(
             for (const key of c.keys) {
                 const h = tb - ta
                 // a capped spring's landing is a left-hand keyframe the last
-                // cell reaches; one under JUMP_EPSILON is left unwritten
-                const landing = springEndsAt(c.plan, key, tb) ? JUMP_EPSILON : 0
+                // cell reaches, written whatever its size
                 bounds[key] =
                     (h * h * CURVATURE_MARGIN * curvature[key]!) / 8 +
-                    landing +
                     engineNoise(c, key, tb) +
                     EXACT_EASING_TOLERANCE
             }
@@ -714,5 +707,68 @@ describe('P4: RAF/WAAPI agreement', () => {
         // a compiler that smooths the cap (no left-hand keyframe) is rejected
         const smoothed = c.keyframes.filter((kf) => kf !== end.first)
         expect(worstIntervalRatio(c, smoothed).ratio).toBeGreaterThan(1)
+    })
+
+    /** One capped spring segment, compiled and played in both engines. */
+    function cappedSpring(
+        to: number,
+        duration: number,
+        tolerance: { position: number; speed: number }
+    ): { c: Case; groups: readonly OffsetGroup[] } {
+        const node = ani({
+            to: { y: to },
+            duration,
+            timing: timing.spring({ duration: 2, bounce: 0.9 }, { tolerance }),
+        })
+        const from = { y: 0 }
+        const plan = sortedPlan(node)
+        const total = planDuration(plan)
+        const c: Case = {
+            seed: 0,
+            keys: ['y'],
+            from,
+            plan,
+            duration: total,
+            keyframes: compileToKeyframes(plan, from),
+            line: rafTimeline(node, { clock: new ManualClock() }),
+            ...planTimes(plan, total),
+        }
+        c.line.play({ from })
+        return { c, groups: groupByOffset(c.keyframes, total) }
+    }
+
+    it('a small capped landing is a jump too: no threshold hides it (J-CD-004 witness)', () => {
+        // 0 → 5e-7 with tolerances 1e-12, capped at 0.5 s: about 4.6e-8 left
+        const { c, groups } = cappedSpring(5e-7, 0.5, {
+            position: 1e-12,
+            speed: 1e-12,
+        })
+        const end = groups[groups.length - 1]!
+        const residual = valuesAt(c.line, 0.5 - CAP_LIMIT_READ).y!
+        expect(Math.abs(5e-7 - residual)).toBeGreaterThan(1e-8)
+        expect(end.first).not.toBe(end.last)
+        expect(numericValue(end.first.y)).toBe(residual)
+        expect(numericValue(end.last.y)).toBe(5e-7)
+        checkKeyframes(c, groups)
+        expect(worstIntervalRatio(c, c.keyframes).ratio).toBeLessThanOrEqual(1)
+        // a compiler that smooths this cap fails the 1e-9 left limit (the
+        // interval bound alone is too loose to see 4.6e-8)
+        const smoothed = c.keyframes.filter((kf) => kf !== end.first)
+        expect(() =>
+            checkKeyframes(c, groupByOffset(smoothed, c.duration))
+        ).toThrow(/spring cap/)
+    })
+
+    it('a spring that settles before its cap has no landing keyframe', () => {
+        // ζ = 0.1, ω₀ = π: 100 units settle to 1e-3 in about 37 s, inside 60 s
+        const { c, groups } = cappedSpring(100, 60, {
+            position: 1e-3,
+            speed: 1e-3,
+        })
+        const end = groups[groups.length - 1]!
+        expect(valuesAt(c.line, 60 - CAP_LIMIT_READ).y).toBe(100)
+        expect(end.first).toBe(end.last)
+        checkKeyframes(c, groups)
+        expect(worstIntervalRatio(c, c.keyframes).ratio).toBeLessThanOrEqual(1)
     })
 })
