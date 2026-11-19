@@ -92,11 +92,13 @@ function assertEvalArgs(t: number, x0: number, v0: number): void {
  * `d = x0·u + (v0 + ζω·x0)·w`. Written per regime so it stays exact near
  * critical damping and never overflows when heavily overdamped.
  */
-function basis(
-    t: number,
-    alpha: number,
-    g2: number
-): { readonly u: number; readonly w: number } {
+// The basis pair of the last `basis` call, in module scratch instead of a
+// returned object: an engine evaluates every channel on every frame, and an
+// object per evaluation is garbage (C-4.5). Read it right after the call.
+// A typed array holds doubles unboxed; a module `let` would box each write.
+const BASIS = new Float64Array(2)
+
+function basis(t: number, alpha: number, g2: number): void {
     if (g2 < 0) {
         const beta = Math.sqrt(-g2)
         const e = Math.exp(-alpha * t)
@@ -105,17 +107,22 @@ function basis(
             Math.abs(bt) < SERIES
                 ? t * (1 - (bt * bt) / 6)
                 : Math.sin(bt) / beta
-        return { u: e * Math.cos(bt), w: e * sinOver }
+        BASIS[0] = e * Math.cos(bt)
+        BASIS[1] = e * sinOver
+        return
     }
     const gamma = Math.sqrt(g2)
     const gt = gamma * t
     if (gt < SERIES) {
         const e = Math.exp(-alpha * t)
-        return { u: e * (1 + (gt * gt) / 2), w: e * t * (1 + (gt * gt) / 6) }
+        BASIS[0] = e * (1 + (gt * gt) / 2)
+        BASIS[1] = e * t * (1 + (gt * gt) / 6)
+        return
     }
     const p = Math.exp((gamma - alpha) * t)
     const q = Math.exp(-(gamma + alpha) * t)
-    return { u: (p + q) / 2, w: (p - q) / (2 * gamma) }
+    BASIS[0] = (p + q) / 2
+    BASIS[1] = (p - q) / (2 * gamma)
 }
 
 /** Last time `h(t) = a·u + c·w` (a, c ≥ 0; g2 ≥ 0) exceeds `eps`. */
@@ -128,12 +135,16 @@ function lastCrossing(
     scale: number
 ): number {
     const h = (t: number) => {
-        const { u, w } = basis(t, alpha, g2)
+        basis(t, alpha, g2)
+        const u = BASIS[0]!
+        const w = BASIS[1]!
         return a * u + c * w
     }
     // u′ = −α·u + g2·w and w′ = u − α·w
     const slope = (t: number) => {
-        const { u, w } = basis(t, alpha, g2)
+        basis(t, alpha, g2)
+        const u = BASIS[0]!
+        const w = BASIS[1]!
         return a * (-alpha * u + g2 * w) + c * (u - alpha * w)
     }
     let hi = scale
@@ -184,14 +195,18 @@ class PhysicalSpring implements Spring {
     public at(t: number, x0: number, v0: number): number {
         assertEvalArgs(t, x0, v0)
         if (t <= 0) return x0
-        const { u, w } = basis(t, this.alpha, this.g2)
+        basis(t, this.alpha, this.g2)
+        const u = BASIS[0]!
+        const w = BASIS[1]!
         return x0 * u + (v0 + this.alpha * x0) * w
     }
 
     public velocity(t: number, x0: number, v0: number): number {
         assertEvalArgs(t, x0, v0)
         if (t <= 0) return v0
-        const { u, w } = basis(t, this.alpha, this.g2)
+        basis(t, this.alpha, this.g2)
+        const u = BASIS[0]!
+        const w = BASIS[1]!
         return v0 * u + (this.g2 * x0 - this.alpha * (v0 + this.alpha * x0)) * w
     }
 
@@ -289,7 +304,9 @@ function zeros(
         return out
     }
     const f = (t: number) => {
-        const { u, w } = basis(t, alpha, g2)
+        basis(t, alpha, g2)
+        const u = BASIS[0]!
+        const w = BASIS[1]!
         return a * u + c * w
     }
     const f0 = f(0)
@@ -320,7 +337,9 @@ function lastExit(
     end: number
 ): number {
     const f = (t: number) => {
-        const { u, w } = basis(t, alpha, g2)
+        basis(t, alpha, g2)
+        const u = BASIS[0]!
+        const w = BASIS[1]!
         return Math.abs(a * u + c * w)
     }
     const points = [

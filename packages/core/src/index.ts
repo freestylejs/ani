@@ -56,6 +56,14 @@ export {
 export type { TimelineControllerHooks } from './binding'
 export { createTimelineController } from './binding'
 export { devKey, devWarn, noteOwnedWrite, ownedWritesOf } from './dev'
+export type {
+    Channel,
+    ChannelMotion,
+    ChannelState,
+    ChannelTolerance,
+    Timers,
+} from './engine'
+export { channel, FrameEngine, JUMP } from './engine'
 export { DEV } from './env'
 export type { AniDevWarningCode, AniErrorCode } from './error'
 export { AniError, createAniError, isAniError } from './error'
