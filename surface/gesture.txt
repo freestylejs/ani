@@ -8,13 +8,13 @@ function finiteClamp(value: number, min: number, max: number): number
 type GestureErrorCode = 'ANI_GESTURE_INVALID_OPTIONS' | 'ANI_GESTURE_RELATION_CYCLE';
 interface GestureEvent { readonly point: Point; readonly press: Point; readonly translation: Point; readonly travel: Point; readonly velocity: Velocity; readonly pointerType: PointerKind; readonly pointers: number; readonly target: Element; readonly time: number; }
 interface GestureRangeError extends RangeError { readonly code: GestureErrorCode; }
-class LongPress
+class LongPress extends Recognizer<GestureEvent, LongPressOptions>
   constructor(options?: LongPressOptions);
 interface LongPressOptions extends RecognizerOptions<GestureEvent> { duration?: number; allowableMovement?: number; track?: boolean; timers?: Timers; native?: 'suppress' | 'keep'; }
-class Pan
+class Pan extends Recognizer<GestureEvent, PanOptions>
   constructor(options?: PanOptions);
 interface PanOptions extends RecognizerOptions<GestureEvent> { axis?: 'x' | 'y' | null; slop?: Slop; maxPointers?: number; }
-class Pinch
+class Pinch extends Recognizer<PinchEvent, PinchOptions>
   constructor(options?: PinchOptions);
 interface PinchEvent extends GestureEvent { readonly scale: number; readonly zoom: number; readonly scaleVelocity: number; readonly focal: Point; }
 interface PinchOptions extends RecognizerOptions<PinchEvent> { slop?: number; }
@@ -25,15 +25,16 @@ class PointerTracker
   static for(document: Document): PointerTracker;
   setDiagnostic(sink: DiagnosticSink | null): void;
 function project(velocity: number, rate: number): number
-class Recognizer
+abstract class Recognizer<E, O extends RecognizerOptions<E> = RecognizerOptions<E>>
   readonly attach: (element: Element | null) => void;
+  protected constructor(core: object);
   get state(): RecognizerState;
   update(options: Partial<O>): void;
   cancel(): void;
 interface RecognizerOptions<E> { enabled?: boolean; simultaneousWith?: readonly AnyRecognizer[]; requireFailureOf?: readonly AnyRecognizer[]; shouldReceive?(target: Element): boolean; touchAction?: false; onPress?(event: E): void; onBegin?(event: E): void; onChange?(event: E): void; onEnd?(event: E): void; onCancel?(event: E, reason: CancelReason): void; onFail?(reason: FailReason): void; }
 type RecognizerState = 'possible' | 'began' | 'changed' | 'ended' | 'cancelled' | 'failed' | 'recognized';
 function recordSample(samples: PointerSample[], sample: PointerSample): void
-class Rotation
+class Rotation extends Recognizer<RotationEvent, RotationOptions>
   constructor(options?: RotationOptions);
 interface RotationEvent extends GestureEvent { readonly rotation: number; readonly turn: number; readonly rotationVelocity: number; readonly focal: Point; }
 interface RotationOptions extends RecognizerOptions<RotationEvent> { slop?: number; }
@@ -52,8 +53,9 @@ class ScrollModel
 interface ScrollModelOptions { readonly min: number; readonly max: number; readonly size: number; readonly rate?: number; readonly bounceDuration?: number; }
 type Slop = number | { touch?: number; pen?: number; mouse?: number; };
 function snapTarget(position: number, velocity: number, points: readonly number[], rate?: number | undefined): number
-class Tap
+class Tap extends Recognizer<GestureEvent, TapOptions>
   constructor(options?: TapOptions);
 interface TapOptions extends RecognizerOptions<GestureEvent> { taps?: number; slop?: number; maxDuration?: number; interval?: number; timers?: Timers; onRecognize?(event: GestureEvent): void; }
 interface Timers { now(): number; setTimeout(callback: () => void, ms: number): unknown; clearTimeout(handle: unknown): void; }
 type Velocity = Point;
+reached type AnyRecognizer = Recognizer<any, any>;

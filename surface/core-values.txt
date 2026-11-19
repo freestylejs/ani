@@ -5,3 +5,5 @@ function colorIn(space: ColorSpace): Codec<string>
 function length(unit: LengthUnit): Codec<string>
 function record<R extends Record<string, Codec<unknown>>>(codecs: R): Codec<{ [K in keyof R]: CodecValue<R[K]>; }>
 function template(strings: TemplateStringsArray, ...units: string[]): Codec<string>
+reached type ColorSpace = 'oklab' | 'srgb-linear' | 'srgb';
+reached type LengthUnit = 'px' | 'rem' | 'em' | '%' | 'vw' | 'vh' | 'deg';

@@ -2,3 +2,8 @@ function createManualClock(options?: ManualClockOptions | undefined): ManualCloc
 interface ManualClock { readonly clock: Clock; readonly now: number; readonly pending: number; frame(ms?: number): void; frames(count: number, ms?: number): void; advance(ms: number): void; drop(): void; setHidden(hidden: boolean): void; setReducedMotion(on: boolean): void; readonly timers: Timers; readonly pendingTimers: number; }
 interface ManualClockOptions { lagThreshold?: number; maxDeltaTime?: number; timeScale?: number; onError?: (error: unknown) => void; visibility?: boolean; reducedMotion?: boolean; }
 function resetDefaultClock(): void
+reached interface Animatable { read?(): void; update(dt: number): void; commit?(): void; }
+reached interface AnimationClockInterface { subscribe(animatable: Animatable): void; unsubscribe(animatable: Animatable): void; }
+reached type Clock = AnimationClockInterface & { readonly size: number; readonly reducedMotion: boolean; read(fn: () => void): void; readonly inFrame: boolean; timeScale: number; readonly paused: boolean; now(): number; startDelta(origin: number): number; configure(timing: ClockTimingOptions): void; pause(): void; resume(): void; dispose(): void; };
+reached interface ClockTimingOptions { lagThreshold?: number | undefined; maxDeltaTime?: number | undefined; }
+reached interface Timers { now(): number; setTimeout(callback: () => void, ms: number): unknown; clearTimeout(handle: unknown): void; }

@@ -13,7 +13,9 @@ const snapshot = (name: string): string[] => {
         'utf8'
     )
     const names = new Set<string>()
-    for (const match of text.matchAll(/^(?:class|function|const) ([\w$]+)/gm)) {
+    for (const match of text.matchAll(
+        /^(?:abstract )?(?:class|function|const) ([\w$]+)/gm
+    )) {
         names.add(match[1] as string)
     }
     return [...names].sort()

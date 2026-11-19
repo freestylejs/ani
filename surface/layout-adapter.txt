@@ -1,4 +1,4 @@
-class ExitWatchdog
+class ExitWatchdog implements Animatable
   constructor(clock: AnimationClockInterface);
   get armed(): boolean;
   arm(limit: number, onExpire: () => void): void;
@@ -12,3 +12,8 @@ function sameLayoutMotion(a: LayoutMotion | undefined, b: LayoutMotion | undefin
 function settlePresence<T>(entries: readonly PresenceEntry<T>[], key: PresenceKey, token: number): readonly PresenceEntry<T>[]
 function validateMotion(value: unknown, label?: string | undefined): void
 function validateMotionLayers(layers: readonly (LayoutMotion | undefined)[], engine?: "raf" | "waapi" | undefined): void
+reached type LayoutMotion = LayoutTimingMotion | LayoutSpringMotion;
+reached interface LayoutSpringMotion { readonly type: 'spring'; readonly duration?: number | undefined; readonly delay?: number | undefined; readonly bounce?: number | undefined; readonly timing?: never; }
+reached interface LayoutTimingMotion { readonly type?: 'timing' | undefined; readonly duration?: number | undefined; readonly delay?: number | undefined; readonly timing?: TimingFunction | undefined; readonly bounce?: never; }
+reached interface PresenceEntry<T> { readonly key: PresenceKey; readonly item: T; readonly present: boolean; readonly token: number; }
+reached type PresenceKey = string | number;

@@ -35,3 +35,5 @@ function viewTransition(update: () => void | Promise<void>, options?: ViewTransi
 type ViewTransitionMotion = Pick<LayoutTimingMotion, 'type' | 'duration' | 'timing'>;
 interface ViewTransitionOptions { readonly share?: Iterable<string>; readonly types?: readonly string[]; readonly motion?: ViewTransitionMotion; readonly reducedMotion?: ReducedMotionPolicy; readonly clock?: Pick<Clock, 'reducedMotion'>; }
 type ViewTransitionResult = 'finished' | 'skipped' | 'interrupted' | 'yielded' | 'unsupported' | 'reduced';
+reached interface LayoutSpringMotion { readonly type: 'spring'; readonly duration?: number | undefined; readonly delay?: number | undefined; readonly bounce?: number | undefined; readonly timing?: never; }
+reached interface LayoutTimingMotion { readonly type?: 'timing' | undefined; readonly duration?: number | undefined; readonly delay?: number | undefined; readonly timing?: TimingFunction | undefined; readonly bounce?: never; }

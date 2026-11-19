@@ -83,8 +83,34 @@ function flat(text: string): string {
         .trim()
 }
 
-/** The bundler suffixes a colliding name (`SegmentNode$1`); the snapshot does not. */
-const unsuffixed = (text: string): string => text.replace(/(\w)\$\d+\b/g, '$1')
+/** A class declaration's header: modifiers kept, `export` and `declare` dropped, the body cut. */
+function classHeader(declaration: ts.ClassDeclaration): string {
+    const text = declaration
+        .getSourceFile()
+        .text.slice(declaration.getStart(), declaration.members.pos - 1)
+    return flat(text.replace(/^\s*(export\s+)?(declare\s+)?/, ''))
+}
+
+/**
+ * The members of a class a consumer can touch: public ones, and the protected
+ * ones a subclass overrides (the subclass contract of `FrameEngine`). Private
+ * members are the implementation and stay out.
+ */
+function memberLines(declaration: ts.ClassDeclaration): string[] {
+    const lines: string[] = []
+    for (const member of declaration.members) {
+        const modifiers = ts.getCombinedModifierFlags(member)
+        if (modifiers & ts.ModifierFlags.Private) continue
+        if (member.name && ts.isPrivateIdentifier(member.name)) continue
+        const body = (member as ts.FunctionLikeDeclaration).body
+        const raw = member.getText()
+        const head = body
+            ? raw.slice(0, body.getStart() - member.getStart())
+            : raw
+        lines.push(`  ${head.replace(/\s+/g, ' ').trim()}`)
+    }
+    return lines
+}
 
 /** The snapshot text of one entry. */
 export function surfaceOf(target: SurfaceEntry): string {
@@ -111,15 +137,46 @@ export function surfaceOf(target: SurfaceEntry): string {
     if (!source) throw new Error(`surface: ${file} is not a source`)
     const module = checker.getSymbolAtLocation(source)
     if (!module) throw new Error(`surface: ${file} exports nothing`)
+    // the declarations of this package's own bundle (its entry and chunk files)
+    const bundle = `${dirname(file)}/`
+    const own = (declaration: ts.Declaration): boolean => {
+        const where = declaration.getSourceFile()
+        return where.isDeclarationFile && where.fileName.startsWith(bundle)
+    }
+    const resolve = (symbol: ts.Symbol): ts.Symbol =>
+        symbol.flags & ts.SymbolFlags.Alias
+            ? checker.getAliasedSymbol(symbol)
+            : symbol
     const lines: string[] = []
     const exports = checker
         .getExportsOfModule(module)
         .sort((a, b) => a.name.localeCompare(b.name, 'en'))
+    const listed = new Set<ts.Symbol>(exports.map(resolve))
+    // consumer-visible declarations the exports reach but do not name
+    const reached = new Map<ts.Symbol, string>()
+    const visit = (node: ts.Node): void => {
+        const names: ts.Node[] = []
+        if (ts.isTypeReferenceNode(node)) names.push(node.typeName)
+        else if (ts.isExpressionWithTypeArguments(node))
+            names.push(node.expression)
+        else if (ts.isTypeQueryNode(node)) names.push(node.exprName)
+        for (const name of names) {
+            const at = ts.isQualifiedName(name) ? name.right : name
+            const found = checker.getSymbolAtLocation(at)
+            if (!found) continue
+            const symbol = resolve(found)
+            if (symbol.flags & ts.SymbolFlags.TypeParameter) continue
+            if (listed.has(symbol) || reached.has(symbol)) continue
+            const declarations = (symbol.declarations ?? []).filter(own)
+            if (declarations.length === 0) continue
+            // the name the declarations that reach it use (a bundler import alias)
+            reached.set(symbol, at.getText())
+            for (const declaration of declarations) visit(declaration)
+        }
+        ts.forEachChild(node, visit)
+    }
     for (const exported of exports) {
-        const symbol =
-            exported.flags & ts.SymbolFlags.Alias
-                ? checker.getAliasedSymbol(exported)
-                : exported
+        const symbol = resolve(exported)
         // `export type { Pan }` of a class: the name is there for types only
         const typeOnly = (exported.declarations ?? []).some(
             (d) =>
@@ -132,23 +189,10 @@ export function surfaceOf(target: SurfaceEntry): string {
             lines.push(`unresolved ${exported.name}`)
             continue
         }
+        for (const d of symbol.declarations ?? []) visit(d)
         if (ts.isClassDeclaration(declaration)) {
-            lines.push(`${kind}class ${exported.name}`)
-            for (const member of declaration.members) {
-                const modifiers = ts.getCombinedModifierFlags(member)
-                if (
-                    modifiers &
-                    (ts.ModifierFlags.Private | ts.ModifierFlags.Protected)
-                )
-                    continue
-                if (member.name && ts.isPrivateIdentifier(member.name)) continue
-                const body = (member as ts.FunctionLikeDeclaration).body
-                const raw = member.getText()
-                const head = body
-                    ? raw.slice(0, body.getStart() - member.getStart())
-                    : raw
-                lines.push(`  ${head.replace(/\s+/g, ' ').trim()}`)
-            }
+            lines.push(`${kind}${classHeader(declaration)}`)
+            lines.push(...memberLines(declaration))
             continue
         }
         if (ts.isFunctionDeclaration(declaration)) {
@@ -174,16 +218,54 @@ export function surfaceOf(target: SurfaceEntry): string {
             )
             continue
         }
-        lines.push(flat(declaration.getText()))
+        for (const d of symbol.declarations ?? []) lines.push(flat(d.getText()))
     }
-    return unsuffixed(`${lines.join('\n')}\n`)
+    // the reached declarations, after the exports, by name
+    const byName = [...reached.entries()].sort(([x], [y]) =>
+        x.name.localeCompare(y.name, 'en')
+    )
+    for (const [symbol, usedAs] of byName) {
+        const note = usedAs === symbol.name ? '' : ` /* as ${usedAs} */`
+        for (const d of symbol.declarations ?? []) {
+            if (!own(d)) continue
+            if (ts.isClassDeclaration(d)) {
+                lines.push(`reached ${classHeader(d)}${note}`)
+                lines.push(...memberLines(d))
+            } else if (ts.isVariableDeclaration(d)) {
+                lines.push(`reached const ${flat(d.getText())}${note}`)
+            } else {
+                const text = flat(d.getText()).replace(
+                    /^(export\s+)?(declare\s+)?/,
+                    ''
+                )
+                lines.push(`reached ${text}${note}`)
+            }
+        }
+    }
+    return `${lines.join('\n')}\n`
+}
+
+/** The names of type aliases that name themselves (an identity the snapshot lost). */
+export function selfAliases(snapshot: string): string[] {
+    const found: string[] = []
+    for (const line of snapshot.split('\n')) {
+        const match =
+            /^(?:reached )?type ([\w$]+)(?:<[^=]*>)? = ([\w$]+)(?:<|;|$)/.exec(
+                line
+            )
+        if (match && match[1] === match[2]) found.push(match[1] as string)
+    }
+    return found
 }
 
 /** The value names a snapshot lists (what `Object.keys(await import(entry))` must equal). */
 export function valueNames(snapshot: string): string[] {
     const names: string[] = []
     for (const line of snapshot.split('\n')) {
-        const match = /^(?:class|function|const) ([A-Za-z0-9_$]+)/.exec(line)
+        const match =
+            /^(?:abstract )?(?:class|function|const) ([A-Za-z0-9_$]+)/.exec(
+                line
+            )
         if (match?.[1] && !names.includes(match[1])) names.push(match[1])
     }
     return names.sort()

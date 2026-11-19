@@ -171,6 +171,73 @@ for (const exactOptionalPropertyTypes of [false, true]) {
     })
 }
 
+/** What the literal `test:ci` command must contain, in order, after the build. */
+export function ciProblems(script: string): string[] {
+    const steps = script.split('&&').map((step) => step.trim())
+    const at = (step: string): number => steps.indexOf(step)
+    const problems: string[] = []
+    for (const step of [
+        'pnpm build',
+        'pnpm surface:check',
+        'pnpm test:surface',
+        'pnpm surface:gate',
+        'pnpm test:artifacts',
+    ]) {
+        if (at(step) < 0) problems.push(`test:ci lacks \`${step}\``)
+    }
+    for (const after of [
+        'pnpm surface:check',
+        'pnpm surface:gate',
+        'pnpm test:artifacts',
+    ]) {
+        if (
+            at(after) >= 0 &&
+            at('pnpm build') >= 0 &&
+            at(after) < at('pnpm build')
+        ) {
+            problems.push(`\`${after}\` runs before the build it needs`)
+        }
+    }
+    return problems
+}
+
+// J-015: the tarball, publint and attw gate runs inside the literal `test:ci`, after the
+// build, so the publish workflow's verification (which runs `pnpm test:ci`) cannot skip it.
+test('test:ci runs the surface checks and the packed-artifact gate after the build', async () => {
+    const root = new URL('../../', import.meta.url)
+    const scripts = (
+        JSON.parse(await readFile(new URL('package.json', root), 'utf8')) as {
+            scripts: Record<string, string>
+        }
+    ).scripts
+    assert.deepEqual(ciProblems(scripts['test:ci'] ?? ''), [])
+    assert.match(
+        scripts['test:artifacts'] ?? '',
+        /tests\/release\/artifacts\.test\.ts/
+    )
+    const publish = await readFile(
+        new URL('.github/workflows/publish.yml', root),
+        'utf8'
+    )
+    assert.match(publish, /run: pnpm test:ci\n[\s\S]*pnpm pkg:publish/)
+})
+
+test('the test:ci check rejects a script without the packed-artifact gate or with it before the build', () => {
+    const full =
+        'pnpm check && pnpm build && pnpm surface:check && pnpm test:surface && pnpm surface:gate && pnpm test:artifacts && pnpm test:size'
+    assert.deepEqual(ciProblems(full), [])
+    assert.match(
+        ciProblems(full.replace(' && pnpm test:artifacts', '')).join(),
+        /lacks `pnpm test:artifacts`/
+    )
+    assert.match(
+        ciProblems(
+            'pnpm check && pnpm test:artifacts && pnpm build && pnpm surface:check && pnpm test:surface && pnpm surface:gate'
+        ).join(),
+        /test:artifacts` runs before the build/
+    )
+})
+
 // The packed-artifact gate (3.D): the tarballs, not src, are what is tested as
 // published. This contract links the release to the CI job that runs it.
 test('the packed-artifact gate runs in CI and covers every published package', async () => {

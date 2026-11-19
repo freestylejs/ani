@@ -9,3 +9,28 @@ function noteOwnedWrite(target: object, property: string): void
 function ownedWritesOf(target: object): ReadonlyMap<string, number> | undefined
 interface TimelineControllerHooks<G extends Groupable> { onPlay?: (config: RafTimelineConfig<G>) => void; onReset?: () => void; }
 function toIterationCount(repeat?: number | undefined): number
+reached type AniDevWarningCode = 'ANI_DEV_CONFLICTING_WRITERS' | 'ANI_DEV_DISPOSED_USE' | 'ANI_DEV_LAYOUT_UNCAPTURED' | 'ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM' | 'ANI_DEV_LAYOUT_FIXED_DESCENDANT' | 'ANI_DEV_LAYOUT_IN_FRAME_CAPTURE' | 'ANI_DEV_LAYOUT_STALE' | 'ANI_DEV_LAYOUT_UNSUPPORTED' | 'ANI_DEV_LAYOUT_SPRING_TIMEOUT' | 'ANI_DEV_LAYOUT_MOVER_CAP' | 'ANI_DEV_LAYOUT_MOVER_HEADROOM' | 'ANI_DEV_LAYOUT_PARTICIPANT_CAP' | 'ANI_DEV_LAYOUT_DUPLICATE_ID' | 'ANI_DEV_LAYOUT_PRESENCE_OPACITY' | 'ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER' | 'ANI_DEV_LAYOUT_REDUCED_NO_FIT' | 'ANI_DEV_LAYOUT_NESTED_GROUP_OPTION' | 'ANI_DEV_DRIVE_FOLLOWER_TAKE' | 'ANI_DEV_DRIVE_TERMINAL_MOVE' | 'ANI_DEV_DRIVE_HOLD_UNSUPPORTED' | 'ANI_DEV_DRIVE_RELEASE_ORDER' | 'ANI_DEV_PRESENCE_NO_REGISTRANT' | 'ANI_DEV_GESTURE_DUPLICATE_COPY' | 'ANI_DEV_GESTURE_CAPTURE_REFUSED' | 'ANI_DEV_GESTURE_TOUCH_ACTION' | 'ANI_DEV_GESTURE_BROWSER_CANCEL' | 'ANI_DEV_GESTURE_SLOP_ORDER' | 'ANI_DEV_GESTURE_NATIVE_UI' | 'ANI_DEV_VIEW_TRANSITION_NAME_LIMIT' | 'ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE';
+reached type AniErrorCode = 'ANI_INVALID_NODE' | 'ANI_UNREACHABLE_NODE' | 'ANI_INVALID_CONFIG' | 'ANI_UNKNOWN_STATE' | 'ANI_INVALID_OPTIONS' | 'ANI_REMOVED_API' | 'ANI_CODEC_MISMATCH' | 'ANI_SUBSCRIBER_QUARANTINED';
+reached type AniGroup<G extends Groupable> = Prettify<UnionToIntersection<G>>;
+reached type AnimePrimitive = readonly number[];
+reached interface BindOptions { resolver?: Resolver<Record<string, number>> | undefined; }
+reached type Groupable = AnimePrimitive | GroupableRecord;
+reached type GroupableRecord = WithLiteralRecord<GroupableRecordKey, AnimePrimitive[number]>;
+reached type GroupableRecordKey = WithLiteral<StylesheetSupportedLiteral>;
+reached type OnUpdateCallback<G extends Groupable> = (current: { state: AniGroup<G>; status: TimelineStatus; }) => void;
+reached type Prettify<T> = { [K in keyof T]: T[K]; } & {};
+reached type PxPropertiesLiteral = 'width' | 'height' | 'margin' | 'marginTop' | 'marginBottom' | 'marginLeft' | 'marginRight' | 'padding' | 'paddingTop' | 'paddingBottom' | 'paddingLeft' | 'paddingRight' | 'top' | 'left' | 'right' | 'bottom' | 'borderWidth' | 'borderRadius';
+reached interface RafTimeline<G extends Groupable> { readonly status: TimelineStatus; readonly duration: number; readonly config: RafTimelineConfig<G> | null; readonly value: AniGroup<G> | null; readonly velocity: AniGroup<G> | null; play(config: RafTimelineConfig<G>): Promise<RunResult>; drive(progress: () => number, config: RafTimelineConfig<G>): () => void; pause(): void; resume(): void; seek(targetTime: number): void; reset(): void; dispose(): void; readonly disposed: boolean; bind(target: { style: CSSStyleDeclaration; } | HTMLElement, options?: BindOptions): () => void; onUpdate(callback: OnUpdateCallback<G>): () => void; }
+reached interface RafTimelineConfig<G extends Groupable> extends TimelineCommonConfig<G> { velocity?: Partial<G>; interrupt?: boolean; }
+reached type Resolver<T> = { [Key in keyof T]?: (target: T[keyof T]) => { key: string; value: string | number; }; };
+reached type RunResult = 'ended' | 'interrupted' | 'skipped' | 'reset' | 'disposed';
+reached type StylesheetSupportedLiteral = TransformPropertiesLiteral | PxPropertiesLiteral | UnitlessPropertiesLiteral;
+reached type StylesheetValueTarget = Record<string, number>;
+reached interface TimelineCommonConfig<G extends Groupable> { from: G; repeat?: number; delay?: number; keyframes?: Array<G | 'keep'>; durations?: Array<number | 'keep'>; }
+reached type TimelineStatus = 'IDLE' | 'PLAYING' | 'PAUSED' | 'ENDED';
+reached const TransformFunctionMap: { readonly rotate: { readonly fn: "rotate"; readonly unit: "deg"; }; readonly rotateX: { readonly fn: "rotateX"; readonly unit: "deg"; }; readonly rotateY: { readonly fn: "rotateY"; readonly unit: "deg"; }; readonly rotateZ: { readonly fn: "rotateZ"; readonly unit: "deg"; }; readonly skew: { readonly fn: "skew"; readonly unit: "deg"; }; readonly skewX: { readonly fn: "skewX"; readonly unit: "deg"; }; readonly skewY: { readonly fn: "skewY"; readonly unit: "deg"; }; readonly translate: { readonly fn: "translate"; readonly unit: "px"; }; readonly translateX: { readonly fn: "translateX"; readonly unit: "px"; }; readonly translateY: { readonly fn: "translateY"; readonly unit: "px"; }; readonly translateZ: { readonly fn: "translateZ"; readonly unit: "px"; }; readonly scale: { readonly fn: "scale"; }; readonly scaleX: { readonly fn: "scaleX"; }; readonly scaleY: { readonly fn: "scaleY"; }; readonly scaleZ: { readonly fn: "scaleZ"; }; }
+reached type TransformPropertiesLiteral = keyof typeof TransformFunctionMap;
+reached type UnionToIntersection<Union> = (Union extends any ? (k: Union) => void : never) extends (k: infer I) => void ? I : never;
+reached type UnitlessPropertiesLiteral = 'opacity' | 'zIndex' | 'lineHeight' | 'fontWeight';
+reached type WithLiteral<Literal extends string> = Literal | (string & {});
+reached type WithLiteralRecord<Literal extends string, Value> = { [key: string]: Value; } & { [Key in Literal]?: Value; };

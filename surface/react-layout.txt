@@ -11,3 +11,4 @@ function useLayoutTrigger(): void
 function usePresence<G extends GroupableRecord, E extends HTMLElement = HTMLElement>(motion: PresenceMotion<G>, options?: PresenceOptions | undefined): UsePresenceResult<E>
 function usePresenceControl(options?: { maxExit?: number | undefined; } | undefined): { isPresent: boolean; safeToRemove: () => void; }
 interface UsePresenceResult<E extends HTMLElement> { ref: RefCallback<E>; style: CSSProperties | undefined; isPresent: boolean; custom: unknown; }
+reached type LayoutGroupOptionProps = { readonly [K in Exclude<keyof LayoutGroupOptions, 'engine'>]?: LayoutGroupOptions[K] | undefined; };

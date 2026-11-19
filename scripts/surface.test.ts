@@ -3,15 +3,24 @@
 // changes (negative controls); the classifier demands a changeset of the right
 // size, and fails without one (negative control).
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import {
     checkSurface,
     declarationFile,
     ENTRIES,
     type SurfaceEntry,
+    selfAliases,
     surfaceOf,
     valueNames,
 } from './surface.ts'
@@ -19,10 +28,16 @@ import {
     type Bump,
     type ChangesetBumps,
     classify,
+    type GateInput,
     gate,
+    inputAgainst,
     parseChangeset,
+    resolveBase,
+    run,
     type SnapshotChange,
 } from './surface_gate.ts'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
 
 const BUILT = ENTRIES.every((e) => existsSync(declarationFile(e)))
 
@@ -145,48 +160,51 @@ const change = (
 ): SnapshotChange => ({ entry, before, after })
 const set = (bumps: Record<string, Bump>): ChangesetBumps => bumps
 const FIXED = [['@freestylejs/ani-core', '@freestylejs/ani-layout']]
+const locked = (over: Partial<GateInput>): GateInput => ({
+    baseline: { kind: 'locked' },
+    changes: [],
+    removed: [],
+    changesets: [],
+    fixed: [],
+    ...over,
+})
 
 test('the gate fails a surface change that has no changeset (negative control)', () => {
-    const failures = gate({
-        changes: [change(layout, 'a\nb\n', 'a\n')],
-        baseHasSnapshots: true,
-        changesets: [],
-        fixed: [],
-    })
+    const failures = gate(
+        locked({ changes: [change(layout, 'a\nb\n', 'a\n')] })
+    )
     assert.equal(failures.length, 1)
     assert.match(failures[0] ?? '', /ani-layout.*needs a major changeset/)
 })
 
 test('the gate fails a changeset that is smaller than the change (a minor for a removal)', () => {
-    const failures = gate({
-        changes: [change(layout, 'a\nb\n', 'a\n')],
-        baseHasSnapshots: true,
-        changesets: [set({ '@freestylejs/ani-layout': 'minor' })],
-        fixed: [],
-    })
+    const failures = gate(
+        locked({
+            changes: [change(layout, 'a\nb\n', 'a\n')],
+            changesets: [set({ '@freestylejs/ani-layout': 'minor' })],
+        })
+    )
     assert.equal(failures.length, 1)
     assert.match(failures[0] ?? '', /at most minor/)
 })
 
 test('the gate accepts a changeset of at least the classified bump', () => {
-    for (const given of ['major'] as const) {
-        assert.deepEqual(
-            gate({
-                changes: [change(layout, 'a\nb\n', 'a\n')],
-                baseHasSnapshots: true,
-                changesets: [set({ '@freestylejs/ani-layout': given })],
-                fixed: [],
-            }),
-            []
-        )
-    }
     assert.deepEqual(
-        gate({
-            changes: [change(layout, 'a\n', 'a\nb\n')],
-            baseHasSnapshots: true,
-            changesets: [set({ '@freestylejs/ani-layout': 'minor' })],
-            fixed: [],
-        }),
+        gate(
+            locked({
+                changes: [change(layout, 'a\nb\n', 'a\n')],
+                changesets: [set({ '@freestylejs/ani-layout': 'major' })],
+            })
+        ),
+        []
+    )
+    assert.deepEqual(
+        gate(
+            locked({
+                changes: [change(layout, 'a\n', 'a\nb\n')],
+                changesets: [set({ '@freestylejs/ani-layout': 'minor' })],
+            })
+        ),
         []
     )
 })
@@ -194,47 +212,64 @@ test('the gate accepts a changeset of at least the classified bump', () => {
 test('a changeset of a package in the same fixed group speaks for it', () => {
     const changes = [change(layout, 'a\nb\n', 'a\n')]
     const changesets = [set({ '@freestylejs/ani-core': 'major' })]
-    assert.deepEqual(
-        gate({ changes, baseHasSnapshots: true, changesets, fixed: FIXED }),
-        []
-    )
+    assert.deepEqual(gate(locked({ changes, changesets, fixed: FIXED })), [])
     assert.equal(
-        gate({ changes, baseHasSnapshots: true, changesets, fixed: [] }).length,
+        gate(locked({ changes, changesets })).length,
         1,
         'outside a fixed group, another package changeset does not count'
     )
 })
 
-test('an untouched surface needs nothing; the commit that introduces the lock is not classified', () => {
+test('an untouched surface needs nothing; a new snapshot file is a minor change (a new entry)', () => {
     assert.deepEqual(
-        gate({
-            changes: [change(core, 'a\n', 'a\n')],
-            baseHasSnapshots: true,
-            changesets: [],
-            fixed: [],
-        }),
+        gate(locked({ changes: [change(core, 'a\n', 'a\n')] })),
         []
     )
+    const failures = gate(locked({ changes: [change(core, null, 'a\n')] }))
+    assert.equal(failures.length, 1)
+    assert.match(failures[0] ?? '', /minor/)
+})
+
+test('a removed entry is major: no changeset fails, a minor fails, a major passes', () => {
+    const removed = [
+        { dir: 'core', what: 'surface/core-testing.txt (entry removed)' },
+    ]
+    assert.match(gate(locked({ removed }))[0] ?? '', /needs a major changeset/)
+    assert.equal(
+        gate(
+            locked({
+                removed,
+                changesets: [set({ '@freestylejs/ani-core': 'minor' })],
+            })
+        ).length,
+        1
+    )
     assert.deepEqual(
-        gate({
-            changes: [change(core, null, 'a\n')],
-            baseHasSnapshots: false,
-            changesets: [],
-            fixed: [],
-        }),
+        gate(
+            locked({
+                removed,
+                changesets: [set({ '@freestylejs/ani-core': 'major' })],
+            })
+        ),
         []
     )
 })
 
-test('a new snapshot file after the lock exists is a minor change (a new entry)', () => {
-    const failures = gate({
-        changes: [change(core, null, 'a\n')],
-        baseHasSnapshots: true,
-        changesets: [],
-        fixed: [],
-    })
-    assert.equal(failures.length, 1)
-    assert.match(failures[0] ?? '', /minor/)
+test('a range with no lock at all, and a baseline that changes more than tooling, both fail', () => {
+    assert.match(
+        gate(locked({ baseline: { kind: 'absent' } }))[0] ?? '',
+        /no lock/
+    )
+    const failures = gate(
+        locked({
+            baseline: {
+                kind: 'introduced',
+                commit: 'a'.repeat(40),
+                stray: ['packages/core/src/index.ts'],
+            },
+        })
+    )
+    assert.match(failures[0] ?? '', /no verified baseline/)
 })
 
 test('parseChangeset reads quoted package names and the bump', () => {
@@ -246,5 +281,282 @@ test('parseChangeset reads quoted package names and the bump', () => {
             '@freestylejs/ani-core': 'major',
             '@freestylejs/ani-layout': 'minor',
         }
+    )
+})
+
+test('the base comes from the flag, then the environment; none is none', () => {
+    assert.equal(resolveBase(['--base', 'x'], { ANI_SIZE_BASE: 'y' }), 'x')
+    assert.equal(
+        resolveBase([], { ANI_SURFACE_BASE: 's', ANI_SIZE_BASE: 'y' }),
+        's'
+    )
+    assert.equal(resolveBase([], { ANI_SIZE_BASE: 'y' }), 'y')
+    assert.equal(resolveBase([], {}), null)
+})
+
+test('no base is a failure, and so is a ref that does not resolve (never a silent pass)', () => {
+    const h = history()
+    try {
+        const none = run([], {}, h.root)
+        assert.equal(none.status, 1)
+        assert.match(none.err, /no base ref/)
+        const bad = run(['--base', 'definitely-not-a-ref-0123'], {}, h.root)
+        assert.equal(bad.status, 1)
+        assert.match(bad.err, /not a git ref/)
+        // the same through the real command line
+        const cli = spawnSync(
+            process.execPath,
+            [
+                join(HERE, 'surface_gate.ts'),
+                '--base',
+                'definitely-not-a-ref-0123',
+            ],
+            { env: { PATH: process.env.PATH ?? '' }, encoding: 'utf8' }
+        )
+        assert.equal(cli.status, 1)
+        // a pre-lock base and the lock range: ordinary invocations
+        assert.equal(run(['--base', h.preLock], {}, h.root).status, 0)
+        assert.equal(run([], { ANI_SIZE_BASE: h.a1 }, h.root).status, 0)
+    } finally {
+        rmSync(h.root, { recursive: true, force: true })
+    }
+})
+
+// ---------------------------------------------------------------- a repository of the history
+
+const git = (cwd: string, ...args: string[]): string => {
+    const r = spawnSync(
+        'git',
+        ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args],
+        {
+            cwd,
+            encoding: 'utf8',
+        }
+    )
+    assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`)
+    return r.stdout.trim()
+}
+
+/** A repository with the three phases of the program: before the lock, the lock (A1), the shrink (A2). */
+function history(opts: { strayBaseline?: boolean } = {}) {
+    const root = mkdtempSync(join(tmpdir(), 'ani-gate-'))
+    const put = (path: string, text: string) => {
+        mkdirSync(dirname(join(root, path)), { recursive: true })
+        writeFileSync(join(root, path), text)
+    }
+    const manifest = (keys: string[]) =>
+        JSON.stringify({
+            name: 'x',
+            exports: Object.fromEntries(keys.map((k) => [k, {}])),
+        })
+    git(root, 'init', '-q', '-b', 'main')
+    put('README.md', 'x\n')
+    put('.changeset/config.json', JSON.stringify({ fixed: [] }))
+    for (const dir of new Set(ENTRIES.map((e) => e.dir))) {
+        put(`packages/${dir}/package.json`, manifest(['.', './testing']))
+    }
+    git(root, 'add', '-A')
+    git(root, 'commit', '-qm', 'before the lock')
+    const preLock = git(root, 'rev-parse', 'HEAD')
+    for (const entry of ENTRIES)
+        put(
+            entry.snapshot,
+            `function f(): void\nfunction ${entry.dir}x(): void\n`
+        )
+    put('scripts/surface.ts', '// lock\n')
+    if (opts.strayBaseline)
+        put('packages/core/src/index.ts', 'export const a = 1\n')
+    git(root, 'add', '-A')
+    git(root, 'commit', '-qm', 'A1: the lock')
+    const a1 = git(root, 'rev-parse', 'HEAD')
+    return { root, preLock, a1, put, manifest }
+}
+
+const verdict = (root: string, base: string): string[] => {
+    const input = inputAgainst(base, root)
+    return typeof input === 'string' ? [input] : gate(input)
+}
+
+test('the lock range: A1 alone passes; A2 needs its changeset, from the A1 base and from the pre-lock base', () => {
+    const h = history()
+    try {
+        assert.deepEqual(verdict(h.root, h.a1), [], 'A1 against itself')
+        assert.deepEqual(
+            verdict(h.root, h.preLock),
+            [],
+            'the range that only introduces the lock'
+        )
+        // A2: the core root loses a line and gains one
+        h.put(core.snapshot, 'function f(): void\nfunction coreY(): void\n')
+        git(h.root, 'add', '-A')
+        git(h.root, 'commit', '-qm', 'A2: a change')
+        for (const base of [h.a1, h.preLock]) {
+            const failures = verdict(h.root, base)
+            assert.equal(
+                failures.length,
+                1,
+                `no changeset against ${base.slice(0, 7)}`
+            )
+            assert.match(failures[0] ?? '', /ani-core.*needs a major changeset/)
+        }
+        h.put(
+            '.changeset/x.md',
+            '---\n"@freestylejs/ani-core": minor\n---\n\nx\n'
+        )
+        assert.match(verdict(h.root, h.a1)[0] ?? '', /at most minor/)
+        assert.match(verdict(h.root, h.preLock)[0] ?? '', /at most minor/)
+        h.put(
+            '.changeset/x.md',
+            '---\n"@freestylejs/ani-core": major\n---\n\nx\n'
+        )
+        assert.deepEqual(verdict(h.root, h.a1), [])
+        assert.deepEqual(verdict(h.root, h.preLock), [])
+    } finally {
+        rmSync(h.root, { recursive: true, force: true })
+    }
+})
+
+test('a pre-lock base whose lock commit also changes sources has no verified baseline', () => {
+    const h = history({ strayBaseline: true })
+    try {
+        assert.match(
+            verdict(h.root, h.preLock)[0] ?? '',
+            /no verified baseline/
+        )
+        assert.deepEqual(
+            verdict(h.root, h.a1),
+            [],
+            'against the lock itself nothing is compared'
+        )
+    } finally {
+        rmSync(h.root, { recursive: true, force: true })
+    }
+})
+
+test('a range without any lock fails instead of passing', () => {
+    const root = mkdtempSync(join(tmpdir(), 'ani-gate-'))
+    try {
+        git(root, 'init', '-q', '-b', 'main')
+        writeFileSync(join(root, 'README.md'), 'x\n')
+        git(root, 'add', '-A')
+        git(root, 'commit', '-qm', 'one')
+        writeFileSync(join(root, 'README.md'), 'y\n')
+        git(root, 'commit', '-qam', 'two')
+        assert.match(verdict(root, 'HEAD~1')[0] ?? '', /no lock to compare/)
+    } finally {
+        rmSync(root, { recursive: true, force: true })
+    }
+})
+
+test('removing a subpath (its snapshot, or its manifest export) is a major change that needs its changeset', () => {
+    const h = history()
+    try {
+        rmSync(join(h.root, 'surface/core-testing.txt'))
+        git(h.root, 'add', '-A')
+        git(h.root, 'commit', '-qm', 'drop the snapshot')
+        assert.match(
+            verdict(h.root, h.a1).join('\n'),
+            /core-testing\.txt \(snapshot deleted\)/
+        )
+        h.put(
+            '.changeset/x.md',
+            '---\n"@freestylejs/ani-core": major\n---\n\nx\n'
+        )
+        assert.deepEqual(verdict(h.root, h.a1), [])
+        rmSync(join(h.root, '.changeset/x.md'))
+        // the manifest drops `./testing` while the snapshot stays
+        h.put(
+            'surface/core-testing.txt',
+            'function f(): void\nfunction corex(): void\n'
+        )
+        h.put('packages/core/package.json', h.manifest(['.']))
+        git(h.root, 'add', '-A')
+        git(h.root, 'commit', '-qm', 'drop the export')
+        assert.match(
+            verdict(h.root, h.a1).join('\n'),
+            /exports \.\/testing \(subpath removed\)/
+        )
+    } finally {
+        rmSync(h.root, { recursive: true, force: true })
+    }
+})
+
+// ---------------------------------------------------------------- the declaration contract
+
+function walkDts(source: string): string {
+    const dir = mkdtempSync(join(tmpdir(), 'ani-surface-'))
+    mkdirSync(join(dir, 'dist'))
+    const file = join(dir, 'dist', 'index.d.ts')
+    writeFileSync(file, source)
+    try {
+        return surfaceOf({
+            dir: 'core',
+            subpath: '',
+            stem: 'index',
+            source: file,
+            snapshot: 'unused',
+        })
+    } finally {
+        rmSync(dir, { recursive: true, force: true })
+    }
+}
+
+const ENGINE = (wake: string, duration: string): string =>
+    [
+        'interface Animatable { update(dt: number): void }',
+        'declare abstract class FrameEngine implements Animatable {',
+        '    private slot;',
+        '    protected readonly clock: number;',
+        '    constructor(clock?: number);',
+        `    protected wake(${wake}): void;`,
+        '    update(dt: number): void;',
+        '    protected abstract step(time: number): void;',
+        '}',
+        `interface TimingMotion { readonly duration?: ${duration}; }`,
+        'interface SpringMotion { readonly bounce?: number; }',
+        'type Motion = TimingMotion | SpringMotion;',
+        'declare class SegmentNode$1<G> { readonly props: G; }',
+        'type SegmentNode<G> = SegmentNode$1<G>;',
+        'export { FrameEngine, type Motion, type SegmentNode }',
+    ].join('\n')
+
+test('the snapshot carries class headers, protected members, reached types and alias identity; private stays out', () => {
+    const text = walkDts(ENGINE('origin?: number', 'number | undefined'))
+    assert.match(text, /^abstract class FrameEngine implements Animatable$/m)
+    assert.match(text, /^ {2}protected wake\(origin\?: number\): void;$/m)
+    assert.match(text, /^ {2}protected abstract step\(time: number\): void;$/m)
+    assert.doesNotMatch(text, /slot/)
+    assert.match(text, /^reached interface TimingMotion \{/m)
+    assert.match(text, /^reached interface Animatable \{/m)
+    assert.match(text, /^type SegmentNode<G> = SegmentNode\$1<G>;$/m)
+    assert.deepEqual(selfAliases(text), [])
+    assert.deepEqual(valueNames(text), ['FrameEngine'])
+})
+
+test('a self-referential alias is found', () => {
+    assert.deepEqual(
+        selfAliases('type SegmentNode<G extends X> = SegmentNode<G>;\n'),
+        ['SegmentNode']
+    )
+    assert.deepEqual(selfAliases('type A<G> = B<G>;\n'), [])
+})
+
+test('J-012 controls: a protected signature change and a reached type change each change the snapshot and classify major', () => {
+    const base = walkDts(ENGINE('origin?: number', 'number | undefined'))
+    const wake = walkDts(ENGINE('origin: string', 'number | undefined'))
+    const duration = walkDts(ENGINE('origin?: number', 'string | undefined'))
+    assert.notEqual(wake, base)
+    assert.equal(classify(base, wake), 'major')
+    assert.notEqual(duration, base)
+    assert.equal(classify(base, duration), 'major')
+    // adding an optional member to the reached interface changes its line: major as well, by the conservative rule
+    assert.notEqual(
+        walkDts(
+            ENGINE('origin?: number', 'number | undefined').replace(
+                'SpringMotion { readonly bounce?: number; }',
+                'SpringMotion { readonly bounce?: number; readonly delay?: number; }'
+            )
+        ),
+        base
     )
 })

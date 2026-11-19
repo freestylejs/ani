@@ -5,3 +5,5 @@ interface UseAniRefOptions<G extends Groupable> { initialValue?: AniGroup<G>; re
 function useAniStates<const S extends AnimationStateShape>(config: StateBaseProps<S> & { initialValue: { [K in keyof UnionToIntersection<ExtractAnimationNode<S[keyof S]>>]: UnionToIntersection<ExtractAnimationNode<S[keyof S]>>[K]; }; } & { resolver?: Resolver<Record<string, number>> | undefined; }): { ref: ElementRef; style: CSSProperties | undefined; state: keyof S; transitionTo: (newState: keyof S, timelineConfig?: Partial<RafTimelineConfig<ExtractAnimationNode<S[keyof S]>>> | undefined) => Promise<RunResult>; machine: StateController<S>; }
 function useFollow<G extends Record<string, number>>(initial: G, options?: (FollowOptions & { resolver?: Resolver<Record<string, number>> | undefined; }) | undefined): { ref: ElementRef; style: CSSProperties | undefined; follower: Follower<G>; }
 function useTimeline<T extends { dispose(): void; }>(factory: () => T, deps?: DependencyList | undefined): T
+reached type ElementRef = (element: HTMLElement | null) => void;
+reached type StyleResolver = Resolver<Record<string, number>>;
