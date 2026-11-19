@@ -97,7 +97,7 @@ trials each: event to first DOM write, release to first moving frame, and the ob
 intervals, with p50 and p95. The release metric's authoritative source is the drag list (`take`,
 `move`, `release`); the swipe row is the iOS beds' `SwipeRowEngine` (closed-form kit spring channels on the Ani clock, not the layout drive) and is labelled so. The Messages row
 adds the drag-highlight write and a release whose "moving frame" is the bubble leaving the
-lifted copy (a layout handoff, not the drive); its long-press hold (LongPress's 500 ms default; the run holds 600 ms) is a bed timer and is
+lifted copy (a layout handoff, not the drive); its long-press hold (LongPress's 0.5 s default; the run holds 0.6 s) is a bed timer and is
 not measured. The report is `bench/qualification/results/latest.md`.
 These are wall-clock numbers: advisory (G4), never a gate, and the tentative two-interval input
 target is reported beside them only as information. They do not fill DQ-1 to DQ-3.
