@@ -111,24 +111,43 @@ test('a budget raised by hand without an approving changeset line fails the ratc
     assert.deepEqual(ratchetProblems(lowered, read), [])
 })
 
-test('mutant: a +4 % injected payload fails the gate; +2 % stays inside the headroom', async () => {
+// The controls judge against the budget the rule gives that very bundle (measured + 3 %,
+// `entryFor`), not against the committed budget: how much headroom the committed one has
+// left (a shrink of the entry widens it) must never decide whether +4 % is rejected.
+test('mutant: a +4 % injected payload fails its budget; +2 % stays inside it, on opposite sides of the cap', async () => {
     const scenario = SCENARIOS.find((s) => s.name === 'adapter-react')
     assert.ok(scenario)
     const base = await measure(scenario)
+    const applicable = { [scenario.name]: entryFor(base) }
     const over = await injected(scenario, base, 4)
     assert.ok(
         over.gzip >= base.gzip * 1.037,
         `payload reached +${((over.gzip / base.gzip - 1) * 100).toFixed(1)} %`
     )
-    const verdict = evaluate(
-        { [scenario.name]: over },
-        { [scenario.name]: budget[scenario.name] as Budget[string] }
+    assert.ok(over.gzip > applicable[scenario.name].budget.gzip)
+    assert.equal(
+        evaluate({ [scenario.name]: over }, applicable)[0]?.ok,
+        false,
+        'the +4 % bundle is rejected'
     )
-    assert.equal(verdict[0]?.ok, false, 'the +4 % bundle is rejected')
     const within = await injected(scenario, base, 2)
-    const fine = evaluate(
-        { [scenario.name]: within },
-        { [scenario.name]: budget[scenario.name] as Budget[string] }
+    assert.ok(within.gzip <= applicable[scenario.name].budget.gzip)
+    assert.equal(
+        evaluate({ [scenario.name]: within }, applicable)[0]?.ok,
+        true,
+        'the +2 % bundle is accepted'
     )
-    assert.equal(fine[0]?.ok, true, 'the +2 % bundle is accepted')
+    // the unmutated bundle fits the budget the rule gives it, whatever the committed one says
+    assert.equal(evaluate({ [scenario.name]: base }, applicable)[0]?.ok, true)
+})
+
+test('the committed budget of the controlled entry holds its measured size (the entry is not the inherited overage)', async () => {
+    const scenario = SCENARIOS.find((s) => s.name === 'adapter-react')
+    assert.ok(scenario)
+    const committed = budget[scenario.name] as Budget[string]
+    const verdict = evaluate(
+        { [scenario.name]: await measure(scenario) },
+        { [scenario.name]: committed }
+    )
+    assert.equal(verdict[0]?.ok, true, verdict[0]?.reason)
 })
