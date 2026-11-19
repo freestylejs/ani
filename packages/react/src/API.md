@@ -127,7 +127,7 @@ const { ref, style, state, transitionTo } = useAniStates({
 ```ts
 function useFollow<G extends Record<string, number>>(
     initial: G,
-    options?: FollowOptions & { resolver?: Resolver<Record<string, number>> }
+    options?: FollowOptions & { resolver?: Resolver<Record<string, number>> | undefined }
 ): {
     ref: (element: HTMLElement | null) => void
     style: CSSProperties | undefined

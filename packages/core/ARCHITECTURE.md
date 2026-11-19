@@ -228,7 +228,8 @@ engine, naming `useTimeline` (React) as the owner that keeps an engine alive acr
 `target`, `status` (`IDLE` / `PLAYING`), `set(target, { velocity? })`, `jump(value)`, `bind(target, { resolver? })`,
 `onUpdate(listener)`, `dispose()`, `disposed`. `spring` is `SpringOptions` (default `{ duration: 0.5, bounce: 0 }`);
 `tolerance` is `{ position?, speed? }` in the keys' units (default `1e-3` each); `reducedMotion` is `'jump'` (default) or
-`'ignore'` (a `{ maxDuration }` throws: a spring has no duration).
+`'ignore'` (a `{ maxDuration }` throws: a spring has no duration). Each option accepts
+`undefined` as not given, so a caller forwards an optional value as is (also under `exactOptionalPropertyTypes`).
 
 ### 6.2 Motion (C-6.2)
 Each key is a `Channel`, closed form, on the follower's own time, which advances only by the clock's `dt` (the

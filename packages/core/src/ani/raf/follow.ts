@@ -30,18 +30,18 @@ export interface FollowOptions {
      * (ARCHITECTURE C-3.1) or a `Spring` from `physics.spring`.
      * @default { duration: 0.5, bounce: 0 }
      */
-    spring?: SpringOptions | Spring
+    spring?: SpringOptions | Spring | undefined
     /** When the follower counts as settled. */
-    tolerance?: FollowTolerance
+    tolerance?: FollowTolerance | undefined
     /**
      * Clock that drives the follower. Defaults to the shared clock.
      */
-    clock?: AnimationClockInterface
+    clock?: AnimationClockInterface | undefined
     /**
      * What the follower does while the clock reports `reducedMotion`.
      * @default 'jump'
      */
-    reducedMotion?: 'jump' | 'ignore'
+    reducedMotion?: 'jump' | 'ignore' | undefined
 }
 
 export interface FollowSetOptions<G extends Record<string, number>> {

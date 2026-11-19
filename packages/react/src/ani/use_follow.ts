@@ -27,7 +27,7 @@ import { useOwned } from './owned'
  */
 export function useFollow<G extends Record<string, number>>(
     initial: G,
-    options: FollowOptions & { resolver?: StyleResolver } = {}
+    options: FollowOptions & { resolver?: StyleResolver | undefined } = {}
 ): {
     ref: ElementRef
     style: CSSProperties | undefined

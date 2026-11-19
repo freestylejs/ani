@@ -45,7 +45,7 @@ type ExtractAnimationNode<AnimeNode> = AnimeNode extends AnimationNode<infer Gro
 function follow<G extends Record<string, number>>(initial: G, options?: FollowOptions | undefined): Follower<G>
 interface Follower<G extends Record<string, number>> { readonly value: Readonly<G>; readonly velocity: Readonly<G>; readonly target: Readonly<G>; readonly status: FollowStatus; set(target: Partial<G>, options?: FollowSetOptions<G>): Promise<RunResult>; jump(value: Partial<G>): void; bind(target: { style: CSSStyleDeclaration; } | HTMLElement, options?: { resolver?: Resolver<Record<string, number>>; }): () => void; onUpdate(listener: (frame: FollowFrame<G>) => void): () => void; dispose(): void; readonly disposed: boolean; }
 interface FollowFrame<G extends Record<string, number>> { state: Readonly<G>; status: FollowStatus; }
-interface FollowOptions { spring?: SpringOptions | Spring; tolerance?: FollowTolerance; clock?: AnimationClockInterface; reducedMotion?: 'jump' | 'ignore'; }
+interface FollowOptions { spring?: SpringOptions | Spring | undefined; tolerance?: FollowTolerance | undefined; clock?: AnimationClockInterface | undefined; reducedMotion?: 'jump' | 'ignore' | undefined; }
 interface FollowSetOptions<G extends Record<string, number>> { velocity?: Partial<G>; }
 type FollowStatus = 'IDLE' | 'PLAYING';
 interface FollowTolerance { readonly position?: number; readonly speed?: number; }
