@@ -1,0 +1,16 @@
+{
+    "title": "Recipes",
+    "pages": [
+        "index",
+        "drag-and-handoff",
+        "swipe-row",
+        "detent-sheet",
+        "outside-tap",
+        "scroller",
+        "presence-exit",
+        "spring-retarget",
+        "vue",
+        "svelte",
+        "solid"
+    ]
+}

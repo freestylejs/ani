@@ -7,7 +7,7 @@ This composable binds a list of elements to a `rafGroup`. Element `i` is written
 
 ### Example
 
-```vue
+```vue smoke
 <script setup>
 import * as a from "@freestylejs/ani-core";
 import { rafGroup } from "@freestylejs/ani-core";

@@ -8,7 +8,7 @@ Svelte actions and stores for the FreestyleJS animation library. Frames are writ
 npm install @freestylejs/ani-core @freestylejs/ani-svelte
 ```
 
-`svelte` `>=4.0.0` is a peer dependency. `@freestylejs/ani-core` is a peer dependency too: install it beside the adapter, as above, so one copy of its clock and warning channel serves the page. `ani-core`, `ani-layout`, `ani-react`, `ani-vue`, `ani-svelte` and `ani-solid` are released together under one version number; `@freestylejs/ani-gesture` is versioned alone. Vue, Svelte and Solid use gesture and layout through their framework-free APIs (`attach`, `createLayoutGroup`); a recipe for each is part of the documentation. Node `>=18` is supported for `import`; CommonJS `require('@freestylejs/ani-svelte')` needs Node `>=22.12`, because svelte 5's `svelte/store` is an ES module only.
+`svelte` `>=4.0.0` is a peer dependency. `@freestylejs/ani-core` is a peer dependency too: install it beside the adapter, as above, so one copy of its clock and warning channel serves the page. `ani-core`, `ani-layout`, `ani-react`, `ani-vue`, `ani-svelte` and `ani-solid` are released together under one version number; `@freestylejs/ani-gesture` is versioned alone. Vue, Svelte and Solid use gesture and layout through their framework-free APIs (`attach`, `createLayoutGroup`); the [Svelte recipe](https://freestyle-ani.vercel.app/en/docs/recipes/svelte) is a component the test suite of this package mounts as published. Node `>=18` is supported for `import`; CommonJS `require('@freestylejs/ani-svelte')` needs Node `>=22.12`, because svelte 5's `svelte/store` is an ES module only.
 
 ## Quick start
 

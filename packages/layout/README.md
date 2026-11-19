@@ -381,11 +381,16 @@ converted by layout. A rotation, skew or 3D transform snaps the subtree `'unsupp
 non-participant ancestor may only translate. There is no call that hands an element between layout
 and an engine: input crosses through `take`, `move`, `release` and `cancel`. The `opacity` row is a
 reservation: layout writes it only for a crossfade pair and presence writes a presence element's,
-and your engine writes neither. In development, a foreign write of a reserved property on a
-participant with a live track (or of `inert` on a held follower) warns
-`ANI_DEV_LAYOUT_OWNED_WRITE`; it reports what it measures, so a foreign write that Ani's own write
-of the same property overwrote in the same batch leaves nothing to report. The contract is
-`ARCHITECTURE.md` §6.1 and §7.6.
+and your engine writes neither. In development, a foreign write on a participant with a live track
+warns `ANI_DEV_LAYOUT_OWNED_WRITE` once per participant, in the forms that have no author path: a
+change at layout's own `!important` priority, a change of the `opacity` presence animates, and a
+change of a held follower's `inert`. A plain inline replacement of `translate`, `scale` or the
+corner radius (a re-render of a `style` prop) is the author's value, layout takes it in at the next
+flush, and it is not reported. The check reports what it measures: a foreign write that Ani's own
+write overwrote in the same batch leaves nothing to report, an engine that writes a reserved
+declaration plainly every frame is measured as that author replacement, and a batch where presence
+and foreign code both write `opacity` supports no warning. The contract is `ARCHITECTURE.md` §6.1
+and §7.6.
 
 ## Accessibility
 

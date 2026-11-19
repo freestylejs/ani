@@ -1349,7 +1349,7 @@ const essential = a.rafTimeline(node, { reducedMotion: "ignore" });
 | :--- | :--- |
 | `ReducedMotionPolicy` | `'jump' \| 'ignore' \| { maxDuration: number }`. |
 | `RafTimelineOptions.reducedMotion` / `WaapiTimelineOptions.reducedMotion` / `RafGroupOptions.reducedMotion` / `StateBaseProps.reducedMotion` | Policy, default `'jump'`. |
-| `FollowerOptions.reducedMotion` | `'jump' (default) \| 'ignore'`. |
+| `FollowOptions.reducedMotion` | `'jump' (default) \| 'ignore'`. |
 | `clock.reducedMotion` | Current effective preference (read-only boolean). |
 | `ReducedMotionSource` | `{ readonly matches: boolean }`, what an injected `reducedMotion` object satisfies. |
 

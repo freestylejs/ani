@@ -7,7 +7,7 @@ The owner primitive. It runs a factory once and disposes whatever the factory re
 
 ### Example
 
-```vue
+```vue smoke
 <script setup>
 import * as a from "@freestylejs/ani-core";
 import { rafTimeline } from "@freestylejs/ani-core";

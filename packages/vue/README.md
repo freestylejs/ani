@@ -8,7 +8,7 @@ Vue composables for the FreestyleJS animation library. Frames are written to the
 npm install @freestylejs/ani-core @freestylejs/ani-vue
 ```
 
-`vue` `>=3.0.0` is a peer dependency. `@freestylejs/ani-core` is a peer dependency too: install it beside the adapter, as above, so one copy of its clock and warning channel serves the page. `ani-core`, `ani-layout`, `ani-react`, `ani-vue`, `ani-svelte` and `ani-solid` are released together under one version number; `@freestylejs/ani-gesture` is versioned alone. Vue, Svelte and Solid use gesture and layout through their framework-free APIs (`attach`, `createLayoutGroup`); a recipe for each is part of the documentation.
+`vue` `>=3.0.0` is a peer dependency. `@freestylejs/ani-core` is a peer dependency too: install it beside the adapter, as above, so one copy of its clock and warning channel serves the page. `ani-core`, `ani-layout`, `ani-react`, `ani-vue`, `ani-svelte` and `ani-solid` are released together under one version number; `@freestylejs/ani-gesture` is versioned alone. Vue, Svelte and Solid use gesture and layout through their framework-free APIs (`attach`, `createLayoutGroup`); the [Vue recipe](https://freestyle-ani.vercel.app/en/docs/recipes/vue) is a component the test suite of this package mounts as published.
 
 ## Quick start
 

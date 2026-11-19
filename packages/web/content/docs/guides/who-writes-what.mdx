@@ -1,0 +1,56 @@
+---
+title: Who writes what
+description: "The ownership matrix: which property of an element layout, presence and your engine write, and how they compose."
+---
+
+{/* Tested: packages/react/src/__tests__/recipes/published.test.tsx (the drag recipe) and packages/layout/src/__tests__/owned_write.test.ts (the check). */}
+
+Every style property of an element has **one writer**. **Layout** writes `translate`, `scale`, `border-radius` (while `radius` is on), `overflow-anchor` (while its scroll fallback needs it), the `opacity` of a crossfade pair and the `inert` attribute of an exiting follower it holds. **Presence** writes the `opacity` of a presence element. **Your engine** (`follow`, a timeline, your own `FrameEngine`) writes `transform`, any other `opacity`, `filter`, `clip-path` and custom properties. CSS composes `translate`, `rotate`, `scale` and then `transform`, so an engine's axis-aligned `transform` sits inside layout's pose and is never converted by layout. There is no call that hands an element from one writer to the other: input crosses through [`take`, `move`, `release` and `cancel`](/en/docs/guides/layout-direct-manipulation). The [drag recipe](/en/docs/recipes/drag-and-handoff) puts the three writers on one card.
+
+## Properties of a participant
+
+With the default `'raf'` engine, layout and the other style writers own separate CSS properties as below. WAAPI is the exception: it writes no inline style and realizes its position-only move as a browser animation on `translate`.
+
+| Property | Owner | Rule |
+| :--- | :--- | :--- |
+| `translate`, `scale` | Layout | Your own values, inline or from a stylesheet (Tailwind `translate-x-2`, `hover:scale-105`), are kept: layout composes its motion with them during a run and restores them exactly at the end. A change of them during a run applies when the run ends. |
+| `transform` | Presence and Ani timelines | Never written by layout. Presence enters and exits, `useAniRef` and other Ani animations write here. |
+| `transform-origin` | You | Read once per change. A size animation scales around it. |
+| `opacity` | Layout for a crossfade pair, presence for a presence element, you for any other element | Layout writes it only for a `layoutId` crossfade pair; presence writes the `opacity` of a presence element. Your engine writes neither on those elements. |
+| `filter`, `clip-path`, custom properties | You | Never written by layout; they compose with its pose. |
+| `overflow-anchor` | Layout, only while its scroll fallback needs it | Saved and restored with the run. |
+| `border-radius` | Layout when `radius` is on | Restored at the end of the run. |
+| the `inert` attribute | Layout, only on an exiting crossfade follower | Saved when the crossfade starts (present or absent, and its value) and restored byte for byte on reversal, unmount, abort and dispose. Never set when focus is inside the follower. |
+| `rotate`, skew | You | An element with them, or under a non-participant ancestor that rotates, skews or scales, jumps with `'unsupported'`. |
+
+The two sides compose multiplicatively: CSS applies `translate`, `rotate`, `scale`, then `transform`, so your axis-aligned `transform` sits inside layout's pose and is never converted by layout. There is no call that hands an element between layout and an engine; input crosses through [`take`, `move`, `release` and `cancel`](/en/docs/guides/layout-direct-manipulation).
+
+## The development check
+
+In development, layout measures one fault: **a foreign write of a reserved property on a participant whose track is live** (running or held). `ANI_DEV_LAYOUT_OWNED_WRITE` is printed once per participant, and only for a form layout cannot take in as the author's value:
+
+| What was measured | Printed? | Why |
+| :--- | :--- | :--- |
+| A plain inline replacement of `translate`, `scale` or the corner radius (a re-render of a `style` prop, your own CSS value) | **No** | The author path. Layout takes it in at the next flush, the run keeps its pose, and the settle leaves the new value. |
+| A change of one of those declarations at layout's own `!important` priority | **Yes** | Layout would take it as its own write and lose it at the settle: nothing makes it an author value. |
+| A change of the `opacity` presence animates | **Yes** | Presence overwrites it on every frame of its enter or exit. |
+| A change of the `inert` attribute of a held crossfade follower | **Yes** | While the attribute is present the follower cannot be focused or clicked; layout restores the authored attribute when it releases ownership. |
+| Ani's own writes (layout, presence, a `follow` bound to an element, the ledger of `noteOwnedWrite`) | **No** | They are the writers. |
+
+The message states what was measured and what the property's writer does next; it claims no visual consequence. The check is measured and never guessed: it compares the old value of each `style` or `inert` record with the current one, sets aside Ani's own writes, and verifies what layout last wrote at every capture, flush and observer delivery. A foreign write that leaves no trace when layout looks (one layout overwrote in the same task) is not reported.
+
+Two limits are stated, not hidden. An engine that writes a reserved declaration *plainly* every frame is measured as the author's replacement, frame after frame, and is not reported. And when presence and foreign code both write an element's `opacity` in the same batch, the ledger cannot tell them apart, so that batch supports no warning for the property.
+
+To move a participant by hand, [`take`](/en/docs/guides/layout-direct-manipulation) it and `move` the hold instead of writing `translate`. Leave a held follower's `inert` to layout; it restores the authored attribute when it lets the follower go. See [`ANI_DEV_LAYOUT_OWNED_WRITE`](/en/docs/errors#ani_dev_layout_owned_write).
+
+**CSS transitions.** A CSS transition on `translate`, `scale` or `all` would animate layout's own writes, so the element jumps with `'unsupported'` and a development warning. Tailwind's `transition` and `transition-all` include them; use `transition-colors`, `transition-opacity` or a `transition-property` list without them. A running CSS animation of `translate` or `scale` jumps the same way.
+
+## Surface and content recipe
+
+Keep geometry ownership explicit:
+
+-   Put `layout: true` (and `radius: true` where needed) on the visual surface that is allowed to resize.
+-   Make text, icons and other size-invariant content their own `layout: 'position'` participants so a resizing parent does not stretch glyphs.
+-   Reserve image geometry with `width`/`height` or `aspect-ratio`, and choose the crop explicitly with `object-fit`/`object-position`.
+-   Put hover/press transforms on an inner interaction layer rather than making that layer compete with layout's `translate`/`scale` ownership.
+-   Treat clipping, masks and shadows as authored visual layers. Layout does not claim arbitrary clip/mask/shadow correction; use a bounded recipe you can verify for the scene instead of assuming the solver is clip-aware.

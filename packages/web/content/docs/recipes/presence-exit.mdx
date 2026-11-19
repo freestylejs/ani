@@ -1,0 +1,26 @@
+---
+title: A presence exit on the group clock
+description: A hand-written exit is released by its watchdog on the clock of the layout group, not by wall time.
+---
+
+{/* Tested source: the fence below is the file the recipe suite runs (packages/react/src/__tests__/recipes/published.test.tsx). */}
+
+A hand-written exit reports through `usePresenceControl`; its watchdog is `maxExit` seconds of the group's clock, so a stuck exit cannot pin the DOM. It follows the clock's `timeScale` and pause like every other motion of the group; wall time never releases it.
+
+```tsx title="presence-exit.tsx" recipe
+import { AnimatePresence, LayoutGroup, usePresenceControl } from '@freestylejs/ani-react/layout'
+
+function Dialog() {
+  const { isPresent, safeToRemove } = usePresenceControl({ maxExit: 0.5 })
+  // animate your own exit while `isPresent` is false, then call `safeToRemove()`
+  return <div data-dialog data-leaving={!isPresent} onTransitionEnd={safeToRemove} />
+}
+
+export function Screen({ open }: { open: boolean }) {
+  return (
+    <LayoutGroup>
+      <AnimatePresence initial={false}>{open ? <Dialog key="dialog" /> : null}</AnimatePresence>
+    </LayoutGroup>
+  )
+}
+```

@@ -1,0 +1,39 @@
+---
+title: Input lifecycle
+description: What a recognizer reports from the press to the lift, the cancel and the fail, and the numbers each event carries.
+---
+
+{/* Tested source: the fence below is the file packages/react/src/__tests__/recipes/published.test.tsx runs. */}
+
+`@freestylejs/ani-gesture` turns pointer events into numbers. It reads no media query, runs no animation and writes no style: motion is yours (a [layout drive](/en/docs/guides/layout-direct-manipulation), a [follower](/en/docs/core-api/follow), a [scroll model](/en/docs/recipes/scroller)). Every press ends in exactly one terminal.
+
+| Event | When | Carries |
+| :--- | :--- | :--- |
+| `onPress` | the pointer is down on the element | `press`, `point`, `translation` zero |
+| `onBegin` | the pointer moved past the slop and the recognizer wins | `translation` (the slop included), `travel` zero |
+| `onChange` | every later move, and the lift position when the lift moves | `travel` (since `onBegin`), `velocity` in px/s |
+| `onEnd` | the lift | the geometry of the last `onChange` plus the release `velocity` and `time` |
+| `onCancel(event, reason)` | the browser or an arbitrating recognizer took the press | the last geometry and the `CancelReason` |
+| `onFail(reason)` | the press ended without becoming the gesture, a tap for a Pan (`'lifted'`) | the `FailReason` |
+
+- **`translation`** is `point − press` and includes the slop. **`travel`** is the translation since the recognizing event: zero at `onBegin`, so an object that is not taken at the press follows `travel` and never steps by the slop. An object taken at the press (a layout hold) follows `translation`.
+- **Velocity** is in px/s, measured over the last 8 to 32 ms of samples; **timestamps** (`event.time`) are milliseconds, as the platform's. Option durations are seconds.
+- **The terminal event repeats the last geometry**: `onEnd` has the same `point`, `translation` and `travel` as the last `onChange`, with `velocity` and `time` of the release.
+- **Arbitration**: `simultaneousWith: [other]` lets two recognizers run together (Pinch and Rotation); `requireFailureOf: [other]` holds one until another fails (a single tap waits for a double tap); `shouldReceive(target)` filters presses by target.
+
+```ts title="lifecycle.ts" recipe
+import { Pan } from '@freestylejs/ani-gesture'
+
+const element = document.querySelector<HTMLElement>('#surface')!
+const log: string[] = []
+
+const pan = new Pan({
+  onPress: () => log.push('press'),
+  onBegin: () => log.push('begin'),
+  onChange: (event) => log.push(`change ${event.travel.x}`),
+  onEnd: (event) => log.push(`end ${Math.round(event.velocity.x)}`),
+  onCancel: (_event, reason) => log.push(`cancel ${reason}`),
+  onFail: (reason) => log.push(`fail ${reason}`),
+})
+pan.attach(element)
+```

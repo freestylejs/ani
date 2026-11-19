@@ -1,0 +1,63 @@
+---
+title: A scroller over ScrollModel
+description: Drive a real overflow element from a Pan with a pure-number scroll model, and let native scrolling always win.
+---
+
+{/* Tested source: the fence below is the file the recipe suite runs (packages/react/src/__tests__/recipes/published.test.tsx). */}
+
+The package exports no scroll binding: a scroller is a recipe over public seams. The list stays a real `overflow: auto` element whose `touch-action: none` is author CSS on the scroller itself. A `Pan` feeds each increment of the finger to a `ScrollModel` (one axis as pure numbers: `drag`, `release`, `step`), and a frame on the default clock steps the model and writes `scrollTop` at most once per frame. Past a bound, the overscroll is a `transform` on the list's one content wrapper (an engine's property; the list is no layout participant). A `scroll` more than 1 px from the last write, a `wheel` or a navigation key stops the motion, so native scrolling always wins.
+
+Non-drag alternative: the list scrolls natively by keyboard, wheel, scrollbar and assistive technology, none of which the binding intercepts. Reduced motion: the finger still drives the list; on the lift skip the momentum (`release(0, time)`).
+
+```ts title="scroller.ts" recipe
+import { defaultClock } from '@freestylejs/ani-core'
+import { Pan, ScrollModel } from '@freestylejs/ani-gesture'
+
+const list = document.querySelector<HTMLElement>('#list')!
+const content = list.firstElementChild as HTMLElement
+const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const maxScroll = () => list.scrollHeight - list.clientHeight
+
+const model = new ScrollModel({ min: 0, max: maxScroll(), size: list.clientHeight })
+let written = 0
+let last = 0
+
+// one write per frame: scrollTop clamped to the element, the rest of the offset as overscroll
+const write = (offset: number) => {
+  written = Math.min(Math.max(offset, 0), maxScroll())
+  list.scrollTop = written
+  content.style.transform = written === offset ? '' : `translateY(${written - offset}px)`
+}
+const loop = {
+  update() {
+    write(model.step(defaultClock.now()))
+    if (model.settled) defaultClock.unsubscribe(loop)
+  },
+}
+
+const pan = new Pan({
+  axis: 'y',
+  onPress: () => {
+    model.stop() // a finger lands
+    defaultClock.unsubscribe(loop)
+    last = 0
+  },
+  onChange: (event) => {
+    const delta = event.travel.y - last
+    last = event.travel.y
+    model.drag(-delta, { overscroll: true })
+    write(model.step(defaultClock.now()))
+  },
+  onEnd: (event) => {
+    model.release(reduced() ? 0 : -event.velocity.y, event.time)
+    defaultClock.subscribe(loop)
+  },
+})
+pan.attach(list)
+
+// native scrolling always wins
+list.addEventListener('scroll', () => {
+  if (Math.abs(list.scrollTop - written) > 1) model.set(list.scrollTop)
+})
+list.addEventListener('wheel', () => model.stop())
+```

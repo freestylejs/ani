@@ -1,0 +1,149 @@
+---
+title: Layout direct manipulation
+description: "Hold an element under the finger with take, move, release and cancel, and land it where layout says."
+---
+
+Part of the [layout guide](/en/docs/guides/layout).
+
+A participant can be taken as the user's finger. `take` returns a handle whose `move` places the
+element's drawn origin at the take point plus an offset, and whose `release` hands it back with an
+incoming velocity:
+
+```ts
+import { createLayoutGroup } from '@freestylejs/ani-layout'
+
+const group = createLayoutGroup()
+const card = document.querySelector<HTMLElement>('#card')!
+group.add(card, { layout: true })
+
+const take = group.take(card) // held; throws unless the element can be driven
+take.move({ x: 12, y: -4 }) // view-space CSS px from the take point
+const result = await take.release({ x: 0, y: 900 }) // px/s; default 0
+// result: 'ended' | 'interrupted' | 'invalidated' | 'disposed'
+// take.cancel(): back to the slot with zero velocity, same kind of promise
+```
+
+```tsx
+import type { LayoutDriveHandle } from '@freestylejs/ani-layout'
+import { type GestureEvent, usePan } from '@freestylejs/ani-react/gesture'
+import { useLayout, useLayoutDrive } from '@freestylejs/ani-react/layout'
+import { useCallback, useRef } from 'react'
+
+function Card() {
+    const drive = useLayoutDrive()
+    const card = useRef<HTMLDivElement | null>(null)
+    const held = useRef<LayoutDriveHandle | null>(null)
+    const follow = (event: GestureEvent) => held.current?.move(event.translation)
+    const handBack = () => {
+        void held.current?.cancel()
+        held.current = null
+    }
+    const pan = usePan({
+        // touch-down catches the card where it is drawn
+        onPress: () => {
+            if (card.current) held.current = drive.take(card.current)
+        },
+        onBegin: follow,
+        onChange: follow,
+        onEnd: (event) => {
+            void held.current?.release(event.velocity)
+            held.current = null
+        },
+        onCancel: handBack,
+        onFail: handBack,
+    })
+    const bind = useCallback(
+        (element: HTMLDivElement | null) => {
+            card.current = element
+            pan.attach(element)
+        },
+        [pan]
+    )
+    const ref = useLayout<HTMLDivElement>({ ref: bind })
+    return <div ref={ref} />
+}
+```
+
+The example is only the wiring. The pointer, its capture, its velocity, `touch-action` and the
+cancel reasons belong to the gesture, `@freestylejs/ani-gesture` (the recognizers; the React hooks
+are `@freestylejs/ani-react/gesture`) or to your own pointer code. Your component owns key bindings
+and announcements, and maps the gesture's callbacks to `take`, `move`, `release` and `cancel()`;
+a cancelled or failed gesture must end in `cancel()`.
+
+-   **Completion.** `release()` and `cancel()` return a promise that resolves once and never
+    rejects: `'ended'` when the landing settled at the layout (or landed at once under reduced
+    motion or a zero-duration jump), `'interrupted'` when a later flush retargeted it or a new
+    `take()` caught it, `'invalidated'` when the hold ended without landing (the element is at its
+    layout), `'disposed'` when the group was disposed. A repeated call returns the same promise.
+-   **Commit, then release.** When the end of the gesture changes the layout (a detent, a reorder,
+    a dismissal), commit that state first and release second, in the same task: start
+    `group.update(commit)` (or the React state change) without awaiting it, then call
+    `handle.release(velocity)`, which lands at the new layout. A release while a capture is open
+    and unflushed starts toward the old layout and is retargeted by the flush; development builds
+    warn `ANI_DEV_DRIVE_RELEASE_ORDER`.
+-   **Translate-only.** The drive poses the element's origin, never a scale. To change size during
+    a gesture, change real CSS size (for example a custom property the element's `width` reads);
+    the hold reads it every frame.
+
+-   **The hold.** The drawn origin is the take point plus the offset every frame, under a scroll, a
+    live ancestor scale, sticky positioning (the element or an ancestor) and a re-layout. A frame
+    adds one rect read per held element, in the clock's read phase before any write; when that rect
+    moved, the hold also reads the element's integer `offsetLeft`/`offsetTop`
+    (`stats.layoutOffsets`) to tell a re-layout from camera motion, and a re-layout also verifies
+    support and the animated-owned probe: a running CSS animation or
+    transition on `translate`/`scale` on the held element, a participant ancestor, or any element in
+    the held subtree invalidates with `unsupported-geometry`. A box-preserving 180° rotation/zoom
+    that the support check cannot classify is a residual risk: the check may invalidate the hold.
+    `stats.rects` counts the reads; `stats.holds` counts every live hold (`held`, `released` and
+    `cancelled` until it finishes or is invalidated).
+-   **Size and descendants.** The held element's size keeps its track under one hold-specific
+    tolerance (0.5 px): a supported re-layout that changes the integer layout offsets is taken into
+    the hold, a sub-threshold size difference is snapped, and release always reaches its finish.
+    Because the re-layout test uses integer offsets, a fractional re-layout leaves the drawn origin
+    within 1 CSS px of the take point plus offset, once per re-layout and without accumulating. Its participant descendants ride one inherited
+    displacement `h(t)` with their own residuals, so their geometry relative to the held element
+    does not depend on how fast `h` decays. The release velocity enters exactly once, through the
+    held node's origin track.
+-   **States.** `held`, `released`, `cancelled`, `invalidated`. A released/cancelled landing is
+    still a live hold: the kill switch, abort, cap, removal, support failure and dispose invalidate
+    it before the hold clears; only normal landing completion keeps `released`/`cancelled`.
+    `release`/`cancel` are terminal and
+    idempotent; a `move` after a terminal state is a no-op with one `ANI_DEV_DRIVE_TERMINAL_MOVE`
+    development warning per handle.
+    Non-finite offsets and velocities throw `ANI_INVALID_OPTIONS` before any state change. A hold
+    invalidated by removal, `ownerDocument` change, `layoutKey`, `dispose()`, `finish()`, the kill
+    switch, a failed held read or an internal abort follows that event's rule and stops reading.
+    The authored inline style is restored byte for byte. A `take` during a landing settles the old
+    landing at its current drawn box, invalidates the old handle (its promise resolves
+    `'interrupted'`) and starts a new hold from it.
+-   **Reduced motion.** The held phase is direct manipulation: `move` stays 1:1 and a policy change
+    while held never ends the hold. The policy at `release`/`cancel` decides the landing: `'jump'`
+    lands at A with no motion, `{ maxDuration }` clamps, `'ignore'` plays in full. A release that
+    finds no reduced-motion fit becomes `released` and lands at A (a reduced jump); a refused spring
+    emits `spring-timeout` and snaps. A release that finds no fitting path emits the typed
+    `reduced-no-fit` diagnostic, warns `ANI_DEV_LAYOUT_REDUCED_NO_FIT` once in development, and
+    lands at A. Under `'jump'`, a flush while held or landing
+    settles every descendant residual at its own A. A release with no layout change springs back to
+    the slot.
+-   **Ancestor motion.** A trackless participant child that is counter-projected to its own A under
+    an animating participant ancestor still reports the ancestor's drawn origin velocity at `take`
+    A reflowing child whose A moves carries that layout delta through its own track.
+-   **Admission and limits.** `take` of an exiting crossfade follower throws `ANI_INVALID_OPTIONS`
+    with a `drive-rejected` diagnostic and the development warning `ANI_DEV_DRIVE_FOLLOWER_TAKE`. An element belongs to at most one live group; adding it to a second throws. The
+    ancestor/descendant hold exclusion is scope-local: a cross-scope nested hold is allowed, and a
+    driven cross-scope child does not ride the other group's `h`. Held nodes and their riders count
+    as visible movers for `maxNodes`; exceeding it invalidates the holds and reports `'capped'`.
+    The kill switch wins over the `'waapi'` precondition: `take` returns an invalidated handle under
+    the switch, and otherwise the `'waapi'` engine cannot take a hold. A `take` before an unflushed
+    layout uses its own rect/computed reads; unsupported current geometry throws. `onSnap` lists
+    each held node and rider with reason `'capped'`.
+
+`useLayoutDrive()` returns a dispatcher for the same port. Its `take(element)` routes to the live
+`LayoutGroup` that owns the registered element, otherwise to the implicit root of its document, and
+throws `ANI_INVALID_OPTIONS` when no scope owns it. A StrictMode same-task ref detach and re-attach
+preserves a live hold, just as it preserves registration. The gesture maps its cancel and failure
+to `cancel()`, so a cancelled gesture never becomes a release; a
+box-preserving 180° rotation/zoom shares the documented support residual risk above. `dispose()`,
+abort and the kill switch remove the scope's scroll listeners and clock subscription;
+`setMode('animate')` re-arms them so a later handoff still sees an active scroll. Pointer capture
+and the pointer listeners belong to the gesture.

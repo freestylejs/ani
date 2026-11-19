@@ -15,11 +15,11 @@ pnpm add @freestylejs/ani-core @freestylejs/ani-layout @freestylejs/ani-react
 
 -   **Before the change, capture.** Every render of a participant, a `LayoutGroup` or an `AnimatePresence` reads where the participants of its group are drawn now. React has not changed the DOM yet, so this is what the user sees.
 -   **After the commit, flush.** One microtask per group, after every layout effect and before paint, reads where layout put each participant and starts an animation for every box that moved by at least `threshold` pixels (default 1).
--   **Frames do no reads outside a drive hold.** Each frame computes every moving box from its two ends, parent before child, and writes only `translate` and `scale` (plus `opacity` for a shared-element crossfade and `border-radius` when `radius` is on). With the default `'raf'` engine, the animation runs on Ani's clock together with every other Ani animation; the optional [`'waapi'` engine](#compositor-engine) uses the document timeline. A drive hold adds one rect read per held element per frame, plus its integer layout offsets when that rect moved (see [Direct manipulation](#direct-manipulation)).
+-   **Frames do no reads outside a drive hold.** Each frame computes every moving box from its two ends, parent before child, and writes only `translate` and `scale` (plus `opacity` for a shared-element crossfade and `border-radius` when `radius` is on). With the default `'raf'` engine, the animation runs on Ani's clock together with every other Ani animation; the optional [`'waapi'` engine](#compositor-engine) uses the document timeline. A drive hold adds one rect read per held element per frame, plus its integer layout offsets when that rect moved (see [Direct manipulation](/en/docs/guides/layout-direct-manipulation)).
 -   **Both ends are what the user sees.** The start is the box as it was drawn, including any transform on screen (an animation in progress, a presence enter, a hover scale). The end is where the element will rest. An interrupted element therefore continues from where it is drawn. The default `'raf'` engine keeps nested participants exact at any depth; the optional [`'waapi'` engine](#compositor-engine) accepts only flat participants.
 -   **Jump, never move wrongly.** An element the engine cannot animate exactly jumps to its final layout and is reported with a [reason](#when-an-element-jumps) where the contract names one (culled and reduced jumps are silent by design).
 
-The first painted frame after a change has advanced by the time since the change was committed (at most one ordinary frame, so a long block after the commit costs one late frame, not the block), from where the element was drawn; a moving element simply continues; the last frame is the real layout with your inline styles exactly as they were. A participant that mounts has no previous box: it appears where it lays out (give it an enter with [presence](#presence)), unless it takes over a [`layoutId`](#shared-elements). On the server nothing runs, and hydration never animates.
+The first painted frame after a change has advanced by the time since the change was committed (at most one ordinary frame, so a long block after the commit costs one late frame, not the block), from where the element was drawn; a moving element simply continues; the last frame is the real layout with your inline styles exactly as they were. A participant that mounts has no previous box: it appears where it lays out (give it an enter with [presence](/en/docs/guides/layout-presence)), unless it takes over a [`layoutId`](/en/docs/guides/layout-shared-elements). On the server nothing runs, and hydration never animates.
 
 ### Native-quality evidence
 
@@ -69,7 +69,7 @@ export function TodoList({ initial }: { initial: Todo[] }) {
 | Option | Default | Meaning |
 | :--- | :--- | :--- |
 | `layout` | `true` | What animates; see [Modes](#modes). |
-| `layoutId` | — | Shared identity; see [Shared elements](#shared-elements). |
+| `layoutId` | — | Shared identity; see [Shared elements](/en/docs/guides/layout-shared-elements). |
 | `layoutAnchor` | — | `{ x, y }`, each from 0 to 1. Keeps this point of the box on the same point of the parent participant; see [Anchored children](#anchored-children). |
 | `layoutCrossfade` | `true` | Crossfade with an exiting element of the same `layoutId`. |
 | `layoutDependency` | — | When given and `Object.is`-equal to its value at the previous flush, the element jumps to its new box instead of animating (not reported). Use it to animate only for the changes you name. |
@@ -154,116 +154,7 @@ The optional WAAPI engine is intentionally narrower, not an alternative native p
 
 ### Shared elements
 
-Elements with the same `layoutId` are one element to the user. On the default `'raf'` engine (the only engine that accepts `layoutId`), when the element that carries an id leaves and another one with the id is rendered, the new one starts from the box and speed of the one that left.
-
--   **Lead.** Per id, the newest mounted element that is not exiting leads. Two mounted, non-exiting elements with one id warn `ANI_DEV_LAYOUT_DUPLICATE_ID` in development; the newest leads and the other animates on its own.
--   **Handoff.** The new lead starts from the drawn box of the element it replaces: the live box of an element exiting under presence, or the box of a removed element, kept for `retain` seconds (default 1). A handoff out of an actively scrolling container is a presence enter instead; where the browser has no `scrollend` event (WebKit 26), that active state is never cleared by time, so such handoffs stay presence enters.
--   **Crossfade.** When the previous element is exiting under [presence](#presence) and the box moved, both draw at the lead's box while the lead fades in and the exiting element fades out, on the lead's curve. The lead fades in over the first half and the exiting element fades out only after it, so the pair never shows what is behind it. The exiting element stays invisible until presence removes it, and presence waits for the crossfade to end. `layoutCrossfade: false` on either element turns it off.
--   **Inert follower.** The exiting follower is `inert` from the crossfade's first frame, so there is one interactive and accessible target while the pair shares a box. Your own `inert` value, or its absence, is restored byte for byte when the element re-enters (a reversal), unmounts, or the run aborts or is disposed.
--   **Corners.** Unless either element sets `radius: false`, the corners blend from the radius the old element showed to the new element's own, on the same curve, so the shape changes with the box.
--   **Opacity.** If the exiting element's presence animates `opacity` itself, there is no crossfade and development builds warn `ANI_DEV_LAYOUT_PRESENCE_OPACITY`. Animate opacity on a child instead.
--   **Focus.** If focus is inside the exiting follower, the pair does not crossfade: the new lead appears at its final layout, the follower exits under presence alone, the `focus-in-follower` diagnostic is emitted with action `'none'`, and development builds warn `ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER`. Layout never moves focus; the author moves it.
-
-A card that opens into a detail view, with the surface, the image and the title as three nested ids:
-
-```tsx
-import { ani } from '@freestylejs/ani-core'
-import {
-    AnimatePresence,
-    LayoutGroup,
-    useLayout,
-    usePresence,
-} from '@freestylejs/ani-react/layout'
-import { useState } from 'react'
-
-type CardData = { id: string; title: string; image: string }
-
-const cardMotion = {
-    type: 'spring',
-    duration: 0.5,
-    bounce: 0.15,
-} as const
-
-// An exit that changes nothing: presence keeps the detail mounted, and marks
-// it as exiting, until the crossfade back to the card has ended.
-const handoff = {
-    present: { translateY: 0 },
-    exit: ani({ to: { translateY: 0 }, duration: 0.1 }),
-}
-
-function Card({ card, onOpen }: { card: CardData; onOpen: () => void }) {
-    const surface = useLayout<HTMLButtonElement>({
-        layoutId: `card-${card.id}`,
-    })
-    const image = useLayout<HTMLImageElement>({ layoutId: `image-${card.id}` })
-    const title = useLayout<HTMLSpanElement>({
-        layoutId: `title-${card.id}`,
-        layout: 'position',
-    })
-    return (
-        <button ref={surface} type="button" className="card" onClick={onOpen}>
-            <img ref={image} src={card.image} alt="" />
-            <span ref={title}>{card.title}</span>
-        </button>
-    )
-}
-
-function Detail({ card, onClose }: { card: CardData; onClose: () => void }) {
-    const presence = usePresence(handoff)
-    const surface = useLayout<HTMLElement>({
-        layoutId: `card-${card.id}`,
-    })
-    const image = useLayout<HTMLImageElement>({ layoutId: `image-${card.id}` })
-    const title = useLayout<HTMLHeadingElement>({
-        layoutId: `title-${card.id}`,
-        layout: 'position',
-    })
-    return (
-        <div ref={presence.ref} style={presence.style} className="overlay">
-            <article ref={surface} className="detail">
-                <img ref={image} src={card.image} alt="" />
-                <h2 ref={title}>{card.title}</h2>
-                <button type="button" onClick={onClose}>
-                    Close
-                </button>
-            </article>
-        </div>
-    )
-}
-
-export function Cards({ cards }: { cards: CardData[] }) {
-    const [openId, setOpenId] = useState<string | null>(null)
-    const open = cards.find((card) => card.id === openId)
-    return (
-        <LayoutGroup motion={cardMotion}>
-            <ul className="grid">
-                {cards.map((card) => (
-                    <li key={card.id} className="cell">
-                        {card.id !== openId && (
-                            <Card card={card} onOpen={() => setOpenId(card.id)} />
-                        )}
-                    </li>
-                ))}
-            </ul>
-            <AnimatePresence mode="popLayout">
-                {open && (
-                    <Detail
-                        key={open.id}
-                        card={open}
-                        onClose={() => setOpenId(null)}
-                    />
-                )}
-            </AnimatePresence>
-        </LayoutGroup>
-    )
-}
-```
-
--   **Open.** The card unmounts and the detail mounts in the same commit. Each of the three ids starts from the card's boxes. The card is removed, not exiting, so there is no crossfade: the detail grows out of the card.
--   **Close.** The detail exits under presence and the card mounts again. The card starts from the detail's drawn boxes, and the two crossfade on the way back.
--   The grid cell stays rendered, so the grid keeps its shape while the card is open.
--   `layout: 'position'` keeps the title's text at its final size instead of stretching it.
--   Presence releases an exit after at most its exit duration plus one second of the clock's time (the `maxExit` watchdog, in seconds, on the presence's clock: an explicit `clock` option, else the `LayoutGroup`'s, else `defaultClock`). Keep the layout motion shorter than that, or raise `maxExit`.
+This section is its own page: [Layout shared elements](/en/docs/guides/layout-shared-elements).
 
 ### Resizing cards
 
@@ -449,7 +340,7 @@ Image decode, font swap and external resize can change intrinsic geometry withou
 
 {/* Tested example: packages/react/src/__tests__/recipes/mount_then_raise.test.tsx */}
 
-A participant that mounts already in its final place appears there: it has no before-box, so there is nothing to animate from (nothing is reported; see [Shared elements](#shared-elements) for a handoff, which has one). There is no `layoutEnter` option, by decision: an entrance is either two layout runs or a presence enter.
+A participant that mounts already in its final place appears there: it has no before-box, so there is nothing to animate from (nothing is reported; see [Shared elements](/en/docs/guides/layout-shared-elements) for a handoff, which has one). There is no `layoutEnter` option, by decision: an entrance is either two layout runs or a presence enter.
 
 -   **Two flushes.** Mount the participant at rest, then raise it in a later commit. The second commit moves a box that was captured, so it animates like any other change.
 -   **`useLayoutTrigger`.** When the state that raises it lives in a component that renders no participant, call [`useLayoutTrigger()`](#when-a-change-animates) there, or the raising commit has no capture and does not animate.
@@ -477,163 +368,11 @@ function Screen({ raised }: { raised: boolean }) {
 
 ### Presence
 
-`AnimatePresence` keeps a removed child mounted while it exits. It renders no DOM and never clones its children; each child that should animate calls `usePresence` with its motion.
-
-| `AnimatePresence` prop | Default | Meaning |
-| :--- | :--- | :--- |
-| `initial` | `false` | Whether the children of the first render play their enter. |
-| `mode` | `'sync'` | `'sync'`: exits and enters run together. `'popLayout'`: the exiting child leaves the flow at once, so its siblings move from the first frame. `'wait'`: an entering child waits until the exit has finished. |
-| `custom` | — | Data passed to the children as `usePresence().custom`. |
-| `onExitComplete` | — | `(key) => void` when a child's exit has finished and it is removed. |
-
-`usePresence(motion, options?)` returns `{ ref, style, isPresent, custom }`. The motion has `present` (the resting values), a required `exit` node, and an optional `enter` node and `initial` values. Spread `style` after your own styles: it carries `initial` from the first render (also on the server) until the enter has finished, and the position of an exiting child under `popLayout`. `isPresent` is available for your own inert/disabled states; layout owns `inert` itself on an exiting crossfade follower (see [Accessibility](#accessibility)). For an exit you run yourself, `usePresenceControl({ maxExit? })` returns `{ isPresent, safeToRemove }`; it gets no `popLayout` style and takes no part in a crossfade. Its watchdog (`maxExit` seconds, default 10, `Infinity` disables) runs on the same clock rule and releases the exit as `safeToRemove()` would.
-
-**`custom`: data, not a resolver.** `AnimatePresence`'s `custom` is any value, handed unchanged to every child as `usePresence().custom`; it is never called and never names a variant. It exists for one case: a departing child's own props are frozen at the render that removed it, so an exit that depends on a prop changed in that same render (a carousel's direction, the way a page was left) cannot read the prop. The child reads `custom` instead, which `AnimatePresence` keeps current for children that are leaving. The exit motion itself is fixed when the child mounts, so `custom` decides what the child renders during its exit, for example a CSS variable on an inner layer, not how the presence animation runs.
-
-{/* Tested example: packages/react/src/__tests__/recipes/presence_custom.test.tsx */}
-
-```tsx
-import * as a from '@freestylejs/ani-core'
-import { AnimatePresence, usePresence } from '@freestylejs/ani-react/layout'
-import type { CSSProperties } from 'react'
-
-const fade = {
-    present: { opacity: 1 },
-    exit: a.ani({ to: { opacity: 0 }, duration: 0.2 }),
-}
-
-function Slide({ id }: { id: string }) {
-    const presence = usePresence(fade)
-    // `custom` is the direction of the change that removed this slide; an
-    // inner layer reads it (the presence owns the outer element's styles)
-    const exitX = presence.isPresent ? '0px' : presence.custom === 'next' ? '-40px' : '40px'
-    return (
-        <li ref={presence.ref} style={presence.style}>
-            <div className="slide" style={{ '--exit-x': exitX } as CSSProperties}>
-                {id}
-            </div>
-        </li>
-    )
-}
-
-function Slides({ ids, direction }: { ids: string[]; direction: 'next' | 'previous' }) {
-    return (
-        <AnimatePresence custom={direction}>
-            {ids.map((id) => (
-                <Slide key={id} id={id} />
-            ))}
-        </AnimatePresence>
-    )
-}
-```
-
-**`popLayout`.** In the render where a child stops being present, its box is measured relative to its containing block: the nearest ancestor that contains absolutely positioned elements (a positioned, transformed, filtered or contained ancestor), or the initial containing block. The commit lifts it to `position: absolute` at that box, before the flush, so the siblings are measured without it. No wrapper is required; a `position: relative` list keeps an exiting child inside the list's own scrolling and clipping.
-
-A toast stack, where layout and presence share each element:
-
-```tsx
-import { ani, timing } from '@freestylejs/ani-core'
-import {
-    AnimatePresence,
-    useLayout,
-    usePresence,
-} from '@freestylejs/ani-react/layout'
-const toastMotion = {
-    present: { opacity: 1, translateY: 0, scaleX: 1 },
-    initial: { opacity: 0, translateY: 14, scaleX: 0.8 },
-    enter: ani({
-        to: { opacity: 1, translateY: 0, scaleX: 1 },
-        duration: 0.3,
-        timing: timing.easeOut(),
-    }),
-    exit: ani({
-        to: { opacity: 0, translateY: 10, scaleX: 0.9 },
-        duration: 0.2,
-    }),
-}
-
-type ToastData = { id: string; text: string }
-
-function Toast({ toast }: { toast: ToastData }) {
-    const presence = usePresence(toastMotion)
-    // `ref` forwards the element to presence: one stable ref callback (a
-    // merged ref created inline would be new on every render)
-    const ref = useLayout<HTMLLIElement>({
-        layout: 'position',
-        ref: presence.ref,
-    })
-    return (
-        <li
-            ref={ref}
-            className="toast"
-            style={presence.style}
-            inert={!presence.isPresent}
-        >
-            {toast.text}
-        </li>
-    )
-}
-
-export function Toasts({ toasts }: { toasts: ToastData[] }) {
-    return (
-        <ul className="toasts">
-            <AnimatePresence initial={false} mode="popLayout">
-                {toasts.map((toast) => (
-                    <Toast key={toast.id} toast={toast} />
-                ))}
-            </AnimatePresence>
-        </ul>
-    )
-}
-```
-
-```css
-.toasts {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
-.toast {
-    transform-origin: 50% 100%;
-    /* colors only: a transition on translate, scale or all makes layout jump */
-    transition: background-color 0.2s;
-}
-```
-
-A new toast plays its enter while the others slide to make room. A removed toast is lifted out of the stack, plays its exit where it was, and its siblings close the gap from the first frame. `useLayout({ layout: 'position', ref: presence.ref })` is a shorter way to give both hooks the element.
+This section is its own page: [Layout presence](/en/docs/guides/layout-presence).
 
 ### Styles on a participant
 
-With the default `'raf'` engine, layout and the other style writers own separate CSS properties as below. WAAPI is the exception: it writes no inline style and realizes its position-only move as a browser animation on `translate`.
-
-| Property | Owner | Rule |
-| :--- | :--- | :--- |
-| `translate`, `scale` | Layout | Your own values, inline or from a stylesheet (Tailwind `translate-x-2`, `hover:scale-105`), are kept: layout composes its motion with them during a run and restores them exactly at the end. A change of them during a run applies when the run ends. |
-| `transform` | Presence and Ani timelines | Never written by layout. Presence enters and exits, `useAniRef` and other Ani animations write here. |
-| `transform-origin` | You | Read once per change. A size animation scales around it. |
-| `opacity` | Layout for a crossfade pair, presence for a presence element, you for any other element | Layout writes it only for a `layoutId` crossfade pair; presence writes the `opacity` of a presence element. Your engine writes neither on those elements. |
-| `filter`, `clip-path`, custom properties | You | Never written by layout; they compose with its pose. |
-| `overflow-anchor` | Layout, only while its scroll fallback needs it | Saved and restored with the run. |
-| `border-radius` | Layout when `radius` is on | Restored at the end of the run. |
-| the `inert` attribute | Layout, only on an exiting crossfade follower | Saved when the crossfade starts (present or absent, and its value) and restored byte for byte on reversal, unmount, abort and dispose. Never set when focus is inside the follower. |
-| `rotate`, skew | You | An element with them, or under a non-participant ancestor that rotates, skews or scales, jumps with `'unsupported'`. |
-
-The two sides compose multiplicatively: CSS applies `translate`, `rotate`, `scale`, then `transform`, so your axis-aligned `transform` sits inside layout's pose and is never converted by layout. There is no call that hands an element between layout and an engine; input crosses through [`take`, `move`, `release` and `cancel`](#direct-manipulation).
-
-In development, a write of a layout-owned property by code that is not Ani, on a participant whose track is live, warns `ANI_DEV_LAYOUT_OWNED_WRITE` once per participant. The check reports what it measures: a foreign write that Ani's own write of the same property overwrote in the same batch leaves nothing to report. To move a participant by hand, [`take`](#direct-manipulation) it and `move` the hold instead of writing `translate`.
-
-**CSS transitions.** A CSS transition on `translate`, `scale` or `all` would animate layout's own writes, so the element jumps with `'unsupported'` and a development warning. Tailwind's `transition` and `transition-all` include them; use `transition-colors`, `transition-opacity` or a `transition-property` list without them. A running CSS animation of `translate` or `scale` jumps the same way.
-
-#### Surface and content recipe
-
-Keep geometry ownership explicit:
-
--   Put `layout: true` (and `radius: true` where needed) on the visual surface that is allowed to resize.
--   Make text, icons and other size-invariant content their own `layout: 'position'` participants so a resizing parent does not stretch glyphs.
--   Reserve image geometry with `width`/`height` or `aspect-ratio`, and choose the crop explicitly with `object-fit`/`object-position`.
--   Put hover/press transforms on an inner interaction layer rather than making that layer compete with layout's `translate`/`scale` ownership.
--   Treat clipping, masks and shadows as authored visual layers. Layout does not claim arbitrary clip/mask/shadow correction; use a bounded recipe you can verify for the scene instead of assuming the solver is clip-aware.
+The ownership matrix, the composition rule and the development check are their own page: [Who writes what](/en/docs/guides/who-writes-what).
 
 ### Interruption
 
@@ -643,148 +382,7 @@ For `'raf'`, the carried velocity bends the start of the new curve and fades out
 
 ### Direct manipulation
 
-A participant can be taken as the user's finger. `take` returns a handle whose `move` places the
-element's drawn origin at the take point plus an offset, and whose `release` hands it back with an
-incoming velocity:
-
-```ts
-import { createLayoutGroup } from '@freestylejs/ani-layout'
-
-const group = createLayoutGroup()
-const card = document.querySelector<HTMLElement>('#card')!
-group.add(card, { layout: true })
-
-const take = group.take(card) // held; throws unless the element can be driven
-take.move({ x: 12, y: -4 }) // view-space CSS px from the take point
-const result = await take.release({ x: 0, y: 900 }) // px/s; default 0
-// result: 'ended' | 'interrupted' | 'invalidated' | 'disposed'
-// take.cancel(): back to the slot with zero velocity, same kind of promise
-```
-
-```tsx
-import type { LayoutDriveHandle } from '@freestylejs/ani-layout'
-import { type GestureEvent, usePan } from '@freestylejs/ani-react/gesture'
-import { useLayout, useLayoutDrive } from '@freestylejs/ani-react/layout'
-import { useCallback, useRef } from 'react'
-
-function Card() {
-    const drive = useLayoutDrive()
-    const card = useRef<HTMLDivElement | null>(null)
-    const held = useRef<LayoutDriveHandle | null>(null)
-    const follow = (event: GestureEvent) => held.current?.move(event.translation)
-    const handBack = () => {
-        void held.current?.cancel()
-        held.current = null
-    }
-    const pan = usePan({
-        // touch-down catches the card where it is drawn
-        onPress: () => {
-            if (card.current) held.current = drive.take(card.current)
-        },
-        onBegin: follow,
-        onChange: follow,
-        onEnd: (event) => {
-            void held.current?.release(event.velocity)
-            held.current = null
-        },
-        onCancel: handBack,
-        onFail: handBack,
-    })
-    const bind = useCallback(
-        (element: HTMLDivElement | null) => {
-            card.current = element
-            pan.attach(element)
-        },
-        [pan]
-    )
-    const ref = useLayout<HTMLDivElement>({ ref: bind })
-    return <div ref={ref} />
-}
-```
-
-The example is only the wiring. The pointer, its capture, its velocity, `touch-action` and the
-cancel reasons belong to the gesture, `@freestylejs/ani-gesture` (the recognizers; the React hooks
-are `@freestylejs/ani-react/gesture`) or to your own pointer code. Your component owns key bindings
-and announcements, and maps the gesture's callbacks to `take`, `move`, `release` and `cancel()`;
-a cancelled or failed gesture must end in `cancel()`.
-
--   **Completion.** `release()` and `cancel()` return a promise that resolves once and never
-    rejects: `'ended'` when the landing settled at the layout (or landed at once under reduced
-    motion or a zero-duration jump), `'interrupted'` when a later flush retargeted it or a new
-    `take()` caught it, `'invalidated'` when the hold ended without landing (the element is at its
-    layout), `'disposed'` when the group was disposed. A repeated call returns the same promise.
--   **Commit, then release.** When the end of the gesture changes the layout (a detent, a reorder,
-    a dismissal), commit that state first and release second, in the same task: start
-    `group.update(commit)` (or the React state change) without awaiting it, then call
-    `handle.release(velocity)`, which lands at the new layout. A release while a capture is open
-    and unflushed starts toward the old layout and is retargeted by the flush; development builds
-    warn `ANI_DEV_DRIVE_RELEASE_ORDER`.
--   **Translate-only.** The drive poses the element's origin, never a scale. To change size during
-    a gesture, change real CSS size (for example a custom property the element's `width` reads);
-    the hold reads it every frame.
-
--   **The hold.** The drawn origin is the take point plus the offset every frame, under a scroll, a
-    live ancestor scale, sticky positioning (the element or an ancestor) and a re-layout. A frame
-    adds one rect read per held element, in the clock's read phase before any write; when that rect
-    moved, the hold also reads the element's integer `offsetLeft`/`offsetTop`
-    (`stats.layoutOffsets`) to tell a re-layout from camera motion, and a re-layout also verifies
-    support and the animated-owned probe: a running CSS animation or
-    transition on `translate`/`scale` on the held element, a participant ancestor, or any element in
-    the held subtree invalidates with `unsupported-geometry`. A box-preserving 180° rotation/zoom
-    that the support check cannot classify is a residual risk: the check may invalidate the hold.
-    `stats.rects` counts the reads; `stats.holds` counts every live hold (`held`, `released` and
-    `cancelled` until it finishes or is invalidated).
--   **Size and descendants.** The held element's size keeps its track under one hold-specific
-    tolerance (0.5 px): a supported re-layout that changes the integer layout offsets is taken into
-    the hold, a sub-threshold size difference is snapped, and release always reaches its finish.
-    Because the re-layout test uses integer offsets, a fractional re-layout leaves the drawn origin
-    within 1 CSS px of the take point plus offset, once per re-layout and without accumulating. Its participant descendants ride one inherited
-    displacement `h(t)` with their own residuals, so their geometry relative to the held element
-    does not depend on how fast `h` decays. The release velocity enters exactly once, through the
-    held node's origin track.
--   **States.** `held`, `released`, `cancelled`, `invalidated`. A released/cancelled landing is
-    still a live hold: the kill switch, abort, cap, removal, support failure and dispose invalidate
-    it before the hold clears; only normal landing completion keeps `released`/`cancelled`.
-    `release`/`cancel` are terminal and
-    idempotent; a `move` after a terminal state is a no-op with one `ANI_DEV_DRIVE_TERMINAL_MOVE`
-    development warning per handle.
-    Non-finite offsets and velocities throw `ANI_INVALID_OPTIONS` before any state change. A hold
-    invalidated by removal, `ownerDocument` change, `layoutKey`, `dispose()`, `finish()`, the kill
-    switch, a failed held read or an internal abort follows that event's rule and stops reading.
-    The authored inline style is restored byte for byte. A `take` during a landing settles the old
-    landing at its current drawn box, invalidates the old handle (its promise resolves
-    `'interrupted'`) and starts a new hold from it.
--   **Reduced motion.** The held phase is direct manipulation: `move` stays 1:1 and a policy change
-    while held never ends the hold. The policy at `release`/`cancel` decides the landing: `'jump'`
-    lands at A with no motion, `{ maxDuration }` clamps, `'ignore'` plays in full. A release that
-    finds no reduced-motion fit becomes `released` and lands at A (a reduced jump); a refused spring
-    emits `spring-timeout` and snaps. A release that finds no fitting path emits the typed
-    `reduced-no-fit` diagnostic, warns `ANI_DEV_LAYOUT_REDUCED_NO_FIT` once in development, and
-    lands at A. Under `'jump'`, a flush while held or landing
-    settles every descendant residual at its own A. A release with no layout change springs back to
-    the slot.
--   **Ancestor motion.** A trackless participant child that is counter-projected to its own A under
-    an animating participant ancestor still reports the ancestor's drawn origin velocity at `take`
-    A reflowing child whose A moves carries that layout delta through its own track.
--   **Admission and limits.** `take` of an exiting crossfade follower throws `ANI_INVALID_OPTIONS`
-    with a `drive-rejected` diagnostic and the development warning `ANI_DEV_DRIVE_FOLLOWER_TAKE`. An element belongs to at most one live group; adding it to a second throws. The
-    ancestor/descendant hold exclusion is scope-local: a cross-scope nested hold is allowed, and a
-    driven cross-scope child does not ride the other group's `h`. Held nodes and their riders count
-    as visible movers for `maxNodes`; exceeding it invalidates the holds and reports `'capped'`.
-    The kill switch wins over the `'waapi'` precondition: `take` returns an invalidated handle under
-    the switch, and otherwise the `'waapi'` engine cannot take a hold. A `take` before an unflushed
-    layout uses its own rect/computed reads; unsupported current geometry throws. `onSnap` lists
-    each held node and rider with reason `'capped'`.
-
-`useLayoutDrive()` returns a dispatcher for the same port. Its `take(element)` routes to the live
-`LayoutGroup` that owns the registered element, otherwise to the implicit root of its document, and
-throws `ANI_INVALID_OPTIONS` when no scope owns it. A StrictMode same-task ref detach and re-attach
-preserves a live hold, just as it preserves registration. The gesture maps its cancel and failure
-to `cancel()`, so a cancelled gesture never becomes a release; a
-box-preserving 180° rotation/zoom shares the documented support residual risk above. `dispose()`,
-abort and the kill switch remove the scope's scroll listeners and clock subscription;
-`setMode('animate')` re-arms them so a later handoff still sees an active scroll. Pointer capture
-and the pointer listeners belong to the gesture.
+This section is its own page: [Layout direct manipulation](/en/docs/guides/layout-direct-manipulation).
 
 ### Reduced motion
 
@@ -912,7 +510,7 @@ Invalid options (an unknown key, a negative duration, an anchor outside 0–1, a
 ### Limits
 
 -   The default `'raf'` layout engine runs on the main thread, on Ani's clock, so it does not advance on screen while the main thread is blocked. The optional [WAAPI engine](#compositor-engine) is the gated compositor-smooth exception.
--   The drive seam ([Direct manipulation](#direct-manipulation)) is layout's side only: pointer
+-   The drive seam ([Direct manipulation](/en/docs/guides/layout-direct-manipulation)) is layout's side only: pointer
     capture, `pointerId`, velocity estimation, `touch-action` and cancel reasons belong to the
     gesture (`@freestylejs/ani-gesture` or your own pointer code); key bindings and announcements
     are your component's. A re-render during a track is not a drive hold.
@@ -961,7 +559,7 @@ group.dispose()
 | `captureAdded(element)` | Typed post-mount lifecycle port for a newly registered participant in the same live capture. Reads that element once without re-reading existing participants; it is a no-op when no valid capture/registration exists and never refreshes an aged capture. |
 | `flush()` | Reads the boxes after the change and starts the animations. Resolves the report. |
 | `update(mutate)` | `capture()`, `mutate()`, `flush()`. A throwing `mutate` discards the capture and rethrows. |
-| `take(element)` | Starts a direct-manipulation hold and returns its handle; see [Direct manipulation](#direct-manipulation). |
+| `take(element)` | Starts a direct-manipulation hold and returns its handle; see [Direct manipulation](/en/docs/guides/layout-direct-manipulation). |
 | `finish()` | Jumps every running animation to its end. |
 | `dispose()` | Cancels everything and restores every style the group wrote. `disposed` is `true` afterwards. |
 | `stats` | `{ captures, reads, rects, offsets, styles, layoutOffsets, probes, parents, tracks, holds, lastMovers }`: `reads` is `rects + offsets + styles + layoutOffsets` (rects, layout-size pairs, computed styles and held rebase/support reads); `probes` counts the one-time scroll-anchoring probe, `parents` the `offsetParent` reads of the viewport-fixed test; `lastMovers` the visible movers the last flush planned. Development checks read outside `stats`. |

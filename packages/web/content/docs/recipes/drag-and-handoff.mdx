@@ -1,0 +1,64 @@
+---
+title: Drag, follow, layout handoff
+description: One card, three writers. A Pan holds it through layout, a follower lifts it, and the release hands the landing back to layout.
+---
+
+{/* Tested source: the fence below is the file the recipe suite runs (packages/react/src/__tests__/recipes/published.test.tsx). */}
+
+A card is dragged with a `Pan`. **Layout** holds it under the finger (`take`, `move`), a **follower** lifts it with `transform`, and the release hands the landing to layout with the finger's velocity, at the place the change put it. Each property has one writer, so a development build stays silent (see [Who writes what](/en/docs/guides/who-writes-what)).
+
+Every terminal of the press is handled: the lift (`onEnd`) lands the card at the new slot, `onCancel` (the browser took the touch) and `onFail` (a press that never became a drag, a tap) hand the card back where it was. A press that fails to recognize must not leave the card held.
+
+```ts title="drag-follow-handoff.ts" recipe
+import { follow } from '@freestylejs/ani-core'
+import { Pan } from '@freestylejs/ani-gesture'
+import { createLayoutGroup, type LayoutDriveHandle } from '@freestylejs/ani-layout'
+
+const board = document.querySelector<HTMLElement>('#board')!
+const card = document.querySelector<HTMLElement>('#card')!
+
+// layout owns the card's `translate` and `scale`
+const group = createLayoutGroup({ motion: { duration: 0.3 } })
+group.add(card, { layout: 'position' })
+
+// an engine owns its `transform`: a follower lifts the card 8 px while it is held
+const lift = follow({ lift: 0 }, { spring: { duration: 0.2, bounce: 0 } })
+lift.bind(card, {
+  resolver: { lift: (v) => ({ key: 'transform', value: `translateY(${-v}px)` }) },
+})
+
+let hold: LayoutDriveHandle | null = null
+const letGo = () => {
+  hold = null
+  void lift.set({ lift: 0 })
+}
+
+const pan = new Pan({
+  // taken at the press, the card is under the finger from the first pixel: follow `translation`
+  onPress: () => {
+    hold = group.take(card)
+    void lift.set({ lift: 8 })
+  },
+  onChange: (event) => {
+    hold?.move(event.translation)
+  },
+  onEnd: (event) => {
+    // commit the change first and release second, in the same task
+    void group.update(() => board.append(card)) // the drop: the card goes last
+    void hold?.release(event.velocity) // px/s
+    letGo()
+  },
+  // a tap (the press lifted without a drag) or a touch the browser took: hand the card back
+  onFail: () => {
+    void hold?.cancel()
+    letGo()
+  },
+  onCancel: () => {
+    void hold?.cancel()
+    letGo()
+  },
+})
+pan.attach(card)
+```
+
+A foreign write of `translate` or `scale` on the card while it is held would print `ANI_DEV_LAYOUT_OWNED_WRITE` once (see the rules in [Who writes what](/en/docs/guides/who-writes-what#the-development-check)).

@@ -3,7 +3,10 @@
     "pages": [
         "showcase",
         "layout",
-        "recipes",
+        "layout-shared-elements",
+        "layout-presence",
+        "layout-direct-manipulation",
+        "who-writes-what",
         "migration-v2",
         "performance",
         "reduced-motion",

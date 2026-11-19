@@ -7,7 +7,7 @@ This composable creates a core `follow` value and binds an element to it. `follo
 
 ### Example
 
-```vue
+```vue smoke
 <script setup lang="ts">
 import { useFollow } from "@freestylejs/ani-vue";
 
