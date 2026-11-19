@@ -5,10 +5,12 @@
  * current value, for reserved longhands and the held `inert` attribute,
  * explained only by the write ledger of §7.5; (2) every declaration layout is
  * the active writer of, and a held `inert`, against layout's last applied
- * write. Reads inline declarations and attributes only, never layout.
+ * write. A plain inline replacement of a declaration layout writes is the
+ * author's own (§6: taken in at the next flush or settle), not a foreign write.
+ * Reads inline declarations and attributes only, never layout.
  */
 import { ownedWritesOf } from '@freestylejs/ani-core/adapter'
-import { lastAttributeWrite, lastStyleWrite } from '../dom'
+import { lastAttributeWrite, lastStyleWrite, OWNED_PRIORITY } from '../dom'
 import { presenceOf } from '../presence_link'
 import type { DevScopeView, LiveTrack } from './index'
 import { changedLonghands, expandLonghands } from './inline'
@@ -48,6 +50,7 @@ export class OwnedWriteCheck {
             for (const longhand of changedLonghands(old, element)) {
                 if (!this.reserved(track, longhand) || ledger.has(longhand))
                     continue
+                if (this.authored(track, element, longhand)) continue
                 this.report(track.element, longhand)
                 break
             }
@@ -86,6 +89,24 @@ export class OwnedWriteCheck {
     }
 
     /**
+     * The author's replacement of §6: a declaration layout writes (always
+     * `!important`) now held plainly, or removed, is what layout takes in as
+     * the authored value at the next flush or settle; the run keeps its frozen
+     * composition, so the drawn pose is layout's.
+     */
+    private authored(
+        track: LiveTrack,
+        element: Element,
+        longhand: string
+    ): boolean {
+        return (
+            track.written.has(longhand) &&
+            (element as HTMLElement).style.getPropertyPriority(longhand) !==
+                OWNED_PRIORITY
+        )
+    }
+
+    /**
      * (2): each declaration layout is the active writer of, as last applied;
      * a declaration queued but not applied yet is not judged.
      */
@@ -94,6 +115,7 @@ export class OwnedWriteCheck {
         for (const [property, value] of track.written) {
             const last = lastStyleWrite(element, property)
             if (last === undefined || last[0] !== value) continue
+            if (this.authored(track, element, property)) continue
             if (
                 element.style.getPropertyValue(property) !== last[0] ||
                 element.style.getPropertyPriority(property) !== last[1]
@@ -112,7 +134,7 @@ export class OwnedWriteCheck {
         this.view.warn(
             'ANI_DEV_LAYOUT_OWNED_WRITE',
             element,
-            `A layout participant (${describe(element)}) had its ${property === 'inert' ? '`inert` attribute' : `\`${property}\``} changed by code that is not Ani while layout owns it, so the drawn pose no longer matches the run. Layout owns translate, scale and its corner radius, overflow-anchor, a crossfade's opacity and a held follower's inert during a run; animate transform, filter, clip-path or custom properties instead.`
+            `A layout participant (${describe(element)}) had its ${property === 'inert' ? '`inert` attribute' : `\`${property}\``} changed by code that is not Ani while layout owns it, in a form layout cannot take in as the author's value, so the drawn pose no longer matches the run. During a run layout owns translate, scale and its corner radius, overflow-anchor, a crossfade's opacity and a held follower's inert, and presence owns the opacity it animates; replace a translate, scale or radius with a plain inline write (taken in at the next flush), or animate transform, filter, clip-path or custom properties instead.`
         )
     }
 

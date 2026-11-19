@@ -412,7 +412,7 @@ const recipes: Record<string, Recipe> = {
         await change(90)
         return { subject: item, fire: () => change(140) }
     },
-    // §7.6 the owned-write check: a foreign `translate` on a running track
+    // §7.6 the owned-write check: a foreign `translate` at layout's priority on a running track
     async ANI_DEV_LAYOUT_OWNED_WRITE() {
         const { mc, group, elements } = await scene(1, {}, () => ({
             radius: false,
@@ -424,7 +424,7 @@ const recipes: Record<string, Recipe> = {
         mc.frames(2)
         await microtasks()
         const write = async (x: number) => {
-            a.style.setProperty('translate', `${x}px 0px`)
+            a.style.setProperty('translate', `${x}px 0px`, 'important')
             await microtasks()
         }
         await write(5)

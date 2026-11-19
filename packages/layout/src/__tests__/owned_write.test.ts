@@ -90,18 +90,40 @@ async function moving(): Promise<{
 describe('§7.6 the owned-write check', () => {
     it('a foreign write of a reserved declaration is reported at its delivery, with no later capture', async () => {
         const { a } = await moving()
-        a.style.setProperty('translate', '5px 5px')
+        a.style.setProperty('translate', '5px 5px', 'important')
         await microtasks()
         expect(owned()).toHaveLength(1)
         expect(String(owned()[0]![0])).toContain('`translate`')
     })
 
-    it('is printed once per participant', async () => {
-        const { mc, a } = await moving()
-        a.style.setProperty('translate', '5px 5px')
+    it('a plain inline replacement is the author’s (§6): taken in by the run, silent', async () => {
+        const { mc, group, a } = await moving()
+        // a re-render setting a new authored translate: plain priority
+        a.style.setProperty('translate', '6px 0px')
         await microtasks()
         mc.frames(1)
-        a.style.setProperty('scale', '2')
+        await microtasks()
+        group.capture()
+        void group.flush()
+        await microtasks()
+        // a removal is the author's too
+        a.style.removeProperty('scale')
+        await microtasks()
+        mc.frames(1)
+        await microtasks()
+        expect(owned()).toHaveLength(0)
+        // the same declaration changed at layout's priority is not the author's
+        a.style.setProperty('translate', '7px 0px', 'important')
+        await microtasks()
+        expect(owned()).toHaveLength(1)
+    })
+
+    it('is printed once per participant', async () => {
+        const { mc, a } = await moving()
+        a.style.setProperty('translate', '5px 5px', 'important')
+        await microtasks()
+        mc.frames(1)
+        a.style.setProperty('scale', '2', 'important')
         await microtasks()
         expect(owned()).toHaveLength(1)
     })
@@ -110,7 +132,7 @@ describe('§7.6 the owned-write check', () => {
         const { group, a } = await moving()
         group.capture()
         // the capture is open: the observer's delivery is covered by it
-        a.style.setProperty('translate', '9px 0px')
+        a.style.setProperty('translate', '9px 0px', 'important')
         const run = group.flush()
         expect(owned()).toHaveLength(1)
         await microtasks()
@@ -120,7 +142,7 @@ describe('§7.6 the owned-write check', () => {
 
     it('foreign then layout in one batch: layout restores its value, no warning', async () => {
         const { mc, a } = await moving()
-        a.style.setProperty('translate', '5px 5px')
+        a.style.setProperty('translate', '5px 5px', 'important')
         mc.frames(1) // layout's next write, same task, before delivery
         await microtasks()
         expect(owned()).toHaveLength(0)
@@ -129,7 +151,7 @@ describe('§7.6 the owned-write check', () => {
     it('layout then foreign in one batch: the remaining difference is reported by verification', async () => {
         const { mc, a } = await moving()
         mc.frames(1) // layout writes: the ledger names translate
-        a.style.setProperty('translate', '5px 5px')
+        a.style.setProperty('translate', '5px 5px', 'important')
         await microtasks()
         expect(owned()).toHaveLength(1)
     })
@@ -167,7 +189,7 @@ describe('§7.6 the owned-write check', () => {
         mc.frames(1)
         await microtasks()
         expect(a.style.translate).not.toBe('')
-        a.style.setProperty('translate', '1px 1px')
+        a.style.setProperty('translate', '1px 1px', 'important')
         await microtasks()
         expect(owned()).toHaveLength(1)
         handle.cancel()
@@ -178,7 +200,7 @@ describe('§7.6 the owned-write check', () => {
         mc.frames(40)
         await microtasks()
         expect(a.style.translate).toBe('')
-        a.style.setProperty('translate', '3px 3px')
+        a.style.setProperty('translate', '3px 3px', 'important')
         await microtasks()
         expect(owned()).toHaveLength(0)
     })
@@ -303,7 +325,7 @@ describe('§7.6 the owned-write check', () => {
     it('counts nothing in stats', async () => {
         const { group, a } = await moving()
         const before = { ...group.stats }
-        a.style.setProperty('translate', '5px 5px')
+        a.style.setProperty('translate', '5px 5px', 'important')
         await microtasks()
         expect(owned()).toHaveLength(1)
         expect({ ...group.stats }).toEqual(before)

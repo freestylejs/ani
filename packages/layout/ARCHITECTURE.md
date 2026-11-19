@@ -1114,8 +1114,10 @@ renderer). It shares an element with layout only by the split below, which resta
   snaps the subtree `'unsupported'` (§4.2), and a non-participant ancestor of a participant may only
   translate.
 - **One measured diagnostic.** A write of a layout-owned property that is not Ani's, on a
-  participant with a live track, warns `ANI_DEV_LAYOUT_OWNED_WRITE`, and so does a foreign change
-  of the `inert` attribute of a follower that layout holds (§7.6).
+  participant with a live track, in a form layout cannot take in as the author's value, warns
+  `ANI_DEV_LAYOUT_OWNED_WRITE`, and so does a foreign change of the `inert` attribute of a follower
+  that layout holds (§7.6). A plain inline replacement of a declaration layout writes is the
+  author's replacement of §6 (taken in at the next flush or settle), not such a write.
 - **No bridge.** Layout has no call that hands an element to an engine or an engine to layout. Input
   crosses the seam through `take`, `move`, `release` and `cancel` (§5.10); otherwise layout and an
   engine meet on one element only through this split.
@@ -1450,7 +1452,7 @@ subject with the same problem warns again; the first warning never masks a later
 | Code | Printed when | Subject |
 |---|---|---|
 | `ANI_DEV_LAYOUT_UNCAPTURED` | The uncaptured-change check (below) measured a participant whose layout box moved ≥ 1 px with no capture | participant |
-| `ANI_DEV_LAYOUT_OWNED_WRITE` | The owned-write check (§7.6) measured a foreign write of a reserved property (§6.1) on a participant with a live track, or of the `inert` attribute of a follower layout holds | participant |
+| `ANI_DEV_LAYOUT_OWNED_WRITE` | The owned-write check (§7.6) measured a foreign write of a reserved property (§6.1) on a participant with a live track that layout cannot take in as the author's (§6), or of the `inert` attribute of a follower layout holds | participant |
 | `ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM` | A non-participant ancestor has a non-translating transform (§4.2), recorded at `add` (evaluated in the next read phase) or at the first flush | participant |
 | `ANI_DEV_LAYOUT_FIXED_DESCENDANT` | A viewport-fixed descendant sits inside a participant (§4.6), recorded at `add` (evaluated in the next read phase) | participant |
 | `ANI_DEV_LAYOUT_IN_FRAME_CAPTURE` | `capture()` or `update()` ran inside a clock frame (§4.1) | scope |
@@ -1530,9 +1532,20 @@ they observe and read nothing and production read counts stay exact.
 
 `ANI_DEV_LAYOUT_OWNED_WRITE` joins the catalogue of §7.5. It is printed once per participant when
 layout measures a foreign write: a change of a reserved property (§6.1) of a participant with a
-live track (running or held), by something that is not the property's active writer and not Ani.
-The subject is the participant. The claim is limited to what is measured: a foreign write that
-leaves no trace when layout looks is not reported, because nothing remains to measure.
+live track (running or held), by something that is not the property's active writer and not Ani,
+in a form layout cannot take in as the author's value. The subject is the participant. The claim is
+limited to what is measured: a foreign write that leaves no trace when layout looks is not reported,
+because nothing remains to measure.
+
+- **The author's replacement is not a foreign write.** Layout writes every declaration it owns
+  `!important`. A declaration layout writes that is now held with a plain priority, or removed, is
+  the author's inline replacement of §6 (a re-render of a `style` prop): layout takes it in at the
+  next flush or settle, the run keeps its frozen composition, and the drawn pose stays layout's, so
+  neither measurement reports it. What is reported is a change that keeps layout's priority (layout
+  would take it as its own and lose it at the settle), a foreign change of an opacity presence
+  animates, and a foreign change of a held follower's `inert`: none of them has an author path.
+  Stated limit: an engine that writes a reserved declaration plainly every frame is measured as the
+  same author replacement, frame after frame, and is not reported.
 
 - **Two measurements, no guess.** (1) *Records.* The observer of §7.5 delivers `style` and
   `inert` attribute records with old values. For each element and attribute, compare the first
@@ -1542,7 +1555,7 @@ leaves no trace when layout looks is not reported, because nothing remains to me
   `inert` writes in the ledger. (2) *Verification.* At capture and flush, verify each live
   participant. On observer delivery, verify the live participants named by `style` or `inert`
   records. Compare each reserved property **layout is the active writer of** (below) with its last
-  write, using the same inline or attribute comparison. A difference is a foreign write even if
+  write, using the same inline or attribute comparison (an author's replacement, above, excepted). A difference is a foreign write even if
   the ledger contains an Ani write to that property in the same batch.
 - **Covered records are evaluated first.** At each capture and flush read phase the check takes the
   observer's pending records (`takeRecords()`), and it receives the records the observer delivers
