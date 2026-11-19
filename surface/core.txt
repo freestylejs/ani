@@ -50,7 +50,6 @@ interface FollowSetOptions<G extends Record<string, number>> { velocity?: Partia
 type FollowStatus = 'IDLE' | 'PLAYING';
 interface FollowTolerance { readonly position?: number; readonly speed?: number; }
 abstract class FrameEngine implements Animatable
-  protected readonly clock: Clock;
   constructor(clock?: Clock);
   get disposed(): boolean;
   readonly timers: Timers;

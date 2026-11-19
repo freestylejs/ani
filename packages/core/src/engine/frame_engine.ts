@@ -28,10 +28,10 @@ export abstract class FrameEngine implements Animatable {
     #scheduled: Scheduled[] = []
     #nextId = 0
 
-    protected readonly clock: Clock
+    readonly #clock: Clock
 
     constructor(clock?: Clock) {
-        this.clock = clock ?? defaultClock
+        this.#clock = clock ?? defaultClock
     }
 
     /** `true` once `dispose()` ran. */
@@ -44,7 +44,7 @@ export abstract class FrameEngine implements Animatable {
      * them decides on the same frames as the motion it drives.
      */
     readonly timers: Timers = {
-        now: () => this.clock.now(),
+        now: () => this.#clock.now(),
         setTimeout: (callback: () => void, ms: number): unknown =>
             this.schedule(this.now + ms / 1000, () => callback()),
         clearTimeout: (handle: unknown): void => {
@@ -59,14 +59,14 @@ export abstract class FrameEngine implements Animatable {
      */
     get now(): number {
         const at = this.#frameAt
-        if (!this.#subscribed || at === null || this.clock.inFrame)
+        if (!this.#subscribed || at === null || this.#clock.inFrame)
             return this.#time
-        return this.#time + this.clock.startDelta(at)
+        return this.#time + this.#clock.startDelta(at)
     }
 
     /** Whether the clock asks for reduced motion. */
     protected get reduced(): boolean {
-        return this.clock.reducedMotion
+        return this.#clock.reducedMotion
     }
 
     /**
@@ -75,7 +75,8 @@ export abstract class FrameEngine implements Animatable {
      * a jump is kept (it is already a substitute's shape).
      */
     protected motion(motion: ChannelMotion): ChannelMotion {
-        if (motion.kind !== 'spring' || !this.clock.reducedMotion) return motion
+        if (motion.kind !== 'spring' || !this.#clock.reducedMotion)
+            return motion
         return motion.reduced ?? JUMP
     }
 
@@ -97,8 +98,8 @@ export abstract class FrameEngine implements Animatable {
         }
         if (this.#subscribed) return
         this.#subscribed = true
-        this.#frameAt = this.clock.now()
-        this.clock.subscribe(this)
+        this.#frameAt = this.#clock.now()
+        this.#clock.subscribe(this)
     }
 
     /** Runs `run(at)` on the first frame at or after `at` (seconds, engine time). */
@@ -120,13 +121,13 @@ export abstract class FrameEngine implements Animatable {
     #sleep(): void {
         if (!this.#subscribed) return
         this.#subscribed = false
-        this.clock.unsubscribe(this)
+        this.#clock.unsubscribe(this)
     }
 
     /** @internal The clock's update phase. */
     update(dt: number): void {
         if (this.#disposed) return
-        this.#frameAt = this.clock.now()
+        this.#frameAt = this.#clock.now()
         this.#time += dt
         const time = this.#time
         while (this.#scheduled.length > 0 && this.#scheduled[0]!.at <= time) {

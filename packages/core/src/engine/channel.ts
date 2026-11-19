@@ -78,9 +78,6 @@ const DEFAULT_TOLERANCE: ChannelTolerance = Object.freeze({
     speed: 0.5,
 })
 
-/** A spring that never settles within this many seconds ends here. */
-const LEG_HORIZON = 600
-
 /**
  * Creates a channel resting at `initial` (C-4.1).
  * @param tolerance When a spring leg is settled (default 0.01 / 0.5 per s).
@@ -125,18 +122,42 @@ function assertFinite(name: string, value: number): void {
 
 const springs = new Map<string, Spring>()
 
-/** The physical spring of a motion's `spring`, shared per parameter pair. */
+/**
+ * The physical spring of a motion's `spring` (C-3.1 through `springOf`),
+ * shared per numeric `{ duration, bounce }` pair. Only an input `springOf`
+ * would accept as exactly that pair is served from the cache; every other
+ * input goes through `springOf`, so a call is accepted or rejected the same
+ * way whatever ran before it (C-4.6).
+ */
 function resolveSpring(source: SpringOptions | Spring): Spring {
-    if (typeof (source as Spring).at === 'function') return source as Spring
-    const options = source as SpringOptions
-    const key = `${options?.duration}/${options?.bounce ?? 0}`
+    if (
+        typeof source !== 'object' ||
+        source === null ||
+        typeof (source as Spring).at === 'function' ||
+        'm' in source ||
+        'k' in source ||
+        'c' in source ||
+        typeof source.duration !== 'number' ||
+        (source.bounce !== undefined && typeof source.bounce !== 'number')
+    ) {
+        return springOf(source, 'channel')
+    }
+    const key = `${source.duration}/${source.bounce ?? 0}`
     let found = springs.get(key)
     if (!found) {
-        found = springOf(options, 'channel')
+        found = springOf(source, 'channel')
         springs.set(key, found)
     }
     return found
 }
+
+/** A motion's spring, resolved (and validated) before the plan changes. */
+function springOfMotion(motion: ChannelMotion): Spring | null {
+    return motion.kind === 'spring' ? resolveSpring(motion.spring) : null
+}
+
+const smoother = (u: number): number => u * u * u * (u * (6 * u - 15) + 10)
+const smootherSlope = (u: number): number => 30 * u * u * (u - 1) * (u - 1)
 
 function delayOf(motion: ChannelMotion): number {
     if (motion.kind === 'jump') return 0
@@ -230,10 +251,7 @@ class SpringChannel implements Channel {
         if (leg.spring !== null)
             return leg.to + leg.spring.at(dt, leg.from - leg.to, leg.velocity)
         if (dt <= 0) return leg.from
-        const u = dt / leg.tween
-        return (
-            leg.from + (leg.to - leg.from) * u * u * u * (u * (6 * u - 15) + 10)
-        )
+        return leg.from + (leg.to - leg.from) * smoother(dt / leg.tween)
     }
 
     velocityAt(time: number): number {
@@ -243,10 +261,7 @@ class SpringChannel implements Channel {
         if (leg.spring !== null)
             return leg.spring.velocity(dt, leg.from - leg.to, leg.velocity)
         if (dt <= 0) return 0
-        const u = dt / leg.tween
-        return (
-            ((leg.to - leg.from) * 30 * u * u * (u - 1) * (u - 1)) / leg.tween
-        )
+        return ((leg.to - leg.from) * smootherSlope(dt / leg.tween)) / leg.tween
     }
 
     retarget(to: number, at: number, motion: ChannelMotion): void {
@@ -254,9 +269,10 @@ class SpringChannel implements Channel {
         assertFinite('a channel time', at)
         assertMotion(motion)
         const start = at + delayOf(motion)
+        const spring = springOfMotion(motion)
         const value = this.valueAt(start)
         const velocity = this.velocityAt(start)
-        this.plan(to, at, start, motion, value, velocity)
+        this.plan(to, at, start, motion, spring, value, velocity)
     }
 
     launch(
@@ -278,8 +294,10 @@ class SpringChannel implements Channel {
         assertFinite('a launch value', from.value)
         assertFinite('a launch velocity', from.velocity)
         const delay = delayOf(motion)
+        // everything is validated before the plan changes (C-4.6)
+        const spring = springOfMotion(motion)
         if (delay === 0) {
-            this.plan(to, at, at, motion, from.value, from.velocity)
+            this.plan(to, at, at, motion, spring, from.value, from.velocity)
             return
         }
         // Delayed: carry on from `from` toward the previous heading until the
@@ -287,15 +305,8 @@ class SpringChannel implements Channel {
         // holds the value (a substitute is not physical).
         const heading = this.target
         this.drop(at)
-        if (motion.kind === 'spring') {
-            this.push(
-                at,
-                from.value,
-                from.velocity,
-                heading,
-                resolveSpring(motion.spring),
-                0
-            )
+        if (spring !== null) {
+            this.push(at, from.value, from.velocity, heading, spring, 0)
         } else {
             this.push(at, from.value, 0, from.value, null, 0)
         }
@@ -305,6 +316,7 @@ class SpringChannel implements Channel {
             at,
             start,
             motion,
+            spring,
             this.valueAt(start),
             this.velocityAt(start)
         )
@@ -322,6 +334,7 @@ class SpringChannel implements Channel {
         now: number,
         start: number,
         motion: ChannelMotion,
+        spring: Spring | null,
         value: number,
         velocity: number
     ): void {
@@ -336,7 +349,7 @@ class SpringChannel implements Channel {
             else this.push(start, value, 0, to, null, motion.duration)
             return
         }
-        this.push(start, value, velocity, to, resolveSpring(motion.spring), 0)
+        this.push(start, value, velocity, to, spring, 0)
     }
 
     private push(
@@ -347,19 +360,13 @@ class SpringChannel implements Channel {
         spring: Spring | null,
         tween: number
     ): void {
-        let end = start + tween
-        if (spring) {
-            const settle = spring.settleTime(
-                from - to,
-                velocity,
-                this.tolerance
-            )
-            end =
-                start +
-                (Number.isFinite(settle)
-                    ? Math.min(settle, LEG_HORIZON)
-                    : LEG_HORIZON)
-        }
+        // a spring leg ends at its exact settle time (C-3.2); one that does
+        // not settle within 10^4 s never ends
+        const end =
+            start +
+            (spring === null
+                ? tween
+                : spring.settleTime(from - to, velocity, this.tolerance))
         this.legs.push({ start, from, velocity, to, spring, tween, end })
     }
 

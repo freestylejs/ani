@@ -370,7 +370,6 @@ abstract class FrameEngine implements Animatable {
   readonly now: number;          // seconds, engine time
   readonly timers: Timers;       // milliseconds, on engine time
   dispose(): void;
-  protected readonly clock: Clock;
   protected readonly reduced: boolean;
   protected motion(m: ChannelMotion): ChannelMotion;
   protected wake(): void;

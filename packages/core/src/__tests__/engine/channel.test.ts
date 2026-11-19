@@ -231,3 +231,159 @@ describe('validation (C-4.6)', () => {
         expect(c.settlesAt).toBe(Number.NEGATIVE_INFINITY)
     })
 })
+
+/** Everything a plan determines: its target, its settle time and samples of its course. */
+function planOf(c: Ch): unknown[] {
+    const samples: number[] = []
+    for (let i = 0; i <= 40; i++)
+        samples.push(c.valueAt(i * 0.025), c.velocityAt(i * 0.025))
+    return [c.target, c.settlesAt, samples]
+}
+
+describe('a rejected command changes nothing, whatever ran before it (C-4.6)', () => {
+    const REMOVED = {
+        kind: 'spring',
+        spring: { duration: 0.6, bounce: 0.3, m: 1, k: 100, c: 10 },
+    } as unknown as ChannelMotion
+    const STRING = {
+        kind: 'spring',
+        spring: { duration: '0.6', bounce: 0.3 },
+    } as unknown as ChannelMotion
+    const codeOf = (run: () => void) => {
+        try {
+            run()
+        } catch (error) {
+            return [
+                (error as Error).constructor,
+                (error as { code?: string }).code,
+            ]
+        }
+        return null
+    }
+
+    it('cold and warm: the same invalid spring is rejected the same way', () => {
+        // cold: a pair no channel has used
+        const cold = channel(0)
+        const coldRemoved = codeOf(() =>
+            cold.retarget(1, 0, {
+                kind: 'spring',
+                spring: { duration: 0.613, bounce: 0.21, m: 1, k: 1, c: 1 },
+            } as unknown as ChannelMotion)
+        )
+        const coldString = codeOf(() =>
+            cold.retarget(1, 0, {
+                kind: 'spring',
+                spring: { duration: '0.613', bounce: 0.21 },
+            } as unknown as ChannelMotion)
+        )
+        expect(coldRemoved).toEqual([TypeError, 'ANI_REMOVED_API'])
+        expect(coldString).toEqual([TypeError, 'ANI_INVALID_CONFIG'])
+        // warm: SOFT's pair is shared already
+        const warm = channel(0)
+        warm.retarget(1, 0, SOFT)
+        expect(codeOf(() => warm.retarget(2, 0.1, REMOVED))).toEqual(
+            coldRemoved
+        )
+        expect(codeOf(() => warm.retarget(2, 0.1, STRING))).toEqual(coldString)
+        expect(
+            codeOf(() =>
+                warm.launch(2, 0.1, REMOVED, { value: 0, velocity: 0 })
+            )
+        ).toEqual(coldRemoved)
+    })
+
+    it('an invalid spring leaves the plan, queued legs included, as it was', () => {
+        const build = () => {
+            const c = channel(0)
+            c.retarget(80, 0, SOFT)
+            c.retarget(50, 0, { ...SNAP, delay: 0.3 }) // queued
+            return c
+        }
+        const reference = planOf(build())
+        const invalid: ChannelMotion[] = [
+            REMOVED,
+            STRING,
+            { kind: 'spring', spring: { duration: 0, bounce: 0 } },
+            { kind: 'spring', spring: { duration: 0.5, bounce: 1 } },
+        ]
+        for (const motion of invalid) {
+            for (const delay of [0, 0.2]) {
+                const m = { ...motion, delay } as ChannelMotion
+                const retargeted = build()
+                expect(() => retargeted.retarget(-40, 0.1, m)).toThrow()
+                expect(planOf(retargeted)).toEqual(reference)
+                expect(retargeted.target).toBe(50)
+                const launched = build()
+                expect(() =>
+                    launched.launch(-40, 0.1, m, { value: 7, velocity: 300 })
+                ).toThrow()
+                expect(planOf(launched)).toEqual(reference)
+                expect(launched.target).toBe(50)
+            }
+        }
+    })
+})
+
+describe('a spring leg ends at its exact settle time, no other horizon (C-4.1, C-3.2)', () => {
+    const DEFAULT = { position: 0.01, speed: 0.5 }
+
+    it('a slow spring on either side of 600 s settles exactly where physics.spring says', () => {
+        for (const duration of [400, 1000]) {
+            const options = { duration, bounce: 0 }
+            const s = physics.spring(options)
+            const settle = s.settleTime(-1, 0, DEFAULT)
+            expect(Number.isFinite(settle)).toBe(true)
+            const c = channel(0)
+            c.retarget(1, 0, { kind: 'spring', spring: options })
+            expect(c.settlesAt).toBe(settle)
+            const before = settle - 1e-3
+            expect(c.valueAt(before)).toBe(1 + s.at(before, -1, 0))
+            expect(c.settledAt(before)).toBe(false)
+            expect(c.valueAt(settle)).toBe(1)
+        }
+        // the 1000 s spring is still on its way at 600 s
+        const s = physics.spring({ duration: 1000, bounce: 0 })
+        const c = channel(0)
+        c.retarget(1, 0, {
+            kind: 'spring',
+            spring: { duration: 1000, bounce: 0 },
+        })
+        expect(c.settlesAt).toBeCloseTo(1056.5265456, 6)
+        expect(c.valueAt(600)).toBe(1 + s.at(600, -1, 0))
+        expect(c.valueAt(600)).toBeLessThan(0.9)
+    })
+
+    it('a spring that does not settle within 10^4 s never ends', () => {
+        const options = { duration: 20000, bounce: 0 }
+        const s = physics.spring(options)
+        expect(s.settleTime(-1, 0, DEFAULT)).toBe(Number.POSITIVE_INFINITY)
+        const c = channel(0)
+        c.retarget(1, 0, { kind: 'spring', spring: options })
+        expect(c.settlesAt).toBe(Number.POSITIVE_INFINITY)
+        expect(c.settledAt(1e6)).toBe(false)
+        expect(c.valueAt(9000)).toBe(1 + s.at(9000, -1, 0))
+    })
+})
+
+describe('a tween evaluates from + (to − from)·smoother(u) (bit-identical course)', () => {
+    it('value and velocity are that expression exactly', () => {
+        const smoother = (u: number) => u * u * u * (u * (6 * u - 15) + 10)
+        const slope = (u: number) => 30 * u * u * (u - 1) * (u - 1)
+        let seed = 7
+        const next = () => {
+            seed = (seed * 16807) % 2147483647
+            return seed / 2147483647
+        }
+        for (let i = 0; i < 400; i++) {
+            const from = (next() - 0.5) * 900
+            const to = (next() - 0.5) * 900
+            const duration = 0.05 + next() * 0.6
+            const c = channel(from)
+            c.retarget(to, 0, { kind: 'tween', duration })
+            const t = next() * duration * 0.999
+            const u = t / duration
+            expect(c.valueAt(t)).toBe(from + (to - from) * smoother(u))
+            expect(c.velocityAt(t)).toBe(((to - from) * slope(u)) / duration)
+        }
+    })
+})

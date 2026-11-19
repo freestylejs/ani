@@ -108,7 +108,10 @@ Core has no release projection. The one formula is `@freestylejs/ani-gesture`'s 
 `channel(initial, tolerance?)` returns one animated number as a list of legs on its owner's time (seconds). A leg
 starts at a time, from a value and a velocity, and heads for a target by a closed-form spring, a tween, or at once.
 Any time is evaluable exactly, so a manual clock replays bit for bit. `tolerance` (default `{ position: 0.01, speed:
-0.5 }`) decides when a spring leg is settled. A `Channel` holds no clock and touches no DOM.
+0.5 }`) decides when a spring leg is settled: a spring leg ends at its spring's exact `settleTime(from − to, velocity,
+tolerance)` (C-3.2) and lands on its target there; a spring that does not settle within 10⁴ s (`settleTime` is
+`Infinity`) never ends, so `settlesAt` is `Infinity`. There is no other horizon. A `Channel` holds no clock and touches
+no DOM.
 
 ### 4.2 Motions (C-4.2)
 ```ts
@@ -167,8 +170,12 @@ from the numbers the compiler may box. `target` is the last planned leg's target
 `settledAt(t)` is `t ≥ settlesAt`.
 
 ### 4.6 Validation (C-4.6)
-A non-finite value, target, time, delay or duration throws a `RangeError` (`ANI_INVALID_CONFIG`) and changes nothing; a
-motion of an unknown kind throws a `TypeError`.
+A command is validated whole before the plan changes: target, time, motion kind, delay, tween duration, `from`, and
+the spring through `springOf` (C-3.1). A non-finite value, target, time, delay or duration throws a `RangeError`
+(`ANI_INVALID_CONFIG`); a motion of an unknown kind throws a `TypeError`; an invalid spring throws as `springOf` does
+(the removed `{ m, k, c }` form a `TypeError` `ANI_REMOVED_API`). A rejected command changes nothing: every leg,
+queued ones included, stays as it was. Springs may be shared per numeric `{ duration, bounce }` pair, but a call is
+accepted or rejected the same way whatever ran before it.
 
 ## 5. FrameEngine
 
