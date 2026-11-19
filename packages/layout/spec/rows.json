@@ -5095,6 +5095,10 @@
             {
                 "vitest": "packages/react/src/layout/__tests__/presence.test.tsx",
                 "name": "releases a custom exit through the control watchdog on the group clock"
+            },
+            {
+                "vitest": "packages/react/src/layout/__tests__/presence.test.tsx",
+                "name": "uses the starting clock for a %s exit when the group clock changes %s the exit commit"
             }
         ],
         "fit": "direct",

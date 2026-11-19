@@ -1722,6 +1722,9 @@ interface PresenceOptions {
   group's clock, else `defaultClock` (also for `AnimatePresence` without a `LayoutGroup`).
   `usePresenceControl({ maxExit })` (no element, no machine) uses the enclosing `LayoutGroup`'s
   clock, else `defaultClock`, and at expiry reports its exit exactly as its `safeToRemove()` does.
+  In React, a new phase uses the outermost group's clock for that commit, including a clock change
+  committed with the start of an exit. A running exit keeps its selected clock for both motion and
+  watchdog until that exit ends. An explicitly clocked handle keeps its explicit clock.
 
   | Case | Clock | No frames | Paused | `timeScale` 0.25, exit 0.2 s, `maxExit` 0.3 |
   |---|---|---|---|---|

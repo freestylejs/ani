@@ -371,6 +371,67 @@ describe('react presence', () => {
         }
     })
 
+    it.each([
+        ['element', 'with'],
+        ['control', 'with'],
+        ['element', 'after'],
+        ['control', 'after'],
+    ] as const)('uses the starting clock for a %s exit when the group clock changes %s the exit commit', async (kind, change) => {
+        const exitClock = createManualClock({ timeScale: 0.25 })
+        const otherClock = createManualClock()
+        function Element() {
+            const presence = usePresence(fadeOut, { maxExit: 0.04 })
+            return <div ref={presence.ref} data-exit="" />
+        }
+        function Control() {
+            usePresenceControl({ maxExit: 0.04 })
+            return <div data-exit="" />
+        }
+        function App({ show, clock }: { show: boolean; clock: a.Clock }) {
+            return (
+                <LayoutGroup clock={clock}>
+                    <AnimatePresence initial={false}>
+                        {show &&
+                            (kind === 'element' ? <Element /> : <Control />)}
+                    </AnimatePresence>
+                </LayoutGroup>
+            )
+        }
+        const initialClock = change === 'with' ? otherClock : exitClock
+        const view = await mount(<App show={true} clock={initialClock.clock} />)
+        const exiting = () =>
+            view.container.querySelector<HTMLElement>('[data-exit]')
+        try {
+            await view.rerender(<App show={false} clock={exitClock.clock} />)
+            await act(async () => exitClock.frames(5, 16))
+            expect(exiting()).not.toBeNull()
+            if (kind === 'element') {
+                expect(Number(exiting()?.style.opacity)).toBeCloseTo(0.9)
+            }
+
+            if (change === 'after') {
+                await view.rerender(
+                    <App show={false} clock={otherClock.clock} />
+                )
+                await view.rerender(
+                    <App show={false} clock={otherClock.clock} />
+                )
+            }
+            await act(async () => otherClock.frames(20, 16))
+            expect(exiting()).not.toBeNull()
+
+            exitClock.clock.pause()
+            await act(async () => exitClock.frames(50, 16))
+            expect(exiting()).not.toBeNull()
+            exitClock.clock.resume()
+
+            await act(async () => exitClock.frames(6, 16))
+            expect(exiting()).toBeNull()
+        } finally {
+            await view.unmount()
+        }
+    })
+
     it('follows the group clock timeScale: a slowed exit is not cut by maxExit', async () => {
         // 0.2 s of exit at 0.25 takes 50 frames of 16 ms; an unscaled sum
         // would reach maxExit 0.3 at frame 19 and release it mid-fade

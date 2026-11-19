@@ -252,6 +252,11 @@ export interface PresenceMotion<G extends GroupableRecord> {
 }
 
 export interface PresenceOptions {
+    /**
+     * Drives the motion and exit watchdog (§9.6). Defaults to `defaultClock`
+     * for `createPresence`, or the enclosing group's clock then `defaultClock`
+     * for React `usePresence`.
+     */
     readonly clock?: AnimationClockInterface
     readonly reducedMotion?: ReducedMotionPolicy
     readonly resolver?: Resolver<Record<string, number>>

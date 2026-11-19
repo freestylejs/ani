@@ -331,6 +331,8 @@ export function peekRootScope(
 
 export interface LayoutContextValue {
     readonly scope: LayoutScope
+    /** The outermost group’s clock for this render, before its scope commits. */
+    readonly presenceClock: Clock | undefined
     /** Joined ids of the enclosing groups; prefixes every `layoutId`. */
     readonly namespace: string | undefined
     /** The enclosing groups' `motion`, merged outermost first. */

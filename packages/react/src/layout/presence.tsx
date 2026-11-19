@@ -556,7 +556,7 @@ export function usePresence<
     const context = useContext(PresenceContext)
     const contextRef = useRef(context)
     contextRef.current = context
-    const groupClock = useContext(LayoutContext)?.scope.clock
+    const groupClock = useContext(LayoutContext)?.presenceClock
     const groupClockRef = useRef(groupClock)
     groupClockRef.current = groupClock
     const motionRef = useRef(motion)
@@ -564,9 +564,13 @@ export function usePresence<
     const optionsRef = useRef(options)
     optionsRef.current = options
     const elementRef = useRef<E | null>(null)
-    const handle = useRef<PresenceHandle | null>(null)
-    /** The element `handle` animates. */
-    const bound = useRef<E | null>(null)
+    const binding = useRef<{
+        element: E
+        clock: AnimationClockInterface
+        motion: PresenceMotion<G>
+        options: PresenceOptions | undefined
+        handle: PresenceHandle
+    } | null>(null)
     const registration = useRef<number | null>(null)
     /** The phase started on `handle` (`token:present:willEnter`). */
     const started = useRef<string | null>(null)
@@ -575,9 +579,8 @@ export function usePresence<
 
     const release = useMemo(
         () => () => {
-            handle.current?.dispose()
-            handle.current = null
-            bound.current = null
+            binding.current?.handle.dispose()
+            binding.current = null
             started.current = null
             const current = contextRef.current
             if (registration.current !== null) {
@@ -594,7 +597,7 @@ export function usePresence<
     // its registration and its holds.
     const detach = useMemo(
         () => () => {
-            if (!handle.current || detaching.current) return
+            if (!binding.current || detaching.current) return
             detaching.current = true
             queueMicrotask(() => {
                 if (!detaching.current) return
@@ -610,14 +613,18 @@ export function usePresence<
             const current = contextRef.current
             if (!current) return
             detaching.current = false
-            if (handle.current && bound.current === element) return
+            if (binding.current?.element === element) return
             release()
             const options = optionsRef.current
-            handle.current = createPresence(element, motionRef.current, {
-                ...options,
-                clock: presenceClock(options?.clock, groupClockRef.current),
-            })
-            bound.current = element
+            const motion = motionRef.current
+            const clock = presenceClock(options?.clock, groupClockRef.current)
+            binding.current = {
+                element,
+                clock,
+                motion,
+                options,
+                handle: createPresence(element, motion, { ...options, clock }),
+            }
             registration.current = current.register(element.ownerDocument)
         },
         [release]
@@ -645,15 +652,25 @@ export function usePresence<
     const [applyInitial, setApplyInitial] = useState(true)
     useIsoLayoutEffect(() => {
         const current = contextRef.current
-        const active = handle.current
-        if (!current || !active) return
+        const bound = binding.current
+        if (!current || !bound) return
         const phase = `${current.token}:${current.present}:${current.willEnter}`
-        // a replayed effect: the phase already runs on this handle
+        // The same phase keeps its clock, including during a group change.
         if (started.current === phase) return
         started.current = phase
+        const clock = presenceClock(bound.options?.clock, groupClockRef.current)
+        if (bound.clock !== clock) {
+            bound.handle.dispose()
+            bound.handle = createPresence(bound.element, bound.motion, {
+                ...bound.options,
+                clock,
+            })
+            bound.clock = clock
+        }
+        const active = bound.handle
         // a settled run of a replaced handle or of an earlier phase is stale
         const live = () =>
-            handle.current === active && started.current === phase
+            binding.current?.handle === active && started.current === phase
         if (!current.present) {
             void active.exit().then((result) => {
                 if (!live()) return
@@ -723,11 +740,10 @@ export function usePresenceControl(options?: { maxExit?: number }): {
     const context = useContext(PresenceContext)
     const contextRef = useRef(context)
     contextRef.current = context
-    const clock = presenceClock(
-        undefined,
-        useContext(LayoutContext)?.scope.clock
-    )
-    const watchdog = useMemo(() => new ExitWatchdog(clock), [clock])
+    const groupClock = useContext(LayoutContext)?.presenceClock
+    const groupClockRef = useRef(groupClock)
+    groupClockRef.current = groupClock
+    const exit = useRef<{ token: number; watchdog: ExitWatchdog } | null>(null)
 
     const registration = useRef<number | null>(null)
     useIsoLayoutEffect(() => {
@@ -743,8 +759,18 @@ export function usePresenceControl(options?: { maxExit?: number }): {
 
     useIsoLayoutEffect(() => {
         const current = contextRef.current
-        if (!current || current.present) return
+        if (!current || current.present) {
+            exit.current = null
+            return
+        }
         const token = current.token
+        const watchdog =
+            exit.current?.token === token
+                ? exit.current.watchdog
+                : new ExitWatchdog(
+                      presenceClock(undefined, groupClockRef.current)
+                  )
+        exit.current = { token, watchdog }
         watchdog.arm(maxExit, () => {
             const active = contextRef.current
             const id = registration.current
@@ -753,7 +779,7 @@ export function usePresenceControl(options?: { maxExit?: number }): {
             }
         })
         return () => watchdog.disarm()
-    }, [context?.present, context?.token, maxExit, watchdog])
+    }, [context?.present, context?.token, maxExit])
 
     const token = context?.token
     return {
@@ -762,7 +788,7 @@ export function usePresenceControl(options?: { maxExit?: number }): {
             const current = contextRef.current
             const id = registration.current
             if (!current || id === null || current.token !== token) return
-            watchdog.disarm()
+            exit.current?.watchdog.disarm()
             current.reportExit(id, token)
         },
     }
