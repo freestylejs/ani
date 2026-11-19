@@ -1,0 +1,98 @@
+---
+title: Compose layout, an engine and a gesture
+description: Three recipes that put the packages together with public API only, and the ownership rule they follow.
+---
+
+{/* Tested examples: packages/react/src/__tests__/recipes/composition.test.tsx (the same three recipes, run on a manual clock) */}
+
+The packages compose because each property of an element has one writer. **Layout** writes `translate`, `scale`, `border-radius` (while `radius` is on), the `opacity` of a crossfade pair and the `inert` attribute of an exiting follower. **Presence** writes the `opacity` of a presence element. **Your engine** (`follow`, a timeline, your own `FrameEngine`) writes `transform`, any other `opacity`, `filter`, `clip-path` and custom properties. CSS composes `translate`, `rotate`, `scale` and then `transform`, so an engine's axis-aligned `transform` sits inside layout's pose. There is no call that hands an element from one writer to the other: input crosses through `take`, `move`, `release` and `cancel` (see [Who writes what](/en/docs/guides/layout#styles-on-a-participant)).
+
+Every recipe imports published entries only; copy it as it stands.
+
+## Drag, follow and a layout handoff
+
+A card is dragged with a `Pan`. Layout holds it under the finger (`take`, `move`), a follower lifts it with `transform`, and the release hands the landing to layout, with the finger's velocity, at the place the change put it.
+
+```ts
+import { follow } from '@freestylejs/ani-core'
+import { Pan } from '@freestylejs/ani-gesture'
+import { createLayoutGroup, type LayoutDriveHandle } from '@freestylejs/ani-layout'
+
+const board = document.querySelector<HTMLElement>('#board')!
+const card = document.querySelector<HTMLElement>('#card')!
+
+// layout owns the card's `translate` and `scale`
+const group = createLayoutGroup({ motion: { duration: 0.3 } })
+group.add(card, { layout: 'position' })
+
+// an engine owns its `transform`: a follower lifts the card 8 px while it is held
+const lift = follow({ lift: 0 }, { spring: { duration: 0.2, bounce: 0 } })
+lift.bind(card, {
+  resolver: { lift: (v) => ({ key: 'transform', value: `translateY(${-v}px)` }) },
+})
+
+let hold: LayoutDriveHandle | null = null
+const pan = new Pan({
+  // taken at the press, the card is under the finger from the first pixel: follow `translation`
+  onPress: () => {
+    hold = group.take(card)
+    void lift.set({ lift: 8 })
+  },
+  onChange: (event) => hold?.move(event.translation),
+  onEnd: (event) => {
+    // commit the change first and release second, in the same task
+    void group.update(() => board.append(card))
+    void hold?.release(event.velocity) // px/s
+    void lift.set({ lift: 0 })
+  },
+  onCancel: () => {
+    void hold?.cancel()
+    void lift.set({ lift: 0 })
+  },
+})
+pan.attach(card)
+```
+
+Neither writer touches the other's property, so a development build stays silent. A foreign write of `translate` or `scale` on a live participant would print `ANI_DEV_LAYOUT_OWNED_WRITE`.
+
+## A presence exit that follows the group clock
+
+A hand-written exit reports through `usePresenceControl`; its watchdog is `maxExit` seconds of the group's clock, so a stuck exit cannot pin the DOM, and it follows the clock's `timeScale` and pause like every other motion of the group. Wall time never releases it.
+
+```tsx
+import { AnimatePresence, LayoutGroup, usePresenceControl } from '@freestylejs/ani-react/layout'
+
+function Dialog() {
+  const { isPresent, safeToRemove } = usePresenceControl({ maxExit: 0.5 })
+  // animate your own exit while `isPresent` is false, then call `safeToRemove()`
+  return <div data-leaving={!isPresent} onTransitionEnd={safeToRemove} />
+}
+
+export function Screen({ open }: { open: boolean }) {
+  return (
+    <LayoutGroup>
+      <AnimatePresence initial={false}>{open ? <Dialog key="dialog" /> : null}</AnimatePresence>
+    </LayoutGroup>
+  )
+}
+```
+
+## Retarget a spring with its velocity
+
+`timing.spring` is the physical spring in closed form. Play over a running `rafTimeline` and the new spring starts at the velocity of the old one. The segment's `duration` is a cap, not a stretch: the spring ends when it settles (the landing is a step of at most the tolerance) or at the cap (the landing is a jump of whatever the spring had left), so choose a `duration` at or above the settle time. A `waapiTimeline` starts a retarget from rest.
+
+```ts live
+import * as a from '@freestylejs/ani-core'
+
+const spring = a.timing.spring({ duration: 0.8, bounce: 0.2 })
+const timeline = a.rafTimeline(a.ani({ to: { x: 100 }, duration: 4, timing: spring }))
+
+void timeline.play({ from: { x: 0 } })
+
+// later, while it flies, the target changes: the velocity carries over
+void timeline.play({ from: timeline.value ?? { x: 0 }, keyframes: [{ x: -50 }] })
+
+// to start the new spring at rest instead, seed the velocity: { velocity: { x: 0 } }
+```
+
+For the same spring on a value that follows a target, with the same retarget rule, use [`follow`](/en/docs/core-api/follow).

@@ -3,6 +3,7 @@
     "pages": [
         "showcase",
         "layout",
+        "recipes",
         "migration-v2",
         "performance",
         "reduced-motion",
