@@ -2,7 +2,7 @@
 
 import * as a from '@freestylejs/ani-core'
 import { rafGroup, rafTimeline } from '@freestylejs/ani-core'
-import { StrictMode } from 'react'
+import { StrictMode, useEffect } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
     useAniGroup,
@@ -32,7 +32,12 @@ describe('react bindings', () => {
             const timeline = useTimeline(() =>
                 rafTimeline(node(), { clock: m.clock })
             )
-            timeline.play({ from: { opacity: 0 } })
+            // execution starts in an effect, never in render: a render
+            // candidate may be discarded uncommitted (useOwned's contract;
+            // React 18's StrictMode double render keeps the second one)
+            useEffect(() => {
+                void timeline.play({ from: { opacity: 0 } })
+            }, [timeline])
             return null
         }
         const strict = await mount(
@@ -47,7 +52,7 @@ describe('react bindings', () => {
             await (await mount(<C />)).unmount()
         }
         expect(m.clock.size).toBe(0)
-    }, 60_000)
+    })
 
     it('useAniRef: the resolver of the latest render is used when an element attaches', async () => {
         const m = createManualClock()

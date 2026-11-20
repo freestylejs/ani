@@ -742,3 +742,146 @@ describe('Timeline Controller', () => {
         })
     })
 })
+
+// API.md "Errors" (`ANI_INVALID_CONFIG`: a wrong `play` config: shape,
+// `velocity`) and rafTimeline lifecycle: "`play()` throws synchronously for
+// malformed configs (... array/record mismatch, record `timing` missing a
+// property ...). The timeline stays untouched."
+describe('rafTimeline: invalid play() config (ANI_INVALID_CONFIG)', () => {
+    function rejected(run: () => unknown): { error: unknown } {
+        try {
+            run()
+        } catch (error) {
+            return { error }
+        }
+        return { error: undefined }
+    }
+
+    it('rejects a record velocity for an array from', () => {
+        const clock = new ManualClock()
+        const t = rafTimeline(ani({ to: [100], duration: 1, timing: linear }), {
+            clock,
+        })
+        const { error } = rejected(() =>
+            t.play({ from: [0], velocity: { x: 1 } as never })
+        )
+        expect(error).toBeInstanceOf(TypeError)
+        expect((error as { code?: string }).code).toBe('ANI_INVALID_CONFIG')
+        expect(t.status).toBe('IDLE')
+        expect(clock.size).toBe(0)
+    })
+
+    it('rejects an array timing with no function for an animated value', () => {
+        const clock = new ManualClock()
+        const t = rafTimeline(
+            ani({ to: [1, 2], duration: 1, timing: [linear] as never }),
+            { clock }
+        )
+        const { error } = rejected(() => t.play({ from: [0, 0] }))
+        expect(error).toBeInstanceOf(TypeError)
+        expect((error as { code?: string }).code).toBe('ANI_INVALID_CONFIG')
+        expect(t.status).toBe('IDLE')
+        expect(t.value).toBeNull()
+        expect(clock.size).toBe(0)
+    })
+})
+
+// API.md "Errors": a count that differs is a `RangeError`, a structure that
+// differs (array vs record, another key set, another lane count between a
+// segment and `from`) a `TypeError`. The count rule is `keyframes` /
+// `durations` against the nodes and a group `from` array against the target
+// count (group.test.ts).
+describe('rafTimeline: a structure that differs is a TypeError (ANI_INVALID_CONFIG)', () => {
+    it.each([
+        ['an array to with a record from', { to: [1] }, { x: 0 }],
+        ['a record to with an array from', { to: { x: 1 } }, [0]],
+        ['an array to with another lane count than from', { to: [1] }, [0, 0]],
+        ['a property missing from from', { to: { x: 1, y: 1 } }, { x: 0 }],
+    ])('rejects %s', (_, props, from) => {
+        const t = rafTimeline(
+            ani({ ...props, duration: 1, timing: timing.linear() } as never),
+            { clock: new ManualClock() }
+        )
+        let caught: unknown
+        try {
+            t.play({ from: from as never })
+        } catch (error) {
+            caught = error
+        }
+        expect(caught).toBeInstanceOf(TypeError)
+        expect(caught).not.toBeInstanceOf(RangeError)
+        expect((caught as { code?: string }).code).toBe('ANI_INVALID_CONFIG')
+        expect(t.status).toBe('IDLE')
+    })
+})
+
+// API.md "Errors": a wrong type is a `TypeError`, a value out of range a
+// `RangeError`; `ANI_INVALID_CONFIG` covers a wrong `play` config (`keyframes`,
+// `durations`) and the seek time; invalid input throws synchronously and
+// changes nothing.
+describe('rafTimeline: error classes and play overrides', () => {
+    const lin = timing.linear()
+    function thrown(run: () => unknown): [string, string | undefined] | null {
+        try {
+            run()
+        } catch (error) {
+            return [
+                (error as Error).constructor.name,
+                (error as { code?: string }).code,
+            ]
+        }
+        return null
+    }
+
+    const make = () =>
+        rafTimeline(ani({ to: { x: 1 }, duration: 1, timing: lin }), {
+            clock: new ManualClock(),
+        })
+
+    it('rejects a string seek time with a TypeError and changes nothing', () => {
+        const t = make()
+        t.play({ from: { x: 0 } })
+        const before = t.value
+        expect(thrown(() => t.seek('1' as never))).toEqual([
+            'TypeError',
+            'ANI_INVALID_CONFIG',
+        ])
+        expect(t.status).toBe('PLAYING')
+        expect(t.value).toEqual(before)
+    })
+
+    it.each([
+        ['durations: [-1]', { durations: [-1] }, 'RangeError'],
+        ['durations: [NaN]', { durations: [Number.NaN] }, 'RangeError'],
+        ['durations: ["1"]', { durations: ['1'] }, 'TypeError'],
+        ['durations: [1, 1] (length)', { durations: [1, 1] }, 'RangeError'],
+        ['durations: 1 (not an array)', { durations: 1 }, 'TypeError'],
+        [
+            'keyframes: [{ x: NaN }]',
+            { keyframes: [{ x: Number.NaN }] },
+            'RangeError',
+        ],
+        ['keyframes: [{ x: "1" }]', { keyframes: [{ x: '1' }] }, 'TypeError'],
+        ['keyframes: [5]', { keyframes: [5] }, 'TypeError'],
+        ['keyframes: [] (length)', { keyframes: [] }, 'RangeError'],
+    ])('rejects play({ %s }) as ANI_INVALID_CONFIG and changes nothing', (_, override, kind) => {
+        const t = make()
+        expect(
+            thrown(() => t.play({ from: { x: 0 }, ...(override as object) }))
+        ).toEqual([kind, 'ANI_INVALID_CONFIG'])
+        expect(t.status).toBe('IDLE')
+        expect(t.value).toBeNull()
+    })
+
+    it('still accepts valid overrides and "keep"', () => {
+        const t = make()
+        expect(() =>
+            t.play({
+                from: { x: 0 },
+                keyframes: [{ x: 2 }],
+                durations: ['keep'],
+            })
+        ).not.toThrow()
+        expect(t.status).toBe('PLAYING')
+    })
+})

@@ -33,6 +33,7 @@ import {
 } from '../../../packages/layout/src/__tests__/oracle'
 import { measure } from '../../../packages/layout/src/dom'
 import { expectClose, expectEqual } from './assert'
+import { springCurve } from './spring_curve'
 
 export const pageOptions = {}
 
@@ -209,8 +210,9 @@ async function settleMicrotasks(): Promise<void> {
 }
 
 /**
- * Runs frames until `done()` or `limit`, checking every frame; the first
- * frame after a flush has `dt = 0`, so frame k (from 0) shows elapsed k·DT.
+ * Runs frames until `done()` or `limit`, checking every frame. A track from
+ * rest starts at its flush (§4.5), so frame k (from 0) after a flush at a
+ * frame instant shows elapsed (k + 1)·DT.
  */
 async function frames(
     mc: ManualClock,
@@ -221,7 +223,7 @@ async function frames(
     let count = 0
     for (; count < limit && !done(); count++) {
         mc.frame(FRAME_MS)
-        check(count * DT)
+        check((count + 1) * DT)
         await settleMicrotasks()
     }
     return count
@@ -258,15 +260,6 @@ function expectAt(
         )
     }
     return error
-}
-
-/**
- * A track's elapsed time on the frame `elapsed` after its flush (§4.3): a
- * track from rest shows elapsed 0 on its first frame; a track planned for a
- * moving node (with a velocity) continues the last painted frame's time.
- */
-function since(track: OTrackSpec, elapsed: number): number {
-    return track.velocity ? elapsed + DT : elapsed
 }
 
 function silenceWarnings(): { readonly messages: string[]; restore(): void } {
@@ -520,7 +513,7 @@ export async function JOIN(): Promise<string> {
                     worst,
                     expectAt(
                         b,
-                        expectedBox(track, 2 * DT + elapsed),
+                        expectedBox(track, DT + elapsed),
                         `t=${elapsed}`
                     )
                 )
@@ -568,7 +561,7 @@ export async function T2(): Promise<string> {
         )
         const linear = timing.linear()
         const easeOut = timing.easeOut()
-        const spring = timing.spring({ m: 1, k: 170, c: 26 })
+        const spring = springCurve(0.003)
         h.add(parent, { motion: { duration: 0.3, timing: linear } })
         h.add(child, {
             layout: 'position',
@@ -715,7 +708,7 @@ export async function T4(): Promise<string> {
         await frames(h.mc, 10, (elapsed) => {
             expectAt(element, expectedBox(track, elapsed), `first t=${elapsed}`)
         })
-        const drawn = expectedBox(track, 9 * DT)
+        const drawn = expectedBox(track, 10 * DT)
         // interrupt: the target moves back
         h.group.capture()
         element.style.left = '100px'
@@ -745,7 +738,7 @@ export async function T4(): Promise<string> {
                     worst,
                     expectAt(
                         element,
-                        expectedBox(retarget, since(retarget, elapsed)),
+                        expectedBox(retarget, elapsed),
                         `retarget t=${elapsed}`
                     )
                 )
@@ -1641,7 +1634,7 @@ export async function RADIUS_CROSSFADE_REVERSAL(): Promise<string> {
                         reversedFrom,
                         cardRadius,
                         linear,
-                        (elapsed + DT) / duration
+                        elapsed / duration
                     ),
                     `reversed fade t=${elapsed.toFixed(3)}`
                 ),
@@ -2017,9 +2010,6 @@ export async function T13(): Promise<string> {
 
 /* ───────────────────── CP4 trial regressions ───────────────────── */
 
-const sleep = (ms: number) =>
-    new Promise<void>((resolve) => setTimeout(resolve, ms))
-
 function at(o: OBox, x: number, y: number, w: number, h: number): OBox {
     return { x: o.x + x, y: o.y + y, w, h }
 }
@@ -2041,10 +2031,10 @@ export async function J16(): Promise<string> {
             h.root,
             'left: 0; top: 200px; width: 40px; height: 40px; transform-origin: 0 0;'
         )
-        const spring = { m: 1, k: 200, c: 20 }
+        const curve = { p2: { x: 0.3, y: 0 }, p3: { x: 0.2, y: 1 } }
         h.add(e)
         h.add(late, { motion: { delay: 0.5 } })
-        h.add(sprung, { motion: { timing: timing.spring(spring) } })
+        h.add(sprung, { motion: { timing: timing.bezier(curve) } })
         const elements = [e, late, sprung]
         const before = elements.map(pageBox)
         h.group.capture()
@@ -2060,7 +2050,7 @@ export async function J16(): Promise<string> {
             }),
             spec(before[2]!, after[2]!, {
                 duration: 1,
-                timing: timing.spring(spring),
+                timing: timing.bezier(curve),
             }),
         ]
         // equal effective options: defaults, inherited fields, key order
@@ -2094,7 +2084,10 @@ export async function J16(): Promise<string> {
                     h.group.set(late, { motion: { delay: 0.5, duration: 1 } })
                     h.group.set(sprung, {
                         motion: {
-                            timing: timing.spring({ c: 20, k: 200, m: 1 }),
+                            timing: timing.bezier({
+                                p3: { y: 1, x: 0.2 },
+                                p2: { y: 0, x: 0.3 },
+                            }),
                         },
                     })
                     void h.group.flush()
@@ -2105,7 +2098,7 @@ export async function J16(): Promise<string> {
         )
         expectEqual(done.value!.status, 'ended', 'never interrupted')
         const defaults = await defaultTimingLeg()
-        return `${sets} flushes with equivalent options (defaults, inherited fields, spring key order; inside the delay too); on the oracle, max error ${worst.toFixed(4)} px; ${defaults}`
+        return `${sets} flushes with equivalent options (defaults, inherited fields, curve key order; inside the delay too); on the oracle, max error ${worst.toFixed(4)} px; ${defaults}`
     } finally {
         h.dispose()
     }
@@ -2235,7 +2228,8 @@ export async function J17(): Promise<string> {
             const coverage = 1 - (1 - leadOpacity) * (1 - followerOpacity)
             coverageError = Math.max(coverageError, Math.abs(coverage - 1))
         }
-        let frame = 0
+        // frames since the flush: the first one advances a full frame (§4.5)
+        let frame = 1
         await frames(h.mc, 31, () => {
             fadeTime = frame * DT
             frame += 1
@@ -2246,7 +2240,7 @@ export async function J17(): Promise<string> {
                 duration: 1,
                 timing: linear,
             }),
-            30 * DT
+            31 * DT
         )
         const beforeRetarget = [
             Number(getComputedStyle(detail).opacity),
@@ -2284,7 +2278,7 @@ export async function J17(): Promise<string> {
             (elapsed) => {
                 fadeTime = frame * DT
                 frame += 1
-                const want = expectedBox(track, since(track, elapsed))
+                const want = expectedBox(track, elapsed)
                 worst = Math.max(
                     worst,
                     expectAt(detail, want, `lead at ${elapsed.toFixed(3)} s`)
@@ -2446,7 +2440,7 @@ export async function J19(): Promise<string> {
         late.style.left = '200px'
         const styles = [e.style.cssText, late.style.cssText]
         const first = report(h.group.flush())
-        await frames(h.mc, 13, noCheck)
+        await frames(h.mc, 12, noCheck)
         h.mc.setReducedMotion(true)
         h.group.capture()
         const second = report(h.group.flush())
@@ -2485,7 +2479,7 @@ export async function J19(): Promise<string> {
                         worst,
                         expectAt(
                             element,
-                            expectedBox(tracks[i]!, since(tracks[i]!, elapsed)),
+                            expectedBox(tracks[i]!, elapsed),
                             `clamped ${i} at ${elapsed.toFixed(3)} s`
                         )
                     )
@@ -2522,7 +2516,7 @@ export async function J20(): Promise<string> {
         h.group.capture()
         a.style.left = '200px'
         void h.group.flush()
-        await frames(h.mc, 13, noCheck)
+        await frames(h.mc, 12, noCheck)
         const left = pageBox(a)
         expectClose(left.x - o.x, 0.192 * 200, 0.01, 'leaving at x')
         // the removal's task measures the lead's last presented box (§5.8)
@@ -2547,11 +2541,7 @@ export async function J20(): Promise<string> {
             (elapsed) => {
                 worst = Math.max(
                     worst,
-                    expectAt(
-                        b,
-                        expectedBox(track, since(track, elapsed)),
-                        `t=${elapsed}`
-                    )
+                    expectAt(b, expectedBox(track, elapsed), `t=${elapsed}`)
                 )
             },
             () => done.value !== null
@@ -2583,7 +2573,7 @@ export async function J20(): Promise<string> {
         a.style.left = '200px'
         a.style.width = '100px'
         void c.group.flush()
-        await frames(c.mc, 13, noCheck)
+        await frames(c.mc, 12, noCheck)
         // visual 100 → 260 and 32 → 80 wide under scale 0.8, at 0.192 s
         expectAt(a, at(o, 130.72, 0, 41.216, 32), 'drawn under 0.8', 0.01)
         c.group.capture()
@@ -2616,7 +2606,7 @@ export async function J20(): Promise<string> {
                     carried,
                     expectAt(
                         b,
-                        expectedBox(track, since(track, elapsed)),
+                        expectedBox(track, elapsed),
                         `carried t=${elapsed}`
                     )
                 )
@@ -2639,11 +2629,13 @@ export async function J20(): Promise<string> {
         g.group.capture()
         a.style.left = '200px'
         void g.group.flush()
-        await frames(g.mc, 13, noCheck)
+        await frames(g.mc, 12, noCheck)
         g.group.capture()
         removeA()
         a.remove()
-        await sleep(60)
+        // retention is retain seconds of the group clock (§5.8, G-1), not
+        // of wall time: four frames (64 ms) of it pass retain 0.02 s
+        await frames(g.mc, 4, noCheck)
         const b = node(
             g.root,
             'left: 400px; top: 0; width: 40px; height: 40px;'
@@ -2691,7 +2683,7 @@ export async function J21(): Promise<string> {
             e.style.width = '80px'
             const style = e.style.cssText
             report(h.group.flush())
-            await frames(h.mc, 13, noCheck)
+            await frames(h.mc, 12, noCheck)
             h.group.capture()
             h.group.set(e, { radius: true })
             // a changed option retargets: the run to wait for is this one,
@@ -2706,10 +2698,12 @@ export async function J21(): Promise<string> {
                     velocity: { x: 400, y: 0, w: 80, h: 0 },
                 }
             )
+            // a retarget of a moving node continues the painted frame's time:
+            // its first frame advances a full frame (§4.5)
             let k = 0
             const check = () => {
-                const elapsed = k++ * DT
-                const want = expectedBox(track, since(track, elapsed))
+                const elapsed = ++k * DT
+                const want = expectedBox(track, elapsed)
                 worst = Math.max(
                     worst,
                     expectAt(e, want, `${end} at ${elapsed.toFixed(3)} s`)
@@ -2769,7 +2763,7 @@ export async function J22(): Promise<string> {
             h.group.capture()
             e.style.left = '200px'
             const done = report(h.group.flush())
-            await frames(h.mc, 13, noCheck)
+            await frames(h.mc, 12, noCheck)
             // the author writes inline mid-run (React does this on a re-render)
             e.style.translate = '20px 0px'
             e.style.scale = '1.5'
@@ -2889,7 +2883,8 @@ export async function J23(): Promise<string> {
             removeA()
             await settleMicrotasks()
             expectEqual(done.value, null, 'the run goes on')
-            let frame = 4
+            // the next frame is the fifth since the flush (§4.5)
+            let frame = 5
             await frames(
                 h.mc,
                 40,
@@ -2961,7 +2956,7 @@ export async function J25(): Promise<string> {
         child.style.left = '200px'
         const style = child.style.cssText
         const first = report(h.group.flush())
-        await frames(h.mc, 13, noCheck)
+        await frames(h.mc, 12, noCheck)
         expectAt(child, at(o, 100 + 0.8 * 38.4, 50, 32, 32), 'under scale 0.8')
         // the presence layer changes between flushes
         parent.style.transform = 'scale(1)'
@@ -2984,11 +2979,7 @@ export async function J25(): Promise<string> {
             (elapsed) => {
                 worst = Math.max(
                     worst,
-                    expectAt(
-                        child,
-                        expectedBox(track, since(track, elapsed)),
-                        `t=${elapsed}`
-                    )
+                    expectAt(child, expectedBox(track, elapsed), `t=${elapsed}`)
                 )
             },
             () => second.value !== null
@@ -3020,7 +3011,7 @@ export async function J25(): Promise<string> {
         m.group.capture()
         parent.style.left = '200px'
         void m.group.flush()
-        await frames(m.mc, 13, noCheck)
+        await frames(m.mc, 12, noCheck)
         expectAt(child, at(o, 38.4, 0, 32, 32), 'riding under 0.8', 0.01)
         child.style.transform = 'scale(1)'
         const seen = at(o, 38.4, 0, 40, 40)
@@ -3043,7 +3034,7 @@ export async function J25(): Promise<string> {
                     worst,
                     expectAt(
                         child,
-                        expectedBox(track, since(track, elapsed)),
+                        expectedBox(track, elapsed),
                         `own layer t=${elapsed}`
                     )
                 )
@@ -3083,9 +3074,9 @@ export async function J32(): Promise<string> {
         h.group.capture()
         parent.style.left = '200px'
         void h.group.flush()
-        // the trial's repro: the first frame starts the track, the next is at 0.2 s
+        // the trial's repro: a 16 ms frame, then a long one to 0.2 s (§4.5)
         h.mc.frame(FRAME_MS)
-        h.mc.frame(200)
+        h.mc.frame(200 - FRAME_MS)
         await settleMicrotasks()
         // the presence layer changes; the parent's track is kept
         parent.style.transform = 'scaleX(1)'
@@ -3108,14 +3099,14 @@ export async function J32(): Promise<string> {
             h.mc,
             120,
             (elapsed) => {
-                const tp = Math.min(1, 0.2 + DT + elapsed)
+                const tp = Math.min(1, 0.2 + elapsed)
                 const px = 200 * tp
                 // from frame 10 the layer is back at scaleX(0.8): the child
                 // shows the change since its own flush (0.8 about the
                 // parent's drawn left), the parent none since its flush
                 const back = frame >= 10
                 const k = back ? 0.8 : 1
-                const own = expectedBox(track, since(track, elapsed))
+                const own = expectedBox(track, elapsed)
                 worst = Math.max(
                     worst,
                     expectAt(
@@ -3184,7 +3175,7 @@ export async function J32B(): Promise<string> {
         child.style.left = '100px'
         void h.group.flush()
         h.mc.frame(FRAME_MS)
-        h.mc.frame(200)
+        h.mc.frame(200 - FRAME_MS)
         await settleMicrotasks()
         parent.style.transform = 'scaleX(1)'
         const seen = pageBox(child)
@@ -3218,14 +3209,12 @@ export async function J32B(): Promise<string> {
             h.mc,
             120,
             (elapsed) => {
-                const R =
-                    expectedBox(parentTrack, since(parentTrack, elapsed)).x -
-                    o.x
+                const R = expectedBox(parentTrack, elapsed).x - o.x
                 worst = Math.max(
                     worst,
                     expectAt(
                         child,
-                        expectedBox(childTrack, since(childTrack, elapsed)),
+                        expectedBox(childTrack, elapsed),
                         `child t=${elapsed.toFixed(3)}`
                     )
                 )
@@ -3293,7 +3282,7 @@ async function anchoredUnderLayer(depth: 1 | 2): Promise<string> {
         scaled.style.left = '200px'
         void h.group.flush()
         h.mc.frame(FRAME_MS)
-        h.mc.frame(200)
+        h.mc.frame(200 - FRAME_MS)
         await settleMicrotasks()
         scaled.style.transform = 'scaleX(1)'
         const seen = pageBox(child)
@@ -3311,7 +3300,7 @@ async function anchoredUnderLayer(depth: 1 | 2): Promise<string> {
             120,
             (elapsed) => {
                 const t = Math.min(1, elapsed)
-                const R = 200 * Math.min(1, 0.2 + DT + elapsed)
+                const R = 200 * Math.min(1, 0.2 + elapsed)
                 const W = 40 + 20 * t - 20 * t * (1 - t) ** 2
                 worst = Math.max(
                     worst,
@@ -3422,7 +3411,7 @@ async function crossfadeUnderLayer(
         if (variant === 'moving') scaled.style.left = '200px'
         const run = report(h.group.flush())
         h.mc.frame(FRAME_MS)
-        h.mc.frame(200)
+        h.mc.frame(200 - FRAME_MS)
         await settleMicrotasks()
         scaled.style.transform = 'scaleX(1)'
         // the track in the 0.8 space: x 100 + 160τ (moving: 100 + 260τ), w
@@ -3449,7 +3438,7 @@ async function crossfadeUnderLayer(
                 timing: linear,
                 velocity: { x: 200, y: 0, w: 60, h: 0 },
             })
-            path = (t: number) => expectedBox(track, since(track, t - 0.2 - DT))
+            path = (t: number) => expectedBox(track, t - 0.2)
         } else if (variant !== 'control') {
             h.group.capture()
             const noop = report(h.group.flush())
@@ -3465,7 +3454,7 @@ async function crossfadeUnderLayer(
             h.mc,
             120,
             (elapsed) => {
-                tau = 0.2 + DT + elapsed
+                tau = 0.2 + elapsed
                 const box = path(tau)
                 worst = Math.max(
                     worst,
@@ -3583,7 +3572,7 @@ async function crossfadeAcrossLayer(
         parent.style.left = '200px'
         const moved = report(h.group.flush())
         h.mc.frame(FRAME_MS)
-        h.mc.frame(200)
+        h.mc.frame(200 - FRAME_MS)
         await settleMicrotasks()
         const width = variant === 'unchanged' ? 32 : 40
         const wide = variant === 'unchanged' ? 240 : 300
@@ -3630,9 +3619,9 @@ async function crossfadeAcrossLayer(
             120,
             (elapsed) => {
                 // the fade runs on its lead's timeline (§4.3, §5.6)
-                tau = since(track, elapsed)
+                tau = elapsed
                 // the kept parent stays on its own timeline, under its layer
-                const p = 0.2 + DT + elapsed
+                const p = 0.2 + elapsed
                 worst = Math.max(
                     worst,
                     expectAt(
@@ -3641,7 +3630,7 @@ async function crossfadeAcrossLayer(
                         `parent τ=${p.toFixed(3)}`
                     )
                 )
-                const box = expectedBox(track, since(track, elapsed))
+                const box = expectedBox(track, elapsed)
                 worst = Math.max(
                     worst,
                     expectAt(lead, box, `lead τ=${tau.toFixed(3)}`)
@@ -4743,7 +4732,7 @@ export async function P2RadiusRetarget(): Promise<string> {
             h.mc,
             80,
             (elapsed) => {
-                const sinceRetarget = elapsed + DT
+                const sinceRetarget = elapsed
                 const want = expectedRadiusBlend(
                     retargetFrom,
                     to,

@@ -1,4 +1,4 @@
-import { DEV } from '@freestylejs/ani-core'
+import { devKey, devWarn } from '@freestylejs/ani-core/adapter'
 import type { LayoutGroupOptions } from '@freestylejs/ani-layout'
 import {
     createElement,
@@ -7,7 +7,6 @@ import {
     useMemo,
     useRef,
 } from 'react'
-
 import { useIsoLayoutEffect } from '../ani/owned'
 import {
     createLayoutScope,
@@ -20,6 +19,7 @@ import {
     validateMotion,
     validateMotionLayers,
 } from './context'
+import { DEV } from './env'
 
 /** Every option may also be passed as `undefined` (the default), as React props are. */
 type LayoutGroupOptionProps = {
@@ -77,6 +77,7 @@ interface Owned {
 export function LayoutGroup(props: LayoutGroupProps): ReactNode {
     const parent = useContext(LayoutContext)
     const engine = parent ? parent.engine : props.engine
+    const presenceClock = parent ? parent.presenceClock : props.clock
     validateMotion(props.motion)
     validateMotionLayers([parent?.motion, props.motion], engine)
     const onSnap = useRef(props.onSnap)
@@ -124,7 +125,8 @@ export function LayoutGroup(props: LayoutGroupProps): ReactNode {
         parent &&
         SCOPE_OPTIONS.some((name) => props[name] !== undefined)
     ) {
-        warnNested()
+        // the component's own ref object identifies this nested group
+        warnNested(owned)
     }
 
     useIsoLayoutEffect(() => {
@@ -163,12 +165,13 @@ export function LayoutGroup(props: LayoutGroupProps): ReactNode {
               : `${parent.namespace}/${props.id}`
     const motion = mergeMotion(parent?.motion, props.motion)
     const value = useMemo<LayoutContextValue>(
-        () => ({ scope, namespace, motion, engine }),
+        () => ({ scope, namespace, motion, engine, presenceClock }),
         // `motion` by value: an inline object is new every render
         [
             scope,
             namespace,
             engine,
+            presenceClock,
             motion?.type,
             motion?.duration,
             motion?.delay,
@@ -179,13 +182,13 @@ export function LayoutGroup(props: LayoutGroupProps): ReactNode {
     return createElement(LayoutContext.Provider, { value }, props.children)
 }
 
-let nestedWarned = false
-
-function warnNested(): void {
-    if (nestedWarned) return
-    nestedWarned = true
-    // biome-ignore lint/suspicious/noConsole: development warning
-    console.warn(
-        `[ani-react/layout] A nested LayoutGroup joins its outermost group's scope: ${SCOPE_OPTIONS.join(', ')} are read from the outermost group only. Set them there.`
+/** `ANI_DEV_LAYOUT_NESTED_GROUP_OPTION`, once per nested group (ARCHITECTURE §7.5). */
+function warnNested(group: object): void {
+    devWarn(
+        'ANI_DEV_LAYOUT_NESTED_GROUP_OPTION',
+        DEV
+            ? `A nested LayoutGroup joins its outermost group's scope: ${SCOPE_OPTIONS.join(', ')} are read from the outermost group only. Set them there.`
+            : '',
+        devKey(group, 'ANI_DEV_LAYOUT_NESTED_GROUP_OPTION')
     )
 }

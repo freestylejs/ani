@@ -104,7 +104,7 @@ The **Codemod** column says what `ani-codemod` does:
 | Node classes as values (`SegmentNode`, `SequenceNode`, ...) | removed; the types remain, build nodes with `a.ani`, `a.sequence`, ... | no |
 | `dynamicSpring` instance methods `init()` and `reset()` | removed; the spring state lives in the timeline | no |
 | `EventManager`, `calculateSegmentState`, `PlanRuntime`, `TimelineBase` | removed | no |
-| `applyStyleSheet(element, style)` | `timeline.bind(element)` (`createStyleSheet` stays for server rendering) | no |
+| `applyStyleSheet(element, style)` | `timeline.bind(element)` (`createStyleSheet` stays for server rendering, from `@freestylejs/ani-core/adapter`) | no |
 | Binding `events` and `cleanupEvents` options | your framework's event handlers | no |
 | Event handler context `ctx.play(...)`, `ctx.current` | `timeline.play(...)`, `timeline.value` | no |
 | React `useAniRef(ref, { timeline, ... })` returning a controller | `useAniRef(timeline, options)` returning `{ ref, style }` | no |
@@ -286,7 +286,7 @@ timeline.dispose()
 
 ### Writing styles
 
-`applyStyleSheet(element, style)` is removed. `timeline.bind(element)` writes the value in the commit phase, only for declarations that changed. `createStyleSheet(values, resolver?)` stays for the first server-rendered paint.
+`applyStyleSheet(element, style)` is removed. `timeline.bind(element)` writes the value in the commit phase, only for declarations that changed. `createStyleSheet(values, resolver?)` stays for the first server-rendered paint, now imported from `@freestylejs/ani-core/adapter`.
 
 ---
 
@@ -496,6 +496,34 @@ const [refAction, controller] = useAniRef({
 
 ---
 
+## Springs
+
+Ani has one spring, `{ duration, bounce }`: the perceptual duration in seconds and a bounce strictly between -1 and 1 (`0` critically damped). `timing.spring`, `follow`, a layout `motion: { type: 'spring' }` and `physics.spring` all take it. The `{ m, k, c }` form, `timing.dynamicSpring` and `physics.springConstants` of earlier 2.x builds are removed: `{ m, k, c }` throws `ANI_REMOVED_API` and names the form to use.
+
+With `ω = √(k / m)` and `ζ = c / (2√(mk))` of the old constants:
+
+| Before | After |
+| :--- | :--- |
+| `timing.dynamicSpring({ m, k, c })`, `follow({ spring: { m, k, c } })` | `{ duration: 2π / ω, bounce }` with `bounce = 1 − ζ` for `ζ ≤ 1` and `1 / ζ − 1` for `ζ > 1`. The same motion. |
+| `timing.spring({ m, k, c })` on a segment of `duration` D | The old curve was stretched so that it settled at D. Keep `ζ` and set `duration = 2π · ζ · D / ln(1000) ≈ 0.9096 · ζ · D`. Only `ζ` and D mattered: the old `m` and `k` cancelled out. D is now a cap, not a stretch. |
+| SwiftUI `.spring(response: r, dampingFraction: ζ)` | `duration = r`, the same `bounce` rule as above. |
+
+```typescript
+import * as a from "@freestylejs/ani-core";
+
+// before: timing: a.timing.dynamicSpring({ m: 1, k: 200, c: 20 })
+// ω = 14.14, ζ = 0.7071: duration 2π / ω = 0.4443 s, bounce 1 − ζ = 0.2929
+const physical = a.timing.spring({ duration: 0.4443, bounce: 0.2929 });
+
+// before: timing: a.timing.spring({ m: 1, k: 100, c: 10 }) on a 0.5 s segment
+// ζ = 0.5, D = 0.5: duration 0.9096 · 0.5 · 0.5 = 0.2274 s, bounce 0.5
+const fitted = a.timing.spring({ duration: 0.2274, bounce: 0.5 });
+
+const move = a.ani({ to: { x: 100 }, duration: 0.5, timing: fitted });
+```
+
+A spring shared by segments of different durations no longer fits each of them; give each segment its own spring, or choose the speed of the most visible one.
+
 ## Behavior changes
 
 These changes compile and run, so the type checker and the codemod cannot find them. Check each one.
@@ -614,7 +642,7 @@ Several 1.x behaviors were defects and are fixed in the same release. They are n
 | Invalid configs | `play()` throws synchronously and leaves the timeline untouched. See [Validation](/en/docs/core-api/dynamic_timeline#validation). |
 | Values | `value` is a frozen snapshot; do not mutate it. All `onUpdate` callbacks of one notification receive the same read-only `state`. |
 | Interruption | `play()` over a `PLAYING` timeline inherits its velocity. Pass `velocity: { x: 0 }` to start from rest. |
-| Springs | `dynamicSpring` integrates in fixed substeps and ends when settled, or at its duration. See [timing](/en/docs/core-api/timing). |
+| Springs | `timing.spring({ duration, bounce })` is the one physical spring: closed form, real time, velocity-seeded; it ends when settled, or at the segment duration (a cap, not a stretch). See [timing](/en/docs/core-api/timing) and [Springs](#springs). |
 | Frame time | Lag smoothing follows the wall clock under jank and resumes after a suspension. `maxDeltaTime` is unlimited by default. See [clock](/en/docs/core-api/clock#frame-time-lag-smoothing). |
 | State machines | Replaced timelines are disposed; an unknown state throws a `RangeError`. See [createStates](/en/docs/core-api/states). |
 | Nodes | `ani`, `delay` and `stagger` throw a `RangeError` for negative or non-finite durations and offsets. `loop` needs an integer count `>= 0` or `Infinity`. |

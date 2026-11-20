@@ -1,0 +1,249 @@
+[
+    {
+        "code": "ANI_DEV_CONFLICTING_WRITERS",
+        "package": "core",
+        "subject": "the element's style declaration and property",
+        "fragments": ["is written by more than one binding"]
+    },
+    {
+        "code": "ANI_DEV_DISPOSED_USE",
+        "package": "core",
+        "subject": "the disposed object and method",
+        "fragments": ["on a disposed timeline is a no-op."],
+        "extra": [
+            "on a disposed group is a no-op.",
+            "on a disposed state machine is a no-op.",
+            "on a disposed follower is a no-op."
+        ]
+    },
+    {
+        "code": "ANI_DEV_LAYOUT_UNCAPTURED",
+        "package": "layout",
+        "subject": "participant",
+        "fragments": [
+            "after a DOM change that no capture covered, so it jumped instead of animating."
+        ]
+    },
+    {
+        "code": "ANI_DEV_LAYOUT_OWNED_WRITE",
+        "package": "layout",
+        "subject": "participant",
+        "fragments": ["changed by code that is not Ani"],
+        "extra": [
+            "attribute changed by code that is not Ani. While the attribute is present, the follower cannot be focused or clicked",
+            "changed by code that is not Ani while presence animates it. Presence writes that opacity every frame of its enter or exit",
+            "priority while layout owns it. Layout cannot take that value in as the author's"
+        ]
+    },
+    {
+        "code": "ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM",
+        "package": "layout",
+        "subject": "participant",
+        "fragments": [
+            "so this participant animates at the wrong scale. Make that ancestor a participant, or remove its transform."
+        ]
+    },
+    {
+        "code": "ANI_DEV_LAYOUT_FIXED_DESCENDANT",
+        "package": "layout",
+        "subject": "participant",
+        "fragments": [
+            "so it moves and scales with the participant. Render it through a portal outside the participant."
+        ]
+    },
+    {
+        "code": "ANI_DEV_LAYOUT_IN_FRAME_CAPTURE",
+        "package": "layout",
+        "subject": "scope",
+        "fragments": [
+            "so its capture is aged and the change does not animate. Call it from an ordinary task"
+        ]
+    },
+    {
+        "code": "ANI_DEV_LAYOUT_STALE",
+        "package": "layout",
+        "subject": "scope",
+        "fragments": [
+            "participants that moved appear at their new layout without motion"
+        ]
+    },
+    {
+        "code": "ANI_DEV_LAYOUT_UNSUPPORTED",
+        "package": "layout",
+        "subject": "participant",
+        "fragments": ["a participant cannot be animated exactly and snaps"],
+        "extra": [
+            "a map the engine does not own (a scaled, rotated or skewed ancestor that is not a participant, 3D, or CSS zoom)",
+            "display: inline (transforms do not apply)",
+            "a CSS transition or animation on translate/scale (use a transition-property without translate, scale or all)",
+            "a nested participant (the 'waapi' engine)",
+            "a size change beyond 50",
+            "no CSS linear() easing",
+            "a zero or negative scale"
+        ]
+    },
+    {
+        "code": "ANI_DEV_LAYOUT_SPRING_TIMEOUT",
+        "package": "layout",
+        "subject": "participant",
+        "fragments": [
+            "a spring would take longer than 10 s to settle",
+            "Lower the bounce or the duration."
+        ]
+    },
+    {
+        "code": "ANI_DEV_LAYOUT_MOVER_CAP",
+        "package": "layout",
+        "subject": "scope",
+        "fragments": [
+            "visible participants moved at once; the change snaps. Raise maxNodes or narrow the scope."
+        ]
+    },
+    {
+        "code": "ANI_DEV_LAYOUT_MOVER_HEADROOM",
+        "package": "layout",
+        "subject": "scope",
+        "fragments": [
+            "visible participants, at least 80 % of maxNodes",
+            "Narrow the scope (one LayoutGroup per region) or raise maxNodes after measuring on your slowest device."
+        ]
+    },
+    {
+        "code": "ANI_DEV_LAYOUT_PARTICIPANT_CAP",
+        "package": "layout",
+        "subject": "scope",
+        "fragments": [
+            "connected participants; the change snaps without a read. Raise maxParticipants or narrow the scope."
+        ]
+    },
+    {
+        "code": "ANI_DEV_LAYOUT_DUPLICATE_ID",
+        "package": "layout",
+        "subject": "scope and layoutId",
+        "fragments": [
+            "two live participants share layoutId",
+            "the newest leads and the other animates on its own."
+        ]
+    },
+    {
+        "code": "ANI_DEV_LAYOUT_PRESENCE_OPACITY",
+        "package": "layout",
+        "subject": "participant",
+        "fragments": [
+            "presence animates opacity on a layoutId participant, so it hands off without a crossfade. Animate opacity on a child instead."
+        ]
+    },
+    {
+        "code": "ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER",
+        "package": "layout",
+        "subject": "follower",
+        "fragments": [
+            "focus is inside the departing element of a layoutId handoff, so the pair does not animate",
+            "Move focus out of it in the same commit (for example into the new element, from a layout effect)."
+        ]
+    },
+    {
+        "code": "ANI_DEV_LAYOUT_REDUCED_NO_FIT",
+        "package": "layout",
+        "subject": "participant",
+        "fragments": [
+            "reduced motion found no release path that fits maxDuration; the element lands at its layout."
+        ],
+        "extra": [
+            "reduced motion found no residual path that fits maxDuration; the descendant residual jumps to its layout."
+        ]
+    },
+    {
+        "code": "ANI_DEV_LAYOUT_NESTED_GROUP_OPTION",
+        "package": "react",
+        "subject": "the nested group",
+        "fragments": ["are read from the outermost group only. Set them there."]
+    },
+    {
+        "code": "ANI_DEV_DRIVE_FOLLOWER_TAKE",
+        "package": "layout",
+        "subject": "element",
+        "fragments": [
+            "take refused an exiting crossfade follower: it is inert and being removed."
+        ]
+    },
+    {
+        "code": "ANI_DEV_DRIVE_TERMINAL_MOVE",
+        "package": "layout",
+        "subject": "handle",
+        "fragments": ["on an invalidated drive handle is a no-op."],
+        "extra": ["move() on a terminal drive handle is a no-op."]
+    },
+    {
+        "code": "ANI_DEV_DRIVE_HOLD_UNSUPPORTED",
+        "package": "layout",
+        "subject": "element",
+        "fragments": ["the hold ends and the element snaps to its layout."],
+        "extra": ["a held element cannot be drawn exactly any more;"]
+    },
+    {
+        "code": "ANI_DEV_DRIVE_RELEASE_ORDER",
+        "package": "layout",
+        "subject": "handle",
+        "fragments": [
+            "the landing starts toward the old layout and the flush retargets it.",
+            "Commit first (group.update(commit), or let the framework flush), then release."
+        ]
+    },
+    {
+        "code": "ANI_DEV_PRESENCE_NO_REGISTRANT",
+        "package": "react",
+        "subject": "the AnimatePresence and departing key",
+        "fragments": ["AnimatePresence has no usePresence registrant for"]
+    },
+    {
+        "code": "ANI_DEV_VIEW_TRANSITION_NAME_LIMIT",
+        "package": "layout",
+        "subject": "the page",
+        "fragments": ["shared names are allowed; extras are unnamed."]
+    },
+    {
+        "code": "ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE",
+        "package": "layout",
+        "subject": "update callback",
+        "fragments": [
+            "update took more than 100ms; load data before starting the transition."
+        ]
+    },
+    {
+        "code": "ANI_DEV_GESTURE_DUPLICATE_COPY",
+        "package": "gesture",
+        "subject": "document",
+        "fragments": ["copies of @freestylejs/ani-gesture run on this page"]
+    },
+    {
+        "code": "ANI_DEV_GESTURE_CAPTURE_REFUSED",
+        "package": "gesture",
+        "subject": "document and participant",
+        "fragments": ["The browser refused pointer capture"]
+    },
+    {
+        "code": "ANI_DEV_GESTURE_TOUCH_ACTION",
+        "package": "gesture",
+        "subject": "document and participant",
+        "fragments": ["is less restrictive than its gestures need"]
+    },
+    {
+        "code": "ANI_DEV_GESTURE_BROWSER_CANCEL",
+        "package": "gesture",
+        "subject": "document and participant",
+        "fragments": ["The browser took a touch from"]
+    },
+    {
+        "code": "ANI_DEV_GESTURE_SLOP_ORDER",
+        "package": "gesture",
+        "subject": "document and participant",
+        "fragments": ["is smaller than a Pan slop"]
+    },
+    {
+        "code": "ANI_DEV_GESTURE_NATIVE_UI",
+        "package": "gesture",
+        "subject": "document and participant",
+        "fragments": ["A LongPress cannot suppress"]
+    }
+]

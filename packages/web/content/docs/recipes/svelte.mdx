@@ -1,0 +1,68 @@
+---
+title: Gesture and layout in Svelte
+description: Svelte uses gesture and layout through their framework-free APIs; an action owns the card for as long as it is mounted.
+---
+
+{/* Tested source: the component below is compiled and mounted by packages/svelte/src/__tests__/docs_smoke.test.ts. */}
+
+Svelte has no gesture or layout adapter: `Pan.attach` and `createLayoutGroup` are framework-free. A Svelte action is the natural owner of one element: it registers the card with the layout group, attaches the `Pan`, and releases both in `destroy`. Svelte writes the DOM on `tick()`, so the change is bracketed by the group: `capture()` before the state change, `flush()` after `tick()`, and the `release(velocity)` in the same task as the flush.
+
+```svelte smoke
+<script>
+  import { onDestroy, tick } from 'svelte';
+  import { Pan } from '@freestylejs/ani-gesture';
+  import { createLayoutGroup } from '@freestylejs/ani-layout';
+
+  let slot = 0; // the card's place in the row: the layout state
+
+  const group = createLayoutGroup({ motion: { duration: 0.3 } });
+  onDestroy(() => group.dispose());
+
+  /**
+   * The card is a layout participant and a Pan surface while it is mounted.
+   * @param {HTMLElement} node
+   */
+  function card(node) {
+    const remove = group.add(node, { layout: 'position' });
+    /** @type {import('@freestylejs/ani-layout').LayoutDriveHandle | null} */
+    let hold = null;
+    const pan = new Pan({
+      onPress: () => {
+        hold = group.take(node);
+      },
+      onChange: (event) => {
+        hold?.move(event.translation);
+      },
+      onEnd: async (event) => {
+        const dropped = hold;
+        hold = null;
+        group.capture(); // read the boxes before the change
+        slot = 2; // the change; Svelte renders it on the next tick
+        await tick();
+        void group.flush(); // read the boxes after it and start the run...
+        void dropped?.release(event.velocity); // ...and land there with the finger's velocity
+      },
+      // a tap, or a touch the browser took: hand the card back
+      onFail: () => {
+        void hold?.cancel();
+        hold = null;
+      },
+      onCancel: () => {
+        void hold?.cancel();
+        hold = null;
+      },
+    });
+    pan.attach(node);
+    return {
+      destroy() {
+        pan.attach(null);
+        remove();
+      },
+    };
+  }
+</script>
+
+<div class="row">
+  <div use:card class="card" style:order={slot} />
+</div>
+```

@@ -40,7 +40,7 @@ When two children animate the same property, the **later child wins** for the wh
 
 -   Record-shaped direct `ani` children are resolved when the node is created: the overridden property is removed from the earlier child.
 -   A child left with no properties is **kept as a hold**. It still contributes its duration (and its position in `keyframes` / `durations` overrides), exactly like [`delay`](/en/docs/core-api/delay). A trailing `delay` counts toward the block duration.
--   Array shapes and nested trees follow the timeline's general [overlap rule](/en/docs/core-api/dynamic_timeline): the most recently started segment produces the value, and each segment's `from` is the value at its start.
+-   Array shapes and nested trees follow the timeline's general [overlap rule](/en/docs/core-api/dynamic_timeline): the most recently started segment produces the value, and each segment's `from` is the value at its start. Times within 1e-9 s of each other are **one instant**: sums taken in different orders (a loop's `i * period`, a sequence's durations added one by one) leave the same instant a few ulps apart, and the plan stores one value per instant. A zero-length segment applies at its start time, so a time sampled at that instant shows its value.
 
 #### Best Practices
 

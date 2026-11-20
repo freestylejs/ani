@@ -1,3 +1,4 @@
+import type { Timers } from '../engine/timers'
 import { createAniError } from '../error'
 import {
     type Clock,
@@ -52,10 +53,19 @@ export interface ManualClock {
     setHidden(hidden: boolean): void
     /** Flips the injected reduced-motion preference (`clock.reducedMotion`). */
     setReducedMotion(on: boolean): void
+    /**
+     * Timers on the manual time (C-2.5): when `frame` or `advance` moves time,
+     * every timer due at or before the new time fires, in (due, insertion)
+     * order, before the frame's read phase. Hand them to a recognizer
+     * (`timers`) to drive its decisions with the frames.
+     */
+    readonly timers: Timers
+    /** Timers scheduled and not yet fired or cleared. */
+    readonly pendingTimers: number
 }
 
 /**
- * Creates a clock you drive by hand: deterministic time, no timers.
+ * Creates a clock you drive by hand: deterministic time and timers.
  */
 export function createManualClock(
     options: ManualClockOptions = {}
@@ -80,6 +90,30 @@ export function createManualClock(
     const visibility = options.visibility ?? true
 
     const preference = { matches: options.reducedMotion ?? false }
+
+    // timers on the manual time, sorted by (due, insertion)
+    let nextTimer = 1
+    const timerQueue: { id: number; due: number; run: () => void }[] = []
+    const fireDue = () => {
+        while (timerQueue.length > 0 && timerQueue[0]!.due <= time) {
+            timerQueue.shift()!.run()
+        }
+    }
+    const timers: Timers = {
+        now: () => time,
+        setTimeout(callback, ms) {
+            const id = nextTimer++
+            const due = time + (Number.isFinite(ms) && ms > 0 ? ms : 0)
+            let i = timerQueue.length
+            while (i > 0 && timerQueue[i - 1]!.due > due) i--
+            timerQueue.splice(i, 0, { id, due, run: callback })
+            return id
+        },
+        clearTimeout(handle) {
+            const i = timerQueue.findIndex((timer) => timer.id === handle)
+            if (i >= 0) timerQueue.splice(i, 1)
+        },
+    }
 
     const clock = createClock({
         reducedMotion: preference,
@@ -107,8 +141,13 @@ export function createManualClock(
         get pending() {
             return queue.size
         },
+        timers,
+        get pendingTimers() {
+            return timerQueue.length
+        },
         frame(ms = 16) {
             time += ms
+            fireDue()
             const callbacks = [...queue.values()]
             queue.clear()
             for (const callback of callbacks) callback(time)
@@ -118,6 +157,7 @@ export function createManualClock(
         },
         advance(ms) {
             time += ms
+            fireDue()
         },
         drop() {
             queue.clear()

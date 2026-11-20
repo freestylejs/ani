@@ -2,6 +2,7 @@ import { timing } from '@freestylejs/ani-core'
 import { describe, expect, it } from 'vitest'
 import { curveOf } from '../motion'
 import { linearEasing } from '../realize/waapi'
+import { stretchedSpring } from './stretched_spring'
 
 /** The piecewise-linear easing `linear(…)` evaluates (even stops). */
 function evaluate(easing: string, tau: number): number {
@@ -19,8 +20,8 @@ describe('waapi: sampled easing', () => {
     for (const [name, fn] of [
         ['linear', timing.linear()],
         ['ease-out', timing.easeOut()],
-        ['spring', timing.spring({ m: 1, k: 170, c: 22 })],
-        ['stiff spring', timing.spring({ m: 1, k: 900, c: 30 })],
+        ['spring', stretchedSpring({ m: 1, k: 170, c: 22 })],
+        ['stiff spring', stretchedSpring({ m: 1, k: 900, c: 30 })],
     ] as const) {
         it(`${name}: a 600 px move is drawn within 0.05 px`, () => {
             const curve = curveOf(fn)
@@ -39,7 +40,7 @@ describe('waapi: sampled easing', () => {
 
     it('a straight curve needs two stops; the stops grow with the distance', () => {
         expect(linearEasing(curveOf(timing.linear()), 600)).toBe('linear(0, 1)')
-        const spring = curveOf(timing.spring({ m: 1, k: 170, c: 22 }))
+        const spring = curveOf(stretchedSpring({ m: 1, k: 170, c: 22 }))
         const count = (d: number) => linearEasing(spring, d).split(',').length
         expect(count(1000)).toBeGreaterThan(count(10))
     })

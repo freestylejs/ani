@@ -108,6 +108,8 @@ export interface StateController<AnimationStates extends AnimationStateShape> {
      * Idempotent; later `transitionTo` calls resolve `'disposed'`.
      */
     dispose(): void
+    /** `true` once `dispose()` ran. */
+    readonly disposed: boolean
 }
 
 type InitialGroup<AnimationStates extends AnimationStateShape> = AniGroup<
@@ -436,6 +438,9 @@ export function createStates<AnimationStates extends AnimationStateShape>(
             })
             previousTimeline.dispose()
             return result
+        },
+        get disposed() {
+            return disposed
         },
         dispose() {
             if (disposed) return

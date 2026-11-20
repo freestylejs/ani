@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { createClock, createStyleSheet } from '@freestylejs/ani-core'
+import { createClock } from '@freestylejs/ani-core'
+import { createStyleSheet } from '@freestylejs/ani-core/adapter'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, defineComponent, h, nextTick } from 'vue'
 import { createManualClockWith } from '../../../../core/src/__tests__/integration/harness'
@@ -133,13 +134,16 @@ describe('vue useFollow', () => {
         const stiff = mountFollow(() =>
             useFollow(
                 { opacity: 0 },
-                { clock: m.clock, spring: { m: 1, k: 2000, c: 90 } }
+                {
+                    clock: m.clock,
+                    spring: { duration: 0.1405, bounce: -0.0062 },
+                }
             )
         )
         const soft = mountFollow(() =>
             useFollow(
                 { opacity: 0 },
-                { clock: m.clock, spring: { m: 1, k: 20, c: 9 } }
+                { clock: m.clock, spring: { duration: 1.405, bounce: -0.0062 } }
             )
         )
         void stiff.result.follower.set({ opacity: 1 })
@@ -236,8 +240,12 @@ describe('vue useFollow', () => {
 
     it('A10: invalid input fails loudly and synchronously', () => {
         const m = clockOf()
+        // errors.mdx: a non-finite number is out of range, a string a wrong type
         expect(() =>
             useFollow({ opacity: Number.NaN }, { clock: m.clock })
+        ).toThrow(RangeError)
+        expect(() =>
+            useFollow({ opacity: '1' as never }, { clock: m.clock })
         ).toThrow(TypeError)
     })
 })

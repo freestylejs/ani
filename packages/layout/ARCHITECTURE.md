@@ -7,7 +7,12 @@ physical spring and drive seam from v3 remain. This file is the current engine/a
 `NATIVE_QUALITY.md` is its delegated product-profile and qualification contract. Historical
 `.trace` design/release records are evidence, not alternative runtime specifications.
 
-Current execution plan and checkpoint judgments: `.trace/ani_native_grade_v4/`.
+**v4.1 (P8, 2026-11-19)** revises the public surface, the presence watchdog, the ownership
+statement and the release shape under the P8 program strategy (§3.3–§3.5). §2.5 lists the
+revisions; §6.1, §7.1, §7.6 and §9.6 carry their rules.
+
+The programs' plans, decisions and checkpoint judgments are kept with their records outside the
+repository (`.trace/`, ignored); this file restates every rule they settled and is the authority.
 
 ---
 
@@ -30,10 +35,13 @@ correction is on, and `inert` on an exiting crossfade follower).
 - **Two motion kinds.** A timing curve (default: ease-out, 0.35 s) or a physical, velocity-native
   spring set by perceptual duration and bounce (§5.1–§5.3). Every retarget, handoff and release
   is continuous in position and velocity.
-- **The drive seam.** A gesture layer takes an element, moves it 1:1, and releases it with the
-  finger's velocity; layout lands it in its slot (§5.10). The gesture layer imports no layout type.
+- **The drive seam.** A gesture (`@freestylejs/ani-gesture`, or the application's own pointer code)
+  takes an element, moves it 1:1, and releases it with the finger's velocity; layout lands it in its
+  slot (§5.10). The gesture side imports no layout type and declares no port: the caller hands its
+  numbers to the drive.
 - **Ani's moat.** Reads happen once per commit and never interleave with writes. Steady frames do
-  zero DOM reads (a held element reads one rect per frame, §5.10). The `'raf'` scope is one
+  zero DOM reads (a held element reads one rect per frame, plus its integer layout offsets when its
+  presented box moved, §5.10). The `'raf'` scope is one
   `Animatable` on the core clock, so it shares frame time, time scale, reduced motion and
   ownership with every other Ani animation.
 - **Declarative.** In React you mark an element with `useLayout()`. It animates whenever its box
@@ -53,10 +61,14 @@ is blocked) is not promised for layout; it exists only as the optional WAAPI eng
 ### 2.1 Constraints
 
 - Dependency direction: `ani-layout → ani-core`; `ani-react/layout → ani-layout + ani-core`. Core
-  knows nothing of layout.
+  knows nothing of layout. Core is a peer dependency of `ani-layout` and of every adapter, so one
+  copy of its singletons (`defaultClock`, `AniError`, the warning channel) serves the page.
 - Layout uses only core's public exports: the clock (`Animatable { read?, update(dt), commit? }`,
-  `Clock`, `defaultClock`, `Clock.inFrame`, `Clock.read`), timing functions, the `physics` module,
-  `createAniError`, `DEV`, and the reduced-motion policy type.
+  `Clock`, `defaultClock`, `Clock.inFrame`, `Clock.read`), timing functions and their classes, the
+  `physics` module, `ani` and `createStates` (presence), the reduced-motion, run-result, resolver
+  and groupable-record types, and, from `@freestylejs/ani-core/adapter` (the entry for sibling
+  packages, not an application API), `createAniError`, `DEV` and the development-warning channel
+  (`devWarn`, `devKey`, `noteOwnedWrite`, `ownedWritesOf`).
 - Core gains exactly two additive surfaces (D2): the pure numeric `physics` module (§5.3) and the
   read-only `Clock.inFrame` flag (true while the clock runs a frame: read callbacks, update and
   commit). Core gains no DOM or layout types.
@@ -106,16 +118,27 @@ is blocked) is not promised for layout; it exists only as the optional WAAPI eng
 
 | Area | Exact | Defined degradation | Not supported (documented) |
 |---|---|---|---|
-| Packages | `@freestylejs/ani-layout` (vanilla), `@freestylejs/ani-react/layout` (React 18.3, 19) | — | Vue, Solid, Svelte layout bindings |
+| Packages | `@freestylejs/ani-layout` (vanilla), `@freestylejs/ani-react/layout` (React 18.3, 19; the manifest's `react >= 18.0.0` peer admits 18.0–18.2, which no gate exercises) | React 19 `<Activity>` and a Suspense re-hide longer than a microtask: correct but not identity-preserving (owned objects are disposed and re-created from their initial value, `packages/react/src/API.md`) | Vue, Solid, Svelte layout bindings |
 | Engines | Chromium, Gecko, WebKit | — | — |
 | Scroll | Page and nested scrollers, scroll anchoring, smooth scroll, scroll snap, momentum, rubber-band, sticky | A shared handoff out of an actively scrolling container → presence enter (§5.8) | — |
-| Roots | Fixed, top layer (dialog, popover), transformed containing blocks | — | A viewport-fixed descendant *inside* a posed participant is re-contained by the pose (dev warning; the fix is a portal, §4.6) |
+| Roots | Fixed, top layer (dialog, popover), transformed containing blocks | — | A viewport-fixed descendant *inside* a posed participant is re-contained by the pose (development warning `ANI_DEV_LAYOUT_FIXED_DESCENDANT`; the fix is a portal, §4.6) |
 | Viewport | Pinch zoom, visual-viewport pan, dynamic toolbars, on-screen keyboard | — | — |
 | DOM | Open and closed shadow roots, `display: contents` parents | — | Cross-document scopes and handoffs |
 | Geometry | 2D translate and scale poses; author translate and scale on participants; translate-only non-participant ancestors | Box-changing rotation, skew, 3D, CSS `zoom` on or between participants → `'unsupported'` | — |
 | Reuse | Keyed React lists; vanilla remove + add | `layoutKey` change → fresh baseline (§4.7) | Recycling a node without remove + add or `layoutKey` |
 | Capture timing | A capture read in the flush's rendering interval | An aged or missing capture → `'stale'` (§4.4) | A capture from a third-party rendering callback (§4.1) |
 | Engine option | `'raf'` (everything) | — | `'waapi'` with springs, drives, nesting, `layoutAnchor`, `layoutId`, radius (rejected at validation) |
+
+### 2.5 P8 revisions (2026-11-19, program authority `strategy_v1.md` §3.3–§3.5)
+
+| # | Revision | Where |
+|---|---|---|
+| P1 | The presence exit watchdog is an `Animatable` accumulator on the group's clock; `maxExitMs` becomes `maxExit` (seconds); no wall `setTimeout` remains in layout or its React binding | §9.6 |
+| P2 | The ownership of one element between layout and an engine is a public statement: layout-owned and engine-owned properties, multiplicative composition, one measured diagnostic, one browser row (X-COMPOSE), no bridge API | §6.1, §7.6 |
+| P3 | `@freestylejs/ani-layout/adapter` carries the adapter-only helpers; the root entry exports an explicit list of values and types (no `export type *`) | §7.1, §7.4 |
+| P4 | Release shape: core, layout, react, vue, svelte and solid move together (one version group, first lockstep release 3.0.0); gesture is independent (1.0.0); peers `^3.0.0` and `^1.0.0`; the declaration snapshot of each entry pins the surface under the one shared release rule of core `ARCHITECTURE.md` C-10.1 | §7.1 |
+| P6 | v1 framework scope: layout has a React adapter only; Vue, Svelte and Solid use the vanilla API through a recipe and one smoke test each | §7.1 |
+| P5 | `physics.decay` leaves core (gesture `project` is the one projection) | §7.4 |
 
 ## 3. Model
 
@@ -295,7 +318,7 @@ the mutation).
 rendering-update callback (`requestAnimationFrame`, `ResizeObserver`): an earlier callback of the
 same frame may already have changed the scene without presenting it, and the marker cannot fire
 before a synchronous flush. `capture()` or `update()` called while the scope's clock runs a frame
-(`clock.inFrame`) is aged at once, with a dev warning. Third-party callbacks cannot be detected,
+(`clock.inFrame`) is aged at once, with development warning `ANI_DEV_LAYOUT_IN_FRAME_CAPTURE`. Third-party callbacks cannot be detected,
 so calling from them is outside the supported contract, and the docs say so. The React adapter
 never captures from such callbacks.
 
@@ -381,9 +404,10 @@ On a supported tree with every `q` read, `E` is the true total scale, which lies
   box's motion is exact, and the orientation change is the author's own instant change in that
   commit, like a colour or text change. Rotations too small to change the box by the tolerance are
   likewise drawn as their box. Both are documented.
-- **Non-participant ancestors** must only translate (§6). Dev builds check this with a memoised
-  computed-style walk at `add` and at the first flush, and warn once. Production does not read
-  ancestors.
+- **Non-participant ancestors** must only translate (§6). Development builds check this with a
+  memoised computed-style walk recorded at `add` and evaluated in the next capture or flush read
+  phase, and again at the first flush (the development check of §7.5), and warn
+  `ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM` once per participant. Production does not read ancestors.
 - The flush additionally runs the computed-value classifier of §9.1 on active nodes.
 
 **Presented layout box.** For a node with a running track, the capture gives its presented drawn
@@ -470,19 +494,33 @@ a valid capture never produces it, whatever scrolled.
 
 This subsection is the default `'raf'` frame contract; WAAPI timing is §10.
 
-- A track **from rest** starts its time at its first clock update, whose `dt` is forced to 0: its
-  first painted frame is B, and a 120 ms block after the commit costs one late frame, not 120 ms
-  of progress.
+- **Time origin.** Every track has a time origin `t₀`: the instant at which its start state (B
+  and its velocity) was true. After its first update, a track advances by the clock's `dt`
+  (lag-smoothed, time-scaled), exactly like every other Ani animation.
+- A track **from rest** (a node at rest at the flush): `t₀` is the clock's `now()` at the flush.
+  Its first update advances by `clock.startDelta(t₀)`: the time since the origin, at most one
+  ordinary frame (lag-smoothed, `maxDeltaTime`-capped and time-scaled like `dt`). A commit between
+  frames therefore shows the time since the commit on its first painted frame, and a 120 ms block
+  after the commit costs one late frame, not 120 ms of progress.
 - A track planned for a node **moving** at the flush (a retarget, a reduced-motion re-plan, a
   handoff from a moving node, all carrying a velocity) continues the time of the last painted
   frame: its B and velocity are the presented box and velocity of that frame, so its first update
   advances by the frame's `dt` like every running track. A track that no frame has drawn yet (two
-  flushes in one frame) is still at rest. A crossfade's timeline starts with its lead's.
-- A track started by a **release** (§5.10) starts from rest timing-wise: its first update has
-  `dt = 0`, and it carries the release velocity.
-- After that, tracks advance by the clock's `dt` (lag-smoothed, time-scaled), exactly like every
-  other Ani animation.
-- The read phase is used only by held elements (one rect each, §5.10); `update` solves; `commit`
+  flushes in one frame) keeps that track's origin and its start velocity: a from-rest track
+  re-planned before its first frame stays from rest.
+- A track started by a **release** (§5.10) carries the release velocity. A hold is **painted**
+  when a clock frame has drawn it, or when it was taken from a node presented moving (its take
+  velocity is non-zero: the frame that drew that motion is its last painted frame). The release of
+  a painted hold continues that frame's time: B is the presented origin of the last painted frame,
+  and the first update advances by that frame's `dt`. The release of a hold that is not painted (a
+  take of a node at rest, released before any frame) starts from rest at the release instant: `t₀`
+  is the clock's `now()` at `release()`, and the first update advances by `clock.startDelta(t₀)`.
+  A flush that retargets a landing no frame has drawn yet re-plans it from that landing's own start
+  box and incoming velocity and keeps its origin: the capture's rect shows only poses no frame
+  painted.
+- Fades, held size continuations and release origins take their pair's origin, so they stay in
+  step; a crossfade's timeline starts with its lead's.
+- The read phase is used only by held elements (§5.10); `update` solves; `commit`
   writes only declarations whose value changed. Every restore (a settle, a lead giving back its
   opacity, a follower's `inert`) is queued in `update` and written in `commit`; in a flush, every
   restore is written after the last read.
@@ -520,8 +558,9 @@ This subsection is the default `'raf'` frame contract; WAAPI timing is §10.
   `layoutId` handoff. In React, a portal into another document creates or joins that document's
   implicit scope rather than inheriting the outer group's.
 - **A fixed descendant inside a posed participant** is re-contained by the pose: any non-`none`
-  `translate`/`scale` establishes a fixed containing block (CSS Transforms 2). A dev-only subtree
-  check at `add` warns once per participant; the fix is a portal.
+  `translate`/`scale` establishes a fixed containing block (CSS Transforms 2). A development-only
+  subtree check recorded at `add` and evaluated in the next read phase (§7.5) warns `ANI_DEV_LAYOUT_FIXED_DESCENDANT` once per participant; the fix
+  is a portal.
 
 ### 4.7 Semantic identity: `layoutKey`
 
@@ -593,10 +632,10 @@ c(τ) = A + (B − A)·(1 − e(τ)) + k·τ·(1 − τ)²,   k = v·D + (B − 
   equation.
 - **Delay** applies to a node at rest at the flush: before it, the channels hold B. A node moving
   at the flush starts its new track at once, so its velocity is never dropped.
-- A stateful timing (`timing.dynamicSpring`) or a curve that starts vertically (a bezier with
-  `x1 = 0` and `y1 ≠ 0`, or a custom timing whose initial secants do not converge) throws
-  `ANI_INVALID_OPTIONS` when the option is given: `k` must be finite. `timing.spring` stays a
-  timing curve; it is not the physical spring.
+- A stateful timing (`timing.spring`, core C-7.1: the physical spring, which layout spells
+  `type: 'spring'`) or a curve that starts vertically (a bezier with `x1 = 0` and `y1 ≠ 0`, or a
+  custom timing whose initial secants do not converge) throws `ANI_INVALID_OPTIONS` when the option
+  is given: `k` must be finite.
 
 ### 5.3 Spring track
 
@@ -731,6 +770,15 @@ ancestor maps decides that a track may be left alone.
      re-expressed through this flush's maps so that it writes exactly the poses it would have
      written, and every node planned in this flush composes with this flush's geometry of its
      ancestors.
+   - **Under a re-planned parent.** When a nested node's participant parent kept its rest box
+     position and only changed its size, the node's `J` is also judged in the parent's drawn frame:
+     its offset from the parent's drawn corner, in the parent's drawn units, at capture and at this
+     flush, from the rects already read. Under a pose with a scale that parent's origin moved with
+     its size, so its last written pose draws the node elsewhere although nothing of the node
+     changed: that part of `J` is the parent's re-plan, not the node's jump. A parent whose box
+     moved is the commit's own change, and `J` decides (path 3, J-032). Such a node, whose A
+     did not move, keeps its own view-space track on every axis at its own view size, whatever its
+     positioning or transform-origin, counter-projected through the parent's new map (H18-B).
 2. **Translated** by `δ` when the translation is provably exact: at `t_k` every participant
    ancestor's pose has scale 1 on both axes (no ancestor track or hold is changing a scale), and
    every participant ancestor's inner-map scale is the one the track was planned with. Then the
@@ -768,7 +816,7 @@ the same keep test applies (§10).
   hand off (duplicate id).
 - **Retained boxes.** A removed lead's last presented box, radius and velocity (the velocity only if
   its own track was moving, not holding a delay) are retained for `retain` seconds (default 1)
-  after its removal, in view space as measured. The next flush uses them as they are: the new lead
+  of the group's clock after its removal, in view space as measured. The next flush uses them as they are: the new lead
   flies from where the old one was last seen on screen.
 - **Actively scrolling source.** A scroll container (or the document) is **active** from its first
   `scroll` event until its `scrollend`. A handoff, or a reparent of a participant, whose departing
@@ -803,6 +851,14 @@ the same keep test applies (§10).
   `out(p) = clamp((p − 0.5) / 0.45, 0, 1)`. The lead draws `L = from_L + (1 − from_L)·in(p)` and the
   follower draws `F = from_F·(1 − out(p))`. A new handoff starts with `from_L = 0` and `from_F = 1`,
   so an opaque new pair has source-over coverage `1 − (1 − L)(1 − F) = 1` at every frame.
+- **Nested pairs.** Opacities multiply down the tree, so a pair whose lead is inside another
+  pair's lead and whose followers are inside that pair's followers is drawn at `L_inner·L_outer`
+  over `F_inner·F_outer`. A pair that starts while such an enclosing pair fades takes the
+  enclosing pair's fade clock (its lead's law, time origin and elapsed time) instead of its own
+  lead's: both `in` phases then complete before either `out` phase begins, and the pair's coverage
+  stays 1 whatever the first frame's length (a nested lead moving at the flush would otherwise
+  advance its fade by that frame's `dt` while the enclosing pair starts from rest, §4.5). Its own
+  `from` values are kept; a fade already running is never re-timed.
 - **Inert follower.** The exiting follower is set `inert` from the crossfade's first frame and
   restored byte-identically if it re-enters (reversal) or when presence unmounts it (§6, §8).
 - **Reversal.** When the new lead is the follower of the running crossfade (a menu reopened while it
@@ -851,40 +907,84 @@ measurement, and frames add no DOM read.
 
 ### 5.10 The drive seam
 
-**Surface** (layout-owned types; the gesture layer declares a structurally identical port and
-imports no layout type):
+**Surface** (layout-owned types; `@freestylejs/ani-gesture` imports no layout type and declares no
+port: its recognizers report numbers, and the caller passes them to this surface):
 
 ```ts
 interface LayoutDriveVector { readonly x: number; readonly y: number }   // view-space CSS px (per s for velocities)
 type LayoutDriveState = 'held' | 'released' | 'cancelled' | 'invalidated'
+type LayoutDriveResult = 'ended' | 'interrupted' | 'invalidated' | 'disposed'
 interface LayoutDriveHandle {
   readonly state: LayoutDriveState
   readonly velocity: LayoutDriveVector        // drawn origin velocity at take (0 at rest)
   move(offset: LayoutDriveVector): void       // drawn origin = take point + offset
-  release(velocity?: LayoutDriveVector): void // hand back with this incoming velocity (default 0)
-  cancel(): void                              // hand back to the slot with zero velocity
+  release(velocity?: LayoutDriveVector): Promise<LayoutDriveResult> // hand back with this incoming velocity (default 0)
+  cancel(): Promise<LayoutDriveResult>        // hand back to the slot with zero velocity
 }
 interface LayoutDrive { take(element: HTMLElement): LayoutDriveHandle }
 ```
 
-**Responsibilities.** The gesture layer owns pointer capture, `pointerId`, `touch-action`, velocity
-estimation, conversion to view-space CSS px, keyboard operation and announcements, and maps
-`pointercancel`/`lostpointercapture` to `cancel()`. Layout owns every style it writes.
+**Completion.** `release()` and `cancel()` return one promise per handle. It resolves once with a
+`LayoutDriveResult` (the vocabulary of `LayoutReport` and core's `RunResult`) and never rejects:
+
+| Result | When |
+|---|---|
+| `'ended'` | The landing track settled at the element's layout, or landed at once (reduced motion `'jump'`, a reduced no-fit, an explicit zero-duration jump, or nothing to land: a zero velocity with the presented origin and size at A's within the hold tolerances and no descendant residual running, which restores the element in the `release()` task). |
+| `'interrupted'` | A later flush retargeted the landing, or a new `take()` caught it. |
+| `'invalidated'` | The hold ended without landing (an invalidating event of the table below: unsupported geometry, the kill switch, removal or unmount, `finish`, a handoff that made it a follower, a cap or an abort); the element is at its layout. |
+| `'disposed'` | The scope was disposed. |
+
+Repeated calls, and a call on a handle that is already terminal, return that same promise. A
+handle that `take` returned already `invalidated` (the kill switch) resolves `'invalidated'`.
+`LayoutDriveState` keeps describing the handle; the promise describes how the hold ended. The run
+that moved A is reported by the `flush()`/`update()` that moved it.
+
+**Commit before release.** When a gesture's end changes the layout (a detent, a reorder, a
+dismissal), the state commit that moves A comes first and the release second, in the same task: call
+`group.update(commit)` (or let the framework commit flush) without awaiting it, then
+`handle.release(v)`. The release then starts toward the new A with `v`. A `release()` or
+`cancel()` called while the scope's capture is open and not yet flushed starts toward the old A,
+and the flush then retargets it from its presented state; development builds warn
+`ANI_DEV_DRIVE_RELEASE_ORDER` once per handle.
+
+**Translate-only.** A hold poses only the held node's origin (and its descendants' common
+displacement `h`). It has no scale or size channel: a size the gesture changes is real CSS size,
+which the per-frame held read takes into the hold (below). A scaled hold would re-raster text
+mid-drag (§12) and is not provided.
+
+**Responsibilities.** The gesture side, `@freestylejs/ani-gesture` (its authority is
+`packages/gesture/ARCHITECTURE.md`; the React hooks are `@freestylejs/ani-react/gesture`), owns
+pointer tracking and capture, recognition and its slops, arbitration between gestures, the
+element's `touch-action` (written only where the author left it `auto`), the click after a drag,
+velocity estimation and the cancel and fail reasons. Keyboard is not a pointer gesture: the
+component owns key bindings and announcements in its own key handlers, the conversion to view-space
+CSS px, and the mapping of the recognizer's handlers to this surface (`take` at `onPress`, `move`
+with the translation, `release(velocity)` at `onEnd`, `cancel()` at `onCancel` or `onFail`). An
+application may drive this surface from its own pointer code. Layout owns every style it writes.
+
+**The lift reaches `move` before `release`.** For an active Pan or a held LongPress, an up
+sample at a new position reaches `onChange` before `onEnd`. The component can call
+`move(translation)` there before `release(velocity)`. An up sample at the last delivered
+position needs no extra `move`. If the up sample takes a pending Pan past its slop,
+the component gets the lift position in `onBegin` and can call `move` there. In each case
+`onEnd` repeats the last delivered geometry (gesture ARCHITECTURE G-3.2, "The lift").
 
 **State machine.**
 
 | From | Event | To / effect |
 |---|---|---|
-| — | `take(el)`: `el` registered in this scope, connected, same document, engine `'raf'`, not held, no held ancestor or descendant, supported geometry | `held`. Origin channels freeze at their presented value (the take point); size channels keep their track; `velocity` = analytic origin velocity at the take (catching a moving card has no jump) |
+| — | `take(el)`: `el` registered in this scope, connected, same document, engine `'raf'`, not held, no held ancestor or descendant, supported geometry | `held`. Origin channels freeze at their presented value (the take point); size channels keep their track, aimed at the take read's size target: a running track that ends at another size (an uncaptured resize of a moving node, §7.5) or the size of a kept pose timeline (§5.7) continues from the presented size at its current size rate toward that target, a timing motion over the time the replaced motion had left (its own duration when less than a frame is left), a spring by its own parameters, with no extra read; `velocity` = analytic origin velocity at the take (catching a moving card has no jump) |
 | — | `take` violating a precondition | throws `ANI_INVALID_OPTIONS`, no state change |
-| — | `take` while the runtime mode is `'snap'` | returns a handle already `invalidated` (diagnostic `runtime-disabled`); the gesture layer moves nothing through layout |
+| — | `take` of an exiting crossfade follower (§5.8) | throws `ANI_INVALID_OPTIONS` with diagnostic `drive-rejected` and development warning `ANI_DEV_DRIVE_FOLLOWER_TAKE`; the follower is inert and being removed, and its internal follower hold is not a drive hold |
+| — | `take` while the runtime mode is `'snap'` (checked after the preconditions above, before the engine check, so also on a `'waapi'` scope) | returns a handle already `invalidated` (diagnostic `runtime-disabled`); the gesture moves nothing through layout |
+| `released`/`cancelled` landing | `take(el)` again | the old landing settles at its current drawn box, the old handle becomes `invalidated` (its promise resolves `'interrupted'`), and a new hold starts from that box; only after every precondition and the current take geometry validate |
 | `held` | `move(o)` with finite `o` | origin target = take point + `o`; applied at the next frame |
 | `held` | `move`/`release` with a non-finite component | throws `ANI_INVALID_OPTIONS`, no state change |
-| `held` | `release(v)` | `released`; normally the next frame starts the origin track from the presented origin toward the current A with incoming `v`, first update `dt = 0`, under the effective motion and reduced-motion policy; an explicit zero-duration/zero-delay timing jump outside a clock frame applies immediately. Descendants keep their independent residuals and ride `h` (below); they are not finished merely because the origin reached A. |
+| `held` | `release(v)` | `released`; normally the next frame starts the origin track from the presented origin of the last painted frame toward the current A with incoming `v`, its time per §4.5 (continuing the last painted frame's time when the hold is painted, or from rest at the release instant when it is not), under the effective motion and reduced-motion policy, and a size continuation not aimed at the current size target is re-planned from the current size and rate as at take; an explicit zero-duration/zero-delay timing jump outside a clock frame applies immediately. Descendants keep their independent residuals and ride `h` (below); they are not finished merely because the origin reached A. |
 | `held` | `cancel()` | `cancelled`; as `release({ x: 0, y: 0 })` |
-| `held` | removal, `ownerDocument` change, `layoutKey` change, `dispose`, `finish`, kill switch, a failed support check of the held read, a `'failed'` abort | `invalidated`; the node follows that event's rule; reads stop |
-| terminal | `release`/`cancel` | no-op (idempotent) |
-| terminal | `move` | no-op, with a dev warning once per handle |
+| `held`, `released`/`cancelled` landing | removal, `ownerDocument` change, `layoutKey` change, `dispose`, `finish`, kill switch, a failed support check of the held read, a running CSS animation or transition on `translate`/`scale` in the held subtree or a participant ancestor (`unsupported-geometry`), a flush over `maxNodes` (`'capped'`), a `'failed'` abort | `invalidated`; the node follows that event's rule; reads stop; the completion promise resolves `'disposed'` for `dispose`, else `'invalidated'` |
+| terminal | `release`/`cancel` | no state change; returns the handle's completion promise |
+| terminal | `move` | no-op, with development warning `ANI_DEV_DRIVE_TERMINAL_MOVE` once per handle |
 
 - **Concurrency.** Distinct participants without an ancestor relation may be held at once
   (multi-touch). One element belongs to at most one live scope; `add` to a second scope throws.
@@ -902,7 +1002,22 @@ estimation, conversion to view-space CSS px, keyboard operation and announcement
   the pose it wrote last frame to get the presented layout box (§4.2), and solves the pose that puts
   the drawn origin at `H` through the parents' current maps, with the size channels' current values.
   This holds under any scroll, any animating parent scale, sticky and toolbar changes, with no events
-  and no classification.
+  and no classification. A `layoutKey` restore (§4.7) moves presented boxes outside a frame and is
+  not camera motion: a take of a node that a restore touched (on it or an ancestor) since the last
+  frame baselines from its own take read, and the next held read of every live hold in its
+  subtree takes no camera shift from it (a re-layout there is still taken in).
+- **Held read cost.** One rect per held element per frame. When that rect moved by more than
+  0.01 px since the last frame, the scope also reads the element's integer `offsetLeft`/`offsetTop`
+  (counted in `stats.layoutOffsets`) to tell its own re-layout from camera motion: a changed offset
+  is a re-layout, which re-runs the held support check (its computed-style reads counted in
+  `stats.styles`) and takes the new layout box and presented size into the hold. A presented size
+  differing from the hold's size by more than 0.5 px is taken in as a resize in place, at a frame
+  or a flush, through the whole map the last frame drew (the parents' maps included: the measured
+  size in proportion to the drawn box's), so a held node under a scaling parent keeps its
+  counter-projection.
+  `release()` and `cancel()` take the same read once before they plan the landing, so its B is the
+  origin of the last painted frame moved by camera motion only: a pose written since without a
+  frame (a flush, a resize in place in the same task) was never on screen (§4.5).
 - **Descendants ride one common displacement.** The held node owns one **inherited displacement**
   `h(t) = drawn origin(t) − rest origin(t)` (its origin as drawn minus the origin of its current A,
   both in current view space). `h` is a single function: the held point while held, and the held
@@ -922,18 +1037,32 @@ estimation, conversion to view-space CSS px, keyboard operation and announcement
   incoming velocity; descendants inherit it through `h` and their residuals receive none. The run
   ends when `h` and every residual have settled.
 - **A flush while held or landing** plans a descendant's residual from its measured `(B − h(t_k),
-  v − ḣ(t_k))`, with `h` and `ḣ` analytic at `t_k`, and keeps or retargets it by §5.7 on the
-  residual. A descendant whose own residual ends first is drawn at `A + h` until `h` settles.
-- **Bound.** During compositor-driven scrolling (wheel or trackpad while dragging) the held element
-  can trail by up to one frame of scroll. The error does not accumulate. Touch drags stop the
-  scroller's own fling, so they are unaffected.
+  v − ḣ(t_k))`, with `h`, `ḣ` and the descendant's drawn velocity `v` (its residual's plus `ḣ`,
+  not a product rule through the parent's presented map: its pose is solved to ride `h`) analytic
+  at `t_k`, and keeps or retargets it by §5.7 on the residual. A descendant whose own residual
+  ends first is drawn at `A + h` until `h` settles.
+- **Bounds.**
+  - *Compositor scroll.* During compositor-driven scrolling (wheel or trackpad while dragging) the
+    held element can trail by up to one frame of scroll. The error does not accumulate. Touch drags
+    stop the scroller's own fling, so they are unaffected.
+  - *Held re-layout origin (`HOLD_OFFSET_QUANTUM = 1` CSS px).* The re-layout test compares integer
+    layout offsets, so a fractional re-layout of a held node is read as camera motion up to the
+    offsets' rounding. After any re-layout while held, the drawn origin is within 1 CSS px of `H`
+    on each axis. The error is a one-off per re-layout and does not accumulate across frames or
+    re-layouts. Rows L-DRIVE-GESTURE and S4 assert this named bound (`dom.ts`); measured at DPR 1, 2
+    and 3 in Chromium and WebKit, the drawn error is at most 0.27 px. A parent-relative rect read
+    (the element's rect less its written pose and its `offsetParent`'s rect) is exact in a flat
+    parent, but it reads a scroll of any container between the element and its `offsetParent` as
+    layout (the S4 row measures the whole scroll misread), so making it camera-correct needs a read
+    of every such container per held re-layout; the integer offsets are scroll-independent and stay
+    (O7, 2.E).
 
 **Release and reduced motion.** The held phase is direct manipulation: `move` stays 1:1 under every
 reduced-motion policy, and a policy change while held never ends the hold. The policy applies at
 `release`/`cancel`: `'jump'` lands at A with no motion; `{ maxDuration }` clamps per §9.4;
 `'ignore'` plays the full motion. With the spring the landing is physical; with a curve the
 momentum term carries `v`. A release with no layout change springs back to the slot, so the gesture
-layer needs no animation code.
+needs no animation code.
 
 ## 6. Property ownership on one element
 
@@ -953,12 +1082,45 @@ position-only track is an `Element.animate()` effect on `translate` (§10).
 
 Presence and layout meet only inside the package: `createPresence` registers its element, its
 exiting phase, whether its record names `opacity`, and a release hold (`presence_link.ts`).
-Adapters see none of it.
+Adapters see none of it. The element is exiting from `exit()` until `enter()` or its unmount: an
+exit that ended (`'exited'`, `'timeout'`) while the element is still mounted is still leaving, so a
+flush that pairs it after a reduced-motion exit already ended makes it the pair's follower (§5.8),
+never a second live node with its id.
 
 **popLayout.** In the render where a child stops being present, `usePresence` measures its CSS box
 relative to its real containing block (the nearest ancestor that establishes one for absolute
 positioning, or the initial containing block). The commit lifts it to `position: absolute` at that
 box, before the flush, so siblings are measured without the gap and move from t = 0.
+
+### 6.1 Ownership between layout and an engine
+
+An engine is any code that writes styles of an element every frame (a follower, a channel-driven
+renderer). It shares an element with layout only by the split below, which restates the table of
+§6 for its author.
+
+- **Reserved from engines on a participant:** `translate`, `scale`, `border-radius` while `radius`
+  is on, `overflow-anchor` under the S2 fallback, the `inert` attribute on an exiting crossfade
+  follower, and `opacity` of a crossfade pair or of an element under presence. Reservation is not
+  write authority, which the table of §6 assigns per property: layout writes `opacity` for an
+  active crossfade. When presence animates `opacity`, §5.8 skips the crossfade and presence writes it.
+  The engine leaves these reserved properties to their assigned writers.
+- **Engine-owned:** `transform`, the `opacity` of an element that is neither under presence nor in a
+  crossfade pair, `filter`, `clip-path`, custom properties and every property the table of §6 does
+  not list. Layout never writes them.
+- **Composition is multiplicative.** CSS composes `translate · rotate · scale · transform` (§3.2), so
+  an engine's axis-aligned `transform` on a participant (translation and scale) is part of its inner
+  map `Qₙ` and sits inside layout's pose: the drawn map is `Mπ ∘ Pₙ ∘ Qₙ`. While it animates during
+  a run it is a visual layer that layout does not convert (§3.2). A rotation, skew or 3D component
+  snaps the subtree `'unsupported'` (§4.2), and a non-participant ancestor of a participant may only
+  translate.
+- **One measured diagnostic.** A write of a layout-owned property that is not Ani's, on a
+  participant with a live track, in a form layout cannot take in as the author's value, warns
+  `ANI_DEV_LAYOUT_OWNED_WRITE`, and so does a foreign change of the `inert` attribute of a follower
+  that layout holds (§7.6). A plain inline replacement of a declaration layout writes is the
+  author's replacement of §6 (taken in at the next flush or settle), not such a write.
+- **No bridge.** Layout has no call that hands an element to an engine or an engine to layout. Input
+  crosses the seam through `take`, `move`, `release` and `cancel` (§5.10); otherwise layout and an
+  engine meet on one element only through this split.
 
 ## 7. Public API
 
@@ -1014,6 +1176,7 @@ interface LayoutStats {
   readonly parents: number    // offsetParent reads of the viewport-fixed test (§5.8)
   readonly tracks: number     // running tracks
   readonly holds: number      // live holds
+  readonly lastMovers: number // visible movers the last flush planned (§9.1 `maxNodes` headroom)
 }
 
 interface LayoutGroup extends LayoutDrive {
@@ -1026,12 +1189,13 @@ interface LayoutGroup extends LayoutDrive {
   take(element: HTMLElement): LayoutDriveHandle        // §5.10
   finish(): void
   dispose(): void
+  readonly disposed: boolean                            // true once dispose() ran
   readonly stats: LayoutStats
 }
 
 function createLayoutGroup(options?: LayoutGroupOptions): LayoutGroup
 
-// the §5.1 rule, for adapters that merge their own layers
+// `@freestylejs/ani-layout/adapter` (below), for adapters that merge their own layers
 function mergeLayoutMotion(layers: readonly (LayoutMotion | undefined)[]): LayoutMotion  // kind explicit, defaults absent
 function sameLayoutMotion(a: LayoutMotion | undefined, b: LayoutMotion | undefined): boolean  // by effective value
 ```
@@ -1051,6 +1215,31 @@ function sameLayoutMotion(a: LayoutMotion | undefined, b: LayoutMotion | undefin
   flush, the participant is left out of planning (it jumps, unreported).
 - A scope is a namespace by itself, so the vanilla API has no `id`; the React `LayoutGroup`
   namespaces the ids of nested groups that share one scope.
+- `stats` counts production reads only. The development checks of §7.5 read outside these
+  counters, so a development build and a production build report the same `stats` for the same
+  scene.
+- **Entries.** The package has two entries. `@freestylejs/ani-layout` is the product API:
+  `createLayoutGroup`, `createPresence`, `layoutRuntime`, `viewTransition`, `shareElement`,
+  `retimeViewTransition`, the probes `supportsViewTransition` and `supportsLinearEasing`, and an
+  explicit list of types; nothing is re-exported by pattern (no `export type *`).
+  `@freestylejs/ani-layout/adapter` carries what a framework adapter needs and an application does
+  not: `mergeLayoutMotion`, `sameLayoutMotion`, `validateMotion`, `validateMotionLayers`,
+  `reconcilePresence`, `settlePresence` and `hasDOM`. A helper that no entry needs
+  (`isActiveViewTransition`, `reducedLayoutMotion`, `cssEasing`) is not exported.
+- **The surface is pinned.** The declaration snapshot of each entry is built from the packed
+  declarations by `scripts/surface.ts` and committed (`surface/layout.txt`,
+  `surface/layout-adapter.txt`). The release rule (the basis, the bump floor with its additive-union
+  case, removed entries and codes, the base and the changeset) is core `ARCHITECTURE.md` C-10.1 and
+  applies to these entries unchanged; this package states no rule of its own. The package
+  manifest has explicit `exports` and no `"./*"` pattern, and `ani-core` is a peer dependency.
+- **One version group.** `ani-core`, `ani-layout`, `ani-react`, `ani-vue`, `ani-svelte` and
+  `ani-solid` are released together under one version number, so the `/adapter` entries of
+  `ani-core` and `ani-layout` are stable only within one release of the group. `ani-gesture`
+  imports none of them and is versioned alone.
+- **Frameworks.** In v1 layout has one adapter, `@freestylejs/ani-react/layout`. Vue, Svelte and
+  Solid have no layout adapter and no layout entry: they use `createLayoutGroup` with `add`,
+  `set`, `update` and `take` from their lifecycle hooks, shown by one recipe and checked by one
+  smoke test each (phase E). An adapter for them is additive and is not part of v1.
 
 ### 7.2 Runtime and diagnostics
 
@@ -1076,6 +1265,8 @@ interface LayoutDiagnostic {
     readonly rectReads: number
     readonly styleReads: number
     readonly springSettleMs: number | null
+    readonly movers: number           // visible movers planned by this flush (0 outside a flush)
+    readonly maxNodes: number         // the scope's mover budget; headroom = maxNodes − movers
   }
   readonly error?: unknown
 }
@@ -1092,14 +1283,16 @@ const layoutRuntime: LayoutRuntime
 |---|---|---|
 | `capture-less-flush` | A flush ran with no capture (§4.4); one event per reported node, or one element-less event when none is reported | `snap` |
 | `capture-aged` | A flush consumed an aged capture, or a capture began inside a clock frame (§4.1, §4.4); one event per reported node, or one element-less event when none is reported | `snap` |
-| `measurement-unsupported` | An engine's measurement of a driven participant is invalid (the S1 fallback, §11.4): the subtree degrades as §4.4 | `snap` |
-| `unsupported-geometry` | The support check failed (§4.2) | `snap` |
+| `measurement-unsupported` | Reserved for the S1 fallback (§11.4): an engine whose measurement of a driven participant is invalid degrades that subtree as §4.4. The engine emits it on no supported engine | `snap` |
+| `unsupported-geometry` | The support check failed (§4.2); one event per participant it snaps | `snap` |
 | `handoff-scroll-active` | A handoff out of an active scroller (§5.8) | `enter` |
 | `spring-timeout` | A spring's settle exceeds 10 s (§5.3) | `snap` |
 | `participant-cap` / `mover-cap` | `maxParticipants` / `maxNodes` exceeded (§9.1) | `snap` |
 | `document-mismatch` | An adopted participant was unregistered (§4.6) | `finish` |
-| `runtime-disabled` | A flush's movers or a `take` met mode `'snap'` | `snap` |
+| `runtime-disabled` | A flush's movers or a `take` met mode `'snap'`: one event per mover (and per live mover at `setMode('snap')`), or the taken element | `snap` |
 | `focus-in-follower` | A crossfade was skipped for focus (§8) | `none` |
+| `drive-rejected` | `take` refused an exiting crossfade follower (§5.10); the call throws `ANI_INVALID_OPTIONS` | `none` |
+| `reduced-no-fit` | Under `{ maxDuration }` no residual or release path fits (§9.4): the node lands at A, a release keeps its handle `released` | `snap` |
 | `callback-error` | `onSnap` or a diagnostic listener threw (§9.2) | `none` |
 | `internal-error` | A flush or frame aborted (§9.2) | `abort` |
 
@@ -1108,13 +1301,13 @@ const layoutRuntime: LayoutRuntime
   `'disabled'`, and later movers snap `'disabled'`. `setMode('animate')` restores normal planning
   from the next flush. An app wires it to remote config. It is distinct from reduced motion.
 - **Cost.** None when nothing listens: payloads are built only for listeners. The stream works in
-  production; dev builds additionally log warnings.
+  production. Development builds additionally print the coded warnings of §7.5; production builds
+  print nothing to the console.
 - **Isolation.** Listeners run after the engine's state is consistent, each inside its own `try`. A
   throwing listener is reported as `callback-error` to the *other* listeners only, never back to
   itself and never recursively, and is rethrown asynchronously in dev.
 - `onSnap` keeps its API surface; its calls become isolated the same way (each inside its own
-  `try`, after the engine's state is consistent). Today's direct call is not isolated; the
-  isolation is a behaviour change of the safety phase (§9.2).
+  `try`, after the engine's state is consistent, §9.2).
 - The runtime is a module singleton of the installed package copy.
 
 ### 7.3 React — `@freestylejs/ani-react/layout`
@@ -1123,10 +1316,11 @@ const layoutRuntime: LayoutRuntime
 useLayout<E extends HTMLElement>(options?: LayoutOptions & { ref?: Ref<E> }): RefCallback<E>
 <LayoutGroup id? clock? motion? reducedMotion? threshold? maxNodes? maxParticipants? retain? onSnap? engine?>  // no DOM
 useLayoutGroup(): { update(fn: () => void): Promise<LayoutReport>; finish(): void }
+useLayoutTrigger(): void             // capture in render + flush in a layout effect, no participant
 useLayoutDrive(): LayoutDrive        // a dispatcher (below)
 <AnimatePresence initial? mode?: 'sync' | 'popLayout' | 'wait' custom? onExitComplete?>
 usePresence(motion, options?): { ref, style, isPresent, custom }
-usePresenceControl(options?): { isPresent, safeToRemove }
+usePresenceControl(options?: { maxExit?: number }): { isPresent, safeToRemove }   // §9.6, clock by its one-clock rule
 ```
 
 - A participant with no `LayoutGroup` joins an implicit root scope: one per `(clock, document)`
@@ -1135,20 +1329,42 @@ usePresenceControl(options?): { isPresent, safeToRemove }
 - The outermost `LayoutGroup` owns a scope. Nested groups join it: they namespace `layoutId`s
   (`id`) and supply `motion` layers; scope options (`clock`, `reducedMotion`, `threshold`,
   `maxNodes`, `maxParticipants`, `retain`, `onSnap`, `engine`) are read from the outermost group
-  only, and a nested group that sets one prints a development warning. A change of a scope option
-  recreates the scope (compared by value; `onSnap` is always the latest prop).
+  only, and a nested group that sets one warns `ANI_DEV_LAYOUT_NESTED_GROUP_OPTION` (once per
+  nested group). A change of a scope option
+  recreates the scope (compared by value; `onSnap` is always the latest prop): the old scope's
+  runs end at their layout, and the new scope's first flush has B = A, so that commit's own layout
+  change does not animate and nothing warns.
+- **Capture/flush ordering.** Each scope runs one phase machine (`flush_schedule.ts`): `idle`;
+  `mount-pending` (a core group was created holding registrations, at a mount or by a re-creation
+  that re-adds its participants; its capture is owed); `flush-queued` (a commit's layout effects
+  queued the scope's one flush for a microtask); `flushing`. A render captures the before-boxes,
+  except after a commit's layout effects and before its flush, where the open capture holds that
+  commit's before-boxes and the render's capture is taken right after that flush (K14). The rule,
+  at the one place a flush runs: **a flush never runs without the capture it owes**. A created
+  group's capture is taken immediately before its first flush, whatever queued that flush (an
+  `AnimatePresence` or a `useLayoutTrigger()` that commits before the first participant registers
+  included), after every ref of the commit is attached, so that flush has B = A for every
+  participant. `useLayoutGroup().update(fn)` runs a queued flush first, then captures, commits and
+  flushes by itself; nothing queued or owed survives it. A render that React abandons after a
+  commit's layout effects still leaves the capture it was owed open until the next flush.
 - A participant's `motion` is merged over its groups' `motion` by the kind-level rule of §5.1 (the
   same function as the vanilla scope).
 - **`useLayoutDrive()`** always returns a dispatcher. `take(el)` routes to the live scope that
   currently owns the registered element: the explicit group when it owns `el`, otherwise the
   implicit scope of `el.ownerDocument`. If no scope owns `el`, `take` throws
-  `ANI_INVALID_OPTIONS`. A gesture hook accepts the dispatcher as an option.
-- **Trigger contract.** A commit animates when it renders the group, an `AnimatePresence` or any
-  participant of the scope. If state lives in a component that renders none of them (memoized
-  children below), place the `LayoutGroup` inside that component, or wrap the change in
-  `useLayoutGroup().update(fn)`. A development-only `MutationObserver` warns once per scope when
-  the DOM around its participants changed with no capture. A commit whose capture aged gets
-  diagnostic `capture-aged`.
+  `ANI_INVALID_OPTIONS`. No gesture hook takes the dispatcher: `@freestylejs/ani-gesture` declares
+  no drive port (its G-1.1, decision D-G15), and the component maps the recognizer's handlers onto
+  `take`, `move`, `release` and `cancel` (§5.10, Responsibilities).
+- **Trigger contract.** A commit animates when it renders the group, an `AnimatePresence`, any
+  participant of the scope, or a component that calls `useLayoutTrigger()` under the scope. If state
+  lives in a component that renders none of them (memoized children below), call
+  `useLayoutTrigger()` in that component, place the `LayoutGroup` inside it, or wrap an imperative
+  change in `useLayoutGroup().update(fn)`. A layout change that no capture covered is reported by
+  the engine's development check `ANI_DEV_LAYOUT_UNCAPTURED` (§7.5), whose React remedy names
+  `useLayoutTrigger()` first. A commit whose capture aged gets diagnostic `capture-aged`.
+- **`useLayoutTrigger()`** touches its scope in render (the capture of §4.1) and queues the
+  scope's flush from a layout effect, exactly as a participant render does, without registering a
+  participant.
 - **Adapter mechanics.** A render of a participant, group or `AnimatePresence` calls `capture()` on
   its scope (only on a scope that exists), except while that scope's flush is queued: React 18 can
   start the next render in the commit's task, after the DOM changed, and that render's before-boxes
@@ -1173,7 +1389,7 @@ usePresenceControl(options?): { isPresent, safeToRemove }
 
 | Layer | Module | Owns |
 |---|---|---|
-| Core (pure) | `physics` | Spring closed forms, `settleTime`, `perceptual`, `decay`. |
+| Core (pure) | `physics` | Spring closed forms, `settleTime`, `perceptual`. |
 | Pure | `geometry.ts` | Boxes, axis maps, composition and inversion, pose from box, pose inversion of measured boxes. |
 | Pure | `motion.ts` | The motion union, the kind-level merge, validation, defaults, timing evaluation, the settle cap, the reduced-motion clamp and grid search. |
 | Pure | `plan.ts` | Per flush: who animates, the keep test, handoff, crossfade pairs, every snap reason, status precedence. |
@@ -1183,16 +1399,26 @@ usePresenceControl(options?): { isPresent, safeToRemove }
 | Shell | `runtime.ts` | `layoutRuntime`, the diagnostics stream and its isolation. |
 | Shell | `realize/raf.ts` | The one `Animatable`. |
 | Shell | `realize/waapi.ts` | The WAAPI engine's animations, sampled easing and its validation (§10). |
+| Pure | `measure.ts` | The support check, presented-layout-box recovery, the kept-track re-expression path and stale-flush reporting (§4.2, §4.4, §5.7). |
 | Shell | `presence_link.ts` | Package-internal presence registry (§6). |
-| Kept | `presence.ts`, `presence_state.ts`, `view_transition.ts`, `feature.ts`, `easing.ts` | Presence, View Transitions. |
+| Pure | `held_size.ts` | `HeldSize`: a held node's size channels (the presented size it adopts, its settle, snap and continuation along the release, §5.10) and `adoptPresented`, the one adoption of a presented box. |
+| Pure | `drawn_velocity.ts` | `originVelocity` (a drawn box velocity at an origin fraction) and `carriesDrawnVelocity` (which nodes carry their drawn velocity into their next track: the rule of §4.2 Velocity, §5.8 and §5.10). |
+| Pure | `drive_outcome.ts` | `DriveOutcome`: the resolve-once completion of one drive hold (§5.10). Every terminal site of the hold settles it, the first settle wins, and the promise is created by the first `release()`/`cancel()` (or terminal call). |
+| Pure | `fade_nesting.ts` | `enclosingFades`: the enclosing fade clock of each nested crossfade pair (§5.8 Nested pairs). |
+| Pure | `env.ts` | `DEV`, this package's build-time development flag: `true` from source and in the `development` export (`dist/dev`), `false` in the production build, so every development message and check folds away in this package's own bundle (§7.5). The React layout binding has its own (`packages/react/src/layout/env.ts`). |
+| Shell | `fault.ts` | The internal fault-injection seam of the transactional boundary (§9.2); inert in production, not exported. |
+| Shell (dev) | `dev/index.ts`, `dev/uncaptured.ts`, `dev/geometry.ts`, `dev/io.ts` | The development checks of §7.5: `UncapturedChangeCheck` (`uncaptured.ts`: observer, coverage, ledger subtraction, measured boxes), `GeometryChecks` (`geometry.ts`: ancestor transform, fixed descendant), their injected DOM access (`io.ts`) and `createLayoutDevChecks` (`index.ts`). The scope constructs them only when `DEV` and calls them from its capture and flush read phases. |
+| Kept | `presence.ts`, `presence_state.ts`, `view_transition.ts`, `feature.ts`, `easing.ts` | Presence (its exit watchdog, §9.6), View Transitions. |
+| Shell | `adapter.ts` | The `@freestylejs/ani-layout/adapter` entry (§7.1); no logic of its own. |
 
 The pure modules and `physics` import nothing from the DOM or the clock. Participant layout/computed-style
 reads and owned-style/attribute mutations go through `dom.ts`; `scope.ts` retains transaction order,
 read accounting, registry/connectivity and listener lifecycle. The isolated browser capability probes
 remain in `feature.ts` (§4). Only `realize/*` realizes tracks. The React adapter calls the
 public typed group API (including the post-mount `captureAdded` operation of §7.1),
-`layoutRuntime`, `mergeLayoutMotion`, `sameLayoutMotion` and the public motion validators.
-It has no hidden symbol protocol or fallback implementation.
+`layoutRuntime`, and `mergeLayoutMotion`, `sameLayoutMotion`, the motion validators and the
+presence helpers of `@freestylejs/ani-layout/adapter`. It has no hidden symbol protocol or
+fallback implementation.
 
 ```tsx
 // List reorder: mark the items, nothing else
@@ -1209,6 +1435,160 @@ function Toast({ toast }) {
 }
 ```
 
+### 7.5 Development checks and warnings
+
+**One channel.** Every development warning of `ani-layout` and `ani-react/layout` is printed by
+core's `devWarn(code, message, key)`: `[CODE] message <docs url>`, where the docs URL is the
+`errors.mdx` anchor of the code (cause, consequence, remedy). Package sources contain no other
+console call. A production build prints nothing: the calls are behind `DEV` and the checks below
+do not run. `devWarn` and `devKey` come from `@freestylejs/ani-core/adapter`.
+
+**One warning per (code, subject).** The key is `devKey(subject, code)`, where the subject is the
+element the warning concerns; for a condition about no single element it is the drive handle, the
+scope (with the `layoutId` for a duplicate id), the page, or the View Transition update callback,
+as the table states. A second
+subject with the same problem warns again; the first warning never masks a later one.
+
+| Code | Printed when | Subject |
+|---|---|---|
+| `ANI_DEV_LAYOUT_UNCAPTURED` | The uncaptured-change check (below) measured a participant whose layout box moved ≥ 1 px with no capture | participant |
+| `ANI_DEV_LAYOUT_OWNED_WRITE` | The owned-write check (§7.6) measured a foreign write of a reserved property (§6.1) on a participant with a live track that layout cannot take in as the author's (§6), or of the `inert` attribute of a follower layout holds | participant |
+| `ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM` | A non-participant ancestor has a non-translating transform (§4.2), recorded at `add` (evaluated in the next read phase) or at the first flush | participant |
+| `ANI_DEV_LAYOUT_FIXED_DESCENDANT` | A viewport-fixed descendant sits inside a participant (§4.6), recorded at `add` (evaluated in the next read phase) | participant |
+| `ANI_DEV_LAYOUT_IN_FRAME_CAPTURE` | `capture()` or `update()` ran inside a clock frame (§4.1) | scope |
+| `ANI_DEV_LAYOUT_STALE` | A flush reported `'stale'` nodes (§4.4) | scope |
+| `ANI_DEV_LAYOUT_UNSUPPORTED` | A participant snapped `'unsupported'` (§4.2, §9.1); the message names the cause | participant |
+| `ANI_DEV_LAYOUT_SPRING_TIMEOUT` | A spring's settle exceeds 10 s (§5.3) | participant |
+| `ANI_DEV_LAYOUT_MOVER_CAP` / `ANI_DEV_LAYOUT_PARTICIPANT_CAP` | A flush exceeded `maxNodes` / `maxParticipants` (§9.1) | scope |
+| `ANI_DEV_LAYOUT_MOVER_HEADROOM` | A flush planned ≥ 80 % of `maxNodes` visible movers (§9.1) | scope |
+| `ANI_DEV_LAYOUT_DUPLICATE_ID` | Two live participants share one `layoutId` (§5.8) | scope and `layoutId` |
+| `ANI_DEV_LAYOUT_PRESENCE_OPACITY` | A presence animates `opacity` on a `layoutId` participant, so the handoff has no crossfade (§5.8) | participant |
+| `ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER` | A crossfade was skipped for focus (§8) | follower |
+| `ANI_DEV_LAYOUT_REDUCED_NO_FIT` | Under `{ maxDuration }` no release or residual path fits (§9.4) | participant |
+| `ANI_DEV_LAYOUT_NESTED_GROUP_OPTION` | A nested React `LayoutGroup` sets a scope option (§7.3) | the nested group |
+| `ANI_DEV_DRIVE_FOLLOWER_TAKE` | `take` refused an exiting crossfade follower (§5.10) | element |
+| `ANI_DEV_DRIVE_TERMINAL_MOVE` | `move` on a terminal or invalidated handle (§5.10) | handle |
+| `ANI_DEV_DRIVE_HOLD_UNSUPPORTED` | A held element can no longer be drawn exactly, so its hold ends (§5.10) | element |
+| `ANI_DEV_DRIVE_RELEASE_ORDER` | `release()`/`cancel()` ran while the scope's capture was open and unflushed (§5.10) | handle |
+| `ANI_DEV_PRESENCE_NO_REGISTRANT` | A React `AnimatePresence` child left with no `usePresence` registrant, so it is released at once | the departing key's presence scope |
+| `ANI_DEV_VIEW_TRANSITION_NAME_LIMIT` | `viewTransition` met more shared ids than its name limit (32) | the page |
+| `ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE` | A View Transition's update callback took longer than 100 ms | update callback |
+
+`'culled'`, `'reduced'`, `'disabled'` and `'failed'` snaps print nothing, except that a reduced
+no-fit warns once (`ANI_DEV_LAYOUT_REDUCED_NO_FIT`). Diagnostics (§7.2) are unaffected by this
+channel: they work in production and are emitted whether or not a warning prints.
+
+**Uncaptured-change check.** In development the scope observes the parent of each participant
+(its `parentNode`, an element or a shadow root) with its subtree: child lists, text
+(`characterData`) and the `class`, `style` and `inert` attributes (an `inert` record is read by the
+owned-write check of §7.6 only; the uncaptured-change check below ignores it). Coverage is exact:
+- a change made before a capture (taken from the observer at the capture's read phase) is
+  uncovered;
+- a change made between a capture and its flush is covered (taken and dropped at the flush), and
+  so is a batch delivered while a capture is open;
+- a change after a flush with no capture open is uncovered.
+
+An uncovered batch first sets aside **Ani's own writes**. Every Ani style writer (core's style
+writer, behind every timeline, group, follower, presence and binding; layout's owned-style writes;
+layout's writes of the `inert` attribute, noted under the name `inert`; `view-transition-name`) notes
+`(element, property)` in core's development write ledger right after it writes; a `style` record is reduced to the longhands that changed, and the ledger's are
+subtracted. The ledger is keyed by element, not by writer (an unbind or restore write counts), and
+an entry is cleared once the observers have been delivered its record. If Ani-owned longhands that
+can change layout remain alone (a follower writing a sibling's `width`, a custom property), the
+participants under that parent are re-measured silently as their new baseline; paint-only ones
+(transforms, `opacity`, filters, shadows, colours, radii) need nothing.
+
+If anything authored remains, the check reads the transform-free layout box of each participant
+under a changed parent and compares it with its box at the last flush (or at the check's last
+measurement): its position is `offsetLeft`/`offsetTop` summed along the `offsetParent` chain (a
+sticky element contributes nothing, since its offset follows scrolling, not layout; the chain ends
+at a fixed element), its size `offsetWidth`/`offsetHeight`. It warns only for a participant that
+moved or resized by at least 1 CSS px, once per participant, and then takes that box as the
+baseline. A paint-only change, a custom property that feeds only paint, or a text that keeps its
+box is measured and never warns. Held elements and their subtrees are excluded: the hold owns
+their re-layout (§5.10); a participant measured after its hold ends takes its box as the baseline
+without warning. The check is the same for vanilla scopes and every adapter; the React remedy names
+`useLayoutTrigger()` first.
+
+Stated limits: a batch in which an author's change and an Ani write that can change layout (a
+follower's `width`) meet under one parent is attributed to the author; a `slot` attribute change
+is not observed; a change outside the participants' parents (above the group's container) is not
+observed, so a participant it moves is not reported.
+
+**Ancestor and fixed-descendant checks.** They are recorded at `add` and evaluated in the scope's
+next capture or flush read phase, where computed transforms resolve without forcing a layout; the
+ancestors are walked again at the participant's first flush. The walk covers a participant's
+non-participant ancestors up to the nearest participant (flat tree, memoised per pass) for a
+computed `transform`, `scale` or `rotate` other than a translation, and its subtree for a
+`position: fixed` descendant, and warns as the table states, once per participant.
+
+**Reads.** The development checks' reads are excluded from the §7 read counts and from `stats`:
+they run through the platform accessors taken when the module loads, never through the engine's
+counted reads, and only in read phases where layout is already clean, or in the observer's
+delivery of an uncovered batch. Production builds never construct the checks (`DEV` is false), so
+they observe and read nothing and production read counts stay exact.
+
+### 7.6 The owned-write check
+
+`ANI_DEV_LAYOUT_OWNED_WRITE` joins the catalogue of §7.5. It is printed once per participant when
+layout measures a foreign write: a change of a reserved property (§6.1) of a participant with a
+live track (running or held), by something that is not the property's active writer and not Ani,
+in a form layout cannot take in as the author's value. The subject is the participant. The claim is
+limited to what is measured: a foreign write that leaves no trace when layout looks is not reported,
+because nothing remains to measure.
+
+- **The author's replacement is not a foreign write.** Layout writes every declaration it owns
+  `!important`. A declaration layout writes that is now held with a plain priority, or removed, is
+  the author's inline replacement of §6 (a re-render of a `style` prop): layout takes it in at the
+  next flush or settle, the run keeps its frozen composition, and the drawn pose stays layout's, so
+  neither measurement reports it. What is reported is a change that keeps layout's priority (layout
+  would take it as its own and lose it at the settle), a foreign change of an opacity presence
+  animates, and a foreign change of a held follower's `inert`: none of them has an author path.
+  Stated limit: an engine that writes a reserved declaration plainly every frame is measured as the
+  same author replacement, frame after frame, and is not reported.
+- **The message states the measurement.** It names the changed declaration or attribute and what
+  its writer does next, nothing it did not measure: a declaration at layout's `!important` priority
+  (layout's next write replaces it, the settle restores the authored value), an opacity presence
+  animates (overwritten every frame of the enter or exit), a held follower's `inert` (the follower
+  cannot be focused or clicked while the attribute is present, and layout restores the authored attribute
+  when it releases ownership). The measurement is limited to the changed attribute.
+
+- **Two measurements, no guess.** (1) *Records.* The observer of §7.5 delivers `style` and
+  `inert` attribute records with old values. For each element and attribute, compare the first
+  record's `oldValue` with the current value. For `style`, compare the inline longhands, values and
+  priorities. For `inert`, compare presence and value (`null` means absent). A measured change to
+  a reserved property absent from the write ledger of §7.5 is a foreign write. Layout notes its own
+  `inert` writes in the ledger. (2) *Verification.* At capture and flush, verify each live
+  participant. On observer delivery, verify the live participants named by `style` or `inert`
+  records. Compare each reserved property **layout is the active writer of** (below) with its last
+  write, using the same inline or attribute comparison (an author's replacement, above, excepted). A difference is a foreign write even if
+  the ledger contains an Ani write to that property in the same batch.
+- **Covered records are evaluated first.** At each capture and flush read phase the check takes the
+  observer's pending records (`takeRecords()`), and it receives the records the observer delivers
+  between phases. Both measurements consume that batch before the uncaptured-change check of §7.5
+  drops it as covered by a capture, so a foreign write made between a capture and its flush is
+  reported at that flush, and an `inert` record needs no new capture to be seen.
+- **Cases.** A foreign `inert` removal on a held follower, with no capture after it, is reported
+  when the observer delivers its record, and by (2) at the next read phase if it was not delivered.
+  A covered `style` change followed by the flush of the same task is reported at that flush. A
+  batch where layout restores its last written value after a foreign write leaves no discrepancy and
+  does not warn. If the foreign write follows layout's write, measurement (2) warns when the differing
+  value remains. Ani's own writes, including an Ani write of presence-only `opacity`, are silent.
+  A re-render that leaves the declaration or attribute unchanged is silent even if it produces a record.
+- **Held elements are included.** A hold owns the drawn origin (§5.10), and a foreign write of a
+  reserved property is the same fault.
+- **Cost.** The check reads inline declarations and attributes only, never layout, and counts
+  nothing in `stats`. Production builds never construct it (`DEV` is false).
+- **Active writer and conditional reservations.** The active writer of `translate`, `scale`,
+  `border-radius`, `overflow-anchor`, `inert` and of the `opacity` of an active crossfade pair is
+  layout. Presence is the active writer when it animates `opacity` (§5.8, §6.1). A property is
+  reserved from its writer's first write of it to its restore (settle, reversal, unmount, dispose,
+  abort): `border-radius` only while `radius` is on, `overflow-anchor` only while the S2 fallback
+  writes it (§6), `inert` only on a follower layout holds. Measurement (2) applies to the
+  properties layout writes. Presence-only `opacity` is checked by measurement (1). If presence and
+  foreign code both write that opacity in a batch, the ledger cannot distinguish them, so that batch
+  does not support a warning for the property.
+
 ## 8. Accessibility contract
 
 - Layout never changes DOM order, never moves focus, and never owns `tabindex`, roles or ARIA. A
@@ -1218,12 +1598,15 @@ function Toast({ toast }) {
   duplicate interactive or accessible target exists during a shared crossfade. If focus is inside
   the follower (flat-tree containment of `document.activeElement`, through shadow roots) when the
   exit starts, the crossfade is skipped for that pair (the lead appears at A, the follower exits
-  under presence alone) and diagnostic `focus-in-follower` is emitted. Because the crossfade is
+  under presence alone), diagnostic `focus-in-follower` is emitted, and development builds warn
+  `ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER` once per follower. Because the crossfade is
   skipped, layout does not take `inert` ownership of that follower; focus stays until the author
   moves it. The author moves focus.
-- **Gestures.** The gesture layer must offer keyboard operation through the same port (take,
-  stepwise move, cancel, release), with announcements as component patterns. The held phase is
-  direct manipulation (§5.10).
+- **Gestures.** A dragged control must stay keyboard-operable through the same port (take, stepwise
+  move, cancel, release); key bindings and announcements are component patterns.
+  Keyboard is not a pointer gesture: the control's own `keydown` handler drives the port, and can
+  `cancel()` a recognizer whose drag is in progress (`@freestylejs/ani-gesture`, G-3.3). The held
+  phase is direct manipulation (§5.10).
 - **Reduced motion:** §9.4.
 
 ## 9. Safety
@@ -1234,7 +1617,8 @@ function Toast({ toast }) {
 |---|---|---|---|
 | No valid before-box (no capture, an aged capture, or a node without a valid B in a fresh capture) | flush; frame marker (§4.1) | §4.4 | `'stale'`; `capture-less-flush` / `capture-aged` |
 | Both boxes outside the viewport ± 10 % (the union of B and A) | plan | that node jumps, uncounted toward `maxNodes`; under a moving ancestor it is still counter-projected | `'culled'` (silent) |
-| Visible movers exceed `maxNodes` | plan | the whole flush snaps | status `'capped'`; `mover-cap` |
+| Visible movers exceed `maxNodes` | plan | the whole flush snaps (all-or-nothing: no partial animation) | status `'capped'`; `mover-cap` |
+| Visible movers reach 80 % of `maxNodes` | plan | animates normally | `stats.lastMovers` and diagnostics `metrics.movers`/`maxNodes` show the headroom; development warning `ANI_DEV_LAYOUT_MOVER_HEADROOM` |
 | Connected participants exceed `maxParticipants` | count, before any read | capture and flush read nothing; the whole flush snaps | status `'capped'`; `participant-cap` |
 | A map the engine does not own on a participant (box-changing rotation or skew, 3D, `zoom`) | support check (§4.2) | that subtree snaps to A | `'unsupported'`; `unsupported-geometry` |
 | Rotate, skew or a non-translation transform in computed values, an unparseable transform or authored value, a CSS transition or animation on `translate`/`scale` (§6), zero size, `display: contents`/`inline`, a size change beyond 50× | computed-value classifier on active nodes | that subtree snaps | `'unsupported'` |
@@ -1250,10 +1634,12 @@ function Toast({ toast }) {
 | A user callback throws (`onSnap`, a diagnostic listener) | isolation (§9.2) | ignored after the engine's state is consistent | `callback-error`; rethrown asynchronously in dev |
 | No DOM (SSR), first client commit | — | no-op; hydration never animates | — |
 
-Snapped nodes are listed in `report.snapped` and passed to `onSnap`. A development warning is
-printed once per scope for `'unsupported'`, `'capped'` and `'stale'` (actionable); `'culled'` and
-`'reduced'` are normal operation and stay silent. Reduced motion is read from the scope's clock at
-every flush.
+Snapped nodes are listed in `report.snapped` and passed to `onSnap`. `'unsupported'`, `'capped'`
+and `'stale'` are actionable and print their coded development warning once per subject (§7.5);
+`'culled'` and `'reduced'` are normal operation and stay silent, except that a reduced-motion
+release or residual that no path can fit warns once (`ANI_DEV_LAYOUT_REDUCED_NO_FIT`). Reduced
+motion is read from the scope's clock at every flush. The `maxNodes` default of 300 is a budget,
+not a measured product limit; the scale envelope is measured by the bench (§11.5).
 
 ### 9.2 Transactions
 
@@ -1295,6 +1681,85 @@ the pair's clamped timeline is the lead's: the follower and the participants cou
 through it draw at that track for the whole fade, so a per-participant clamp never moves a layer of
 the pair to a different timeline.
 
+### 9.5 Retention
+
+A scope keeps no participant, and so no element, past these points, including after an idle
+`layoutKey` restore (§4.7), whose mark for the next frame's take baseline (§5.10) ends with the
+participant (its registered descendants inherit it):
+
+| When | What the scope still holds of a participant that left |
+|---|---|
+| it leaves (`remove`, document mismatch) | the open capture and the participant tree only, for the flush that consumes the departure, which needs its scroll containers (§5.8). A support pass that holds it can never verify again (§4.1: the registry no longer yields it), so it is dropped at once, which changes no outcome. |
+| that flush ends | nothing. Its capture is consumed, the participant tree is rebuilt without it, and it is deleted from both capture-scratch slots and from the layer memo of a finished frame. |
+| the last participant leaves, or `dispose()` | nothing at all. Every scratch and cache is released, so a disposed group that the application still references keeps no element alive, even when it is disposed mid-run. |
+
+A `layoutId` lead that leaves keeps its last presented box, velocity, radius and scroll containers
+(not the element itself) for `retain` seconds (§5.8). Gate: browser `layout_soak` (Chromium).
+`ENGINE` runs 3 000 mount/unmount/reorder cycles on one group, then a departure at rest, the last
+departure, and a mid-run `dispose()`. `KEY_RESTORE` repeats a departure with the scope live, the
+last departure and `dispose()` of a group the application holds, each after an idle `layoutKey`
+change and, as the control, with the key unchanged; the unit tier `tests/release/retention_key.test.ts`
+runs the same public operations with forced collection against the production build. `REACT` runs 900 StrictMode commits through the adapter, then
+the last item leaving and the root unmounting. Both assert zero detached participant elements at
+each point (heap snapshot), unchanged DOM node and listener counts across the churn, and a heap
+plateau. At the end points (the last departure, and `dispose()` or the root unmounting) DOM nodes
+and the page's listeners return exactly, and the heap within 512 KiB, to warmed baselines: the
+scope empty and alive (development builds keep one per-scope scratch element until `dispose()`),
+and no scope at all. A mutant of each release step fails it, and so does a retention of heap, a
+node or a listener at either end point.
+
+### 9.6 Presence exit watchdog
+
+An exit that never ends (an endless loop in the exit record, a machine that stopped, a crossfade
+hold that is never released) must not keep its element mounted for ever, so a presence handle arms
+a watchdog at `exit()`.
+
+```ts
+interface PresenceOptions {
+  readonly clock?: AnimationClockInterface   // the exit's and the watchdog's clock; default by the one-clock rule
+  readonly reducedMotion?: ReducedMotionPolicy
+  readonly resolver?: Resolver<Record<string, number>>
+  readonly maxExit?: number                  // seconds; default: exit duration + 1, or 10 when endless; Infinity disables
+}
+```
+
+- **An accumulator on the clock.** The watchdog is one `Animatable` subscribed to the presence's
+  clock (the clock the one-clock rule below selects) only while it is armed. It adds each frame's `dt` in
+  seconds and fires when the sum reaches `maxExit`. It follows the clock's `timeScale`, stands still
+  with a paused clock and is driven by a manual clock's frames. Layout and its React binding use no
+  wall-clock timer (`setTimeout`) for it.
+- **Seconds.** `maxExit` is a finite number of seconds ≥ 0 or `Infinity`. Any other value throws
+  `ANI_INVALID_OPTIONS` when the handle (or `usePresence`, `usePresenceControl`) is created. The
+  default is the exit's duration plus 1 s, or 10 s when the exit has no finite duration; `Infinity`
+  arms nothing.
+- **Expiry.** When the sum reaches `maxExit` while the phase is still `'exiting'`, the handle
+  disposes its machine and the exit resolves `'timeout'` (phase `'exited'`), whether the exit was
+  still running or waiting for crossfade holds. A finished exit, `enter()`, `dispose()` and unmount
+  disarm it; a later `exit()` starts a fresh sum.
+- **No frames, no expiry.** A clock that delivers no frames advances neither the exit nor the
+  watchdog, and a hidden document suspends both together under the clock's lag rule.
+- **React.** `usePresenceControl({ maxExit })` (a registrant that has no presence handle, default
+  10 s) follows the same rule on the clock that the one-clock rule below selects.
+- **One clock.** A presence's exit and its watchdog run on one clock, selected by one rule: an
+  explicit `PresenceOptions.clock` wins; otherwise the clock of the enclosing `LayoutGroup`'s scope
+  where an enclosing scope is known; otherwise `defaultClock`. Vanilla `createPresence(element,
+  motion, options)` has no group association (a handle is not added to a group): its clock is
+  `options.clock`, else `defaultClock`, and a caller that wants a group's clock passes it. React
+  `usePresence(motion, options)` knows its enclosing `LayoutGroup`: `options.clock`, else that
+  group's clock, else `defaultClock` (also for `AnimatePresence` without a `LayoutGroup`).
+  `usePresenceControl({ maxExit })` (no element, no machine) uses the enclosing `LayoutGroup`'s
+  clock, else `defaultClock`, and at expiry reports its exit exactly as its `safeToRemove()` does.
+  In React, a new phase uses the outermost group's clock for that commit, including a clock change
+  committed with the start of an exit. A running exit keeps its selected clock for both motion and
+  watchdog until that exit ends. An explicitly clocked handle keeps its explicit clock.
+
+  | Case | Clock | No frames | Paused | `timeScale` 0.25, exit 0.2 s, `maxExit` 0.3 |
+  |---|---|---|---|---|
+  | explicit option inside a group | the explicit clock | no expiry | no expiry | ends `'exited'` (0.2 s of clock time < 0.3) |
+  | React, group only | the group's clock | no expiry | no expiry | ends `'exited'` |
+  | vanilla, no option | `defaultClock` | no expiry | no expiry | ends `'exited'` |
+  | element-less control, `maxExit` 0.04 | the group's clock, else `defaultClock` | no expiry | no expiry | reports at 0.04 s of clock time |
+
 ## 10. WAAPI engine (`engine: 'waapi'`)
 
 An explicit group option, for flat moves that must stay smooth while the main thread is blocked.
@@ -1303,15 +1768,22 @@ Same plan, realized with `Element.animate()` (`realize/waapi.ts`):
 - **Shape.** Top-level `layout: 'position'` participants only, with a timing motion, without
   `layoutAnchor`, `layoutId` or `radius: true`; an effective spring motion (on `add`/`set`, or the
   group's own `motion`), a nested participant, or `take` throws `ANI_INVALID_OPTIONS`, never
-  degrades. A nesting that appears later in the DOM snaps `'unsupported'`. There is no velocity
+  degrades; the one exception is `take` under the runtime kill switch, which returns a handle that
+  is already `invalidated` before the engine is checked (§5.10). A nesting that appears later in
+  the DOM snaps `'unsupported'`. There is no velocity
   term: a retarget starts from the presented box at rest.
 - **Realization.** Each track is one `translate` animation from its start pose to the authored
   translate, with the track's curve sampled into a CSS `linear()` easing (stops chosen so a move is
   drawn within 0.05 px), its delay and `fill: 'backwards'`. Without CSS `linear()` support the
-  element snaps `'unsupported'`. The animation is created in the flush and held at τ = 0, then
-  played from the next animation frame without a `startTime`: the first painted frame is τ = 0 in
-  every browser. It writes no inline style; settle, `finish`, `dispose`, removal, the kill switch,
-  an abort and reduced motion cancel the animation.
+  element snaps `'unsupported'`. The animation is created in the flush and held at τ = 0. In the
+  next animation frame (timestamp `ts`) it is started at `currentTime = min(max(0, ts − t₀),
+  1000/60)` ms and played, where `t₀` is `performance.now()` read when the flush plays its tracks
+  (`playTracks`, late in the flush). This is the §4.5 first-update rule on the document timeline,
+  which has no measured ordinary frame, so the bound is one 60 Hz frame. Its first painted frame
+  shows the time since `t₀`; a frame stamped at or before `t₀` (its vsync fell while the flush was
+  still running) starts at exactly 0. A block after the flush costs at most one frame of progress
+  in every browser (a pending `play()` would count the block as elapsed time in Gecko and WebKit). It writes no inline style; settle,
+  `finish`, `dispose`, removal, the kill switch, an abort and reduced motion cancel the animation.
 - **Measurement.** B is measured by the capture exactly as with `'raf'` (the rect includes the
   animation's current value). A track's elapsed time is its animation's `currentTime`.
 - **Time.** The animations run on the document timeline, not on the Ani clock: they do not follow
@@ -1319,14 +1791,16 @@ Same plan, realized with `Element.animate()` (`realize/waapi.ts`):
   the compositor may have drawn ahead of the main thread's value, so a retarget can step back by
   the frames the main thread missed.
 - **Gates.** (1) RAF-vs-WAAPI differential ≤ 0.5 px per frame (`waapi:W1`); (2) the first painted
-  frame after a 120 ms block ≤ 6 % (`waapi:W3`); (3) a Chromium trace shows compositor frames
-  drawing during a 120 ms block, where the RAF engine draws none (`pnpm test:waapi-trace`).
+  frame after a 120 ms block ≤ 6 % (`waapi:W3`); (3) the first frame starts at the time since the
+  flush, at most one frame (`waapi:W_ORIGIN`); (4) a Chromium trace shows compositor frames drawing
+  during a 120 ms block, where the RAF engine draws none (`pnpm test:waapi-trace`).
 
 ## 11. Acceptance
 
 A row passes only when every frame of a real browser run matches an oracle that shares no code with
 the solver or `physics`. Final rects and no-crash tests count for nothing. Every row of §11.2
-**fails on the 0.2.0 engine** for the defect it targets (or is new surface).
+fails on the engine that preceded its defect's fix (or is new surface), and that failure is shown
+once, failing-first, when the row lands.
 
 ### 11.1 Oracle and layers
 
@@ -1337,13 +1811,19 @@ the solver or `physics`. Final rects and no-crash tests count for nothing. Every
   with the change of those inner maps applied, which the test sets and knows.
 - **Pure layers:** property tests on `solve`, `plan`, `motion` and core `physics` (random trees to
   depth 5; every kind and bounce; within 1e-9 against the independent oracle).
-- **Browser layers:** deterministic tests on a manual clock in Chromium, Firefox and WebKit (0.5 px
-  per frame), plus real-clock tests (jank, read counts, frame cost).
+- **Browser layers:** deterministic tests on a manual clock (0.5 px per frame), plus real-clock
+  tests (jank, read counts, frame cost). Chromium and WebKit gate every change. Firefox runs
+  nightly: it gates the §11.4 S2 rows (the Firefox anchoring fallback, L-MEAS-14) and is advisory
+  for every other row. A local run without an installed Firefox records BLOCK, never a pass.
+- **Evidence tiers.** Deterministic tiers (pure and jsdom unit tests, which never certify geometry
+  or CSS; the browser harness on a manual clock; packed-artifact tests) block. Wall-clock tiers
+  (the bench cost gates of §11.5, production-mode proxies, device runs) advise and carry their
+  label; a proxy that bundles `src` with production defines says so.
 - **Coverage:** the pure modules count in the jsdom coverage of `pnpm test:ci`; the DOM engine
   (`scope.ts`, `dom.ts`, `runtime.ts`, `realize/*`) is covered by the V8 coverage of every Chromium
   case page, mapped to the sources and gated by `pnpm test:browser --coverage`.
 
-### 11.2 Rows (Chromium, Firefox, WebKit, manual clock)
+### 11.2 Rows (manual clock; Chromium and WebKit gate, Firefox per §11.1)
 
 | Row | Frame-level assertion |
 |---|---|
@@ -1353,6 +1833,7 @@ the solver or `physics`. Final rects and no-crash tests count for nothing. Every
 | E4 App Store | Card, image and title nested ids; no gap > 0.5 px in image coverage; title size pinned; close and reopen |
 | E5 Notifications | First frame equals the enter transform; siblings final at t = 0 under popLayout; exit ≈ 0.2 s; bottom edge ± 1 px under scaleX; five adds 80 ms apart |
 | Reduced 2D Gallery | 16 tiles grid ↔ list, plus a detail view with a shared id; on-screen radii within their authored ends every frame |
+| X-COMPOSE engine `transform` plus a layout move and resize on one element (`layout_ops:X_COMPOSE`) | The drawn box is layout's pose times the engine's map every frame (≤ 0.05 px); layout's writes are identical with and without the engine layer; layout never writes an engine-owned property (`layout_ops:ONE_WRITER`) |
 | L-MEAS-1 chat delete under anchoring (page and panel) | No visible message moves > 0.5 px at any frame |
 | L-MEAS-2 kanban: card moved, column auto-scrolls in the layout effect | All participants start at their presented boxes; land on A |
 | L-MEAS-3 accordion + instant `scrollIntoView` | Participants start where seen; non-participants follow the scroll; exact settle |
@@ -1373,15 +1854,20 @@ the solver or `physics`. Final rects and no-crash tests count for nothing. Every
 | L-SPRING-2 crossfade, radius and presence release on a spring lead | Coverage 1; fade, blend and release end at `t = D` |
 | L-SPRING-3 merge, validation, WAAPI rejection, settle cap | Union semantics; throws before any state change |
 | L-SPRING-4 reduced motion `{ maxDuration }` | Grid search property over the domain; never exceeds `maxDuration` |
-| L-DRIVE-1 take, move, reorder, release; snap-back; cancel | Pointer offset constant under reorder (≤ 0.5 px); `c′(0) = v` exactly; first release update `dt = 0` |
+| L-DRIVE-1 take, move, reorder, release; snap-back; cancel | Pointer offset constant under reorder (≤ 0.5 px); `c′(0) = v` exactly; the first release update advances by the time since its origin (the painted frame's `dt`); the release of a hold that is not painted (taken at rest, released before any frame drew it) advances by `startDelta` from the release instant; a hold taken from a node presented moving is painted at its take (§4.5) |
+| L-DRIVE-RELEASE-STEP a velocity-matched release (`v = (A − B)/D`, linear timing) at 60 and 120 Hz | The first frame after the release advances `v·dt` (± 0.1 px; `k = 0` makes the path linear, so `v·dt` is exact); a first update of 0 fails it |
 | L-DRIVE-2 catch a moving card | Analytic velocity; no jump; size keeps its track |
 | L-DRIVE-6 descendants: parent spring 0.5 s with a child timing 0.1 s, a `layout: 'size'` child, a child already moving at take; take, move, release | Every descendant drawn at residual + `h` (≤ 0.5 px every frame); child-to-parent geometry follows the residual only; release velocity counted once (descendant velocity = residual + `ḣ`) |
 | L-DRIVE-3 scroll while held, under a parent scaling 1 → 2 | Held element under `H` ≤ 0.5 px every frame |
-| L-DRIVE-4 state machine: stale calls, non-finite input, two scopes, ancestor holds, unmount, StrictMode replay, dispose mid-hold | Per §5.10 |
+| L-DRIVE-4 state machine: stale calls, non-finite input, two scopes, ancestor holds, unmount, StrictMode replay, dispose mid-hold, re-take during a landing, take of an exiting follower | Per §5.10; the completion promise resolves `'ended'`, `'interrupted'`, `'invalidated'` or `'disposed'` exactly as §5.10 states, the same promise on a repeated call, never rejects |
+| L-DRIVE-GESTURE a held element re-laid out every frame (size and fractional position) by the gesture | Held size follows the re-layout every frame; drawn origin within `HOLD_OFFSET_QUANTUM` (1 px) of `H` (§5.10); the hold stays `held`; lands on the restored layout box |
+| S4 a held element re-laid out by 0.37 px steps in a fractional parent, and an inner scroller (not its `offsetParent`) scrolled under a hold, at DPR 1, 2 and 3 | Drawn origin within `HOLD_OFFSET_QUANTUM` of `H` under the re-layouts; the inner scroll is a camera move (drawn origin at `H` within 0.01 px); reports the integer read's error and the parent-relative candidate's exactness and scroll misread |
+| L-DRIVE-ORDER release with an open, unflushed capture; `update(commit)` then `release(v)` | `ANI_DEV_DRIVE_RELEASE_ORDER` once per handle in the first; no warning and a landing at the new A in the second |
 | L-DRIVE-5 reduced motion on at take, toggled while held, three policies at release | Per §5.10 and §9.4 |
+| X-ENGINE one gesture through a layout drive and a core `follow` on the same `{ duration, bounce }` spring: moves before each frame, release mid-interval and just before a frame, 60/120 Hz (`layout_drive:X_ENGINE`) | Layout offset and follower value agree ≤ 0.5 px on every held and released frame (the follower continues from its value's time origin, core D9); no warnings |
 | L-OPS-1 kill switch mid-run and mid-P3-hold (crossfade/presence hold), explicit and implicit scopes | Per §7.2; the drive-hold kill switch is L-DRIVE-4 in P4 |
 | L-OPS-2 injected engine exceptions (measure, write, `animate`) | `'failed'`; styles byte-identical; no listener or subscription left |
-| L-OPS-2b injected user-callback exceptions (`onSnap`, diagnostic listener) | `callback-error`; engine state unchanged; styles byte-identical; asynchronous development rethrow |
+| L-OPS-2b (in case `L_OPS_2`, after the engine faults) injected user-callback exceptions (`onSnap`, diagnostic listener) | `callback-error`; engine state unchanged; styles byte-identical; asynchronous development rethrow |
 | L-KEY-1 recycled node with a `layoutKey` change under scroll | Fresh baseline, no interpolation |
 | L-DOC-1 cross-document `add`; adoption; React portal into an iframe | Throw; invalidation; per-document scope |
 | L-A11Y-1 reorder and hold with focus inside; crossfade follower | `activeElement` stable; follower `inert`; focus-in-follower rule |
@@ -1398,18 +1884,126 @@ track's velocity.
 
 ### 11.3 Fuzz and mutation
 
-**Model-based fuzzing.** A pure model of the scope's lifecycle generates seeded event sequences:
-capture, frame markers, flush, presented and unpresented scroll, browser layout change, detach and
-re-add, document change, `layoutKey` change, take, move, release, cancel, reduced-motion toggles,
-the kill switch, visibility changes and injected exceptions. Properties: no NaN; B equals the box
-of a capture read in the flush's rendering interval, or the node is reported snapped; no read after
-the first write in a batch; one writer per property; every listener, marker and subscription is
-released when idle; every handle reaches a terminal state; every report resolves; styles and
-`inert` restore byte-identically.
+**Seeded fuzz (`layout_ops:FUZZ`, browser).** A pure model of the scope's lifecycle generates
+seeded event sequences: capture, frame markers, flush, presented and unpresented scroll, browser
+layout change, detach and re-add, document change, `layoutKey` change, reduced-motion toggles, the
+kill switch, visibility changes and injected exceptions. Properties: no NaN; B equals the box of a
+capture read in the flush's rendering interval, or the node is reported snapped; no read after the
+first write in a batch; one writer per property; every listener, marker and subscription is
+released when idle; every presence handle reaches a terminal state; every report resolves; styles
+and `inert` restore byte-identically. The fuzz has no drive operations: holds are the sequence
+tier's (below).
+
+**The split (ruling R-C).** The seeded fuzz keeps the scope's lifecycle events (scroll, detach and
+re-add, document change, injected exceptions); the sequence tier owns the participant operations,
+the drive operations (`take`, `move`, `release`, `cancel`) among them, and the operations the fuzz
+never had (`strict`, `hidden`, `key` against holds and handoffs). A rule about a flush with a hold
+(§4.3's read-before-write, the one-writer rule of §9.2) is therefore pinned by the sequence rows
+(I4, I5, I7), not by FUZZ alone.
+
+**Model-based sequence testing (P2 2.A).** A reference model of the participant state product
+(registration, motion, hold, presence, identity, ancestry) decides which ops are enabled and repairs
+every generated sequence into a contract-obeying one (a capture before every layout commit, a flush
+before every frame; a held node's own resize stays bare, §5.10). The executors run on the manual
+clock against the real scope: jsdom with the rect model (logic, and a geometry pre-signal), and
+Chromium and WebKit on real layout (`layout_seq`, which certifies geometry).
+
+- *Op alphabet.* Commits `c.style` (paint-only, uncaptured), `c.class` (height), `c.resize`
+  (width in place), `c.move` (reorder), `c.centred` (move and resize); `c.bare` (ruling R-D: an
+  author's uncaptured width change of an unheld leaf, at rest or moving (a window resize during a
+  run), a contract miss for which the model
+  predicts exactly one `ANI_DEV_LAYOUT_UNCAPTURED`, §7.5, the first time per participant);
+  `capture` (an empty commit); frames `f60`, `f120` and `jank` (one 120 ms frame); `take`, `move`, `release(v)` with
+  `v` ∈ {0, (200, −100), (2000, 1000)} px/s, `cancel`; `enter`, `exit` (presence); `mount`,
+  `unmount` (a `layoutId` node, a retained handoff); `handoff` (presence exit of the lead and a new
+  lead, with a nested shared rider, in one commit); `strict` (the next React mount under
+  StrictMode); `scale` (a non-participant ancestor's `scale`, an unsupported map with its documented
+  degradation); `reduced`, `kill`, `hidden` (clock visibility) and `key` (`layoutKey`). Presented
+  and unpresented scroll, document change, detach and re-add, and injected exceptions stay in the
+  seeded fuzz above.
+- *Contexts and pair matrix.* Every ordered pair (a, b) of a context's alphabet runs at two offsets,
+  b in the same task as a and b mid-track (seven 60 Hz frames later), each after the model's
+  minimal prefix for a, then to idle (`c.bare`'s prefix is a gesture: under a live hold the held
+  node first resizes in place; with none, a hold with that resize runs and lands first). K1 flat siblings, timing motion (19 symbols: all commits
+  with `c.bare`, `capture`, three frames, four drive ops, `scale`, `reduced`, `kill`, `hidden`,
+  `key`); K2 a parent with riders (17: K1 without `scale` and `hidden`); K3 a shared `layoutId` pair with a nested
+  shared rider, spring motion (15: `c.style`, `c.resize`, `c.centred`, `capture`, `f60`, `jank`, four
+  drive ops, `exit`, `handoff`, `reduced`, `kill`, `key`); K4 presence and a retained handoff (14:
+  `c.style`, `c.class`, `c.move`, `capture`, `f60`, `f120`, `take`, `release`, `enter`, `exit`,
+  `mount`, `unmount`, `reduced`, `kill`); K5 React 19 with an `AnimatePresence` before the first
+  participant (16: `c.style`, `c.class`, `c.resize`, `c.move`, `f60`, `jank`, `take`, `move`,
+  `release`, `enter`, `exit`, `mount`, `unmount`, `strict`, `reduced`, `kill`); K6 a React 18.3
+  tree hydrated from its server markup (7: `c.class`, `c.resize`, `f60`, `take`, `move`,
+  `release`, `kill`), in the browser only (`layout_seq_r18`: vitest cannot load React 18 beside
+  React 19). The browser tier runs the geometric pairs (commits that change layout, frames, drive
+  ops, `exit`, `handoff`; not `c.bare`, which adds no geometry) of K1–K3 at the mid-track offset.
+- *Seeded sequences.* Seed `s` runs vanilla context `s mod 4` (0 K1, 1 K2, 2 K3, 3 K4; the
+  browser tier runs the same seeds in the same contexts), and K5 runs the seeds with `s mod 4 = 0`;
+  8–30 ops drawn from the model's enabled set, each seed twice (I9). `ANI_SEQUENCE_SEEDS` is 200 on
+  PR and main and 10,000 in the nightly job (decision P-RUNS); `ANI_SEQUENCE_SEED=n` replays one
+  seed. Every run has zero retries: a flaky row is a harness defect. A failure is shrunk by delta debugging (same invariant, same participant) and printed as a
+  paste-ready `row(ctx, ops)`.
+- *Invariants.* I1 shared-pair coverage `1 − (1 − α_lead)(1 − α_follower)` ≥ 0.99 with the
+  follower drawn at its lead's box (0.5 px); I2 the three frames after a re-plan (a commit from rest
+  or from a running track, a release, a handoff) follow an independent piecewise oracle seeded only
+  by the painted box, the release velocity or its own still-matching segment (a release no frame
+  drew starts from the take box without the unpainted offset; a reduced `'jump'` landing and a
+  held in-place resize adopted by its cancel or release read, like `c.bare`, are presented at once
+  at their CSS box; a reduced flush leaves held nodes and their riders at the held point), with the time origins
+  of §4.5 (a first update from rest capped at one ordinary frame, the clock's latest frame gap of
+  at most 50 ms), and an enter's first frame is its t = 0 through the presence resolver; I3 at most one
+  visible non-follower per `layoutId`; I4 no `capture-less-flush` or `capture-aged`, and (jsdom)
+  no flush reads layout (rect, offset or computed style) after its first write (§4.3); I5 at idle and
+  after dispose the CSSOM serialization of each element equals that of the author's declarations
+  alone (presence-animated declarations set aside); I6 handle states and `stats.holds` follow the
+  model (a hold handed off in its own task ends `invalidated` at that flush, a landing ends by its
+  oracle settle time); I7 the warnings and diagnostics are exactly those the model predicts, per op:
+  each diagnostic by code, subject and count (a definite prediction exactly once, a case the planner
+  decides at most once, anything else none), each warning by code and count (its subject is not in
+  its text): one `ANI_DEV_LAYOUT_UNCAPTURED` for a participant's first `c.bare`, one
+  `runtime-disabled` for a `take` under `kill` and for each live mover at `kill` and each mover
+  of a flush under it, one `unsupported-geometry` for each mover of a flush whose capture or read
+  saw the `scale`d root with one `ANI_DEV_LAYOUT_UNSUPPORTED` at an element's first; nothing stays
+  predicted once its op drained, and in jsdom I7b the uncaptured-change
+  check measures nothing for an Ani paint-only frame; I8 a held node is drawn at take point +
+  offset (1 px), at its presented size when no size track runs, a take of a node the oracle follows
+  returns its drawn origin velocity (the box rate plus the size rate at the origin fraction, §4.2,
+  §5.10; 2 px/s + 3 %), and every frame each rider of a held or landing parent is drawn at
+  `own(t) + h(t)` (0.5 px): `h` the parent's painted origin minus its current rest origin, `own`
+  the residual the oracle plans at the take from `(drawn − h, v − ḣ)` and at a flush while held or
+  landing from `(B − h, v − ḣ)` for every riding descendant except a running residual whose own A
+  did not move (§5.7 on the residual keeps it), so a moved `h`, the held parent's A or its running
+  size, re-plans a rider at rest too when its `(B − h)` is at least `threshold` from its A (below
+  it, it rides `h` at A), drawn about the current A,
+  or A for a rider with no track; a landing a flush retargets (its origin moved) re-plans from the
+  presented box with its drawn velocity, continuing the last painted frame's time (an undrawn one
+  keeps its track's origin); nested participants re-plan like any other, and a running nested node whose A did not move keeps
+  its own view-space track under an ancestor that re-plans (§5.7 path 1, H18-B), which the oracle
+  predicts as its own segment; a drawn velocity is the
+  analytic derivative of the oracle segment every painted frame since its plan has matched (a
+  rider's: its residual's plus ḣ), and a motion the oracle did not plan (a contract miss, a policy,
+  `layoutKey` or kill-switch change) is not predicted (the painted-frame finite difference was
+  measured and misses the tolerances: cp2_fix_J001_fd.log); I9 a seed replays to the same observation log.
+- *Findings.* A disagreement the model holds against the engine is recorded with its minimized row
+  (`sequence/findings.ts`, one `it.fails` row each) and recognized precisely, so the tiers stay a
+  gate for everything else; a finding that aborts or desynchronizes the run explains what follows
+  it in that run. The list is the open set; a fixed finding's row becomes an ordinary regression row
+  in `seq_rows.test.ts` and its entry leaves the list. A hang cannot be observed in-process: a watchdog
+  thread (`watchdog.ts`) turns it into a printed `HANG` row that ends the run. The model keeps no
+  engine-defect guards: every contract-obeying sequence is enabled.
 
 **Mutation tests**, each of which must fail a named row: consume an aged capture; skip the frame
 marker; use the predicted box instead of the measured one; drop the layout-size check; ignore
-`scrollend`; skip cleanup on abort; release with `dt ≠ 0`; merge motion field by field.
+`scrollend`; skip cleanup on abort; a track's first update advances by 0 regardless of its origin
+(a release of a drawn hold, a from-rest track; L-DRIVE-1 and the frame-continuity rows);
+merge motion field by field. In addition, a semantic mutant of each of the fixes L1–L8 of the
+production-grade evaluation (for L4, L5 and L7, of the development check that replaced them) must
+fail at least one generated property of the sequence tier; a substitute for L4, L5 or L7 counts only
+if it first fails the false-positive corpus row of its original defect (ruling R-B). L4's warning
+now rests on the measured comparison alone, whose mutant is L7b: it fails the L4 corpus row and the
+tier, so L4 is killed through it. A classification-only L4 substitute (L4a) leaves that row green,
+so under R-B it is no substitute and no evidence either way. Script, patches
+and table: `.trace/ani_production_grade/p2a_mutation_gate.py`, `mutants/`, `p2a_mutation_gate.json`.
 
 ### 11.4 Spikes and their shipped fallbacks
 
@@ -1418,10 +2012,11 @@ marker; use the predicted box instead of the measured one; drop the layout-size 
 | S1 measurement | (a) A capture of a driven node equals its presented box (0.01 px), WAAPI-driven boxes included. (b) The support check (§4.2) has no false positive at DPR 1, 2 and 3, fractional parent and child sizes (50.49 px parent, 1000 px child), total scales 0.1, 1 and 10, and pinch zoom; a degenerate-axis leaf (a 1 px rule, a 0.5 px hairline) under an unowned `zoom: 2` wrapper is detected through its exact computed size; a chain of participants each with a sub-resolution skew (201 px squares, `skewX` of 0.0048 per level, 3 and 1,999 levels) is detected at the first participant whose box the composed skew changes by its measurement interval, never inherited. (c) The aging frequency in the showcase rows, React 18.3 and 19 | (a) On that engine a driven participant's measurement is invalid: its subtree degrades as §4.4 (`'stale'`, `measurement-unsupported`) and a shared handoff involving it becomes a presence enter; an analytic box never substitutes for B. (b) Widen `|W − O|` to the measured rounding bound. (c) Change the adapter docs and the row |
 | S2 anchoring | The correction is applied before the flush's first rect read. Layout's writes never move a scroll offset, and a driven node is never the anchor. Measured: Chromium never re-anchors on a transform (it treats a pose change of the anchor as a suppression trigger); WebKit has no CSS anchoring; **Firefox counts the anchor node's transform**, so a pose write re-anchors (120 px at t = 0, drifting on every frame) | **Normative fallback, Firefox:** on an engine where the probe below shows that a transform moves the anchor, each driven participant, scroll containers included, gets `overflow-anchor: none` as an owned declaration, in the same mutation as its first pose write, restored byte for byte at settle (§6); the WAAPI engine carries it in both keyframes of the node's animation. **Probe:** once per document, at the start of the first flush that will write a pose (either engine) and before its first rect read, on a fixed, hidden 10 × 10 scroll container with no scrollbar (`scrollbar-width: none`, so classic scrollbars cannot empty its scrollport), `scrollTop` 10 and one child: one `translate` write, a 1 px reflow of the container, one `scrollTop` read. It is removed in the same task and counted in `stats.probes` |
 | S3 React | Every L-MEAS-5 sequence in 18.3 and 19 gives a fresh capture or a reported aged one | None needed: aging is the conservative path |
-| S4 held read | A per-frame rect read before writes is exact and costs ≤ 0.1 ms per held element | None needed: an inexact read only adds the bound of §5.10 |
+| S4 held read | A per-frame rect read before writes is exact and costs ≤ 0.1 ms per held element | None needed for the rect. The re-layout test's integer offsets add the named `HOLD_OFFSET_QUANTUM` bound of §5.10 |
 | S5 `scrollend` | Fires after momentum and smooth scroll | §5.8's conservative rule |
 
-Each spike's outcome is recorded in the evidence trace.
+Each spike's outcome is recorded with the checkpoint judgment that accepted it, and is reproduced
+by its rows.
 
 ### 11.5 Bench harness and cost gates (D5)
 
@@ -1453,12 +2048,20 @@ Cost gates, measured by the harness:
 - Held frame: the **incremental** held cost is ≤ 0.1 ms per held element at 1 and 10 held:
   `(p95(held frame) − p95(no-hold frame)) / held count`. The absolute total-frame G8 gate is unchanged.
 - Read counts are exact: a commit reads ≤ 2N rects and 2N layout-size pairs, plus the computed
-  values of §4.1 and §4.3; steady frames read zero; `stats` counts every read.
+  values of §4.1 and §4.3; steady frames read zero; `stats` counts every production read (the
+  development checks of §7.5 are outside the counts). Gate (Tier 0, production build, Chromium and
+  WebKit, every change): browser `tier0:N30`, `N300` and `N2000` assert the exact floor, counted
+  at the DOM API and by `stats` alike, and that a steady frame reads nothing and rewrites no
+  unchanged declaration; `tier0:REACT_COMMIT` holds a React layout commit to two layouts and two
+  style recalculations (Chromium).
 
 **Certification instrument (D9, 2026-10-28).** The cost gates are decided on one pinned
 environment, and every bench report records its fingerprint. The original P0/P1 instrument
 (Ubuntu 24.04.5, Xeon @ 2.80 GHz, 4 vCPU) is no longer reachable from the execution environment;
-its cost reports are historical and advisory. The P5 instrument is:
+its cost reports are historical and advisory. The P5 instrument is the table below. Its host has
+since been updated past the pinned OS (macOS 27.2), so no reachable environment matches the
+fingerprint: every cost report made now is advisory until the instrument is re-pinned, and the
+relative merge-base-versus-head cost gate decides regressions instead. The pinned values were:
 
 | Item | Pinned value |
 |---|---|
@@ -1511,14 +2114,17 @@ certification reason. The report
 lists every per-run statistic, the medians, `g` and the fingerprint, so an independent runner on the
 pinned environment reaches the same pass/fail with no parameter left to choose.
 
-### 11.6 The iOS-grade scene set (P5)
+### 11.6 The iOS-grade scene set (the v4 plan's P5)
 
 Each scene reproduces a native iOS interaction with the public API only (vanilla scope, and the
 React adapter where marked R). A scene is a scripted sequence on the manual clock, with optional
 interruptions at fixed frames. Its real-clock twin replays the same script on the real clock for
 cost.
 
-| Scene | iOS reference | Sequence | Needs |
+The phase labels here (the heading, the "Needs" column) and in §11.2's L-OPS-1 and L-DRIVE-4 rows
+(P3, P4) are the v4 plan's (2026-10), not later programs' phases.
+
+| Scene | iOS reference | Sequence | Needs (v4 plan phase) |
 |---|---|---|---|
 | S-CARD | App Store Today card | A card expands to a full-screen sheet (shared `layoutId`, radius 20 → 0, nested title and image), collapses; reversed at 40% of the flight | P2 |
 | S-PHOTO | Photos grid to detail | A thumbnail opens to the aspect-fit detail (aspect change, nested image counter-scale), back while scrolled 1.5 viewports, in a grid of 300 | P2 |
@@ -1538,7 +2144,7 @@ advisory.
 | Metric | Gate |
 |---|---|
 | Oracle error: drawn rect against the §11.1 oracle | ≤ 0.05 px on every edge |
-| First-frame continuity: the first frame after each change against the last presented frame | ≤ 0.05 px (≤ 0.5 px for an aged capture in a React time slice) |
+| First-frame continuity: the track at its origin (`c(t₀)`) against the last presented frame, and the first frame after each change against the oracle at the time since its origin (§4.5) | ≤ 0.05 px (≤ 0.5 px for an aged capture in a React time slice) |
 | Velocity continuity: at each retarget, the presented edge velocity after against before | ≤ 1% of the larger speed + 1 px/s |
 | Spring fidelity: the drawn edge against the independent spring oracle of §11.1 | ≤ 0.05 px |
 | Settle exactness: after settle, the rect against the layout box, and the pose | ≤ 0.01 px; no pose declaration left |
@@ -1551,8 +2157,12 @@ advisory.
 **Iterations.** The harness writes one report per run: the fingerprint, every metric per scene
 and engine, and pass/fail. An iteration is a run, then a fix for every failing metric (engine,
 never the gate), then a re-run. `bench/layout/ITERATIONS.md` logs each iteration: the failing
-metrics, the root cause, the fix commit and the re-run's report. P5 closes when one report on the
-pinned environment passes every scene in both engines.
+metrics, the root cause and the fix commit. Reports are run artifacts, not repository files: a
+claim of qualification rests on a report reproduced from a commit, never on a stored file. The v4
+plan closed P5 when one report on the pinned environment passed every scene in both engines. That
+condition cannot be met now: no reachable environment matches the pinned fingerprint (§11.5,
+"Certification instrument", D9), so every cost report is advisory until the instrument is
+re-pinned, and no pinned-environment pass is claimed.
 
 ## 12. Accepted risks and documented platform bounds
 
@@ -1573,6 +2183,9 @@ pinned environment passes every scene in both engines.
 - **Compositor lag.** During asynchronous scrolling the main thread can trail the screen by up to
   one frame. It is uniform inside the scrolled layer (no visible effect); across layers it is
   handled by §5.8 for handoffs and bounded per frame for held elements (§5.10).
+- **Held fractional re-layout.** A held node re-laid out by a fraction of a pixel is drawn within
+  `HOLD_OFFSET_QUANTUM` (1 CSS px) of its held point, once per re-layout, without accumulation
+  (§5.10).
 - **Fixed descendants of posed participants** are re-contained (§4.6).
 - **Captures from third-party rendering callbacks** are outside the contract (§4.1).
 - **Aged captures** do not animate undriven participants; this is reported, and the fix is
@@ -1586,8 +2199,8 @@ pinned environment passes every scene in both engines.
   ahead of it. It does not follow the Ani clock's time scale.
 - Render-phase reads bend React's purity norm (reads only) and can force a layout during render when
   the DOM is dirty.
-- A state change that renders no participant, group or `AnimatePresence` does not animate
-  (documented, development warning).
+- A state change that renders no participant, group, `AnimatePresence` or `useLayoutTrigger()`
+  does not animate (documented; development warning `ANI_DEV_LAYOUT_UNCAPTURED` when a box moved).
 - The timing kind's velocity term is a continuity device, not spring physics; the spring kind is.
 - Text under scale re-rasterizes and can look soft mid-flight.
 - An authored `translate`/`scale` change during a run applies after settle (one jump at the settle,

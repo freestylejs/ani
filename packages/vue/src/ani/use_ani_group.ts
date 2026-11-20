@@ -1,9 +1,5 @@
-import {
-    createAniError,
-    DEV,
-    type Groupable,
-    type RafGroup,
-} from '@freestylejs/ani-core'
+import type { Groupable, RafGroup } from '@freestylejs/ani-core'
+import { createAniError, DEV } from '@freestylejs/ani-core/adapter'
 import {
     type ComputedRef,
     computed,
@@ -45,12 +41,19 @@ export function useAniGroup<G extends Groupable>(
     const binders = new Map<number, ElementBinder>()
 
     const refAt = (index: number) => {
-        if (!Number.isInteger(index) || index < 0 || index > MAX_INDEX) {
+        // errors.mdx: a wrong type is a TypeError, a number out of range a
+        // RangeError (as core `bindAt`)
+        if (
+            typeof index !== 'number' ||
+            !Number.isInteger(index) ||
+            index < 0 ||
+            index > MAX_INDEX
+        ) {
             throw createAniError(
-                TypeError,
+                typeof index === 'number' ? RangeError : TypeError,
                 'ANI_INVALID_OPTIONS',
                 DEV
-                    ? `[useAniGroup] \`index\` must be a non-negative integer, received ${index}.`
+                    ? `[useAniGroup] \`index\` must be a non-negative integer, received ${String(index)}.`
                     : ''
             )
         }

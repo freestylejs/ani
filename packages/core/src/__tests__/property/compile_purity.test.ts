@@ -4,7 +4,7 @@ import { ManualClock } from '~/ani/core/__tests__/manual_clock'
 import { rafTimeline } from '~/ani/raf/timeline'
 import { compileToKeyframes } from '~/ani/waapi/compiler'
 import { caseMessage, generateTree, mulberry32 } from './gen'
-import { snapshot, sortedPlan } from './helpers'
+import { announceSeeds, propertyRuns, snapshot, sortedPlan } from './helpers'
 
 /**
  * P5: compile purity. `compileToKeyframes` is a pure read of the plan: two
@@ -13,12 +13,13 @@ import { snapshot, sortedPlan } from './helpers'
  * live RAF run that shares the tree (and therefore the timing instances).
  */
 
-const CASES = 200
+const CASES = propertyRuns(200)
 const BASE_SEED = 0xa45001
+announceSeeds('compile_purity', BASE_SEED, CASES)
 const FRAME = 1 / 60
 
 describe('P5: compile purity', () => {
-    it('recompiles identically and leaves shared live runs untouched (200 trees)', () => {
+    it('recompiles identically and leaves shared live runs untouched', () => {
         for (let i = 0; i < CASES; i++) {
             const seed = BASE_SEED + i
             const rng = mulberry32(seed)

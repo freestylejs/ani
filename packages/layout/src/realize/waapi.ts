@@ -1,12 +1,19 @@
 /**
  * The WAAPI realizer (§10): one `translate` animation per depth-0
  * `'position'` track, created in the flush and played from the next animation
- * frame without a `startTime`, so its first painted frame is τ = 0 and it runs
- * on the compositor. The only module that calls `Element.animate`.
+ * frame at the time since its origin (§4.5), at most one frame, so it runs on
+ * the compositor on the same time origin as the RAF engine. The only module
+ * that calls `Element.animate`.
  */
 
 import { layoutFault } from '../fault'
 import type { Curve } from '../motion'
+
+/**
+ * The most a first frame advances (ms): one 60 Hz frame. The animations run
+ * on the document timeline, which has no measured ordinary frame (§10).
+ */
+const FIRST_FRAME_MS = 1000 / 60
 
 /** Largest drawn error of the sampled easing, px. */
 const EASING_TOLERANCE = 0.05
@@ -27,6 +34,11 @@ export interface WaapiTrack {
      * animation, its delay included (`fill: 'backwards'`).
      */
     readonly noAnchor: boolean
+    /**
+     * The track's time origin (§4.5): the instant, in the window's
+     * `performance.now()` domain, at which its start state was true.
+     */
+    readonly origin: number
 }
 
 function format(n: number): string {
@@ -86,13 +98,18 @@ export function play(
         // the delay holds the start; at the end the layout box is A
         fill: 'backwards',
     })
-    // held at τ = 0 until the next animation frame: a pending play would
-    // count a main-thread block after the flush as elapsed time in Gecko and
-    // WebKit; started from a frame, every browser starts it at that frame
+    // held at τ = 0 until the next animation frame, then started there at
+    // the time since its origin, at most one frame: a pending play would count
+    // a main-thread block after the flush as elapsed time in Gecko and WebKit
     animation.pause()
-    requestAnimationFrame(() => {
-        if (animation.playState === 'paused' && animation.currentTime === 0)
-            animation.play()
+    requestAnimationFrame((timestamp) => {
+        if (animation.playState !== 'paused' || animation.currentTime !== 0)
+            return
+        animation.currentTime = Math.min(
+            Math.max(0, timestamp - track.origin),
+            FIRST_FRAME_MS
+        )
+        animation.play()
     })
     animation.finished.then(onEnd, () => undefined)
     return animation

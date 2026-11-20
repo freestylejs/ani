@@ -22,7 +22,7 @@ A key feature of this API is its **end-to-end type safety**. The entire animatio
 
 ### Example
 
-```typescript
+```typescript live
 import * as a from "@freestylejs/ani-core";
 
 // 1. Define the animation structure.
@@ -60,10 +60,12 @@ The `rafTimeline.play()` method accepts a configuration object that allows you t
 -   `keyframes`: An array of `to` values that override the ones defined in the `ani` nodes. The number of keyframes must match the number of `ani` nodes (a `delay()` counts as one). Entries address the nodes **as written in the tree**, ordered by start time: the child of a `loop` is one entry, whatever the loop count, and it applies to every iteration.
 -   `durations`: An array of `duration` values (in seconds) that override the original durations. The timeline `duration` reflects them; `reset()` restores the base duration.
 -   `repeat`: The number of additional runs. Use `Infinity` for an endless loop. Frame overshoot carries into the next run (no drift).
--   `delay`: An initial delay in **seconds** before the animation starts (finite and `>= 0`, otherwise `play()` throws a `RangeError`). It equals a `delay` node of the same length in front of the tree.
+-   `delay`: An initial delay in **seconds** before the animation starts (finite and `>= 0`: a number out of range makes `play()` throw a `RangeError`, a value that is not a number a `TypeError`). It equals a `delay` node of the same length in front of the tree.
 -   `velocity`: Initial per-property velocity (units per second) that seeds dynamic springs.
 
-```typescript
+```typescript live
+import * as a from '@freestylejs/ani-core'
+
 // 1. Define the structure. G is inferred as { y: number }.
 const recoverAnimation = a.sequence([
   a.ani({ to: { y: -15 }, duration: 0.3 }), // Overshoot stage
@@ -95,17 +97,19 @@ myTimeline.play({
 -   `value` is a frozen snapshot (or `null`); `velocity` is the per-property velocity (zeros unless `PLAYING`, `null` before the first advanced frame).
 -   `play()` takes the config only (`interrupt` is a config key; the style mapping is `bind(target, { resolver })`). An extra argument throws a `TypeError` before anything changes.
 -   The clock runs each frame in phases. `update` only computes; bound styles are written and `onUpdate` callbacks run in the **commit** phase, after every timeline on the clock has computed. A frame notifies **once**: the frame a run ends notifies once with `ENDED` and the final value, and a frame that wraps a repeat notifies once with the post-wrap value. `play()`, `seek()` and `reset()` still notify synchronously.
--   `bind(target, [{ resolver }])` writes the value to `target.style` (via `createStyleSheet`; `resolver` maps the animated values to style declarations) before the listeners of the same notification run, and only the declarations that changed since that binding's previous write. A timeline that already has a value writes it immediately. An invalid `target` (not an element or an object with a `style` object) throws a `TypeError` synchronously. The returned function unbinds (idempotent, styles are kept). Positional (array) values cannot be styled: the first write reports a `TypeError` asynchronously and drops the binding. A failing write is isolated per binding and reported asynchronously.
+-   `bind(target, [{ resolver }])` writes the value to `target.style` (via `createStyleSheet` of `@freestylejs/ani-core/adapter`; `resolver` maps the animated values to style declarations) before the listeners of the same notification run, and only the declarations that changed since that binding's previous write. A timeline that already has a value writes it immediately. An invalid `target` (not an element or an object with a `style` object) throws a `TypeError` synchronously. The returned function unbinds (idempotent, styles are kept). Positional (array) values cannot be styled: the first write reports a `TypeError` asynchronously and drops the binding. A failing write is isolated per binding and reported asynchronously.
 -   All `onUpdate` callbacks of one notification receive the **same** `state` object (read-only). Errors thrown by callbacks are rethrown asynchronously and do not affect other callbacks.
--   Same-property overlap: the most recently started segment produces the value (ties: later declaration); each segment's `from` is the value at its start.
+-   Same-property overlap: the most recently started segment produces the value; segments that start at one instant are ordered by declaration, and the later one wins. Times within 1e-9 s of each other are **one instant**: sums taken in different orders (a loop's `i * period`, a sequence's durations added one by one) leave the same instant a few ulps apart, and the plan stores one value per instant. A zero-length segment applies at its start time, so a time sampled at that instant shows its value. Each segment's `from` is the value at its start. `rafTimeline` and `waapiTimeline` follow the same rule.
 -   Per-frame cost depends on the number of animated properties, not on the number of segments.
 
 #### Progress-linked time
 
 `drive(progress, config)` makes the time follow an external progress value (scroll position, a scrubbed gesture) instead of the clock. It starts a run from `config.from` (`keyframes` and `durations` are honored; `repeat`, `delay` and `velocity` are ignored) and replaces the current run, so a pending `play()` promise resolves `'interrupted'`.
 
-```ts
-const reveal = rafTimeline(a.ani({ to: { opacity: 1, translateY: 0 }, duration: 1 }))
+```ts live
+import * as a from '@freestylejs/ani-core'
+
+const reveal = a.rafTimeline(a.ani({ to: { opacity: 1, translateY: 0 }, duration: 1 }))
 reveal.bind(hero)
 const stop = reveal.drive(() => Math.min(1, window.scrollY / 400), { from: { opacity: 0, translateY: 40 } })
 ```
@@ -137,6 +141,7 @@ const stop = reveal.drive(() => Math.min(1, window.scrollY / 400), { from: { opa
 | `reset()` | Resets to `IDLE` and notifies. |
 | `seek(time)` | Jumps to a time (seconds) and pauses. |
 | `dispose()` | Stops for good and releases everything. |
+| `disposed` | Read-only; `true` once `dispose()` ran. |
 | `bind(target, [options])` | Writes the value to `target.style` on every notification, changed declarations only. Returns an unbind function. |
 | `onUpdate(cb)` | Registers a callback for state and status updates (commit phase). Returns an unsubscribe function. |
 | `value` | Frozen snapshot of the latest value, or `null`. |
@@ -145,7 +150,7 @@ const stop = reveal.drive(() => Math.min(1, window.scrollY / 400), { from: { opa
 | `status` | `'IDLE' \| 'PLAYING' \| 'PAUSED' \| 'ENDED'`. |
 | `duration` | Total duration (seconds) of the current plan. |
 
-`isRafTimeline(value)` is a type guard that is `true` for a timeline made by `rafTimeline` and for the facade returned by `createTimelineController`.
+`isRafTimeline(value)` is a type guard that is `true` for a timeline made by `rafTimeline` and for the facade returned by `createTimelineController` (`@freestylejs/ani-core/adapter`).
 
 #### Type Definitions
 
@@ -190,6 +195,7 @@ interface RafTimeline<G extends Groupable> {
   seek(time: number): void;
   reset(): void;
   dispose(): void;
+  readonly disposed: boolean;
   bind(target: { style: CSSStyleDeclaration } | HTMLElement, options?: { resolver?: Resolver<Record<string, number>> }): () => void;
   onUpdate(callback: OnUpdateCallback<G>): () => void;
 }
@@ -214,6 +220,8 @@ N elements animated with N `rafTimeline`s cost N subscriptions, N plan compilati
 ### Example
 
 ```typescript
+import * as a from '@freestylejs/ani-core'
+
 const cards = a.rafGroup(a.ani({ to: { opacity: 1, translateY: 0 }, duration: 0.35 }), {
     stagger: (i) => Math.min(i, 20) * 0.03,
 })
@@ -244,6 +252,7 @@ cards.play({ from: { opacity: 0, translateY: 12 } })
 | `pause()` / `resume()` | Pause a `PLAYING` group / resume a `PAUSED` one. |
 | `seek(time)` | Group time clamped to `[0, duration]`; pauses and notifies once. |
 | `reset()` / `dispose()` | Back to `IDLE` / stop for good. |
+| `disposed` | Read-only; `true` once `dispose()` ran. |
 | `valueAt(index)` | Frozen snapshot of one target, `null` out of range or before `play()`. |
 | `bind(targets, [options])` | Returns an unbind function. |
 | `bindAt(index, target, [options])` | Binds one element to target `index`. Returns an unbind function. |
@@ -256,11 +265,13 @@ cards.play({ from: { opacity: 0, translateY: 12 } })
 
 > **A value that chases a target with a spring and keeps its velocity when the target changes.**
 
-Built on `rafTimeline` with a `dynamicSpring` timing. Repeated input builds on where the motion is heading (`target`), not where it currently is.
+Each key is a closed-form spring channel on the follower's own time (core ARCHITECTURE C-6). Repeated input builds on where the motion is heading (`target`), not where it currently is.
 
 ### Example
 
 ```typescript
+import * as a from '@freestylejs/ani-core'
+
 const scroll = a.follow({ y: 0 })
 scroll.bind(list, { resolver: { y: (v) => ({ key: 'transform', value: `translateY(${-v}px)` }) } })
 
@@ -270,25 +281,117 @@ window.addEventListener('keydown', () => void scroll.set({ y: scroll.target.y + 
 
 ### Usage & Concepts
 
--   Keys are fixed by `initial`. `set` / `jump` merge a partial record; an unknown key, a non-finite number or a non-record throws `TypeError` synchronously and changes nothing. `spring` is validated like `dynamicSpring` (`RangeError`).
+-   Keys are fixed by `initial`. `set` / `jump` merge a partial record; an unknown key or a non-record throws `TypeError`, a non-finite number `RangeError`, synchronously and changing nothing (code `ANI_INVALID_CONFIG`; `ANI_INVALID_OPTIONS` for `initial`). `spring` is validated like `physics.spring`: a number out of range is a `RangeError`, a value that is not a number a `TypeError` (code `ANI_INVALID_CONFIG`); the removed `{ m, k, c }` form is a `TypeError` (code `ANI_REMOVED_API`).
 -   `set(partial, [{ velocity }])`: `target` changes immediately, the value springs toward it and the current velocity carries over (`velocity` overrides it per key). The promise resolves `'ended'` (settled; also at once for a `set` to the current target while idle), `'interrupted'` (a later `set` / `jump`) or `'disposed'`.
+-   Time origin. A follower knows when its value became true: at construction, at each `jump()` or landing, and at each frame that advances it. A `set()` from idle with a non-zero `velocity` continues the motion that velocity describes from that instant: its first frame advances by `clock.startDelta(origin)`, the time since then, at most one ordinary frame. A drag fed by `jump()` and released with `set(target, { velocity })` therefore neither stalls (release dispatched just before a frame) nor lags (release mid-interval), and moves like a layout drive released on the same spring. A follower at rest for longer than a frame starts one ordinary frame on. A `set()` from idle without velocity starts at the `set()` instant (the clock's subscriber rule, lag-smoothed, not clamped). A `set()` while `PLAYING` continues the running motion from its current value and velocity. A clock that only implements `subscribe`/`unsubscribe` cannot measure time, so its own first delta applies.
 -   `jump(partial)`: value and target change at once, velocity 0, `IDLE`; bound targets are written and listeners notified synchronously; a pending `set` resolves `'interrupted'`.
 -   `status` is `PLAYING` while moving, else `IDLE`. One clock subscription while moving, none while idle.
 -   `bind` writes in the commit phase (changed declarations only) and writes the current value at once. `onUpdate` gets one `{ state, status }` frame per clock frame while moving, plus `jump`'s synchronous notification.
--   `dispose()` stops the motion and drops bindings and listeners; later `set` resolves `'disposed'`, `jump` does nothing.
+-   `dispose()` stops the motion and drops bindings and listeners; later `set` resolves `'disposed'`, `jump` does nothing. The read-only `disposed` is `true` from then on.
 -   Reduced motion: `reducedMotion` option (`'jump'` default, `'ignore'`). While the clock reports `reducedMotion` and policy is `'jump'`, each `set()` lands at the target on the next frame with velocity 0 and settles. `{ maxDuration }` is rejected (`TypeError`, code `ANI_INVALID_OPTIONS`).
 
 ### API Reference
 
 | Member | Description |
 | :--- | :--- |
-| `follow(initial, [{ spring, clock, reducedMotion }])` | `spring` is `{ m, k, c, tolerance? }`, default `{ m: 1, k: 170, c: 26 }`. `reducedMotion` is `'jump'` (default) or `'ignore'`. |
+| `follow(initial, [{ spring, tolerance, clock, reducedMotion }])` | `spring` is `{ duration, bounce? }` or a `Spring`, default `{ duration: 0.5, bounce: 0 }`. `tolerance` is `{ position?, speed? }`, default `1e-3` each. `reducedMotion` is `'jump'` (default) or `'ignore'`. |
 | `set(target, [{ velocity }])` | Returns `Promise<RunResult>`. |
 | `jump(value)` | Lands at once. |
 | `bind(target, [{ resolver }])` | Returns an unbind function. |
 | `onUpdate(listener)` | Returns an unsubscribe function. |
 | `dispose()` | Stop for good. |
 | `value`, `velocity`, `target`, `status` | Frozen current value, units/s (zeros when idle), where it is heading, `'IDLE' \| 'PLAYING'`. |
+| `disposed` | `true` once `dispose()` ran. |
+
+---
+
+## `channel`, `JUMP`, `FrameEngine`
+
+> **Numbers-first motion: one animated number in closed form, and the base of a renderer that owns several of them on a clock.**
+
+Use them when a component computes its own frame (a sheet, a stack, an island) instead of animating a declared record. Every value is exact at any time; nothing integrates.
+
+### Example
+
+```typescript
+import { channel, FrameEngine, type Clock } from "@freestylejs/ani-core";
+
+class SheetEngine extends FrameEngine {
+  private readonly y = channel(0);
+  constructor(private readonly el: HTMLElement, clock?: Clock) {
+    super(clock);
+  }
+  /** A command: keeps the drawn value and velocity. */
+  open(): void {
+    this.y.retarget(-400, this.now, { kind: "spring", spring: { duration: 0.5, bounce: 0.1 } });
+    this.wake();
+  }
+  /** A finger's release: starts from the finger's own state. */
+  release(value: number, velocity: number): void {
+    this.y.launch(0, this.now, { kind: "spring", spring: { duration: 0.45, bounce: 0 } }, { value, velocity });
+    this.wake();
+  }
+  protected step(): void {}
+  protected moving(time: number): boolean {
+    return !this.y.settledAt(time);
+  }
+  protected draw(time: number): void {
+    this.el.style.transform = `translateY(${this.y.valueAt(time)}px)`;
+  }
+}
+```
+
+### Usage & Concepts
+
+-   `channel(initial, tolerance?)` rests at `initial` (`tolerance` `{ position, speed }`, default `0.01` / `0.5` per second, decides when a spring leg is settled). Times are seconds on the owner's clock (core ARCHITECTURE C-4).
+-   `retarget(to, at, motion)` is a command: it heads for `to` from the state drawn at `at + delay`, its velocity included. `launch(to, at, motion, from)` starts from an explicit `{ value, velocity }` (a release); delayed, it carries on from `from` toward the previous heading until the delay ends. `jump(value)` lands at once.
+-   A motion is `{ kind: 'spring', spring, delay?, reduced? }` (`spring` is `{ duration, bounce }` or a `physics.spring`), `{ kind: 'tween', duration, delay? }` (a smootherstep that starts and ends at rest) or `JUMP`. A tween starts from rest; a spring keeps the velocity.
+-   `valueAt(time)` and `velocityAt(time)` allocate nothing; `settledAt(time)`, `target` and `settlesAt` describe the plan.
+-   `FrameEngine(clock?)` (default `defaultClock`) subscribes only while `moving(time)` is true or a callback is scheduled. Each frame runs due `schedule(at, run)` callbacks in (time, insertion) order, then `step(time)`, then `draw(time)` in the commit phase. `now` is the engine's time in seconds (between frames: the last frame plus the time since, so a command neither stalls nor lags); `wake()` subscribes. `timers` is a millisecond `Timers` on the engine's time, for a gesture recognizer that must decide on the motion's frames.
+-   `motion(m)` applies reduced motion: with the clock's preference on, a spring becomes `m.reduced` (or `JUMP`); a tween or a jump is kept. `dispose()` stops for good; a later `wake()` does nothing and warns `ANI_DEV_DISPOSED_USE` in development.
+-   Invalid input throws `ANI_INVALID_CONFIG` (`RangeError` for a number out of range, `TypeError` otherwise); a `{ m, k, c }` spring throws `ANI_REMOVED_API`.
+
+### API Reference
+
+```typescript
+import type { Animatable, Clock, Spring, SpringOptions, Timers } from '@freestylejs/ani-core'
+
+function channel(initial: number, tolerance?: ChannelTolerance): Channel;
+const JUMP: ChannelMotion;
+type ChannelMotion =
+  | { kind: 'spring'; spring: SpringOptions | Spring; delay?: number; reduced?: ChannelMotion }
+  | { kind: 'tween'; duration: number; delay?: number }
+  | { kind: 'jump' };
+interface ChannelState { value: number; velocity: number }
+interface ChannelTolerance { position: number; speed: number }
+interface Channel {
+  readonly target: number;
+  readonly settlesAt: number;
+  valueAt(time: number): number;
+  velocityAt(time: number): number;
+  settledAt(time: number): boolean;
+  retarget(to: number, at: number, motion: ChannelMotion): void;
+  launch(to: number, at: number, motion: ChannelMotion, from: ChannelState): void;
+  jump(value: number): void;
+}
+abstract class FrameEngine implements Animatable {
+  constructor(clock?: Clock);
+  readonly disposed: boolean;
+  readonly now: number;          // seconds, engine time
+  readonly timers: Timers;       // milliseconds, on engine time
+  update(dt: number): void;      // the clock's frame callbacks (Animatable)
+  commit(): void;
+  dispose(): void;
+  protected readonly reduced: boolean;
+  protected motion(m: ChannelMotion): ChannelMotion;
+  protected wake(): void;
+  protected schedule(at: number, run: (at: number) => void): number;
+  protected cancel(id: number): void;
+  protected abstract step(time: number): void;
+  protected abstract moving(time: number): boolean;
+  protected abstract draw(time: number): void;
+}
+```
 
 ---
 
@@ -368,6 +471,7 @@ Playing over a running timeline calls `commitStyles()` on every old animation (i
 | `finish()` | Jumps to the end: status `ENDED`, result `'ended'`. Throws for `repeat: Infinity`. |
 | `cancel()` / `reset()` | Cancels the animations: status `IDLE`, result `'reset'`. |
 | `dispose()` | `cancel()`, drops listeners; further `play()` resolves `'disposed'`. Idempotent. |
+| `disposed` | Read-only; `true` once `dispose()` ran. |
 | `onStatus(listener)` | Called on every status change. Returns an unsubscribe function. |
 | `status` | `'IDLE' \| 'PLAYING' \| 'PAUSED' \| 'ENDED'`. |
 | `duration` | Seconds of one run, without delay or stagger. |
@@ -407,6 +511,7 @@ interface WaapiTimeline<G extends Groupable> {
     cancel(): void;
     reset(): void;
     dispose(): void;
+    readonly disposed: boolean;
     onStatus(listener: (status: TimelineStatus) => void): () => void;
     readonly status: TimelineStatus;
     readonly duration: number;
@@ -479,7 +584,7 @@ myTimeline.play({ from: { x: 0 } });
 
 The `ani` function is the fundamental building block of the entire animation system. It represents a single, atomic "tween"—a transition from a starting state to a target `to` state over a specified `duration`. It is a "leaf" node in the animation tree, meaning it doesn't contain other animation nodes. All complex animations are built by composing these `ani` nodes inside "branch" nodes like `sequence` or `parallel`.
 
-`duration` must be a finite number `>= 0`, otherwise a `RangeError` is thrown. `timing` accepts one timing function, one per property (record shapes) or one per value (array shapes).
+`duration` must be a finite number `>= 0`: a number out of range throws a `RangeError`, a value that is not a number a `TypeError`. `to` must be an array or a record of finite numbers: a `to` that is not an object, or a member that is not a number, throws a `TypeError`; a non-finite member a `RangeError`. `timing` accepts one timing function, one per property (record shapes) or one per value (array shapes).
 
 #### Best Practices
 
@@ -527,7 +632,7 @@ function ani<G extends Groupable>(
 
 ### Example
 
-```typescript
+```typescript live
 import * as a from "@freestylejs/ani-core";
 
 // 1. Define an animation that fades in, waits, and then moves.
@@ -546,7 +651,7 @@ myTimeline.play({ from: { opacity: 0, x: 0 } });
 
 #### Overview
 
-`delay` is a simple utility node that does nothing for a specified `duration`. Its primary purpose is to insert pauses within a `sequence` composition. It is a "leaf" node, similar to `ani`, but it does not change any values: it **holds every property** for its duration (record and array timelines). `duration` must be a finite number `>= 0`, otherwise a `RangeError` is thrown.
+`delay` is a simple utility node that does nothing for a specified `duration`. Its primary purpose is to insert pauses within a `sequence` composition. It is a "leaf" node, similar to `ani`, but it does not change any values: it **holds every property** for its duration (record and array timelines). `duration` must be a finite number `>= 0`: a number out of range throws a `RangeError`, a value that is not a number a `TypeError`.
 
 #### Best Practices
 
@@ -573,7 +678,7 @@ interface DelayOptions {
 function delay(
   duration: number,
   options?: DelayOptions
-): SegmentNode<PreserveRecord>;
+): SegmentNode<Record<string, any>>;
 ```
 
 ### Related Components
@@ -588,7 +693,7 @@ function delay(
 
 ### Example
 
-```typescript
+```typescript live
 import * as a from "@freestylejs/ani-core";
 
 // 1. Define two separate animation segments.
@@ -757,7 +862,7 @@ myTimeline.play({ from: { opacity: 0, y: 20 } });
 
 #### Overview
 
-`stagger` is a specialized composition node for creating cascading or "domino" effects, typically used for lists of elements. Child `i` starts at `i * offset`; a child does not wait for the previous one to finish. The total duration is the latest child end (`i * offset + duration`). `offset` must be a finite number `>= 0` (seconds), otherwise a `RangeError` is thrown.
+`stagger` is a specialized composition node for creating cascading or "domino" effects, typically used for lists of elements. Child `i` starts at `i * offset`; a child does not wait for the previous one to finish. The total duration is the latest child end (`i * offset + duration`). `offset` must be a finite number `>= 0` (seconds): a number out of range throws a `RangeError`, a missing offset or one that is not a number (also a numeric string such as `'0.1'`) a `TypeError`.
 
 #### Best Practices
 
@@ -799,7 +904,7 @@ function stagger<const Children extends readonly AnimationNode<Groupable>[]>(
 
 ### Example
 
-```typescript
+```typescript live
 import * as a from "@freestylejs/ani-core";
 
 // 1. Define an animation that pulses an element's scale.
@@ -822,7 +927,7 @@ myTimeline.play({ from: { scale: 1 } });
 
 `loop` is a composition node that takes a single child animation and repeats it a set number of times. The total duration of the `loop` node is the duration of its child multiplied by the loop count. This is a convenient alternative to manually creating a long `sequence` of identical animations.
 
-`loopCount` is an integer `>= 0` or `Infinity`; anything else throws a `RangeError`.
+`loopCount` is an integer `>= 0` or `Infinity`: another number throws a `RangeError`, a value that is not a number (also a numeric string such as `'2'`) a `TypeError`.
 
 #### Cost does not depend on the count
 
@@ -843,7 +948,7 @@ A finite loop that shares a property with another segment running while the loop
 
 #### Overrides
 
-`keyframes` / `durations` of `play()` hold one entry per `ani` / `delay` node **as written in the tree**: the child of a loop counts once, whatever the count (also `0` and `Infinity`), and its entry applies to every iteration. A `durations` entry that makes a segment run past the end of its iteration cuts it off at the next one; a finite loop is then written out, and an endless one throws a `RangeError` from `play()`.
+`keyframes` / `durations` of `play()` hold one entry per `ani` / `delay` node **as written in the tree**: the child of a loop counts once, whatever the count (also `0` and `Infinity`), and its entry applies to every iteration. A `durations` entry that makes a segment run past the end of its iteration cuts it off at the next one; a finite loop is then written out, and an endless one throws a `RangeError` from `play()`. Both are checked before anything changes, with code `ANI_INVALID_CONFIG`: a list that is not an array, an entry of the wrong type (a `keyframes` entry that is not `'keep'` or an object, a member or a `durations` entry that is not a number) throws a `TypeError`; a length that does not match, a non-finite member or a `durations` entry that is not finite and `>= 0` throws a `RangeError`.
 
 #### Best Practices
 
@@ -879,22 +984,22 @@ function loop<G extends Groupable>(
 
 ## `timing` (`a.timing`)
 
-`timing` is a named export of the root entry (`import { timing } from '@freestylejs/ani-core'`, or `a.timing` through the namespace). It holds the presets `linear`, `bezier`, `spring`, `dynamicSpring`, `ease`, `easeIn`, `easeOut` and `easeInOut`.
+`timing` is a named export of the root entry (`import { timing } from '@freestylejs/ani-core'`, or `a.timing` through the namespace). It holds the presets `linear`, `bezier`, `spring`, `ease`, `easeIn`, `easeOut` and `easeInOut`.
 
 > **A collection of functions that control the rate of change of an animation over time.**
 
-Timing functions, often called "easing functions," are mathematical formulas that determine an animation's acceleration and deceleration. They are the key to making animations feel natural and lifelike. You can apply a timing function to any `ani` node or to an entire composition like `sequence` or `parallel`.
+Curves (`linear`, `bezier` and the CSS presets) map the segment's progress to its value over the segment's `duration`. `spring` is the physical spring: it moves in real time and ends when it settles. You can apply a timing function to any `ani` node or to an entire composition like `sequence` or `parallel`.
 
 ### Example
 
 ```typescript
 import * as a from "@freestylejs/ani-core";
 
-// Use a spring-like bounce effect for the animation.
+// A slightly bouncy spring with a perceptual duration of 0.5 s.
 const myAnimation = a.ani({
   to: { y: 100 },
-  duration: 1,
-  timing: a.timing.spring({ m: 1, k: 100, c: 10 }), // Mass, stiffness, damping
+  duration: 2, // a cap: the spring ends when it settles (about 1 s here)
+  timing: a.timing.spring({ duration: 0.5, bounce: 0.2 }),
 });
 
 const myTimeline = a.rafTimeline(myAnimation);
@@ -913,39 +1018,41 @@ Creates a cubic Bézier curve. This is a versatile function that can create a wi
 
 -   `opt`: An object with `p2` and `p3` coordinates, e.g., `{ p2: {x: 0.42, y: 0}, p3: {x: 0.58, y: 1} }`.
 
-#### `spring(opt)`
-
-Simulates a physical spring. This is great for creating bouncy, organic animations.
-
--   `opt`: An object with physical properties:
-    -   `m`: Mass (heaviness)
-    -   `k`: Spring constant (stiffness)
-    -   `c`: Damping constant (resistance)
-
 #### `ease()`, `easeIn()`, `easeOut()`, `easeInOut()`
 
 The standard CSS easing curves as `bezier` presets.
 
-#### `dynamicSpring(opt)`
+#### `spring(spring, [{ tolerance }])`
 
-A physically simulated spring (RK4 with fixed substeps of at most 1/120 s) for interactive animations. It uses the same options as `spring`.
+The physical spring of [`physics`](#physics) as a timing (core ARCHITECTURE C-7.1). `spring` is `{ duration, bounce? }` (perceptual duration in seconds, bounce in (−1, 1), default 0) or a `physics.spring(...)`.
 
--   **Frame-rate independent:** the value depends on the time into the segment, not on the frame `dt`. `seek` re-simulates deterministically from the segment start.
--   **Ends when settled or at the segment `duration`**, whichever comes first, and snaps to `to`. A timeline made only of springs may end before its nominal duration. `opt.tolerance` (default `1e-3`) sets the settling threshold.
--   **State lives in the timeline** (per segment and property), so one instance can be shared. Playing over a running animation keeps the velocity; `play({ velocity })` seeds it.
--   Options are validated: `m > 0`, `k > 0`, `c >= 0` (`RangeError`). `spring` also validates, never mutates the options object, and supports `c = 0`.
+-   **Real time, closed form.** The segment moves on `physics.spring` from its start: the value at a time is exact, independent of the frame rate, and the same after any `seek`. The WAAPI compiler samples the same evaluation every 1/60 s and at every plan instant (each keyframe equals the RAF value at its time to 1e-9) and the browser interpolates linearly between samples.
+-   **Velocity.** In the RAF engine, playing over a running spring keeps its velocity and `play({ velocity })` seeds it. A WAAPI run starts from rest: it keeps the position only across an interruption.
+-   **Ends at the first of two times and lands on `to` there.** The exact settle time `spring.settleTime(from − to, v₀, tolerance)` (the displacement within `tolerance.position` and the speed within `tolerance.speed`, `1e-3` each by default, in the values' units): the landing is a step of at most the tolerance. Or the segment `duration`, a hard cap: the landing is a jump of whatever the spring had left, in both engines. Choose a `duration` at or above the settle time for a landing within the tolerance. The segment's `duration` is a cap, not a stretch; a timeline made only of springs may end before its nominal duration.
+-   **State lives in the timeline** (per segment and property), so one instance can be shared.
+-   Invalid input throws: a number out of range is a `RangeError`, a value that is not a number a `TypeError` (code `ANI_INVALID_CONFIG`); the removed `{ m, k, c }` form is a `TypeError` (code `ANI_REMOVED_API`).
+-   Coming from SwiftUI's `.spring(response:dampingFraction:)`: `duration = response`, `bounce = 1 − ζ` for `ζ ≤ 1` and `1/ζ − 1` for `ζ > 1`.
 
 ### API Reference
 
 ```typescript
-const a = {
-  // ...
-  timing: {
-    linear: () => LinearTimingFunction;
-    bezier: (opt: BezierTimingFunctionOpt) => BezierTimingFunction;
-    spring: (opt: SpringTimingFunctionOpt) => SpringTimingFunction;
-    dynamicSpring: (opt: SpringTimingFunctionOpt) => DynamicSpringTimingFunction;
-  }
+import type {
+  BezierTimingFunction,
+  LinearTimingFunction,
+  Spring,
+  SpringOptions,
+  SpringTimingFunction,
+} from '@freestylejs/ani-core'
+
+// `a.timing`
+const timing: {
+  linear: () => LinearTimingFunction;
+  bezier: (opt: BezierTimingFunctionOpt) => BezierTimingFunction;
+  spring: (spring: SpringOptions | Spring, options?: SpringTimingOptions) => SpringTimingFunction;
+  ease: () => BezierTimingFunction;
+  easeIn: () => BezierTimingFunction;
+  easeOut: () => BezierTimingFunction;
+  easeInOut: () => BezierTimingFunction;
 }
 
 interface BezierTimingFunctionOpt {
@@ -953,11 +1060,8 @@ interface BezierTimingFunctionOpt {
   p3: { x: number; y: number };
 }
 
-interface SpringTimingFunctionOpt {
-  m: number; // Mass (> 0)
-  k: number; // Spring constant (> 0)
-  c: number; // Damping constant (>= 0)
-  tolerance?: number; // settling threshold, default 1e-3
+interface SpringTimingOptions {
+  tolerance?: { position?: number; speed?: number }; // settling rule, 1e-3 each
 }
 
 // Custom timing functions
@@ -1037,6 +1141,7 @@ The new state's `from` is, in order: `timelineConfig.from`, the current timeline
 | `onUpdate(callback)` | Receives `{ state, status }` frames of the current and every later timeline. Returns unsubscribe. |
 | `onTransition(callback)` | Called with `(state, timeline)` right **before** the new timeline starts playing. Returns an unsubscribe function. Errors thrown by callbacks are rethrown asynchronously. |
 | `dispose()` | Disposes the current timeline and clears every binding and subscriber. Idempotent; afterwards `transitionTo` resolves `'disposed'`. |
+| `disposed` | Read-only; `true` once `dispose()` ran. |
 
 The controller owns its timelines: call `dispose()` when the owner goes away.
 
@@ -1051,10 +1156,28 @@ The controller owns its timelines: call `dispose()` when the owner goes away.
 #### Type Definitions
 
 ```typescript
+import type {
+    AniGroup,
+    AnimationClockInterface,
+    AnimationStateShape,
+    BindOptions,
+    ExtractAnimationNode,
+    GetTimeline,
+    RafTimelineConfig,
+    ReducedMotionPolicy,
+    RunResult,
+    TimelineStatus,
+} from '@freestylejs/ani-core'
+
+// The value of a machine: the group its animation nodes share
+type StateValue<AnimationStates extends AnimationStateShape> = AniGroup<
+    ExtractAnimationNode<AnimationStates[keyof AnimationStates]>
+>;
+
 // Configuration object
 type StateProps<AnimationStates extends AnimationStateShape> = {
     initial: keyof AnimationStates;
-    initialValue: AniGroup<ExtractAnimationNode<AnimationStates[keyof AnimationStates]>>;
+    initialValue: StateValue<AnimationStates>;
     states: AnimationStates;
     clock?: AnimationClockInterface;
     reducedMotion?: ReducedMotionPolicy;
@@ -1070,13 +1193,14 @@ interface StateController<AnimationStates extends AnimationStateShape> {
         >>
     ): Promise<RunResult>;
     state: () => keyof AnimationStates;
-    readonly value: AniGroup<ExtractAnimationNode<AnimationStates[keyof AnimationStates]>>;
+    readonly value: StateValue<AnimationStates>;
     bind(target: { style: CSSStyleDeclaration } | HTMLElement, options?: BindOptions): () => void;
-    onUpdate(callback: (frame: { state: AniGroup<...>; status: TimelineStatus }) => void): () => void;
+    onUpdate(callback: (frame: { state: StateValue<AnimationStates>; status: TimelineStatus }) => void): () => void;
     onTransition(
         callback: (state: keyof AnimationStates, timeline: GetTimeline<AnimationStates>) => void
     ): () => void;
     dispose(): void;
+    readonly disposed: boolean;
 }
 
 function createStates<AnimationStates extends AnimationStateShape>(
@@ -1101,17 +1225,17 @@ import * as a from "@freestylejs/ani-core";
 import { createClock } from "@freestylejs/ani-core";
 
 let now = 0;
-let pending: ((t: number) => void) | null = null;
+const frames: Array<(t: number) => void> = [];
 const clock = createClock({
-  requestFrame: (cb) => { pending = cb; return 1; },
-  cancelFrame: () => { pending = null; },
+  requestFrame: (cb) => frames.push(cb),
+  cancelFrame: () => { frames.length = 0; },
   now: () => now,
 });
 
 const timeline = a.rafTimeline(a.ani({ to: { x: 100 }, duration: 1 }), { clock });
 timeline.play({ from: { x: 0 } });
 now += 100;
-pending?.(now); // one frame
+frames.shift()?.(now); // one frame
 ```
 
 ### Usage & Concepts
@@ -1120,15 +1244,15 @@ By default timelines share one process-wide clock with a **single** `requestAnim
 
 -   At most one pending frame request; a re-entrant `subscribe` / `unsubscribe` never creates a second loop.
 -   Every frame runs three phases over all subscribers: **read** (first the one-shot `clock.read(fn)` callbacks in FIFO order, then each subscriber's optional `read()`), **update** (`update(dt)`, compute only) and **commit** (each subscriber's optional `commit()`, write only). Rule: read in `read`, compute in `update`, write in `commit`. A subscriber with only `update` works as before.
--   A subscriber added during a tick (in any phase) first runs on the next tick; one unsubscribed before its `update` ran gets neither `update` nor `commit`. One that unsubscribes itself in `update` still commits in that tick (a timeline ending this frame writes its final value). The first update advances by the time since it subscribed.
+-   A subscriber added during a tick (in any phase) first runs on the next tick; one unsubscribed before its `update` ran gets neither `update` nor `commit`. One that unsubscribes itself in `update` still commits in that tick (a timeline ending this frame writes its final value). The first update advances by the time since it subscribed, lag-smoothed like every `dt` (a follower's `set()` from idle without velocity starts so; one with a velocity starts at its value's time origin, see `follow`).
 -   `clock.read(fn)` queues `fn` for the read phase of the next frame and arms an idle loop; callbacks queued during a tick run in the next tick, and a queued callback does not keep the loop alive after it ran. Without a frame source it is a silent no-op.
 -   A callback that throws (in any phase) does not stop the others or the next frame. The error goes to `onError` or is rethrown asynchronously.
 -   Quarantine: a subscriber whose `read`, `update` or `commit` throws in **3 consecutive ticks** is unsubscribed. Each error is still reported, then one extra `AniError('ANI_SUBSCRIBER_QUARANTINED')` whose `cause` is the last error. A tick without a throw (or an `unsubscribe`) resets the count.
--   `timeScale` (default 1, finite and >= 0) multiplies every delta handed to `update`, including a new subscriber's first one, after lag smoothing and `maxDeltaTime`. `0` freezes animation time: frames keep running and timelines stay `PLAYING` with `dt = 0`. A change applies from the next frame and never alters lag detection. Invalid values throw a `RangeError` (also from `createClock`) and change nothing.
+-   `timeScale` (default 1, finite and >= 0) multiplies every delta handed to `update`, including a new subscriber's first one, after lag smoothing and `maxDeltaTime`. `0` freezes animation time: frames keep running and timelines stay `PLAYING` with `dt = 0`. A change applies from the next frame and never alters lag detection. An invalid number throws a `RangeError`, a value that is not a number a `TypeError` (also from `createClock`), and changes nothing.
 -   `pause()` cancels the pending frame and keeps every subscriber; while paused, `subscribe` and `read(fn)` retain their work but request no frame. `resume()` re-arms with a restarted time base, so the paused gap is never applied (the first frame advances by the time since `resume()`). Both are idempotent; `dispose()` also clears `paused`.
 -   `subscribe` re-arms the loop if the environment dropped the pending frame (a pending frame older than 1 s is treated as lost).
 -   Without a frame source (SSR, plain workers) `subscribe` is a silent no-op and nothing is retained.
--   Lag smoothing: a frame gap up to `lagThreshold` (default 0.5 s) advances animations by the real elapsed time (no slow motion under jank); a longer gap (hidden tab, debugger, sleep) advances by one ordinary frame. `lagThreshold: Infinity` follows the wall clock exactly. `maxDeltaTime` (unlimited by default) is an optional hard cap. Invalid values throw a `RangeError`.
+-   Lag smoothing: a frame gap up to `lagThreshold` (default 0.5 s) advances animations by the real elapsed time (no slow motion under jank); a longer gap (hidden tab, debugger, sleep) advances by one ordinary frame. `lagThreshold: Infinity` follows the wall clock exactly. `maxDeltaTime` (unlimited by default) is an optional hard cap. An invalid number throws a `RangeError`, a value that is not a number a `TypeError`.
 -   Visibility (default on): a frame gap during which the page became hidden (`visibilitychange` fired while `hidden` was `true`) is a suspension **whatever its length**, so a tab hidden for less than `lagThreshold` no longer jumps on return. Only events suspend: a `hidden` value read at frame time does not. The listener exists only while the loop is armed (an idle clock holds none). `visibility: false` disables detection and attaches nothing, an object injects a `VisibilitySource` (tests, custom hosts), and without a usable `document` it is a silent no-op (SSR, workers). Invalid values throw a `TypeError`.
 
 ### API Reference
@@ -1143,9 +1267,11 @@ By default timelines share one process-wide clock with a **single** `requestAnim
 | `resetDefaultClock()` | `@freestylejs/ani-core/testing`. Disposes `defaultClock` and restores its defaults (timing options, `timeScale` 1, not paused); the instance stays the same (test isolation, hot reload). |
 | `clock.size` | Number of subscribed animatables. |
 | `clock.read(fn)` | Runs `fn` once in the read phase of the next frame, before any subscriber's `read` / `update`. |
+| `clock.now()` | The clock's current time in ms, in the domain of its frame timestamps (the injected `now` for `createClock`, the manual time for `createManualClock`). |
+| `clock.startDelta(origin)` | The first-update delta of a track whose start state was true at `origin` (ms, from `now()`): the time since `origin`, at most one ordinary frame, lag-smoothed, `maxDeltaTime`-capped and time-scaled like `dt`. Inside a frame it measures to that frame's timestamp; outside a frame, to `now()`. A non-finite `origin` throws a `RangeError`, one that is not a number a `TypeError` (`ANI_INVALID_OPTIONS`). It is the layout engine's from-rest rule (ARCHITECTURE §4.5). |
 | `clock.inFrame` | Read-only: `true` while the clock runs a frame (its read callbacks, read, update and commit phases), `false` otherwise. A layout engine uses it to tell a capture made inside a rendering callback from one made in an ordinary task. |
-| `clock.configure({ lagThreshold?, maxDeltaTime? })` | Reconfigures the timing of any clock (`defaultClock`, `createClock()`, `createManualClock().clock`) with the same validation as the constructor options. Atomic: an invalid field throws a `RangeError` and changes nothing. |
-| `clock.timeScale` | Get / set the delta multiplier (finite, >= 0, default 1). Throws `RangeError` otherwise. |
+| `clock.configure({ lagThreshold?, maxDeltaTime? })` | Reconfigures the timing of any clock (`defaultClock`, `createClock()`, `createManualClock().clock`) with the same validation as the constructor options. Atomic: an invalid number throws a `RangeError`, a value that is not a number a `TypeError`, and nothing changes. |
+| `clock.timeScale` | Get / set the delta multiplier (finite, >= 0, default 1). Throws `RangeError` for another number, `TypeError` for a value that is not a number. |
 | `clock.pause()` / `clock.resume()` / `clock.paused` | Stop the frame loop keeping subscribers / restart it without the paused gap / whether it is paused. |
 | `AniError` code `ANI_SUBSCRIBER_QUARANTINED` | Reported when a subscriber is unsubscribed after 3 consecutive failing ticks; `cause` is its last error. |
 | `Animatable` | `{ read?(): void; update(dt: number): void; commit?(): void }`. |
@@ -1154,7 +1280,7 @@ By default timelines share one process-wide clock with a **single** `requestAnim
 
 ## `physics`
 
-> **Pure numeric physics: the physical spring, its settle time, its perceptual timeline, and the decay projection of a released gesture.**
+> **Pure numeric physics: the physical spring, its settle time and its perceptual timeline.**
 
 ### Example
 
@@ -1167,7 +1293,6 @@ const v0 = 0; // px/s
 const x = spring.at(0.2, x0, v0); // displacement after 0.2 s
 const settle = physics.settleTime(spring, x0, v0); // 0.918 s (1.67 D)
 const p = physics.perceptual(0.2, spring.duration); // 0..1, exactly 1 at D
-const coast = physics.decay(1200); // px a 1200 px/s release coasts at rate 0.998
 ```
 
 ### Usage & Concepts
@@ -1176,9 +1301,9 @@ const coast = physics.decay(1200); // px a 1200 px/s release coasts at rate 0.99
 -   `at(t, x0, v0)` is the displacement from the target and `velocity(t, x0, v0)` its derivative, in closed form for every damping (stateless, exact near critical damping, no overflow when heavily overdamped), for finite `t`, `x0` and `v0` (`t <= 0` holds `x0` and `v0`). `at(0) = x0`, `velocity(0) = v0`: a retarget from the presented position and velocity is continuous.
 -   `settleTime(x0, v0, { position = 0.1, speed = 1 })` is the first time after which the displacement stays within `position` and the speed within `speed` (finite `x0` and `v0`; finite `position > 0` and `speed > 0`), computed exactly from the closed form (the last exit from each tolerance). `Infinity` beyond 10⁴ s.
 -   `perceptual(t, D) = min(1, s(t)/s(D))` with `s(t) = 1 − (1 + ω₀t)e^(−ω₀t)`, for finite `t` (`0` for `t <= 0`, `1` for `t >= D`) and finite `D > 0`: monotone, exactly 1 at `D`, independent of bounce. Use it for what should finish when the motion *looks* done (fades, release of exit holds); the physical settle comes later.
--   `decay(v, rate = 0.998)` is `(v/1000)·r/(1 − r)` for finite `v` and `rate` strictly inside `(0, 1)`: the distance a release coasts under per-millisecond deceleration (UIKit's normal rate 0.998, fast 0.99).
 -   Invalid (non-finite or out-of-range) parameters throw `AniError('ANI_INVALID_CONFIG')`.
--   `timing.spring` is unrelated: it stays a timing curve over a duration.
+-   `physics.spring` is the only spring input of Ani: `follow`, channels and timelines all take `{ duration, bounce }` (or a `Spring`). There is no `{ m, k, c }` input and no conversion helper. A release projection is gesture's `project` (core ARCHITECTURE C-3.3).
+-   `timing.spring(spring)` is this spring as a timeline timing (closed form, real time, see [`timing`](#timing-atiming)).
 
 ### API Reference
 
@@ -1187,7 +1312,6 @@ const coast = physics.decay(1200); // px a 1200 px/s release coasts at rate 0.99
 | `physics.spring({ duration, bounce? })` | A `Spring`: `{ duration, bounce, omega, zeta, at(t, x0, v0), velocity(t, x0, v0), settleTime(x0, v0, tolerance?) }`. |
 | `physics.settleTime(spring, x0, v0, tolerance?)` | `spring.settleTime` as a free function. |
 | `physics.perceptual(t, duration)` | Perceptual progress, 0–1. |
-| `physics.decay(velocity, rate?)` | Projected coast distance in px. |
 | `Spring`, `SpringOptions`, `SettleTolerance` | Types. |
 
 ---
@@ -1201,13 +1325,15 @@ The clock owns the preference (`createClock({ reducedMotion })`, read-only `cloc
 ```typescript
 import * as a from "@freestylejs/ani-core";
 
+const node = a.ani({ to: { x: 100 }, duration: 1 });
+
 const t = a.rafTimeline(node); // 'jump' (default)
 const capped = a.rafTimeline(node, { reducedMotion: { maxDuration: 0.2 } });
 const essential = a.rafTimeline(node, { reducedMotion: "ignore" });
 ```
 
 -   `reducedMotion` on a clock: `'system'` (default; lazily follows `matchMedia('(prefers-reduced-motion: reduce)')`, `false` without `matchMedia`), a boolean to force it, or an object with a boolean `matches` (a `MediaQueryList`) as an injected live source. Anything else throws a `TypeError`. `resetDefaultClock()` keeps the source.
--   Policy `ReducedMotionPolicy = 'jump' | 'ignore' | { maxDuration: number }`, per timeline, validated at construction (`maxDuration` must be finite and > 0, else `RangeError`).
+-   Policy `ReducedMotionPolicy = 'jump' | 'ignore' | { maxDuration: number }`, per timeline, validated at construction (`maxDuration` must be finite and > 0: another number is a `RangeError`, a value that is not a number a `TypeError`).
 -   The preference is read **once at the start of each `play()`**: a change affects the next run, never a running one.
 -   RAF `'jump'` (default): `play()` validates as usual, then the run completes at once. The value is the end state (the plan at its duration; with `repeat`, the end of the last run; `repeat: Infinity` ends after one run), the status is `ENDED`, bound targets are written, listeners are notified once with `ENDED` and the promise resolves `'ended'`. The clock is not subscribed.
 -   RAF `{ maxDuration }`: a run longer than `maxDuration` plays `duration / maxDuration` times faster (springs included); `duration` still reports the plan's. Shorter runs are untouched.
@@ -1223,7 +1349,7 @@ const essential = a.rafTimeline(node, { reducedMotion: "ignore" });
 | :--- | :--- |
 | `ReducedMotionPolicy` | `'jump' \| 'ignore' \| { maxDuration: number }`. |
 | `RafTimelineOptions.reducedMotion` / `WaapiTimelineOptions.reducedMotion` / `RafGroupOptions.reducedMotion` / `StateBaseProps.reducedMotion` | Policy, default `'jump'`. |
-| `FollowerOptions.reducedMotion` | `'jump' (default) \| 'ignore'`. |
+| `FollowOptions.reducedMotion` | `'jump' (default) \| 'ignore'`. |
 | `clock.reducedMotion` | Current effective preference (read-only boolean). |
 | `ReducedMotionSource` | `{ readonly matches: boolean }`, what an injected `reducedMotion` object satisfies. |
 
@@ -1236,9 +1362,10 @@ const essential = a.rafTimeline(node, { reducedMotion: "ignore" });
 The engine animates numbers only. A **codec** turns a display value into a number vector (to animate) and back (to display). Codecs live in their own entry point that the engine never imports; the root entry does not export them.
 
 ```typescript
+import * as a from '@freestylejs/ani-core'
 import { color } from '@freestylejs/ani-core/values'
 
-const tint = rafTimeline(a.ani({ to: color.encode('#ff3366'), duration: 0.4 }))
+const tint = a.rafTimeline(a.ani({ to: color.encode('#ff3366'), duration: 0.4 }))
 tint.onUpdate(({ state }) => { swatch.style.backgroundColor = color.decode(state) })
 tint.play({ from: color.encode('rgb(51 85 255)') })
 ```
@@ -1254,14 +1381,22 @@ Decoded numbers have at most 4 decimals. Invalid input (and a vector of the wron
 
 ---
 
-## `createStyleSheet`, `createTimelineController`
+## Adapter entry (`@freestylejs/ani-core/adapter`)
 
-> **The helpers behind the framework bindings.**
+> **What Ani's own sibling packages (layout and the framework bindings) need from core.** It is not application API and is stable only within one release of the version group (core ARCHITECTURE C-1.2, C-10.1).
 
 -   `createStyleSheet(values, resolver?)` converts animation values to a style object: transform properties (`translateX`, `rotate`, `scale`, ...) are joined into one `transform`; length properties get `px`; anything else is passed through (`x` is **not** a transform shorthand, use `translateX`). A `resolver` entry returns a custom `{ key, value }`. It is what server rendering uses for the first paint; on the client, `bind()` writes the styles.
 -   `createTimelineController(getTimeline, hooks?)` returns a stable facade that forwards every public member of the timeline to `getTimeline()` at call time (so it never goes stale when a state machine swaps timelines). `hooks.onPlay(config)` runs before each forwarded `play()`, `hooks.onReset()` after each `reset()`. `dispose()` is forwarded as is: bindings only call it on timelines they created.
+-   `createAniError(Kind, code, message, options?)` makes an ani error (see [Errors](#errors)).
+-   `devWarn`, `devKey`, `DEV`, `noteOwnedWrite`, `ownedWritesOf`, `normalizeRepeatCount` and `toIterationCount` serve the bindings' development checks and loop counts.
 
 ```typescript
+import { createStyleSheet, createTimelineController } from "@freestylejs/ani-core/adapter";
+```
+
+```typescript
+import type { Groupable, RafTimeline, RafTimelineConfig, Resolver } from '@freestylejs/ani-core'
+
 function createStyleSheet(values: Record<string, number>, resolver?: Resolver<Record<string, number>>): Record<string, any>;
 function createTimelineController<G extends Groupable>(
   getTimeline: () => RafTimeline<G>,
@@ -1275,9 +1410,9 @@ function createTimelineController<G extends Groupable>(
 
 > **Every error ani throws or reports is an ani error: a stable `code` and a docs URL.**
 
--   Errors stay native: a wrong type is a `TypeError`, a value out of range a `RangeError`. Each carries `code` and `docs` (`https://ani.freestylejs.dev/docs/errors#<code in lowercase>`), and its message starts with `[CODE] `.
+-   Errors stay native: a wrong type is a `TypeError`, a value out of range a `RangeError`. A numeric string (`'1'`) is a wrong type, never coerced; a non-finite number (`NaN`, `Infinity` where it is not allowed) is a value out of range. A number where an object belongs (`physics.spring(5)`) is a wrong type. A count that differs (a `keyframes` / `durations` list or a group `from` array against its nodes or targets) is a `RangeError`; a structure that differs (an array against a record, another key set, another lane count between a segment and `from`) is a `TypeError`. Each carries `code` and `docs` (`https://ani.freestylejs.dev/docs/errors#<code in lowercase>`), and its message starts with `[CODE] `.
 -   `error instanceof AniError` is true for every ani error, including those native instances. `isAniError(value)` is the type guard `value is Error & { code: AniErrorCode; docs: string }`; it is false for plain errors, non-errors and look-alikes with an unknown code.
--   `createAniError(Kind, code, message, options?)` makes such an error (`Kind` is `TypeError`, `RangeError` or `Error`). It is for binding authors; application code does not need it.
+-   `createAniError(Kind, code, message, options?)` (from `@freestylejs/ani-core/adapter`) makes such an error (`Kind` is `TypeError`, `RangeError` or `Error`). It is for binding authors; application code does not need it.
 -   Invalid input throws synchronously and changes nothing. Failures inside a frame are reported to the clock, never thrown into it.
 
 | Code | Class | Meaning |
@@ -1286,8 +1421,8 @@ function createTimelineController<G extends Groupable>(
 | `ANI_UNREACHABLE_NODE` | `RangeError` | A node that can never run: a child after an endless loop, an endless loop sharing a property, an endless tree that is not the root of a WAAPI timeline. |
 | `ANI_INVALID_CONFIG` | `TypeError` / `RangeError` | A wrong `play` / `drive` / `seek` / group `play` config or argument (`from`, shape, non-finite number, `delay`, `count`, `keyframes`, `durations`, `velocity`, seek time). |
 | `ANI_UNKNOWN_STATE` | `RangeError` | `transitionTo` with a name that is not a state; `createStates` with an `initial` that is not a state. |
-| `ANI_INVALID_OPTIONS` | `TypeError` / `RangeError` | Wrong factory or clock options, `reducedMotion` policy, `bind` / `bindAt` target, index or resolver, or binding primitive arguments. |
-| `ANI_REMOVED_API` | `TypeError` | A 1.x call shape; the message names the 2.0 form. |
+| `ANI_INVALID_OPTIONS` | `TypeError` / `RangeError` | Wrong factory or clock options, `reducedMotion` policy, `bind` / `bindAt` target or index, or binding primitive arguments. |
+| `ANI_REMOVED_API` | `TypeError` | A removed call shape (a 1.x form, a `{ m, k, c }` spring); the message names the current form. |
 | `ANI_CODEC_MISMATCH` | `AniError` | A value codec can not parse or encode its input. |
 | `ANI_SUBSCRIBER_QUARANTINED` | `AniError` | Reported once a clock subscriber failed in 3 consecutive ticks. |
 
@@ -1304,21 +1439,22 @@ function createAniError<E extends Error>(
 ): E & { code: AniErrorCode; docs: string };
 ```
 
+### Development warnings
 
-## Surface audit (2.0)
+-   Development builds print misuse that is not an error as a warning: `[ANI_DEV_<AREA>_<WHAT>] message <docs url>`, where the docs URL is the code's entry on the error reference page. `AniDevWarningCode` is the union of every code (core, layout and React layout); the error reference lists each with its cause, consequence and remedy.
+-   Each warning prints once per (code, subject), where the subject is the element, handle or object the warning concerns. Production builds print no warning and carry no warning text.
+-   `devWarn(code, message, key)`, `devKey(owner, aspect)`, `noteOwnedWrite(target, property)` and `ownedWritesOf(target)` are exported for Ani's own packages (`@freestylejs/ani-layout`, the framework bindings). `noteOwnedWrite` and `ownedWritesOf` are the development-only ledger of Ani's own style writes, which the layout engine's uncaptured-change check uses to tell Ani's writes from an author's. Every style writer notes its writes; production builds note nothing. All four are **internal**: their signatures may change in any release, and application code must not call them.
 
-The root export list is intentional:
 
-- `normalizeRepeatCount` and `toIterationCount` are kept public: they define the
-  repeat/iteration contract shared by the RAF and WAAPI engines.
-- `compileToKeyframes` is kept public: it is the WAAPI compilation primitive and
-  is used by integrations that build their own `Animation` objects. Its input
-  types `ExecutionPlan` and `ExecutionSegment` are exported from the root for
-  that reason; callers can type a plan without importing internal modules.
-- `DEV` is kept public: external error factories can use the same
-  `DEV ? longMessage : ''` pattern as core and keep production messages minimal.
+## Surface (3.0)
 
-`ExecutionPlan` and `ExecutionSegment` are public, type-only views of the
-compiled plan. The runtime implementation that evaluates the plan and the
-value-style internals are not exported. `dist/index.d.ts` contains no internal
-export; the root entry is the public surface.
+The public surface is pinned: `surface/core.txt`, `surface/core-values.txt`, `surface/core-testing.txt` and
+`surface/core-adapter.txt` hold the exact declarations of each packed entry, and a change to them needs a changeset of
+the matching size (core ARCHITECTURE C-10.1).
+
+- The root entry is application API. `compileToKeyframes` and its input types `ExecutionPlan` and `ExecutionSegment`
+  stay public for integrations that build their own `Animation` objects; the runtime that evaluates a plan is internal.
+- `@freestylejs/ani-core/adapter` holds what the sibling packages need (`createAniError`, `createStyleSheet`,
+  `createTimelineController`, `DEV`, `devWarn`, `devKey`, `noteOwnedWrite`, `ownedWritesOf`, `normalizeRepeatCount`,
+  `toIterationCount`); it is stable only within one release of the version group.
+- `./values` holds the value codecs; `./testing` the manual clock.

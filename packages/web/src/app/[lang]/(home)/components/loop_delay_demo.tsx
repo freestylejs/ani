@@ -15,7 +15,7 @@ export const LoopDelayDemo = () => {
                 a.ani({ to: { scale: 1.5, opacity: 0.5 }, duration: 0.25 }),
                 a.ani({ to: { scale: 1, opacity: 1 }, duration: 0.35 }),
             ],
-            { timing: a.timing.spring({ m: 1, k: 200, c: 12 }) }
+            { timing: a.timing.spring({ duration: 0.1351, bounce: 0.5757 }) }
         )
 
         return a.waapiTimeline(
@@ -32,7 +32,7 @@ export const LoopDelayDemo = () => {
                         duration: 0.5,
                     }),
                 ],
-                { timing: a.timing.spring({ m: 1, k: 200, c: 12 }) }
+                { timing: a.timing.spring({ duration: 0.193, bounce: 0.5757 }) }
             )
         )
     }, [])
@@ -64,7 +64,7 @@ const LoopDelayDemo = () => {
                 a.ani({ to: { scale: 1.5, opacity: 0.5 }, duration: 0.25 }),
                 a.ani({ to: { scale: 1, opacity: 1 }, duration: 0.35 }),
             ],
-            a.timing.spring({ m: 1, k: 200, c: 12 })
+            { timing: a.timing.spring({ duration: 0.1351, bounce: 0.5757 }) }
         )
 
         return a.waapiTimeline(
@@ -81,7 +81,7 @@ const LoopDelayDemo = () => {
                         duration: 0.5,
                     }),
                 ],
-                a.timing.spring({ m: 1, k: 200, c: 12 })
+                { timing: a.timing.spring({ duration: 0.193, bounce: 0.5757 }) }
             )
         )
     }, [])

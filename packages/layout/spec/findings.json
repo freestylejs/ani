@@ -1,0 +1,210 @@
+[
+    {
+        "id": "F-01",
+        "kind": "looser-tolerance",
+        "detail": "§5.2: c'(0) = v \"exactly\" (and §4.2: the pose velocity is \"analytic and exact\"). solve.test.ts (the c(0) = B, c(1) = A, c'(0) = v rows, around line 511) compares the drawn velocity at t = 0 with v within 1e-3 px/s and its finite-difference check within 0.5 px/s, while the same rows hold boxes to 1e-9; spec: exact, test: 1e-3 (finite difference 0.5). The seeds are exact only in the L-SPRING-1 rows (browser, oracle TOL 1e-9).",
+        "owner": "director",
+        "rules": ["§4.2-25", "§5.2-02"],
+        "status": "resolved",
+        "ruling": "2026-11-14: test, not engine. The analytic velocity at t = 0 holds to TOL (1e-9) for linear, easeOut and spring; solve.test.ts now asserts TOL, and the finite difference stays as a sign and size check of the derivative."
+    },
+    {
+        "id": "F-02",
+        "kind": "missing-implementation",
+        "detail": "§11.3 claims the fuzz generates drive operations (take, move, release, cancel) \"in every context of the alphabet\"; tests/browser/cases/layout_ops.ts FUZZ and the property harness have no drive operations. §4.3 and §9.2 rows that cite FUZZ for read-before-write and one-writer therefore do not cover holds.",
+        "owner": "2.A (H-high)",
+        "rules": ["§4.3-01"],
+        "status": "resolved",
+        "ruling": "2026-11-14: the §11.3 split (ruling R-C) moves drive operations into the 2.A sequence alphabet; at the CP2 merge §4.3-01 maps to the sequence rows and §11.3 states the split. Resolved 2026-11-14 (CP2 merge of 2.A): §11.3 states the split; §4.3-01 maps to the sequence tier's pair and seeded rows (sequence/suite.ts), whose I4 holds on every PR sequence, drive operations included."
+    },
+    {
+        "id": "F-03",
+        "kind": "missing-test",
+        "detail": "§4.5: \"Fades, held size continuations and release origins take their pair's origin, so they stay in step; a crossfade's timeline starts with its lead's.\" No test asserts that a fade, a held size continuation or a release origin shares its pair's time origin (time_origin.test.ts covers tracks only).",
+        "owner": "director, P3 fold 3.G",
+        "rules": ["§4.5-05"],
+        "status": "resolved",
+        "ruling": "2026-11-14: a row asserting that fades, held size continuations and release origins take their pair's origin (§4.5) is added in P3 (fold 3.G, spec-gap rows). Resolved 2026-11-14 (3.G): time_origin.test.ts \"§4.5 a pair runs on one time origin\" pins the crossfade fades (lead and follower) to the lead track's origin on a running scope, the held size channel at take to its track's origin, and the release's size continuation to the release origin, each against the closed-form path at 30/60/120/144 Hz and a hiccup; mutants M-G1–M-G5 are killed (.trace p3g_mutants.log)."
+    },
+    {
+        "id": "F-04",
+        "kind": "missing-test",
+        "detail": "§5.7: a reduced-motion mode that changed since a track was planned re-plans it at the next flush from its presented box, carrying velocity; WAAPI supplies no v. No row asserts the re-plan of a plain running track: P2ReducedMidCrossfade covers crossfades, L_DRIVE_5 holds, and regressions:Fuzz toggles the policy mid-run but checks only discipline and restoration.",
+        "owner": "director, P3 fold 3.G",
+        "rules": ["§5.7-19"],
+        "status": "resolved",
+        "ruling": "2026-11-14: a row pinning the §5.7 re-plan of a plain running track after a reduced-motion toggle (clamped from its presented box, velocity carried under raf) is added in P3 (fold 3.G). Resolved 2026-11-14 (3.G): time_origin.test.ts \"maxDuration re-plans a plain running track…\" pins the re-plan against §5.2 with the clamped duration, its B the presented box, its velocity carried and its time continuing the last painted frame (§4.5); mutants M-G6–M-G8 are killed. §5.10-11 left this finding: its development warning is F-05's (§7.5-17)."
+    },
+    {
+        "id": "F-05",
+        "kind": "missing-test",
+        "detail": "§7.5: no test asserts the ANI_DEV_* code string, the once-per-(code, subject) key or the subject for 16 of the 20 implemented development warnings (ANI_DEV_LAYOUT_UNCAPTURED, _ANCESTOR_TRANSFORM, _FIXED_DESCENDANT and ANI_DEV_DRIVE_RELEASE_ORDER are the only codes named in a test). The rows pin the condition and that a warning is printed, not the contract the table states.",
+        "owner": "3.C (H-mid)",
+        "rules": [
+            "§5.10-20",
+            "§7.5-01",
+            "§7.5-02",
+            "§7.5-06",
+            "§7.5-07",
+            "§7.5-08",
+            "§7.5-09",
+            "§7.5-10",
+            "§7.5-12",
+            "§7.5-13",
+            "§7.5-14",
+            "§7.5-15",
+            "§7.5-16",
+            "§7.5-17",
+            "§7.5-18",
+            "§7.5-19",
+            "§7.5-22",
+            "§7.5-23",
+            "§7.5-24"
+        ],
+        "status": "resolved",
+        "ruling": "2026-11-14: 3.C - the development-warning catalogue (packages/{core,layout,react}/.../dev_catalogue.test.*, registry packages/layout/spec/dev_warnings.json) triggers all 24 AniDevWarningCode values through the real code paths and asserts, per row, the code string, the registered message text, the subject and the once-per-(code, subject) key; it fails when a union member has no row. The rules map to its rows; the registry doubles as the production sentinel's list of development-only strings."
+    },
+    {
+        "id": "F-06",
+        "kind": "missing-test",
+        "detail": "§7.1: \"A throwing mutate in update() discards the capture and rethrows\". transaction.test.ts and layout.test.tsx have no case for a throwing mutate callback; the invalid-options half of the sentence is covered.",
+        "owner": "director",
+        "rules": ["§7.1-03"],
+        "status": "resolved",
+        "ruling": "2026-11-14: capture.test.ts 'update (§7.1)': a control row (update captures before the mutation) and the throw row (rethrows; the next flush is capture-less, 'stale'); a mutant that keeps the capture fails it in 24 ms."
+    },
+    {
+        "id": "F-07",
+        "kind": "contradiction",
+        "detail": "diagnostics.test.ts \"keeps focus-in-follower in the code type without emitting it (P3b)\" pins that focus-in-follower is never emitted, while the §7.2 table and §8 say it is emitted when a crossfade is skipped for focus, and accessibility.test.ts asserts the emission (event.code === 'focus-in-follower'). The diagnostics test is stale and pins the opposite of the spec.",
+        "owner": "director",
+        "rules": ["§7.2-09"],
+        "status": "resolved",
+        "ruling": "2026-11-14: the diagnostics test only asserted that a string equals itself and its title was stale (P3b predates the §8 rule); removed. Emission is pinned by accessibility.test.ts §8 rows, which §7.2-09 maps."
+    },
+    {
+        "id": "F-08",
+        "kind": "missing-test",
+        "detail": "§11.2 row L-OPS-2b (browser case L_OPS_2B): injected user-callback exceptions (onSnap, diagnostic listener) with byte-identical styles in a real browser. tests/browser/cases/layout_ops.ts has no L_OPS_2B export; the isolation sentences (§7.2, §9.1, §9.2) are covered in jsdom only.",
+        "owner": "director",
+        "rules": ["§7.2-16", "§7.2-17", "§9.1-17", "§9.2-02"],
+        "status": "resolved",
+        "ruling": "2026-11-14: documentation drift. The callback exceptions (L-OPS-2b) run inside case L_OPS_2 after the engine faults; ARCHITECTURE §11.2 now names it, and the four rules map to layout_ops:L_OPS_2."
+    },
+    {
+        "id": "F-09",
+        "kind": "missing-test",
+        "detail": "§7.3: \"The entry carries the 'use client' directive in both its ESM and CJS builds (a release assertion)\". packages/react/tsup.config.ts adds the banner, but tests/release/contract.test.ts has no assertion on the built ESM and CJS entries.",
+        "owner": "3.D (H-mid)",
+        "rules": ["§7.3-11"],
+        "status": "resolved",
+        "ruling": "2026-11-14: 3.D - the packed-artifact gate (tests/release/artifacts.test.ts, job `artifacts` of test.yml) asserts the 'use client' directive at the head of ani-react's layout entry in the installed tarball, ESM and CJS, production and dev builds; a mutant that strips it fails the check. §7.3-11 maps to that row."
+    },
+    {
+        "id": "F-10",
+        "kind": "missing-test",
+        "detail": "§7.4: \"The pure modules and physics import nothing from the DOM or the clock\". No import-graph check or test enforces it (no dependency-cruiser rule or lint boundary for pure modules).",
+        "owner": "director",
+        "rules": ["§7.4-02"],
+        "status": "resolved",
+        "ruling": "2026-11-14: module_boundaries.test.ts: each §7.4 pure module (held_size and drawn_velocity added to the table) imports only pure modules, type-only ./types and listed clock-free core names, and names no DOM or clock global; negative controls included."
+    },
+    {
+        "id": "F-11",
+        "kind": "missing-implementation",
+        "detail": "§7.5/§9.1: ANI_DEV_LAYOUT_MOVER_HEADROOM, stats.lastMovers and the 80 % headroom warning are specified as \"planned (task 3.E), not emitted yet\"; nothing implements or tests them.",
+        "owner": "3.E (director)",
+        "rules": ["§7.5-11", "§9.1-04"],
+        "status": "resolved",
+        "ruling": "2026-11-14: implemented on feat/ani-pg-p3e (2b8562b: stats.lastMovers, metrics movers/maxNodes, ANI_DEV_LAYOUT_MOVER_HEADROOM, caps.test rows); the rules map to those rows at the P3 merge. Resolved 2026-11-14 (P3 merge, feat/ani-pg-p3): §7.5-11 and §9.1-04 map to caps.test.ts \"§9.1 maxNodes headroom (3.E)\" rows (lastMovers and metrics, the 80 % warning once per scope, holds and riders counted)."
+    },
+    {
+        "id": "F-12",
+        "kind": "missing-test",
+        "detail": "§7.5: ANI_DEV_PRESENCE_NO_REGISTRANT (a React AnimatePresence child left with no usePresence registrant) has no test in packages/react.",
+        "owner": "3.C (H-mid)",
+        "rules": ["§7.5-21"],
+        "status": "resolved",
+        "ruling": "2026-11-14: 3.C - ANI_DEV_PRESENCE_NO_REGISTRANT has its row in the react catalogue (packages/react/src/layout/__tests__/dev_catalogue.test.tsx); §7.5-21 maps to it."
+    },
+    {
+        "id": "F-13",
+        "kind": "missing-implementation",
+        "detail": "§8: @freestylejs/ani-gesture does not exist in the workspace; the keyboard-operation requirement of the gesture port cannot be tested.",
+        "owner": "4.A (H-high)",
+        "rules": ["§8-03"],
+        "status": "resolved",
+        "ruling": "2026-11-14: the gesture keyboard requirement is tested with @freestylejs/ani-gesture (P4 4.A). Resolved at CP4: the package ships the session's onKey hook (ee2f15c); §8 restates keyboard operation as a component pattern on the same port, with the hook supplied by the session; §8-03 is mapped."
+    },
+    {
+        "id": "F-14",
+        "kind": "missing-test",
+        "detail": "§6.1: the ownership split (layout-owned versus engine-owned properties) and its multiplicative composition have no browser row. layout_ops:ONE_WRITER pins layout's own single writer, not an engine's `transform` composing with layout's move on one element (Mail composes them by care).",
+        "owner": "P8 phase C/E (director)",
+        "rules": ["§6.1-02", "§6.1-03"],
+        "status": "resolved",
+        "ruling": "2026-11-19: add the browser row X-COMPOSE (an engine's axis-aligned `transform` plus a layout move on one element; the drawn matrix is the product, per frame, Chromium and WebKit) and a row that layout never writes `transform`, `filter`, `clip-path` or custom properties. Strategy §3.3. Implemented 2026-11-19 (C/D fold J-CD-001): browser row layout_ops:X_COMPOSE (drawn box = layout pose times the engine map per frame, layout writes identical with and without the engine layer, Chromium and WebKit) with layout_ops:ONE_WRITER for the never-written properties; evidence .trace/ani_final_dx/cd_evidence/x_compose.log."
+    },
+    {
+        "id": "F-15",
+        "kind": "missing-implementation",
+        "detail": "§6.1 and §7.6: the development warning ANI_DEV_LAYOUT_OWNED_WRITE (a foreign write of a reserved property on a participant with a live track, or of the `inert` attribute of a held follower) is specified but not implemented: no code, no row in spec/dev_warnings.json, no errors.mdx anchor, no AniDevWarningCode member.",
+        "owner": "P8 phase C (director)",
+        "rules": [
+            "§6.1-04",
+            "§7.6-01",
+            "§7.6-02",
+            "§7.6-03",
+            "§7.6-04",
+            "§7.6-05",
+            "§7.6-06",
+            "§7.6-07"
+        ],
+        "status": "resolved",
+        "ruling": "2026-11-19: implement it in the layout development checks (dev/uncaptured.ts observer, the core write ledger) as two measurements: compare the first recorded old value with the current inline longhands or inert attribute, then verify layout's actively owned properties against its last write at capture, flush and observer delivery. Evaluate both before dropping covered records. Request old values for style and inert so a same-value record never counts as a foreign write. The ledger check covers opacity when presence animates it; layout also verifies the opacity it writes in an active crossfade. `overflow-anchor`, `border-radius` and `inert` are reserved only while layout writes them. The claim is limited to what is measured: a foreign write that leaves no trace is not reported. Rows: foreign inert removal with no later capture, covered change at its flush, foreign-then-layout and layout-then-foreign in one observer delivery without a later read phase, Ani-only batch, presence-only opacity written by Ani, unchanged re-render including a same-value inert record, held participant, conditional reservations, stats equality, dev sentinel. It is a measured fact, never a heuristic (strategy §1, §3.3). Implemented 2026-11-19 (C/D fold J-CD-001): layout/src/dev/owned_write.ts on the §7.5 observer and the core ledger, rows in owned_write.test.ts and the catalogue, mutants in .trace/ani_final_dx/cd_evidence/mut_owned.log."
+    },
+    {
+        "id": "F-16",
+        "kind": "missing-implementation",
+        "detail": "§9.6: the presence exit watchdog is a wall-clock setTimeout (layout/src/presence.ts armWatchdog, react/src/layout/presence.tsx usePresenceControl) with the option maxExitMs in milliseconds; §9.6 specifies an Animatable accumulator on the group's clock and `maxExit` in seconds, validated.",
+        "owner": "P8 phase C (director)",
+        "rules": [
+            "§9.6-01",
+            "§9.6-02",
+            "§9.6-03",
+            "§9.6-04",
+            "§9.6-05",
+            "§9.6-06",
+            "§9.6-07"
+        ],
+        "status": "resolved",
+        "ruling": "2026-11-19: replace both setTimeout sites by one accumulator on the presence's clock (no frame, no expiry; follows timeScale and pause), rename the option, validate it, and convert the browser rows that wait on wall time (the FIN-P7-1 lesson). A row on a manual clock at timeScale 0.25 must show no timeout. Strategy §3.3. One clock rule (§9.6-07): createPresence takes its explicit clock or defaultClock, usePresence takes its explicit clock or the enclosing LayoutGroup's clock or defaultClock, and usePresenceControl takes the enclosing LayoutGroup's clock or defaultClock; rows per source under manual frames, timeScale 0.25 and pause. Resolved 2026-11-19 (phase C): layout/src/exit_watchdog.ts ExitWatchdog (an Animatable that sums the clock dt while armed) replaces both setTimeout sites; maxExit in seconds, validated by resolveMaxExit; usePresence passes the clock of the one-clock rule to createPresence, so the exit and its watchdog share it; usePresenceControl arms on the group clock or defaultClock. Rows in presence.test.ts (layout, react) under manual frames, timeScale 0.25 and pause; mutants M1-M4 killed (.trace/ani_final_dx/c_evidence/mut_watchdog.log)."
+    },
+    {
+        "id": "F-17",
+        "kind": "missing-implementation",
+        "detail": "§7.1: the entries rule was not implemented when it was written: layout exported mergeLayoutMotion, sameLayoutMotion, validateMotion, validateMotionLayers, reconcilePresence, settlePresence, hasDOM, isActiveViewTransition, reducedLayoutMotion and cssEasing from its root entry and `export type *` from types.ts, had no /adapter entry, and no declaration snapshot pinned any entry.",
+        "owner": "P8 phase A (helper B)",
+        "rules": ["§6.1-05", "§7.1-06", "§7.1-07"],
+        "status": "resolved",
+        "ruling": "2026-11-19: resolved by checkpoint A. The /adapter entry, the explicit type list and the unexported helpers are in; one declaration snapshot per entry (surface/*.txt, from the packed declarations: names, kinds, signatures, class headers with public and protected members, type declarations and the declarations they reach) with the classifier and its base rules, which are core ARCHITECTURE C-10.1 and nowhere else. Rows: the contract test of explicit exports against the snapshot entries, and the surface tests (inventory, protected and reached-type controls, removed entry)."
+    },
+    {
+        "id": "F-18",
+        "kind": "missing-implementation",
+        "detail": "§7.1: the version group was not configured when it was written: .changeset/config.json had `fixed: []`, react and layout carried ranges `^0.2.0` / `^0.1.0`, and core was a `dependencies` entry of react, vue, svelte and solid.",
+        "owner": "P8 phase A (helper B)",
+        "rules": ["§7.1-08"],
+        "status": "resolved",
+        "ruling": "2026-11-19: resolved by checkpoint A. `.changeset/config.json` has the `fixed` group {core, layout, react, vue, svelte, solid}; every Ani peer range is the caret of the peered package's version and core is a peerDependency (and a workspace devDependency) of layout and of every adapter; `changeset status` computes 3.0.0 for the group and 1.0.0 for gesture; the lockfile is synchronized with the adapter manifests. Rows: the release contract tests."
+    },
+    {
+        "id": "F-19",
+        "kind": "missing-implementation",
+        "detail": "§7.1: the v1 framework scope is a statement only. No recipe page and no smoke test shows layout in Vue, Svelte or Solid (createLayoutGroup from the lifecycle hook, add, update, take, dispose).",
+        "owner": "P8 phase E (helper B)",
+        "rules": ["§7.1-09"],
+        "status": "resolved",
+        "ruling": "2026-11-20: resolved by phase E, the FINAL folds and the third FINAL tribunal (FINAL-J-01). Each of Vue, Svelte and Solid has one recipe page (`recipes/vue.mdx`, `recipes/svelte.mdx`, `recipes/solid.mdx`) whose fence its suite mounts as published: the card is added, dragged, reordered through the group and released. The one group is live until unmount (a landed card still drags) and disposed by each tested unmount: before input, during a drag, during an active landing, after a drop settles, and after a tap and cancel. Unmount clears the active landing. Five lifecycle mutants fail in each framework: dispose omitted, a second group leaked, teardown only after a press, disposal after the first landing, and teardown skipped while a landing is active."
+    }
+]

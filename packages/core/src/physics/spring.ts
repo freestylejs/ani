@@ -2,7 +2,8 @@
  * The physical spring of perceptual duration and bounce (Apple's model: mass
  * 1, stiffness `(2π/D)²`). Pure closed forms: stateless, no clock, no DOM.
  */
-import { createAniError } from '../error/ani_error'
+import { createAniError } from '../error'
+import { numericError } from '../error/numeric'
 
 declare const __ANI_DEV__: boolean
 
@@ -51,23 +52,30 @@ export interface Spring {
 const SERIES = 1e-3
 const MAX_SETTLE = 1e4
 
-function invalid(message: string): Error {
-    return createAniError(
-        RangeError,
+/** A rejected input: `TypeError` for a wrong type, `RangeError` for a bad number (`numericError`). */
+function invalid(message: string, ...subjects: readonly unknown[]): Error {
+    return numericError(
         'ANI_INVALID_CONFIG',
-        __ANI_DEV__ ? `[ani] ${message}` : ''
+        __ANI_DEV__ ? `[ani] ${message}` : '',
+        ...subjects
     )
 }
 
 function assertInitialState(x0: number, v0: number): void {
     if (typeof x0 !== 'number' || !Number.isFinite(x0)) {
         throw invalid(
-            `spring initial displacement x0 must be finite, received ${String(x0)}.`
+            __ANI_DEV__
+                ? `spring initial displacement x0 must be finite, received ${String(x0)}.`
+                : '',
+            x0
         )
     }
     if (typeof v0 !== 'number' || !Number.isFinite(v0)) {
         throw invalid(
-            `spring initial velocity v0 must be finite, received ${String(v0)}.`
+            __ANI_DEV__
+                ? `spring initial velocity v0 must be finite, received ${String(v0)}.`
+                : '',
+            v0
         )
     }
 }
@@ -75,7 +83,10 @@ function assertInitialState(x0: number, v0: number): void {
 function assertEvalArgs(t: number, x0: number, v0: number): void {
     if (typeof t !== 'number' || !Number.isFinite(t)) {
         throw invalid(
-            `spring time must be a finite number of seconds, received ${String(t)}.`
+            __ANI_DEV__
+                ? `spring time must be a finite number of seconds, received ${String(t)}.`
+                : '',
+            t
         )
     }
     assertInitialState(x0, v0)
@@ -87,11 +98,13 @@ function assertEvalArgs(t: number, x0: number, v0: number): void {
  * `d = x0·u + (v0 + ζω·x0)·w`. Written per regime so it stays exact near
  * critical damping and never overflows when heavily overdamped.
  */
-function basis(
-    t: number,
-    alpha: number,
-    g2: number
-): { readonly u: number; readonly w: number } {
+// The basis pair of the last `basis` call, in module scratch instead of a
+// returned object: an engine evaluates every channel on every frame, and an
+// object per evaluation is garbage (C-4.5). Read it right after the call.
+// A typed array holds doubles unboxed; a module `let` would box each write.
+const BASIS = new Float64Array(2)
+
+function basis(t: number, alpha: number, g2: number): void {
     if (g2 < 0) {
         const beta = Math.sqrt(-g2)
         const e = Math.exp(-alpha * t)
@@ -100,17 +113,22 @@ function basis(
             Math.abs(bt) < SERIES
                 ? t * (1 - (bt * bt) / 6)
                 : Math.sin(bt) / beta
-        return { u: e * Math.cos(bt), w: e * sinOver }
+        BASIS[0] = e * Math.cos(bt)
+        BASIS[1] = e * sinOver
+        return
     }
     const gamma = Math.sqrt(g2)
     const gt = gamma * t
     if (gt < SERIES) {
         const e = Math.exp(-alpha * t)
-        return { u: e * (1 + (gt * gt) / 2), w: e * t * (1 + (gt * gt) / 6) }
+        BASIS[0] = e * (1 + (gt * gt) / 2)
+        BASIS[1] = e * t * (1 + (gt * gt) / 6)
+        return
     }
     const p = Math.exp((gamma - alpha) * t)
     const q = Math.exp(-(gamma + alpha) * t)
-    return { u: (p + q) / 2, w: (p - q) / (2 * gamma) }
+    BASIS[0] = (p + q) / 2
+    BASIS[1] = (p - q) / (2 * gamma)
 }
 
 /** Last time `h(t) = a·u + c·w` (a, c ≥ 0; g2 ≥ 0) exceeds `eps`. */
@@ -123,12 +141,16 @@ function lastCrossing(
     scale: number
 ): number {
     const h = (t: number) => {
-        const { u, w } = basis(t, alpha, g2)
+        basis(t, alpha, g2)
+        const u = BASIS[0]!
+        const w = BASIS[1]!
         return a * u + c * w
     }
     // u′ = −α·u + g2·w and w′ = u − α·w
     const slope = (t: number) => {
-        const { u, w } = basis(t, alpha, g2)
+        basis(t, alpha, g2)
+        const u = BASIS[0]!
+        const w = BASIS[1]!
         return a * (-alpha * u + g2 * w) + c * (u - alpha * w)
     }
     let hi = scale
@@ -179,14 +201,18 @@ class PhysicalSpring implements Spring {
     public at(t: number, x0: number, v0: number): number {
         assertEvalArgs(t, x0, v0)
         if (t <= 0) return x0
-        const { u, w } = basis(t, this.alpha, this.g2)
+        basis(t, this.alpha, this.g2)
+        const u = BASIS[0]!
+        const w = BASIS[1]!
         return x0 * u + (v0 + this.alpha * x0) * w
     }
 
     public velocity(t: number, x0: number, v0: number): number {
         assertEvalArgs(t, x0, v0)
         if (t <= 0) return v0
-        const { u, w } = basis(t, this.alpha, this.g2)
+        basis(t, this.alpha, this.g2)
+        const u = BASIS[0]!
+        const w = BASIS[1]!
         return v0 * u + (this.g2 * x0 - this.alpha * (v0 + this.alpha * x0)) * w
     }
 
@@ -200,8 +226,13 @@ class PhysicalSpring implements Spring {
             tolerance !== undefined &&
             (typeof tolerance !== 'object' || tolerance === null)
         ) {
-            throw invalid(
-                `settle tolerance must be an object, received ${String(tolerance)}.`
+            // a container that is not an object is a wrong type, whatever it is
+            throw createAniError(
+                TypeError,
+                'ANI_INVALID_CONFIG',
+                __ANI_DEV__
+                    ? `[ani] settle tolerance must be an object, received ${String(tolerance)}.`
+                    : ''
             )
         }
         const ex = tolerance?.position ?? 0.1
@@ -214,7 +245,13 @@ class PhysicalSpring implements Spring {
             !Number.isFinite(ev) ||
             !(ev > 0)
         ) {
-            throw invalid('settle tolerances must be finite numbers > 0.')
+            throw invalid(
+                __ANI_DEV__
+                    ? 'settle tolerances must be finite numbers > 0.'
+                    : '',
+                ex,
+                ev
+            )
         }
         const alpha = this.alpha
         const g2 = this.g2
@@ -275,7 +312,9 @@ function zeros(
         return out
     }
     const f = (t: number) => {
-        const { u, w } = basis(t, alpha, g2)
+        basis(t, alpha, g2)
+        const u = BASIS[0]!
+        const w = BASIS[1]!
         return a * u + c * w
     }
     const f0 = f(0)
@@ -306,7 +345,9 @@ function lastExit(
     end: number
 ): number {
     const f = (t: number) => {
-        const { u, w } = basis(t, alpha, g2)
+        basis(t, alpha, g2)
+        const u = BASIS[0]!
+        const w = BASIS[1]!
         return Math.abs(a * u + c * w)
     }
     const points = [
@@ -336,8 +377,13 @@ function lastExit(
  */
 export function spring(options: SpringOptions): Spring {
     if (typeof options !== 'object' || options === null) {
-        throw invalid(
-            `spring options must be an object, received ${String(options)}.`
+        // a container that is not an object is a wrong type, whatever it is
+        throw createAniError(
+            TypeError,
+            'ANI_INVALID_CONFIG',
+            __ANI_DEV__
+                ? `[ani] spring options must be an object, received ${String(options)}.`
+                : ''
         )
     }
     const duration = options.duration
@@ -348,7 +394,10 @@ export function spring(options: SpringOptions): Spring {
         duration <= 0
     ) {
         throw invalid(
-            `spring duration must be a finite number of seconds > 0, received ${String(duration)}.`
+            __ANI_DEV__
+                ? `spring duration must be a finite number of seconds > 0, received ${String(duration)}.`
+                : '',
+            duration
         )
     }
     if (
@@ -358,10 +407,38 @@ export function spring(options: SpringOptions): Spring {
         bounce >= 1
     ) {
         throw invalid(
-            `spring bounce must be a finite number strictly inside (-1, 1), received ${String(bounce)}.`
+            __ANI_DEV__
+                ? `spring bounce must be a finite number strictly inside (-1, 1), received ${String(bounce)}.`
+                : '',
+            bounce
         )
     }
     return new PhysicalSpring(duration, bounce)
+}
+
+/**
+ * The spring a public `spring` option names (C-3.1): a `Spring` as given,
+ * `{ duration, bounce }` through `spring()`. The removed `{ m, k, c }` form
+ * throws `ANI_REMOVED_API` (`TypeError`) naming `owner`; every other invalid
+ * input throws as `spring()` does.
+ */
+export function springOf(
+    source: SpringOptions | Spring,
+    owner: string
+): Spring {
+    if (typeof source === 'object' && source !== null) {
+        if (typeof (source as Spring).at === 'function') return source as Spring
+        if ('m' in source || 'k' in source || 'c' in source) {
+            throw createAniError(
+                TypeError,
+                'ANI_REMOVED_API',
+                __ANI_DEV__
+                    ? `[${owner}] a spring is \`{ duration, bounce }\` (ARCHITECTURE C-3.1); the \`{ m, k, c }\` form was removed. SwiftUI \`response\` is \`duration\`, \`dampingFraction ζ\` is \`bounce = 1 − ζ\` (ζ ≤ 1) or \`1/ζ − 1\` (ζ > 1).`
+                    : ''
+            )
+        }
+    }
+    return spring(source as SpringOptions)
 }
 
 /** `settleTime` of a spring, as a free function. */
@@ -376,8 +453,12 @@ export function settleTime(
         s === null ||
         typeof s.settleTime !== 'function'
     ) {
-        throw invalid(
-            `settleTime requires a Spring from physics.spring(), received ${String(s)}.`
+        throw createAniError(
+            TypeError,
+            'ANI_INVALID_CONFIG',
+            __ANI_DEV__
+                ? `[ani] settleTime requires a Spring from physics.spring(), received ${String(s)}.`
+                : ''
         )
     }
     return s.settleTime(x0, v0, tolerance)
@@ -391,7 +472,10 @@ export function settleTime(
 export function perceptual(t: number, duration: number): number {
     if (typeof t !== 'number' || !Number.isFinite(t)) {
         throw invalid(
-            `perceptual time must be a finite number of seconds, received ${String(t)}.`
+            __ANI_DEV__
+                ? `perceptual time must be a finite number of seconds, received ${String(t)}.`
+                : '',
+            t
         )
     }
     if (
@@ -400,7 +484,10 @@ export function perceptual(t: number, duration: number): number {
         duration <= 0
     ) {
         throw invalid(
-            `perceptual duration must be a finite number of seconds > 0, received ${String(duration)}.`
+            __ANI_DEV__
+                ? `perceptual duration must be a finite number of seconds > 0, received ${String(duration)}.`
+                : '',
+            duration
         )
     }
     if (t <= 0) return 0
@@ -412,26 +499,3 @@ export function perceptual(t: number, duration: number): number {
 
 /** `s(D) = 1 − (1 + 2π)e^(−2π) ≈ 0.986399`. */
 const PERCEPTUAL_END = 1 - (1 + 2 * Math.PI) * Math.exp(-2 * Math.PI)
-
-/**
- * Distance (px) a release at `velocity` (px/s) coasts under exponential
- * deceleration of `rate` per millisecond: `(v/1000)·r/(1 − r)`. UIKit's normal
- * rate is 0.998, its fast rate 0.99.
- */
-export function decay(velocity: number, rate = 0.998): number {
-    if (typeof velocity !== 'number' || !Number.isFinite(velocity)) {
-        throw invalid(
-            `decay velocity must be finite, received ${String(velocity)}.`
-        )
-    }
-    if (
-        typeof rate !== 'number' ||
-        !Number.isFinite(rate) ||
-        !(rate > 0 && rate < 1)
-    ) {
-        throw invalid(
-            `decay rate must be strictly inside (0, 1), received ${String(rate)}.`
-        )
-    }
-    return ((velocity / 1000) * rate) / (1 - rate)
-}

@@ -1,0 +1,69 @@
+{
+    "name": "@freestylejs/ani-gesture",
+    "author": "freestyle",
+    "version": "0.1.0",
+    "description": "Pointer-gesture ownership and the release-velocity contract for Ani.",
+    "license": "MIT",
+    "engines": {
+        "node": ">=18"
+    },
+    "type": "module",
+    "keywords": ["animation", "gesture", "pointer", "drag", "velocity"],
+    "sideEffects": false,
+    "private": false,
+    "publishConfig": {
+        "access": "public"
+    },
+    "files": ["dist"],
+    "main": "./dist/index.js",
+    "module": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+        ".": {
+            "development": {
+                "import": {
+                    "types": "./dist/index.d.ts",
+                    "default": "./dist/dev/index.js"
+                },
+                "require": {
+                    "types": "./dist/index.d.cts",
+                    "default": "./dist/dev/index.cjs"
+                }
+            },
+            "import": {
+                "types": "./dist/index.d.ts",
+                "default": "./dist/index.js"
+            },
+            "require": {
+                "types": "./dist/index.d.cts",
+                "default": "./dist/index.cjs"
+            }
+        },
+        "./testing": {
+            "development": {
+                "import": {
+                    "types": "./dist/testing.d.ts",
+                    "default": "./dist/dev/testing.js"
+                },
+                "require": {
+                    "types": "./dist/testing.d.cts",
+                    "default": "./dist/dev/testing.cjs"
+                }
+            },
+            "import": {
+                "types": "./dist/testing.d.ts",
+                "default": "./dist/testing.js"
+            },
+            "require": {
+                "types": "./dist/testing.d.cts",
+                "default": "./dist/testing.cjs"
+            }
+        }
+    },
+    "scripts": {
+        "build": "tsup",
+        "build:fast": "tsup --no-dts",
+        "dev": "pnpm build --sourcemap --watch",
+        "ts:typecheck": "tsc --noEmit --skipLibCheck"
+    }
+}

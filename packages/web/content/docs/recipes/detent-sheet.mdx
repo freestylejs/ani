@@ -1,0 +1,62 @@
+---
+title: A sheet with detents
+description: Drag a sheet through layout's drive seam, choose a detent with the projected rest, commit the change and release in the same task.
+---
+
+{/* Tested source: the fence below is the file the recipe suite runs (packages/react/src/__tests__/recipes/published.test.tsx). */}
+
+The sheet rests at one of two detents (a layout state: the `expanded` class). While the finger is down, layout holds the sheet (`take`, `move`). At the lift, `snapTarget` picks the detent nearest to where the release would come to rest (`project`), the change is committed with `group.update`, and `release(velocity)` is called in the same task, so the landing starts from the drawn position at the finger's speed toward the new layout. A press that never became a drag, and a touch the browser took, hand the sheet back.
+
+A sheet that holds a scrolling list is [its own recipe](/en/docs/recipes/sheet-and-list).
+
+Non-drag alternative: the grabber is a button that moves the sheet between the detents. Reduced motion: the finger still drives the sheet; layout's landing follows the clock's policy (`'jump'` by default), so the sheet lands at its detent at once.
+
+```ts title="detent-sheet.ts" recipe
+import { Pan, snapTarget } from '@freestylejs/ani-gesture'
+import { createLayoutGroup, type LayoutDriveHandle } from '@freestylejs/ani-layout'
+
+const sheet = document.querySelector<HTMLElement>('#sheet')!
+const grabber = document.querySelector<HTMLElement>('#grabber')!
+
+const group = createLayoutGroup({ motion: { duration: 0.3 } })
+group.add(sheet, { layout: 'position' })
+
+// two detents, as offsets from the collapsed layout: collapsed, and 240 px up (the `expanded` class)
+const detents = [0, -240]
+let detent = 0
+let hold: LayoutDriveHandle | null = null
+
+// the layout state of a detent: commit it first, release second, in the same task
+const commit = (target: number) => {
+  void group.update(() => sheet.classList.toggle('expanded', target < 0))
+  detent = target
+}
+
+const pan = new Pan({
+  axis: 'y',
+  onPress: () => {
+    hold = group.take(sheet)
+  },
+  onChange: (event) => {
+    hold?.move({ x: 0, y: event.translation.y })
+  },
+  onEnd: (event) => {
+    const target = snapTarget(detent + event.translation.y, event.velocity.y, detents)
+    if (target !== detent) commit(target)
+    void hold?.release({ x: 0, y: event.velocity.y }) // px/s
+    hold = null
+  },
+  onFail: () => {
+    void hold?.cancel()
+    hold = null
+  },
+  onCancel: () => {
+    void hold?.cancel()
+    hold = null
+  },
+})
+pan.attach(sheet)
+
+// the non-drag alternative: the grabber moves the sheet between the detents
+grabber.addEventListener('click', () => commit(detent === 0 ? -240 : 0))
+```

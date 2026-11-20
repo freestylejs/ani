@@ -1,22 +1,38 @@
-export { cssEasing } from './easing'
-export {
-    hasDOM,
-    isActiveViewTransition,
-    reducedLayoutMotion,
-    supportsLinearEasing,
-    supportsViewTransition,
-} from './feature'
-export {
-    mergeMotion as mergeLayoutMotion,
-    sameLayoutMotion,
-    validateMotion,
-    validateMotionLayers,
-} from './motion'
+export { supportsLinearEasing, supportsViewTransition } from './feature'
 export { createPresence } from './presence'
-export { reconcilePresence, settlePresence } from './presence_state'
 export { layoutRuntime } from './runtime'
 export { createLayoutGroup } from './scope'
-export type * from './types'
+export type {
+    LayoutAnchor,
+    LayoutDiagnostic,
+    LayoutDiagnosticAction,
+    LayoutDiagnosticCode,
+    LayoutDiagnosticMetrics,
+    LayoutDrive,
+    LayoutDriveHandle,
+    LayoutDriveResult,
+    LayoutDriveState,
+    LayoutDriveVector,
+    LayoutGroup,
+    LayoutGroupOptions,
+    LayoutMode,
+    LayoutMotion,
+    LayoutOptions,
+    LayoutReport,
+    LayoutRuntime,
+    LayoutStats,
+    LayoutStatus,
+    PresenceEntry,
+    PresenceExitResult,
+    PresenceHandle,
+    PresenceKey,
+    PresenceMotion,
+    PresenceOptions,
+    SnapReason,
+    ViewTransitionMotion,
+    ViewTransitionOptions,
+    ViewTransitionResult,
+} from './types'
 export {
     retimeViewTransition,
     shareElement,

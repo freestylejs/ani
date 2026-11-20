@@ -46,11 +46,11 @@ This composable subscribes to a `timeline`'s state and updates a Vue `ref` on ea
 <script setup>
 import * as a from "@freestylejs/ani-core";
 import { rafTimeline } from "@freestylejs/ani-core";
-import { useAni } from "@freestylejs/ani-vue";
+import { useAni, useTimeline } from "@freestylejs/ani-vue";
 
-// 1. Define the animation structure and create a timeline.
-const myTimeline = rafTimeline(
-  a.ani({ to: { count: 100 }, duration: 5, timing: a.timing.linear() })
+// 1. Define the animation structure; the component owns the timeline and disposes it on unmount.
+const myTimeline = useTimeline(() =>
+  rafTimeline(a.ani({ to: { count: 100 }, duration: 5, timing: a.timing.linear() }))
 );
 
 // 2. Use the composable to get the reactive ref and controller.
@@ -94,6 +94,8 @@ Returns `readonly [value, controller]`: a `Ref<AniGroup<G>>` and the timeline co
 > **A function ref and an initial style that bind an element to a timeline.**
 
 ```ts
+import type { ComponentPublicInstance, ComputedRef, Ref, StyleValue } from 'vue'
+
 function useAniRef<G>(
   timeline: RafTimeline<G> | Ref<RafTimeline<G>>,
   options?: { initialValue?: AniGroup<G>; resolver?: Resolver<Record<string, number>> }
@@ -133,6 +135,8 @@ const { ref, style } = useAniRef(timeline, { initialValue: { translateX: 0 } });
 > **Function refs that bind a list of elements to one group, one ref per index.**
 
 ```ts
+import type { ComponentPublicInstance, ComputedRef, Ref, StyleValue } from 'vue'
+
 function useAniGroup<G>(
   group: RafGroup<G> | Ref<RafGroup<G>>,
   options?: { initialValue?: AniGroup<G>; resolver?: Resolver<Record<string, number>> }
@@ -159,6 +163,8 @@ function useAniGroup<G>(
 > **A composable for managing and transitioning between multiple animation states.**
 
 ```ts
+import type { ComponentPublicInstance, ComputedRef, Ref, StyleValue } from 'vue'
+
 function useAniStates<const S extends AnimationStateShape>(
   config: StateProps<S> & { resolver?: Resolver<Record<string, number>> }
 ): {
@@ -210,6 +216,8 @@ const { ref, style, state, transitionTo } = useAniStates({
 > **A spring follower bound to an element, disposed with the component.**
 
 ```ts
+import type { ComponentPublicInstance, ComputedRef, StyleValue } from 'vue'
+
 function useFollow<G extends Record<string, number>>(
   initial: G,
   options?: FollowOptions & { resolver?: Resolver<Record<string, number>> }
@@ -234,4 +242,4 @@ const { ref, style, follower } = useFollow({ translateX: 0 });
 
 -   Owns the follower and disposes it with the component scope. Outside a scope, call `follower.dispose()`.
 -   `style` is `createStyleSheet(initial, resolver)`. `follower.jump(value)` writes the element synchronously.
--   An invalid initial value (for example `NaN`) throws a `TypeError` synchronously.
+-   An invalid initial value throws synchronously: a non-finite number (for example `NaN`) a `RangeError`, a value of the wrong type a `TypeError`.

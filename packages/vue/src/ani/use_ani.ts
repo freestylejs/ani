@@ -1,5 +1,5 @@
 import type { AniGroup, Groupable, RafTimeline } from '@freestylejs/ani-core'
-import { createTimelineController } from '@freestylejs/ani-core'
+import { createTimelineController } from '@freestylejs/ani-core/adapter'
 import {
     computed,
     onBeforeUnmount,

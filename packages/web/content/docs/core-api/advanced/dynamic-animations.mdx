@@ -16,7 +16,7 @@ The `play` method's configuration object accepts several properties for dynamic 
 | `durations` | `Array<number \| 'keep'>` | An array of `duration` values (in **seconds**) that override the original durations. Overridden durations are reflected in the segment schedule and the timeline's total `duration`, so playback ends when the shortened (or extended) plan completes. `reset()` restores the base duration. |
 | `repeat` | `number` | The number of additional runs. Use `Infinity` for an endless loop. |
 | `delay` | `number` | **Seconds** to wait before the first frame (finite and `>= 0`). |
-| `velocity` | `Partial<G>` | Initial velocity per property (units per second) for [`dynamicSpring`](/en/docs/core-api/timing). Without it, interrupting a playing timeline continues from its current velocity. |
+| `velocity` | `Partial<G>` | Initial velocity per property (units per second) for a [`spring`](/en/docs/core-api/timing). Without it, interrupting a playing timeline continues from its current velocity. |
 | `interrupt` | `boolean` | Default `true`. With `false`, a `PLAYING` timeline is left untouched and the promise resolves `'skipped'`. |
 
 ### How it Works

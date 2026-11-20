@@ -3,9 +3,9 @@ title: Errors
 description: Every error ANI throws or reports carries a stable code and a link to this page.
 ---
 
-Every error ANI throws or reports is an ANI error: it has a stable `code`, a `docs` URL that points at the section of this page for that code, and a message that starts with `[CODE] `. A production build keeps the class, `code`, `docs` URL and synchronous timing, but replaces the long human text with the docs URL: the message is `[CODE] <docs url>`. The full text exists only in a development build. Development builds also emit the `ANI_DEV_*` warnings below.
+Every error ANI throws or reports is an ANI error: it has a stable `code`, a `docs` URL that points at the section of this page for that code, and a message that starts with `[CODE] `. A production build keeps the class, `code`, `docs` URL and synchronous timing, but replaces the long human text with the docs URL: the message is `[CODE] <docs url>`. The full text exists only in a development build. Development builds also print the `ANI_DEV_*` warnings below, as `[CODE] message <docs url>`, once per code and subject (the element, handle or object the warning concerns). Production builds print no warning at all.
 
-ANI errors stay native. A wrong type is a `TypeError`, a value out of range is a `RangeError`, so `instanceof TypeError` and `instanceof RangeError` checks keep working. The code is carried on the error object.
+ANI errors stay native. A wrong type is a `TypeError`, a value out of range is a `RangeError` (a numeric string such as `'1'` is a wrong type and is never coerced; `NaN` or a disallowed `Infinity` is a value out of range; a count that differs, such as a `keyframes` list against its nodes, is a `RangeError`, a structure that differs, such as an array against a record, a `TypeError`), so `instanceof TypeError` and `instanceof RangeError` checks keep working. The code is carried on the error object.
 
 ```typescript
 import * as a from "@freestylejs/ani-core";
@@ -32,7 +32,7 @@ try {
 
 Invalid input throws synchronously and the call changes nothing. A failure inside a frame never throws into the clock; it is reported and the other animations keep running.
 
-Binding authors can make an ANI error of a native class with `createAniError(Kind, code, message)`, where `Kind` is `TypeError`, `RangeError` or `Error`.
+Binding authors can make an ANI error of a native class with `createAniError(Kind, code, message)` from `@freestylejs/ani-core/adapter`, where `Kind` is `TypeError`, `RangeError` or `Error`.
 
 ## ANI_INVALID_NODE
 
@@ -94,7 +94,7 @@ machine.transitionTo("nope"); // RangeError: [ANI_UNKNOWN_STATE] ...
 
 ## ANI_INVALID_OPTIONS
 
-Thrown by factories and bindings for wrong options: `createClock` and `clock.configure` values, `rafTimeline`, `rafGroup`, `follow` and `waapiTimeline` options, a `reducedMotion` policy, a `bind` or `bindAt` target or index, and the arguments of the framework binding primitives.
+Thrown by factories and bindings for wrong options: `createClock` and `clock.configure` values, `rafTimeline`, `rafGroup`, `follow` and `waapiTimeline` options, a `reducedMotion` policy, a `bind` or `bindAt` target or index, and the arguments of the framework binding primitives. The layout package (`@freestylejs/ani-layout`, `@freestylejs/ani-react/layout`) and the React, Vue and Svelte bindings throw it too: wrong layout, View Transition and runtime options, a `take` the drive cannot serve, an invalid `ref(index)` or factory. The class follows the same rule.
 
 Pass the type and range the message asks for.
 
@@ -150,6 +150,14 @@ const clock = a.createClock({
 });
 ```
 
+## ANI_GESTURE_INVALID_OPTIONS
+
+Thrown by `@freestylejs/ani-gesture` as a `RangeError` whose `code` is `ANI_GESTURE_INVALID_OPTIONS`: a kinematic function received a non-finite argument or one outside its domain (a deceleration rate outside (0, 1), a non-positive rubber-band limit, a negative elapsed time, an empty snap list), or a recognizer's constructor or `update()` received an invalid option (`taps: 0`, a negative slop, `duration <= 0`, `maxPointers < 1`, a handler that is not a function). The gesture package depends on no other Ani package, so this error is a native `RangeError` with a `code`, not an `AniError`: check `error.code`. Nothing changed when it was thrown.
+
+## ANI_GESTURE_RELATION_CYCLE
+
+Thrown by `@freestylejs/ani-gesture` as a `RangeError` whose `code` is `ANI_GESTURE_RELATION_CYCLE`: `requireFailureOf` would make a recognizer wait, directly or through others, for its own failure, so none of them could ever begin. Remove one link of the cycle. The options were not changed.
+
 ## ANI_DEV_CONFLICTING_WRITERS
 
 **Development builds only.** Two different bindings (from any timelines, groups, followers or state machines, through `bind` or `bindAt`) wrote the same CSS property of the same element. The write of the frame's last writer wins, so the property may flicker between the two animations. The warning names the property and is emitted once per element and property.
@@ -161,3 +169,128 @@ Bind each property of an element from one source, or animate the two sources on 
 **Development builds only.** A method was called on an object after `dispose()`: `play`, `seek`, `pause`, `resume`, `drive`, `bind`, `bindAt`, `set`, `jump`, `transitionTo` or `onUpdate`. The call is still exactly the no-op it was before (`play` and `set` resolve `'disposed'`); the warning is emitted once per object and method.
 
 Stop using the object after disposing it, or remove the call. Production builds do not warn.
+
+**Layout warnings.** The warnings below come from `@freestylejs/ani-layout` and `@freestylejs/ani-react/layout`. Like every `ANI_DEV_*` warning they are **development builds only**, printed once per code and subject, and they never change what the engine does: the matching diagnostic (`layoutRuntime.onDiagnostic`) reports the same event in production.
+
+## ANI_DEV_LAYOUT_UNCAPTURED
+
+**Development builds only.** A participant's layout box moved or resized by at least 1 px after a DOM change that no capture covered, so the change did not animate: the element jumped to its new layout. The check is the engine's, the same for vanilla scopes and every adapter: it observes the parents of the participants (child list, text, `class` and `style`), sets aside Ani's own writes (poses, followers, presence, timelines), and then measures the participants' transform-free boxes against the last flush. A change that moves no box, such as a paint-only style, a custom property feeding a transform, or a text that keeps its box, never warns. Held elements are excluded. The message names the element and its offset; it is printed once per element.
+
+- **React:** call `useLayoutTrigger()` in the component that owns the state; or render the `LayoutGroup` inside that component, so its commits render the group; or wrap an imperative change in `useLayoutGroup().update(fn)`.
+- **Vanilla, Vue, Solid, Svelte:** call `group.update(mutate)`, or `group.capture()` in the same task before the change and `group.flush()` after it.
+
+## ANI_DEV_LAYOUT_OWNED_WRITE
+
+**Development builds only.** Code that is not Ani changed a property layout owns on a participant whose track is live (running or held), in a form layout cannot take in as the author's value. The message names what was measured and what its writer does next: a declaration changed at layout's own `!important` priority (layout's next write replaces it and the settle restores the authored value), an `opacity` presence animates (presence overwrites it every frame of its enter or exit), or the `inert` attribute of a held crossfade follower (the follower cannot be focused or clicked while the attribute is present, and layout restores the authored attribute when it releases ownership). During a run layout owns `translate`, `scale`, the corner radius while `radius` is on, `overflow-anchor` while its scroll fallback writes it, the `opacity` of a crossfade pair, and the `inert` attribute of a crossfade follower it holds; presence owns the `opacity` it animates. The check is measured, never guessed: it compares each `style` or `inert` record's old value with the current one, sets aside Ani's own writes, and verifies what layout last wrote at every capture, flush and observer delivery. A write that leaves no trace when layout looks (one layout overwrites in the same task) is not reported. An author's plain inline replacement of `translate`, `scale` or the corner radius (a re-render of a `style` prop) is not reported either: layout takes it in at the next flush, the run keeps its pose, and the settle leaves the new value. What is reported is a change made at layout's own `!important` priority, a change of an opacity presence animates, and a change of a held follower's `inert`. Printed once per participant.
+
+- Animate `transform`, `filter`, `clip-path`, custom properties, or the `opacity` of an element that is neither under presence nor in a crossfade pair: they are an engine's, and layout composes with them (§6.1).
+- To move a participant by hand, `take()` it and `move()` the hold instead of writing `translate`.
+- Leave a held follower's `inert` to layout; it restores the authored attribute when it lets the follower go.
+
+## ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM
+
+**Development builds only.** A non-participant ancestor of a participant has a transform other than a translation (a scale, rotation, skew or 3D component in `transform`, `scale` or `rotate`). Layout assumes that ancestors which are not participants only translate, so the participant would animate at the wrong scale. Make that ancestor a participant, or remove its transform. Checked when the participant is added and again at its first flush, in the engine's next read phase; printed once per participant.
+
+## ANI_DEV_LAYOUT_FIXED_DESCENDANT
+
+**Development builds only.** A participant contains a `position: fixed` descendant. While the participant is posed (`translate`/`scale`), the pose becomes that descendant's containing block, so it moves and scales with the participant instead of staying fixed to the viewport. Render it through a portal outside the participant. Checked when the participant is added, in the engine's next read phase; printed once per participant.
+
+## ANI_DEV_LAYOUT_IN_FRAME_CAPTURE
+
+**Development builds only.** `capture()` or `update()` ran while the clock was running a frame (inside a `requestAnimationFrame` callback or a clock `read`/`update`). An earlier callback of that frame may already have changed the page, so the capture is aged at once and the change does not animate (diagnostic `capture-aged`). Call `capture()` / `update()` from an ordinary task: an event handler, a timer or a promise callback.
+
+## ANI_DEV_LAYOUT_STALE
+
+**Development builds only.** A flush had no valid capture of what was presented (none was taken, or it aged past a frame), so participants that moved appeared at their new layout without motion; they are listed with reason `'stale'`. Take the capture in the task that changes the DOM: `group.update(mutate)`, or `capture()` right before the change. Printed once per group.
+
+## ANI_DEV_LAYOUT_UNSUPPORTED
+
+**Development builds only.** A participant cannot be animated exactly and jumped with reason `'unsupported'`; the message names the cause: a rotation, skew or 3D transform, a non-translating transform on a non-participant ancestor, a CSS transition or animation on `translate`/`scale` (use a `transition-property` without `translate`, `scale` or `all`), zero size, `display: contents`/`inline`, or a size change beyond 50×. Remove the cause, or accept the jump. Printed once per element.
+
+## ANI_DEV_LAYOUT_SPRING_TIMEOUT
+
+**Development builds only.** A spring motion would take longer than 10 s to settle, so the element jumps (`'unsupported'`, diagnostic `spring-timeout`). Lower the `bounce` or the `duration`. Printed once per element.
+
+## ANI_DEV_LAYOUT_MOVER_CAP
+
+**Development builds only.** More visible participants moved in one flush than `maxNodes` (default 300), so the whole change jumped (`'capped'`, diagnostic `mover-cap`); nothing animates partially. Narrow the group (one `LayoutGroup` per region) or raise `maxNodes` after measuring on your slowest device. Printed once per group.
+
+## ANI_DEV_LAYOUT_MOVER_HEADROOM
+
+**Development builds only.** A flush moved at least 80 % of `maxNodes` visible participants (default 300). It still animated, but a few more movers would make the whole change jump (`'capped'`). `stats.lastMovers` and the diagnostics' `metrics.movers`/`metrics.maxNodes` show the headroom. Narrow the group (one `LayoutGroup` per region) or raise `maxNodes` after measuring on your slowest device. Printed once per group.
+
+## ANI_DEV_LAYOUT_PARTICIPANT_CAP
+
+**Development builds only.** A group has more connected participants than `maxParticipants` (default 2000), so capture and flush read nothing and the whole change jumped (`'capped'`, diagnostic `participant-cap`). Narrow the group or raise `maxParticipants`. Printed once per group.
+
+## ANI_DEV_LAYOUT_DUPLICATE_ID
+
+**Development builds only.** Two mounted, non-exiting participants of one group share a `layoutId` (an element stays exiting from its presence `exit()` until it re-enters or unmounts, also after the exit ended). The newest one leads and the other animates on its own, so there is no handoff between them. Give each live element its own id, or unmount the old one first. Printed once per group and id.
+
+## ANI_DEV_LAYOUT_PRESENCE_OPACITY
+
+**Development builds only.** A presence animates `opacity` on a `layoutId` participant, so the handoff has no crossfade: layout owns the pair's opacity only when presence does not. Animate the presence opacity on a child element instead. Printed once per element.
+
+## ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER
+
+**Development builds only.** Focus was inside the departing element of a `layoutId` handoff, so the pair did not animate: the new element appeared in place (diagnostic `focus-in-follower`). Layout never moves focus. Move focus out of the departing element in the same commit, for example into the new element from a layout effect. Printed once per departing element.
+
+## ANI_DEV_LAYOUT_REDUCED_NO_FIT
+
+**Development builds only.** Under the reduced-motion policy `{ maxDuration }`, no release or descendant path fits the cap, so the element lands at its layout at once (the handle stays `released`; diagnostic `reduced-no-fit`). It is the one reduced-motion case that warns: the cap you set could not be met. Raise `maxDuration`, or use `'jump'`. Printed once per element.
+
+## ANI_DEV_LAYOUT_NESTED_GROUP_OPTION
+
+**Development builds only.** A nested React `LayoutGroup` set a group option (`clock`, `reducedMotion`, `threshold`, `maxNodes`, `maxParticipants`, `retain`, `onSnap` or `engine`). Nested groups join the outermost group's scope, which reads those options from the outermost group only, so the value is ignored. Set it on the outermost `LayoutGroup`. Printed once per nested group.
+
+## ANI_DEV_DRIVE_FOLLOWER_TAKE
+
+**Development builds only.** `take` was called on an exiting crossfade follower. It is inert and being removed, so the call throws `ANI_INVALID_OPTIONS` (diagnostic `drive-rejected`). Take the new lead of the `layoutId` instead. Printed once per element.
+
+## ANI_DEV_DRIVE_TERMINAL_MOVE
+
+**Development builds only.** `move()` was called on a drive handle that is already `released`, `cancelled` or `invalidated`. The call does nothing. Stop moving the handle after `release()`, `cancel()` or invalidation; check `handle.state` in your pointer handler. Printed once per handle.
+
+## ANI_DEV_DRIVE_HOLD_UNSUPPORTED
+
+**Development builds only.** A held element can no longer be drawn exactly (a transform the engine does not own appeared, a CSS animation or transition on `translate`/`scale` started in the held subtree, or its box resized beyond what the hold supports). The hold ends (`invalidated`, diagnostic `unsupported-geometry`) and the element snaps to its layout. Remove the cause while the element is held. Printed once per element.
+
+## ANI_DEV_DRIVE_RELEASE_ORDER
+
+**Development builds only.** A drive handle's `release()` or `cancel()` ran while the group's capture was open and not yet flushed. The landing starts toward the old layout, and the flush then retargets it from its presented state, so its completion promise resolves `'interrupted'`. When a gesture's end changes the layout (a detent, a reorder, a dismissal), commit first and release second in the same task: call `group.update(commit)` (or let the framework commit flush) without awaiting it, then `handle.release(v)`. Printed once per handle.
+
+## ANI_DEV_PRESENCE_NO_REGISTRANT
+
+**Development builds only.** A child of a React `AnimatePresence` was removed, but nothing in it called `usePresence` (or `usePresenceControl`), so there is no exit to wait for and the child is released at once. Call `usePresence(motion)` in the element that should exit, or render the child outside `AnimatePresence`. Printed once per `AnimatePresence` and key.
+
+## ANI_DEV_VIEW_TRANSITION_NAME_LIMIT
+
+**Development builds only.** `viewTransition` was given more shared ids than it names (32); the extra elements get no `view-transition-name` and take part only in the root snapshot. Share fewer elements per transition. Printed once per page.
+
+## ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE
+
+**Development builds only.** The `update` callback of `viewTransition` took more than 100 ms. The browser freezes the page during the update, so the user saw a frozen frame for that long. Load data before starting the transition and keep the update a synchronous DOM change. Printed once per update callback.
+
+## ANI_DEV_GESTURE_DUPLICATE_COPY
+
+**Development builds only.** Two copies of `@freestylejs/ani-gesture` run on one page (usually two versions bundled by different dependencies). Each copy has its own tracker and arena, so their recognizers do not arbitrate with each other: a Pan from one copy and a Tap from the other can both claim one finger. Deduplicate the package (one version in the lockfile). Nothing is blocked. Printed once per page.
+
+## ANI_DEV_GESTURE_CAPTURE_REFUSED
+
+**Development builds only.** A recognizer began and the browser refused `setPointerCapture` for its pointer with an error other than `NotFoundError`. The gesture continues on the document's event stream, but events no longer reach its element first, and a `lostpointercapture` cannot end it. Printed once per page and element.
+
+## ANI_DEV_GESTURE_TOUCH_ACTION
+
+**Development builds only.** A gesture's element declares a `touch-action` less restrictive than its recognizers need (for example `pan-y` on a free Pan, which needs `none`), or a scroll container between the touched element and the gesture's element allows native panning. The browser decides who owns a touch at its start, using the intersection of `touch-action` up to the nearest scroll container, so it can take the touch with a `pointercancel`. Remove the author value so the library writes the derived one, or set `touch-action: none` on that scroll container and drive its scroll from the gesture (ARCHITECTURE G-7.5). Printed once per page and element.
+
+## ANI_DEV_GESTURE_BROWSER_CANCEL
+
+**Development builds only.** The browser cancelled a touch (`pointercancel`) that a dragging recognizer needed, on an axis whose native panning the `touch-action` in force had reserved to script. That should not happen: check for a scroll container, a late stylesheet, or a `touch-action` changed after the touch started. A vertical page scroll taken from a horizontal Pan under `pan-y` is expected and reports nothing. Printed once per page and element.
+
+## ANI_DEV_GESTURE_SLOP_ORDER
+
+**Development builds only.** A Tap and a Pan take part in one pointer, and the Tap's slop is smaller than the Pan's for that pointer type. A movement between the two slops then fails the Tap and does not yet begin the Pan, so the press does nothing. Keep each Tap's slop at least every Pan's (the defaults do). Printed once per page and Tap element.
+
+## ANI_DEV_GESTURE_NATIVE_UI
+
+**Development builds only.** A `LongPress` with `native: 'suppress'` is attached to an element whose own CSS sets `-webkit-touch-callout`, `-webkit-user-select` or `user-select` to a value other than `none` or the default (`auto`, or `text`, which WebKit reports as its default). The library never writes over an author's value, so the native callout or text selection can still appear during the hold. Remove that value, or pass `native: 'keep'` to keep the native behaviour on purpose. Printed once per page and element.

@@ -1,0 +1,35 @@
+---
+title: Retarget a spring with its velocity
+description: Play over a running timeline and the new spring starts at the velocity of the old one.
+---
+
+{/* Tested source: the fence below is the file the recipe suite runs (packages/react/src/__tests__/recipes/published.test.tsx). */}
+
+`timing.spring` is the physical spring in closed form. Play over a running `rafTimeline` and the new spring starts at the velocity of the old one, so a changed target never restarts from rest. The segment's `duration` is a cap, not a stretch: the spring ends when it settles (the landing is a step of at most the tolerance) or at the cap (the landing is a jump of whatever the spring had left), so choose a `duration` at or above the settle time. A `waapiTimeline` starts a retarget from rest.
+
+The example drives a manual clock, so it is deterministic. In an application you pass no clock and the default clock runs the frames.
+
+```ts title="spring-retarget.ts" recipe
+import * as a from '@freestylejs/ani-core'
+import { createManualClock } from '@freestylejs/ani-core/testing'
+
+const manual = createManualClock()
+const spring = a.timing.spring({ duration: 0.8, bounce: 0.2 })
+const timeline = a.rafTimeline(a.ani({ to: { x: 100 }, duration: 4, timing: spring }), {
+  clock: manual.clock,
+})
+
+void timeline.play({ from: { x: 0 } })
+manual.frames(12, 16) // 0.19 s in: the spring is flying
+const incoming = timeline.velocity?.x ?? 0
+
+// the target moves on while it flies: play again, and the velocity carries over
+void timeline.play({ from: timeline.value ?? { x: 0 }, keyframes: [{ x: 160 }] })
+manual.frame(16)
+const carried = timeline.velocity?.x ?? 0
+
+console.log({ incoming, carried }) // both about 400 units per second: no restart from rest
+timeline.dispose()
+```
+
+To start the new spring at rest instead, seed the velocity: `play({ ..., velocity: { x: 0 } })`. For the same spring on a value that follows a target, with the same retarget rule, use [`follow`](/en/docs/core-api/follow).

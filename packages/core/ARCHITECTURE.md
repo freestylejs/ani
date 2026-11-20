@@ -1,0 +1,334 @@
+# @freestylejs/ani-core: Architecture
+
+Status: normative for `@freestylejs/ani-core` 3.0.0. Program authority: the Ani v1 strategy (P8). Order of authority
+(program G2): this document > NATIVE_QUALITY.md > README / `src/API.md` / docs > comments. Each rule has an id
+(`C-x.y`); tests name the rule they pin.
+
+Units, everywhere in Ani: **durations, delays and intervals are seconds; timestamps are milliseconds** (the platform's
+`performance.now()` / event `timeStamp` domain); velocities are units per second.
+
+## 1. Purpose and boundaries
+
+### 1.1 Numbers only (C-1.1)
+Core computes numbers over time: springs, channels, timelines, followers and the frame clock that drives them. It
+knows nothing about layout boxes or pointers. The only DOM it touches is the style a caller explicitly binds
+(`bind`, timelines' `bind`) and the reduced-motion and visibility sources it is given.
+- There is no automatic or hybrid engine: `rafTimeline` / `follow` / `FrameEngine` run on the frame clock;
+  `waapiTimeline` runs on the document timeline. The caller chooses; core never hands one to the other.
+- Developer warnings are measured facts (§9). A guess is never printed.
+
+### 1.2 Entries (C-1.2)
+| Entry | Holds | Guarantee |
+|---|---|---|
+| `@freestylejs/ani-core` | the product API: clock, physics, `Channel`, `FrameEngine`, `follow`, timelines, nodes, timing, style sheet values, errors | semver; exact declaration snapshot |
+| `@freestylejs/ani-core/values` | value codecs | semver; snapshot |
+| `@freestylejs/ani-core/testing` | `createManualClock`, `resetDefaultClock` | semver; snapshot |
+| `@freestylejs/ani-core/adapter` | what sibling `@freestylejs/*` packages need (`devWarn`, `devKey`, `noteOwnedWrite`, `ownedWritesOf`, `DEV`, `createAniError`, `createTimelineController`, `createStyleSheet`, `normalizeRepeatCount`, `toIterationCount`) | stable within one release of the lockstep group only; not an application API |
+
+`package.json` lists every entry explicitly; there is no wildcard subpath. Every other module is private.
+
+### 1.3 Object model (C-1.3)
+```
+physics (pure)      spring · settleTime · perceptual                  no clock, no DOM
+Channel (pure)      legs of closed-form motion on its owner's time    no clock, no DOM
+Clock               frames, phases, time, reduced motion, visibility
+FrameEngine         a numbers-first renderer on a Clock (abstract)    subscribes only while something moves
+follow              keyed followers: one Channel per key on the follower’s frame time
+timelines           rafTimeline / rafGroup / states (frame clock), waapiTimeline (document timeline)
+```
+Imports point downward only. `Channel` depends on physics, and `FrameEngine` and `follow` each depend on the
+clock and `Channel`.
+
+## 2. Time
+
+### 2.1 Domains and first updates (C-2.1)
+`clock.now()` is milliseconds in the frame timestamps' domain. `update(dt)` receives seconds, lag-smoothed, capped
+by `maxDeltaTime` and multiplied by `timeScale`. The first update of a subscriber follows exactly one of these rules
+(decisions D7/D9; layout's release and retarget rules R1 are layout's and unchanged):
+
+| Case | First `dt` |
+|---|---|
+| arming an idle clock | the frame delta from the arming instant (an ordinary first frame) |
+| joining a running clock (an ordinary join) | the time from the subscribe instant to the frame being run, lag-smoothed and scaled like any delta |
+| an explicit time origin (a timeline's `playFrom`, `follow`'s D9 seed, layout R1) | `startDelta(origin)`: the time from the origin to that frame, at most one ordinary frame, capped and scaled |
+| a clock without `now`/`startDelta` (a bare `AnimationClockInterface`) | the `dt` it passes; no origin exists |
+
+An explicit origin is used only where this document or layout's names it; an ordinary join never takes
+`startDelta`.
+
+### 2.2 Phases (C-2.2)
+A frame runs queued `read` callbacks, then every subscriber's `read`, `update` and `commit` in that order. `read`
+measures and must not write; `update` computes and must not touch the DOM; `commit` writes. A subscriber added during a
+frame joins the next one.
+
+### 2.3 Scale, pause, visibility (C-2.3)
+`timeScale` multiplies animation time (0 freezes it while frames run). `pause()` stops frames and keeps subscribers;
+`resume()` starts a fresh time base, so the paused gap is never applied. A hidden document stops frames the same way.
+
+### 2.4 Timers (C-2.4)
+Production `Clock` has no timers. Timers have one structural shape across Ani,
+`Timers = { now(): number; setTimeout(callback, ms): unknown; clearTimeout(handle): void }` (identical to gesture's
+`Timers`; neither package imports the other). Suppliers: the platform (gesture's default), `FrameEngine.timers` (§5.3)
+and `ManualClock.timers` (§2.5).
+
+### 2.5 Manual clock (C-2.5)
+`createManualClock(options)` returns a real `createClock` fed by a hand-cranked frame and time source (`frame`,
+`frames`, `advance`, `drop`, `setHidden`, `setReducedMotion`) and **`timers: Timers`** with `pendingTimers`.
+`timers.now()` is the manual time. When `frame(ms)` or `advance(ms)` moves time, every timer whose due time is at or
+before the new time fires, in (due time, insertion) order, before the frame's read phase; a timer scheduled by a firing
+timer that is already due fires in the same call. A test therefore drives frames, recognizer timers and presence on one
+clock, with no global timer faking.
+
+## 3. Physics
+
+### 3.1 One spring vocabulary (C-3.1)
+`physics.spring({ duration, bounce })` is the only spring input of the public API (Apple's `.spring(duration:bounce:)`):
+`duration` is the perceptual duration in seconds (> 0; the undamped period, `ω₀ = 2π/duration`, mass 1), `bounce` is
+in (−1, 1): 0 is critically damped, positive overshoots, negative is overdamped; `ζ = 1 − b` for `b ≥ 0` and
+`ζ = 1/(1 + b)` for `b < 0`. `follow`, `Channel` and timelines take `SpringOptions` or a `Spring`. There is no
+`{ m, k, c }` input and no conversion helper.
+
+| SwiftUI `.spring(response:dampingFraction:)` | Ani |
+|---|---|
+| `response` | `duration` |
+| `dampingFraction ζ ≤ 1` | `bounce = 1 − ζ` |
+| `dampingFraction ζ > 1` | `bounce = 1/ζ − 1` |
+
+### 3.2 Closed form (C-3.2)
+`Spring.at(t, x0, v0)` and `velocity(t, x0, v0)` are exact closed forms of the displacement from the target.
+`settleTime(x0, v0, tolerance)` is the last exit from the position and speed tolerances (defaults 0.1 and 1), exact,
+`Infinity` beyond 10⁴ s. `perceptual(t, D)` is the bounce-free perceptual progress.
+
+### 3.3 Projection is gesture's (C-3.3)
+Core has no release projection. The one formula is `@freestylejs/ani-gesture`'s `project(velocity, rate)`.
+
+## 4. Channel
+
+### 4.1 Model (C-4.1)
+`channel(initial, tolerance?)` returns one animated number as a list of legs on its owner's time (seconds). A leg
+starts at a time, from a value and a velocity, and heads for a target by a closed-form spring, a tween, or at once.
+Any time is evaluable exactly, so a manual clock replays bit for bit. `tolerance` (default `{ position: 0.01, speed:
+0.5 }`) decides when a spring leg is settled: a spring leg ends at its spring's exact `settleTime(from − to, velocity,
+tolerance)` (C-3.2) and lands on its target there; a spring that does not settle within 10⁴ s (`settleTime` is
+`Infinity`) never ends, so `settlesAt` is `Infinity`. There is no other horizon. A `Channel` holds no clock and touches
+no DOM.
+
+### 4.2 Motions (C-4.2)
+```ts
+type ChannelMotion =
+  | { readonly kind: 'spring'; readonly spring: SpringOptions | Spring; readonly delay?: number; readonly reduced?: ChannelMotion }
+  | { readonly kind: 'tween'; readonly duration: number; readonly delay?: number }
+  | { readonly kind: 'jump' }
+const JUMP: ChannelMotion                                    // frozen { kind: 'jump' }
+interface ChannelTolerance { readonly position: number; readonly speed: number }   // finite, > 0
+interface ChannelState { readonly value: number; readonly velocity: number }
+interface Channel {
+  readonly target: number
+  readonly settlesAt: number
+  valueAt(time: number): number
+  velocityAt(time: number): number
+  settledAt(time: number): boolean
+  retarget(to: number, at: number, motion: ChannelMotion): void
+  launch(to: number, at: number, motion: ChannelMotion, from: ChannelState): void
+  jump(value: number): void
+}
+function channel(initial: number, tolerance?: ChannelTolerance): Channel
+```
+A `spring` leg carries the velocity it starts with. A `tween` moves by the quintic smootherstep `u³(6u² − 15u + 10)`
+from rest to rest (it starts at velocity 0 whatever the channel had: it is the shape of reduced-motion substitutes,
+not a physical motion); a zero-duration tween is a jump. A `jump` lands at once. `reduced` is a spring's substitute
+under reduced motion (§5.5); a `Channel` itself never reads a preference. `delay` is seconds (≥ 0).
+
+### 4.3 Retarget (C-4.3)
+`retarget(to, at, motion)` is a command. The new leg starts at `s = at + delay` from the value the channel has at
+`s`; a spring motion also takes the velocity it has at `s`, so a spring command never drops momentum (a tween starts
+from rest, a jump lands). It has no velocity parameter. Legs planned to start at or after `s` are replaced; legs
+before it keep running, so a delayed retarget continues the current plan, queued legs included, until its delay
+(J-002).
+
+### 4.4 Launch (C-4.4)
+`launch(to, at, motion, from)` starts from the explicit state `from = { value, velocity }`: a finger's release (its
+velocity as delivered, never sign-clamped) or a swell folded into the change that ends it. Undelayed, the leg starts at
+`at` from `from` (a tween ignores `from.velocity`, a jump lands). Delayed by `d > 0`, every leg planned at or after `at`
+is dropped and a carry leg starts at `at` from `from`: for a spring motion it heads, on that motion's spring, for the
+channel's `target` read before the call (the last planned leg's target, a queued leg's included; the resting value of a
+fresh or jumped channel); for a tween or a jump it holds `from.value` at velocity 0. At `at + d` the motion's leg
+starts from the carry leg's state as `retarget` does.
+
+| Case | Just before the turn | At the turn | After |
+|---|---|---|---|
+| delayed spring `retarget` | the running plan | its value and velocity | the new spring from that state |
+| delayed spring `launch` on a moving channel | carry on the new spring from `from` toward the old `target` | the carry's state | the new spring toward `to` |
+| delayed spring `launch` on a fresh or jumped channel | carry from `from` toward the resting value | the carry's state | the new spring toward `to` |
+| delayed tween/jump `launch`, or a plan with a tween | `from.value` held (or the tween's own course) | that value, velocity 0 | the tween from rest, or the landing |
+
+### 4.5 Jump and reading (C-4.5)
+`jump(value)` lands at once and drops every planned leg. `valueAt(t)` and `velocityAt(t)` evaluate the leg running at
+`t` (before the first leg: its start value, velocity 0; after a leg settles: its target, velocity 0); they allocate no
+object (neither do `Spring.at`/`velocity`): what an engine reads every frame for every channel is garbage-free apart
+from the numbers the compiler may box. `target` is the last planned leg's target; `settlesAt` its settle time (`-Infinity` with nothing planned);
+`settledAt(t)` is `t ≥ settlesAt`.
+
+### 4.6 Validation (C-4.6)
+A command is validated whole before the plan changes: target, time, motion kind, delay, tween duration, `from`, and
+the spring through `springOf` (C-3.1). A non-finite value, target, time, delay or duration throws a `RangeError`
+(`ANI_INVALID_CONFIG`); a motion of an unknown kind throws a `TypeError`; an invalid spring throws as `springOf` does
+(the removed `{ m, k, c }` form a `TypeError` `ANI_REMOVED_API`). A rejected command changes nothing: every leg,
+queued ones included, stays as it was. Springs may be shared per numeric `{ duration, bounce }` pair, but a call is
+accepted or rejected the same way whatever ran before it.
+
+## 5. FrameEngine
+
+### 5.1 Role (C-5.1)
+`FrameEngine` is the abstract base of a numbers-first renderer: an object that owns channels, computes a frame in
+`step(time)` (no DOM) and writes it in `draw(time)` (commit phase), on a `Clock` (default `defaultClock`). It
+subscribes to the clock only while `moving(time)` is true or a scheduled callback is pending, so an idle engine costs
+nothing. It reads no layout in a frame.
+
+### 5.2 Time (C-5.2)
+`now` (a public read-only getter: callers and tests may read engine time; only the engine moves it) is the engine's time in seconds; it advances only by the clock's `dt` (C-2.1). Awake inside a frame, it is the
+frame's time. Awake between frames, it is the last frame's time plus `clock.startDelta(lastFrame)`, so an input handled
+between frames (a command, a release) neither stalls nor lags. Asleep, time stands still: a motion started then begins
+at that instant. `wake()` subscribes (idempotent; protected, no parameter); its first update is an ordinary join or an
+ordinary first frame (C-2.1), so it advances by the time since the wake. The millisecond `clock.now()` is the input
+timestamp domain (pointer events); engine time is seconds.
+
+| Observation | Expected |
+|---|---|
+| idle engine, command at `T`, first frame at `T + 16 ms` | the command starts at the asleep time `t₀`; the frame's `now` is `t₀ + 0.016` |
+| awake, a command 6 ms after a frame at `t₁` | it starts at `t₁ + 0.006`; the next frame (10 ms later) is at `t₁ + 0.016` |
+| a callback scheduled for `t` | runs on the first frame whose time is ≥ `t`, before `step` |
+
+### 5.3 Scheduling and timers (C-5.3)
+`schedule(at, run)` runs `run(at)` on the first frame whose time is at or after `at` (seconds, engine time), in (at,
+insertion) order, before `step`; it wakes the engine. `cancel(id)` drops it. `timers` is a `Timers` (§2.4) on this time:
+`setTimeout(cb, ms)` schedules at `now + ms/1000`; `now()` is `clock.now()`. A recognizer given `engine.timers` decides
+on the same frames as the motion it drives.
+
+### 5.4 Frame (C-5.4)
+`update(dt)`: advance time by `dt`, run due scheduled callbacks, `step(time)`; then sleep when nothing is pending and
+`moving(time)` is false. `commit()`: `draw(time)`. A subclass may call `draw(this.now)` at once from a command (outside a
+frame). Both are the clock's entry points, not the caller's.
+
+### 5.5 Reduced motion (C-5.5)
+`reduced` is `clock.reducedMotion`. `motion(m)` resolves a motion for the current preference: with the preference off it
+returns `m`; with it on, a `spring` becomes `m.reduced` (or `JUMP` without one), and a `tween` or a `jump` is returned
+unchanged (both are already a substitute's shape). Engines pass every motion through `motion(m)`; the substitute's
+design is the engine author's.
+
+### 5.6 Dispose (C-5.6)
+`dispose()` stops for good: pending callbacks are dropped, the engine unsubscribes, nothing is drawn after it, and
+`disposed` becomes `true`. A `wake` after dispose does nothing and, in development, warns `ANI_DEV_DISPOSED_USE` once per
+engine, naming `useTimeline` (React) as the owner that keeps an engine alive across StrictMode replays.
+
+## 6. follow
+
+### 6.1 Shape (C-6.1)
+`follow(initial, { spring?, tolerance?, clock?, reducedMotion? })` returns a keyed follower: `value`, `velocity`,
+`target`, `status` (`IDLE` / `PLAYING`), `set(target, { velocity? })`, `jump(value)`, `bind(target, { resolver? })`,
+`onUpdate(listener)`, `dispose()`, `disposed`. `spring` is `SpringOptions` (default `{ duration: 0.5, bounce: 0 }`);
+`tolerance` is `{ position?, speed? }` in the keys' units (default `1e-3` each); `reducedMotion` is `'jump'` (default) or
+`'ignore'` (a `{ maxDuration }` throws: a spring has no duration). Each option accepts
+`undefined` as not given, so a caller forwards an optional value as is (also under `exactOptionalPropertyTypes`).
+
+### 6.2 Motion (C-6.2)
+Each key is a `Channel`, closed form, on the follower's own time, which advances only by the clock's `dt` (the
+follower is its own `Animatable`; it works on a bare `AnimationClockInterface`). `set` merges the target and launches
+every key at the follower's current time from its current value with the carried velocity (`options.velocity` replaces
+the velocity of the given keys), so repeated input builds on where the motion is heading. A `set` between frames on a
+running follower starts at the last frame's time, as a timeline's run does, and the next update advances the ordinary
+`dt`. The promise resolves `'ended'` once every key settles, `'interrupted'` when
+a later `set`/`jump` replaces the motion, `'disposed'` after `dispose()`.
+
+### 6.3 Time origin (C-6.3, D9)
+A `set` from idle whose seed velocity is non-zero for some key, on a clock that measures time, continues from the
+instant the value became true (construction, a `jump`, a landing, or the frame that advanced it): its first update
+advances `startDelta(origin)`, at most one ordinary frame. A `set` from idle with a zero or omitted seed takes the
+clock's ordinary join or first-frame delta (C-2.1). On a bare clock there is no origin: the first update advances the
+`dt` the clock passes.
+
+### 6.4 Reduced motion, bind, listeners (C-6.4)
+Under `'jump'` with the clock's preference on, `set` lands at the next commit, velocity 0, and resolves `'ended'`. `bind`
+writes changed declarations in the commit phase and the current value at once. `onUpdate` listeners get one frame per
+clock frame while moving and the synchronous notification of `jump`; a throwing listener is reported on a microtask and
+does not stop the others.
+
+## 7. Timelines
+`rafTimeline`, `rafGroup`, `createStates` and `waapiTimeline` are specified in `src/API.md`.
+
+### 7.1 The spring timing (C-7.1)
+`timing.spring(spring, { tolerance? })` is the one spring timing: `spring` is `SpringOptions` or a `Spring` (C-3.1),
+`tolerance` is `{ position?, speed? }` in the values' units (default `1e-3` each). A segment it drives moves from
+`from` to `to` on `physics.spring` in closed form, in real time from the segment's start. In the RAF engine it is
+seeded with the timeline's velocity (`play({ velocity })`, or the running velocity when a play interrupts a moving
+spring); a WAAPI run starts from rest (WAAPI keeps position only across an interruption, `src/API.md`). It ends at
+the first of two times and lands on `to` there:
+- the exact settle time `Spring.settleTime(from − to, v₀, tolerance)`: the landing is a step of at most the
+  tolerance;
+- the segment's `duration`, a hard cap: the landing is a jump of whatever the spring had left (choose a `duration` at
+  or above the settle time, which `Spring.settleTime` gives, for a landing within the tolerance).
+
+The segment's `duration` is a cap, not a stretch: the spring's own `duration` sets its speed. The timing is stateful
+(the runtime gives it a state slot and reads its velocity) and a pure function of the queried time: frame-rate
+independent and exact under seek. The WAAPI compiler samples the same evaluation, every 1/60 s and at every plan
+instant, so each keyframe equals the RAF value at its time to 1e-9. Between samples WAAPI interpolates linearly (the
+chord error of the curve), and a cap's landing is a left-hand keyframe followed by `to` at the same offset, so both
+engines jump at the cap. The compiler checks the spring driving the lane just before the boundary. When that
+spring ends there, its evaluation at the cap with the duration clamp disabled determines whether it lands.
+If that value differs from the target, the compiler writes the lane's value `2 × END_TOLERANCE` before the cap
+as the left keyframe, regardless of the lane's magnitude. A spring that settled before the cap reads its target
+at the cap even with the clamp disabled. There is no second spring timing (`timing.dynamicSpring` is removed) and no
+`{ m, k, c }` input (`ANI_REMOVED_API`). Layout's `type: 'timing'` takes stateless curves only; its physical spring is
+`type: 'spring'` with the same `{ duration, bounce }`.
+
+## 8. Reduced motion (C-8.1)
+| Consumer | Policy |
+|---|---|
+| timelines | `reducedMotion: 'jump' \| 'ignore' \| { maxDuration }` read at play |
+| `follow` | `'jump' \| 'ignore'` (§6.4) |
+| `FrameEngine` subclasses | `motion(m)` with the motion's `reduced` substitute, `JUMP` by default (§5.5) |
+
+## 9. Diagnostics (C-9.1)
+Every development warning goes through `devWarn(code, message, key)`: a coded message with a docs anchor, printed once per
+key; production builds carry no message text. A warning states a measured fact (an observed write, a disposed object
+used, a conflicting writer); a heuristic is never printed.
+
+## 10. Surface and versions (C-10.1)
+This is the one release rule of every package. Layout §7.1, gesture G-11.2, `CONTRIBUTING.md` and the gates refer to it
+and restate nothing.
+
+**Basis.** The declaration snapshot of every public entry (`surface/*.txt`) is built by `scripts/surface.ts` from the
+packed declarations, `packages/<dir>/dist/<stem>.d.ts`, the file a consumer's compiler reads, and never from source. It
+holds every exported name with its kind and signature; each class's header and its public **and protected** members (the
+subclass contract of `FrameEngine`; private members are not part of it); each exported type's declaration; and, as
+`reached` lines, the declarations of the same bundle that those reach (the shape behind `LayoutMotion`). An alias keeps
+its identity (`type SegmentNode<G> = SegmentNode$1<G>`). The snapshot is committed. `pnpm surface:check`, run after the
+build in `test:ci`, fails when a build differs from it, and the packed-artifact gate, also in `test:ci` after the
+build, proves that each packed entry exports exactly the snapshot's value names, under attw and publint.
+
+**Bump floor.** A change to a snapshot requires a changeset, added or modified since the base, that names the package or
+a package of its fixed group at least at: **major** for a removed or changed line and for a removed entry (a snapshot, or
+an `exports` subpath of the manifest); **minor** for an added line, an added entry, and a string-literal union (a reason,
+a development or an error code) that only gains members. A union that loses a member, a removed or renamed code, is
+major. The warning catalogue also checks that registered development codes remain in their public unions and that their
+documented paths still emit them. A default value does not change the declaration snapshot (gesture G-11.2).
+
+**Base.** `--base`, else `ANI_SURFACE_BASE`, else `ANI_SIZE_BASE` (CI sets it: the pull request's merge base), else the
+merge base with `origin/main`. With none, or a ref that does not resolve, the gate fails; it never passes for want of a
+base. A base that predates the lock is compared with the first commit of the range that adds `surface/`, which is
+accepted only if it changes nothing but lock tooling, so that it is a no-behavior introduction; every later edit of the
+range is classified against it. A range with no such commit has no lock and fails.
+
+**Versions and format.** Core, layout, react, vue, svelte and solid version in one lockstep group (`fixed` in
+`.changeset/config.json`); gesture versions independently. The adapters and layout take core as a peer dependency.
+Entries are explicit (`exports`, no `"./*"`); an `/adapter` entry is stable only within one release of the group.
+
+| Change | What the checks see | Verdict |
+|---|---|---|
+| a function, constant or type is added to an entry | a snapshot line is added | minor |
+| a signature, a class header, a public or protected member, or a reached type changes | a snapshot line changes | major |
+| a reason or a code joins a union | the union line only gains members | minor |
+| a development or an error code is removed or renamed | `scripts/surface_gate.ts` detects the missing union member. The package `dev_catalogue.test.ts` suites also check the development warning registry and emitters. | major |
+| an entry is removed | its snapshot, or its `exports` subpath, is gone | major |
+| a name is added to an `/adapter` entry | a snapshot line is added | minor |
+| a default threshold changes | no declaration changes | no surface-gate bump. See G-11.2 for the gesture threshold release policy. |

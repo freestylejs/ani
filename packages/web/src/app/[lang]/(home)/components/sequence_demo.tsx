@@ -59,7 +59,12 @@ export const SequenceDemo = () => {
                         duration: 0.5,
                     }),
                 ],
-                { timing: a.timing.spring({ m: 1, k: 120, c: 15 }) }
+                {
+                    timing: a.timing.spring({
+                        duration: 0.3114,
+                        bounce: 0.3153,
+                    }),
+                }
             )
         )
     }, [])
@@ -141,7 +146,7 @@ const SequenceDemo = () => {
                         duration: 0.5,
                     }),
                 ],
-                { timing: a.timing.spring({ m: 1, k: 120, c: 15 }) }
+                { timing: a.timing.spring({ duration: 0.3114, bounce: 0.3153 }) }
             )
         )
     }, [])

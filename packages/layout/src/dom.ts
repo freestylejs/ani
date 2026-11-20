@@ -4,6 +4,8 @@
  * and topology/lifecycle decisions; feature.ts owns isolated capability probes.
  */
 
+import { noteOwnedWrite } from '@freestylejs/ani-core/adapter'
+import { DEV } from './env'
 import { layoutFault } from './fault'
 import type { Box } from './geometry'
 
@@ -23,6 +25,15 @@ export function readOffsetSize(
 }
 
 /** Local layout offsets used only by the held rebase/support path. */
+/**
+ * The quantum of the held re-layout read (§5.10, §12; O7): a hold tells a
+ * layout move from a screen shift by `offsetLeft`/`offsetTop`, which are
+ * integer CSS px, so a sub-pixel re-layout under a hold can move the drawn
+ * origin off H by less than this, without accumulating. Rows L-DRIVE-GESTURE
+ * (G1) and S4 assert it at DPR 1, 2 and 3.
+ */
+export const HOLD_OFFSET_QUANTUM = 1
+
 export function readLayoutOffsets(element: HTMLElement): [number, number] {
     return [element.offsetLeft, element.offsetTop]
 }
@@ -35,6 +46,39 @@ export function putAttribute(
 ): void {
     if (value === null) element.removeAttribute(name)
     else element.setAttribute(name, value)
+    // after the write, for the development checks (§7.5, §7.6)
+    if (DEV) {
+        noteOwnedWrite(element, name)
+        let written = lastAttributes.get(element)
+        if (written === undefined) {
+            written = new Map()
+            lastAttributes.set(element, written)
+        }
+        written.set(name, value)
+    }
+}
+
+/** Development only: layout's last applied writes, for the owned-write check (§7.6). */
+const lastStyles = new WeakMap<
+    Element,
+    Map<string, readonly [string, string]>
+>()
+const lastAttributes = new WeakMap<Element, Map<string, string | null>>()
+
+/** Layout's last applied value and priority of `property` on `element` (development). */
+export function lastStyleWrite(
+    element: Element,
+    property: string
+): readonly [string, string] | undefined {
+    return lastStyles.get(element)?.get(property)
+}
+
+/** Layout's last applied value of attribute `name` (`null`: removed), development. */
+export function lastAttributeWrite(
+    element: Element,
+    name: string
+): string | null | undefined {
+    return lastAttributes.get(element)?.get(name)
 }
 
 /** A CSS length as `px + pct · basis`. */
@@ -399,14 +443,24 @@ export interface Transform {
  */
 export function readTransform(style: CSSStyleDeclaration): Transform | string {
     const translate = parseTranslate(style.translate)
-    if (!translate) return `unparseable translate "${style.translate}"`
+    if (!translate) {
+        return DEV
+            ? `unparseable translate "${style.translate}"`
+            : 'unsupported'
+    }
     const scale = parseScale(style.scale)
-    if (!scale) return `unparseable scale "${style.scale}"`
+    if (!scale) {
+        return DEV ? `unparseable scale "${style.scale}"` : 'unsupported'
+    }
     const matrix = parseMatrix(style.transform)
     if (!matrix) {
-        return `rotation, skew or unparseable transform "${style.transform}"`
+        return DEV
+            ? `rotation, skew or unparseable transform "${style.transform}"`
+            : 'unsupported'
     }
-    if (!isZeroAngle(style.rotate)) return `rotate "${style.rotate}"`
+    if (!isZeroAngle(style.rotate)) {
+        return DEV ? `rotate "${style.rotate}"` : 'unsupported'
+    }
     return { translate, scale, matrix }
 }
 
@@ -444,16 +498,21 @@ export function measure(
     const display = style.display
     let unsupported: string | null = null
     if (display === 'contents' || display === 'none') {
-        unsupported = `display: ${display}`
+        unsupported = DEV ? `display: ${display}` : 'unsupported'
     } else if (display === 'inline') {
-        unsupported = 'display: inline (transforms do not apply)'
+        unsupported = DEV
+            ? 'display: inline (transforms do not apply)'
+            : 'unsupported'
     } else if (typeof transform === 'string') {
         unsupported = transform
     } else if (!Number.isFinite(originX) || !Number.isFinite(originY)) {
-        unsupported = `unparseable transform-origin "${originText}"`
+        unsupported = DEV
+            ? `unparseable transform-origin "${originText}"`
+            : 'unsupported'
     } else if (transitionsConfigured(style) || animated().has(element)) {
-        unsupported =
-            'a CSS transition or animation on translate/scale (use a transition-property without translate, scale or all)'
+        unsupported = DEV
+            ? 'a CSS transition or animation on translate/scale (use a transition-property without translate, scale or all)'
+            : 'unsupported'
     }
     let radii: Len[] | null = null
     if (radius && !unsupported) {
@@ -650,6 +709,19 @@ export function put(
 ): void {
     if (value === '') element.style.removeProperty(property)
     else element.style.setProperty(property, value, priority)
+    // after the write, for the development checks (§7.5, §7.6)
+    if (DEV) {
+        noteOwnedWrite(element, property)
+        let written = lastStyles.get(element)
+        if (written === undefined) {
+            written = new Map()
+            lastStyles.set(element, written)
+        }
+        written.set(property, [
+            element.style.getPropertyValue(property),
+            element.style.getPropertyPriority(property),
+        ])
+    }
 }
 
 /** Owned declarations are important, so stylesheet rules cannot override them mid-run. */

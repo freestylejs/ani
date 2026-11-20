@@ -1,0 +1,73 @@
+---
+title: A swipe row
+description: An engine owns the horizontal axis of a row; the release starts from the finger's own value and velocity and rests at the nearer of two positions.
+---
+
+{/* Tested source: the fence below is the file the recipe suite runs (packages/react/src/__tests__/recipes/published.test.tsx). */}
+
+A row slides left to reveal its actions. While the finger is down the row follows `travel` (the part of the translation since the drag began, so the row never steps by the slop). At the lift, `snapTarget` picks the rest nearest to where the release would stop, and the channel **launches** from the finger's own value and velocity: no restart from rest. A press that never became a drag, and a touch the browser took, release at zero velocity. The row is not a layout participant here; [a swipe list that reflows](/en/docs/recipes/swipe-list) registers the rows with a layout group so that the list reflows when a row is removed (they compose: layout writes `translate`, this engine writes `transform`; see [Who writes what](/en/docs/guides/who-writes-what)).
+
+Non-drag alternative: a button that opens the actions. Reduced motion: `motion()` turns the release spring into a jump, so the row lands at its rest at once; the finger still drives the row directly.
+
+```ts title="swipe-row.ts" recipe
+import { channel, FrameEngine } from '@freestylejs/ani-core'
+import { Pan, snapTarget } from '@freestylejs/ani-gesture'
+
+const OPEN = -80 // the actions revealed
+const rests = [0, OPEN]
+
+class SwipeRow extends FrameEngine {
+  private readonly x = channel(0)
+
+  constructor(private readonly element: HTMLElement) {
+    super()
+  }
+
+  get position(): number {
+    return this.x.valueAt(this.now)
+  }
+
+  /** The finger owns the position: no plan while it is down. */
+  follow(position: number): void {
+    this.x.jump(position)
+    this.wake()
+  }
+
+  /** The release: from the finger's own value and velocity to the rest it is heading for. */
+  release(position: number, velocity: number): void {
+    const target = snapTarget(position, velocity, rests)
+    this.x.launch(
+      target,
+      this.now,
+      this.motion({ kind: 'spring', spring: { duration: 0.35, bounce: 0.1 } }),
+      { value: position, velocity }
+    )
+    this.wake()
+  }
+
+  protected step(): void {}
+  protected moving(time: number): boolean {
+    return !this.x.settledAt(time)
+  }
+  protected draw(time: number): void {
+    this.element.style.transform = `translateX(${this.x.valueAt(time)}px)`
+  }
+}
+
+const row = document.querySelector<HTMLElement>('#row')!
+const engine = new SwipeRow(row)
+
+let start = 0
+const pan = new Pan({
+  axis: 'x',
+  onPress: () => {
+    start = engine.position // catch the row where it is, moving or at rest
+    engine.follow(start)
+  },
+  onChange: (event) => engine.follow(start + event.travel.x),
+  onEnd: (event) => engine.release(start + event.travel.x, event.velocity.x), // px/s
+  onFail: () => engine.release(engine.position, 0),
+  onCancel: () => engine.release(engine.position, 0),
+})
+pan.attach(row)
+```

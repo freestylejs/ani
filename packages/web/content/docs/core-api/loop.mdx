@@ -7,7 +7,7 @@ A `loop` node is a composition that repeats a single child animation node a set 
 
 ### Example
 
-```typescript
+```typescript live
 import * as a from "@freestylejs/ani-core";
 
 // 1. Define an animation that pulses an element's scale.
@@ -26,7 +26,7 @@ myTimeline.play({ from: { scale: 1 } });
 
 Endless:
 
-```typescript
+```typescript live
 import * as a from "@freestylejs/ani-core";
 
 const pulse = a.sequence([
@@ -57,7 +57,7 @@ const easedLoop = a.loop(pulse, 3, { timing: a.timing.ease() });
 
 #### Validation
 
-`loopCount` must be an integer `>= 0` or `Infinity`. Anything else (`-1`, `1.5`, `NaN`, `'3'`) throws a `RangeError`.
+`loopCount` must be an integer `>= 0` or `Infinity`. Another number (`-1`, `1.5`, `NaN`) throws a `RangeError`; a value that is not a number (`'3'`, `undefined`) throws a `TypeError`.
 
 #### The count does not cost anything
 
@@ -81,7 +81,7 @@ A finite loop that shares a property with another segment running at the same ti
 
 The `keyframes` and `durations` options of `play()` hold one entry per `ani` / `delay` node **as written in the tree**. The child of a loop counts once, whatever the count (also `0` and `Infinity`), and its entry applies to every iteration:
 
-```typescript
+```typescript live
 import * as a from "@freestylejs/ani-core";
 
 const looped = a.loop(a.ani({ to: { x: 100 }, duration: 1 }), 3);

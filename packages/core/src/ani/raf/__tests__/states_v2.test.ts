@@ -66,7 +66,7 @@ describe('createStates V2', () => {
 
         expect(() =>
             states.transitionTo('closed', { from: { x: Number.NaN } })
-        ).toThrow(TypeError)
+        ).toThrow(RangeError)
         expect(states.timeline()).toBe(timeline)
 
         const written = el.writes.length
@@ -252,7 +252,7 @@ describe('redirect inside onTransition keeps velocity', () => {
                 settle: ani({
                     to: { x: 50 },
                     duration: 2,
-                    timing: timing.dynamicSpring({ m: 1, k: 100, c: 20 }),
+                    timing: timing.spring({ duration: 0.628319, bounce: 0 }),
                 }),
             },
             clock,

@@ -46,6 +46,7 @@ import {
 } from '../../../packages/layout/src/__tests__/oracle'
 import { expectClose, expectEqual } from './assert'
 import { silenceWarnings } from './layout_kit'
+import { springCurve } from './spring_curve'
 
 export const pageOptions = {}
 
@@ -107,6 +108,26 @@ function macrotask(): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, 0))
 }
 
+/** Yield cap while waiting for React's commit: counted in yields, never in time. */
+const MAX_COMMIT_YIELDS = 2000
+
+/**
+ * Yields to the event loop until React has committed what `done` waits for.
+ * React time-slices its render by wall time, so how many macrotasks a commit
+ * needs depends on the machine; the manual clock must not advance meanwhile.
+ */
+async function untilCommitted(
+    done: () => boolean,
+    label: string
+): Promise<void> {
+    for (let yields = 0; !done(); yields++) {
+        if (yields > MAX_COMMIT_YIELDS) {
+            throw new Error(`${label}: React did not commit`)
+        }
+        await macrotask()
+    }
+}
+
 const sleep = (ms: number) =>
     new Promise<void>((resolve) => setTimeout(resolve, ms))
 
@@ -146,9 +167,9 @@ function mountRoot(): Mounted {
 }
 
 /**
- * Advances frames until `done()` or `limit`; the first frame after a flush
- * has `dt = 0`, so frame k (from 0) shows elapsed k·DT. React may commit
- * between frames (a macrotask per frame).
+ * Advances frames until `done()` or `limit`. A track from rest starts at its
+ * flush (§4.5), so frame k (from 0) after a flush at a frame instant shows
+ * elapsed (k + 1)·DT. React may commit between frames (a macrotask per frame).
  */
 async function frames(
     mc: ManualClock,
@@ -159,7 +180,7 @@ async function frames(
     let count = 0
     for (; count < limit && !done(); count++) {
         mc.frame(FRAME_MS)
-        check(count * DT)
+        check((count + 1) * DT)
         await microtasks()
         await macrotask()
     }
@@ -861,10 +882,16 @@ export async function RL6(): Promise<string> {
         second.forEach((id, i) =>
             expectAt(byId(view.host, id), slot(view.host, i), `${id} jumped`)
         )
-        const matching = warnings.filter((w) =>
-            w.includes('useLayoutGroup().update')
+        // the engine's measured check (§7.5): one line per moved item,
+        // each naming useLayoutTrigger() first
+        const matching = warnings.filter(
+            (w) =>
+                w.startsWith('[ANI_DEV_LAYOUT_UNCAPTURED] ') &&
+                w.indexOf('useLayoutTrigger()') <
+                    w.indexOf('useLayoutGroup().update(fn)')
         )
-        expectEqual(matching.length, 1, 'one trigger-contract warning')
+        expectEqual(matching.length, 3, 'one uncaptured warning per moved item')
+        expectEqual(warnings.length, 3, 'no other warning')
 
         // the same change through update(fn) animates on the oracle
         const { error } = await reorderOnOracle(
@@ -880,18 +907,13 @@ export async function RL6(): Promise<string> {
                 await microtasks()
             }
         )
-        // a third change without update: still a single warning per scope
+        // a third change without update: the same items, already warned
         flushSync(() => controls.set!((s) => ({ ...s, order: second })))
         await microtasks()
         await macrotask()
-        expectEqual(
-            warnings.filter((w) => w.includes('useLayoutGroup().update'))
-                .length,
-            1,
-            'warned once per scope'
-        )
+        expectEqual(warnings.length, 3, 'warned once per participant')
         const attributes = await parentAttributeWarnings(warnings)
-        return `memoized subtree: snapped with one warning; update(fn) on the oracle, max error ${error.toFixed(4)} px; ${attributes}`
+        return `memoized subtree: snapped with one warning per moved item; update(fn) on the oracle, max error ${error.toFixed(4)} px; ${attributes}`
     } finally {
         console.warn = warn
         view.dispose()
@@ -971,9 +993,9 @@ const MemoPresenceFlexItem = memo(PresenceFlexItem)
 
 /**
  * J-031: a memoized subtree under a parent whose class or style changes
- * warns exactly once per scope; a captured change (participants render) and
- * the frames it animates (layout poses, presence transform and opacity) do
- * not warn.
+ * warns once per moved participant (§7.5: b and p move, a stays); a captured
+ * change (participants render) and the frames it animates (layout poses,
+ * presence transform and opacity) do not warn.
  */
 async function parentAttributeWarnings(warnings: string[]): Promise<string> {
     const sheet = document.createElement('style')
@@ -981,7 +1003,8 @@ async function parentAttributeWarnings(warnings: string[]): Promise<string> {
         '.rl6-column { display: flex; flex-direction: column } .rl6-row { display: flex; flex-direction: row }'
     document.head.append(sheet)
     const count = () =>
-        warnings.filter((w) => w.includes('useLayoutGroup().update')).length
+        warnings.filter((w) => w.startsWith('[ANI_DEV_LAYOUT_UNCAPTURED] '))
+            .length
     const results: string[] = []
     try {
         for (const by of ['class', 'style'] as const) {
@@ -1020,24 +1043,28 @@ async function parentAttributeWarnings(warnings: string[]): Promise<string> {
                     await settleAll(mc, view.host)
                     const added = count() - before
                     if (memoized) {
-                        // not captured: b jumped, with one warning
+                        // not captured: b and p jumped, one warning each
                         expectEqual(
                             [to.x - origin.x, to.y - origin.y],
                             [flex.w, 0],
                             `${by}: b jumped to the row`
                         )
-                        expectEqual(added, 1, `${by}: one warning`)
-                        // a second change in the same scope: still one
+                        expectEqual(
+                            added,
+                            2,
+                            `${by}: one warning per moved item`
+                        )
+                        // a second change moves the same items: no more
                         flushSync(() => flip.set!(false))
                         await microtasks()
                         await macrotask()
                         expectEqual(
                             count() - before,
-                            1,
-                            `${by}: warned once per scope`
+                            2,
+                            `${by}: warned once per participant`
                         )
                         results.push(
-                            `memoized ${by}: b (0, 50) → (40, 0) with ${added} warning`
+                            `memoized ${by}: b (0, 50) → (40, 0) with ${added} warnings`
                         )
                     } else {
                         // captured: b drawn where it was, then animated
@@ -1110,7 +1137,7 @@ export async function RL7(): Promise<string> {
 // scaleX 0.9 / 0.2 s; spring; origin centre-bottom; layout 'position';
 // popLayout; five adds 80 ms apart
 const TOAST = { w: 300, h: 48, gap: 8 }
-const TOAST_SPRING = timing.spring({ m: 1, k: 170, c: 26 })
+const TOAST_SPRING = springCurve(0.003)
 const TOAST_ENTER = 0.4
 const TOAST_EXIT = 0.2
 const TOAST_LAYOUT = 0.4
@@ -1137,6 +1164,8 @@ const toastMotion = {
 }
 
 let toastClock: ManualClock | null = null
+/** Called with the key of every toast whose exit presence reported complete. */
+let toastExitHook: ((key: string) => void) | null = null
 
 function Toast({ id }: { id: string }): ReactNode {
     const presence = usePresence(toastMotion, { clock: toastClock!.clock })
@@ -1183,7 +1212,11 @@ function Toasts({ ids }: { ids: readonly string[] }): ReactNode {
             },
             h(
                 AnimatePresence,
-                { initial: false, mode: 'popLayout' },
+                {
+                    initial: false,
+                    mode: 'popLayout',
+                    onExitComplete: (key) => toastExitHook?.(key),
+                },
                 ids.map((id) => h(Toast, { key: id, id }))
             )
         )
@@ -1283,8 +1316,7 @@ function toastExpected(
     const inner = throughPose(toastSlot(host, toast.slot), pose)
     const track = toast.track
     if (!track) return { box: inner, pose, moving: null }
-    const t =
-        Math.max(0, frame - track.flush - (track.spec.velocity ? 0 : 1)) * DT
+    const t = Math.max(0, frame - track.flush) * DT
     const v = expectedBox(track.spec, t)
     // the track's velocity (box per second), while it runs
     let moving: OBox | null = null
@@ -1502,8 +1534,21 @@ export async function E5(): Promise<string> {
         let exitError = 0
         let removedAt = Number.NaN
         let lowest = 0
+        // The release is presence's report on the manual clock (the frame it
+        // completes in); the DOM removal follows once React has committed,
+        // which takes a machine-dependent number of macrotasks.
+        let exitedAt = Number.NaN
+        toastExitHook = (key) => {
+            if (key === leaving.id) exitedAt = frame
+        }
         for (let k = 0; k < 40; k++) {
             if (k > 0) await step()
+            if (!Number.isNaN(exitedAt)) {
+                await untilCommitted(
+                    () => !view.host.querySelector(`[data-id="${leaving.id}"]`),
+                    `${leaving.id} exit removal`
+                )
+            }
             const elapsed = (frame - leaving.start) * DT
             exitError = Math.max(
                 exitError,
@@ -1519,7 +1564,9 @@ export async function E5(): Promise<string> {
                 `[data-id="${leaving.id}"]`
             )
             if (!element) {
-                if (Number.isNaN(removedAt)) removedAt = elapsed
+                if (Number.isNaN(removedAt)) {
+                    removedAt = (exitedAt - leaving.start) * DT
+                }
                 continue
             }
             const pose = toastPose(
@@ -1580,6 +1627,7 @@ export async function E5(): Promise<string> {
     } finally {
         view.dispose()
         toastClock = null
+        toastExitHook = null
     }
 }
 
@@ -1718,10 +1766,10 @@ async function rerenderMidRun(
 /** J-016: equivalent participant motion (defaults, inherited, key order) keeps the track. */
 export async function J16(): Promise<string> {
     const linear = timing.linear()
-    const spring = (order: 'mkc' | 'ckm') =>
-        order === 'mkc'
-            ? timing.spring({ m: 1, k: 200, c: 20 })
-            : timing.spring({ c: 20, k: 200, m: 1 })
+    const curve = (order: 'p2p3' | 'p3p2') =>
+        order === 'p2p3'
+            ? timing.bezier({ p2: { x: 0.3, y: 0 }, p3: { x: 0.2, y: 1 } })
+            : timing.bezier({ p3: { y: 1, x: 0.2 }, p2: { y: 0, x: 0.3 } })
     const runs: Array<{
         label: string
         app: (mc: ManualClock, x: number, late: boolean) => ReactNode
@@ -1741,8 +1789,8 @@ export async function J16(): Promise<string> {
             fn: linear,
         })),
         {
-            // a spring with its parameters in another key order
-            label: 'spring {m,k,c} → {c,k,m}',
+            // a curve with its parameters in another key order
+            label: 'curve {p2,p3} → {p3,p2}',
             app: (mc, x, changed) =>
                 h(
                     LayoutGroup,
@@ -1751,11 +1799,11 @@ export async function J16(): Promise<string> {
                         x,
                         motion: {
                             duration: 1,
-                            timing: spring(changed ? 'ckm' : 'mkc'),
+                            timing: curve(changed ? 'p3p2' : 'p2p3'),
                         },
                     })
                 ),
-            fn: spring('mkc'),
+            fn: curve('p2p3'),
         },
     ]
     const results: string[] = []
@@ -1838,11 +1886,13 @@ export async function J26(): Promise<string> {
             'x at 0.2 s'
         )
         expectEqual(changed.clock.size, 1, 'running')
-        // the re-created scope's first flush has no capture, and the mover,
-        // registered since its last flush and drawn mid-run until now, is
-        // reported 'stale' (§4.4)
+        // the old scope's run ends at the layout box; the re-created scope
+        // holds the re-added registrations and owes their capture, taken
+        // before its first flush (B = A, §7.3): nothing animates and nothing
+        // warns. The capture-less first flush this replaced printed a
+        // remedy no React user could follow (D10).
         const warnings: string[] = []
-        // biome-ignore lint/suspicious/noConsole: the row asserts the warning
+        // biome-ignore lint/suspicious/noConsole: the row asserts no warning
         const warn = console.warn
         console.warn = (...args: unknown[]) => {
             warnings.push(String(args[0]))
@@ -1853,12 +1903,9 @@ export async function J26(): Promise<string> {
             console.warn = warn
         }
         expectEqual(
-            warnings.length === 1 &&
-                warnings[0]!.includes(
-                    'no valid measurement of what was presented'
-                ),
-            true,
-            `re-created: one capture-less warning (${warnings.join(' | ')})`
+            warnings.length,
+            0,
+            `re-created: no warning (${warnings.join(' | ')})`
         )
         const x = pageBox(byId(view.host, 'mover')).x - before.x
         expectClose(x, 200, TOL, 're-created: the layout box')
@@ -1904,7 +1951,15 @@ function PopRow({ clock }: { clock: Clock }): ReactNode {
     })
 }
 
-function PopBlock({ clock, show }: { clock: Clock; show: boolean }): ReactNode {
+function PopBlock({
+    clock,
+    show,
+    onExitComplete,
+}: {
+    clock: Clock
+    show: boolean
+    onExitComplete?: () => void
+}): ReactNode {
     return h(
         'div',
         {
@@ -1919,7 +1974,11 @@ function PopBlock({ clock, show }: { clock: Clock; show: boolean }): ReactNode {
         },
         h(
             AnimatePresence,
-            { initial: true, mode: 'popLayout' },
+            {
+                initial: true,
+                mode: 'popLayout',
+                ...(onExitComplete && { onExitComplete }),
+            },
             show ? h(PopRow, { key: 'pop', clock }) : null
         )
     )
@@ -2002,7 +2061,19 @@ async function popMidEnter(): Promise<string> {
         }
         const row = byId(view.host, 'pop')
         expectAt(row, drawn, 'mid-enter at 0.5 s')
-        await view.render(h(PopBlock, { clock: mc.clock, show: false }))
+        // the release is presence's report on the manual clock (the frame the
+        // exit completes in), not the DOM removal: that waits for React's commit
+        let frame = 0
+        let exitFrame = Number.NaN
+        await view.render(
+            h(PopBlock, {
+                clock: mc.clock,
+                show: false,
+                onExitComplete: () => {
+                    exitFrame = frame
+                },
+            })
+        )
         const pop = {
             left: row.style.left,
             top: row.style.top,
@@ -2020,16 +2091,17 @@ async function popMidEnter(): Promise<string> {
             'the CSS box, lifted'
         )
         let released = Number.NaN
-        for (let frame = 1; frame <= 20; frame++) {
+        for (frame = 1; frame <= 20; frame++) {
             mc.frame(FRAME_MS)
             await microtasks()
             await macrotask()
-            if (!row.isConnected) {
-                released = frame * DT
+            if (!Number.isNaN(exitFrame)) {
+                released = exitFrame * DT
                 break
             }
             error = Math.max(error, expectAt(row, drawn, `exit frame ${frame}`))
         }
+        await untilCommitted(() => !row.isConnected, 'popped row removal')
         if (!(released >= 0.2 - 1e-9 && released <= 0.2 + 2 * DT)) {
             throw new Error(`exit released at ${released} s, expected ≈ 0.2 s`)
         }
@@ -2988,9 +3060,10 @@ async function meas5OnOracle(
     if (tasks) {
         await frames(run.mc, count, check)
     } else {
+        // frame k after the flush shows (k + 1)·DT (§4.5)
         for (let k = 0; k < count; k++) {
             run.mc.frame(FRAME_MS)
-            check(k * DT)
+            check((k + 1) * DT)
             await microtasks()
         }
     }

@@ -5,6 +5,11 @@ metric, the worst frame/participant, the measured values and a root-cause
 hypothesis; the next iteration is a run after a fix elsewhere (P3b, P4 or the
 engine), never a gate change.
 
+This log is historical. The report files and `.trace/` records it names were
+removed from the tree in commit 3978a27 (they exist only in git history before
+it); they support no current qualification claim. Current results come from
+re-running the bench at a commit (README.md, ARCHITECTURE §11.5).
+
 ## Iteration 0 — P5a harness on base 7042545 (P3a)
 
 - Worktree: `ani-h14`, branch `helper/h14`, base `7042545` (P0–P3a closed).

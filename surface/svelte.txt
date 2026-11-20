@@ -1,0 +1,10 @@
+function useAni<G extends Groupable>(timeline: RafTimeline<G> | Readable<RafTimeline<G>>, initialValue: { [K in keyof UnionToIntersection<G>]: UnionToIntersection<G>[K]; }): readonly [Readable<{ [K in keyof UnionToIntersection<G>]: UnionToIntersection<G>[K]; }>, RafTimeline<G>]
+function useAniGroup<G extends Groupable>(group: RafGroup<G> | Readable<RafGroup<G>>, options?: UseAniGroupOptions<G> | undefined): { action: Action<HTMLElement, number, Record<never, any>>; style: string | undefined; }
+interface UseAniGroupOptions<G extends Groupable> { initialValue?: AniGroup<G>; resolver?: StyleResolver; }
+function useAniRef<G extends Groupable>(timeline: RafTimeline<G> | Readable<RafTimeline<G>>, options?: UseAniRefOptions<G> | undefined): { action: Action<HTMLElement, undefined, Record<never, any>>; style: string | undefined; }
+interface UseAniRefOptions<G extends Groupable> { initialValue?: AniGroup<G>; resolver?: StyleResolver; }
+function useAniStates<const S extends AnimationStateShape>(config: StateBaseProps<S> & { initialValue: { [K in keyof UnionToIntersection<ExtractAnimationNode<S[keyof S]>>]: UnionToIntersection<ExtractAnimationNode<S[keyof S]>>[K]; }; } & { resolver?: Resolver<Record<string, number>> | undefined; }): { action: Action<HTMLElement, undefined, Record<never, any>>; style: string | undefined; state: Readable<keyof S>; transitionTo: (newState: keyof S, timelineConfig?: Partial<RafTimelineConfig<ExtractAnimationNode<S[keyof S]>>> | undefined) => Promise<RunResult>; machine: StateController<S>; }
+function useFollow<G extends Record<string, number>>(initial: G, options?: UseFollowOptions | undefined): { action: Action<HTMLElement, undefined, Record<never, any>>; style: string | undefined; follower: Follower<G>; }
+interface UseFollowOptions extends FollowOptions { resolver?: StyleResolver; }
+function useTimeline<T extends { dispose(): void; }>(factory: () => T): T
+reached type StyleResolver = Resolver<Record<string, number>>;

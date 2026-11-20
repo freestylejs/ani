@@ -66,7 +66,7 @@ const panel = a.rafTimeline(node, { reducedMotion: { maxDuration: 0.2 } });
 // A 1 s run plays 5x faster. `panel.duration` still reports 1.
 ```
 
-`maxDuration` must be finite and greater than 0, otherwise the constructor throws a `RangeError`.
+`maxDuration` must be finite and greater than 0: another number makes the constructor throw a `RangeError`, a value that is not a number a `TypeError`.
 
 On `waapiTimeline` the same options apply, and `clock` only provides the preference (it defaults to the shared clock):
 

@@ -4,6 +4,9 @@
     "version": "2.0.0",
     "description": "Core functionality for the Ani animation library.",
     "license": "MIT",
+    "engines": {
+        "node": ">=18"
+    },
     "type": "module",
     "keywords": ["animation", "core"],
     "sideEffects": [
@@ -22,26 +25,6 @@
     "module": "./dist/index.js",
     "types": "./dist/index.d.ts",
     "exports": {
-        "./*": {
-            "development": {
-                "import": {
-                    "types": "./dist/*.d.ts",
-                    "default": "./dist/dev/*.js"
-                },
-                "require": {
-                    "types": "./dist/*.d.cts",
-                    "default": "./dist/dev/*.cjs"
-                }
-            },
-            "import": {
-                "types": "./dist/*.d.ts",
-                "default": "./dist/*.js"
-            },
-            "require": {
-                "types": "./dist/*.d.cts",
-                "default": "./dist/*.cjs"
-            }
-        },
         ".": {
             "development": {
                 "import": {
@@ -60,6 +43,66 @@
             "require": {
                 "types": "./dist/index.d.cts",
                 "default": "./dist/index.cjs"
+            }
+        },
+        "./values": {
+            "development": {
+                "import": {
+                    "types": "./dist/values.d.ts",
+                    "default": "./dist/dev/values.js"
+                },
+                "require": {
+                    "types": "./dist/values.d.cts",
+                    "default": "./dist/dev/values.cjs"
+                }
+            },
+            "import": {
+                "types": "./dist/values.d.ts",
+                "default": "./dist/values.js"
+            },
+            "require": {
+                "types": "./dist/values.d.cts",
+                "default": "./dist/values.cjs"
+            }
+        },
+        "./testing": {
+            "development": {
+                "import": {
+                    "types": "./dist/testing.d.ts",
+                    "default": "./dist/dev/testing.js"
+                },
+                "require": {
+                    "types": "./dist/testing.d.cts",
+                    "default": "./dist/dev/testing.cjs"
+                }
+            },
+            "import": {
+                "types": "./dist/testing.d.ts",
+                "default": "./dist/testing.js"
+            },
+            "require": {
+                "types": "./dist/testing.d.cts",
+                "default": "./dist/testing.cjs"
+            }
+        },
+        "./adapter": {
+            "development": {
+                "import": {
+                    "types": "./dist/adapter.d.ts",
+                    "default": "./dist/dev/adapter.js"
+                },
+                "require": {
+                    "types": "./dist/adapter.d.cts",
+                    "default": "./dist/dev/adapter.cjs"
+                }
+            },
+            "import": {
+                "types": "./dist/adapter.d.ts",
+                "default": "./dist/adapter.js"
+            },
+            "require": {
+                "types": "./dist/adapter.d.cts",
+                "default": "./dist/adapter.cjs"
             }
         }
     },

@@ -80,12 +80,15 @@ describe('GBA: rafGroup.bindAt', () => {
         )
     })
 
-    it('A5: invalid index or target throws a TypeError', () => {
+    it('A5: an out-of-range index throws a RangeError, a wrong-typed index or target a TypeError', () => {
         const m = createManualClock()
         const group = rafGroup(node(), { clock: m.clock })
         for (const index of [-1, 1.5, Number.NaN]) {
-            expect(() => group.bindAt(index, fakeElement())).toThrow(TypeError)
+            expect(() => group.bindAt(index, fakeElement())).toThrow(RangeError)
         }
+        expect(() => group.bindAt('0' as never, fakeElement())).toThrow(
+            TypeError
+        )
         expect(() => group.bindAt(0, null as never)).toThrow(TypeError)
         expect(() => group.bindAt(0, {} as never)).toThrow(TypeError)
     })

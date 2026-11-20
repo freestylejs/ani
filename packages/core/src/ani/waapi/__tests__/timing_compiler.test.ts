@@ -21,7 +21,7 @@ describe('Timing Compiler', () => {
     })
 
     it('should fallback to null for SpringTimingFunction (to trigger sampling)', () => {
-        const timing = a.timing.spring({ m: 1, k: 100, c: 10 })
+        const timing = a.timing.spring({ duration: 0.628319, bounce: 0.5 })
         expect(compileTiming(timing)).toBeNull()
     })
 

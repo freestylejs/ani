@@ -20,6 +20,7 @@ import {
     bundleForBrowser,
 } from './bundle.ts'
 import { EngineCoverage } from './coverage.ts'
+import { MemoryProbe } from './memory_probe.ts'
 import { renderToMarkup } from './ssr.ts'
 
 declare global {
@@ -43,13 +44,24 @@ const MODULES = [
     'layout_meas',
     'layout_ops',
     'layout_drive',
+    'layout_s4',
+    'layout_alloc',
+    'layout_soak',
+    'tier0',
     'react_layout',
     'acceptance',
     'showcase',
     'qualification',
+    'gesture',
+    'scroll_binding',
     'ios_quality',
     'regressions',
     'waapi',
+    'ios_beds',
+    'ios_touch_beds',
+    'fp_corpus',
+    'layout_seq',
+    'layout_seq_r18',
     'react_layout_r18',
     'acceptance_r18',
     'acceptance_rc',
@@ -61,6 +73,7 @@ const MODULES = [
  */
 const VARIANTS: Partial<Record<(typeof MODULES)[number], BrowserVariant>> = {
     react_layout_r18: { react18: true },
+    layout_seq_r18: { react18: true },
     acceptance_r18: { react18: true },
     acceptance_rc: { compiler: true },
     acceptance_r18c: { react18: true, compiler: true },
@@ -77,6 +90,7 @@ Options:
   --case <glob>   run matching cases only, repeatable (e.g. "react:*", "core:C1")
   --browser <name> chromium | firefox | webkit (default: chromium)
   --build <mode>  development | production (default: development)
+  --frame-rate <hz> simulated display refresh: replaces requestAnimationFrame by a timer-driven pseudo-vsync (labelled simulated)
   --headed        show the browser window
   --coverage      report the layout engine's coverage; a full run gates it (Chromium)
   --list          print the case ids and exit
@@ -90,8 +104,18 @@ type ModuleName = (typeof MODULES)[number]
 
 interface PageOptions {
     viewport?: { width: number; height: number }
+    /** The page's device pixel ratio (viewport emulation; not with `classicScrollbars`). */
+    deviceScaleFactor?: number
     reducedMotion?: 'reduce' | 'no-preference'
     ssr?: boolean
+    /** A touch-capable context: `aniTouchTap` (every engine) and `aniTouch` (Chromium, CDP). */
+    hasTouch?: boolean
+    /**
+     * No viewport emulation: the page runs at the host screen's size and
+     * device pixel ratio (headless WebKit on a Retina Mac reports 2; headless
+     * Chromium reports 1). Not with `viewport` or `deviceScaleFactor`.
+     */
+    hostScreen?: boolean
     /**
      * Firefox only: the case runs in a browser of its own with classic (space-taking)
      * scrollbars, the user preference `ui.useOverlayScrollbars` set to 0. Headless
@@ -111,8 +135,20 @@ interface CaseModule {
     knownFailures: Record<string, string>
     /** Cases that measure through CDP: skipped, not run, in Firefox and WebKit. */
     chromiumOnly: string[]
+    /**
+     * Cases an engine cannot run, each with the capability it lacks: skipped,
+     * not run, on that engine, and the label printed with the skip.
+     */
+    engineSkips: Record<string, Partial<Record<BrowserName, string>>>
+    /**
+     * Cases that count production work (Tier 0): skipped, not run, in a
+     * development build, whose §7.5 checks read outside the counts.
+     */
+    productionOnly: string[]
     /** Cases that measure time: never instrumented for coverage. */
     timed: string[]
+    /** A case's own time limit (ms) where the default is too short (the proxies' 30 trials). */
+    caseTimeouts: Record<string, number>
 }
 
 interface Pattern {
@@ -130,6 +166,12 @@ interface Options {
     headed: boolean
     list: boolean
     coverage: boolean
+    /**
+     * Simulated display refresh (Hz): the page's requestAnimationFrame is
+     * replaced by a timer-driven pseudo-vsync (labelled "simulated" in every
+     * qualification record; it is not display presentation).
+     */
+    frameRate: number | null
 }
 
 interface Outcome {
@@ -176,6 +218,7 @@ function parseOptions(argv: readonly string[]): Options {
     let headed = false
     let list = false
     let coverage = false
+    let frameRate: number | null = null
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]
         switch (arg) {
@@ -215,6 +258,17 @@ function parseOptions(argv: readonly string[]): Options {
                 i += 1
                 break
             }
+            case '--frame-rate': {
+                const value = Number(argv[i + 1])
+                if (!Number.isFinite(value) || value < 24 || value > 480) {
+                    throw new UsageError(
+                        '--frame-rate must be a refresh rate in Hz between 24 and 480'
+                    )
+                }
+                frameRate = value
+                i += 1
+                break
+            }
             case '--headed':
                 headed = true
                 break
@@ -234,7 +288,16 @@ function parseOptions(argv: readonly string[]): Options {
     if (coverage && browser !== 'chromium') {
         throw new UsageError('--coverage needs --browser chromium')
     }
-    return { patterns, filters, browser, build, headed, list, coverage }
+    return {
+        patterns,
+        filters,
+        browser,
+        build,
+        headed,
+        list,
+        coverage,
+        frameRate,
+    }
 }
 
 function pageHtml(markup: string): string {
@@ -257,6 +320,55 @@ import('/cases.js').then(
 </html>`
 }
 
+/**
+ * Replaces the page's requestAnimationFrame with a timer-driven pseudo-vsync at
+ * `hz` (runs before any page script). Callbacks run on a grid of `1000 / hz`
+ * ms in `performance.now()` time, one batch per tick, like a display that
+ * refreshes at `hz`; there is no compositor, no paint and no real vsync, so
+ * this proves cadence arithmetic and script cost, not presentation.
+ */
+function simulateFrameRate(hz: number): void {
+    const interval = 1000 / hz
+    let pending = new Map<number, FrameRequestCallback>()
+    let next = 1
+    let timer = 0
+    const schedule = (): void => {
+        if (timer !== 0) return
+        timer = window.setTimeout(
+            tick,
+            interval - (performance.now() % interval)
+        )
+    }
+    const tick = (): void => {
+        timer = 0
+        const now = performance.now()
+        const due = pending
+        pending = new Map()
+        for (const callback of due.values()) {
+            try {
+                callback(now)
+            } catch (error) {
+                window.setTimeout(() => {
+                    throw error
+                })
+            }
+        }
+        if (pending.size > 0) schedule()
+    }
+    window.requestAnimationFrame = (callback) => {
+        const id = next++
+        pending.set(id, callback)
+        schedule()
+        return id
+    }
+    window.cancelAnimationFrame = (id) => {
+        pending.delete(id)
+    }
+    ;(window as unknown as { __aniSimulatedHz: number }).__aniSimulatedHz = hz
+}
+
+let simulatedHz: number | null = null
+
 /** Opens `module` in a fresh page; everything is served from memory. */
 async function openPage(
     context: BrowserContext,
@@ -265,6 +377,8 @@ async function openPage(
     problems: string[]
 ): Promise<{ page: Page; session: () => Promise<CDPSession> }> {
     const page = await context.newPage()
+    if (simulatedHz !== null)
+        await page.addInitScript(simulateFrameRate, simulatedHz)
     page.on('console', (message) => {
         const type = message.type()
         if (type === 'error' || type === 'warning') {
@@ -304,6 +418,104 @@ async function openPage(
             else throw new Error('Invalid native pointer test command')
         }
     )
+    // A real key press, delivered to the focused element (a ring drawn by
+    // input modality needs input the browser itself counts)
+    await page.exposeFunction('aniKeyInput', async (name: string) => {
+        if (typeof name !== 'string' || name === '')
+            throw new Error('Invalid native key test command')
+        await page.keyboard.press(name)
+    })
+    // A pointer trace with its own event times (Chromium, DevTools
+    // protocol): each step is dispatched with `timestamp` = `base` + its time,
+    // so the page's events carry the trace's spacing whatever the load.
+    // `base` is a wall-clock time in seconds (Date.now() / 1000 in the page).
+    await page.exposeFunction(
+        'aniPointerTrace',
+        async (
+            steps: {
+                type: 'down' | 'move' | 'up'
+                x: number
+                y: number
+                t: number
+            }[],
+            base: number
+        ) => {
+            const client = await session()
+            let pressed = false
+            for (const step of steps) {
+                if (step.type === 'down') pressed = true
+                if (step.type === 'up') pressed = false
+                await client.send('Input.dispatchMouseEvent', {
+                    type:
+                        step.type === 'down'
+                            ? 'mousePressed'
+                            : step.type === 'up'
+                              ? 'mouseReleased'
+                              : 'mouseMoved',
+                    x: step.x,
+                    y: step.y,
+                    button: step.type === 'move' && !pressed ? 'none' : 'left',
+                    buttons: pressed ? 1 : 0,
+                    clickCount: step.type === 'move' ? 0 : 1,
+                    timestamp: base + step.t / 1000,
+                })
+            }
+        }
+    )
+    // Real wheel and keyboard input (every engine): the native scroll paths
+    // the scroller binding must leave native (G-7.5).
+    await page.exposeFunction(
+        'aniWheel',
+        async (x: number, y: number, deltaX: number, deltaY: number) => {
+            await page.mouse.move(x, y)
+            await page.mouse.wheel(deltaX, deltaY)
+        }
+    )
+    await page.exposeFunction('aniKey', async (key: string) => {
+        await page.keyboard.press(key)
+    })
+    // A real touch tap (every engine; the context must have `hasTouch`).
+    await page.exposeFunction('aniTouchTap', async (x: number, y: number) => {
+        await page.touchscreen.tap(x, y)
+    })
+    // A multi-touch sequence with its own event times (Chromium, DevTools
+    // protocol). 'start' and 'move' list the active points: a new id is
+    // pressed, a listed one moves; a point left out of a 'move' is NOT
+    // lifted. 'end' lifts exactly the points it lists, or every point when it
+    // lists none (probed on Chromium); 'cancel' cancels every point.
+    await page.exposeFunction(
+        'aniTouch',
+        async (
+            steps: {
+                type: 'start' | 'move' | 'end' | 'cancel'
+                points: { id: number; x: number; y: number }[]
+                t: number
+            }[],
+            base: number
+        ) => {
+            const client = await session()
+            for (const step of steps)
+                await client.send('Input.dispatchTouchEvent', {
+                    type:
+                        step.type === 'start'
+                            ? 'touchStart'
+                            : step.type === 'move'
+                              ? 'touchMove'
+                              : step.type === 'end'
+                                ? 'touchEnd'
+                                : 'touchCancel',
+                    touchPoints:
+                        step.type === 'cancel'
+                            ? []
+                            : step.points.map((point) => ({
+                                  x: point.x,
+                                  y: point.y,
+                                  id: point.id,
+                              })),
+                    timestamp: base + step.t / 1000,
+                })
+        }
+    )
     await page.exposeFunction('aniLayoutCount', async () => {
         const client = await session()
         const { metrics } = await client.send('Performance.getMetrics')
@@ -311,6 +523,30 @@ async function openPage(
             metrics.find((metric) => metric.name === 'LayoutCount')?.value ?? 0
         )
     })
+    await page.exposeFunction('aniRenderingCounts', async () => {
+        const client = await session()
+        const { metrics } = await client.send('Performance.getMetrics')
+        const metric = (name: string) =>
+            metrics.find((m) => m.name === name)?.value ?? 0
+        return {
+            layouts: metric('LayoutCount'),
+            recalcs: metric('RecalcStyleCount'),
+        }
+    })
+    const memory = new MemoryProbe(session)
+    await page.exposeFunction('aniDomCounters', () => memory.domCounters())
+    await page.exposeFunction(
+        'aniRetained',
+        (match: string, pathCount: number) => memory.retained(match, pathCount)
+    )
+    await page.exposeFunction('aniAllocationStart', (interval: number) =>
+        memory.startAllocation(interval)
+    )
+    await page.exposeFunction('aniAllocationStop', () =>
+        memory.stopAllocation()
+    )
+    await page.exposeFunction('aniGcTraceStart', () => memory.startGcTrace())
+    await page.exposeFunction('aniGcTraceStop', () => memory.stopGcTrace())
 
     await page.route(`${ORIGIN}/**`, async (route: Route) => {
         const { pathname } = new URL(route.request().url())
@@ -367,7 +603,10 @@ async function inspect(
         pageOptions: {},
         knownFailures: {},
         chromiumOnly: [],
+        engineSkips: {},
+        productionOnly: [],
         timed: [],
+        caseTimeouts: {},
     }
     const context = await browser.newContext()
     try {
@@ -389,7 +628,16 @@ async function inspect(
                     string
                 >,
                 chromiumOnly: (cases.chromiumOnly ?? []) as string[],
+                engineSkips: (cases.engineSkips ?? {}) as Record<
+                    string,
+                    Partial<Record<BrowserName, string>>
+                >,
+                productionOnly: (cases.productionOnly ?? []) as string[],
                 timed: (cases.timed ?? []) as string[],
+                caseTimeouts: (cases.caseTimeouts ?? {}) as Record<
+                    string,
+                    number
+                >,
             }
         })
         if (problems.length > 0) {
@@ -508,11 +756,20 @@ async function runCase(
         }
         // without viewport emulation, which would force overlay scrollbars
         context = await (own?.browser ?? shared).newContext(
-            own
-                ? { viewport: null }
-                : options.viewport
-                  ? { viewport: options.viewport }
-                  : {}
+            own || options.hostScreen
+                ? {
+                      viewport: null,
+                      ...(options.hasTouch ? { hasTouch: true } : {}),
+                  }
+                : {
+                      ...(options.viewport
+                          ? { viewport: options.viewport }
+                          : {}),
+                      ...(options.deviceScaleFactor
+                          ? { deviceScaleFactor: options.deviceScaleFactor }
+                          : {}),
+                      ...(options.hasTouch ? { hasTouch: true } : {}),
+                  }
         )
         const markup = options.ssr
             ? await renderToMarkup(module.name as 'react' | 'vue')
@@ -548,7 +805,7 @@ async function runCase(
                     }
                 }
             }, name),
-            CASE_TIMEOUT_MS
+            module.caseTimeouts[name] ?? CASE_TIMEOUT_MS
         )
         if (result.ok) detail = result.detail
         else failures.push(result.message)
@@ -607,6 +864,7 @@ async function findCases(name: ModuleName): Promise<string[]> {
         packages: 'external',
         format: 'esm',
         jsx: 'automatic',
+        loader: { '.css': 'text' },
         metafile: true,
         write: false,
         logLevel: 'silent',
@@ -617,7 +875,10 @@ async function findCases(name: ModuleName): Promise<string[]> {
             key !== 'pageOptions' &&
             key !== 'knownFailures' &&
             key !== 'chromiumOnly' &&
-            key !== 'timed'
+            key !== 'engineSkips' &&
+            key !== 'productionOnly' &&
+            key !== 'timed' &&
+            key !== 'caseTimeouts'
     )
 }
 
@@ -627,6 +888,7 @@ async function main(): Promise<number> {
     // SSR modules are bundled in this Node process; keep their compile-time
     // NODE_ENV / __ANI_DEV__ defines aligned with the selected browser build.
     process.env.NODE_ENV = options.build
+    simulatedHz = options.frameRate
     const wanted = (moduleName: string, caseName: string) =>
         options.patterns.length === 0 ||
         options.patterns.some(
@@ -681,8 +943,13 @@ async function main(): Promise<number> {
             [
                 'qualification provenance',
                 `revision=${sourceIdentity ?? 'unavailable'}`,
-                'artifact=tests/browser source bundle',
+                process.env.ANI_PACKED_CONSUMER
+                    ? `artifact=packed tarballs installed in ${process.env.ANI_PACKED_CONSUMER}`
+                    : 'artifact=tests/browser source bundle',
                 `mode=${options.build}`,
+                options.frameRate === null
+                    ? 'frame_rate=native browser rAF'
+                    : `frame_rate=simulated ${options.frameRate} Hz (timer-driven rAF replacement, not display presentation)`,
                 `browser=${options.browser} ${browser.version()}`,
                 `os=${platform()} ${arch()}`,
                 `load1=${Number.isFinite(load1) ? load1 : 'unavailable'}`,
@@ -725,12 +992,26 @@ async function main(): Promise<number> {
                     writeOut(known === undefined ? id : `${id} (known failure)`)
                     continue
                 }
+                const lacks = module.engineSkips[caseName]?.[options.browser]
+                if (lacks) {
+                    counts.SKIP += 1
+                    writeOut(`SKIP ${id} (${lacks})`)
+                    continue
+                }
                 if (
                     options.browser !== 'chromium' &&
                     module.chromiumOnly.includes(caseName)
                 ) {
                     counts.SKIP += 1
                     writeOut(`SKIP ${id} (CDP: Chromium only)`)
+                    continue
+                }
+                if (
+                    options.build !== 'production' &&
+                    module.productionOnly.includes(caseName)
+                ) {
+                    counts.SKIP += 1
+                    writeOut(`SKIP ${id} (production build only)`)
                     continue
                 }
                 const outcome = await runCase(

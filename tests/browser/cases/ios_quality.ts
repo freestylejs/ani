@@ -1,12 +1,20 @@
 import { follow } from '@freestylejs/ani-core'
 import { createManualClock } from '@freestylejs/ani-core/testing'
-import { createElement as h, StrictMode, useState } from 'react'
+import { createElement as h, StrictMode, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { createRoot } from 'react-dom/client'
 import { IosAppFolder } from '../../../packages/web/src/components/ios/ios_app_folder'
 import { IosAppStore } from '../../../packages/web/src/components/ios/ios_app_store'
 import { IosExposureSlider } from '../../../packages/web/src/components/ios/ios_exposure_slider'
 import { STORE_ITEMS } from '../../../packages/web/src/components/ios/store_shared'
 import { macrotask, microtasks, mountRoot } from './layout_frames'
+import {
+    boxGap,
+    drawnBitmap,
+    drawnCard,
+    uncovered,
+    visible,
+} from './store_frames'
 
 declare global {
     interface Window {
@@ -70,13 +78,11 @@ export async function Folder(): Promise<string> {
     const rows: unknown[] = []
     try {
         await view.render(h(IosAppFolder, { clock: mc.clock }))
-        const preview = box(view.host.querySelector('[data-folder-open]'))
-        const pagesBefore = box(
-            view.host.querySelector(
-                '[data-folder-icon="pages"] .ani-ios-folder-icon-inner'
-            )
-        )
-        const identity = view.host.querySelector('[data-folder-icon="pages"]')
+        const pages = () =>
+            view.host.querySelector('[data-folder-icon="pages"]')
+        const surface = () => view.host.querySelector('[data-folder-surface]')
+        const identity = pages()
+        const before = box(pages())
         await window.__iosQualityCapture?.(-1)
         await commit(() =>
             view.host
@@ -87,64 +93,46 @@ export async function Folder(): Promise<string> {
             rows.push({
                 phase: 'open',
                 t,
-                pages: box(
-                    view.host.querySelector(
-                        '[data-folder-icon="pages"] .ani-ios-folder-icon-inner'
-                    )
-                ),
-                surface: box(
-                    view.host.querySelector('.ani-ios-folder-expanded')
-                ),
+                pages: box(pages()),
+                surface: box(surface()),
             })
         )
+        const opened = rows.at(-1) as {
+            pages: SampleBox
+            surface: SampleBox
+        }
         await commit(() =>
-            view.host
-                .querySelector<HTMLElement>('[role="dialog"]')!
-                .dispatchEvent(
-                    new KeyboardEvent('keydown', {
-                        key: 'Escape',
-                        bubbles: true,
-                    })
-                )
+            surface()!.dispatchEvent(
+                new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+            )
         )
-        const closing: Array<{ t: number; pages: ReturnType<typeof box> }> = []
-        await advance(mc, 90, (t) => {
-            const row = {
+        await advance(mc, 90, (t) =>
+            rows.push({
+                phase: 'close',
                 t,
-                pages: box(
-                    view.host.querySelector(
-                        '[data-folder-icon="pages"] .ani-ios-folder-icon-inner'
-                    )
-                ),
-            }
-            closing.push(row)
-            rows.push({ phase: 'close', ...row })
-        })
-        save('folder', { preview, pagesBefore, rows, clock: mc.clock.size })
-        const first = (
-            rows[0] as { pages: NonNullable<ReturnType<typeof box>> }
-        ).pages
-        if (
-            !pagesBefore ||
-            !first ||
-            Math.max(
-                ...(['x', 'y', 'w', 'h'] as const).map((key) =>
-                    Math.abs(first[key] - pagesBefore[key])
-                )
-            ) > 0.5
+                pages: box(pages()),
+                surface: box(surface()),
+            })
         )
+        save('folder', { before, rows, clock: mc.clock.size })
+        const first = (rows[0] as { pages: SampleBox }).pages
+        gap(before, first, 'Pages starts in the icon’s mini grid')
+        // open, Pages is in its slot: the folder's side at scale 1
+        if (Math.abs(opened.surface.w - opened.surface.h) > 0.5)
+            throw new Error('the open folder is not square')
+        if (!(opened.pages.w > 40))
             throw new Error(
-                'Pages must start from its actual hidden mini-grid box, not the final expanded slot'
+                `Pages is ${opened.pages.w}px wide in the open folder`
             )
-        if (identity !== view.host.querySelector('[data-folder-icon="pages"]'))
+        gap(
+            before,
+            (rows.at(-1) as { pages: SampleBox }).pages,
+            'Pages lands back in the mini grid'
+        )
+        if (identity !== pages())
             throw new Error('Pages identity was replaced during open/close')
-        const at200 = closing.find((row) => row.t >= 200)!
-        if (at200.pages && at200.pages.opacity > 0.05)
-            throw new Error(
-                `Pages still visible at ${at200.t.toFixed(1)}ms: opacity ${at200.pages.opacity}; must exit rather than wait for the shared surface's settle`
-            )
         if (mc.clock.size !== 0) throw new Error('Folder leaked clock work')
-        return 'Pages exit is finished by 200ms; shared surface may settle independently'
+        return `Pages zooms from its mini-grid box (${before!.w.toFixed(1)} px) to its slot (${opened.pages.w.toFixed(1)} px) and back, one element, no clock left`
     } finally {
         view.dispose()
         mc.clock.dispose()
@@ -154,7 +142,6 @@ export async function Store(): Promise<string> {
     const view = mountRoot()
     view.host.style.cssText = 'position:relative;width:100%;height:1200px;'
     const mc = createManualClock()
-    const rows: unknown[] = []
     try {
         await view.render(h(IosAppStore, { clock: mc.clock }))
         await Promise.all(
@@ -162,110 +149,65 @@ export async function Store(): Promise<string> {
                 image.decode().catch(() => undefined)
             )
         )
-        const sourceBitmap = view.host.querySelector<HTMLImageElement>(
-            '[data-store-card="a"] img'
+        const card = view.host.querySelector<HTMLElement>(
+            '[data-store-card="a"]'
         )!
+        const cardPhoto = card.querySelector<HTMLImageElement>('img')!
         const before = {
-            surface: box(view.host.querySelector('[data-store-card="a"]')),
-            image: box(
-                view.host.querySelector(
-                    '[data-store-card="a"] [data-store-image]'
-                )
-            ),
-            bitmap: box(sourceBitmap),
+            card: card.getBoundingClientRect(),
+            photo: drawnBitmap(cardPhoto),
         }
-        await window.__iosQualityCapture?.(-1)
-        await commit(() =>
-            view.host
-                .querySelector<HTMLButtonElement>('[data-store-card="a"]')!
-                .click()
-        )
-        // Decode-ready paint must survive the handoff. Correct rectangles alone
-        // do not keep the old image's decoded pixels alive in a new <img>.
-        if (!sourceBitmap.isConnected || box(sourceBitmap)!.opacity < 0.999)
-            throw new Error(
-                'Store discarded the presented bitmap before the shared handoff'
-            )
-        await advance(mc, 100, (t) =>
-            rows.push({
-                t,
-                surface: box(
-                    view.host.querySelector('[data-store-detail="a"]')
-                ),
-                image: box(
-                    view.host.querySelector(
-                        '[data-store-detail="a"] [data-store-image]'
-                    )
-                ),
-                bitmap: box(
-                    view.host.querySelector('[data-store-detail="a"] img')
-                ),
-                title: box(
-                    view.host.querySelector(
-                        '[data-store-detail="a"] [data-store-title]'
-                    )
-                ),
-                scrim: box(view.host.querySelector('[data-store-scrim]')),
-            })
-        )
-        save('store', { before, rows, clock: mc.clock.size })
-        const first = rows[0] as {
-            surface: NonNullable<ReturnType<typeof box>>
-            image: NonNullable<ReturnType<typeof box>>
-            bitmap: NonNullable<ReturnType<typeof box>>
+        await commit(() => card.click())
+        const detail = view.host.querySelector<HTMLElement>(
+            '[data-store-detail="a"]'
+        )!
+        const photo = detail.querySelector<HTMLImageElement>('img')!
+        await photo.decode().catch(() => undefined)
+        const cardBox = {
+            x: before.card.left,
+            y: before.card.top,
+            w: before.card.width,
+            h: before.card.height,
         }
-        const b = before.surface!
-        const gap = Math.max(
-            Math.abs(first.surface.x - b.x),
-            Math.abs(first.surface.y - b.y),
-            Math.abs(first.surface.w - b.w),
-            Math.abs(first.surface.h - b.h)
-        )
-        if (gap > 0.5)
+        const firstGap = boxGap(drawnCard(detail), cardBox)
+        const photoGap = boxGap(drawnBitmap(photo), before.photo)
+        if (firstGap > 0.5 || photoGap > 0.5)
             throw new Error(
-                `Store first frame discontinuity ${gap.toFixed(3)}px: before=${JSON.stringify(before.surface)} first=${JSON.stringify(first.surface)}`
+                `Store first frame: card ${firstGap.toFixed(3)} px, photo ${photoGap.toFixed(3)} px`
             )
-        const imageGap = Math.max(
-            Math.abs(first.image.x - before.image!.x),
-            Math.abs(first.image.y - before.image!.y),
-            Math.abs(first.image.w - before.image!.w),
-            Math.abs(first.image.h - before.image!.h)
-        )
-        if (imageGap > 0.5)
-            throw new Error(
-                `Store image first frame discontinuity ${imageGap.toFixed(3)}px despite surface continuity ${gap.toFixed(4)}px`
+        let cover = 0
+        let scale = 1
+        const rows: unknown[] = []
+        await advance(mc, 100, (t) => {
+            if (getComputedStyle(detail).visibility !== 'visible')
+                throw new Error(`Store article not drawn at ${t.toFixed(1)} ms`)
+            const drawn = drawnCard(detail)
+            const bitmap = drawnBitmap(photo)
+            if (!drawn.uniform || !bitmap.uniform)
+                throw new Error(`Store non-uniform scale at ${t.toFixed(1)} ms`)
+            if (Math.abs(bitmap.h / bitmap.w - 1.6) > 0.001)
+                throw new Error('Store photo distorted')
+            const hero = {
+                x: drawn.x,
+                y: drawn.y,
+                w: drawn.w,
+                h: Math.min(drawn.h, Math.max(0, 420 - drawn.top) * drawn.k),
+            }
+            cover = Math.max(cover, uncovered(bitmap, hero))
+            scale = Math.max(scale, drawn.k)
+            if (
+                getComputedStyle(card).visibility !== 'hidden' ||
+                Number(getComputedStyle(card).opacity) !== 1
             )
-        const bitmapGap = Math.max(
-            ...(['x', 'y', 'w', 'h'] as const).map((key) =>
-                Math.abs(first.bitmap[key] - before.bitmap![key])
-            )
-        )
-        if (bitmapGap > 0.5)
-            throw new Error(
-                `Store bitmap first frame discontinuity ${bitmapGap.toFixed(3)}px; crop geometry alone is insufficient`
-            )
-        let edgeGap = 0
-        for (const row of rows as (typeof first)[]) {
-            edgeGap = Math.max(
-                edgeGap,
-                Math.abs(row.surface.x - row.image.x),
-                Math.abs(row.surface.y - row.image.y),
-                Math.abs(row.surface.w - row.image.w)
-            )
-            if (Math.abs(row.bitmap.h / row.bitmap.w - 1.6) > 0.001)
-                throw new Error(
-                    'Store bitmap distorts independently of its crop/surface'
-                )
-        }
-        if (edgeGap > 0.5)
-            throw new Error(
-                `Store image/surface separation ${edgeGap.toFixed(3)}px`
-            )
-        if (sourceBitmap.isConnected)
-            throw new Error(
-                'Store retained a stale source bitmap after the handoff settled'
-            )
-        return `Store initial errors surface ${gap.toFixed(4)}px crop ${imageGap.toFixed(4)}px bitmap ${bitmapGap.toFixed(4)}px; every-frame aligned edges ${edgeGap.toFixed(4)}px`
+                throw new Error('Store card shows or fades under the article')
+            rows.push({ t, drawn, bitmap })
+        })
+        save('store', { rows, clock: mc.clock.size })
+        if (cover > 0.5)
+            throw new Error(`Store photo left ${cover.toFixed(3)} px uncovered`)
+        if (scale > 1.03)
+            throw new Error(`Store text scaled ×${scale.toFixed(4)}`)
+        return `Store first frame card ${firstGap.toFixed(4)} px, photo ${photoGap.toFixed(4)} px; every frame covered (${cover.toFixed(4)} px) and uniform, text ×${scale.toFixed(4)} at most; card hidden, never faded`
     } finally {
         view.dispose()
         mc.clock.dispose()
@@ -380,28 +322,6 @@ async function tick(
         check()
     }
 }
-function storePicture(root: ParentNode, selector: string) {
-    const surface = root.querySelector(selector)
-    return {
-        surface: box(surface),
-        crop: box(surface?.querySelector('[data-store-image]') ?? null),
-        bitmap: box(surface?.querySelector('img') ?? null),
-        title: box(surface?.querySelector('[data-store-title]') ?? null),
-    }
-}
-function pictureGap(
-    a: ReturnType<typeof storePicture>,
-    b: ReturnType<typeof storePicture>,
-    label: string
-) {
-    return Math.max(
-        gap(a.surface, b.surface, `${label} surface`),
-        gap(a.crop, b.crop, `${label} crop`),
-        gap(a.bitmap, b.bitmap, `${label} bitmap`),
-        gap(a.title, b.title, `${label} title`, ['x', 'y'])
-    )
-}
-
 /** Deterministic artwork, real product components/crops, four distinct aspect ratios. */
 function patternedItems() {
     return STORE_ITEMS.map((item) => ({
@@ -410,16 +330,23 @@ function patternedItems() {
     }))
 }
 
+/**
+ * Every card, four aspect ratios: open, reverse mid-flight, reopen mid-return,
+ * close. A command never moves what is drawn (0.5 px across it: the springs
+ * carry value and velocity); the photo keeps its aspect and covers the drawn
+ * hero in every frame; the close lands on the card, the dialog leaves and the
+ * clock goes idle.
+ */
 async function storeCycles(): Promise<string> {
     const view = mountRoot()
     view.host.style.cssText = 'position:relative;width:100%;min-height:1200px;'
     const mc = createManualClock()
     const items = patternedItems()
-    const rows: unknown[] = []
     const show = (selectedId: string | null) =>
         view.render(h(IosAppStore, { clock: mc.clock, items, selectedId }))
-    let continuity = 0,
-        aligned = 0
+    let continuity = 0
+    let cover = 0
+    let frames = 0
     try {
         await show(null)
         await Promise.all(
@@ -429,87 +356,118 @@ async function storeCycles(): Promise<string> {
         )
         for (const item of items) {
             const ratio = item.imageHeight! / item.imageWidth!
-            const inspect = (selector: string, phase: string) => {
-                const sample = storePicture(view.host, selector)
-                if (!sample.bitmap || !sample.crop || !sample.surface)
-                    throw new Error(`${phase}: missing product layer`)
-                const aspectError = Math.abs(
-                    sample.bitmap.h / sample.bitmap.w - ratio
-                )
-                if (aspectError > 0.001)
-                    throw new Error(
-                        `${item.id} ${phase}: bitmap aspect error ${aspectError.toFixed(5)}`
-                    )
-                aligned = Math.max(
-                    aligned,
-                    gap(
-                        sample.surface,
-                        sample.crop,
-                        `${item.id} ${phase}: attached edges`,
-                        ['x', 'y', 'w']
-                    )
-                )
-                rows.push({ id: item.id, phase, ...sample, aspectError })
-                return sample
+            const card = view.host.querySelector<HTMLElement>(
+                `[data-store-card="${item.id}"]`
+            )!
+            const cardBox = () => {
+                const r = card.getBoundingClientRect()
+                return { x: r.left, y: r.top, w: r.width, h: r.height }
             }
-            const grid = `[data-store-card="${item.id}"]`
-            const detail = `[data-store-detail="${item.id}"]`
-            const before = inspect(grid, 'before')
+            const detail = () =>
+                view.host.querySelector<HTMLElement>(
+                    `[data-store-detail="${item.id}"]`
+                )
+            const inspect = (phase: string) => {
+                const surface = detail()
+                if (!surface) throw new Error(`${item.id} ${phase}: no article`)
+                const photo = surface.querySelector<HTMLImageElement>('img')!
+                if (getComputedStyle(surface).visibility !== 'visible')
+                    throw new Error(
+                        `${item.id} ${phase}: the article is not drawn`
+                    )
+                const drawn = drawnCard(surface)
+                const bitmap = drawnBitmap(photo, {
+                    width: item.imageWidth!,
+                    height: item.imageHeight!,
+                })
+                if (Math.abs(bitmap.h / bitmap.w - ratio) > 0.001)
+                    throw new Error(
+                        `${item.id} ${phase}: photo distorted (drawn ${bitmap.w.toFixed(2)}×${bitmap.h.toFixed(2)})`
+                    )
+                const hero = {
+                    x: drawn.x,
+                    y: drawn.y,
+                    w: drawn.w,
+                    h: Math.min(
+                        drawn.h,
+                        Math.max(0, 420 - drawn.top) * drawn.k
+                    ),
+                }
+                cover = Math.max(cover, uncovered(bitmap, hero))
+                frames++
+                return drawn
+            }
+            // Compared as seen: a long article's rows below the screen are not drawn.
+            const across = (
+                a: ReturnType<typeof inspect>,
+                b: ReturnType<typeof inspect>,
+                label: string
+            ) => {
+                const g = boxGap(visible(a), visible(b))
+                if (g > 0.5)
+                    throw new Error(
+                        `${item.id} ${label}: ${g.toFixed(3)} px jump`
+                    )
+                continuity = Math.max(continuity, g)
+            }
+            const before = cardBox()
             await show(item.id)
-            continuity = Math.max(
-                continuity,
-                pictureGap(before, inspect(detail, 'open-0'), `${item.id} open`)
-            )
-            await tick(mc, 7, () => inspect(detail, 'opening'))
-            const reversing = inspect(detail, 'reverse-before')
+            // A new article photo that cannot paint yet: the article waits
+            // hidden and the card stays, so no frame is blank.
+            for (let i = 0; i < 50; i++) {
+                const surface = detail()
+                if (
+                    surface &&
+                    getComputedStyle(surface).visibility !== 'hidden'
+                )
+                    break
+                if (getComputedStyle(card).visibility === 'hidden')
+                    throw new Error(
+                        `${item.id}: the card hid before the article could draw`
+                    )
+                await macrotask()
+            }
+            const opened = inspect('open-0')
+            const g0 = boxGap(opened, before)
+            if (g0 > 0.5)
+                throw new Error(
+                    `${item.id}: first frame ${g0.toFixed(3)} px off the card`
+                )
+            continuity = Math.max(continuity, g0)
+            await tick(mc, 7, () => inspect('opening'))
+            const reversing = inspect('reverse-before')
             await show(null)
-            continuity = Math.max(
-                continuity,
-                pictureGap(
-                    reversing,
-                    inspect(grid, 'reverse-0'),
-                    `${item.id} reverse`
-                )
-            )
-            await tick(mc, 4, () => inspect(grid, 'closing'))
-            const catching = inspect(grid, 'reopen-before')
+            across(reversing, inspect('reverse-0'), 'reverse')
+            await tick(mc, 4, () => inspect('closing'))
+            const catching = inspect('reopen-before')
             await show(item.id)
-            continuity = Math.max(
-                continuity,
-                pictureGap(
-                    catching,
-                    inspect(detail, 'reopen-0'),
-                    `${item.id} reopen`
-                )
-            )
-            await tick(mc, 70, () => inspect(detail, 'reopened'))
+            across(catching, inspect('reopen-0'), 'reopen')
+            await tick(mc, 70, () => inspect('reopened'))
             if (view.host.querySelectorAll('dialog').length !== 1)
                 throw new Error('Reopen retained duplicate dialogs')
-            const closedFrom = inspect(detail, 'close-before')
+            const closing = inspect('close-before')
             await show(null)
-            continuity = Math.max(
-                continuity,
-                pictureGap(
-                    closedFrom,
-                    inspect(grid, 'close-0'),
-                    `${item.id} close`
-                )
-            )
-            await tick(mc, 15, () => inspect(grid, 'close'))
-            const scrim =
-                view.host.querySelector<HTMLElement>('[data-store-scrim]')
-            if (scrim && Number(getComputedStyle(scrim).opacity) > 0.05)
-                throw new Error(
-                    'Scrim stays opaque until the retained sheet unmounts'
-                )
-            await tick(mc, 70, () => inspect(grid, 'closed'))
+            across(closing, inspect('close-0'), 'close')
+            let last = closing
+            for (let i = 0; i < 120 && detail(); i++) {
+                last = inspect('close')
+                await tick(mc, 1)
+            }
             if (view.host.querySelector('dialog'))
                 throw new Error('Retained modal after settle')
+            const landed = boxGap(last, cardBox())
+            if (landed > 1)
+                throw new Error(
+                    `${item.id}: landed ${landed.toFixed(3)} px off the card`
+                )
+            if (getComputedStyle(card).visibility === 'hidden')
+                throw new Error(`${item.id}: the card stayed hidden`)
+            await tick(mc, 2)
             if (mc.clock.size !== 0)
                 throw new Error('Store retains clock work after close')
         }
-        save(`store-cycles-${innerWidth}`, { rows, continuity, aligned })
-        return `4 cards, open/close/reopen; ${rows.length} layer frames; worst continuity ${continuity.toFixed(4)}px, attached edges ${aligned.toFixed(4)}px, exact image aspects, modal/clock cleanup`
+        save(`store-cycles-${innerWidth}`, { continuity, cover, frames })
+        return `4 cards, open/reverse/reopen/close; ${frames} frames; worst jump across a command ${continuity.toFixed(4)} px, photo covered (${cover.toFixed(4)} px), exact aspects, modal/clock cleanup`
     } finally {
         view.dispose()
         mc.clock.dispose()
@@ -528,7 +486,7 @@ async function folderCycles(): Promise<string> {
     const mc = createManualClock()
     let worst = 0
     try {
-        for (const count of [1, 4, 5, 6, 8, 12]) {
+        for (const count of [1, 4, 5, 6, 8, 9]) {
             const items = Array.from({ length: count }, (_, i) => ({
                 id: String(i),
                 label: `App ${i}`,
@@ -575,7 +533,7 @@ async function folderCycles(): Promise<string> {
             if (view.host.querySelector('[role="dialog"]'))
                 throw new Error('Folder closed but retains dialog role')
         }
-        return `1/4/5/6/8/12 apps, 36 rapid reversals, persistent unique identities, worst first-frame error ${worst.toFixed(4)}px, no clock leak`
+        return `1/4/5/6/8/9 apps, 36 rapid reversals, persistent unique identities, worst first-frame error ${worst.toFixed(4)}px, no clock leak`
     } finally {
         view.dispose()
         mc.clock.dispose()
@@ -601,20 +559,37 @@ export async function FolderInvariantLabels(): Promise<string> {
     try {
         await show(true)
         await tick(mc, 100)
+        const surface = view.host.querySelector<HTMLElement>(
+            '[data-folder-surface]'
+        )!
         const labels = [
-            ...view.host.querySelectorAll('.ani-ios-folder-app-label'),
+            ...view.host.querySelectorAll<HTMLElement>('.ani-folder-label'),
         ]
-        const sizes = labels.map((label) => box(label)!)
-        const check = () =>
+        const layout = labels.map(
+            (label) => [label.offsetWidth, label.offsetHeight] as const
+        )
+        // a label is never re-laid out: it is drawn at its layout size times
+        // the folder's zoom, the same in both directions
+        const check = () => {
+            const scale =
+                surface.getBoundingClientRect().width / surface.offsetWidth
             labels.forEach((label, i) => {
-                worst = Math.max(
-                    worst,
-                    gap(sizes[i]!, box(label), 'invariant folder label', [
-                        'w',
-                        'h',
-                    ])
+                const r = label.getBoundingClientRect()
+                const [w, h] = layout[i]!
+                if (label.offsetWidth !== w || label.offsetHeight !== h)
+                    throw new Error(`label ${i} was re-laid out`)
+                const error = Math.max(
+                    Math.abs(r.width - w * scale),
+                    Math.abs(r.height - h * scale)
                 )
+                worst = Math.max(worst, error)
+                if (error > 0.5)
+                    throw new Error(
+                        `label ${i} is drawn ${r.width.toFixed(2)}×${r.height.toFixed(2)}, not ${w}×${h} at ×${scale.toFixed(4)}`
+                    )
             })
+        }
+        check()
         for (const open of [false, true, false, true, false]) {
             await show(open)
             check()
@@ -622,7 +597,7 @@ export async function FolderInvariantLabels(): Promise<string> {
         }
         await tick(mc, 100, check)
         expectNoWork(mc, 'Folder label')
-        return `All labels invariant during 5 reversals; worst size error ${worst.toFixed(5)}px`
+        return `Labels keep their layout through 5 reversals and are drawn at the folder's uniform zoom; worst error ${worst.toFixed(5)}px`
     } finally {
         view.dispose()
         mc.clock.dispose()
@@ -742,13 +717,9 @@ export async function FolderStrictModeInstances(): Promise<string> {
         )
     try {
         await show(false, false)
-        const stages = [...view.host.querySelectorAll('[data-folder-instance]')]
-        if (
-            stages.length !== 2 ||
-            stages[0]!.getAttribute('data-folder-instance') ===
-                stages[1]!.getAttribute('data-folder-instance')
-        )
-            throw new Error('Folder instances share their namespace')
+        const stages = [...view.host.querySelectorAll('[data-ios-folder]')]
+        if (stages.length !== 2)
+            throw new Error('two Folder instances expected')
         const dialogs = stages.map((stage) => stage.querySelector('dialog')!)
         await show(true, false)
         if (!dialogs[0]!.matches(':modal') || dialogs[1]!.matches(':modal'))
@@ -773,10 +744,65 @@ export async function FolderStrictModeInstances(): Promise<string> {
                 'StrictMode/multiple Folder teardown leaked modality'
             )
         expectNoWork(mc, 'StrictMode Folder instances')
-        return 'StrictMode replay, distinct namespaces, stacked native modal focus, isolated close and complete host/clock restoration'
+        return 'StrictMode replay, two instances, stacked native modal focus, isolated close and complete host/clock restoration'
     } finally {
         view.dispose()
         mc.clock.dispose()
+    }
+}
+
+/**
+ * Resolves once React has committed every update scheduled before the call.
+ * Pointer moves schedule continuous-priority updates that React renders in
+ * time-sliced scheduler tasks, so when they commit relative to the next input
+ * or the next manual frame depends on the machine. A fresh root's first render
+ * is a lower-priority task than all of them: its commit is the barrier.
+ */
+async function reactIdle(): Promise<void> {
+    const barrier = document.createElement('div')
+    const root = createRoot(barrier)
+    await new Promise<void>((resolve) => {
+        function Barrier() {
+            useEffect(resolve, [])
+            return null
+        }
+        root.render(h(Barrier))
+    })
+    root.unmount()
+}
+
+/**
+ * Event-time spacing of the pinned pointer timeline (down, move, move, up).
+ * The release velocity is the mean over the last 32 ms (G-6.1): the up, which
+ * repeats the last move's position, still reads a moving pointer only when the
+ * whole timeline (down to up, 30 ms) fits in that window. At 20 ms the up
+ * would read a pointer that stopped 20 ms ago, 0 px/s, and no flick.
+ */
+const POINTER_CADENCE_MS = 10
+
+/**
+ * Keeps every pointer event trusted (real input, real dispatch, real React
+ * batching) but pins its `timeStamp` to one event per `POINTER_CADENCE_MS`
+ * from the first, and drops sub-frame coalesced samples. The gesture code
+ * measures velocity from event time only, so its flick no longer depends on
+ * how long the machine took between two inputs. Returns the undo.
+ */
+function pinPointerTimeline(): () => void {
+    const types = ['pointerdown', 'pointermove', 'pointerup'] as const
+    let first: number | null = null
+    let index = 0
+    const pin = (event: Event) => {
+        first ??= event.timeStamp
+        Object.defineProperty(event, 'timeStamp', {
+            value: first + index++ * POINTER_CADENCE_MS,
+        })
+        Object.defineProperty(event, 'getCoalescedEvents', {
+            value: () => [],
+        })
+    }
+    for (const type of types) window.addEventListener(type, pin, true)
+    return () => {
+        for (const type of types) window.removeEventListener(type, pin, true)
     }
 }
 
@@ -834,26 +860,39 @@ export async function ExposureControlledRelease(): Promise<string> {
             const x = rect.x + rect.width / 2,
                 y = rect.y + rect.height / 2
             await window.aniPointerInput('move', x, y)
-            await window.aniPointerInput('down')
-            await new Promise((resolve) => setTimeout(resolve, 20))
-            await window.aniPointerInput('move', x - 20, y)
-            await new Promise((resolve) => setTimeout(resolve, 20))
-            const moved = new Promise<void>((resolve) => {
-                track.addEventListener('pointermove', () => resolve(), {
-                    once: true,
+            // trusted events, event time on a fixed cadence: the velocity the
+            // gesture measures does not depend on how loaded the machine is
+            const unpin = pinPointerTimeline()
+            let beforeRelease: number
+            let host: HTMLElement
+            try {
+                await window.aniPointerInput('down')
+                await window.aniPointerInput('move', x - 20, y)
+                const moved = new Promise<void>((resolve) => {
+                    track.addEventListener('pointermove', () => resolve(), {
+                        once: true,
+                    })
                 })
-            })
-            await window.aniPointerInput('move', x - 40, y)
-            await moved
+                await window.aniPointerInput('move', x - 40, y)
+                await moved
+                await microtasks()
+                // the moves' own updates commit before the release, as they
+                // do on an idle machine
+                await reactIdle()
+                host = view.host.querySelector<HTMLElement>(
+                    '[data-ios-exposure]'
+                )!
+                beforeRelease = Number(
+                    host.style.getPropertyValue('--ani-rail-value')
+                )
+                await window.aniPointerInput('up')
+            } finally {
+                unpin()
+            }
             await microtasks()
-            const host = view.host.querySelector<HTMLElement>(
-                '[data-ios-exposure]'
-            )!
-            const beforeRelease = Number(
-                host.style.getPropertyValue('--ani-rail-value')
-            )
-            await window.aniPointerInput('up')
-            await microtasks()
+            // the owner's state and the follower's `set` (a commit effect)
+            // belong to the release: start the frames after that commit
+            await reactIdle()
             if (!trustedUp || commits.length !== 1 || commits[0]! <= 45)
                 throw new Error(
                     `${mode}: no actual nonzero-velocity trusted flick was exercised`
@@ -869,7 +908,8 @@ export async function ExposureControlledRelease(): Promise<string> {
                 { value: beforeRelease },
                 {
                     clock: mc.clock,
-                    spring: { m: 1, k: 350, c: 35, tolerance: 0.001 },
+                    spring: { duration: 0.3359, bounce: 0.0646 },
+                    tolerance: { position: 0.001, speed: 0.001 },
                 }
             )
             if (zeroVelocity)

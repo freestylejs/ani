@@ -65,7 +65,6 @@ async function click(selector: string) {
 }
 async function load() {
     const paths = [
-        '../ios_app_folder',
         '../ios_notifications_stack',
         '../ios_app_store',
         '../ios_view_app_store',
@@ -73,15 +72,11 @@ async function load() {
     const modules = await Promise.all(
         paths.map((path) => import(/* @vite-ignore */ path).catch(() => null))
     )
-    expect(modules.every(Boolean), 'all four reusable scenes must exist').toBe(
+    expect(modules.every(Boolean), 'all three reusable scenes must exist').toBe(
         true
     )
-    return { ...modules[0]!, ...modules[1]!, ...modules[2]!, ...modules[3]! }
+    return { ...modules[0]!, ...modules[1]!, ...modules[2]! }
 }
-const items = [
-    { id: 'one', label: 'One', iconSrc: '/one.png' },
-    { id: 'two', label: 'Two', iconSrc: '/two.png' },
-]
 const articles = [
     {
         id: 'story',
@@ -91,44 +86,6 @@ const articles = [
         content: <p>Independent component content</p>,
     },
 ]
-
-it('folder instances isolate state and shared ids, then restore keyboard focus', async () => {
-    const { IosAppFolder } = await load()
-    const mc = createManualClock({ reducedMotion: true })
-    const change = vi.fn()
-    await render(
-        <>
-            <IosAppFolder
-                title="First"
-                items={items}
-                clock={mc.clock}
-                onOpenChange={change}
-            />
-            <IosAppFolder title="Second" items={items} clock={mc.clock} />
-        </>
-    )
-    const buttons =
-        host.querySelectorAll<HTMLButtonElement>('[data-folder-open]')
-    await act(async () => buttons[0]!.click())
-    expect(change).toHaveBeenCalledExactlyOnceWith(true)
-    expect(host.querySelectorAll('[role="dialog"]')).toHaveLength(1)
-    expect(
-        host.querySelector('[role="dialog"]')!.getAttribute('aria-label')
-    ).toBe('First')
-    expect(host.querySelectorAll('[data-folder-open]')).toHaveLength(1)
-    await act(async () =>
-        host
-            .querySelector('[role="dialog"]')!
-            .dispatchEvent(
-                new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
-            )
-    )
-    await act(async () => mc.frames(120, 16))
-    expect(change).toHaveBeenLastCalledWith(false)
-    expect(host.querySelectorAll('[data-folder-open]')).toHaveLength(2)
-    await render(null)
-    expect(mc.clock.size).toBe(0)
-})
 
 it('notification stack preserves content and exposes its three cards only when expanded', async () => {
     const { IosNotificationsStack } = await load()
@@ -145,7 +102,7 @@ it('notification stack preserves content and exposes its three cards only when e
     )
     expect(host.querySelectorAll('[data-notification]')).toHaveLength(3)
     await click('[data-stack-expand]')
-    expect(host.textContent).toContain('Notifications')
+    expect(host.textContent).toContain('Notification Center')
     expect(
         host.querySelector('[data-stack-root]')!.getAttribute('data-expanded')
     ).toBe('true')
@@ -158,7 +115,7 @@ it('notification stack preserves content and exposes its three cards only when e
     expect(mc.clock.size).toBe(0)
 })
 
-it('layout store uses supplied content and closes without retaining an exiting dialog', async () => {
+it('frames store uses supplied content and closes without retaining an exiting dialog', async () => {
     const { IosAppStore } = await load()
     const mc = createManualClock({ reducedMotion: true })
     const select = vi.fn()
@@ -171,7 +128,7 @@ it('layout store uses supplied content and closes without retaining an exiting d
     )
     expect(
         host.querySelector('[data-ios-store]')!.getAttribute('data-engine')
-    ).toBe('layout')
+    ).toBe('frames')
     await click('[data-store-card="story"]')
     expect(select).toHaveBeenCalledWith('story')
     expect(host.querySelector('[role="dialog"]')!.textContent).toContain(

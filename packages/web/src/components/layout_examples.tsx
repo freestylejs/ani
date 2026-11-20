@@ -9,6 +9,7 @@
  * independent oracle, so what the showcase shows is what is tested.
  */
 import { ani, type Clock, delay, sequence, timing } from '@freestylejs/ani-core'
+import { type GestureEvent, usePan } from '@freestylejs/ani-react/gesture'
 import {
     AnimatePresence,
     LayoutGroup,
@@ -21,7 +22,7 @@ import {
     type CSSProperties,
     type KeyboardEvent as ReactKeyboardEvent,
     type ReactNode,
-    type PointerEvent as ReactPointerEvent,
+    useCallback,
     useEffect,
     useLayoutEffect,
     useRef,
@@ -661,58 +662,64 @@ interface GestureDriveHandle {
     cancel(): void
 }
 
-interface DragSample {
-    readonly x: number
-    readonly y: number
-    readonly time: number
-}
-
 interface DragState {
     readonly id: number
-    readonly element: HTMLElement
     readonly handle: GestureDriveHandle
     readonly input: 'pointer' | 'keyboard'
-    readonly pointerId: number | null
-    readonly startX: number
-    readonly startY: number
     readonly startSlot: number
     requested: number
-    readonly samples: DragSample[]
-    pendingRelease: { x: number; y: number } | null
-    pendingAnnouncement: string
+}
+
+/** What a row's Pan reports to the list. */
+interface RowGesture {
+    /** Touch-down: pick the row up (a moving row is caught where it is drawn). */
+    press(id: number, element: HTMLElement): void
+    move(id: number, event: GestureEvent): void
+    drop(id: number, event: GestureEvent): void
+    /** A lift inside the slop: the row lands where it was picked up. */
+    lifted(id: number): void
+    abort(id: number): void
 }
 
 const SLOT = DRAG.height + DRAG.gap
-const VELOCITY_WINDOW_MS = 80
-const VELOCITY_MIN_SPAN_MS = 8
 
 function DragRow({
     id,
     position,
     count,
     dragging,
-    onPointerDown,
-    onPointerMove,
-    onPointerUp,
-    onPointerCancel,
-    onLostPointerCapture,
+    gesture,
     onKeyDown,
 }: {
     id: number
     position: number
     count: number
     dragging: boolean
-    onPointerDown: (
-        id: number,
-        event: ReactPointerEvent<HTMLDivElement>
-    ) => void
-    onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void
-    onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => void
-    onPointerCancel: (event: ReactPointerEvent<HTMLDivElement>) => void
-    onLostPointerCapture: (event: ReactPointerEvent<HTMLDivElement>) => void
+    gesture: RowGesture
     onKeyDown: (id: number, event: ReactKeyboardEvent<HTMLDivElement>) => void
 }) {
-    const ref = useLayout<HTMLDivElement>()
+    const element = useRef<HTMLDivElement | null>(null)
+    const move = (event: GestureEvent) => gesture.move(id, event)
+    const pan = usePan({
+        maxPointers: 1,
+        onPress() {
+            if (element.current) gesture.press(id, element.current)
+        },
+        onBegin: move,
+        onChange: move,
+        onEnd: (event) => gesture.drop(id, event),
+        onCancel: () => gesture.abort(id),
+        onFail: (reason) =>
+            reason === 'lifted' ? gesture.lifted(id) : gesture.abort(id),
+    })
+    const bind = useCallback(
+        (node: HTMLDivElement | null) => {
+            element.current = node
+            pan.attach(node)
+        },
+        [pan]
+    )
+    const ref = useLayout<HTMLDivElement>({ ref: bind })
     return (
         <div
             ref={ref}
@@ -722,11 +729,6 @@ function DragRow({
             aria-keyshortcuts="Space ArrowUp ArrowDown Escape"
             data-lk={`drag-${id}`}
             data-drag-row={id}
-            onPointerDown={(event) => onPointerDown(id, event)}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerCancel}
-            onLostPointerCapture={onLostPointerCapture}
             onKeyDown={(event) => onKeyDown(id, event)}
             style={{
                 position: 'relative',
@@ -774,10 +776,11 @@ function DragRow({
 }
 
 /**
- * Direct manipulation stays in the gesture layer: pointer identity/capture,
- * recent velocity and keyboard semantics live here; LayoutDrive is the sole
- * position writer. Reordering changes only authored list state, while the
- * held row remains at one view-space point across the commit.
+ * Direct manipulation stays in the gesture layer: each row's Pan owns the
+ * pointer, its capture and its release velocity, the row's own keydown owns
+ * the keyboard path; LayoutDrive is the sole position writer. Reordering
+ * changes only authored list state, while the held row remains at one
+ * view-space point across the commit.
  */
 function DragList({
     order,
@@ -788,21 +791,12 @@ function DragList({
 }) {
     const drive = useLayoutDrive()
     const drag = useRef<DragState | null>(null)
+    /** The row just dropped; its accepted position is announced after the commit. */
+    const dropped = useRef<number | null>(null)
     const orderRef = useRef(order)
     orderRef.current = order
     const [dragging, setDragging] = useState<number | null>(null)
     const [announcement, setAnnouncement] = useState('')
-
-    const releaseCapture = (state: DragState) => {
-        if (state.pointerId === null) return
-        try {
-            if (state.element.hasPointerCapture(state.pointerId)) {
-                state.element.releasePointerCapture(state.pointerId)
-            }
-        } catch {
-            // The browser may already have released capture.
-        }
-    }
 
     const clearLocal = (state: DragState, message = '') => {
         if (drag.current !== state) return
@@ -811,64 +805,10 @@ function DragList({
         if (message) setAnnouncement(message)
     }
 
-    const abandonInvalidated = (state: DragState): false => {
-        releaseCapture(state)
-        clearLocal(state)
-        return false
-    }
-
     const held = (state: DragState): boolean => {
         if (state.handle.state === 'held') return true
-        return abandonInvalidated(state)
-    }
-
-    const appendSample = (state: DragState, event: PointerEvent) => {
-        const sample = {
-            x: event.clientX,
-            y: event.clientY,
-            time: event.timeStamp,
-        }
-        const last = state.samples.at(-1)
-        if (
-            !last ||
-            last.x !== sample.x ||
-            last.y !== sample.y ||
-            last.time !== sample.time
-        ) {
-            state.samples.push(sample)
-        }
-        const cutoff = sample.time - VELOCITY_WINDOW_MS
-        while (state.samples.length > 1 && state.samples[0]!.time < cutoff) {
-            state.samples.shift()
-        }
-    }
-
-    const recordPointer = (state: DragState, event: PointerEvent) => {
-        const coalesced =
-            typeof event.getCoalescedEvents === 'function'
-                ? event.getCoalescedEvents()
-                : []
-        for (const sample of coalesced) appendSample(state, sample)
-        appendSample(state, event)
-    }
-
-    const recentVelocity = (state: DragState) => {
-        const last = state.samples.at(-1)
-        if (!last) return { x: 0, y: 0 }
-        let first: DragSample | undefined
-        for (const sample of state.samples) {
-            const dt = last.time - sample.time
-            if (dt >= VELOCITY_MIN_SPAN_MS && dt <= VELOCITY_WINDOW_MS) {
-                first = sample
-                break
-            }
-        }
-        if (!first) return { x: 0, y: 0 }
-        const seconds = (last.time - first.time) / 1000
-        return {
-            x: (last.x - first.x) / seconds,
-            y: (last.y - first.y) / seconds,
-        }
+        clearLocal(state)
+        return false
     }
 
     const requestReorder = (state: DragState, to: number) => {
@@ -882,75 +822,46 @@ function DragList({
         )
     }
 
-    const pointerTargetSlot = (state: DragState, clientY: number) =>
+    /** The slot under a row dragged `dy` px from its press. */
+    const pointerTargetSlot = (state: DragState, dy: number) =>
         Math.max(
             0,
             Math.min(
                 orderRef.current.length - 1,
-                state.startSlot + Math.round((clientY - state.startY) / SLOT)
+                state.startSlot + Math.round(dy / SLOT)
             )
         )
 
-    const finishRelease = (
-        state: DragState,
-        velocity: { x: number; y: number },
-        message: string
-    ) => {
+    /**
+     * Commit, then release, in the same event (ARCHITECTURE §5.10): the
+     * caller has already sent the final reorder request, so an author who
+     * accepts it has committed in this event and the landing goes to the slot
+     * that commit lays out; a rejected request lands in the latest accepted
+     * slot. Releasing later (a microtask, a layout effect) could fall between
+     * a render's capture and its flush.
+     */
+    const drop = (state: DragState, velocity: { x: number; y: number }) => {
         if (!held(state)) return
         state.handle.release(velocity)
-        clearLocal(state, message)
-        releaseCapture(state)
-    }
-
-    const finishPendingRelease = (state: DragState, message: string) => {
-        const velocity = state.pendingRelease
-        if (!velocity) return
-        state.pendingRelease = null
-        state.pendingAnnouncement = ''
-        finishRelease(state, velocity, message)
-    }
-
-    const releaseWhenReady = (
-        state: DragState,
-        velocity: { x: number; y: number },
-        message: string
-    ) => {
-        const slot = orderRef.current.indexOf(state.id)
-        if (slot === state.requested) {
-            finishRelease(state, velocity, message)
-            return
-        }
-        state.pendingRelease = velocity
-        state.pendingAnnouncement = message
-        releaseCapture(state)
-        queueMicrotask(() => {
-            if (drag.current !== state || !state.pendingRelease) return
-            const accepted = orderRef.current.indexOf(state.id)
-            const acceptedMessage =
-                accepted < 0
-                    ? message
-                    : `Dropped ${DRAG.labels[state.id]}, position ${accepted + 1} of ${orderRef.current.length}.`
-            finishPendingRelease(state, acceptedMessage)
-        })
+        dropped.current = state.id
+        clearLocal(state)
     }
 
     const cancel = (state: DragState, message: string) => {
         if (state.handle.state === 'held') state.handle.cancel()
         clearLocal(state, message)
-        releaseCapture(state)
     }
 
     useLayoutEffect(() => {
-        const state = drag.current
-        if (
-            !state ||
-            !state.pendingRelease ||
-            orderRef.current.indexOf(state.id) !== state.requested
-        ) {
-            return
-        }
-        const message = state.pendingAnnouncement
-        finishPendingRelease(state, message)
+        const id = dropped.current
+        if (id === null) return
+        dropped.current = null
+        const slot = orderRef.current.indexOf(id)
+        setAnnouncement(
+            slot < 0
+                ? `Dropped ${DRAG.labels[id]}.`
+                : `Dropped ${DRAG.labels[id]}, position ${slot + 1} of ${orderRef.current.length}.`
+        )
     })
 
     useEffect(
@@ -958,134 +869,57 @@ function DragList({
             const state = drag.current
             if (!state) return
             if (state.handle.state === 'held') state.handle.cancel()
-            releaseCapture(state)
             drag.current = null
         },
         []
     )
 
-    const pointerDown = (
+    const take = (
         id: number,
-        event: ReactPointerEvent<HTMLDivElement>
+        element: HTMLElement,
+        input: DragState['input']
     ) => {
-        if (drag.current || event.button !== 0) return
-        const element = event.currentTarget
-        const handle = drive.take(element)
-        if (handle.state !== 'held') return
-        try {
-            element.setPointerCapture(event.pointerId)
-        } catch {
-            handle.cancel()
-            return
-        }
-        const slot = orderRef.current.indexOf(id)
-        const state: DragState = {
-            id,
-            element,
-            handle,
-            input: 'pointer',
-            pointerId: event.pointerId,
-            startX: event.clientX,
-            startY: event.clientY,
-            startSlot: slot,
-            requested: slot,
-            samples: [],
-            pendingRelease: null,
-            pendingAnnouncement: '',
-        }
-        recordPointer(state, event.nativeEvent)
-        drag.current = state
-        setDragging(id)
-        setAnnouncement(
-            `Picked up ${DRAG.labels[id]}, position ${slot + 1} of ${order.length}.`
-        )
-    }
-
-    const pointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-        const state = drag.current
-        if (
-            !state ||
-            state.input !== 'pointer' ||
-            state.pointerId !== event.pointerId ||
-            !held(state)
-        ) {
-            return
-        }
-        recordPointer(state, event.nativeEvent)
-        state.handle.move({
-            x: event.clientX - state.startX,
-            y: event.clientY - state.startY,
-        })
-        requestReorder(state, pointerTargetSlot(state, event.clientY))
-    }
-
-    const pointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-        const state = drag.current
-        if (
-            !state ||
-            state.input !== 'pointer' ||
-            state.pointerId !== event.pointerId ||
-            !held(state)
-        ) {
-            return
-        }
-        recordPointer(state, event.nativeEvent)
-        requestReorder(state, pointerTargetSlot(state, event.clientY))
-        releaseWhenReady(
-            state,
-            recentVelocity(state),
-            `Dropped ${DRAG.labels[state.id]}, position ${state.requested + 1} of ${order.length}.`
-        )
-    }
-
-    const pointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
-        const state = drag.current
-        if (
-            !state ||
-            state.input !== 'pointer' ||
-            state.pointerId !== event.pointerId
-        ) {
-            return
-        }
-        cancel(state, `Cancelled ${DRAG.labels[state.id]}.`)
-    }
-
-    const lostPointerCapture = (event: ReactPointerEvent<HTMLDivElement>) => {
-        const state = drag.current
-        if (
-            !state ||
-            state.input !== 'pointer' ||
-            state.pointerId !== event.pointerId ||
-            state.pendingRelease
-        ) {
-            return
-        }
-        cancel(state, `Cancelled ${DRAG.labels[state.id]}.`)
-    }
-
-    const keyboardTake = (id: number, element: HTMLElement) => {
         if (drag.current) return
         const handle = drive.take(element)
         if (handle.state !== 'held') return
         const slot = orderRef.current.indexOf(id)
-        drag.current = {
-            id,
-            element,
-            handle,
-            input: 'keyboard',
-            pointerId: null,
-            startX: 0,
-            startY: 0,
-            startSlot: slot,
-            requested: slot,
-            samples: [],
-            pendingRelease: null,
-            pendingAnnouncement: '',
-        }
+        drag.current = { id, handle, input, startSlot: slot, requested: slot }
         setDragging(id)
         setAnnouncement(
             `Picked up ${DRAG.labels[id]}, position ${slot + 1} of ${order.length}.`
         )
+    }
+
+    /** The live pointer drag of row `id`, if the hold is still valid. */
+    const pointerDrag = (id: number): DragState | null => {
+        const state = drag.current
+        if (!state || state.id !== id || state.input !== 'pointer') return null
+        return held(state) ? state : null
+    }
+
+    const gesture: RowGesture = {
+        press: (id, element) => take(id, element, 'pointer'),
+        move(id, { translation }) {
+            const state = pointerDrag(id)
+            if (!state) return
+            state.handle.move(translation)
+            requestReorder(state, pointerTargetSlot(state, translation.y))
+        },
+        drop(id, { translation, velocity }) {
+            const state = pointerDrag(id)
+            if (!state) return
+            requestReorder(state, pointerTargetSlot(state, translation.y))
+            drop(state, velocity)
+        },
+        lifted(id) {
+            const state = pointerDrag(id)
+            if (state) drop(state, { x: 0, y: 0 })
+        },
+        abort(id) {
+            const state = drag.current
+            if (!state || state.id !== id || state.input !== 'pointer') return
+            cancel(state, `Cancelled ${DRAG.labels[id]}.`)
+        },
     }
 
     const keyDown = (id: number, event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -1094,7 +928,7 @@ function DragList({
         if (!state) {
             if (!isToggle) return
             event.preventDefault()
-            keyboardTake(id, event.currentTarget)
+            take(id, event.currentTarget, 'keyboard')
             return
         }
         if (state.id !== id || state.input !== 'keyboard' || !held(state))
@@ -1106,11 +940,7 @@ function DragList({
         }
         if (isToggle) {
             event.preventDefault()
-            releaseWhenReady(
-                state,
-                { x: 0, y: 0 },
-                `Dropped ${DRAG.labels[id]}, position ${state.requested + 1} of ${order.length}.`
-            )
+            drop(state, { x: 0, y: 0 })
             return
         }
         if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
@@ -1147,11 +977,7 @@ function DragList({
                         position={position}
                         count={order.length}
                         dragging={dragging === id}
-                        onPointerDown={pointerDown}
-                        onPointerMove={pointerMove}
-                        onPointerUp={pointerUp}
-                        onPointerCancel={pointerCancel}
-                        onLostPointerCapture={lostPointerCapture}
+                        gesture={gesture}
                         onKeyDown={keyDown}
                     />
                 ))}

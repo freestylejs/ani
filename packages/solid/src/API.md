@@ -25,6 +25,8 @@ Calls `factory` once, synchronously, and disposes the result with the owner. Wor
 ## `createAni`
 
 ```ts
+import type { Accessor } from 'solid-js'
+
 function createAni<G>(
   timeline: RafTimeline<G> | Accessor<RafTimeline<G>>,
   initialValue: AniGroup<G>
@@ -38,6 +40,8 @@ Syncs the timeline's value with a signal. The returned controller follows access
 ## `createAniRef`
 
 ```ts
+import type { Accessor, JSX } from 'solid-js'
+
 function createAniRef<G>(
   timeline: RafTimeline<G> | Accessor<RafTimeline<G>>,
   options?: { initialValue?: AniGroup<G>; resolver?: Resolver<Record<string, number>> }
@@ -51,19 +55,23 @@ function createAniRef<G>(
 ## `createAniGroup`
 
 ```ts
+import type { Accessor, JSX } from 'solid-js'
+
 function createAniGroup<G>(
   group: RafGroup<G> | Accessor<RafGroup<G>>,
   options?: { initialValue?: AniGroup<G>; resolver?: Resolver<Record<string, number>> }
 ): { ref: (index: number) => (element: HTMLElement) => void; style: Accessor<JSX.CSSProperties | undefined> }
 ```
 
-`ref(index)(element)` calls `group.bindAt(index, element, { resolver })`. An invalid index throws a `TypeError`. An accessor change rebinds every element.
+`ref(index)(element)` calls `group.bindAt(index, element, { resolver })`. An invalid index throws a `RangeError` for a number that is not a non-negative integer and a `TypeError` for a value that is not a number. An accessor change rebinds every element.
 
 ---
 
 ## `createAniStates`
 
 ```ts
+import type { Accessor, JSX } from 'solid-js'
+
 function createAniStates<const S extends AnimationStateShape>(
   config: StateProps<S> & { resolver?: Resolver<Record<string, number>> }
 ): {
@@ -82,6 +90,8 @@ Creates the state machine (read once, disposed with the owner). `ref` calls `mac
 ## `createFollow`
 
 ```ts
+import type { Accessor, JSX } from 'solid-js'
+
 function createFollow<G extends Record<string, number>>(
   initial: G,
   options?: FollowOptions & { resolver?: Resolver<Record<string, number>> }

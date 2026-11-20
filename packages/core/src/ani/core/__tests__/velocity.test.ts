@@ -8,7 +8,7 @@ const springNode = (to = 800) =>
     ani({
         to: { x: to },
         duration: 20,
-        timing: timing.dynamicSpring({ m: 1, k: 170, c: 26 }),
+        timing: timing.spring({ duration: 0.481898, bounce: 0.00294551 }),
     })
 
 describe('velocity', () => {
@@ -84,12 +84,18 @@ describe('velocity seeding', () => {
                     ani({
                         to: { x: 0 },
                         duration: 5,
-                        timing: timing.dynamicSpring({ m: 1, k: 50, c: 5 }),
+                        timing: timing.spring({
+                            duration: 0.888577,
+                            bounce: 0.646447,
+                        }),
                     }),
                     ani({
                         to: { x: 0 },
                         duration: 5,
-                        timing: timing.dynamicSpring({ m: 1, k: 100, c: 10 }),
+                        timing: timing.spring({
+                            duration: 0.628319,
+                            bounce: 0.5,
+                        }),
                     }),
                 ]),
                 { clock }
@@ -108,7 +114,7 @@ describe('velocity seeding', () => {
             ani({
                 to: { x: 0, y: 0 },
                 duration: 5,
-                timing: timing.dynamicSpring({ m: 1, k: 100, c: 10 }),
+                timing: timing.spring({ duration: 0.628319, bounce: 0.5 }),
             }),
             { clock }
         )
@@ -122,8 +128,8 @@ describe('velocity seeding', () => {
                 to: [0, 0],
                 duration: 5,
                 timing: [
-                    timing.dynamicSpring({ m: 1, k: 100, c: 10 }),
-                    timing.dynamicSpring({ m: 1, k: 100, c: 10 }),
+                    timing.spring({ duration: 0.628319, bounce: 0.5 }),
+                    timing.spring({ duration: 0.628319, bounce: 0.5 }),
                 ],
             }),
             { clock: new ManualClock() }
@@ -138,7 +144,7 @@ describe('velocity seeding', () => {
         const line = rafTimeline(springNode(), { clock: new ManualClock() })
         expect(() =>
             line.play({ from: { x: 0 }, velocity: { x: Number.NaN } })
-        ).toThrow(TypeError)
+        ).toThrow(RangeError)
     })
 
     it('retargeting a playing spring is velocity continuous', () => {

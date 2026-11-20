@@ -1,0 +1,1237 @@
+{
+    "source": "packages/gesture/src/__tests__/fixtures/device/2026-11-16T09-51-30-photos.json",
+    "revision": "a21b36a+g0",
+    "note": "The two recorded iPad pinch windows of 09-51-30 (the Photos session), parsed to events. A copy of the gesture package's device fixture so the web tests do not import gesture internals; the full set stays in the gesture package.",
+    "windows": [
+        {
+            "kind": "touch",
+            "events": [
+                {
+                    "type": "d",
+                    "id": 1363670128,
+                    "primary": true,
+                    "x": 613.5,
+                    "y": 590,
+                    "t": 15617,
+                    "buttons": 1,
+                    "coalesced": []
+                },
+                {
+                    "type": "d",
+                    "id": 1363670129,
+                    "primary": false,
+                    "x": 634.5,
+                    "y": 510,
+                    "t": 15617,
+                    "buttons": 1,
+                    "coalesced": []
+                },
+                {
+                    "type": "g",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 0,
+                    "y": 0,
+                    "t": 15638,
+                    "buttons": 0,
+                    "coalesced": []
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 634.5,
+                    "y": 512.5,
+                    "t": 15617,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 634.5, "y": 512.5, "t": 15617 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 633.5,
+                    "y": 513.5,
+                    "t": 15617,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 633.5, "y": 513.5, "t": 15617 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 633,
+                    "y": 514,
+                    "t": 15617,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 633, "y": 514, "t": 15617 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 633,
+                    "y": 514.5,
+                    "t": 15617,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 633, "y": 514.5, "t": 15617 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 633.5,
+                    "y": 514,
+                    "t": 15617,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 633.5, "y": 514, "t": 15617 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 636,
+                    "y": 512.5,
+                    "t": 15617,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 636, "y": 512.5, "t": 15617 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 639,
+                    "y": 509,
+                    "t": 15617,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 639, "y": 509, "t": 15617 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 643,
+                    "y": 505,
+                    "t": 15617,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 643, "y": 505, "t": 15617 }]
+                },
+                {
+                    "type": "g",
+                    "id": 1363670128,
+                    "primary": true,
+                    "x": 0,
+                    "y": 0,
+                    "t": 15736,
+                    "buttons": 0,
+                    "coalesced": []
+                },
+                {
+                    "type": "m",
+                    "id": 1363670128,
+                    "primary": true,
+                    "x": 606.5,
+                    "y": 600.5,
+                    "t": 15734,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 606.5, "y": 600.5, "t": 15734 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 648,
+                    "y": 500,
+                    "t": 15734,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 648, "y": 500, "t": 15734 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670128,
+                    "primary": true,
+                    "x": 600,
+                    "y": 618.5,
+                    "t": 15742,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 600, "y": 618.5, "t": 15742 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 653,
+                    "y": 494.5,
+                    "t": 15742,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 653, "y": 494.5, "t": 15742 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670128,
+                    "primary": true,
+                    "x": 594,
+                    "y": 638.5,
+                    "t": 15751,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 594, "y": 638.5, "t": 15751 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 657.5,
+                    "y": 489,
+                    "t": 15751,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 657.5, "y": 489, "t": 15751 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670128,
+                    "primary": true,
+                    "x": 590,
+                    "y": 651,
+                    "t": 15759,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 590, "y": 651, "t": 15759 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 662.5,
+                    "y": 484,
+                    "t": 15759,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 662.5, "y": 484, "t": 15759 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670128,
+                    "primary": true,
+                    "x": 587.5,
+                    "y": 654,
+                    "t": 15767,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 587.5, "y": 654, "t": 15767 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 665.5,
+                    "y": 480.5,
+                    "t": 15767,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 665.5, "y": 480.5, "t": 15767 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670128,
+                    "primary": true,
+                    "x": 585.5,
+                    "y": 654.5,
+                    "t": 15776,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 585.5, "y": 654.5, "t": 15776 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 668.5,
+                    "y": 478,
+                    "t": 15776,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 668.5, "y": 478, "t": 15776 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670128,
+                    "primary": true,
+                    "x": 584.5,
+                    "y": 654.5,
+                    "t": 15784,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 584.5, "y": 654.5, "t": 15784 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 671.5,
+                    "y": 475,
+                    "t": 15784,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 671.5, "y": 475, "t": 15784 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670128,
+                    "primary": true,
+                    "x": 584,
+                    "y": 654.5,
+                    "t": 15792,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 584, "y": 654.5, "t": 15792 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 674.5,
+                    "y": 472.5,
+                    "t": 15792,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 674.5, "y": 472.5, "t": 15792 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670128,
+                    "primary": true,
+                    "x": 583.5,
+                    "y": 654.5,
+                    "t": 15801,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 583.5, "y": 654.5, "t": 15801 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 677.5,
+                    "y": 469,
+                    "t": 15801,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 677.5, "y": 469, "t": 15801 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 680.5,
+                    "y": 466,
+                    "t": 15801,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 680.5, "y": 466, "t": 15801 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 683.5,
+                    "y": 462,
+                    "t": 15801,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 683.5, "y": 462, "t": 15801 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 686.5,
+                    "y": 458.5,
+                    "t": 15801,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 686.5, "y": 458.5, "t": 15801 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 689,
+                    "y": 455.5,
+                    "t": 15801,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 689, "y": 455.5, "t": 15801 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670128,
+                    "primary": true,
+                    "x": 583,
+                    "y": 654.5,
+                    "t": 15842,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 583, "y": 654.5, "t": 15842 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 691.5,
+                    "y": 452.5,
+                    "t": 15842,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 691.5, "y": 452.5, "t": 15842 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 693.5,
+                    "y": 449.5,
+                    "t": 15842,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 693.5, "y": 449.5, "t": 15842 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 695.5,
+                    "y": 447.5,
+                    "t": 15842,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 695.5, "y": 447.5, "t": 15842 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 697,
+                    "y": 445,
+                    "t": 15842,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 697, "y": 445, "t": 15842 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670128,
+                    "primary": true,
+                    "x": 582.5,
+                    "y": 655,
+                    "t": 15876,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 582.5, "y": 655, "t": 15876 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 699,
+                    "y": 443,
+                    "t": 15876,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 699, "y": 443, "t": 15876 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670128,
+                    "primary": true,
+                    "x": 582,
+                    "y": 655,
+                    "t": 15884,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 582, "y": 655, "t": 15884 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 701,
+                    "y": 440.5,
+                    "t": 15884,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 701, "y": 440.5, "t": 15884 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670128,
+                    "primary": true,
+                    "x": 581.5,
+                    "y": 655.5,
+                    "t": 15892,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 581.5, "y": 655.5, "t": 15892 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 703.5,
+                    "y": 438,
+                    "t": 15892,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 703.5, "y": 438, "t": 15892 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670128,
+                    "primary": true,
+                    "x": 581,
+                    "y": 655.5,
+                    "t": 15901,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 581, "y": 655.5, "t": 15901 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 705.5,
+                    "y": 435,
+                    "t": 15901,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 705.5, "y": 435, "t": 15901 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 708,
+                    "y": 432,
+                    "t": 15901,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 708, "y": 432, "t": 15901 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 710.5,
+                    "y": 429.5,
+                    "t": 15901,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 710.5, "y": 429.5, "t": 15901 }]
+                },
+                {
+                    "type": "u",
+                    "id": 1363670128,
+                    "primary": true,
+                    "x": 580,
+                    "y": 658,
+                    "t": 15926,
+                    "buttons": 0,
+                    "coalesced": []
+                },
+                {
+                    "type": "l",
+                    "id": 1363670128,
+                    "primary": true,
+                    "x": 0,
+                    "y": 0,
+                    "t": 15932,
+                    "buttons": 0,
+                    "coalesced": []
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 713,
+                    "y": 427,
+                    "t": 15926,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 713, "y": 427, "t": 15926 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 714.5,
+                    "y": 425,
+                    "t": 15934,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 714.5, "y": 425, "t": 15934 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 716,
+                    "y": 423,
+                    "t": 15943,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 716, "y": 423, "t": 15943 }]
+                },
+                {
+                    "type": "u",
+                    "id": 1363670129,
+                    "primary": true,
+                    "x": 719,
+                    "y": 419,
+                    "t": 15951,
+                    "buttons": 0,
+                    "coalesced": []
+                }
+            ]
+        },
+        {
+            "kind": "touch",
+            "events": [
+                {
+                    "type": "d",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 621,
+                    "y": 566,
+                    "t": 34253,
+                    "buttons": 1,
+                    "coalesced": []
+                },
+                {
+                    "type": "d",
+                    "id": 1363670145,
+                    "primary": false,
+                    "x": 620,
+                    "y": 514,
+                    "t": 34253,
+                    "buttons": 1,
+                    "coalesced": []
+                },
+                {
+                    "type": "g",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 0,
+                    "y": 0,
+                    "t": 34338,
+                    "buttons": 0,
+                    "coalesced": []
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 621,
+                    "y": 510,
+                    "t": 34253,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 621, "y": 510, "t": 34253 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 505,
+                    "t": 34253,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 505, "t": 34253 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 626.5,
+                    "y": 499,
+                    "t": 34253,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 626.5, "y": 499, "t": 34253 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 630.5,
+                    "y": 493.5,
+                    "t": 34253,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 630.5, "y": 493.5, "t": 34253 }]
+                },
+                {
+                    "type": "g",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 0,
+                    "y": 0,
+                    "t": 34372,
+                    "buttons": 0,
+                    "coalesced": []
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 573.5,
+                    "t": 34370,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 573.5, "t": 34370 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 633.5,
+                    "y": 488.5,
+                    "t": 34370,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 633.5, "y": 488.5, "t": 34370 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 575.5,
+                    "t": 34378,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 575.5, "t": 34378 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 636,
+                    "y": 485.5,
+                    "t": 34378,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 636, "y": 485.5, "t": 34378 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 578,
+                    "t": 34386,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 578, "t": 34386 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 638,
+                    "y": 483,
+                    "t": 34386,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 638, "y": 483, "t": 34386 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 580,
+                    "t": 34395,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 580, "t": 34395 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 639,
+                    "y": 481,
+                    "t": 34395,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 639, "y": 481, "t": 34395 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 582,
+                    "t": 34403,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 582, "t": 34403 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 640,
+                    "y": 480,
+                    "t": 34403,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 640, "y": 480, "t": 34403 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 584,
+                    "t": 34411,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 584, "t": 34411 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 641,
+                    "y": 478.5,
+                    "t": 34411,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 641, "y": 478.5, "t": 34411 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 586,
+                    "t": 34420,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 586, "t": 34420 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 642,
+                    "y": 477,
+                    "t": 34420,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 642, "y": 477, "t": 34420 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 588.5,
+                    "t": 34428,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 588.5, "t": 34428 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 643.5,
+                    "y": 475.5,
+                    "t": 34428,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 643.5, "y": 475.5, "t": 34428 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 591,
+                    "t": 34437,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 591, "t": 34437 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 645.5,
+                    "y": 473.5,
+                    "t": 34437,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 645.5, "y": 473.5, "t": 34437 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 593.5,
+                    "t": 34445,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 593.5, "t": 34445 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 647.5,
+                    "y": 470.5,
+                    "t": 34445,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 647.5, "y": 470.5, "t": 34445 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 596,
+                    "t": 34453,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 596, "t": 34453 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 649.5,
+                    "y": 468,
+                    "t": 34453,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 649.5, "y": 468, "t": 34453 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 598,
+                    "t": 34461,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 598, "t": 34461 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 651,
+                    "y": 466,
+                    "t": 34461,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 651, "y": 466, "t": 34461 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 600,
+                    "t": 34470,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 600, "t": 34470 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 652.5,
+                    "y": 464,
+                    "t": 34470,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 652.5, "y": 464, "t": 34470 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 602.5,
+                    "t": 34478,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 602.5, "t": 34478 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 653.5,
+                    "y": 462.5,
+                    "t": 34478,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 653.5, "y": 462.5, "t": 34478 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 605,
+                    "t": 34486,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 605, "t": 34486 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 655,
+                    "y": 461.5,
+                    "t": 34486,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 655, "y": 461.5, "t": 34486 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 608,
+                    "t": 34495,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 608, "t": 34495 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 655.5,
+                    "y": 460,
+                    "t": 34495,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 655.5, "y": 460, "t": 34495 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 610.5,
+                    "t": 34503,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 610.5, "t": 34503 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 656.5,
+                    "y": 459,
+                    "t": 34503,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 656.5, "y": 459, "t": 34503 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 613.5,
+                    "t": 34512,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 613.5, "t": 34512 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 657.5,
+                    "y": 458.5,
+                    "t": 34512,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 657.5, "y": 458.5, "t": 34512 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 616.5,
+                    "t": 34520,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 616.5, "t": 34520 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 658,
+                    "y": 457.5,
+                    "t": 34520,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 658, "y": 457.5, "t": 34520 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 618.5,
+                    "t": 34528,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 618.5, "t": 34528 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 659,
+                    "y": 456.5,
+                    "t": 34528,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 659, "y": 456.5, "t": 34528 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 620.5,
+                    "t": 34536,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 620.5, "t": 34536 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 660,
+                    "y": 455,
+                    "t": 34536,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 660, "y": 455, "t": 34536 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 622.5,
+                    "t": 34545,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 622.5, "t": 34545 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 660.5,
+                    "y": 454,
+                    "t": 34545,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 660.5, "y": 454, "t": 34545 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 624.5,
+                    "t": 34553,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 624.5, "t": 34553 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 661.5,
+                    "y": 453,
+                    "t": 34553,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 661.5, "y": 453, "t": 34553 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 626.5,
+                    "t": 34561,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 626.5, "t": 34561 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 662,
+                    "y": 452,
+                    "t": 34561,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 662, "y": 452, "t": 34561 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 628,
+                    "t": 34570,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 628, "t": 34570 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 662.5,
+                    "y": 451.5,
+                    "t": 34570,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 662.5, "y": 451.5, "t": 34570 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 629.5,
+                    "t": 34578,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 629.5, "t": 34578 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 662.5,
+                    "y": 451,
+                    "t": 34578,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 662.5, "y": 451, "t": 34578 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 631,
+                    "t": 34587,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 631, "t": 34587 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 631.5,
+                    "t": 34595,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 631.5, "t": 34595 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623.5,
+                    "y": 632,
+                    "t": 34603,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623.5, "y": 632, "t": 34603 }]
+                },
+                {
+                    "type": "m",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 623,
+                    "y": 632,
+                    "t": 34695,
+                    "buttons": 1,
+                    "coalesced": [{ "x": 623, "y": 632, "t": 34695 }]
+                },
+                {
+                    "type": "u",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 621.5,
+                    "y": 631.5,
+                    "t": 34578,
+                    "buttons": 0,
+                    "coalesced": []
+                },
+                {
+                    "type": "l",
+                    "id": 1363670144,
+                    "primary": true,
+                    "x": 0,
+                    "y": 0,
+                    "t": 34709,
+                    "buttons": 0,
+                    "coalesced": []
+                },
+                {
+                    "type": "u",
+                    "id": 1363670145,
+                    "primary": true,
+                    "x": 663.5,
+                    "y": 451.5,
+                    "t": 34712,
+                    "buttons": 0,
+                    "coalesced": []
+                }
+            ]
+        }
+    ]
+}

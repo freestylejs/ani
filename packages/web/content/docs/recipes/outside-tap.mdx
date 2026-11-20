@@ -1,0 +1,37 @@
+---
+title: Dismiss on an outside tap
+description: A Tap on the backdrop that ignores presses starting inside the dialog, and keeps the press from reaching what lies beneath.
+---
+
+{/* Tested source: the fence below is the file the recipe suite runs (packages/react/src/__tests__/recipes/published.test.tsx). */}
+
+The library has no "claim" option: dismissal on an outside tap is a `Tap` on the backdrop whose `shouldReceive` refuses a press that starts inside the dialog. A press that moves past the slop, or lasts past `maxDuration`, is not a tap, so a drag or a long press that starts on the backdrop dismisses nothing.
+
+WebKit delivers compatibility mouse events after a touch even when `pointerdown` was cancelled: on the backdrop's own surface, cancel both so that the press does not reach what lies beneath. Non-drag alternative: `Escape`. Reduced motion: none to apply (the dismissal runs no motion of its own).
+
+```ts title="outside-tap.ts" recipe
+import { Tap } from '@freestylejs/ani-gesture'
+
+const backdrop = document.querySelector<HTMLElement>('#backdrop')!
+const dialog = document.querySelector<HTMLElement>('#dialog')!
+const close = () => backdrop.setAttribute('hidden', '')
+
+// a press that starts inside the dialog is the dialog's; only the backdrop dismisses
+const outside = new Tap({
+  shouldReceive: (target) => !dialog.contains(target),
+  onRecognize: close,
+})
+outside.attach(backdrop)
+
+backdrop.addEventListener('pointerdown', (event) => {
+  if (event.target === backdrop) event.preventDefault()
+})
+backdrop.addEventListener('touchend', (event) => {
+  if (event.target === backdrop) event.preventDefault()
+})
+
+// the keyboard path
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') close()
+})
+```

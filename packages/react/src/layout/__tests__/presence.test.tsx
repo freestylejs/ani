@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import * as a from '@freestylejs/ani-core'
+import { ExitWatchdog } from '@freestylejs/ani-layout/adapter'
 import { type CSSProperties, StrictMode } from 'react'
 import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -15,6 +16,7 @@ import {
 
 afterEach(() => {
     vi.useRealTimers()
+    vi.restoreAllMocks()
     document.body.innerHTML = ''
 })
 
@@ -233,25 +235,30 @@ describe('react presence', () => {
         }
     })
 
-    it('releases a custom exit through the control watchdog', async () => {
-        vi.useFakeTimers()
+    it('releases a custom exit through the control watchdog on the group clock', async () => {
+        const clock = createManualClock()
         function Content() {
-            const control = usePresenceControl({ maxExitMs: 10 })
+            const control = usePresenceControl({ maxExit: 0.04 })
             return <div data-custom={true}>{String(control.isPresent)}</div>
         }
         function App({ show }: { show: boolean }) {
             return (
-                <AnimatePresence initial={false}>
-                    {show && <Content key="custom" />}
-                </AnimatePresence>
+                <LayoutGroup clock={clock.clock}>
+                    <AnimatePresence initial={false}>
+                        {show && <Content key="custom" />}
+                    </AnimatePresence>
+                </LayoutGroup>
             )
         }
         const view = await mount(<App show={true} />)
         try {
             await view.rerender(<App show={false} />)
+            await act(async () => {
+                clock.frames(2, 16)
+            })
             expect(view.container.querySelector('[data-custom]')).not.toBeNull()
             await act(async () => {
-                vi.advanceTimersByTime(11)
+                clock.frames(2, 16)
             })
             expect(view.container.querySelector('[data-custom]')).toBeNull()
         } finally {
@@ -259,12 +266,318 @@ describe('react presence', () => {
         }
     })
 
+    it('no frames, no expiry: wall time alone never releases a control registrant', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        const clock = createManualClock()
+        function Content() {
+            usePresenceControl({ maxExit: 0.01 })
+            return <div data-custom="true" />
+        }
+        function App({ show }: { show: boolean }) {
+            return (
+                <LayoutGroup clock={clock.clock}>
+                    <AnimatePresence initial={false}>
+                        {show && <Content key="custom" />}
+                    </AnimatePresence>
+                </LayoutGroup>
+            )
+        }
+        const view = await mount(<App show={true} />)
+        try {
+            await view.rerender(<App show={false} />)
+            await act(async () => {
+                vi.advanceTimersByTime(60_000)
+            })
+            expect(view.container.querySelector('[data-custom]')).not.toBeNull()
+        } finally {
+            await view.unmount()
+        }
+    })
+
     it('keeps a newer control watchdog when an old completion runs', async () => {
-        vi.useFakeTimers()
+        const clock = createManualClock()
         let oldSafe: (() => void) | null = null
         function Content() {
-            const control = usePresenceControl({ maxExitMs: 10 })
+            const control = usePresenceControl({ maxExit: 0.04 })
             if (!oldSafe) oldSafe = control.safeToRemove
+            return <div data-custom="true" />
+        }
+        function App({ show }: { show: boolean }) {
+            return (
+                <LayoutGroup clock={clock.clock}>
+                    <AnimatePresence initial={false}>
+                        {show && <Content key="custom" />}
+                    </AnimatePresence>
+                </LayoutGroup>
+            )
+        }
+        const view = await mount(<App show={true} />)
+        try {
+            await view.rerender(<App show={false} />)
+            await view.rerender(<App show={true} />)
+            await view.rerender(<App show={false} />)
+            oldSafe!()
+            expect(view.container.querySelector('[data-custom]')).not.toBeNull()
+            await act(async () => {
+                clock.frames(4, 16)
+            })
+            expect(view.container.querySelector('[data-custom]')).toBeNull()
+        } finally {
+            await view.unmount()
+        }
+    })
+
+    it('one clock: usePresence runs its exit and watchdog on the group clock, an explicit clock wins', async () => {
+        const group = createManualClock()
+        const own = createManualClock()
+        function Fading({ explicit }: { explicit: boolean }) {
+            const presence = usePresence(
+                fadeOut,
+                explicit ? { clock: own.clock } : undefined
+            )
+            return (
+                <div
+                    ref={presence.ref}
+                    data-part={explicit ? 'own' : 'group'}
+                />
+            )
+        }
+        function App({ show }: { show: boolean }) {
+            return (
+                <LayoutGroup clock={group.clock}>
+                    <AnimatePresence initial={false}>
+                        {show && <Fading key="group" explicit={false} />}
+                        {show && <Fading key="own" explicit={true} />}
+                    </AnimatePresence>
+                </LayoutGroup>
+            )
+        }
+        const view = await mount(<App show={true} />)
+        const part = (name: string) =>
+            view.container.querySelector(`[data-part="${name}"]`)
+        try {
+            await view.rerender(<App show={false} />)
+            await act(async () => {
+                group.frames(30, 16)
+            })
+            expect(part('group')).toBeNull()
+            expect(part('own')).not.toBeNull()
+            await act(async () => {
+                own.frames(30, 16)
+            })
+            expect(part('own')).toBeNull()
+        } finally {
+            await view.unmount()
+        }
+    })
+
+    it.each([
+        ['element', 'with'],
+        ['control', 'with'],
+        ['element', 'after'],
+        ['control', 'after'],
+    ] as const)('uses the starting clock for a %s exit when the group clock changes %s the exit commit', async (kind, change) => {
+        const exitClock = createManualClock({ timeScale: 0.25 })
+        const otherClock = createManualClock()
+        function Element() {
+            const presence = usePresence(fadeOut, { maxExit: 0.04 })
+            return <div ref={presence.ref} data-exit="" />
+        }
+        function Control() {
+            usePresenceControl({ maxExit: 0.04 })
+            return <div data-exit="" />
+        }
+        function App({ show, clock }: { show: boolean; clock: a.Clock }) {
+            return (
+                <LayoutGroup clock={clock}>
+                    <AnimatePresence initial={false}>
+                        {show &&
+                            (kind === 'element' ? <Element /> : <Control />)}
+                    </AnimatePresence>
+                </LayoutGroup>
+            )
+        }
+        const initialClock = change === 'with' ? otherClock : exitClock
+        const view = await mount(<App show={true} clock={initialClock.clock} />)
+        const exiting = () =>
+            view.container.querySelector<HTMLElement>('[data-exit]')
+        try {
+            await view.rerender(<App show={false} clock={exitClock.clock} />)
+            await act(async () => exitClock.frames(5, 16))
+            expect(exiting()).not.toBeNull()
+            if (kind === 'element') {
+                expect(Number(exiting()?.style.opacity)).toBeCloseTo(0.9)
+            }
+
+            if (change === 'after') {
+                await view.rerender(
+                    <App show={false} clock={otherClock.clock} />
+                )
+                await view.rerender(
+                    <App show={false} clock={otherClock.clock} />
+                )
+            }
+            await act(async () => otherClock.frames(20, 16))
+            expect(exiting()).not.toBeNull()
+
+            exitClock.clock.pause()
+            await act(async () => exitClock.frames(50, 16))
+            expect(exiting()).not.toBeNull()
+            exitClock.clock.resume()
+
+            await act(async () => exitClock.frames(6, 16))
+            expect(exiting()).toBeNull()
+        } finally {
+            await view.unmount()
+        }
+    })
+
+    it('reverses from the drawn value on the new group clock', async () => {
+        const oldClock = createManualClock()
+        const newClock = createManualClock()
+        const motion = {
+            ...fadeOut,
+            initial: { opacity: 0 },
+            enter: a.ani({
+                to: { opacity: 1 },
+                duration: 0.2,
+                timing: a.timing.linear(),
+            }),
+        }
+        function Element() {
+            const presence = usePresence(motion)
+            return (
+                <div
+                    ref={presence.ref}
+                    style={{
+                        opacity: motion.present.opacity,
+                        ...presence.style,
+                    }}
+                    data-fade=""
+                />
+            )
+        }
+        function App({ show, clock }: { show: boolean; clock: a.Clock }) {
+            return (
+                <LayoutGroup clock={clock}>
+                    <AnimatePresence initial={false}>
+                        {show && <Element key="same" />}
+                    </AnimatePresence>
+                </LayoutGroup>
+            )
+        }
+        const view = await mount(<App show={true} clock={oldClock.clock} />)
+        const node = () =>
+            view.container.querySelector<HTMLElement>('[data-fade]')
+        try {
+            await view.rerender(<App show={false} clock={oldClock.clock} />)
+            await act(async () => oldClock.frames(5, 16))
+            const element = node()
+            const opacity = Number(element?.style.opacity)
+            expect(opacity).toBeCloseTo(0.6)
+            await view.rerender(<App show={true} clock={newClock.clock} />)
+            expect(node()).toBe(element)
+            expect(Number(element?.style.opacity)).toBe(opacity)
+            await act(async () => oldClock.frames(20, 16))
+            expect(Number(element?.style.opacity)).toBe(opacity)
+            await act(async () => newClock.frames(5, 16))
+            expect(Number(element?.style.opacity)).toBeCloseTo(0.76)
+            await act(async () => newClock.frames(20, 16))
+            expect(Number(element?.style.opacity)).toBe(1)
+        } finally {
+            await view.unmount()
+        }
+    })
+
+    it('follows the group clock timeScale: a slowed exit is not cut by maxExit', async () => {
+        // 0.2 s of exit at 0.25 takes 50 frames of 16 ms; an unscaled sum
+        // would reach maxExit 0.3 at frame 19 and release it mid-fade
+        const group = createManualClock({ timeScale: 0.25 })
+        function Fading() {
+            const presence = usePresence(fadeOut, { maxExit: 0.3 })
+            return <div ref={presence.ref} data-part="slow" />
+        }
+        function App({ show }: { show: boolean }) {
+            return (
+                <LayoutGroup clock={group.clock}>
+                    <AnimatePresence initial={false}>
+                        {show && <Fading key="slow" />}
+                    </AnimatePresence>
+                </LayoutGroup>
+            )
+        }
+        const view = await mount(<App show={true} />)
+        const part = () => view.container.querySelector('[data-part="slow"]')
+        try {
+            await view.rerender(<App show={false} />)
+            await act(async () => {
+                group.frames(25, 16)
+            })
+            expect(part()).not.toBeNull()
+            await act(async () => {
+                group.frames(40, 16)
+            })
+            expect(part()).toBeNull()
+        } finally {
+            await view.unmount()
+        }
+    })
+
+    it('without a LayoutGroup, usePresence and usePresenceControl arm on defaultClock; unmount disarms', async () => {
+        const subscribe = vi.spyOn(a.defaultClock, 'subscribe')
+        const unsubscribe = vi.spyOn(a.defaultClock, 'unsubscribe')
+        function Both() {
+            const presence = usePresence(fadeOut, { maxExit: 5 })
+            usePresenceControl({ maxExit: 5 })
+            return <div ref={presence.ref} data-part="both" />
+        }
+        function App({ show }: { show: boolean }) {
+            return (
+                <AnimatePresence initial={false}>
+                    {show && <Both key="both" />}
+                </AnimatePresence>
+            )
+        }
+        const view = await mount(<App show={true} />)
+        await view.rerender(<App show={false} />)
+        const watchdogs = subscribe.mock.calls
+            .map(([animatable]) => animatable)
+            .filter((animatable) => animatable instanceof ExitWatchdog)
+        expect(watchdogs).toHaveLength(2)
+        await view.unmount()
+        for (const watchdog of watchdogs) {
+            expect(unsubscribe).toHaveBeenCalledWith(watchdog)
+        }
+    })
+
+    it.each([
+        ['negative', -1, RangeError],
+        ['a string', '10', TypeError],
+    ] as const)('usePresenceControl maxExit %s throws ANI_INVALID_OPTIONS', async (_label, value, kind) => {
+        let error: unknown
+        function Content() {
+            try {
+                usePresenceControl({ maxExit: value as never })
+            } catch (caught) {
+                error = caught
+            }
+            return null
+        }
+        const view = await mount(
+            <AnimatePresence initial={false}>
+                <Content key="c" />
+            </AnimatePresence>
+        )
+        await view.unmount()
+        expect(error).toBeInstanceOf(kind)
+        expect((error as { code?: string }).code).toBe('ANI_INVALID_OPTIONS')
+    })
+
+    it('a stale safeToRemove() is a no-op: a completion from an earlier exit does not release the current one; after unmount it does nothing (README usePresenceControl)', async () => {
+        const safes: (() => void)[] = []
+        function Content() {
+            const control = usePresenceControl({ maxExit: Infinity })
+            safes.push(control.safeToRemove)
             return <div data-custom="true" />
         }
         function App({ show }: { show: boolean }) {
@@ -277,11 +590,24 @@ describe('react presence', () => {
         const view = await mount(<App show={true} />)
         try {
             await view.rerender(<App show={false} />)
+            const firstExit = safes.at(-1)!
             await view.rerender(<App show={true} />)
             await view.rerender(<App show={false} />)
-            oldSafe!()
+            const secondExit = safes.at(-1)!
+            // the completion of the first exit is stale now: the child stays
             await act(async () => {
-                vi.advanceTimersByTime(11)
+                firstExit()
+            })
+            expect(view.container.querySelector('[data-custom]')).not.toBeNull()
+            // the current one releases it
+            await act(async () => {
+                secondExit()
+            })
+            expect(view.container.querySelector('[data-custom]')).toBeNull()
+            // and once it is unmounted, every earlier completion is harmless
+            await act(async () => {
+                firstExit()
+                secondExit()
             })
             expect(view.container.querySelector('[data-custom]')).toBeNull()
         } finally {
@@ -325,6 +651,35 @@ describe('react presence', () => {
         } finally {
             await view.unmount()
         }
+    })
+
+    it('routes motion.initial through options.resolver for the SSR/first-enter style', () => {
+        const motion = {
+            present: { opacity: 1, blur: 0 },
+            initial: { opacity: 0, blur: 8 },
+            exit: a.ani({ to: { opacity: 0, blur: 8 }, duration: 0.1 }),
+        }
+        const resolver = {
+            blur: (value: number) => ({
+                key: 'filter',
+                value: `blur(${value}px)`,
+            }),
+        }
+        let captured: CSSProperties | undefined
+        function Row() {
+            const presence = usePresence(motion, { resolver })
+            captured = presence.style
+            return <div ref={presence.ref} style={presence.style} />
+        }
+        const markup = renderToString(
+            <AnimatePresence initial={true}>
+                <Row key="row" />
+            </AnimatePresence>
+        )
+        // the first painted frame must be the same declarations the enter
+        // writes, not a literal (invalid) `blur` property
+        expect(markup).toContain('filter:blur(8px)')
+        expect(captured).not.toHaveProperty('blur')
     })
 
     it('pops an exiting child out of flow until its exit completes', async () => {

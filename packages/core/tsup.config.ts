@@ -4,6 +4,7 @@ const entry = {
     index: 'src/index.ts',
     values: 'src/values/index.ts',
     testing: 'src/testing/index.ts',
+    adapter: 'src/adapter.ts',
 }
 
 export default defineConfig((options) => [
@@ -20,6 +21,9 @@ export default defineConfig((options) => [
         sourcemap: false,
         // production: DEV folds to false, long error text is removed
         define: { __ANI_DEV__: 'false' },
+        // fold the dead `if (false)` branches, so the shipped file itself
+        // carries no development text (the sentinel greps it)
+        minifySyntax: true,
     },
     {
         entry,

@@ -1,0 +1,152 @@
+---
+title: A sheet over a list
+description: "One drag moves a sheet and its list. The sheet takes the drag up to its top, the list takes the rest, and the release goes to whichever took the last part."
+---
+
+{/* Tested source: the fence below is the file the recipe suite runs (packages/react/src/__tests__/recipes/published.test.tsx). */}
+
+A bottom sheet holds a scrolling list. **One** `Pan` sits on the sheet, and each increment of the finger goes to the two owners in a fixed order. Finger up: the sheet rises to its top first, and the rest scrolls the list (past the list's bound, through the rubber band). Finger down: the list scrolls back to 0 first, and the rest lowers the sheet, with a rubber band past its lowest detent. At the lift the release goes to **the owner that took the last part**: the list coasts with the finger's velocity (a `ScrollModel`), while the sheet, which never rests between its detents, springs to the detent nearest to where the release would stop, with the finger's velocity (a `follow`). A press that never became a drag, and a touch the browser took, release at zero velocity, so that no overscroll or half-raised sheet is left. A tap that catches a moving sheet resumes the detent it was heading toward.
+
+The package exports no scroller helper: this is the binding over public seams. The list stays a real `overflow: auto` element whose `touch-action: none` is author CSS on the list itself; a press starts from the list's own `scrollTop` (`ScrollModel.set`), so a list opened already scrolled continues from where it is. The sheet's raise is an engine's `transform` and the list's overscroll is a `transform` of its one content wrapper (see [Who writes what](/en/docs/guides/who-writes-what)). A wheel, a scroll key or an external scroll stops the list’s scripted motion. Call `dispose()` when removing the binding.
+
+Non-drag alternative: the list scrolls natively by keyboard, wheel and scrollbar, and the sheet's grabber is a button that moves it between its detents. Reduced motion: the finger still drives both directly; at the lift the list skips its momentum and the follower lands at once under the clock's `'jump'` policy.
+
+```ts title="sheet-and-list.ts" recipe
+import { defaultClock, follow } from '@freestylejs/ani-core'
+import { Pan, ScrollModel, snapTarget } from '@freestylejs/ani-gesture'
+
+const sheet = document.querySelector<HTMLElement>('#sheet')!
+const list = document.querySelector<HTMLElement>('#list')!
+const content = list.firstElementChild as HTMLElement
+const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+const TOP = 240 // how far the sheet rises: 0 collapsed, TOP expanded
+const DETENTS = [0, TOP]
+const maxScroll = () => Math.max(0, list.scrollHeight - list.clientHeight)
+
+// the sheet's raise is an engine's `transform`; the list's offset is a ScrollModel written to `scrollTop`
+const raise = follow({ y: 0 }, { spring: { duration: 0.35, bounce: 0.1 } })
+raise.bind(sheet, {
+  resolver: { y: (v) => ({ key: 'transform', value: `translateY(${-v}px)` }) },
+})
+let max = maxScroll()
+const model = new ScrollModel({ min: 0, max, size: Math.max(1, list.clientHeight) })
+
+const sheetDrag = new ScrollModel({ min: 0, max: TOP, size: Math.max(1, sheet.clientHeight) })
+let last = 0 // the finger's travel at the previous increment
+let owner: 'sheet' | 'list' | null = null
+let previousDetent = 0
+let written: number | null = null
+
+// one write per frame: scrollTop clamped to the element, the rest of the offset as overscroll
+const write = (offset: number) => {
+  const top = Math.min(Math.max(offset, 0), max)
+  if (top !== written) {
+    list.scrollTop = top
+    written = top
+  }
+  content.style.transform = top === offset ? '' : `translateY(${top - offset}px)`
+}
+const loop = {
+  update() {
+    write(model.step(defaultClock.now()))
+    if (model.settled) defaultClock.unsubscribe(loop)
+  },
+}
+const externalScroll = () => written === null || Math.abs(list.scrollTop - written) > 1
+const takeNativeScroll = () => {
+  defaultClock.unsubscribe(loop)
+  model.set(list.scrollTop)
+  content.style.transform = ''
+  written = null
+}
+const refreshBounds = () => {
+  max = maxScroll()
+  model.setBounds(0, max, defaultClock.now(), Math.max(1, list.clientHeight))
+}
+const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
+  refreshBounds()
+  if (!model.settled) defaultClock.subscribe(loop)
+})
+resize?.observe(list)
+resize?.observe(content)
+
+const settle = () => {
+  model.release(0, defaultClock.now())
+  if (!model.settled) defaultClock.subscribe(loop)
+  const target = owner === null ? previousDetent : snapTarget(sheetDrag.offset, 0, DETENTS)
+  void raise.set({ y: target })
+}
+
+const pan = new Pan({
+  onPress: () => {
+    defaultClock.unsubscribe(loop)
+    if (externalScroll()) takeNativeScroll() // starts from the native position, including a pre-scrolled list
+    else model.stop() // catch the last painted offset, including any rubber band
+    refreshBounds()
+    previousDetent = raise.target.y
+    sheetDrag.set(raise.value.y)
+    raise.jump({ y: raise.value.y })
+    last = 0
+    owner = null
+  },
+  onChange: (event) => {
+    const increment = last - event.travel.y // finger up is positive
+    last = event.travel.y
+    if (increment === 0) return
+    if (increment > 0) {
+      const rest = sheetDrag.drag(increment) // sheet up to its top first
+      owner = rest === 0 ? 'sheet' : 'list'
+      if (rest !== 0) model.drag(rest, { overscroll: true })
+    } else {
+      const rest = model.drag(increment) // list back to 0 first
+      owner = rest === 0 ? 'list' : 'sheet'
+      if (rest !== 0) sheetDrag.drag(rest, { overscroll: true })
+    }
+    raise.jump({ y: sheetDrag.offset })
+    write(model.offset)
+  },
+  onEnd: (event) => {
+    if (owner === null) {
+      settle()
+      return
+    }
+    const velocity = reduced() ? 0 : -event.velocity.y // px/s, positive: the content moves up
+    if (owner === 'list') {
+      model.release(velocity, event.time)
+      if (!model.settled) defaultClock.subscribe(loop)
+    } else model.stop()
+    const sheetVelocity = owner === 'sheet' ? velocity : 0
+    void raise.set(
+      { y: snapTarget(sheetDrag.offset, sheetVelocity, DETENTS) },
+      { velocity: { y: sheetVelocity } }
+    )
+  },
+  onFail: settle,
+  onCancel: settle,
+})
+pan.attach(sheet)
+
+// Ignore scrollTop's own rounded echo. Native input keeps its default action.
+const onScroll = () => {
+  if (externalScroll()) takeNativeScroll()
+}
+const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Spacebar'])
+const onKey = (event: KeyboardEvent) => {
+  if (scrollKeys.has(event.key)) takeNativeScroll()
+}
+list.addEventListener('scroll', onScroll)
+list.addEventListener('wheel', takeNativeScroll)
+list.addEventListener('keydown', onKey)
+
+function dispose() {
+  list.removeEventListener('scroll', onScroll)
+  list.removeEventListener('wheel', takeNativeScroll)
+  list.removeEventListener('keydown', onKey)
+  resize?.disconnect()
+  pan.cancel()
+  pan.attach(null)
+  takeNativeScroll()
+  raise.dispose()
+}
+```

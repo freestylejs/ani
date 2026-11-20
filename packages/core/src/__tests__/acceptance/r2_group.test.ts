@@ -870,7 +870,7 @@ describe('R2: rafGroup', () => {
                     from: { translateX: Number.NaN, opacity: 0 },
                     count: 3,
                 },
-                error: TypeError,
+                error: RangeError,
             },
             {
                 name: 'non-finite from value for one index only',
@@ -881,7 +881,7 @@ describe('R2: rafGroup', () => {
                     }),
                     count: 3,
                 },
-                error: TypeError,
+                error: RangeError,
             },
             {
                 name: 'missing from',
@@ -1146,7 +1146,7 @@ describe('R2: rafGroup', () => {
     })
 
     describe('A10: interruption keeps each target velocity', () => {
-        const spring = a.timing.dynamicSpring({ m: 1, k: 100, c: 10 })
+        const spring = a.timing.spring({ duration: 0.628319, bounce: 0.5 })
         const springNode = () =>
             a.ani({ to: { x: 800 }, duration: 2, timing: spring })
 

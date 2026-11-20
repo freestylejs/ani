@@ -1,16 +1,27 @@
 import type { ExecutionPlan, Groupable, SegmentTiming } from '~/ani/core'
 import { planStateOf } from '~/ani/core/plan_state'
 import { createAniError } from '~/error'
+import { numericError } from '~/error/numeric'
 import { type AnimationId, AnimationNode } from './base'
 import { type Footprint, segmentFootprint } from './footprint'
 
 declare const __ANI_DEV__: boolean
 
-function isTarget(to: unknown): boolean {
-    if (typeof to !== 'object' || to === null) return false
-    return Object.values(to).every(
-        (value) => typeof value === 'number' && Number.isFinite(value)
-    )
+/**
+ * The first member of a target container (`to`, a `keyframes` entry) that is
+ * not a finite number, or `null` when every member is one. The caller throws
+ * through `numericError` with that member as the subject: a member that is
+ * not a number is a wrong type, a non-finite one is out of range (E1 (2)).
+ */
+export function badTargetMember(
+    target: object
+): { readonly value: unknown } | null {
+    for (const value of Object.values(target)) {
+        if (typeof value !== 'number' || !Number.isFinite(value)) {
+            return { value }
+        }
+    }
+    return null
 }
 
 function describe(value: unknown): string {
@@ -38,12 +49,12 @@ export class SegmentNode<G extends Groupable> extends AnimationNode<G> {
         const resolvedId = id === undefined ? props.id : id
         super(resolvedId)
         if (!Number.isFinite(props.duration) || props.duration < 0) {
-            throw createAniError(
-                RangeError,
+            throw numericError(
                 'ANI_INVALID_NODE',
                 __ANI_DEV__
                     ? `[SegmentNode] duration must be a finite number >= 0 (seconds), received ${props.duration}.`
-                    : ''
+                    : '',
+                props.duration
             )
         }
         // Snapshot caller-owned numeric containers once. Plan/footprint caches
@@ -56,13 +67,23 @@ export class SegmentNode<G extends Groupable> extends AnimationNode<G> {
                     : { ...input }
                 : input
         ) as G
-        if (!isTarget(to)) {
+        if (typeof to !== 'object' || to === null) {
             throw createAniError(
                 TypeError,
                 'ANI_INVALID_NODE',
                 __ANI_DEV__
                     ? `[SegmentNode] to must be an array or a record of finite numbers, received ${describe(props.to)}.`
                     : ''
+            )
+        }
+        const bad = badTargetMember(to)
+        if (bad !== null) {
+            throw numericError(
+                'ANI_INVALID_NODE',
+                __ANI_DEV__
+                    ? `[SegmentNode] to must be an array or a record of finite numbers, received ${String(bad.value)} as a member.`
+                    : '',
+                bad.value
             )
         }
         const nodeProps: SegmentNodeProps<G> = {

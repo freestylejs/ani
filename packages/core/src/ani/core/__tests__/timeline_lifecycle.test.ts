@@ -193,11 +193,14 @@ describe('play() validation', () => {
     it('rejects non-finite numbers in `from` and `to`', () => {
         const a = makeLine(ani({ to: { x: 1 }, duration: 1 }))
         expect(() => a.line.play({ from: { x: Number.NaN } })).toThrow(
-            TypeError
+            RangeError
         )
         expect(() =>
             ani({ to: { x: Number.POSITIVE_INFINITY }, duration: 1 })
-        ).toThrow(TypeError)
+        ).toThrow(RangeError)
+        expect(() => ani({ to: { x: '1' as never }, duration: 1 })).toThrow(
+            TypeError
+        )
     })
 
     it('rejects negative duration overrides and delays', () => {
@@ -216,7 +219,7 @@ describe('play() validation', () => {
         )
         line.play({ from: { x: 0 } })
         clock.tick(0.25)
-        expect(() => line.play({ from: { x: Number.NaN } })).toThrow(TypeError)
+        expect(() => line.play({ from: { x: Number.NaN } })).toThrow(RangeError)
         expect(line.status).toBe('PLAYING')
         clock.tick(0.25)
         expect(line.value).toEqual({ x: 50 })
@@ -281,7 +284,7 @@ describe('documented edge semantics', () => {
     })
 
     it('only held-by-settling-spring timelines end early; delay() keeps its time', () => {
-        const spring = () => timing.dynamicSpring({ m: 1, k: 100, c: 20 })
+        const spring = () => timing.spring({ duration: 0.628319, bounce: 0 })
         const clock = new ManualClock()
         const early = rafTimeline(
             ani({ to: { x: 10 }, duration: 100, timing: spring() }),

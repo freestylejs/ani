@@ -59,6 +59,26 @@ export function macrotask(): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, 0))
 }
 
+/** Yield cap while waiting for React's commit: counted in yields, never in time. */
+const MAX_COMMIT_YIELDS = 2000
+
+/**
+ * Yields to the event loop until React has committed what `done` waits for.
+ * React time-slices its render by wall time, so how many macrotasks a commit
+ * needs depends on the machine; the manual clock must not advance meanwhile.
+ */
+export async function untilCommitted(
+    done: () => boolean,
+    label: string
+): Promise<void> {
+    for (let yields = 0; !done(); yields++) {
+        if (yields > MAX_COMMIT_YIELDS) {
+            throw new Error(`${label}: React did not commit`)
+        }
+        await macrotask()
+    }
+}
+
 export const sleep = (ms: number) =>
     new Promise<void>((resolve) => setTimeout(resolve, ms))
 
@@ -91,9 +111,10 @@ export function mountRoot(): Mounted {
 }
 
 /**
- * Advances frames until `done()` or `limit`; the first frame after a flush
- * has `dt = 0`, so frame k (from 0) shows elapsed k·DT. React may commit
- * between frames (a macrotask per frame). Returns the frames run.
+ * Advances frames until `done()` or `limit`. A track from rest starts at its
+ * flush (§4.5), so frame k (from 0) after a flush at a frame instant shows
+ * elapsed (k + 1)·DT. React may commit between frames (a macrotask per
+ * frame). Returns the frames run.
  */
 export async function frames(
     mc: ManualClock,
@@ -104,7 +125,7 @@ export async function frames(
     let count = 0
     for (; count < limit && !done(); count++) {
         mc.frame(FRAME_MS)
-        check(count * DT)
+        check((count + 1) * DT)
         await microtasks()
         await macrotask()
     }

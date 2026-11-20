@@ -15,11 +15,7 @@ export const StaggerDemo = () => {
 
     const timelines = useMemo(() => {
         return refs.map(() => {
-            const spring = a.timing.spring({
-                m: 1,
-                k: 500,
-                c: 10,
-            })
+            const spring = a.timing.spring({ duration: 0.2034, bounce: 0.7764 })
             return a.waapiTimeline(
                 a.stagger(
                     [
@@ -87,11 +83,7 @@ export const StaggerDemo = () => {
 
     const timelines = useMemo(() => {
         return refs.map(() => {
-            const spring = a.timing.spring({
-                m: 1,
-                k: 500,
-                c: 10,
-            })
+            const spring = a.timing.spring({ duration: 0.2034, bounce: 0.7764 })
             return a.waapiTimeline(
                 a.stagger(
                     [

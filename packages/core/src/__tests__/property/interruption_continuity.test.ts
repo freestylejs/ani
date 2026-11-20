@@ -2,10 +2,18 @@ import { describe, expect, it } from 'vitest'
 import type { ExecutionPlan } from '~/ani/core'
 import { ManualClock } from '~/ani/core/__tests__/manual_clock'
 import { rafTimeline } from '~/ani/raf/timeline'
-import { DynamicSpringTimingFunction, TimingFunction } from '~/timing'
+import type { Spring } from '~/physics'
+import { SpringTimingFunction, TimingFunction } from '~/timing'
 import type { AnimationRecord } from './gen'
 import { caseMessage, generateTree, mulberry32 } from './gen'
-import { planDuration, snapshot, sortedPlan } from './helpers'
+import {
+    announceSeeds,
+    expectShare,
+    planDuration,
+    propertyRuns,
+    snapshot,
+    sortedPlan,
+} from './helpers'
 
 /**
  * P6: interruption continuity. Playing a new run over a PLAYING timeline
@@ -30,12 +38,13 @@ import { planDuration, snapshot, sortedPlan } from './helpers'
  * started with the interrupted run's velocity given explicitly.
  */
 
-const CASES = 200
+const CASES = propertyRuns(200)
 const BASE_SEED = 0xa46001
+announceSeeds('interruption_continuity', BASE_SEED, CASES)
 const FRAME = 1 / 60
 const TIME_EPSILON = 1e-9
 const JUMP_EPSILON = 1e-6
-/** `DynamicSpringTimingFunction` snaps to `to` once within this of rest. */
+/** `timing.spring` lands on `to` once within this of rest. */
 const SETTLE_SNAP = 1e-3
 /** The inherited and the explicit velocity run the same integrator. */
 const INHERIT_TOLERANCE = 1e-9
@@ -74,16 +83,18 @@ function winnerAt(plan: Plan, key: string, time: number): Segment | null {
  * `|delta| <= |v0| dt + amax dt^2 / 2`.
  */
 function springDisplacementBound(
-    opt: { m: number; k: number; c: number },
+    spring: Spring,
     x0: number,
     to: number,
     v0: number,
     dt: number
 ): number {
-    const { m, k, c } = opt
+    // per unit mass: stiffness ω², damping 2ζω
+    const stiffness = spring.omega * spring.omega
+    const damping = 2 * spring.zeta * spring.omega
     const distance = Math.abs(x0 - to)
-    const vmax = Math.sqrt(v0 * v0 + (k / m) * distance * distance)
-    const amax = (k * (distance + vmax * dt) + c * vmax) / m
+    const vmax = Math.sqrt(v0 * v0 + stiffness * distance * distance)
+    const amax = stiffness * (distance + vmax * dt) + damping * vmax
     return Math.abs(v0) * dt + 0.5 * amax * dt * dt
 }
 
@@ -108,7 +119,7 @@ function frameFor(plan: Plan): number {
 }
 
 describe('P6: interruption continuity', () => {
-    it('continues without a jump when a new run overrides PLAYING (200 trees)', () => {
+    it('continues without a jump when a new run overrides PLAYING', () => {
         let interrupted = 0
         let dynamicLanes = 0
         let movingDynamicLanes = 0
@@ -174,7 +185,7 @@ describe('P6: interruption continuity', () => {
 
                 const winner = winnerAt(plan, key, dt)
                 const timing = winner ? timingFor(winner, key) : undefined
-                const dynamic = timing instanceof DynamicSpringTimingFunction
+                const dynamic = timing instanceof SpringTimingFunction
                 const zeroLength = winner !== null && winner.node.duration === 0
 
                 // no jump at the interruption instant, bar the tree's own (a
@@ -203,7 +214,7 @@ describe('P6: interruption continuity', () => {
                         winner.startTime <= TIME_EPSILON ? velocity[key]! : 0
                     motion =
                         springDisplacementBound(
-                            timing.opt,
+                            timing.spring,
                             start[key]!,
                             winner.node.props.to[key]!,
                             seed0,
@@ -226,8 +237,8 @@ describe('P6: interruption continuity', () => {
 
         // the sweep must really exercise mid-run interruptions and springs
         // that carry velocity, or the properties above would hold vacuously
-        expect(interrupted, 'interrupted runs').toBeGreaterThan(CASES / 2)
-        expect(dynamicLanes, 'dynamic spring lanes').toBeGreaterThan(20)
-        expect(movingDynamicLanes, 'dynamic lanes moving').toBeGreaterThan(10)
+        expectShare(interrupted, CASES, 1 / 2, 'interrupted runs')
+        expectShare(dynamicLanes, CASES, 1 / 10, 'dynamic spring lanes')
+        expectShare(movingDynamicLanes, CASES, 1 / 20, 'dynamic lanes moving')
     })
 })

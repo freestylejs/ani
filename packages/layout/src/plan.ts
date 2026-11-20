@@ -241,6 +241,11 @@ export interface Plan {
      */
     readonly handoffs: ReadonlyMap<number, number>
     readonly warnings: readonly PlanWarning[]
+    /**
+     * The visible movers the plan counted against `maxNodes` (§9.1), capped or
+     * not: tracks, kept tracks and followers; culled nodes are not movers.
+     */
+    readonly movers: number
 }
 
 const NONE: Action = { kind: 'none' }
@@ -629,6 +634,7 @@ function planRetarget(input: PlanInput): Plan {
             leads: new Map(),
             handoffs: new Map(),
             warnings,
+            movers,
         }
     }
     return {
@@ -639,6 +645,7 @@ function planRetarget(input: PlanInput): Plan {
         leads: new Map(),
         handoffs: new Map(),
         warnings,
+        movers,
     }
 }
 
@@ -910,6 +917,7 @@ export function plan(input: PlanInput): Plan {
             leads,
             handoffs: handoffFrom,
             warnings,
+            movers,
         }
     }
     return {
@@ -920,5 +928,6 @@ export function plan(input: PlanInput): Plan {
         leads,
         handoffs: handoffFrom,
         warnings,
+        movers,
     }
 }

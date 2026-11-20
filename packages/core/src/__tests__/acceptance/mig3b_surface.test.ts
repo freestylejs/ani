@@ -41,8 +41,6 @@ const kept = [
     'defaultClock',
     'isRafTimeline',
     'isWaapiTimeline',
-    'createStyleSheet',
-    'createTimelineController',
     'TimingFunction',
 ] as const
 
@@ -89,7 +87,7 @@ describe('MIG3b: the 1.x surface is gone from the root entry', () => {
         expect('onTimelineChange' in machine).toBe(false)
         expect('setTiming' in m.clock).toBe(false)
         expect('setTiming' in core.defaultClock).toBe(false)
-        const spring = core.timing.dynamicSpring({ m: 1, k: 100, c: 10 })
+        const spring = core.timing.spring({ duration: 0.628319, bounce: 0.5 })
         expect('init' in spring).toBe(false)
         expect('reset' in spring).toBe(false)
         line.dispose()

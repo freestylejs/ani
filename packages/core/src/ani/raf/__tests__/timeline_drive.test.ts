@@ -11,14 +11,19 @@ describe('rafTimeline.drive', () => {
         const manual = createManualClock({ lagThreshold: Infinity })
         const t = rafTimeline<{ x: number }>(node(), { clock: manual.clock })
 
-        for (const velocity of [{ x: Number.NaN }, 5, []]) {
+        const cases: [unknown, ErrorConstructor][] = [
+            [{ x: Number.NaN }, RangeError],
+            [5, TypeError],
+            [[], TypeError],
+        ]
+        for (const [velocity, Kind] of cases) {
             const config = {
                 from: { x: 0 },
                 velocity,
             } as unknown as Parameters<typeof t.drive>[1]
-            expect(() => t.play(config)).toThrow(TypeError)
+            expect(() => t.play(config)).toThrow(Kind)
             t.reset()
-            expect(() => t.drive(() => 0, config)).toThrow(TypeError)
+            expect(() => t.drive(() => 0, config)).toThrow(Kind)
             expect(t.status).toBe('IDLE')
             expect(manual.clock.size).toBe(0)
         }

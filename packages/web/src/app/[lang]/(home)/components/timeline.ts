@@ -15,7 +15,7 @@ const createAppear = () =>
                     to: { scale: 1, opacity: 1 },
                 }),
             ],
-            { timing: a.timing.spring({ m: 1, k: 200, c: 10 }) }
+            { timing: a.timing.spring({ duration: 0.4824, bounce: 0.6464 }) }
         )
     )
 

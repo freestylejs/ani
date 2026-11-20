@@ -34,18 +34,32 @@ export interface LayoutDriveVector {
 export type LayoutDriveState = 'held' | 'released' | 'cancelled' | 'invalidated'
 
 /**
+ * How a hold ended (§5.10): `'ended'` landed at the element's layout;
+ * `'interrupted'` a later flush retargeted the landing or a new `take()`
+ * caught it; `'invalidated'` it ended without landing and the element is at
+ * its layout; `'disposed'` the group was disposed.
+ */
+export type LayoutDriveResult =
+    | 'ended'
+    | 'interrupted'
+    | 'invalidated'
+    | 'disposed'
+
+/**
  * One held element. `velocity` is the drawn origin velocity at the take, in
  * px/s, so a caught moving element has no jump; `move` places the drawn
  * origin at the take point plus `offset`; `release` hands the element back
  * with that incoming velocity exactly once; `cancel` is `release` with zero
- * velocity. Terminal calls are idempotent.
+ * velocity. `release` and `cancel` return the handle's one completion
+ * promise, which resolves once with how the hold ended and never rejects;
+ * a repeated or terminal call returns that same promise.
  */
 export interface LayoutDriveHandle {
     readonly state: LayoutDriveState
     readonly velocity: LayoutDriveVector
     move(offset: LayoutDriveVector): void
-    release(velocity?: LayoutDriveVector): void
-    cancel(): void
+    release(velocity?: LayoutDriveVector): Promise<LayoutDriveResult>
+    cancel(): Promise<LayoutDriveResult>
 }
 
 /** The layout side of direct manipulation. Precise gesture mechanics are the gesture layer's. */
@@ -119,6 +133,11 @@ export interface LayoutStats {
     readonly tracks: number
     /** Live drive holds (§5.10). */
     readonly holds: number
+    /**
+     * The visible movers the last flush counted against `maxNodes`, held ones
+     * included (§9.1): its headroom is `maxNodes − lastMovers`.
+     */
+    readonly lastMovers: number
 }
 
 export interface LayoutGroup extends LayoutDrive {
@@ -145,6 +164,8 @@ export interface LayoutGroup extends LayoutDrive {
     finish(): void
     /** Cancels every track, restores every owned style, releases presence holds. */
     dispose(): void
+    /** `true` once `dispose()` ran. */
+    readonly disposed: boolean
     readonly stats: LayoutStats
 }
 
@@ -181,6 +202,10 @@ export interface LayoutDiagnosticMetrics {
     readonly rectReads: number
     readonly styleReads: number
     readonly springSettleMs: number | null
+    /** The visible movers this flush counted against `maxNodes` (0 outside a flush). */
+    readonly movers: number
+    /** The scope's mover budget: headroom is `maxNodes − movers` (§9.1). */
+    readonly maxNodes: number
 }
 
 export interface LayoutDiagnostic {
@@ -227,11 +252,21 @@ export interface PresenceMotion<G extends GroupableRecord> {
 }
 
 export interface PresenceOptions {
-    readonly clock?: AnimationClockInterface
+    /**
+     * Drives the motion and exit watchdog (§9.6). Defaults to `defaultClock`
+     * for `createPresence`, or the enclosing group's clock then `defaultClock`
+     * for React `usePresence`. `undefined` is not given, so an optional clock
+     * is forwarded as is (also under `exactOptionalPropertyTypes`).
+     */
+    readonly clock?: AnimationClockInterface | undefined
     readonly reducedMotion?: ReducedMotionPolicy
     readonly resolver?: Resolver<Record<string, number>>
-    /** Wall-clock watchdog. Default: exit duration + 1s; 10s if endless. */
-    readonly maxExitMs?: number
+    /**
+     * Exit watchdog limit in seconds of the clock's time (ARCHITECTURE §9.6):
+     * a finite number ≥ 0 or `Infinity` (disables). Default: the exit's
+     * duration + 1 s, or 10 s when it has no finite duration.
+     */
+    readonly maxExit?: number
 }
 
 export type PresenceExitResult =
@@ -245,6 +280,8 @@ export interface PresenceHandle {
     enter(): Promise<RunResult>
     exit(): Promise<PresenceExitResult>
     dispose(): void
+    /** `true` once `dispose()` ran. */
+    readonly disposed: boolean
 }
 
 /* ─────────────────── View Transitions ─────────────────── */

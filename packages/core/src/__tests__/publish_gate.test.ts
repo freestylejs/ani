@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { evaluatePlanAt } from '~/ani/core/plan_runtime'
 import { rafTimeline } from '~/ani/raf/timeline'
 import { compileToKeyframes } from '~/ani/waapi/compiler'
-import { resolveStateAt } from '~/ani/waapi/compiler/resolver'
 import { defaultClock, resetDefaultClock } from '~/loop/clock'
 import { ani, loop, parallel, sequence, stagger } from '~/nodes'
-import { BezierTimingFunction, timing } from '~/timing'
-import { DynamicSpringTimingFunction } from '~/timing/dynamic_spring'
+import { BezierTimingFunction, SpringTimingFunction, timing } from '~/timing'
 
 describe('[Publish Gate] Regression Suite', () => {
     let rafCallbacks: Array<(ts: number) => void>
@@ -69,11 +68,10 @@ describe('[Publish Gate] Regression Suite', () => {
         })
     })
 
-    it('[L4A-2] dynamic spring restarts from new `from` on re-play', () => {
-        const spring = new DynamicSpringTimingFunction({
-            m: 1,
-            k: 120,
-            c: 12,
+    it('[L4A-2] a spring restarts from the new `from` on re-play', () => {
+        const spring = new SpringTimingFunction({
+            duration: 0.573574,
+            bounce: 0.452277,
         })
         const root = ani({ to: [100], duration: 5, timing: spring })
         const line = rafTimeline(root)
@@ -107,7 +105,7 @@ describe('[Publish Gate] Regression Suite', () => {
         root.construct(plan as never, 0)
         const keyframes = compileToKeyframes(plan as never, { x: 0 }, undefined)
         // RAF reference at t=0.25s
-        const rafState = resolveStateAt(plan as never, { x: 0 }, 0.25, 1 / 60)
+        const [rafX] = evaluatePlanAt(plan as never, [0], ['x'], 0.25, 1 / 60)
 
         // WAAPI render: interpolate keyframes at normalized time 0.25 / 1.5
         const targetOffset = 0.25 / 1.5
@@ -130,7 +128,7 @@ describe('[Publish Gate] Regression Suite', () => {
             }
         }
         expect(interpolated).not.toBeNull()
-        expect(Math.abs(interpolated! - (rafState as any).x)).toBeLessThan(2)
+        expect(Math.abs(interpolated! - rafX!)).toBeLessThan(2)
     })
 
     it('[L4A-1] clock stops rescheduling rAF after last subscriber self-unsubscribes', () => {
@@ -175,7 +173,7 @@ describe('[Publish Gate] Regression Suite', () => {
     })
 
     it('[L5-1/2] spring endOfAnimation works for negative/zero targets', () => {
-        const critical = timing.spring({ m: 1, k: 1, c: 2 })
+        const critical = timing.spring({ duration: 6.28319, bounce: 0 })
         const resultCritical = critical.step(7, {
             dt: 0,
             from: 0,
@@ -184,7 +182,7 @@ describe('[Publish Gate] Regression Suite', () => {
         })
         expect(resultCritical.endOfAnimation).toBe(true)
 
-        const over = timing.spring({ m: 1, k: 1, c: 4 })
+        const over = timing.spring({ duration: 6.28319, bounce: -0.5 })
         const resultOver = over.step(7, {
             dt: 0,
             from: 0,
@@ -194,10 +192,10 @@ describe('[Publish Gate] Regression Suite', () => {
         expect(resultOver.endOfAnimation).toBe(true)
     })
 
-    it('[L5-4] under-damped spring endOfAnimation is sticky past settling time', () => {
-        const spring = timing.spring({ m: 1, k: 1, c: 0.5 })
-        // zeta=0.25 -> settlingTime ~= 27.63 (natural time). With duration=30
-        // the scaled clock reaches settling at t=30.
+    it('[L5-4] under-damped spring endOfAnimation is sticky past the segment end', () => {
+        const spring = timing.spring({ duration: 6.28319, bounce: 0.75 })
+        // zeta = 0.25, omega = 1: not settled at 25 s (the envelope needs
+        // ~46 s); from the segment's end (30 s) on it stays ended.
         const before = spring.step(25, {
             dt: 0,
             from: 0,

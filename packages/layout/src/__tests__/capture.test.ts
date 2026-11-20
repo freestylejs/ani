@@ -456,3 +456,46 @@ describe('S2-5 shadow ancestry', () => {
         group.dispose()
     })
 })
+
+describe('update (§7.1)', () => {
+    it('update(mutate) captures before the mutation: the moved node animates from B (control)', async () => {
+        const mc = createManualClock()
+        const group = createLayoutGroup({ clock: mc.clock, motion })
+        const a = element(0)
+        group.add(a)
+        group.capture()
+        await group.flush()
+        void group.update(() => model.place(a, box(80)))
+        expect(group.stats.tracks).toBe(1)
+        expectBox(model.rect(a), box(0))
+        group.dispose()
+    })
+
+    it('a throwing mutate discards the capture and rethrows: the next flush has no B (§4.4)', async () => {
+        const mc = createManualClock()
+        const group = createLayoutGroup({ clock: mc.clock, motion })
+        const a = element(0)
+        group.add(a)
+        group.capture()
+        await group.flush()
+        const failure = new Error('mutate failed')
+        expect(() =>
+            group.update(() => {
+                model.place(a, box(80))
+                throw failure
+            })
+        ).toThrow(failure)
+        // the discarded capture leaves this flush capture-less: the moved node
+        // appears at A without motion and is reported 'stale'
+        const run = group.flush()
+        expect(group.stats.tracks).toBe(0)
+        expectBox(model.rect(a), box(80))
+        const report = await run
+        expect(report.status).toBe('stale')
+        expect(report.snapped).toEqual([{ element: a, reason: 'stale' }])
+        expect(warnings.some((w) => w.includes('ANI_DEV_LAYOUT_STALE'))).toBe(
+            true
+        )
+        group.dispose()
+    })
+})

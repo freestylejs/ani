@@ -7,7 +7,7 @@ description: The owner primitive. Creates a timeline, group or any object with d
 
 ### Example
 
-```tsx
+```tsx smoke
 import * as a from "@freestylejs/ani-core";
 import { useAniRef, useTimeline } from "@freestylejs/ani-react";
 
@@ -29,9 +29,10 @@ const Box = () => {
 ### Lifecycle
 
 -   **One instance.** `factory` runs on the first render. Every later render returns the same object.
--   **Disposed on unmount.** `dispose()` is called once, which releases the clock subscription of a timeline.
--   **Deps.** When `deps` change, the old object is disposed and `factory` creates a new one. Without `deps` the object lives as long as the component.
--   **StrictMode.** React re-runs effects on the same instance in development. If the cleanup already disposed the object, `useTimeline` creates a fresh one and renders again with it, so the instance you hold is never a disposed one. Every instance that was created is disposed exactly once.
+-   **Disposed on unmount.** `dispose()` is called once, one microtask after the unmount, which releases the clock subscription of a timeline. `disposed` reads `true` afterwards.
+-   **Deps.** When `deps` change, the old object is disposed synchronously when the replacement commits, and `factory` creates the new one. Without `deps` the object lives as long as the component.
+-   **StrictMode.** React disconnects and reconnects effects synchronously in development. The deferred disposal is cancelled by that reconnect, so the object keeps its identity and is never disposed by the replay; an effect in the same component sees the same live instance. Every instance that was created is disposed exactly once.
+-   **Activity and Suspense.** A hide longer than one microtask (React 19 `<Activity>`, a Suspense re-hide) disposes the object; the reveal creates a new one from `factory`. This is correct but not identity-preserving: key effects on the object if they must follow it.
 -   **Server rendering.** `factory` runs, nothing is subscribed and nothing is disposed.
 
 ### API Reference

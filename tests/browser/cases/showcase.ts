@@ -12,6 +12,7 @@
 import { timing } from '@freestylejs/ani-core'
 import type { ManualClock } from '@freestylejs/ani-core/testing'
 import { createManualClock } from '@freestylejs/ani-core/testing'
+import { PointerTracker } from '@freestylejs/ani-gesture'
 import { layoutRuntime } from '@freestylejs/ani-layout'
 import { createElement as h, type ReactNode, useState } from 'react'
 import {
@@ -551,9 +552,10 @@ async function chainRun(
                     }),
                     velocity: moving ? velocityAt(current.track, t) : null,
                 },
-                // §4.3: from rest, the first frame after the flush shows
-                // elapsed 0; a moving key continues the last painted frame
-                start: moving ? frame : frame + 1,
+                // §4.5: a key from rest starts at the flush and a moving key
+                // continues the last painted frame; either way the first
+                // frame after the flush advances a full frame
+                start: frame,
             })
         }
         const before = snapshot(host)
@@ -955,15 +957,18 @@ function testPointerEvent(
     type: string,
     sample: TestPointerSample,
     pointerId: number,
-    coalesced: readonly TestPointerSample[] = []
+    coalesced: readonly TestPointerSample[] = [],
+    pointerType = 'mouse'
 ): PointerEvent {
     const event = new PointerEvent(type, {
         bubbles: true,
+        cancelable: true,
         clientX: sample.x ?? 20,
         clientY: sample.y,
         button: 0,
         buttons: type === 'pointerup' || type === 'pointercancel' ? 0 : 1,
         pointerId,
+        pointerType,
         isPrimary: pointerId === 1,
     })
     if (sample.time !== undefined) {
@@ -973,7 +978,13 @@ function testPointerEvent(
         Object.defineProperty(event, 'getCoalescedEvents', {
             value: () =>
                 coalesced.map((point) =>
-                    testPointerEvent('pointermove', point, pointerId)
+                    testPointerEvent(
+                        'pointermove',
+                        point,
+                        pointerId,
+                        [],
+                        pointerType
+                    )
                 ),
         })
     }
@@ -988,6 +999,7 @@ function pointer(
         readonly pointerId?: number
         readonly time?: number
         readonly coalesced?: readonly TestPointerSample[]
+        readonly pointerType?: 'mouse' | 'touch'
     } = {}
 ) {
     const sample: TestPointerSample =
@@ -997,8 +1009,41 @@ function pointer(
             type,
             sample,
             options.pointerId ?? 1,
-            options.coalesced ?? []
+            options.coalesced ?? [],
+            options.pointerType
         )
+    )
+}
+
+/**
+ * Records this page's gesture diagnostics (G-8.1) instead of printing them, so
+ * a case can assert the one it provokes. Every case runs in a page of its own,
+ * so the sink is never handed back.
+ */
+function gestureDiagnostics(): string[] {
+    const reported: string[] = []
+    PointerTracker.for(document).setDiagnostic((code, detail) =>
+        reported.push(
+            code === 'ANI_DEV_GESTURE_BROWSER_CANCEL'
+                ? `${code} ${String(detail.touchAction)}`
+                : code
+        )
+    )
+    return reported
+}
+
+declare const __ANI_DEV__: boolean
+
+/**
+ * A synthetic `pointercancel` stands in for the browser taking a touch that
+ * the row's `touch-action: none` reserves to script: a development build names
+ * it once (G-5.7, `ANI_DEV_GESTURE_BROWSER_CANCEL`), production reports none.
+ */
+function expectBrowserCancelReport(reported: readonly string[]): void {
+    expectEqual(
+        reported.join(', '),
+        __ANI_DEV__ ? 'ANI_DEV_GESTURE_BROWSER_CANCEL none' : '',
+        'the browser cancel is diagnosed (G-5.7)'
     )
 }
 
@@ -1059,13 +1104,18 @@ export async function DragGestureOwnership(): Promise<string> {
         await ctx.view.render(h(Harness))
         const row = q(ctx.view.host, '[data-drag-row="0"]')
         const captured = pointerCapture(row)
+        const reported = gestureDiagnostics()
         const home = pageBox(row)
         const y0 = home.y - scrollY + 10
-        pointer('pointerdown', y0, row, { time: 0 })
+        // a touch pointer: the browser cancel below is the touch case of G-5.7
+        const touch = { pointerType: 'touch' } as const
+        pointer('pointerdown', y0, row, { ...touch, time: 0 })
         await settleReact(
             () => q(row, '[data-drag-content]').style.transform !== 'none'
         )
-        expectEqual(captured(), 1, 'gesture captures its pointer')
+        // G-2.3: no pointer is captured before recognition; the Pan takes
+        // capture when it begins (past the touch slop, 4 px, G-4.1)
+        expectEqual(captured(), null, 'no capture before the Pan begins')
         expectEqual(
             row.style.transform,
             '',
@@ -1078,7 +1128,8 @@ export async function DragGestureOwnership(): Promise<string> {
         )
         const renderAtPress = renders
 
-        pointer('pointermove', y0 + 6, row, { time: 10 })
+        pointer('pointermove', y0 + 6, row, { ...touch, time: 10 })
+        expectEqual(captured(), 1, 'the Pan captures its pointer at began')
         ctx.mc.frame(16)
         expectAt(row, { ...home, y: home.y + 6 }, 'drive move', 0.01)
         expectEqual(row.style.transform, '', 'drag does not author transform')
@@ -1089,6 +1140,7 @@ export async function DragGestureOwnership(): Promise<string> {
         )
 
         pointer('pointermove', y0 + 30, row, {
+            ...touch,
             pointerId: 2,
             time: 12,
         })
@@ -1101,7 +1153,8 @@ export async function DragGestureOwnership(): Promise<string> {
         )
         expectEqual(order.join(), '0,1,2,3', 'second pointer does not reorder')
 
-        pointer('pointercancel', y0 + 6, row, { time: 20 })
+        pointer('pointercancel', y0 + 6, row, { ...touch, time: 20 })
+        expectBrowserCancelReport(reported)
         await framesUntilDone(
             ctx.mc,
             160,
@@ -1148,8 +1201,11 @@ export async function DragRejectedReorderRelease(): Promise<string> {
 
         // Only the final up crosses into slot 1. The authored order rejects it,
         // and the unpainted +30 px pointer coordinate must never become a hold
-        // frame or release origin. The bounded microtask fallback releases from
-        // the painted +24 px origin toward the latest accepted layout (slot 0).
+        // frame or release origin. The up event requests the reorder and then
+        // releases (commit, then release: §5.10), from the painted +24 px
+        // origin toward the latest accepted layout (slot 0). The renders that
+        // follow capture and flush after the release, so the harness's console
+        // gate also proves no ANI_DEV_DRIVE_RELEASE_ORDER.
         pointer('pointerup', y0 + 30, row, { time: 200 })
         expectAt(
             row,
@@ -1158,13 +1214,21 @@ export async function DragRejectedReorderRelease(): Promise<string> {
             0.01
         )
         await microtasks()
+        const status = q(ctx.view.host, '[data-drag-status]')
+        if (!status.textContent?.includes('position 1 of 4')) {
+            throw new Error(
+                'rejected drop must announce the accepted slot: ' +
+                    status.textContent
+            )
+        }
         const landing = physicalSpec(held, home, NATIVE_MOTION)
+        // the drawn hold's release continues the painted frame's time (§4.5)
         ctx.mc.frame(16)
-        expectAt(row, expectedBox(landing, 0), 'rejected release frame 0', TOL)
+        expectAt(row, expectedBox(landing, DT), 'rejected release frame 0', TOL)
         ctx.mc.frame(16)
         expectAt(
             row,
-            expectedBox(landing, DT),
+            expectedBox(landing, 2 * DT),
             'rejected reorder releases to accepted slot',
             TOL
         )
@@ -1215,25 +1279,36 @@ export async function DragVelocityAndRecatch(): Promise<string> {
             velocity: { x: 0, y: coalescedVelocity, w: 0, h: 0 },
         })
         ctx.mc.frame(16)
-        expectAt(row, expectedBox(flick, 0), 'flick release frame 0', TOL)
+        expectAt(row, expectedBox(flick, DT), 'flick release frame 0', TOL)
         ctx.mc.frame(16)
-        expectAt(row, expectedBox(flick, DT), 'coalesced flick velocity', TOL)
+        expectAt(
+            row,
+            expectedBox(flick, 2 * DT),
+            'coalesced flick velocity',
+            TOL
+        )
 
         // Catch the moving row. take() must freeze the measured current pose,
         // then a new direct offset is relative to that pose rather than A.
         const beforeCatch = pageBox(row)
         const catchY = beforeCatch.y - scrollY + 10
-        pointer('pointerdown', catchY, row, { time: 120 })
+        // The re-catch is a touch that moves 8 px: past the touch slop (4 px,
+        // G-4.1), and the translation is from the press, so the move is still
+        // direct (D-G18). Its browser cancel is the touch case of G-5.7.
+        const reported = gestureDiagnostics()
+        const touch = { pointerType: 'touch' } as const
+        pointer('pointerdown', catchY, row, { ...touch, time: 120 })
         expectAt(row, beforeCatch, 're-catch has no jump', 0.01)
-        pointer('pointermove', catchY + 4, row, { time: 130 })
+        pointer('pointermove', catchY + 8, row, { ...touch, time: 130 })
         ctx.mc.frame(16)
         expectAt(
             row,
-            { ...beforeCatch, y: beforeCatch.y + 4 },
+            { ...beforeCatch, y: beforeCatch.y + 8 },
             're-catch direct move',
             TOL
         )
-        pointer('pointercancel', catchY + 4, row, { time: 140 })
+        pointer('pointercancel', catchY + 8, row, { ...touch, time: 140 })
+        expectBrowserCancelReport(reported)
         await framesUntilDone(
             ctx.mc,
             180,
@@ -1244,10 +1319,11 @@ export async function DragVelocityAndRecatch(): Promise<string> {
         expectAt(row, home, 're-catch cancellation settles', 0.01)
 
         // Final pointerup is part of the velocity sample. The last move is
-        // only 5 px in 10 ms; the up reaches 20 px at 20 ms, so the expected
-        // release speed is 1000 px/s, not the 500 px/s move-only estimate.
+        // only 8 px in 10 ms (past the 6 px mouse slop, so the Pan has begun
+        // and painted it); the up reaches 20 px at 20 ms, so the expected
+        // release speed is 1000 px/s, not the 800 px/s move-only estimate.
         pointer('pointerdown', y0, row, { time: 200 })
-        pointer('pointermove', y0 + 5, row, { time: 210 })
+        pointer('pointermove', y0 + 8, row, { time: 210 })
         ctx.mc.frame(16)
         const finalSampleStart = pageBox(row)
         pointer('pointerup', y0 + 20, row, { time: 220 })
@@ -1266,14 +1342,14 @@ export async function DragVelocityAndRecatch(): Promise<string> {
         ctx.mc.frame(16)
         expectAt(
             row,
-            expectedBox(finalSampleTrack, 0),
+            expectedBox(finalSampleTrack, DT),
             'final-up release frame 0',
             TOL
         )
         ctx.mc.frame(16)
         expectAt(
             row,
-            expectedBox(finalSampleTrack, DT),
+            expectedBox(finalSampleTrack, 2 * DT),
             'final-up sample seeds velocity',
             TOL
         )
@@ -1304,7 +1380,7 @@ export async function DragVelocityAndRecatch(): Promise<string> {
         })
         ctx.mc.frame(16)
         ctx.mc.frame(16)
-        expectAt(row, expectedBox(zero, DT), 'zero-speed release', TOL)
+        expectAt(row, expectedBox(zero, 2 * DT), 'zero-speed release', TOL)
         await framesUntilDone(
             ctx.mc,
             180,
@@ -1368,15 +1444,24 @@ export async function DragLifecycle(): Promise<string> {
         )
         layoutRuntime.setMode('animate')
 
-        // A new take proves terminal input also cleared DragList's local state.
+        // A new take proves terminal input also cleared DragList's local state:
+        // the row is taken at the press and follows the move. The move passes
+        // the mouse slop (6 px, G-4.1), where the Pan begins and captures
+        // (G-2.3).
         pointer('pointerdown', y0, row, { time: 200 })
+        pointer('pointermove', y0 + 7, row, { time: 210 })
         expectEqual(
             captured(),
             1,
             'new take succeeds after invalidated terminal input'
         )
-        pointer('pointermove', y0 + 5, row, { time: 210 })
         ctx.mc.frame(16)
+        expectAt(
+            row,
+            { ...home, y: home.y + 7 },
+            'the new take follows the pointer',
+            0.01
+        )
 
         // If no further input arrives, unmount is the bounded local cleanup.
         layoutRuntime.setMode('snap')

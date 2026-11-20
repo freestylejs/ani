@@ -71,7 +71,7 @@ describe('loops represented once', () => {
         const spring = ani({
             to: { x: 100 },
             duration: 0.5,
-            timing: timing.dynamicSpring({ m: 1, k: 200, c: 30 }),
+            timing: timing.spring({ duration: 0.444288, bounce: -0.057191 }),
         })
         const clock = new ManualClock()
         const line = rafTimeline<X>(loop(spring, 6), { clock })

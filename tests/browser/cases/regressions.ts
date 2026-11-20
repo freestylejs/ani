@@ -29,6 +29,7 @@ import {
     settled,
     sleep,
 } from './layout_frames'
+import { springCurve } from './spring_curve'
 
 export const pageOptions = {}
 
@@ -372,7 +373,7 @@ export async function Jank(): Promise<string> {
         clock: mc.clock,
         motion: {
             duration: 0.6,
-            timing: timing.spring({ m: 1, k: 120, c: 18 }),
+            timing: springCurve(0.178),
         },
     })
     const e = document.createElement('div')
@@ -558,11 +559,12 @@ function checkOperation(
 }
 
 /**
- * The §4.4 development warning, printed once per scope: an author's inline
+ * The §4.4 development warning (`ANI_DEV_LAYOUT_STALE`, ARCHITECTURE §7.5),
+ * printed once per scope through the coded channel: an author's inline
  * write of an owned property mid-run leaves that node without a valid B.
  */
 const STALE_WARNING =
-    '[ani-layout] no valid measurement of what was presented (capture-less or aged flush), so participants that moved appear at their new layout without motion. Call capture() (or update()) in the task that changes the DOM.'
+    '[ANI_DEV_LAYOUT_STALE] no valid measurement of what was presented (capture-less or aged flush), so participants that moved appear at their new layout without motion. Call capture() (or update()) in the task that changes the DOM. https://ani.freestylejs.dev/docs/errors#ani_dev_layout_stale'
 
 /** Captures `console.warn` (the kit's `silenceWarnings` pattern). */
 function captureWarnings(): { readonly messages: string[]; restore(): void } {
@@ -638,7 +640,7 @@ export async function Fuzz(): Promise<string> {
                               timing: pick([
                                   timing.linear(),
                                   timing.easeOut(),
-                                  timing.spring({ m: 1, k: 170, c: 22 }),
+                                  springCurve(0.156),
                               ]),
                           },
                       }

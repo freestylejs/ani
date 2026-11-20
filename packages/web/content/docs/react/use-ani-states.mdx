@@ -7,7 +7,7 @@ description: A hook that owns a state machine, animates an element between its s
 
 ### Example
 
-```tsx
+```tsx smoke
 import * as a from "@freestylejs/ani-core";
 import { useAniStates } from "@freestylejs/ani-react";
 
@@ -37,7 +37,7 @@ const StateButton = () => {
 
 ### Lifecycle
 
--   **Owns its machine.** The hook creates it and **disposes it on unmount**, which stops any running timeline. In `StrictMode` the machine is re-created for the second mount.
+-   **Owns its machine.** The hook creates it and **disposes it on unmount**, which stops any running timeline. StrictMode's synchronous effect replay keeps the same machine (disposal is deferred one microtask and cancelled by the reconnect); a hide longer than a microtask disposes it and the reveal re-creates it.
 -   **Props are read once.** `states`, `initial`, `initialValue` and `clock` are read on the first render only, like the initial value of `useState`. To start from different props, remount with a `key`.
 -   **Rendering.** `state` is the machine's state and re-renders on transitions, also on transitions made directly on `machine`. Frames never render.
 -   **Stable `transitionTo`.** It keeps its identity across renders and returns the promise of the run (`'ended'`, `'interrupted'`, ...). An unknown state throws a `RangeError` and changes nothing. After unmount it resolves `'disposed'`.
@@ -58,7 +58,7 @@ Returns:
 | `style` | The initial inline style. |
 | `state` | The current state name. |
 | `transitionTo(name, config?)` | Switches state. |
-| `machine` | The core `StateController`. Stable for the life of the component, except that StrictMode re-creates it once in development. |
+| `machine` | The core `StateController`. One object for the life of the component; `machine.disposed` is `true` after unmount. |
 
 ### Related Components
 

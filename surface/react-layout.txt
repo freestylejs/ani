@@ -1,0 +1,14 @@
+function AnimatePresence(props: AnimatePresenceProps): ReactNode
+interface AnimatePresenceProps { children?: ReactNode; initial?: boolean; mode?: 'sync' | 'popLayout' | 'wait'; onExitComplete?: (key: string) => void; custom?: unknown; }
+function LayoutGroup(props: LayoutGroupProps): ReactNode
+interface LayoutGroupControl { update(fn: () => void): Promise<LayoutReport>; finish(): void; }
+type LayoutGroupProps = LayoutGroupOptionProps & { readonly engine?: LayoutGroupOptions['engine'] | undefined; readonly id?: string | undefined; readonly children?: ReactNode; };
+function useLayout<E extends HTMLElement = HTMLElement>(options?: UseLayoutOptions<E> | undefined): RefCallback<E>
+function useLayoutDrive(): LayoutDrive
+function useLayoutGroup(): LayoutGroupControl
+interface UseLayoutOptions<E extends HTMLElement> extends LayoutOptions { ref?: Ref<E>; }
+function useLayoutTrigger(): void
+function usePresence<G extends GroupableRecord, E extends HTMLElement = HTMLElement>(motion: PresenceMotion<G>, options?: PresenceOptions | undefined): UsePresenceResult<E>
+function usePresenceControl(options?: { maxExit?: number | undefined; } | undefined): { isPresent: boolean; safeToRemove: () => void; }
+interface UsePresenceResult<E extends HTMLElement> { ref: RefCallback<E>; style: CSSProperties | undefined; isPresent: boolean; custom: unknown; }
+reached type LayoutGroupOptionProps = { readonly [K in Exclude<keyof LayoutGroupOptions, 'engine'>]?: LayoutGroupOptions[K] | undefined; };

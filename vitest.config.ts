@@ -14,6 +14,16 @@ export default defineConfig({
     plugins: [tsconfigPaths()],
     test: {
         root: 'packages',
+        // Hang detectors, never a performance judgment: a loaded machine makes
+        // a test slower, not wrong. Compute-bound property tests size their work
+        // with ANI_PROPERTY_RUNS instead of a per-test timeout, and nothing is
+        // retried.
+        testTimeout: 60_000,
+        hookTimeout: 30_000,
+        retry: 0,
+        // Solid's hyperscript (`solid-js/h`, used by the docs runtime of the Solid examples) imports
+        // `solid-js/web`: processed here, it takes the browser build the aliases name, not the server one
+        server: { deps: { inline: [/solid-js/] } },
         coverage: {
             provider: 'v8',
             reporter: ['html', 'text', 'json-summary'],
@@ -45,6 +55,7 @@ export default defineConfig({
                 functions: 90,
                 lines: 92,
                 'core/src/**': packageFloor,
+                'gesture/src/**': packageFloor,
                 'react/src/**': {
                     statements: 85,
                     branches: 70,
@@ -74,11 +85,51 @@ export default defineConfig({
         alias: {
             // Binding tests run against core *source*, so they never depend on a
             // stale/missing git-ignored `core/dist` (no build-order coupling).
+            '@freestylejs/ani-core/adapter': fileURLToPath(
+                new URL('./packages/core/src/adapter.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-core/testing': fileURLToPath(
+                new URL('./packages/core/src/testing/index.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-core/values': fileURLToPath(
+                new URL('./packages/core/src/values/index.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-vue': fileURLToPath(
+                new URL('./packages/vue/src/index.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-svelte': fileURLToPath(
+                new URL('./packages/svelte/src/index.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-codemod': fileURLToPath(
+                new URL('./packages/codemod/src/index.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-solid': fileURLToPath(
+                new URL('./packages/solid/src/index.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-react/layout': fileURLToPath(
+                new URL('./packages/react/src/layout/index.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-layout/adapter': fileURLToPath(
+                new URL('./packages/layout/src/adapter.ts', import.meta.url)
+            ),
             '@freestylejs/ani-core': fileURLToPath(
                 new URL('./packages/core/src/index.ts', import.meta.url)
             ),
             '@freestylejs/ani-layout': fileURLToPath(
                 new URL('./packages/layout/src/index.ts', import.meta.url)
+            ),
+            // the more specific alias first: a string alias matches by prefix
+            '@freestylejs/ani-gesture/testing': fileURLToPath(
+                new URL('./packages/gesture/src/testing/index.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-gesture': fileURLToPath(
+                new URL('./packages/gesture/src/index.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-react/gesture': fileURLToPath(
+                new URL('./packages/react/src/gesture/index.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-react': fileURLToPath(
+                new URL('./packages/react/src/index.ts', import.meta.url)
             ),
             react: fileURLToPath(new URL('./node_modules/react', import.meta.url)),
             'react/jsx-runtime': fileURLToPath(
@@ -90,14 +141,18 @@ export default defineConfig({
                     import.meta.url
                 )
             ),
-            'solid-js': fileURLToPath(
-                new URL('./node_modules/solid-js/dist/solid.js', import.meta.url)
+            // the more specific aliases first: a string alias matches by prefix
+            'solid-js/h': fileURLToPath(
+                new URL('./node_modules/solid-js/h/dist/h.js', import.meta.url)
             ),
             'solid-js/web': fileURLToPath(
                 new URL(
                     './node_modules/solid-js/web/dist/web.js',
                     import.meta.url
                 )
+            ),
+            'solid-js': fileURLToPath(
+                new URL('./node_modules/solid-js/dist/solid.js', import.meta.url)
             ),
         },
     },

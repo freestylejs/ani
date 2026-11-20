@@ -7,7 +7,7 @@ This composable is a Vue wrapper around the core `createStates` function. It is 
 
 ### Example
 
-```vue
+```vue smoke
 <script setup>
 import * as a from "@freestylejs/ani-core";
 import { useAniStates } from "@freestylejs/ani-vue";

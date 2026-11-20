@@ -1,11 +1,11 @@
 import {
     type AnimationStateShape,
     createStates,
-    createStyleSheet,
     type Resolver,
     type StateController,
     type StateProps,
 } from '@freestylejs/ani-core'
+import { createStyleSheet } from '@freestylejs/ani-core/adapter'
 import {
     type ComputedRef,
     computed,

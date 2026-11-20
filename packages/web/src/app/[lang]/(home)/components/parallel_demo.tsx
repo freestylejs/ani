@@ -56,14 +56,24 @@ export const ParallelDemo = ({
                             a.ani({ to: { scale: 1.5 }, duration: 0.5 }),
                             a.ani({ to: { scale: 1 }, duration: 0.5 }),
                         ],
-                        { timing: a.timing.spring({ m: 1, k: 200, c: 15 }) }
+                        {
+                            timing: a.timing.spring({
+                                duration: 0.2412,
+                                bounce: 0.4697,
+                            }),
+                        }
                     ),
                     a.sequence(
                         [
                             a.ani({ to: { rotate: 180 }, duration: 0.5 }),
                             a.ani({ to: { rotate: 360 }, duration: 0.5 }),
                         ],
-                        { timing: a.timing.spring({ m: 1, k: 200, c: 15 }) }
+                        {
+                            timing: a.timing.spring({
+                                duration: 0.2412,
+                                bounce: 0.4697,
+                            }),
+                        }
                     ),
                     a.sequence(
                         [
@@ -76,7 +86,12 @@ export const ParallelDemo = ({
                                 duration: 0.5,
                             }),
                         ],
-                        { timing: a.timing.spring({ m: 1, k: 250, c: 15 }) }
+                        {
+                            timing: a.timing.spring({
+                                duration: 0.2157,
+                                bounce: 0.5257,
+                            }),
+                        }
                     ),
                     a.sequence(
                         [
@@ -86,7 +101,12 @@ export const ParallelDemo = ({
                             }),
                             a.ani({ to: { skewX: 0 }, duration: 1 }),
                         ],
-                        { timing: a.timing.spring({ m: 1, k: 250, c: 25 }) }
+                        {
+                            timing: a.timing.spring({
+                                duration: 0.7191,
+                                bounce: 0.2094,
+                            }),
+                        }
                     ),
                     a.sequence(
                         [
@@ -96,7 +116,12 @@ export const ParallelDemo = ({
                             }),
                             a.ani({ to: { translateX: +50 }, duration: 1 }),
                         ],
-                        { timing: a.timing.spring({ m: 1, k: 250, c: 25 }) }
+                        {
+                            timing: a.timing.spring({
+                                duration: 0.7191,
+                                bounce: 0.2094,
+                            }),
+                        }
                     ),
                 ])
             )
@@ -189,14 +214,14 @@ const ParallelDemo = ({
                             a.ani({ to: { scale: 1.5 }, duration: 0.5 }),
                             a.ani({ to: { scale: 1 }, duration: 0.5 }),
                         ],
-                        { timing: a.timing.spring({ m: 1, k: 200, c: 15 }) }
+                        { timing: a.timing.spring({ duration: 0.2412, bounce: 0.4697 }) }
                     ),
                     a.sequence(
                         [
                             a.ani({ to: { rotate: 180 }, duration: 0.5 }),
                             a.ani({ to: { rotate: 360 }, duration: 0.5 }),
                         ],
-                        { timing: a.timing.spring({ m: 1, k: 200, c: 15 }) }
+                        { timing: a.timing.spring({ duration: 0.2412, bounce: 0.4697 }) }
                     ),
                     a.sequence(
                         [
@@ -209,7 +234,7 @@ const ParallelDemo = ({
                                 duration: 0.5,
                             }),
                         ],
-                        { timing: a.timing.spring({ m: 1, k: 250, c: 15 }) }
+                        { timing: a.timing.spring({ duration: 0.2157, bounce: 0.5257 }) }
                     ),
                     a.sequence(
                         [
@@ -219,7 +244,7 @@ const ParallelDemo = ({
                             }),
                             a.ani({ to: { skewX: 0 }, duration: 1 }),
                         ],
-                        { timing: a.timing.spring({ m: 1, k: 250, c: 25 }) }
+                        { timing: a.timing.spring({ duration: 0.7191, bounce: 0.2094 }) }
                     ),
                     a.sequence(
                         [
@@ -229,7 +254,7 @@ const ParallelDemo = ({
                             }),
                             a.ani({ to: { translateX: +50 }, duration: 1 }),
                         ],
-                        { timing: a.timing.spring({ m: 1, k: 250, c: 25 }) }
+                        { timing: a.timing.spring({ duration: 0.7191, bounce: 0.2094 }) }
                     ),
                 ])
             )

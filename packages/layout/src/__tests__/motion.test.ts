@@ -1,5 +1,6 @@
 import { isAniError, TimingFunction, timing } from '@freestylejs/ani-core'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { reducedLayoutMotion } from '../feature'
 import {
     clampMotion,
     curveOf,
@@ -15,6 +16,7 @@ import {
     validateMotionLayers,
     validateReducedMotion,
 } from '../motion'
+import { stretchedSpring } from './stretched_spring'
 
 /** e(τ) = √τ: an infinite initial slope no momentum term can cancel. */
 class SqrtTiming extends TimingFunction {
@@ -42,6 +44,8 @@ describe('motion: validation throws ANI_INVALID_OPTIONS synchronously', () => {
         ['empty layoutId', { layoutId: '' }],
         ['anchor outside 0..1', { layoutAnchor: { x: 1.2, y: 0 } }],
         ['anchor missing y', { layoutAnchor: { x: 0.5 } }],
+        ['motion that is not an object (§5.1, README Options)', { motion: 5 }],
+        ['layoutAnchor that is not an object (§5.6)', { layoutAnchor: 5 }],
         ['non-boolean crossfade', { layoutCrossfade: 'yes' }],
         ['non-boolean radius', { radius: 1 }],
         ['unknown option', { layoutRoot: true }],
@@ -53,10 +57,10 @@ describe('motion: validation throws ANI_INVALID_OPTIONS synchronously', () => {
         ],
         ['not a timing', { motion: { timing: 'ease' } }],
         [
-            'stateful timing',
+            'stateful timing (the physical timing.spring is type: spring)',
             {
                 motion: {
-                    timing: timing.dynamicSpring({ m: 1, k: 100, c: 10 }),
+                    timing: timing.spring({ duration: 0.6, bounce: 0.3 }),
                 },
             },
         ],
@@ -99,7 +103,7 @@ describe('motion: validation throws ANI_INVALID_OPTIONS synchronously', () => {
                     motion: {
                         duration: 0,
                         delay: 0.1,
-                        timing: timing.spring({ m: 1, k: 100, c: 10 }),
+                        timing: stretchedSpring({ m: 1, k: 100, c: 10 }),
                     },
                 })
             )
@@ -120,6 +124,56 @@ describe('motion: validation throws ANI_INVALID_OPTIONS synchronously', () => {
         expect(code(() => validateReducedMotion('skip'))).toBe(
             'ANI_INVALID_OPTIONS'
         )
+    })
+})
+
+// errors.mdx: a wrong type is a TypeError, a number out of range a RangeError
+// (the rule of core's numericError, here `invalidNumber`)
+describe('motion: numeric options follow the error-class rule', () => {
+    function kind(fn: () => unknown): string | null {
+        try {
+            fn()
+            return null
+        } catch (error) {
+            return `${(error as Error).constructor.name} ${isAniError(error) ? error.code : ''}`
+        }
+    }
+    const T = 'TypeError ANI_INVALID_OPTIONS'
+    const R = 'RangeError ANI_INVALID_OPTIONS'
+
+    it.each([
+        ['duration -1', { motion: { duration: -1 } }, R],
+        ['duration NaN', { motion: { duration: Number.NaN } }, R],
+        ["duration '1'", { motion: { duration: '1' } }, T],
+        ['delay Infinity', { motion: { delay: Number.POSITIVE_INFINITY } }, R],
+        ["delay '0.1'", { motion: { delay: '0.1' } }, T],
+        ['bounce 1', { motion: { type: 'spring', bounce: 1 } }, R],
+        ['bounce NaN', { motion: { type: 'spring', bounce: Number.NaN } }, R],
+        ["bounce '0.2'", { motion: { type: 'spring', bounce: '0.2' } }, T],
+        ['anchor x 1.2', { layoutAnchor: { x: 1.2, y: 0 } }, R],
+        ['anchor y NaN', { layoutAnchor: { x: 0, y: Number.NaN } }, R],
+        ["anchor x '0.5'", { layoutAnchor: { x: '0.5', y: 0 } }, T],
+        ['anchor missing y', { layoutAnchor: { x: 0.5 } }, T],
+    ])('%s', (_, value, expected) => {
+        expect(kind(() => validateLayoutOptions(value))).toBe(expected)
+    })
+
+    it.each([
+        ['maxDuration 0', { maxDuration: 0 }, R],
+        ['maxDuration -1', { maxDuration: -1 }, R],
+        ['maxDuration Infinity', { maxDuration: Number.POSITIVE_INFINITY }, R],
+        ["maxDuration '0.2'", { maxDuration: '0.2' }, T],
+        ['maxDuration missing', {}, T],
+        ["policy 'skip'", 'skip', T],
+        ['policy 5', 5, T],
+    ])('reducedMotion %s', (_, policy, expected) => {
+        expect(kind(() => validateReducedMotion(policy))).toBe(expected)
+    })
+
+    it('allowZero still accepts maxDuration 0', () => {
+        expect(validateReducedMotion({ maxDuration: 0 }, true)).toEqual({
+            maxDuration: 0,
+        })
     })
 })
 
@@ -208,7 +262,7 @@ describe('motion: track option equality (J-016)', () => {
         for (const other of [
             timing.easeIn(),
             timing.linear(),
-            timing.spring({ m: 1, k: 170, c: 26 }),
+            stretchedSpring({ m: 1, k: 170, c: 26 }),
         ]) {
             expect(sameTrackOptions({}, { motion: { timing: other } })).toBe(
                 false
@@ -217,8 +271,12 @@ describe('motion: track option equality (J-016)', () => {
     })
 
     it('compares timing parameters independently of key order', () => {
-        const a = { motion: { timing: timing.spring({ m: 1, k: 200, c: 20 }) } }
-        const b = { motion: { timing: timing.spring({ c: 20, k: 200, m: 1 }) } }
+        const a = {
+            motion: { timing: stretchedSpring({ m: 1, k: 200, c: 20 }) },
+        }
+        const b = {
+            motion: { timing: stretchedSpring({ c: 20, k: 200, m: 1 }) },
+        }
         expect(sameTrackOptions(a, b)).toBe(true)
         const bezier = (x: number) =>
             timing.bezier({ p2: { x, y: 0 }, p3: { y: 1, x: 0.58 } })
@@ -234,7 +292,7 @@ describe('motion: track option equality (J-016)', () => {
         for (const b of [
             { motion: { duration: 0.9 } },
             { motion: { delay: 0.1 } },
-            { motion: { timing: timing.spring({ m: 1, k: 200, c: 21 }) } },
+            { motion: { timing: stretchedSpring({ m: 1, k: 200, c: 21 }) } },
             { motion: { timing: timing.easeOut() } },
             { layout: 'position' as const },
             { layoutAnchor: { x: 0, y: 0 } },
@@ -250,7 +308,7 @@ describe('motion: curves', () => {
         for (const fn of [
             timing.linear(),
             timing.easeInOut(),
-            timing.spring({ m: 1, k: 50, c: 3 }),
+            stretchedSpring({ m: 1, k: 50, c: 3 }),
         ]) {
             const curve = curveOf(fn)
             expect(curve.value(0)).toBe(0)
@@ -263,7 +321,7 @@ describe('motion: curves', () => {
     it('a spring starts at rest; linear has slope 1', () => {
         expect(curveOf(timing.linear()).slope0).toBeCloseTo(1, 6)
         expect(
-            Math.abs(curveOf(timing.spring({ m: 1, k: 200, c: 20 })).slope0)
+            Math.abs(curveOf(stretchedSpring({ m: 1, k: 200, c: 20 })).slope0)
         ).toBeLessThan(0.05)
     })
 
@@ -447,5 +505,40 @@ describe('motion: the discriminated union (§5.1, L-SPRING-3)', () => {
     it('reduced motion { maxDuration } on a spring is applied per track at plan time', () => {
         const s = resolveMotion([{ type: 'spring', duration: 2 }])
         expect(clampMotion(s, 0.4)).toEqual({ ...s, maxDuration: 0.4 })
+    })
+})
+
+describe("reduced motion policy 'ignore' (§9.4, README Reduced motion: 'ignore' plays in full)", () => {
+    it("is 'none' whatever the clock or the media query says; 'jump' skips and { maxDuration } clamps when reduced", () => {
+        vi.stubGlobal('matchMedia', () => ({ matches: true }))
+        try {
+            expect(reducedLayoutMotion({ reducedMotion: true }, 'ignore')).toBe(
+                'none'
+            )
+            expect(reducedLayoutMotion(undefined, 'ignore')).toBe('none')
+            expect(reducedLayoutMotion({ reducedMotion: true }, 'jump')).toBe(
+                'skip'
+            )
+            expect(
+                reducedLayoutMotion(
+                    { reducedMotion: true },
+                    { maxDuration: 0.1 }
+                )
+            ).toBe('clamp')
+            // the media query alone reduces when the clock does not say so
+            expect(reducedLayoutMotion({ reducedMotion: false }, 'jump')).toBe(
+                'skip'
+            )
+        } finally {
+            vi.unstubAllGlobals()
+        }
+        vi.stubGlobal('matchMedia', () => ({ matches: false }))
+        try {
+            expect(reducedLayoutMotion({ reducedMotion: false }, 'jump')).toBe(
+                'none'
+            )
+        } finally {
+            vi.unstubAllGlobals()
+        }
     })
 })

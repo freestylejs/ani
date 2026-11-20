@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { RunResult } from '~/ani/core'
+import { createTimelineController } from '../../adapter'
 import * as a from '../../index'
 import {
     createClock,
-    createTimelineController,
     isRafTimeline,
     type RafTimeline,
     type RafTimelineConfig,
@@ -321,7 +321,7 @@ describe('MIG1: RafAniTimeline V2 surface', () => {
         const probe = track(t.play(cfg))
         frames(2, 100)
 
-        expect(() => t.play({ from: { x: Number.NaN } })).toThrow(TypeError)
+        expect(() => t.play({ from: { x: Number.NaN } })).toThrow(RangeError)
         expect(() => t.play({ ...config(), delay: -1 })).toThrow(RangeError)
         await flush()
         expect(probe.results).toEqual([])
@@ -340,7 +340,7 @@ describe('MIG1: RafAniTimeline V2 surface', () => {
         let returned: unknown = 'untouched'
         expect(() => {
             returned = t.play({ from: { x: Number.NaN } })
-        }).toThrow(TypeError)
+        }).toThrow(RangeError)
         expect(returned).toBe('untouched')
         expect(t.status).toBe('IDLE')
         expect(t.config).toBeNull()

@@ -1,8 +1,8 @@
-import { createAniError, DEV } from '@freestylejs/ani-core'
+import { createAniError } from '@freestylejs/ani-core/adapter'
 import type { LayoutDrive, LayoutDriveHandle } from '@freestylejs/ani-layout'
 import { useMemo } from 'react'
-
 import { hasDOM, ownerOf } from './context'
+import { DEV } from './env'
 
 /**
  * The layout side of a gesture (§5.10): a dispatcher that routes `take(el)`
@@ -10,10 +10,11 @@ import { hasDOM, ownerOf } from './context'
  * `LayoutGroup` when it owns the element, otherwise the implicit root of its
  * document. It never owns DOM or a scope itself.
  *
- * The gesture layer owns pointer capture, `pointerId`, `touch-action`,
- * velocity estimation, keyboard operation and announcements; it hands layout
- * only view-space offsets and the release velocity, and maps `pointercancel`
- * and `lostpointercapture` to `cancel()`.
+ * The gesture (`@freestylejs/ani-gesture`) owns pointer capture, `pointerId`,
+ * velocity estimation and cancel reasons, and offers a keyboard hook; the
+ * component owns `touch-action`, key bindings and announcements, and hands
+ * layout only view-space offsets and the release velocity (`take`, `move`,
+ * `release`, `cancel()`).
  */
 export function useLayoutDrive(): LayoutDrive {
     return useMemo<LayoutDrive>(

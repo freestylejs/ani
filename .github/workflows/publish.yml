@@ -24,13 +24,34 @@ jobs:
       contents: read
       id-token: write
     steps:
+      # full history: the size ratchet reads bench/size/budget.json at the base commit
       - uses: actions/checkout@v4
         name: Checkout
+        with:
+          fetch-depth: 0
+
+      # The accepted size budgets are the ones the published commit was built on
+      # (decision O4, bench/size/README.md): its merge base with main, or, when it
+      # is on main, its first parent. Never HEAD itself, and never a release tag:
+      # `changeset version` consumes the changesets whose approval lines justify a
+      # raised budget. A base that cannot be read fails the size gate.
+      - name: Size baseline
+        run: |
+          base="$(git merge-base origin/main HEAD)"
+          if [ "$base" = "$(git rev-parse HEAD)" ]; then
+            base="$(git rev-parse HEAD^1)"
+          fi
+          echo "ANI_SIZE_BASE=$base" >> "$GITHUB_ENV"
 
       - uses: pnpm/action-setup@v4
         name: Setup PNPM
         with:
           run_install: false
+
+      # the packed-artifact gate (`pnpm test:artifacts`, inside `test:ci`) runs on the current Node and on
+      # the floor `engines.node` declares: the floor binary comes first, the current Node is set up after it
+      - uses: ./.github/actions/node-floor
+        name: Setup the oldest supported Node
 
       - uses: actions/setup-node@v4
         name: Setup Node.js

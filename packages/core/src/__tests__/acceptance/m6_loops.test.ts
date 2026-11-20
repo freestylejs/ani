@@ -442,13 +442,14 @@ describe('M6: unreachable and parallel with an infinite loop', () => {
 })
 
 describe('M6: count validation', () => {
-    it('A5: invalid counts throw RangeError', () => {
-        for (const bad of [-1, 1.5, Number.NaN, -Infinity, '3']) {
+    it('A5: invalid counts throw RangeError, wrong-typed ones TypeError', () => {
+        for (const bad of [-1, 1.5, Number.NaN, -Infinity]) {
             const make = () => a.loop(zigzag(), bad as never)
             expect(make, String(bad)).toThrow(RangeError)
         }
-        expect(() => a.loop(zigzag(), undefined as never)).toThrow(RangeError)
-        expect(() => a.loop(zigzag(), null as never)).toThrow(RangeError)
+        expect(() => a.loop(zigzag(), '3' as never)).toThrow(TypeError)
+        expect(() => a.loop(zigzag(), undefined as never)).toThrow(TypeError)
+        expect(() => a.loop(zigzag(), null as never)).toThrow(TypeError)
         expect(() => a.loop(zigzag(), 2.0000001)).toThrow(RangeError)
     })
 
@@ -687,12 +688,18 @@ describe('M6: dynamic springs in a periodic loop', () => {
             a.ani({
                 to: { x: 100 },
                 duration: 1,
-                timing: a.timing.dynamicSpring({ m: 1, k: 120, c: 6 }),
+                timing: a.timing.spring({
+                    duration: 0.573574,
+                    bounce: 0.726139,
+                }),
             }),
             a.ani({
                 to: { x: 0 },
                 duration: 1,
-                timing: a.timing.dynamicSpring({ m: 1, k: 80, c: 4 }),
+                timing: a.timing.spring({
+                    duration: 0.702481,
+                    bounce: 0.776393,
+                }),
             }),
         ]) as AnimationNode<X>
 

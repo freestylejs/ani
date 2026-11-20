@@ -1,8 +1,12 @@
 'use client'
 
-import type { Clock } from '@freestylejs/ani-core'
+import { type Clock, defaultClock } from '@freestylejs/ani-core'
+import { finiteClamp } from '@freestylejs/ani-gesture'
 import { type SVGProps, useEffect, useLayoutEffect, useRef } from 'react'
-import { finiteClamp } from './interaction_math'
+
+/** A bed's clock: the one it was given, else Ani's shared default. */
+export const clockOf = (clock: Clock | undefined): Clock =>
+    clock ?? defaultClock
 
 export interface IosMotionProps {
     readonly clock?: Clock | undefined
@@ -98,12 +102,31 @@ export function ActionIcon({
     )
 }
 
+/**
+ * The last input decides whether a control's focus is drawn: none after a
+ * touch or a click that focused it (iOS draws none), the ring after a key or
+ * a focus moved in by Tab. Spread on the focusable control; written on the
+ * element, never rendered, and forgotten when the focus leaves.
+ */
+export const DRAWN_FOCUS = {
+    onPointerDownCapture(event: { readonly currentTarget: HTMLElement }) {
+        event.currentTarget.dataset.input = 'pointer'
+    },
+    onKeyDownCapture(event: { readonly currentTarget: HTMLElement }) {
+        event.currentTarget.dataset.input = 'keyboard'
+    },
+    onBlur(event: { readonly currentTarget: HTMLElement }) {
+        delete event.currentTarget.dataset.input
+    },
+} as const
+
 /** Scoped rules only: a component never changes a host app's body/cursor/theme. */
 export const BASE_CSS = `
 .ani-ios{font-family:var(--ani-ios-font,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);box-sizing:border-box;-webkit-font-smoothing:antialiased;position:relative;isolation:isolate}
 .ani-ios *, .ani-ios *::before, .ani-ios *::after{box-sizing:border-box}
 .ani-ios button{font:inherit;-webkit-tap-highlight-color:transparent}
 .ani-ios button:focus-visible,.ani-ios [role="slider"]:focus-visible{outline:3px solid #2388ff;outline-offset:5px}
+.ani-ios [data-input="pointer"]:focus-visible,.ani-ios[data-input="pointer"]:focus-visible{outline:none;box-shadow:none}
 .ani-ios button:disabled{cursor:default;opacity:.45}
 .ani-ios .ani-ios-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 `

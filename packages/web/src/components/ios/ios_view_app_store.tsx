@@ -7,6 +7,7 @@ import {
 } from '@freestylejs/ani-layout'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { STORE } from './store/store_geometry'
 import {
     type IosAppStoreProps,
     type IosStoreItem,
@@ -19,6 +20,13 @@ import {
 } from './store_shared'
 import { storeViewProfile } from './view_profile'
 
+const STORE_RADIUS = STORE.radius
+
+/**
+ * A card or the open article: one side of the shared pair. `sharedId` is
+ * null for the grid card under the open article (it is hidden, and the
+ * article holds the name: a name is on one element at a time).
+ */
 function SnapshotCard({
     item,
     detailed,
@@ -28,7 +36,7 @@ function SnapshotCard({
 }: {
     item: IosStoreItem
     detailed: boolean
-    sharedId: string
+    sharedId: string | null
     onOpen: () => void
     onClose: () => void
 }) {
@@ -36,16 +44,15 @@ function SnapshotCard({
     const ref = useCallback(
         (element: HTMLElement | null) => {
             unregister.current?.()
-            unregister.current = element
-                ? shareElement(element, sharedId)
-                : null
+            unregister.current =
+                element && sharedId ? shareElement(element, sharedId) : null
         },
         [sharedId]
     )
     const body = (
         <>
             <StoreContents item={item} detailed={detailed} />
-            {detailed && <StoreClose onClose={onClose} />}
+            {detailed && <StoreClose onClose={onClose} visible={true} />}
         </>
     )
     return detailed ? (
@@ -66,6 +73,7 @@ function SnapshotCard({
             data-store-card={item.id}
             data-view-card=""
             data-dark-text={!!item.darkText}
+            style={sharedId ? undefined : { visibility: 'hidden' }}
             onClick={onOpen}
         >
             {body}
@@ -73,7 +81,13 @@ function SnapshotCard({
     )
 }
 
-/** Ani owns the native transition lifecycle/names; scoped CSS owns authored snapshot timing. */
+/**
+ * Ani owns the native transition lifecycle and names; scoped CSS owns the
+ * authored snapshot timing. The feed stays mounted under the open article
+ * (inert, its scroll kept): only the card and the scrim are captured on
+ * their own, the card group clipped to its rounded frame, the scrim on its
+ * own timing; the root snapshot does not change.
+ */
 export function IosViewAppStore(props: IosAppStoreProps) {
     const selection = useStoreSelection(props)
     const latest = useRef(selection)
@@ -127,11 +141,23 @@ export function IosViewAppStore(props: IosAppStoreProps) {
             }
         )
     }
+    const scrimName = `${selection.id}-scrim`
+    // The scrim is under the card in every frame (a group only in the new
+    // state would otherwise be appended above it). The pair: the side that
+    // leaves draws over the side that arrives and
+    // fades out early; the arriving side is opaque throughout, so no frame
+    // draws the card translucent. Both are top-aligned at the frame's width
+    // (the UA default) and clipped to the rounded frame.
     const css = `
 [data-view-instance="${selection.id}"] [data-view-card]{view-transition-class:${transitionClass}}
-::view-transition-group(.${transitionClass}){animation-duration:${profile.durationMs}ms;animation-timing-function:${profile.easing}}
-::view-transition-image-pair(.${transitionClass}){mix-blend-mode:normal}
-::view-transition-old(.${transitionClass}),::view-transition-new(.${transitionClass}){animation-duration:inherit;animation-timing-function:inherit;mix-blend-mode:normal}
+[data-view-instance="${selection.id}"] [data-store-scrim]{view-transition-name:${scrimName}}
+::view-transition-group(.${transitionClass}){z-index:2;animation-duration:${profile.durationMs}ms;animation-timing-function:${profile.easing};overflow:clip;border-radius:${STORE_RADIUS}px}
+::view-transition-image-pair(.${transitionClass}){mix-blend-mode:normal;isolation:auto}
+::view-transition-new(.${transitionClass}){animation:none;mix-blend-mode:normal}
+::view-transition-old(.${transitionClass}){z-index:1;mix-blend-mode:normal;animation:ani-store-view-out ${Math.round(profile.durationMs * profile.handoff)}ms ease-out both}
+::view-transition-group(${scrimName}){z-index:1;animation-duration:${profile.scrimMs}ms}
+::view-transition-old(${scrimName}),::view-transition-new(${scrimName}){animation-duration:${profile.scrimMs}ms;animation-timing-function:ease-out;mix-blend-mode:normal}
+@keyframes ani-store-view-out{from{opacity:1}to{opacity:0}}
 `
     return (
         <>
@@ -144,7 +170,28 @@ export function IosViewAppStore(props: IosAppStoreProps) {
                 data-engine="view-transition"
                 data-transition-result={result}
             >
-                {selection.item ? (
+                <StoreHeader
+                    heading={props.heading}
+                    avatarSrc={props.avatarSrc}
+                />
+                <ul className="ani-ios-store-grid" inert={!!selection.item}>
+                    {selection.items.map((item) => (
+                        <li key={item.id} className="ani-ios-store-slot">
+                            <SnapshotCard
+                                item={item}
+                                detailed={false}
+                                sharedId={
+                                    item.id === selection.item?.id
+                                        ? null
+                                        : `${selection.id}-${item.id}`
+                                }
+                                onOpen={() => change(item.id)}
+                                onClose={() => change(null)}
+                            />
+                        </li>
+                    ))}
+                </ul>
+                {selection.item && (
                     <StoreModal
                         title={selection.item.title}
                         onClose={() => change(null)}
@@ -158,29 +205,6 @@ export function IosViewAppStore(props: IosAppStoreProps) {
                             onClose={() => change(null)}
                         />
                     </StoreModal>
-                ) : (
-                    <>
-                        <StoreHeader
-                            heading={props.heading}
-                            avatarSrc={props.avatarSrc}
-                        />
-                        <ul className="ani-ios-store-grid">
-                            {selection.items.map((item) => (
-                                <li
-                                    key={item.id}
-                                    className="ani-ios-store-slot"
-                                >
-                                    <SnapshotCard
-                                        item={item}
-                                        detailed={false}
-                                        sharedId={`${selection.id}-${item.id}`}
-                                        onOpen={() => change(item.id)}
-                                        onClose={() => change(null)}
-                                    />
-                                </li>
-                            ))}
-                        </ul>
-                    </>
                 )}
             </div>
         </>

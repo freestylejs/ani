@@ -3,6 +3,7 @@
 import * as a from '@freestylejs/ani-core'
 import type {
     LayoutGroup as CoreLayoutGroup,
+    LayoutDriveState,
     LayoutGroupOptions,
     LayoutOptions,
     LayoutReport,
@@ -26,6 +27,7 @@ import {
     useLayout,
     useLayoutDrive,
     useLayoutGroup,
+    useLayoutTrigger,
     usePresence,
 } from '..'
 import { createLayoutScope, rootScope } from '../context'
@@ -43,6 +45,8 @@ const recorder = vi.hoisted(() => ({
     fakes: [] as Fake[],
     onCapture: null as (() => void) | null,
     onFlush: null as (() => void) | null,
+    /** A take returns a live `'held'` handle instead of an invalidated one. */
+    liveTake: false,
 }))
 
 vi.mock('@freestylejs/ani-layout', async (original) => {
@@ -101,6 +105,26 @@ vi.mock('@freestylejs/ani-layout', async (original) => {
                         })
                         throw error
                     }
+                    if (recorder.liveTake) {
+                        let state: LayoutDriveState = 'held'
+                        return {
+                            get state() {
+                                return state
+                            },
+                            velocity: { x: 0, y: 0 },
+                            move() {
+                                return
+                            },
+                            release() {
+                                state = 'released'
+                                return Promise.resolve('ended' as const)
+                            },
+                            cancel() {
+                                state = 'cancelled'
+                                return Promise.resolve('ended' as const)
+                            },
+                        }
+                    }
                     return {
                         state: 'invalidated',
                         velocity: { x: 0, y: 0 },
@@ -108,16 +132,19 @@ vi.mock('@freestylejs/ani-layout', async (original) => {
                             return
                         },
                         release() {
-                            return
+                            return Promise.resolve('invalidated' as const)
                         },
                         cancel() {
-                            return
+                            return Promise.resolve('invalidated' as const)
                         },
                     }
                 },
                 dispose() {
                     fake.calls.push('dispose')
                     fake.disposed = true
+                },
+                get disposed() {
+                    return fake.disposed
                 },
                 stats: {
                     captures: 0,
@@ -130,6 +157,7 @@ vi.mock('@freestylejs/ani-layout', async (original) => {
                     parents: 0,
                     tracks: 0,
                     holds: 0,
+                    lastMovers: 0,
                 },
             }
             return group
@@ -151,6 +179,7 @@ beforeEach(() => {
     recorder.fakes.length = 0
     recorder.onCapture = null
     recorder.onFlush = null
+    recorder.liveTake = false
 })
 
 afterEach(async () => {
@@ -240,6 +269,57 @@ describe('react layout adapter', () => {
         }
     })
 
+    it('the first flush is not capture-less when an AnimatePresence commits before the first participant registers (§4.4)', async () => {
+        function Row({ id }: { id: string }) {
+            const presence = usePresence({
+                present: { opacity: 1 },
+                exit: a.ani({
+                    to: { opacity: 0 },
+                    duration: 0.2,
+                    timing: a.timing.linear(),
+                }),
+            })
+            return <span ref={presence.ref} data-row={id} />
+        }
+        // an AnimatePresence inside a participant (its layout effect runs
+        // before the participant's ref attaches) and one before it in tree
+        // order: both commit the scope before the scope's first `add`
+        function Pill() {
+            const ref = useLayout<HTMLDivElement>()
+            return (
+                <div ref={ref}>
+                    <AnimatePresence initial={false}>
+                        <Row key="a" id="a" />
+                    </AnimatePresence>
+                </div>
+            )
+        }
+        for (const tree of [
+            <LayoutGroup key="inside">
+                <Pill />
+            </LayoutGroup>,
+            <LayoutGroup key="before">
+                <AnimatePresence initial={false}>
+                    <Row key="b" id="b" />
+                </AnimatePresence>
+                <Item id="c" />
+            </LayoutGroup>,
+        ]) {
+            recorder.fakes.length = 0
+            const view = await mount(tree)
+            try {
+                await settle()
+                const [fake] = live()
+                const first = fake!.calls.indexOf('flush')
+                expect(first).toBeGreaterThan(-1)
+                // the mount's capture (B = A) precedes its first flush
+                expect(fake!.calls.slice(0, first)).toContain('capture')
+            } finally {
+                await view.unmount()
+            }
+        }
+    })
+
     it('keeps one scope under StrictMode and flushes once per commit', async () => {
         const view = await mount(
             <StrictMode>
@@ -281,7 +361,10 @@ describe('react layout adapter', () => {
 
     it('nests groups into one scope: namespaced ids, merged motion, a warning for scope options', async () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(noop)
-        const spring = a.timing.spring({ m: 1, k: 300, c: 30 })
+        const curve = a.timing.bezier({
+            p2: { x: 0.25, y: 0 },
+            p3: { x: 0.1, y: 1 },
+        })
         function App() {
             return (
                 <LayoutGroup id="page" motion={{ duration: 0.5 }}>
@@ -293,7 +376,7 @@ describe('react layout adapter', () => {
                         <Item
                             id="x"
                             layoutId="hero"
-                            motion={{ timing: spring }}
+                            motion={{ timing: curve }}
                         />
                     </LayoutGroup>
                 </LayoutGroup>
@@ -311,7 +394,7 @@ describe('react layout adapter', () => {
                     type: 'timing',
                     duration: 0.5,
                     delay: 0.1,
-                    timing: spring,
+                    timing: curve,
                 },
             })
             // the nested threshold is not a scope option
@@ -425,7 +508,10 @@ describe('react layout adapter', () => {
                         layoutAnchor={{ x: 0.5, y: 0 }}
                         // a new timing object every render, equal by value
                         motion={{
-                            timing: a.timing.spring({ m: 1, k: 200, c: 20 }),
+                            timing: a.timing.bezier({
+                                p2: { x: 0.3, y: 0 },
+                                p3: { x: 0.2, y: 1 },
+                            }),
                         }}
                     />
                 </LayoutGroup>
@@ -476,21 +562,30 @@ describe('react layout adapter', () => {
             await view.unmount()
         }
 
-        function Spring({ order }: { order: 'mkc' | 'ckm' | 'k' }) {
-            const spring =
-                order === 'mkc'
-                    ? a.timing.spring({ m: 1, k: 200, c: 20 })
-                    : order === 'ckm'
-                      ? a.timing.spring({ c: 20, k: 200, m: 1 })
-                      : a.timing.spring({ m: 1, k: 210, c: 20 })
+        function Curve({ order }: { order: 'p2p3' | 'p3p2' | 'other' }) {
+            const curve =
+                order === 'p2p3'
+                    ? a.timing.bezier({
+                          p2: { x: 0.3, y: 0 },
+                          p3: { x: 0.2, y: 1 },
+                      })
+                    : order === 'p3p2'
+                      ? a.timing.bezier({
+                            p3: { y: 1, x: 0.2 },
+                            p2: { y: 0, x: 0.3 },
+                        })
+                      : a.timing.bezier({
+                            p2: { x: 0.31, y: 0 },
+                            p3: { x: 0.2, y: 1 },
+                        })
             return (
                 <LayoutGroup>
-                    <Item id="b" motion={{ timing: spring }} />
+                    <Item id="b" motion={{ timing: curve }} />
                     <Item
                         id="c"
                         // the default timing, written out
                         motion={
-                            order === 'mkc'
+                            order === 'p2p3'
                                 ? {}
                                 : { duration: 0.35, timing: a.timing.easeOut() }
                         }
@@ -498,16 +593,16 @@ describe('react layout adapter', () => {
                 </LayoutGroup>
             )
         }
-        const springs = await mount(<Spring order="mkc" />)
+        const curves = await mount(<Curve order="p2p3" />)
         try {
             const fake = live().at(-1)!
-            await springs.rerender(<Spring order="ckm" />)
-            await springs.rerender(<Spring order="mkc" />)
+            await curves.rerender(<Curve order="p3p2" />)
+            await curves.rerender(<Curve order="p2p3" />)
             expect(sets(fake)).toBe(0)
-            await springs.rerender(<Spring order="k" />)
+            await curves.rerender(<Curve order="other" />)
             expect(sets(fake)).toBe(1)
         } finally {
-            await springs.unmount()
+            await curves.unmount()
         }
     })
 
@@ -757,133 +852,60 @@ describe('react layout adapter', () => {
         scope.dispose()
     })
 
-    it('warns once when the DOM around participants changed without a capture', async () => {
-        const warn = vi.spyOn(console, 'warn').mockImplementation(noop)
-        const view = await mount(<List ids={['a', 'b']} />)
-        try {
-            await settle()
-            const list = view.container.querySelector('ul')!
-            // a rendered change captures: no warning
-            await view.rerender(<List ids={['b', 'a']} />)
-            await settle()
-            expect(warn).not.toHaveBeenCalled()
-            // a change no participant rendered
-            list.appendChild(document.createElement('li'))
-            await settle()
-            expect(warn).toHaveBeenCalledTimes(1)
-            expect(warn.mock.calls[0]![0]).toContain('useLayoutGroup().update')
-            list.lastElementChild!.className = 'wide'
-            list.appendChild(document.createElement('li'))
-            await settle()
-            expect(warn).toHaveBeenCalledTimes(1)
-        } finally {
-            await view.unmount()
-        }
-    })
-
-    it('J-031: warns once for a memoized parent class or style change, not for captured, update or owned writes', async () => {
-        const warn = vi.spyOn(console, 'warn').mockImplementation(noop)
+    it('useLayoutTrigger(): a state owner that renders no participant captures in render and flushes after its commit (§7.3, D6)', async () => {
         const MemoItem = memo(Item)
-        let flip: ((on: boolean) => void) | null = null
-        let control: ReturnType<typeof useLayoutGroup> | null = null
-        /** The state lives above memoized participants, in the parent's attributes. */
-        function Owner({ by }: { by: 'class' | 'style' }) {
-            const [row, set] = useState(false)
-            flip = set
-            control = useLayoutGroup()
+        const setters: Record<string, (ids: string[]) => void> = {}
+        function Owner({ name, trigger }: { name: string; trigger: boolean }) {
+            const [ids, set] = useState(['a', 'b'])
+            setters[name] = set
             return (
-                <ul
-                    {...(by === 'class'
-                        ? { className: row ? 'row' : 'column' }
-                        : { style: { flexDirection: row ? 'row' : 'column' } })}
-                >
-                    <MemoItem id="a" />
-                    <MemoItem id="b" />
+                <ul>
+                    {trigger && <Trigger />}
+                    {ids.map((id) => (
+                        <MemoItem key={id} id={id} />
+                    ))}
                 </ul>
             )
         }
-        const warnings = () =>
-            warn.mock.calls.filter((call) =>
-                String(call[0]).includes('useLayoutGroup().update')
-            ).length
-        for (const by of ['class', 'style'] as const) {
-            warn.mockClear()
+        function Trigger() {
+            useLayoutTrigger()
+            return null
+        }
+        for (const trigger of [true, false]) {
+            recorder.fakes.length = 0
+            const name = String(trigger)
             const view = await mount(
                 <LayoutGroup>
-                    <Owner by={by} />
+                    <Owner name={name} trigger={trigger} />
                 </LayoutGroup>
             )
             try {
                 await settle()
-                const list = view.container.querySelector('ul')!
-                const item = list.querySelector('li')!
-                // owned writes: layout's poses and corners, presence's
-                // transform and opacity, on participants and on the parent
-                await act(async () => {
-                    item.style.setProperty('opacity', '0.5', 'important')
-                    item.style.setProperty('border-radius', '4px', 'important')
-                    item.style.setProperty('translate', '4px 0px', 'important')
-                    list.style.transform = 'scale(0.9)'
-                    list.style.opacity = '0.8'
-                })
+                const [fake] = live()
+                const seen: string[] = []
+                recorder.onCapture = () => seen.push(order(view.container))
+                recorder.onFlush = () =>
+                    seen.push(`flush ${order(view.container)}`)
+                const before = flushes(fake!)
+                await act(async () => setters[name]!(['b', 'a']))
                 await settle()
-                await act(async () => {
-                    item.style.removeProperty('opacity')
-                    item.style.removeProperty('border-radius')
-                    item.style.removeProperty('translate')
-                    list.style.removeProperty('transform')
-                    list.style.removeProperty('opacity')
-                })
-                await settle()
-                expect(warnings()).toBe(0)
-                // the same change through update(fn)
-                await act(async () => {
-                    await control!.update(() => flip!(true))
-                })
-                await settle()
-                expect(warnings()).toBe(0)
-                // a captured commit: the group re-renders its participants
-                await view.rerender(
-                    <LayoutGroup>
-                        <Owner by={by} />
-                    </LayoutGroup>
-                )
-                await settle()
-                expect(warnings()).toBe(0)
-                // no participant renders the change: one warning
-                await act(async () => {
-                    flip!(false)
-                })
-                await settle()
-                expect(warnings()).toBe(1)
-                await act(async () => {
-                    flip!(true)
-                })
-                await settle()
-                expect(warnings()).toBe(1)
+                if (trigger) {
+                    // the trigger's render captured the old order, its
+                    // commit's flush read the new one: one flush
+                    expect(flushes(fake!) - before).toBe(1)
+                    expect(seen[0]).toBe('ab')
+                    expect(seen.at(-1)).toBe('flush ba')
+                    expect(fake!.members.size).toBe(2)
+                } else {
+                    // control: the memoized items rendered nothing
+                    expect(flushes(fake!) - before).toBe(0)
+                    expect(seen).toEqual([])
+                }
             } finally {
+                recorder.onCapture = null
+                recorder.onFlush = null
                 await view.unmount()
             }
-        }
-    })
-
-    it("the scroll-anchoring fallback's overflow-anchor write is an owned write, not a trigger-contract miss (§6, §11.4 S2)", async () => {
-        const warn = vi.spyOn(console, 'warn').mockImplementation(noop)
-        const view = await mount(<List ids={['a', 'b']} />)
-        try {
-            await settle()
-            const item = view.container.querySelector('li')!
-            await act(async () => {
-                item.style.setProperty('overflow-anchor', 'none', 'important')
-            })
-            await settle()
-            await act(async () => {
-                item.style.removeProperty('overflow-anchor')
-            })
-            await settle()
-            expect(warn).not.toHaveBeenCalled()
-        } finally {
-            await view.unmount()
         }
     })
 
@@ -1190,5 +1212,146 @@ describe('P4: useLayoutDrive dispatcher (§5.10, §7.3)', () => {
         outside.remove()
         void root
         await view.unmount()
+    })
+})
+
+describe('documented adapter surface (README "LayoutGroup", "useLayout", "useLayoutGroup()", ARCHITECTURE §7.3)', () => {
+    it('LayoutGroup forwards maxNodes, maxParticipants, retain and engine to the scope, and only when set', async () => {
+        const view = await mount(
+            <List
+                ids={['a']}
+                maxNodes={80}
+                maxParticipants={500}
+                retain={2}
+                engine="waapi"
+            />
+        )
+        try {
+            const [fake] = live()
+            expect(fake?.options).toMatchObject({
+                maxNodes: 80,
+                maxParticipants: 500,
+                retain: 2,
+                engine: 'waapi',
+            })
+        } finally {
+            await view.unmount()
+        }
+        recorder.fakes.length = 0
+        const plain = await mount(<List ids={['a']} />)
+        try {
+            const [fake] = live()
+            for (const key of [
+                'maxNodes',
+                'maxParticipants',
+                'retain',
+                'engine',
+            ] as const) {
+                expect(fake?.options).not.toHaveProperty(key)
+            }
+        } finally {
+            await plain.unmount()
+        }
+    })
+
+    it('useLayout forwards layoutCrossfade to the participant, and only when set', async () => {
+        function Pair() {
+            const off = useLayout<HTMLLIElement>({ layoutCrossfade: false })
+            const on = useLayout<HTMLLIElement>({ layoutCrossfade: true })
+            const unset = useLayout<HTMLLIElement>({})
+            return (
+                <ul>
+                    <li ref={off} data-id="off" />
+                    <li ref={on} data-id="on" />
+                    <li ref={unset} data-id="unset" />
+                </ul>
+            )
+        }
+        const view = await mount(
+            <LayoutGroup>
+                <Pair />
+            </LayoutGroup>
+        )
+        try {
+            const [fake] = live()
+            const by = (id: string) =>
+                fake!.members.get(
+                    view.container.querySelector<HTMLElement>(
+                        `[data-id="${id}"]`
+                    )!
+                )
+            expect(by('off')).toMatchObject({ layoutCrossfade: false })
+            expect(by('on')).toMatchObject({ layoutCrossfade: true })
+            expect(by('unset')).not.toHaveProperty('layoutCrossfade')
+        } finally {
+            await view.unmount()
+        }
+    })
+
+    it('useLayoutGroup().finish() finishes the scope\'s group (README: "update(fn) and finish()")', async () => {
+        let control: ReturnType<typeof useLayoutGroup> | null = null
+        function App() {
+            control = useLayoutGroup()
+            return <Item id="a" />
+        }
+        const view = await mount(
+            <LayoutGroup>
+                <App />
+            </LayoutGroup>
+        )
+        try {
+            const [fake] = live()
+            expect(fake?.calls).not.toContain('finish')
+            await act(async () => {
+                control!.finish()
+            })
+            expect(
+                fake?.calls.filter((call) => call === 'finish')
+            ).toHaveLength(1)
+        } finally {
+            await view.unmount()
+        }
+        // with no participant there is no group: finish() is a harmless no-op
+        let idle: ReturnType<typeof useLayoutGroup> | null = null
+        function Idle() {
+            idle = useLayoutGroup()
+            return null
+        }
+        const none = await mount(
+            <LayoutGroup>
+                <Idle />
+            </LayoutGroup>
+        )
+        try {
+            expect(() => idle!.finish()).not.toThrow()
+        } finally {
+            await none.unmount()
+        }
+    })
+
+    it('useLayoutDrive().take throws ANI_INVALID_OPTIONS when no scope with a group owns the element (README useLayoutDrive)', async () => {
+        let drive: ReturnType<typeof useLayoutDrive> | null = null
+        function Lonely() {
+            drive = useLayoutDrive()
+            return <div data-id="lonely" />
+        }
+        const view = await mount(
+            <LayoutGroup>
+                <Lonely />
+            </LayoutGroup>
+        )
+        try {
+            const element =
+                view.container.querySelector<HTMLElement>('[data-id="lonely"]')!
+            let code: unknown
+            try {
+                drive!.take(element)
+            } catch (error) {
+                code = (error as { code?: unknown }).code
+            }
+            expect(code).toBe('ANI_INVALID_OPTIONS')
+        } finally {
+            await view.unmount()
+        }
     })
 })

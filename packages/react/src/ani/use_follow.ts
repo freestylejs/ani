@@ -27,14 +27,14 @@ import { useOwned } from './owned'
  */
 export function useFollow<G extends Record<string, number>>(
     initial: G,
-    options: FollowOptions & { resolver?: StyleResolver } = {}
+    options: FollowOptions & { resolver?: StyleResolver | undefined } = {}
 ): {
     ref: ElementRef
     style: CSSProperties | undefined
     follower: Follower<G>
 } {
     const first = useRef({ initial, options })
-    const [follower, slot] = useOwned(() => {
+    const { value: follower, slot } = useOwned(() => {
         const { resolver: _resolver, ...followOptions } = first.current.options
         return follow(first.current.initial, followOptions)
     }, [])
@@ -44,7 +44,9 @@ export function useFollow<G extends Record<string, number>>(
     const ref = useMemo(
         () =>
             createElementRef((element) => {
-                if (slot.current.disposed) return () => undefined
+                // this render's follower, disposed by a hide that outlasted
+                // the microtask: the reveal's re-created one binds instead
+                if (slot.disposed) return () => undefined
                 return follower.bind(element, bindOptions(resolver.current))
             }),
         [follower, resolver, slot]

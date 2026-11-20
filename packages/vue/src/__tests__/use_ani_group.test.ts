@@ -7,17 +7,19 @@ import { createManualClockWith } from '../../../core/src/__tests__/integration/h
 import { useAniGroup } from '../index'
 
 describe('useAniGroup invalid index', () => {
-    it('throws a TypeError synchronously from ref(index)', () => {
+    it('throws synchronously from ref(index): RangeError for a number out of range, TypeError for a non-number', () => {
         const m = createManualClockWith(createClock)
         const group = rafGroup(a.ani({ to: { opacity: 1 }, duration: 1 }), {
             stagger: 0.1,
             clock: m.clock,
         })
         const { ref } = useAniGroup(group)
-        expect(() => ref(-1)).toThrow(TypeError)
-        expect(() => ref(1.5)).toThrow(TypeError)
-        expect(() => ref(Number.NaN)).toThrow(TypeError)
-        expect(() => ref(2 ** 32)).toThrow(TypeError)
+        expect(() => ref(-1)).toThrow(RangeError)
+        expect(() => ref(1.5)).toThrow(RangeError)
+        expect(() => ref(Number.NaN)).toThrow(RangeError)
+        expect(() => ref(2 ** 32)).toThrow(RangeError)
+        expect(() => ref('0' as never)).toThrow(TypeError)
+        expect(() => ref(undefined as never)).toThrow(TypeError)
         expect(() => ref(0)).not.toThrow()
     })
 })

@@ -1,10 +1,14 @@
-import { decay, perceptual, settleTime, spring } from './spring'
+import { perceptual, settleTime, spring } from './spring'
 
-export type { SettleTolerance, Spring, SpringOptions } from './spring'
+export type {
+    SettleTolerance,
+    Spring,
+    SpringOptions,
+} from './spring'
 
 /**
  * Pure numeric physics: the physical spring, its settle time and perceptual
- * timeline, and the decay projection of a released gesture.
+ * timeline (ARCHITECTURE §3). The release projection is gesture's `project`.
  */
 export const physics = {
     /**
@@ -16,6 +20,4 @@ export const physics = {
     settleTime,
     /** Perceptual progress of a spring of perceptual duration `D`, 0–1. */
     perceptual,
-    /** Distance a release coasts at a deceleration rate per millisecond. */
-    decay,
 } as const

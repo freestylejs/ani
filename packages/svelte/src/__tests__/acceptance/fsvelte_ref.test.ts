@@ -28,9 +28,9 @@ vi.mock('svelte', async (importOriginal) => ({
 
 // Pass-through spy: the binding must style through `bind` / `bindAt`, not a
 // controller.
-vi.mock('@freestylejs/ani-core', async (importOriginal) => {
+vi.mock('@freestylejs/ani-core/adapter', async (importOriginal) => {
     const original =
-        await importOriginal<typeof import('@freestylejs/ani-core')>()
+        await importOriginal<typeof import('@freestylejs/ani-core/adapter')>()
     return {
         ...original,
         createTimelineController: (

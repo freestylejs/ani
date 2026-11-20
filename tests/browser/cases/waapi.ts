@@ -16,6 +16,7 @@ import {
 } from '../../../packages/layout/src/__tests__/oracle'
 import { expectEqual } from './assert'
 import { DT, FRAME_MS, pageBox, sleep, spec } from './layout_frames'
+import { springCurve } from './spring_curve'
 
 export const pageOptions = {}
 
@@ -64,7 +65,7 @@ function report(promise: Promise<LayoutReport>): {
 const TIMINGS: [string, TimingFunction][] = [
     ['linear', timing.linear()],
     ['ease-out', timing.easeOut()],
-    ['spring', timing.spring({ m: 1, k: 170, c: 22 })],
+    ['spring', springCurve(0.156)],
 ]
 
 /** Same move on both engines; the WAAPI animation is paused and seeked to each frame's time. */
@@ -100,9 +101,10 @@ export async function W1(): Promise<string> {
                 const animation = only(w)
                 animation.pause()
                 let error = 0
+                // RAF frame k after the flush shows (k + 1)·DT (§4.5)
                 for (let k = 0; k * DT <= delay + 0.5 + DT; k++) {
                     mc.frame(FRAME_MS)
-                    animation.currentTime = k * DT * 1000
+                    animation.currentTime = (k + 1) * DT * 1000
                     error = Math.max(
                         error,
                         maxDiff(within(waapiRoot, w), within(rafRoot, r))
@@ -132,7 +134,7 @@ export async function W1(): Promise<string> {
 /** A retarget starts from the drawn box, without a velocity term (§10), on the oracle. */
 export async function W2(): Promise<string> {
     const root = stage()
-    const fn = timing.spring({ m: 1, k: 170, c: 22 })
+    const fn = springCurve(0.156)
     const group = createLayoutGroup({
         engine: 'waapi',
         motion: { duration: 0.5, timing: fn },
@@ -216,6 +218,78 @@ export async function W3(): Promise<string> {
         expectEqual(done.value?.status, 'ended', 'run')
         expectEqual(element.getAnimations().length, 0, 'no animation left')
         return `first painted frame after a 120 ms block at ${(first * 100).toFixed(2)} %`
+    } finally {
+        group.dispose()
+        root.remove()
+    }
+}
+
+/**
+ * §4.5 and §10: a commit between frames starts its animation, in the next
+ * animation frame, at the time since the flush (at most one frame), not at
+ * τ = 0: the engines share one time origin.
+ */
+export async function W_ORIGIN(): Promise<string> {
+    const root = stage()
+    const group = createLayoutGroup({
+        engine: 'waapi',
+        motion: { duration: 0.4, timing: timing.linear() },
+    })
+    const element = box(root, 'left: 0; top: 20px;')
+    group.add(element, { layout: 'position' })
+    try {
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+        // the commit lands a few ms into the frame interval
+        const into = performance.now() + 4
+        while (performance.now() < into) {
+            // the main thread works for 4 ms after the frame
+        }
+        group.capture()
+        element.style.left = '300px'
+        // t₀ is a `performance.now()` read of the flush (§10): record every
+        // read the flush makes, so the first frame is judged against t₀
+        // itself, not against a bracket around the flush
+        const reads: number[] = []
+        const platformNow = performance.now.bind(performance)
+        performance.now = () => {
+            const value = platformNow()
+            reads.push(value)
+            return value
+        }
+        let done: ReturnType<typeof report>
+        try {
+            done = report(group.flush())
+        } finally {
+            Reflect.deleteProperty(performance, 'now')
+        }
+        const animation = only(element)
+        // registered after the realizer's callback: same frame, runs later
+        const timestamp = await new Promise<number>((resolve) =>
+            requestAnimationFrame(resolve)
+        )
+        const started = Number(animation.currentTime)
+        const oneFrame = 1000 / 60
+        // D8: currentTime = min(max(0, ts − t₀), 1000/60). A frame stamped at
+        // or before t₀ (its vsync came while the flush still ran, which a
+        // loaded main thread makes common) starts at exactly 0; a later one
+        // at the time since t₀, at most one frame
+        const expected = reads.map((t0) =>
+            Math.min(Math.max(0, timestamp - t0), oneFrame)
+        )
+        const match = expected.findIndex(
+            (value) => Math.abs(value - started) <= 0.01
+        )
+        if (match < 0) {
+            throw new Error(
+                `first frame started at ${started.toFixed(3)} ms; D8 from any performance.now() read of the flush gives ${expected.map((v) => v.toFixed(3)).join(', ') || 'nothing (no read)'} (ts ${timestamp.toFixed(3)}, reads ${reads.map((v) => v.toFixed(3)).join(', ')})`
+            )
+        }
+        await sleep(600)
+        expectEqual(done.value?.status, 'ended', 'run')
+        const t0 = reads[match]!
+        return timestamp > t0
+            ? `first frame started ${started.toFixed(2)} ms into the track = ts − t₀ (${(timestamp - t0).toFixed(2)} ms, ≤ one frame)`
+            : `first frame stamped ${(t0 - timestamp).toFixed(2)} ms before t₀: started at 0 (max(0, ts − t₀))`
     } finally {
         group.dispose()
         root.remove()
@@ -355,11 +429,16 @@ export async function W4(): Promise<string> {
         parent.style.left = '20px'
         const supports = CSS.supports
         let noLinear: LayoutReport
+        warnings.length = 0
+        console.warn = (...args: unknown[]) => {
+            warnings.push(args.map(String).join(' '))
+        }
         try {
             CSS.supports = () => false
             noLinear = await group.flush()
         } finally {
             CSS.supports = supports
+            console.warn = originalWarn
         }
         expectEqual(
             noLinear.snapped.some(
@@ -368,6 +447,14 @@ export async function W4(): Promise<string> {
             ),
             true,
             'missing CSS linear() snaps unsupported'
+        )
+        // one coded warning per (code, element): `parent` is a new subject
+        expectEqual(
+            warnings.length === 1 &&
+                warnings[0]!.startsWith('[ANI_DEV_LAYOUT_UNSUPPORTED]') &&
+                warnings[0]!.includes('no CSS linear() easing'),
+            true,
+            `missing CSS linear() warns once, coded and naming the cause: ${warnings.join(' | ')}`
         )
         return `${cases.length} add and ${setCases.length} set invalid shapes throw ANI_INVALID_OPTIONS; radius false is allowed; later nesting and missing CSS linear() snap unsupported`
     } finally {

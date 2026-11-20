@@ -43,6 +43,7 @@ import {
     settled,
     spec,
     TOL,
+    untilCommitted,
 } from './layout_frames'
 
 export const pageOptions = {}
@@ -548,8 +549,8 @@ export async function E3Folder(): Promise<string> {
         // k holds scale 0.2 for k staggers, then follows the fixture's
         // spring (its own step function, from 0.2 to 1 over the enter
         // duration) about the folder origin. An enter's timeline starts at
-        // the commit, so the harness frame at elapsed t (whose layout dt is
-        // 0) is one frame into it: `p = t + DT`.
+        // the commit, like a layout track from rest (§4.5), so the harness
+        // frame at elapsed t is t into it.
         const enterScale = (k: number, p: number) => {
             const local = p - k * E3.stagger
             if (local <= 0) return E3.enterScale
@@ -617,7 +618,7 @@ export async function E3Folder(): Promise<string> {
                             enterPath,
                             expectAt(
                                 item,
-                                enterBox(k, enterScale(k, t + DT)),
+                                enterBox(k, enterScale(k, t)),
                                 `${label}: item ${k} enter t=${t}`
                             )
                         )
@@ -626,7 +627,7 @@ export async function E3Folder(): Promise<string> {
                             Number.isNaN(starts[k]!) &&
                             scale - E3.enterScale > 1e-3
                         ) {
-                            starts[k] = t + DT
+                            starts[k] = t
                         }
                     })
                 },
@@ -1030,8 +1031,20 @@ export async function E4Card(): Promise<string> {
 export async function E5Toasts(): Promise<string> {
     const mc = createManualClock()
     const view = mountRoot()
+    // The release is presence's report on the manual clock (the frame the exit
+    // completes in), not the DOM removal: that waits for React's commit, which
+    // takes a machine-dependent number of macrotasks. `mc.now` moves only in
+    // `mc.frame`, so it names the frame whether the report is synchronous or
+    // lands in the microtasks after it.
+    let exitedNow = Number.NaN
     const app = (toasts: readonly string[]) =>
-        h(ToastFixture, { toasts, clock: mc.clock })
+        h(ToastFixture, {
+            toasts,
+            clock: mc.clock,
+            onExitComplete: () => {
+                if (Number.isNaN(exitedNow)) exitedNow = mc.now
+            },
+        })
     const toast = (id: string) => q(view.host, `[data-toast="${id}"]`)
     const key = (e: HTMLElement) => e.dataset.toast!
     try {
@@ -1102,6 +1115,7 @@ export async function E5Toasts(): Promise<string> {
         const before = picture(view.host, '[data-toast]', key)
         const rest = ids.filter((id) => id !== leaving)
         await view.render(app(rest))
+        const removedNow = mc.now
         const exiting = toast(leaving)
         expectEqual(exiting.style.position, 'absolute', 'popped out of flow')
         jumps = Math.max(jumps, expectUnmoved(before, 'remove'))
@@ -1120,7 +1134,6 @@ export async function E5Toasts(): Promise<string> {
         })
         const popped = before.get(leaving)!.box
         let worst = 0
-        let removedAt = Number.NaN
         await framesUntilDone(
             mc,
             60,
@@ -1138,10 +1151,7 @@ export async function E5Toasts(): Promise<string> {
                 const element = view.host.querySelector(
                     `[data-toast="${leaving}"]`
                 )
-                if (!element) {
-                    if (Number.isNaN(removedAt)) removedAt = t
-                    return
-                }
+                if (!element) return
                 const box = pageBox(element)
                 const [scale, offsetY] = presenceOf(element)
                 bottom = Math.max(
@@ -1162,20 +1172,27 @@ export async function E5Toasts(): Promise<string> {
                 )
             },
             () =>
-                !Number.isNaN(removedAt) &&
+                !Number.isNaN(exitedNow) &&
                 settled(view.host) &&
                 mc.clock.size === 0
         )
+        await untilCommitted(
+            () => !view.host.querySelector(`[data-toast="${leaving}"]`),
+            `${leaving} exit removal`
+        )
         if (bottom > 1) throw new Error(`bottom edge off by ${bottom} px`)
+        const releasedAt = (exitedNow - removedNow) / 1000
         if (
             !(
-                removedAt >= E5.exit.duration - 1e-9 &&
-                removedAt <= E5.exit.duration + 3 * DT
+                releasedAt >= E5.exit.duration - 1e-9 &&
+                releasedAt <= E5.exit.duration + 3 * DT
             )
         ) {
-            throw new Error(`exit released at ${removedAt} s, expected ≈ 0.2 s`)
+            throw new Error(
+                `exit released at ${releasedAt} s, expected ≈ 0.2 s`
+            )
         }
-        return `5 adds 80 ms apart: enter first frames exact, no jump (${jumps.toFixed(4)} px); bottom edge within ${bottom.toFixed(3)} px under scaleX; exit released at ${removedAt.toFixed(3)} s; siblings on the oracle within ${worst.toFixed(4)} px; settled toasts disjoint`
+        return `5 adds 80 ms apart: enter first frames exact, no jump (${jumps.toFixed(4)} px); bottom edge within ${bottom.toFixed(3)} px under scaleX; exit released at ${releasedAt.toFixed(3)} s; siblings on the oracle within ${worst.toFixed(4)} px; settled toasts disjoint`
     } finally {
         view.dispose()
     }

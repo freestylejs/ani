@@ -1,0 +1,39 @@
+function createLayoutGroup(options?: LayoutGroupOptions | undefined): LayoutGroup
+function createPresence<G extends GroupableRecord>(element: HTMLElement, motion: PresenceMotion<G>, options?: PresenceOptions | undefined): PresenceHandle
+interface LayoutAnchor { readonly x: number; readonly y: number; }
+interface LayoutDiagnostic { readonly version: 1; readonly code: LayoutDiagnosticCode; readonly scope: number; readonly run: number | null; readonly engine: 'raf' | 'waapi'; readonly action: LayoutDiagnosticAction; readonly element?: HTMLElement; readonly reason?: SnapReason; readonly metrics: LayoutDiagnosticMetrics; readonly error?: unknown; }
+type LayoutDiagnosticAction = 'none' | 'snap' | 'enter' | 'finish' | 'abort';
+type LayoutDiagnosticCode = 'capture-less-flush' | 'capture-aged' | 'measurement-unsupported' | 'unsupported-geometry' | 'handoff-scroll-active' | 'spring-timeout' | 'participant-cap' | 'mover-cap' | 'document-mismatch' | 'runtime-disabled' | 'focus-in-follower' | 'drive-rejected' | 'reduced-no-fit' | 'callback-error' | 'internal-error' | (string & Record<never, never>);
+interface LayoutDiagnosticMetrics { readonly participants: number; readonly rectReads: number; readonly styleReads: number; readonly springSettleMs: number | null; readonly movers: number; readonly maxNodes: number; }
+interface LayoutDrive { take(element: HTMLElement): LayoutDriveHandle; }
+interface LayoutDriveHandle { readonly state: LayoutDriveState; readonly velocity: LayoutDriveVector; move(offset: LayoutDriveVector): void; release(velocity?: LayoutDriveVector): Promise<LayoutDriveResult>; cancel(): Promise<LayoutDriveResult>; }
+type LayoutDriveResult = 'ended' | 'interrupted' | 'invalidated' | 'disposed';
+type LayoutDriveState = 'held' | 'released' | 'cancelled' | 'invalidated';
+interface LayoutDriveVector { readonly x: number; readonly y: number; }
+interface LayoutGroup extends LayoutDrive { add(element: HTMLElement, options?: LayoutOptions): () => void; set(element: HTMLElement, options: LayoutOptions): void; capture(): void; captureAdded(element: HTMLElement): void; flush(): Promise<LayoutReport>; update(mutate: () => void): Promise<LayoutReport>; take(element: HTMLElement): LayoutDriveHandle; finish(): void; dispose(): void; readonly disposed: boolean; readonly stats: LayoutStats; }
+interface LayoutGroupOptions { readonly clock?: Clock; readonly motion?: LayoutMotion; readonly reducedMotion?: ReducedMotionPolicy; readonly threshold?: number; readonly maxNodes?: number; readonly maxParticipants?: number; readonly retain?: number; readonly onSnap?: (element: HTMLElement, reason: SnapReason) => void; readonly engine?: 'raf' | 'waapi'; }
+type LayoutMode = true | 'position' | 'size';
+type LayoutMotion = LayoutTimingMotion | LayoutSpringMotion;
+interface LayoutOptions { readonly layout?: LayoutMode; readonly layoutId?: string; readonly layoutAnchor?: LayoutAnchor; readonly layoutCrossfade?: boolean; readonly layoutDependency?: unknown; readonly layoutKey?: unknown; readonly radius?: boolean; readonly motion?: LayoutMotion; }
+interface LayoutReport { readonly status: LayoutStatus; readonly snapped: readonly { readonly element: HTMLElement; readonly reason: SnapReason; }[]; }
+const layoutRuntime: LayoutRuntime
+interface LayoutRuntime { readonly mode: 'animate' | 'snap'; setMode(mode: 'animate' | 'snap'): void; onDiagnostic(listener: (event: LayoutDiagnostic) => void): () => void; }
+interface LayoutStats { readonly captures: number; readonly reads: number; readonly rects: number; readonly offsets: number; readonly styles: number; readonly layoutOffsets: number; readonly probes: number; readonly parents: number; readonly tracks: number; readonly holds: number; readonly lastMovers: number; }
+type LayoutStatus = 'failed' | 'disposed' | 'disabled' | 'capped' | 'interrupted' | 'ended' | 'reduced' | 'stale' | 'no-change';
+interface PresenceEntry<T> { readonly key: PresenceKey; readonly item: T; readonly present: boolean; readonly token: number; }
+type PresenceExitResult = 'exited' | 'timeout' | 'interrupted' | 'disposed';
+interface PresenceHandle { readonly phase: 'present' | 'entering' | 'exiting' | 'exited'; enter(): Promise<RunResult>; exit(): Promise<PresenceExitResult>; dispose(): void; readonly disposed: boolean; }
+type PresenceKey = string | number;
+interface PresenceMotion<G extends GroupableRecord> { readonly present: G; readonly exit: AnimationNode<G>; readonly enter?: AnimationNode<G>; readonly initial?: G; }
+interface PresenceOptions { readonly clock?: AnimationClockInterface | undefined; readonly reducedMotion?: ReducedMotionPolicy; readonly resolver?: Resolver<Record<string, number>>; readonly maxExit?: number; }
+function retimeViewTransition(motion: ViewTransitionMotion, names?: readonly string[] | undefined): number
+function shareElement(element: HTMLElement, id: string): () => void
+type SnapReason = 'culled' | 'capped' | 'unsupported' | 'stale' | 'reduced' | 'disabled' | 'failed';
+function supportsLinearEasing(): boolean
+function supportsViewTransition(): boolean
+function viewTransition(update: () => void | Promise<void>, options?: ViewTransitionOptions | undefined): Promise<ViewTransitionResult>
+type ViewTransitionMotion = Pick<LayoutTimingMotion, 'type' | 'duration' | 'timing'>;
+interface ViewTransitionOptions { readonly share?: Iterable<string>; readonly types?: readonly string[]; readonly motion?: ViewTransitionMotion; readonly reducedMotion?: ReducedMotionPolicy; readonly clock?: Pick<Clock, 'reducedMotion'>; }
+type ViewTransitionResult = 'finished' | 'skipped' | 'interrupted' | 'yielded' | 'unsupported' | 'reduced';
+reached interface LayoutSpringMotion { readonly type: 'spring'; readonly duration?: number | undefined; readonly delay?: number | undefined; readonly bounce?: number | undefined; readonly timing?: never; }
+reached interface LayoutTimingMotion { readonly type?: 'timing' | undefined; readonly duration?: number | undefined; readonly delay?: number | undefined; readonly timing?: TimingFunction | undefined; readonly bounce?: never; }

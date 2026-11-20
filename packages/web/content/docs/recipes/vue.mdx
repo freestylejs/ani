@@ -1,0 +1,66 @@
+---
+title: Gesture and layout in Vue
+description: Vue uses gesture and layout through their framework-free APIs; the lifecycle hooks own the objects.
+---
+
+{/* Tested source: the component below is compiled and mounted by packages/vue/src/__tests__/docs_smoke.test.ts. */}
+
+Vue has no gesture or layout adapter: `Pan.attach` and `createLayoutGroup` are framework-free, and the component owns them with its lifecycle (`onMounted` creates, `onBeforeUnmount` releases). Layout reads the DOM, and Vue writes it on the next tick, so the change is bracketed by the group: `capture()` before the state change, `flush()` after `nextTick()`, and the `release(velocity)` in the same task as the flush (see [Drag, follow, layout handoff](/en/docs/recipes/drag-and-handoff)).
+
+```vue smoke
+<script setup lang="ts">
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { Pan } from '@freestylejs/ani-gesture'
+import { createLayoutGroup, type LayoutDriveHandle } from '@freestylejs/ani-layout'
+
+const card = ref<HTMLElement | null>(null)
+const slot = ref(0) // the card's place in the row: the layout state
+
+let group: ReturnType<typeof createLayoutGroup> | undefined
+let hold: LayoutDriveHandle | null = null
+
+const pan = new Pan({
+  onPress: () => {
+    hold = card.value ? (group?.take(card.value) ?? null) : null
+  },
+  onChange: (event) => {
+    hold?.move(event.translation)
+  },
+  onEnd: async (event) => {
+    const dropped = hold
+    hold = null
+    group?.capture() // read the boxes before the change
+    slot.value = 2 // the change; Vue renders it on the next tick
+    await nextTick()
+    void group?.flush() // read the boxes after it and start the run...
+    void dropped?.release(event.velocity) // ...and land there with the finger's velocity
+  },
+  // a tap, or a touch the browser took: hand the card back
+  onFail: () => {
+    void hold?.cancel()
+    hold = null
+  },
+  onCancel: () => {
+    void hold?.cancel()
+    hold = null
+  },
+})
+
+onMounted(() => {
+  const element = card.value as HTMLElement
+  group = createLayoutGroup({ motion: { duration: 0.3 } })
+  group.add(element, { layout: 'position' })
+  pan.attach(element)
+})
+onBeforeUnmount(() => {
+  pan.attach(null)
+  group?.dispose()
+})
+</script>
+
+<template>
+  <div class="row">
+    <div ref="card" class="card" :style="{ order: slot }" />
+  </div>
+</template>
+```

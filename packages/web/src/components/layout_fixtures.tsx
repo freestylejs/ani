@@ -24,7 +24,10 @@ import {
 import type { CSSProperties, ReactNode } from 'react'
 
 /** Authored finite timing spring used only by presence choreography. */
-export const SPRING: TimingFunction = timing.spring({ m: 1, k: 170, c: 22 })
+export const SPRING: TimingFunction = timing.spring({
+    duration: 0.2302,
+    bounce: 0.1563,
+})
 export const DURATION = 0.5
 /** Native-grade layout motion: the physical layout solver, not `timing.spring`. */
 export const LAYOUT_MOTION = {
@@ -757,7 +760,12 @@ function Toast({ id, clock }: { id: string; clock: Clock | undefined }) {
 export function ToastFixture({
     toasts,
     clock,
-}: FixtureProps & { toasts: readonly string[] }) {
+    onExitComplete,
+}: FixtureProps & {
+    toasts: readonly string[]
+    /** Presence's report that a toast's exit finished (its key). */
+    onExitComplete?: (id: string) => void
+}) {
     return (
         <LayoutGroup clock={clock} motion={LAYOUT_MOTION}>
             <Stage
@@ -774,7 +782,11 @@ export function ToastFixture({
                         gap: E5.gap,
                     }}
                 >
-                    <AnimatePresence initial={false} mode="popLayout">
+                    <AnimatePresence
+                        initial={false}
+                        mode="popLayout"
+                        {...(onExitComplete ? { onExitComplete } : {})}
+                    >
                         {toasts.map((id) => (
                             <Toast key={id} id={id} clock={clock} />
                         ))}

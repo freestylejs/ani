@@ -8,6 +8,9 @@ const keys = new WeakMap<object, Map<string, object>>()
 /**
  * Interned `owner` + `aspect` key object: the "once per key" unit of
  * {@link devWarn}. Kept in a WeakMap, so a warned owner can be collected.
+ *
+ * @internal Exported for Ani's own packages (layout, framework bindings);
+ * not an application API, and its signature may change in any release.
  */
 export function devKey(owner: object, aspect: string): object {
     let byAspect = keys.get(owner)
@@ -27,6 +30,10 @@ export function devKey(owner: object, aspect: string): object {
  * Development-only warning channel: `console.warn` once per key with
  * `[CODE] message <docs url>`. A no-op in production builds, where the call
  * sites are guarded by `__ANI_DEV__` and dropped by the minifier.
+ *
+ * @internal Exported for Ani's own packages (layout, framework bindings),
+ * which guard their calls with `DEV`; not an application API, and its
+ * signature may change in any release.
  */
 export function devWarn(
     code: AniDevWarningCode,
@@ -81,4 +88,73 @@ export function noteWriter(
         `[Styles] "${property}" of one element is written by more than one binding; the write of the frame's last writer wins.`,
         devKey(target, property)
     )
+}
+
+/* ─────────────────── the Ani-owned write ledger (development) ─────────────────── */
+
+/** Per target: each property written by Ani, with the sequence number of its last write. */
+const ownedWrites = new WeakMap<object, Map<string, number>>()
+/** The targets with ledger entries: strong only until the entries are cleared. */
+const ownedTargets = new Set<object>()
+let ownedSequence = 0
+let ownedClearQueued = false
+
+function clearOwnedWrites(cutoff: number): void {
+    ownedClearQueued = false
+    for (const target of ownedTargets) {
+        const properties = ownedWrites.get(target)
+        if (properties !== undefined) {
+            for (const [property, at] of properties) {
+                if (at <= cutoff) properties.delete(property)
+            }
+            if (properties.size > 0) continue
+            ownedWrites.delete(target)
+        }
+        ownedTargets.delete(target)
+    }
+    if (ownedTargets.size > 0) queueOwnedClear()
+}
+
+function queueOwnedClear(): void {
+    ownedClearQueued = true
+    const cutoff = ownedSequence
+    queueMicrotask(() => clearOwnedWrites(cutoff))
+}
+
+/**
+ * Development-only ledger of Ani's own style writes, read by the layout
+ * engine's uncaptured-change check (ARCHITECTURE §7.5) to tell an Ani write
+ * from an author's. Every Ani style writer notes `(target, property)` right
+ * after it writes. The entry lives until the mutation observers have seen the
+ * write: the write queued their delivery microtask before this note queues
+ * the clear, and an entry noted after a clear was queued is kept for the next
+ * one. Keyed by target, not by writer, so a write made while a binding is
+ * released or unbound is noted like any other. A no-op in production builds.
+ *
+ * @internal Exported for Ani's own packages; not an application API, and its
+ * signature may change in any release.
+ */
+export function noteOwnedWrite(target: object, property: string): void {
+    if (!__ANI_DEV__) return
+    let properties = ownedWrites.get(target)
+    if (properties === undefined) {
+        properties = new Map()
+        ownedWrites.set(target, properties)
+    }
+    properties.set(property, ++ownedSequence)
+    ownedTargets.add(target)
+    if (!ownedClearQueued) queueOwnedClear()
+}
+
+/**
+ * The properties Ani wrote on `target` whose mutation records may still be
+ * undelivered (see {@link noteOwnedWrite}), as written: camelCase from core's
+ * style writer, hyphenated from the layout engine.
+ *
+ * @internal Exported for Ani's own packages; not an application API.
+ */
+export function ownedWritesOf(
+    target: object
+): ReadonlyMap<string, number> | undefined {
+    return ownedWrites.get(target)
 }

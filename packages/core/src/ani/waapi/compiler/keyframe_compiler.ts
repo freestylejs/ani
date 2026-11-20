@@ -6,7 +6,12 @@ import type {
 import { compilePlan, PlanRuntime } from '~/ani/core/plan_runtime'
 import { createAniError } from '~/error'
 import { createStyleSheet, type Resolver } from '~/style'
-import { BezierTimingFunction, LinearTimingFunction } from '~/timing'
+import {
+    BezierTimingFunction,
+    LinearTimingFunction,
+    SpringTimingFunction,
+    TimingFunction,
+} from '~/timing'
 import { END_TOLERANCE } from '~/utils/time/is_end'
 import { compileTiming } from './timing_compiler'
 
@@ -24,8 +29,14 @@ const FPS = 60
 const SAMPLE_RATE = 1 / FPS
 // inside the runtime's end tolerance: segments ending here count as finished
 const LIMIT_OFFSET = END_TOLERANCE / 2
-// smaller differences are the limit offset's doing, not a jump
+// outside the runtime's end tolerance: a segment ending here still runs, so a
+// stateful timing's state just before its cap is read (C-7.1)
+const CAP_LIMIT_OFFSET = 2 * END_TOLERANCE
+// smaller differences are the limit offset's doing, not a jump (lanes that
+// are not a stateful timing's cap: zero-length jumps)
 const JUMP_EPSILON = 1e-6
+// Rounding allowance for custom stateful timings, which have no spring cap read.
+const CAP_NOISE = 5e-14
 
 type Interval = 'linear' | string | null
 
@@ -124,10 +135,12 @@ export function compileToKeyframes<G extends Groupable>(
     const keys = Object.keys(record)
     const initialValues = keys.map((key) => record[key]!)
     // each compile owns its runtime: physics state never leaks between runs
-    const runtime = new PlanRuntime(
-        compilePlan(plan as ExecutionPlan<Groupable>, keys, keys.length),
-        initialValues
+    const compiled = compilePlan(
+        plan as ExecutionPlan<Groupable>,
+        keys,
+        keys.length
     )
+    const runtime = new PlanRuntime(compiled, initialValues)
 
     const styleOf = (values: ArrayLike<number>): Record<string, any> => {
         const state: Record<string, number> = {}
@@ -181,6 +194,89 @@ export function compileToKeyframes<G extends Groupable>(
         }
     }
 
+    // A stateful timing (`timing.spring`) capped by its segment's duration
+    // lands on `to` at the cap, a jump of whatever it had left: its lanes'
+    // left-hand limit at the segment end is read while it still runs.
+    const capEnds = new Map<number, number[]>()
+    for (const seg of plan) {
+        if (seg.node.duration === 0) continue
+        const to = seg.node.props.to as Record<string, number>
+        const own = seg.node.props.timing as unknown
+        for (let k = 0; k < keys.length; k++) {
+            const key = keys[k]!
+            if (!(key in to)) continue
+            const fn =
+                own instanceof TimingFunction
+                    ? own
+                    : (own as Record<string, TimingFunction> | undefined)?.[key]
+            if (!fn?.stateful) continue
+            const lanes = capEnds.get(seg.endTime)
+            if (lanes) lanes.push(k)
+            else capEnds.set(seg.endTime, [k])
+        }
+    }
+
+    // A built-in spring's cap is decided by the winning entry's own
+    // evaluation (C-7.1). Use the existing left sample for the keyframe.
+    const landed = new Set<number>()
+    const landCaps = (time: number, lanes: number[], before: number[]) => {
+        runtime.evaluate(time - CAP_LIMIT_OFFSET, SAMPLE_RATE)
+        const near = runtime.values.slice()
+        const customLanes: number[] = []
+        for (const k of lanes) {
+            const entry = runtime.entryAtLastRead(k)
+            if (
+                entry < compiled.laneOff[k]! ||
+                compiled.eTiming[entry]!.constructor !== SpringTimingFunction
+            ) {
+                customLanes.push(k)
+                continue
+            }
+            const start = compiled.eStart[entry]!
+            const cap = compiled.eDur[entry]!
+            // Plan instants can be unified within END_TOLERANCE.
+            if (Math.abs(start + cap - time) > END_TOLERANCE) continue
+            // Check the cap with only the duration clamp disabled. The
+            // spring's own settle time still applies.
+            const atCap = runtime.sampleDetached(entry, cap, k, Infinity)
+            if (atCap !== compiled.eTo[entry]) {
+                before[k] = near[k]!
+                landed.add(k)
+            }
+        }
+
+        // Custom stateful timings keep the existing course comparison.
+        if (customLanes.length === 0) return
+        runtime.evaluate(time - 2 * CAP_LIMIT_OFFSET, SAMPLE_RATE)
+        const far = runtime.values.slice()
+        runtime.evaluate(time, SAMPLE_RATE)
+        for (const k of customLanes) {
+            const at = runtime.values[k]!
+            const course = 2 * near[k]! - far[k]!
+            const noise =
+                CAP_NOISE * Math.max(1, Math.abs(at), Math.abs(near[k]!))
+            if (Math.abs(course - at) > noise) {
+                before[k] = near[k]!
+                landed.add(k)
+            }
+        }
+    }
+
+    // Values just before `time` for a left-hand keyframe at it, or `null`.
+    const leftLimit = (time: number): number[] | null => {
+        const capped = time > 0 ? capEnds.get(time) : undefined
+        if (!jumpTimes.has(time) && capped === undefined) return null
+        let before: number[]
+        landed.clear()
+        if (jumpTimes.has(time)) before = valuesBefore(time)
+        else {
+            runtime.evaluate(time, SAMPLE_RATE)
+            before = runtime.values.slice()
+        }
+        if (capped !== undefined) landCaps(time, capped, before)
+        return before
+    }
+
     // Segments by start, swept alongside the intervals so each interval only
     // looks at the segments that can still be active.
     const byStart = [...plan].sort(
@@ -195,14 +291,18 @@ export function compileToKeyframes<G extends Groupable>(
         const currT = sortedTimes[i]!
         const offset = currT / duration
         // left-hand limit first, then the post-jump value at the same offset
-        const before = jumpTimes.has(currT) ? valuesBefore(currT) : null
+        const before = leftLimit(currT)
         const keyframe: WebAniKeyframe = { offset, ...styleAt(currT) }
 
         if (before !== null) {
-            // properties that do not jump keep their exact value
+            // properties that do not jump keep their exact value; a capped
+            // lane found landing jumps whatever its size
             let jumps = false
             for (let k = 0; k < before.length; k++) {
-                if (Math.abs(before[k]! - runtime.values[k]!) > JUMP_EPSILON) {
+                if (
+                    landed.has(k) ||
+                    Math.abs(before[k]! - runtime.values[k]!) > JUMP_EPSILON
+                ) {
                     jumps = true
                 } else {
                     before[k] = runtime.values[k]!

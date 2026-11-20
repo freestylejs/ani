@@ -11,10 +11,13 @@ import { compilePlan, PlanRuntime } from '~/ani/core/plan_runtime'
 import { resolveGroup } from '~/ani/core/resolver'
 import { devKey, devWarn } from '~/dev'
 import { createAniError } from '~/error'
+import { numericError } from '~/error/numeric'
 import {
     type Animatable,
     type AnimationClockInterface,
     defaultClock,
+    isTimedClock,
+    type TimedClock,
 } from '~/loop'
 import type { AnimationNode } from '~/nodes'
 import { createStyleSheet, type Resolver } from '~/style/create_sheet'
@@ -29,7 +32,7 @@ export interface RafTimelineConfig<G extends Groupable>
     /**
      * Initial velocity per value, in units per second (same shape as `from`;
      * record velocities may be partial). Seeds stateful timings such as
-     * `dynamicSpring`; ignored by stateless timings.
+     * `timing.spring`; ignored by stateless timings.
      *
      * Playing over a running animation without this option continues from
      * the current `velocity` automatically.
@@ -113,6 +116,8 @@ export interface RafTimeline<G extends Groupable> {
     reset(): void
     /** Stops the timeline for good and releases everything. */
     dispose(): void
+    /** `true` once `dispose()` ran. */
+    readonly disposed: boolean
     /** Writes the value to `target.style` on every notification. */
     bind(
         target: { style: CSSStyleDeclaration } | HTMLElement,
@@ -137,13 +142,13 @@ function clamp01(value: number): number {
     return value < 0 ? 0 : value > 1 ? 1 : value
 }
 
-function badProgressError(value: unknown): RangeError {
-    return createAniError(
-        RangeError,
+function badProgressError(value: unknown): TypeError | RangeError {
+    return numericError(
         'ANI_INVALID_CONFIG',
         __ANI_DEV__
             ? `[Timeline] \`drive\` progress must be a finite number, received ${String(value)}.`
-            : ''
+            : '',
+        value
     )
 }
 
@@ -208,9 +213,16 @@ export class RafAniTimeline<G extends Groupable>
     implements Animatable, RafTimeline<G>
 {
     private readonly _clock: AnimationClockInterface
+    /** The clock when it measures time, else `null` (see {@link playFrom}). */
+    private readonly _timed: TimedClock | null
     private readonly _reducedMotion: ReducedMotionPolicy
     // plan seconds per clock second: above 1 for a run sped up by `maxDuration`
     private _speed = 1
+    /**
+     * Time origin of a run started by {@link playFrom} (the clock's `now()`
+     * domain) until its first update consumes it; `null` otherwise.
+     */
+    private _origin: number | null = null
 
     private _masterTime = 0
     private _delay = 0
@@ -346,6 +358,7 @@ export class RafAniTimeline<G extends Groupable>
         }
         this._reducedMotion = resolveReducedMotionPolicy(options?.reducedMotion)
         this._clock = options?.clock ?? defaultClock
+        this._timed = isTimedClock(this._clock) ? this._clock : null
 
         this.play = this.play.bind(this)
         this.drive = this.drive.bind(this)
@@ -491,6 +504,11 @@ export class RafAniTimeline<G extends Groupable>
      */
     update(dt: number): void {
         if (this._status !== 'PLAYING' || !this._runtime) return
+        const origin = this._origin
+        if (origin !== null) {
+            this._origin = null
+            if (this._timed) dt = this._timed.startDelta(origin)
+        }
         if (this._progress !== null) {
             this._follow(dt)
             return
@@ -656,12 +674,12 @@ export class RafAniTimeline<G extends Groupable>
             const value = source[keys ? keys[i]! : i]
             if (value === undefined) continue
             if (!isFiniteNumber(value)) {
-                throw createAniError(
-                    TypeError,
+                throw numericError(
                     'ANI_INVALID_CONFIG',
                     __ANI_DEV__
                         ? `[Timeline] \`velocity\` ${keys ? `"${keys[i]}"` : `[${i}]`} must be a finite number, received ${value}.`
-                        : ''
+                        : '',
+                    value
                 )
             }
             seed[i] = value
@@ -709,23 +727,23 @@ export class RafAniTimeline<G extends Groupable>
         for (let i = 0; i < values.length; i++) {
             if (!isFiniteNumber(values[i])) {
                 const name = keyMap ? [...keyMap.keys()][i] : `[${i}]`
-                throw createAniError(
-                    TypeError,
+                throw numericError(
                     'ANI_INVALID_CONFIG',
                     __ANI_DEV__
                         ? `[Timeline] \`from\` ${keyMap ? `"${name}"` : name} must be a finite number, received ${values[i]}.`
-                        : ''
+                        : '',
+                    values[i]
                 )
             }
         }
         const delay = config.delay ?? 0
         if (!Number.isFinite(delay) || delay < 0) {
-            throw createAniError(
-                RangeError,
+            throw numericError(
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__
                     ? `[Timeline] \`delay\` must be a finite number >= 0 (seconds), received ${delay}.`
-                    : ''
+                    : '',
+                delay
             )
         }
 
@@ -845,6 +863,7 @@ export class RafAniTimeline<G extends Groupable>
         this._lastDt = 0
         this._advanced = false
         this._masterTime = 0
+        this._origin = null
         this._groupDirty = true
         this._snapshotDirty = true
         this._speed = speed
@@ -856,6 +875,29 @@ export class RafAniTimeline<G extends Groupable>
         this._clock.subscribe(this)
         this._notify()
         return promise
+    }
+
+    /**
+     * @private (the follower, D9) A `play()` whose start state (`from` and
+     * `velocity`) became true at `origin`, in the clock's `now()` domain: the
+     * run's first update advances by `clock.startDelta(origin)`, the time since
+     * then, at most one ordinary frame, instead of the time since this call. On
+     * a clock that does not measure time it is a plain `play()`.
+     */
+    public playFrom(
+        config: RafTimelineConfig<G>,
+        origin: number
+    ): Promise<RunResult> {
+        const run = this._runId
+        const result = this.play(config)
+        if (
+            this._timed !== null &&
+            this._runId !== run &&
+            this._status === 'PLAYING'
+        ) {
+            this._origin = origin
+        }
+        return result
     }
 
     /**
@@ -944,6 +986,7 @@ export class RafAniTimeline<G extends Groupable>
         this._groupDirty = true
         this._snapshotDirty = true
         this._progress = progress
+        this._origin = null
         const id = ++this._driveId
         this._status = 'PLAYING'
         this._clock.subscribe(this)
@@ -1006,6 +1049,7 @@ export class RafAniTimeline<G extends Groupable>
         }
         if (this._status !== 'PLAYING') return
         this._status = 'PAUSED'
+        this._origin = null
         this._clock.unsubscribe(this)
     }
 
@@ -1056,6 +1100,7 @@ export class RafAniTimeline<G extends Groupable>
         this._status = 'IDLE'
         this._currentConfig = null
         this._masterTime = 0
+        this._origin = null
         this._delay = 0
         this._runtime = null
         this._keys = null
@@ -1069,6 +1114,11 @@ export class RafAniTimeline<G extends Groupable>
         this._clock.unsubscribe(this)
         this._remainingRepeats = 0
         if (notify) this._notify()
+    }
+
+    /** `true` once `dispose()` ran. */
+    public get disposed(): boolean {
+        return this._disposed
     }
 
     /**
@@ -1107,12 +1157,12 @@ export class RafAniTimeline<G extends Groupable>
         const runtime = this._runtime
         if (!runtime) return
         if (typeof targetTime !== 'number' || Number.isNaN(targetTime)) {
-            throw createAniError(
-                RangeError,
+            throw numericError(
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__
                     ? `[Timeline] seek time must be a number, received ${targetTime}.`
-                    : ''
+                    : '',
+                targetTime
             )
         }
         if (targetTime === Infinity && !Number.isFinite(this.duration)) {
@@ -1133,6 +1183,7 @@ export class RafAniTimeline<G extends Groupable>
         this._epoch++
         const seekTime = Math.max(0, Math.min(targetTime, this.duration))
         this._delay = 0
+        this._origin = null
         this._masterTime = seekTime
         runtime.evaluate(seekTime, 0)
         this._advanced = false

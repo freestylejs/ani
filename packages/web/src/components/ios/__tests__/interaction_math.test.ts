@@ -10,31 +10,6 @@ async function math() {
 }
 
 describe('iOS interaction math (independent of DOM/animation)', () => {
-    it('clamps finite values and rejects a corrupt external range', async () => {
-        const { finiteClamp } = await math()
-        expect(finiteClamp(0.4, 0, 1)).toBe(0.4)
-        expect(finiteClamp(-2, 0, 1)).toBe(0)
-        expect(finiteClamp(2, 0, 1)).toBe(1)
-        for (const value of [Number.NaN, Infinity, -Infinity]) {
-            expect(() => finiteClamp(value, 0, 1)).toThrow(RangeError)
-        }
-        expect(() => finiteClamp(0, 1, 0)).toThrow(RangeError)
-    })
-
-    it('rubber band is odd, continuous, monotone and bounded, never a linear runaway', async () => {
-        const { rubberBand } = await math()
-        expect(rubberBand(0, 20)).toBe(0)
-        expect(rubberBand(20, 20)).toBe(10)
-        let previous = 0
-        for (const d of [0.001, 1, 5, 20, 100, 1e6]) {
-            const x = rubberBand(d, 20)
-            expect(x).toBeGreaterThan(previous)
-            expect(x).toBeLessThan(20)
-            expect(rubberBand(-d, 20)).toBe(-x)
-            previous = x
-        }
-    })
-
     it('slider returns semantic bounds while its separate elastic pose stretches', async () => {
         const { sliderPose } = await math()
         expect(sliderPose(0.5, 225)).toEqual({
@@ -54,22 +29,6 @@ describe('iOS interaction math (independent of DOM/animation)', () => {
         expect(above.sx).toBe(below.sx)
         expect(above.sy).toBe(below.sy)
         expect(above.pull).toBe(-below.pull)
-    })
-
-    it('recent velocity ignores stale, duplicate and non-monotone samples', async () => {
-        const { recordSample, sampleVelocity } = await math()
-        const samples: Array<{ x: number; y: number; time: number }> = []
-        recordSample(samples, { x: 0, y: 0, time: 100 })
-        recordSample(samples, { x: 0, y: 20, time: 120 })
-        recordSample(samples, { x: 0, y: 20, time: 120 })
-        recordSample(samples, { x: 999, y: 999, time: 110 })
-        expect(samples).toHaveLength(2)
-        expect(sampleVelocity(samples)).toEqual({ x: 0, y: 1000 })
-        recordSample(samples, { x: 0, y: 20, time: 300 })
-        expect(sampleVelocity(samples)).toEqual({ x: 0, y: 0 })
-        for (let i = 0; i < 1000; i++)
-            recordSample(samples, { x: i, y: 20, time: 301 + i })
-        expect(samples.length).toBeLessThanOrEqual(32)
     })
 
     it('swipe releases select a side or retract; a projected fling alone cannot commit', async () => {
@@ -98,6 +57,18 @@ describe('iOS interaction math (independent of DOM/animation)', () => {
             target: 384,
             action: 'left',
         })
+        // the projection keeps the beds' 0.12 s look-ahead: 0.45 · 192 =
+        // 86.4 px is reached from 0 by 720 px/s and not by 719
+        expect(swipeRelease(0, 721, 384, 192).target).toBe(192)
+        expect(swipeRelease(0, 719, 384, 192).target).toBe(0)
+    })
+
+    it('the release rate projects 0.12 s ahead as a deceleration rest', async () => {
+        const { RELEASE_RATE } = await math()
+        const { project } = await import('@freestylejs/ani-gesture')
+        expect(RELEASE_RATE).toBeCloseTo(0.991701, 6)
+        expect(project(1000, RELEASE_RATE)).toBeCloseTo(120, 9)
+        expect(project(-250, RELEASE_RATE)).toBeCloseTo(-30, 9)
     })
 
     it('exposure brightness and value are bounded and reversible', async () => {
@@ -110,11 +81,76 @@ describe('iOS interaction math (independent of DOM/animation)', () => {
         expect(exposureBrightness(-100)).toBe(0.5)
     })
 
-    it('public mass/stiffness/damping map to the existing Ani physical spring', async () => {
-        const { layoutSpring } = await math()
-        const profile = layoutSpring(200, 22)
-        expect(profile.type).toBe('spring')
-        expect(profile.duration).toBeCloseTo((2 * Math.PI) / Math.sqrt(200), 12)
-        expect(profile.bounce).toBeCloseTo(1 - 22 / (2 * Math.sqrt(200)), 12)
+    it('menu hit test: the item under the point, edges half-open, none outside', async () => {
+        const { menuItemAt } = await math()
+        const rects = [
+            { x: 0, y: 0, w: 100, h: 40 },
+            { x: 0, y: 40, w: 100, h: 40 },
+        ]
+        expect(menuItemAt(rects, 50, 20)).toBe(0)
+        expect(menuItemAt(rects, 50, 40)).toBe(1)
+        expect(menuItemAt(rects, 100, 20)).toBe(-1)
+        expect(menuItemAt(rects, -1, 20)).toBe(-1)
+        expect(menuItemAt([], 5, 5)).toBe(-1)
+        expect(() => menuItemAt(rects, Number.NaN, 0)).toThrow(RangeError)
+    })
+
+    it('menu keys: from none, wrap at both ends, Home and End', async () => {
+        const { menuStep } = await math()
+        expect(menuStep(-1, 4, 'ArrowDown')).toBe(0)
+        expect(menuStep(-1, 4, 'ArrowUp')).toBe(3)
+        expect(menuStep(1, 4, 'ArrowDown')).toBe(2)
+        expect(menuStep(3, 4, 'ArrowDown')).toBe(0)
+        expect(menuStep(0, 4, 'ArrowUp')).toBe(3)
+        expect(menuStep(2, 4, 'ArrowRight')).toBe(3)
+        expect(menuStep(2, 4, 'ArrowLeft')).toBe(1)
+        expect(menuStep(2, 4, 'Home')).toBe(0)
+        expect(menuStep(0, 4, 'End')).toBe(3)
+        expect(() => menuStep(4, 4, 'Home')).toThrow(RangeError)
+        expect(() => menuStep(0, 0, 'Home')).toThrow(RangeError)
+    })
+
+    it('menu placement: a bubble with room keeps its place; near an edge the group slides inside the stage', async () => {
+        const { menuPlacement } = await math()
+        const stage = { w: 353, h: 758 }
+        const bar = 44
+        const menu = 176
+        const kept = menuPlacement(
+            { x: 20, y: 300, w: 200, h: 40 },
+            stage,
+            bar,
+            menu
+        )
+        expect(kept).toEqual({
+            top: 300,
+            barTop: 300 - bar - 8,
+            menuTop: 300 + 40 + 8,
+        })
+        const low = menuPlacement(
+            { x: 20, y: 740, w: 200, h: 40 },
+            stage,
+            bar,
+            menu
+        )
+        expect(low.menuTop + menu).toBeLessThanOrEqual(stage.h - 12)
+        expect(low.top).toBeLessThan(740)
+        const high = menuPlacement(
+            { x: 20, y: 5, w: 200, h: 40 },
+            stage,
+            bar,
+            menu
+        )
+        expect(high.barTop).toBeGreaterThanOrEqual(12)
+        // a stage too short for the group keeps the bar on screen
+        const tiny = menuPlacement(
+            { x: 0, y: 50, w: 100, h: 40 },
+            { w: 300, h: 100 },
+            bar,
+            menu
+        )
+        expect(tiny.barTop).toBeGreaterThanOrEqual(12)
+        expect(() =>
+            menuPlacement({ x: 0, y: 0, w: 0, h: 0 }, stage, bar, menu)
+        ).toThrow(RangeError)
     })
 })

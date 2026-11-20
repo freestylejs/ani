@@ -3,7 +3,10 @@
  * architecture's equations. Shares no code with geometry.ts, motion.ts,
  * solve.ts or plan.ts.
  */
-import type { TimingFunction } from '@freestylejs/ani-core'
+import {
+    LinearTimingFunction,
+    type TimingFunction,
+} from '@freestylejs/ani-core'
 
 export interface OBox {
     x: number
@@ -63,9 +66,10 @@ export function expectedRadiusBlend(
 
 /**
  * e′(0) of the normalized curve: raw′(0) + raw(0) + (1 − raw(1)), with raw′(0)
- * derived by hand per core timing kind (linear 1; a spring released from rest
- * 0; a bezier y′(0)/x′(0), or the limit of the second, then third derivatives
- * when the first ones vanish).
+ * derived by hand per known kind (linear 1; the stretched spring fixture,
+ * released from rest, 0; a bezier y′(0)/x′(0), or the limit of the second, then
+ * third derivatives when the first ones vanish). Any other custom curve takes
+ * the forward difference of the normalized curve, as the runtime does (§5.1).
  */
 export function easingSlope0(fn: TimingFunction): number {
     const ctx = { dt: 0, from: 0, to: 1, duration: 1 }
@@ -83,8 +87,10 @@ export function easingSlope0(fn: TimingFunction): number {
         else raw = Number.NaN
     } else if (opt && 'k' in opt) {
         raw = 0
-    } else {
+    } else if (fn instanceof LinearTimingFunction) {
         raw = 1
+    } else {
+        raw = Number.NaN
     }
     if (Number.isNaN(raw)) {
         const h = 1e-6

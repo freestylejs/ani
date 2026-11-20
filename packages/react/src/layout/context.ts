@@ -1,4 +1,5 @@
-import { type Clock, createAniError, DEV } from '@freestylejs/ani-core'
+import type { Clock } from '@freestylejs/ani-core'
+import { createAniError } from '@freestylejs/ani-core/adapter'
 import {
     createLayoutGroup,
     type LayoutDriveHandle,
@@ -7,13 +8,17 @@ import {
     type LayoutMotion,
     type LayoutOptions,
     type LayoutReport,
+} from '@freestylejs/ani-layout'
+import {
     mergeLayoutMotion,
     sameLayoutMotion,
     validateMotion,
     validateMotionLayers,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/adapter'
 import { createContext, type Ref, type RefCallback } from 'react'
 import { flushSync } from 'react-dom'
+import { DEV } from './env'
+import { FlushSchedule } from './flush_schedule'
 
 const NO_CHANGE: LayoutReport = { status: 'no-change', snapped: [] }
 
@@ -64,9 +69,6 @@ interface Member {
     leaving: boolean
 }
 
-const TRIGGER_WARNING =
-    '[ani-react/layout] The DOM around layout participants changed in a commit that rendered none of them, so nothing was captured and the change did not animate. Render a participant, LayoutGroup or AnimatePresence in that commit (put the LayoutGroup inside the component that owns the state), or wrap the change in useLayoutGroup().update(fn).'
-
 const isObject = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null
 
@@ -102,66 +104,6 @@ export function sameValue(a: unknown, b: unknown): boolean {
 }
 
 /**
- * Declarations layout (`!important` poses, crossfade opacity, owned corners,
- * `overflow-anchor` under the scroll-anchoring fallback), presence and Core
- * (`transform`, `opacity`) write while they animate: they never change a
- * layout box, so changing them is no trigger-contract miss.
- */
-const OWNED_STYLE = new Set([
-    'translate',
-    'scale',
-    'transform',
-    'opacity',
-    'overflow-anchor',
-    'border-radius',
-    'border-top-left-radius',
-    'border-top-right-radius',
-    'border-bottom-right-radius',
-    'border-bottom-left-radius',
-])
-
-/** An inline style's declarations other than the owned ones, normalized. */
-function authoredStyle(text: string | null): string {
-    if (!text) return ''
-    return text
-        .split(';')
-        .map((declaration) => declaration.trim())
-        .filter(
-            (declaration) =>
-                declaration !== '' &&
-                !OWNED_STYLE.has(
-                    declaration.slice(0, declaration.indexOf(':')).trim()
-                )
-        )
-        .sort()
-        .join(';')
-}
-
-/**
- * Whether a batch of mutations around participants can have moved one: any
- * node added or removed, any `class` change, and a `style` change beyond the
- * owned declarations (compared from each element's first old value to now).
- */
-function movesLayout(records: readonly MutationRecord[]): boolean {
-    const styles = new Map<Element, string | null>()
-    for (const record of records) {
-        if (record.type !== 'attributes' || record.attributeName !== 'style') {
-            return true
-        }
-        const target = record.target as Element
-        if (!styles.has(target)) styles.set(target, record.oldValue)
-    }
-    for (const [target, old] of styles) {
-        if (
-            authoredStyle(old) !== authoredStyle(target.getAttribute('style'))
-        ) {
-            return true
-        }
-    }
-    return false
-}
-
-/**
  * Equal options keep a running track; a change retargets it (§5.5). Compared
  * by effect: an omitted option equals its default, a timing its parameters.
  */
@@ -189,75 +131,26 @@ export function createLayoutScope(
     let options = initial
     let group: LayoutGroup | null = null
     const members = new Map<HTMLElement, Member>()
-    let queued = false
-    /** A run queued for a scope that has since been re-created is ignored. */
-    let generation = 0
-    /** A render touched after the commit's last layout effect (K14). */
-    let touched = false
-    /** The first commit captures the whole mount once every ref is attached. */
-    let initialCapture = false
-
-    // development: the trigger contract (§7.2)
-    let observer: MutationObserver | null = null
-    let capturedSinceCheck = false
-    let warned = false
 
     const live = (): LayoutGroup => {
         group ??= createLayoutGroup(options)
         return group
     }
 
-    const run = (at: number): void => {
-        if (at !== generation || !queued) return
-        queued = false
-        const current = group
-        if (!current) return
-        void current.flush()
-        // the next commit's mutations are covered only by a later capture
-        capturedSinceCheck = touched
-        // a render that started in the commit's task reused the capture this
-        // flush consumed: its before-boxes are the after-boxes just read
-        if (touched) {
-            touched = false
-            current.capture()
-        }
-    }
+    const schedule = new FlushSchedule({
+        get group() {
+            return group
+        },
+        get capturable() {
+            return members.size > 0 || group !== null
+        },
+        live,
+    })
 
     const emptied = (): void => {
         if (!onEmpty) return
         queueMicrotask(() => {
             if (members.size === 0) onEmpty()
-        })
-    }
-
-    const observed = new Set<Element>()
-    const watch = (element: HTMLElement): void => {
-        if (!DEV || typeof MutationObserver === 'undefined') return
-        observer ??= new MutationObserver((records) => {
-            if (warned || !movesLayout(records)) return
-            // nothing left on screen to jump (an unmount of the whole scope)
-            if (![...members.keys()].some((element) => element.isConnected)) {
-                return
-            }
-            if (capturedSinceCheck) {
-                capturedSinceCheck = false
-                return
-            }
-            warned = true
-            // biome-ignore lint/suspicious/noConsole: development warning
-            console.warn(TRIGGER_WARNING)
-        })
-        // the parent's subtree: the parent itself, the participants and
-        // their siblings, with everything inside them
-        const parent = element.parentElement
-        if (!parent || observed.has(parent)) return
-        observed.add(parent)
-        observer.observe(parent, {
-            childList: true,
-            subtree: true,
-            attributes: true,
-            attributeFilter: ['class', 'style'],
-            attributeOldValue: true,
         })
     }
 
@@ -268,34 +161,11 @@ export function createLayoutScope(
         },
         touch() {
             if (!hasDOM()) return
-            touched = true
-            capturedSinceCheck = true
-            // a first render that knows no participant must not create the
-            // scope's empty capture; the first ref's commit captures B = A
-            if (members.size === 0 && group === null) return
-            // a render after the commit's layout effects, before its flush:
-            // the open capture holds that commit's before-boxes. Capturing
-            // now would refresh it (a time-sliced render took it in an
-            // earlier task) with the after-boxes; the flush's hand-off
-            // captures for this render instead (K14)
-            if (queued) return
-            live().capture()
+            schedule.touch()
         },
 
         commit() {
-            if (initialCapture) {
-                // the first commit's refs are attached by now; capture in a
-                // microtask before the flush microtask, after the whole mount
-                initialCapture = false
-                queueMicrotask(() => {
-                    group?.capture()
-                })
-            }
-            touched = false
-            if (queued) return
-            queued = true
-            const at = generation
-            queueMicrotask(() => run(at))
+            schedule.commit()
         },
 
         add(element, participant) {
@@ -309,9 +179,9 @@ export function createLayoutScope(
                     group?.set(element, participant)
                 }
             } else {
-                // a group this registration creates captures once, in the
-                // commit's first layout effect, after every ref of the mount is
-                // attached: its first flush has B = A for every participant
+                // a group this registration creates owes one capture, taken
+                // before its first flush, after every ref of the mount is
+                // attached: that flush has B = A for every participant
                 const created = group === null
                 const current = live()
                 member = {
@@ -319,10 +189,9 @@ export function createLayoutScope(
                     remove: current.add(element, participant),
                     leaving: false,
                 }
-                if (created) initialCapture = true
+                if (created) schedule.owe()
                 members.set(element, member)
                 owners.set(element, scope)
-                watch(element)
             }
             const self = member
             return () => {
@@ -354,14 +223,9 @@ export function createLayoutScope(
                 fn()
                 return Promise.resolve(NO_CHANGE)
             }
-            // an earlier commit's pending flush keeps its own capture
-            run(generation)
-            capturedSinceCheck = true
-            const report = live().update(() => flushSync(fn))
-            // the commit inside `fn` was flushed by `update` itself
-            queued = false
-            touched = false
-            return report
+            // an earlier commit's pending flush runs first with its own
+            // capture; the commit inside `fn` is flushed by `update` itself
+            return schedule.update(() => flushSync(fn))
         },
 
         finish() {
@@ -385,31 +249,26 @@ export function createLayoutScope(
         recreate(next) {
             options = next
             if (!group) return
-            // a flush queued for the old scope is ignored; the new scope's
-            // first commit queues its own flush
-            generation += 1
-            queued = false
-            touched = false
             group.dispose()
             group = createLayoutGroup(options)
             for (const [element, member] of members) {
                 member.remove = group.add(element, member.options)
             }
+            // a flush queued for the old group is void; the new group holds
+            // the re-added registrations and owes their capture (B = A) to
+            // the flush the next commit queues: the commit that changed the
+            // options does not animate its own layout change
+            schedule.reset(members.size > 0)
         },
 
         dispose() {
-            generation += 1
-            queued = false
-            touched = false
+            schedule.reset(false)
             group?.dispose()
             group = null
             for (const element of members.keys()) {
                 if (owners.get(element) === scope) owners.delete(element)
             }
             members.clear()
-            observer?.disconnect()
-            observer = null
-            observed.clear()
         },
     }
     emptied()
@@ -472,6 +331,8 @@ export function peekRootScope(
 
 export interface LayoutContextValue {
     readonly scope: LayoutScope
+    /** The outermost group’s clock for this render, before its scope commits. */
+    readonly presenceClock: Clock | undefined
     /** Joined ids of the enclosing groups; prefixes every `layoutId`. */
     readonly namespace: string | undefined
     /** The enclosing groups' `motion`, merged outermost first. */

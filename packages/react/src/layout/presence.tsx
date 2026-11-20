@@ -1,4 +1,16 @@
-import { createStyleSheet, type GroupableRecord } from '@freestylejs/ani-core'
+import {
+    type Animatable,
+    type AnimationClockInterface,
+    type Clock,
+    defaultClock,
+    type GroupableRecord,
+} from '@freestylejs/ani-core'
+import {
+    createStyleSheet,
+    devKey,
+    devWarn,
+    noteOwnedWrite,
+} from '@freestylejs/ani-core/adapter'
 import {
     createPresence,
     type PresenceEntry,
@@ -6,9 +18,13 @@ import {
     type PresenceKey,
     type PresenceMotion,
     type PresenceOptions,
-    reconcilePresence,
-    settlePresence,
 } from '@freestylejs/ani-layout'
+import {
+    ExitWatchdog,
+    reconcilePresence,
+    resolveMaxExit,
+    settlePresence,
+} from '@freestylejs/ani-layout/adapter'
 import {
     type CSSProperties,
     Fragment,
@@ -30,6 +46,7 @@ import {
     PresenceContext,
     type PresenceContextValue,
 } from './context'
+import { DEV } from './env'
 
 export interface AnimatePresenceProps {
     children?: ReactNode
@@ -235,13 +252,18 @@ export function AnimatePresence(props: AnimatePresenceProps): ReactNode {
                 !entry.present &&
                 (registrants.current.get(entry.key)?.size ?? 0) === 0
             ) {
-                if (committedKeys.current.has(entry.key)) {
-                    if (typeof console !== 'undefined') {
-                        // biome-ignore lint/suspicious/noConsole: development warning
-                        console.warn(
-                            `[ani-react/layout] AnimatePresence has no usePresence registrant for "${String(entry.key)}"; releasing it now.`
+                if (DEV && committedKeys.current.has(entry.key)) {
+                    // once per (AnimatePresence, departing key)
+                    devWarn(
+                        'ANI_DEV_PRESENCE_NO_REGISTRANT',
+                        DEV
+                            ? `AnimatePresence has no usePresence registrant for "${String(entry.key)}"; releasing it now.`
+                            : '',
+                        devKey(
+                            registrants,
+                            `ANI_DEV_PRESENCE_NO_REGISTRANT:${String(entry.key)}`
                         )
-                    }
+                    )
                 }
                 settle(entry.key, entry.token)
             }
@@ -509,6 +531,54 @@ export interface UsePresenceResult<E extends HTMLElement> {
     custom: unknown
 }
 
+/** `usePresenceControl`'s watchdog limit (s) without `maxExit` (§9.6). */
+const CONTROL_MAX_EXIT = 10
+
+/**
+ * The presence clock by the one-clock rule (layout ARCHITECTURE §9.6): an
+ * explicit `clock` wins, else the enclosing `LayoutGroup`'s, else
+ * `defaultClock`. The exit and its watchdog run on it.
+ */
+function presenceClock(
+    explicit: AnimationClockInterface | undefined,
+    group: AnimationClockInterface | undefined
+): AnimationClockInterface {
+    return explicit ?? group ?? defaultClock
+}
+
+/**
+ * New presence phases join the clock selected by their commit. A departing
+ * timeline or watchdog still unsubscribes from the clock it joined.
+ */
+class PresencePhaseClock implements AnimationClockInterface {
+    private readonly subscriptions = new Map<Animatable, Clock>()
+
+    constructor(public current: Clock) {}
+
+    get reducedMotion(): boolean {
+        return this.current.reducedMotion
+    }
+
+    now(): number {
+        return this.current.now()
+    }
+
+    startDelta(origin: number): number {
+        return this.current.startDelta(origin)
+    }
+
+    subscribe(animatable: Animatable): void {
+        const clock = this.subscriptions.get(animatable) ?? this.current
+        clock.subscribe(animatable)
+        this.subscriptions.set(animatable, clock)
+    }
+
+    unsubscribe(animatable: Animatable): void {
+        this.subscriptions.get(animatable)?.unsubscribe(animatable)
+        this.subscriptions.delete(animatable)
+    }
+}
+
 /**
  * Creates a per-element presence handle bound to the surrounding
  * AnimatePresence. The returned style is undefined at rest; it carries
@@ -518,17 +588,23 @@ export function usePresence<
     G extends GroupableRecord,
     E extends HTMLElement = HTMLElement,
 >(motion: PresenceMotion<G>, options?: PresenceOptions): UsePresenceResult<E> {
+    resolveMaxExit(options?.maxExit, 'usePresence')
     const context = useContext(PresenceContext)
     const contextRef = useRef(context)
     contextRef.current = context
+    const groupClock = useContext(LayoutContext)?.presenceClock
+    const groupClockRef = useRef(groupClock)
+    groupClockRef.current = groupClock
     const motionRef = useRef(motion)
     motionRef.current = motion
     const optionsRef = useRef(options)
     optionsRef.current = options
     const elementRef = useRef<E | null>(null)
-    const handle = useRef<PresenceHandle | null>(null)
-    /** The element `handle` animates. */
-    const bound = useRef<E | null>(null)
+    const binding = useRef<{
+        element: E
+        phaseClock: PresencePhaseClock | null
+        handle: PresenceHandle
+    } | null>(null)
     const registration = useRef<number | null>(null)
     /** The phase started on `handle` (`token:present:willEnter`). */
     const started = useRef<string | null>(null)
@@ -537,9 +613,8 @@ export function usePresence<
 
     const release = useMemo(
         () => () => {
-            handle.current?.dispose()
-            handle.current = null
-            bound.current = null
+            binding.current?.handle.dispose()
+            binding.current = null
             started.current = null
             const current = contextRef.current
             if (registration.current !== null) {
@@ -556,7 +631,7 @@ export function usePresence<
     // its registration and its holds.
     const detach = useMemo(
         () => () => {
-            if (!handle.current || detaching.current) return
+            if (!binding.current || detaching.current) return
             detaching.current = true
             queueMicrotask(() => {
                 if (!detaching.current) return
@@ -572,14 +647,24 @@ export function usePresence<
             const current = contextRef.current
             if (!current) return
             detaching.current = false
-            if (handle.current && bound.current === element) return
+            if (binding.current?.element === element) return
             release()
-            handle.current = createPresence(
+            const options = optionsRef.current
+            const phaseClock =
+                options?.clock === undefined
+                    ? new PresencePhaseClock(
+                          groupClockRef.current ?? defaultClock
+                      )
+                    : null
+            const clock = phaseClock ?? options?.clock ?? defaultClock
+            binding.current = {
                 element,
-                motionRef.current,
-                optionsRef.current
-            )
-            bound.current = element
+                phaseClock,
+                handle: createPresence(element, motionRef.current, {
+                    ...options,
+                    clock,
+                }),
+            }
             registration.current = current.register(element.ownerDocument)
         },
         [release]
@@ -607,15 +692,20 @@ export function usePresence<
     const [applyInitial, setApplyInitial] = useState(true)
     useIsoLayoutEffect(() => {
         const current = contextRef.current
-        const active = handle.current
-        if (!current || !active) return
+        const bound = binding.current
+        if (!current || !bound) return
         const phase = `${current.token}:${current.present}:${current.willEnter}`
-        // a replayed effect: the phase already runs on this handle
+        // The same phase keeps its clock, including during a group change.
         if (started.current === phase) return
         started.current = phase
+        // Keep the handle so an interruption carries its drawn value and
+        // velocity across the clock change into the next phase.
+        if (bound.phaseClock)
+            bound.phaseClock.current = groupClockRef.current ?? defaultClock
+        const active = bound.handle
         // a settled run of a replaced handle or of an earlier phase is stale
         const live = () =>
-            handle.current === active && started.current === phase
+            binding.current?.handle === active && started.current === phase
         if (!current.present) {
             void active.exit().then((result) => {
                 if (!live()) return
@@ -635,14 +725,18 @@ export function usePresence<
         }
     }, [context?.present, context?.willEnter, context?.token])
 
+    // the same resolver the enter writes with, so the first painted frame
+    // (and SSR markup) carries the declarations the enter animates from
+    const resolver = options?.resolver
     const initialStyle = useMemo(
         () =>
             context?.willEnter && motion.initial
                 ? (createStyleSheet(
-                      motion.initial as Record<string, number>
+                      motion.initial as Record<string, number>,
+                      resolver
                   ) as CSSProperties)
                 : undefined,
-        [context?.willEnter, motion.initial]
+        [context?.willEnter, motion.initial, resolver]
     )
     // measured in the render that exits, before React mutates the DOM
     const popping = context !== null && !context.present && context.popLayout
@@ -658,29 +752,52 @@ export function usePresence<
         }
     }, [popping, context?.token])
 
+    const style = popStyle ?? (applyInitial ? initialStyle : undefined)
+    // The returned style is presence's own output, written through React's
+    // `style` prop: in development its changed keys are noted in Ani's write
+    // ledger right after the commit (layout's owned-write check, §7.6).
+    const renderedStyle = useRef<CSSProperties | undefined>(undefined)
+    useIsoLayoutEffect(() => {
+        const previous = renderedStyle.current
+        renderedStyle.current = style
+        if (!DEV || previous === style) return
+        const element = elementRef.current
+        if (!element) return
+        for (const key of new Set([
+            ...Object.keys(previous ?? {}),
+            ...Object.keys(style ?? {}),
+        ])) {
+            noteOwnedWrite(element, key)
+        }
+    })
+
     return {
         ref,
-        style: popStyle ?? (applyInitial ? initialStyle : undefined),
+        style,
         isPresent: context?.present ?? true,
         custom: context?.custom,
     }
 }
 
-export function usePresenceControl(options?: { maxExitMs?: number }): {
+/**
+ * A presence registrant without a presence handle (a custom exit). Its
+ * watchdog (`maxExit` seconds, default 10) runs on the clock of the one-clock
+ * rule and, at expiry, reports the exit exactly as `safeToRemove()` does.
+ */
+export function usePresenceControl(options?: { maxExit?: number }): {
     isPresent: boolean
     safeToRemove: () => void
 } {
+    const maxExit =
+        resolveMaxExit(options?.maxExit, 'usePresenceControl') ??
+        CONTROL_MAX_EXIT
     const context = useContext(PresenceContext)
     const contextRef = useRef(context)
     contextRef.current = context
-    const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-    const clear = () => {
-        if (timer.current !== null) {
-            clearTimeout(timer.current)
-            timer.current = null
-        }
-    }
+    const groupClock = useContext(LayoutContext)?.presenceClock
+    const groupClockRef = useRef(groupClock)
+    groupClockRef.current = groupClock
+    const exit = useRef<{ token: number; watchdog: ExitWatchdog } | null>(null)
 
     const registration = useRef<number | null>(null)
     useIsoLayoutEffect(() => {
@@ -691,26 +808,32 @@ export function usePresenceControl(options?: { maxExitMs?: number }): {
         return () => {
             current.unregister(id)
             registration.current = null
-            clear()
         }
     }, [])
 
     useIsoLayoutEffect(() => {
-        clear()
         const current = contextRef.current
-        if (!current || current.present) return
+        if (!current || current.present) {
+            exit.current = null
+            return
+        }
         const token = current.token
-        const delay = options?.maxExitMs ?? 10_000
-        if (delay === Infinity) return
-        timer.current = setTimeout(() => {
-            timer.current = null
+        const watchdog =
+            exit.current?.token === token
+                ? exit.current.watchdog
+                : new ExitWatchdog(
+                      presenceClock(undefined, groupClockRef.current)
+                  )
+        exit.current = { token, watchdog }
+        watchdog.arm(maxExit, () => {
             const active = contextRef.current
             const id = registration.current
             if (active && id !== null && active.token === token) {
                 active.reportExit(id, token)
             }
-        }, delay)
-    }, [context?.present, context?.token, options?.maxExitMs])
+        })
+        return () => watchdog.disarm()
+    }, [context?.present, context?.token, maxExit])
 
     const token = context?.token
     return {
@@ -719,7 +842,7 @@ export function usePresenceControl(options?: { maxExitMs?: number }): {
             const current = contextRef.current
             const id = registration.current
             if (!current || id === null || current.token !== token) return
-            clear()
+            exit.current?.watchdog.disarm()
             current.reportExit(id, token)
         },
     }

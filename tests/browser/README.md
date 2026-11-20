@@ -1,15 +1,51 @@
-# Real-browser binding tests
+# Real-browser tests
 
-Mounts each binding (React, Vue, Solid, Svelte) and the core in headless
-Chromium on the **real** default clock (real `requestAnimationFrame`) and
-checks what the DOM actually shows. jsdom and happy-dom fake rAF, style
+Runs the core, each binding (React, Vue, Solid, Svelte) and the layout engine
+(`layout*`, `react_layout*`, `acceptance*`, `showcase`, `regressions`,
+`ios_quality`, `ios_beds`, `ios_touch_beds`, `fp_corpus`, `waapi`, `gesture`, `scroll_binding`, `qualification`) in a real headless browser and checks
+what the DOM actually shows. The binding cases use the real default clock; the
+layout geometry rows of `packages/layout/ARCHITECTURE.md` §11.2 run on a manual
+clock against an independent oracle. jsdom and happy-dom fake rAF, style
 serialization and layout; these tests do not.
+
+## Evidence tiers
+
+- **Deterministic (blocking).** Every case in the default `development` build,
+  in Chromium and WebKit on every change. Firefox runs nightly: it gates the
+  layout scroll-anchoring fallback rows (ARCHITECTURE §11.4 S2, `layout_meas`
+  L-MEAS-14) and is advisory for every other case. Without an installed Firefox
+  a local run records BLOCK, never a pass.
+- **Tier 0 (deterministic, blocking).** `--build production --case 'tier0:*'`,
+  Chromium and WebKit on every change: counts and bytes in the production build,
+  never time. A commit at N = 30, 300 and 2,000 reads exactly the required-work
+  floor of ARCHITECTURE §4.1/§4.3 (`auditFloor` of `bench/layout/gates.ts`), as
+  counted at the DOM API and by `group.stats` alike; every steady frame reads
+  nothing and writes only declarations whose value changes; a React layout
+  commit runs at most two layouts and two style recalculations; a 300-mover
+  commit and frame stay within their allocation ratchet budgets (the last two
+  Chromium only). The cases are `productionOnly`: a development run skips them,
+  since its §7.5 checks read outside the counts. The jsdom dt-invariance rows
+  (`packages/layout/src/__tests__/time_origin.test.ts`) belong to this tier too
+  and run in the default vitest suite. Each gate is proven by a mutant
+  (`.trace/ani_production_grade/p3a_mutants.log`).
+- **Proxy (advisory).** `--build production --case 'qualification:*'` samples
+  real `requestAnimationFrame` cadence and event-to-DOM timing. It bundles
+  `packages/*/src` with `NODE_ENV=production` and `__ANI_DEV__=false`; it does
+  not import the published `dist`, so by itself it is a production-define source
+  proxy, not evidence about the shipped bytes. With `ANI_PACKED_CONSUMER` set
+  (`bundle.ts`) the same cases run against packed tarballs installed in a temporary
+  consumer, and the provenance line says so: `pnpm qualification:proxies` does this
+  for Chromium and WebKit at the browser's own rAF and at a simulated 120 Hz
+  (`--frame-rate 120`), and `pnpm test:artifacts-browser` runs it for the CI
+  artifact job. It is wall-clock evidence and never certifies device presentation
+  (NATIVE_QUALITY.md).
 
 ## Requirements
 
 - Node 24 (the runner is TypeScript executed with native type stripping, so
   only erasable syntax: no enums, namespaces or parameter properties).
-- Chromium for Playwright (`pnpm exec playwright install chromium` if missing).
+- Playwright browsers: `pnpm exec playwright install chromium webkit` (add
+  `firefox` for the nightly rows).
 
 No build is needed: the packages are bundled from their sources. No HTTP server
 and no ports: Playwright request interception serves everything from memory
@@ -23,6 +59,13 @@ pnpm test:browser --case 'react:*'     # one module
 pnpm test:browser --case core:C1 --case vue:B3
 pnpm test:browser --list               # print the case ids
 pnpm test:browser --headed             # show the browser window
+pnpm test:browser --browser webkit     # chromium (default) | webkit | firefox
+pnpm test:browser --build production   # production defines (proxy tier)
+pnpm test:browser --build production --frame-rate 120   # simulated refresh (24 to 480 Hz), labelled in the output
+pnpm qualification:proxies             # the packed-artifact proxy report: Chromium and WebKit, native and simulated 120 Hz
+pnpm test:browser --coverage           # layout engine coverage; a full run gates it (Chromium)
+# the nightly Firefox gate (§11.4 S2); every other Firefox case is advisory
+pnpm test:browser --browser firefox --case 'layout_meas:L_MEAS_14' --case 'layout_meas:L_MEAS_14_CLASSIC'
 ```
 
 `--case <glob>` is repeatable; `*` and `?` are the wildcards, and a glob
@@ -49,12 +92,18 @@ prints `PASS` with a note to remove the entry.
 **Node side** (`run.ts`, `bundle.ts`, `ssr.ts`):
 
 1. Bundles `cases/<module>.ts` once with esbuild (`bundle: true`, ESM,
-   `conditions: ['browser']`, development `process.env.NODE_ENV`). The
-   `@freestylejs/ani-*` packages are aliased to `packages/*/src`.
+   `conditions: ['browser']`). The default `development` build defines a
+   development `process.env.NODE_ENV`; `--build production` defines
+   `NODE_ENV=production` and `__ANI_DEV__=false`. Either way the
+   `@freestylejs/ani-*` packages are aliased to `packages/*/src`. The
+   `react_layout_r18`, `acceptance_r18`, `acceptance_rc` and `acceptance_r18c`
+   variants rebuild the same cases against React 18.3 and/or the React
+   Compiler.
 2. Opens the module in a probe page to learn the exported cases, `pageOptions`
    and `knownFailures`.
 3. For every case opens a **fresh context and page**, serves the page and the
-   bundle with `page.route`, calls the case and waits at most 10 s.
+   bundle with `page.route`, calls the case and waits at most 10 s (a module may raise it per case by exporting
+   `caseTimeouts`, as `qualification` does).
 4. Collects every `console.error`, `console.warn` and `pageerror` of the page.
    **Any of them fails the case**, whatever the case itself returned (this is
    what catches hydration warnings and ANI development warnings).
@@ -69,6 +118,13 @@ under the `PASS` line (C1 and C2 report their numbers this way).
 `waitFor(predicate, timeoutMs)`, `nextFrame()`, `frames(n)`, `styleLog(elements)`
 (a `MutationObserver` on `style` that records, per mutation, the element and a
 frame counter bumped by a rAF loop) and `host.heapUsed()` / `host.layoutCount()`.
+Chromium also exposes the memory probe (`memory_probe.ts`): `host.domCounters()`,
+`host.retained(match)` (detached elements still alive whose snapshot name contains
+`match`, with their shortest retaining paths), `host.allocationStart()` /
+`host.allocationStop()` (sampled bytes, objects collected by GC included) and
+`host.gcTraceStart()` / `host.gcTraceStop()` (scavenges and major GCs). Every read
+collects twice first. Detached elements come from a heap snapshot, never from
+`DOM.getDetachedDomNodes`, which keeps every node it reports alive.
 
 The B cases are written once in `cases/shared.ts`. A framework module only
 provides a `Driver`, which mounts that framework's components with that
@@ -94,6 +150,8 @@ with the binding's actions applied by hand).
 
 ## What each case guards
 
+The binding and core cases (the layout rows are listed in ARCHITECTURE §11.2):
+
 | Case | Guards |
 | :--- | :--- |
 | B1 `ref` | A component owns a timeline and binds a `div`. The initial inline style is exactly the initial value right after mount; a 0.3 s linear run resolves `'ended'`, the browser computes `matrix(1, 0, 0, 1, 100, 0)` and opacity `1`, and at least 3 distinct intermediate `transform` values were written. |
@@ -104,7 +162,50 @@ with the binding's actions applied by hand).
 | B6 `reducedMotion` | With `prefers-reduced-motion: reduce` emulated before load, a 2 s run under the default policy resolves `'ended'` within 3 frames with the final value shown; with `reducedMotion: 'ignore'` it is still `PLAYING` after 5 frames. |
 | B7 `B7` (react, vue) | The B1 component rendered to a string in Node and hydrated in the page logs no warning or error, reuses the server DOM and leaves the inline style unchanged. |
 | C1 `core` | Memory gate: one `rafTimeline` playing `repeat: Infinity`, 10,000 fresh `div`s bound, unbound and removed in batches of 100 (one batch per frame). Three `usedSize` measurements (CDP, two forced GCs each): **h0** on the fresh page before anything else, **h1** after 2,000 warm-up cycles, **h2** after the 10,000 measured cycles. Asserts `h2` within 5% of `h1` (the gate: no growth per bind / unbind cycle) and `h2 - h0` at most 512 KiB (an absolute bound on the one-time cost so it cannot grow unnoticed; a percentage of a ~1 MB page is not meaningful). h0, h1, h2, the percentage h2 vs h1 and the bytes h2 - h0 are reported. The warm-up exists because a fresh page's heap grows once during its first ~2,000 cycles (JIT feedback, first-use caches) and is flat afterwards; measured from before the warm-up, that one-time growth would hide or mimic a leak, while a real leak keeps growing past h1 (leaking the unbind closures fails the 5% assertion at about +150%). C1 is not a known failure: both assertions must hold. |
+| `tier0:ALLOC_300` | Allocation at the mover cap, production: 300 movers on a manual clock (so bytes do not depend on load), JIT-warm. The sampled bytes of the commit and per moving frame stay within ratchet budgets (3.F's measurement plus 10 %, the gate's resolution); the top allocating sites are reported. |
+| `layout_alloc:ALLOC_RAF` | The same scene on the real frame clock for 2 s: frames, scavenges per second and per frame, ms per scavenge. Advisory timing (G4). |
+| `layout_soak:ENGINE` | Retention (ARCHITECTURE §9.5): one group churned 3,000 times (10 mounts, 10 unmounts, 1 move per cycle), then a departure at rest, the last departure and a mid-run `dispose()` whose elements the app then removes. Zero detached participant elements at every point (by id, heap snapshot, with the holders named on failure), DOM node and listener counts unchanged across the churn, heap at most 5% past its earlier peak (a leak grows every segment; collection timing moves single readings both ways). At the end points (the last departure, and the `dispose()`) DOM nodes and the page's listeners return exactly, and the heap within 512 KiB, to warmed baselines (§9.5). |
+| `layout_soak:KEY_RESTORE` | Retention after an idle `layoutKey` change (ARCHITECTURE §9.5): a departure with the scope live, the last departure, and `dispose()` of a group the app still references, each after the key change and, as the control, with the key unchanged. Zero detached participant elements at each point (by id, heap snapshot, holders named on failure). The unit tier `tests/release/retention_key.test.ts` runs the same operations with forced collection against the production build. |
+| `layout_soak:REACT` | The same through the React adapter under StrictMode: 900 commits (5 unmounts, 5 mounts, one item moved to the end), then the last item leaving and the root unmounting, with the same end-point rule (DOM nodes and listeners exact, heap within 512 KiB of warmed baselines). |
 | C2 `core` | Commit-phase layout: 1,000 elements on one group animating `width`, with an `onUpdate` listener that reads `offsetWidth` through `clock.read`. CDP `LayoutCount` grows by at most 60 + 5 over 60 frames: reads in the read phase never force a layout after the writes. |
+
+## Bed smoke gate
+
+`cases/ios_beds.ts` renders every `IOS_EXAMPLES` id of the iOS lab
+(`packages/web/src/components/ios/lab.tsx`) the way the lab's isolated stage
+does: under `StrictMode` (as `next dev` renders), inside `.ios-lab-isolated >
+.ios-lab-scene`, with `packages/web/src/app/ios/style.css` injected as text
+(`bundle.ts` loads `.css` with esbuild's `text` loader) next to each bed's own
+embedded CSS. No bed uses Tailwind; remote images are replaced by SVG data URIs
+through the beds' image props, and any remote request fails the row. Per
+example it asserts a non-empty render (the bed's root and at least 3
+descendants drawn after clipping, opacity above 0), one scripted input (click,
+key or real mouse) whose state and geometry run on a manual clock (a frame
+strictly between start and end, then settled), and exactly the expected
+console output: none, or the bed's named `knownFailure` entries (finding,
+owning task, exact warning, count). A known failure is asserted, never
+skipped, so the row fails when the fix lands. `Table` fails when an id has no
+probe. `cases/fp_corpus.ts` judges the engine's uncaptured-change check
+(`packages/layout/ARCHITECTURE.md` §7.5): one row per former false positive
+(L4, L5, L7, L8, S3) and per benign Ani write (a follower's sibling width, a
+presence's filter and opacity, a ticking text, the Messages menu's highlight
+sweep), each with a positive control that must warn, and true-positive rows (a class change and a text change, in
+vanilla and React) that warn exactly once per moved participant.
+
+The Messages context menu (R3, `IosMessagesMenu`) has four more rows in `cases/ios_beds.ts`, beyond its smoke probe (`Messages`, a real mouse: hold 600 ms, drag onto Copy, release):
+
+| Case | Input | What it proves |
+| :--- | :--- | :--- |
+| `MessagesTouch` (Chromium) | REAL CDP touch: hold a bubble | the press shrinks the bubble (drawn scale in (0.94, 0.99) at about 250 ms, `data-pressing` set, menu still closed); the menu opens at the library's 500 ms; the lifted copy is the REST width plus 12 px (no press scale leaks into the measure); slide Love to Copy by `elementFromPoint`, lift chooses Copy; a second run lifts OUTSIDE every item (menu stays, nothing highlighted); a CDP touch on the backdrop keeps the menu on touch-down and dismisses on the lift; the touch press is never prevented. Skipped on WebKit as `CDP: Chromium only`. |
+| `MessagesTap` (every engine) | REAL touch tap (`touchscreen.tap`, `hasTouch`) | a tap on a bubble shows the press and the release (`data-pressing` toggles press, release; scale back to 1) and opens nothing; a keyboard-opened menu is dismissed by a real tap on the backdrop. The WebKit real-input evidence. |
+| `MessagesSynthetic` (every engine) | SYNTHETIC `PointerEvent`s (`pointerType: 'touch'`, pointer 41, capture stubbed on the list as in GN1) | the hold, the press scale, slide (the engine's own `elementFromPoint`), lift-to-choose, `selectstart` cancelled only during the press, and the list's `user-select` lease written at attach and restored at unmount, inside WebKit as well. NOT real input. |
+| `qualification` bed 8 (`BED_MESSAGES_MENU`) | real mouse hold 600 ms (the library's default is 500 ms; 600 keeps the press off the threshold under load) | metrics only. |
+
+WebKit cannot hold or multi-touch (Playwright's `touchscreen.tap` is its only touch input), hence the `CDP: Chromium only` skip of `MessagesTouch` and `MessagesMultiTouch`.
+
+Two overlapping fingers (CP4-D06; the bed's policy: the first finger owns the press, LongPress follows its first pointer and ignores a second): **`MessagesMultiTouch`** (Chromium, CDP multi-touch) lands a second finger on another bubble 200 ms into the hold (the first finger's menu still opens at 500 ms, the second bubble is never pressed), slides Love to Copy and lifts the first finger with the second still down (Copy chosen); a second run lands the second finger on the backdrop while the first slides on the open menu (no dismissal, highlight kept, no second sheet, the lift still chooses). Both runs end clean: no `data-pressing`, every press scale 1, the list's `user-select` lease intact. **`MessagesMultiSynthetic`** (every engine, labelled SYNTHETIC: pointers 41 primary and 43 not primary, capture stubbed on the list and backdrop) is the WebKit supplement of the same sequence.
+
+`MessagesSynthetic` also covers, on both engines, a `pointercancel` after the hold (the menu stays, the highlight clears, Escape dismisses; the library's `ANI_DEV_GESTURE_BROWSER_CANCEL` diagnostic is the one expected log) and a lift outside every item followed by a synthetic backdrop tap (touch-down keeps the menu, the lift dismisses). Last run (`--case "ios_beds:Messages*"`): Chromium 6 passed; WebKit 4 passed, 2 skipped (`CDP: Chromium only`: `MessagesTouch`, `MessagesMultiTouch`). `qualification:BED_MESSAGES_MENU` (Chromium) and `fp_corpus:MessagesHighlightIsPaintOnly` (both engines) pass.
 
 ## Files
 
@@ -119,4 +220,23 @@ with the binding's actions applied by hand).
 | `cases/{react,vue,solid,svelte}.ts` | Per-framework drivers and exported cases |
 | `cases/{react,vue}_box.ts` | The B1 component, also rendered on the server |
 | `cases/core.ts` | C1 and C2 |
+| `memory_probe.ts` | Chromium memory over CDP for `host`: DOM counters, snapshot retention, sampled allocation, GC trace |
+| `cases/tier0.ts` | Tier-0 production work gates (N30, N300, N2000, REACT_COMMIT, ALLOC_300) |
+| `cases/layout_alloc.ts` | GC at the mover cap on the real clock (ALLOC_RAF) |
+| `cases/layout_soak.ts` | Retention soaks (ENGINE, KEY_RESTORE, REACT) |
+| `cases/layout*.ts`, `cases/react_layout*.ts` | Layout engine and React layout rows of ARCHITECTURE §11.2 (`layout_kit.ts` and `layout_frames.ts` are their shared harness and oracle helpers; `layout_contracts.ts` holds contract cases re-exported by `layout_ops`) |
+| `cases/acceptance*.ts`, `cases/showcase.ts`, `cases/regressions.ts` | Acceptance scenes (E1–E5, Gallery), the showcase examples and regression rows |
+| `cases/ios_quality.ts`, `cases/qualification.ts` | iOS-grade interaction rows and the production proxies (eight beds over nine cases; `caseTimeouts`) |
+| `cases/gesture.ts` | `@freestylejs/ani-gesture` browser rows of ARCHITECTURE.md §9: trace replays through a `Pan` (G0 to G8, GT1 to GT7), capture and the click after a drag (GC1 to GC3), `touch-action` and native-UI read-back (GL1, GL2), mouse default prevention (GM1), a real touch tap (GW1, `hasTouch`, every engine), a real touch tap on a Pinch, a Rotation and a Tap (GW2, every engine: one finger fails both two-pointer recognizers with `'pointers'`; the lease's `touch-action: none` read back and restored), SYNTHETIC two pointers driving a simultaneous Pinch and Rotation to scale ×3 and rotation 3π/4 exactly (GN2, every engine: the WebKit evidence for G2, since Playwright's WebKit cannot multi-touch), CDP touch: re-anchoring, native-pan cancel, touch drag, LongPress guard, Pinch with a simultaneous Pan, Rotation across ±π (GX1 to GX6, Chromium). The LongPress native-UI contract of G-5.8 on text, a link and an image (G-5.8: `contextmenu` and `selectstart` cancelled during the hold and not after, `native: 'keep'` and an author's `user-select` left alone, restoration at detach, also in the middle of a hold): **GX7** with a real CDP touch hold (Chromium; skipped on WebKit as `CDP: Chromium only`, because Playwright's WebKit can tap but not hold: `touchscreen.tap` only) and **GN1** with SYNTHETIC `PointerEvent`s on every engine (pointer capture stubbed, since the engine has no such pointer). GN1 is the WebKit evidence and proves the library's side in the engine, not the engine's own touch-hold behaviour. In both, the engine fired no `contextmenu` or `selectstart` of its own for the CDP hold; the probes are synthetic events dispatched at the element. Last run: Chromium 33 passed; WebKit 19 passed, 14 skipped (`CDP: Chromium only`: GT1 to GT7, GX1 to GX7) |
+| `cases/scroll_binding.ts` | The native scroller binding of `packages/gesture/ARCHITECTURE.md` §7.5 (D-G33, D-G35) on its one Maps-like fixture (`packages/web/src/components/ios/scroll_binding`: a sheet with a Pan without an axis over a real `overflow: auto` list whose `touch-action: none` is the binding's own CSS). **A** (a): with `touch-action: auto` (the control) exactly one `pointercancel` arrives while the finger is still moving, before it lifts (its latency after the press is reported, advisory, not a bound); with the binding 0 cancels and a change for every move after the begin (CDP touch; skipped on WebKit with its capability label: Playwright's WebKit has `touchscreen.tap` only, so no native pan). **B** (b): 60 script-written momentum frames, `scrollTop` within `SCROLL_ECHO_PX` of the clamped model. **B_PRIME_DPR1/2/3** (b′, Chromium device-metrics emulation via the `deviceScaleFactor` page option) and **B_PRIME_HOST** (`hostScreen`: no viewport emulation, the host's DPR; headless WebKit on a Retina Mac reports 2): 120 frames of scripted momentum at the fractions .13/.37/.5/.77 cause no `set` or `stop`, one external 2 px change exactly one reaction; **B_PRIME_ECHO0_*** run the same with `SCROLL_ECHO_PX` = 0 and pass only if it self-cancels (the mutation). **C** (c): a real wheel and a real PageDown (`aniWheel`, `aniKey`) scroll natively with 0 binding writes, and the next touch continues from the native position. **D** (d): sheet + list + overscroll = finger travel within 0.5 px at every event (the handoff record and the DOM), up across the handoff and back. **E** (e): a slow down-drag from the list (scrolled 41 px) into the sheet, every output step ≤ the finger's step + 1 px. **F** (f): a real wheel during deceleration stops it. **G** (g): 0 DOM mutations and 0 writes over idle frames (after attach, a real touch tap, momentum); detach restores the lease, the transforms and the listeners. Drags are CDP touch in Chromium and SYNTHETIC `PointerEvent`s in WebKit (labelled per result). Skips use the module's `engineSkips` labels. Last run: Chromium 15 passed; WebKit 8 passed, 7 skipped (A: no touch drag; the six DPR rows: emulation is Chromium's) |
+| `qualification_report.ts`, `qualification_report_lib.ts`, `qualification_report.test.ts` | `pnpm qualification:proxies`: pack, install, run, parse and validate the proxy report (`pnpm test:browser-harness` runs its test) |
+| `cases/ios_touch_beds.ts` | The G4 beds under touch (P6 R2, R4), mounted as the lab renders them (StrictMode, lab CSS, manual clock); every row fails on a console warning. Photos: **PhotosPinch** (two fingers spread while their focal moves: the photo point under the focal stays within 1 px), **PhotosSettle** (over ×4 settles to `MAX_ZOOM`, under ×1 to fit), **PhotosDoubleTap** (real taps on every engine: ×2.5 at the model's pose within 1 px and back; the chrome toggles on a single tap only), **PhotosDismiss** (the slop never steps the photo, 1:1 after it, a finger joining and lifting moves nothing, the flick dismisses), **PhotosDismissPinch** (a pinch during the dismiss scales the photo about its focal; pinched larger, the flick returns it), **PhotosZoomPan** (UIScrollView's band past the bound and the bounce, a coast, a finger landing stops it), **PhotosCloseZoomed**. The dismiss rows allow 2 × `HOLD_OFFSET_QUANTUM`, the layout drive's held re-layout bound. Maps: **MapsListAtLarge** (R4: the list scrolls, 0 `pointercancel`, the page and the sheet still), **MapsHandoffDown** (list to 0, then the sheet; each step ≤ the finger's + 1 px; lands on a detent), **MapsFlickUp** (medium to large, then the list takes the rest and coasts), **MapsSearchField** (a drag on the search field never moves the sheet), **MapsDragAgain** (the lab's sheet, with no landing observer, dragged by its grabber four times: each drag follows the finger within 1 px and lands; a touch on a landing in flight catches it where it is drawn). Maps with overlapping fingers (D-G8): **MapsJoinSheet** (a second finger joins the sheet drag 90 px right and 60 px up, both move, it lifts, the first goes on: each step within 1 px of the finger's, nothing lands while a finger is down, one landing at the last lift) and **MapsJoinList** (the same over the list at large: the list follows within 1 px, the sheet never moves nor lands). App Store 04 (P7 N3, the article's sheet-list binding): **StorePull**, **StoreFlickDismiss**, **StoreCatchReturn**, **StoreCatchOpening**, **StoreCatchClosing**, **StoreCatchClosingBack** and **StoreScrollThenPull** (CDP only: a trusted scroll-then-pull with 0 `pointercancel`; WebKit skips it as `NO_NATIVE_PAN`). Mail (P7 N4): **MailSwipeFollow**, **MailSwipeFromActions**, **MailSwipeFullTrash**, **MailOneOpen**. Notifications (P7 N2): **NotificationsSwipe**, **NotificationsFlick**, **NotificationsScroll**, and **NotificationsLiftDecides** (FJ-P7-001: SYNTHETIC `PointerEvent`s in every engine, since a CDP `touchEnd` carries no position; the lift alone crosses the clear threshold, or comes back inside it, 200 ms after the last move: the card is drawn at the lift and the lift decides). N5 controls: **BrightnessTouchDrag**, **ExposureTouchDrag**, **FolderTouchTap**, **PointerTouchHides**. Chromium drives CDP touch with one or two fingers; WebKit drives SYNTHETIC `PointerEvent`s (labelled per result), with real taps where a row needs only taps. Last run: Chromium 33 passed; WebKit 32 passed, 1 skipped (`StoreScrollThenPull`) |
+| `cases/touch_drivers.ts` | The touch drivers shared by `scroll_binding` and `ios_touch_beds`: `cdpTouch` (Chromium, `aniTouch`) and `syntheticTouch` (every engine), one-finger `drag` and multi-finger `gesture` steps |
+| `cases/ios_beds.ts`, `cases/fp_corpus.ts` | The bed smoke gate and the uncaptured-change corpus |
+| `cases/waapi.ts` | The WAAPI engine rows (W1–W3) |
+| `coverage.ts` | V8 coverage of the layout DOM engine and its floors (`--coverage`) |
+| `bundle.test.ts` | Unit tests of the bundler configuration (`pnpm test:browser-harness`) |
+| `waapi_trace.ts`, `waapi_trace_page.ts` | The Chromium compositor trace (`pnpm test:waapi-trace`) |
+| `docs_showcase.mjs` | Docs-site showcase screenshot check (`pnpm test:docs-showcase`) |
+| `ios_frames.ts` | Frame capture of the iOS lab examples (manual tool) |
 | `tsconfig.json`, `svelte_internal.d.ts` | Editor and `tsc -p tests/browser` typechecking only |

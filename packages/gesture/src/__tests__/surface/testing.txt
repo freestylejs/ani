@@ -1,0 +1,15 @@
+const captures: WeakMap<Element, number>
+export interface CoalescedSample { readonly x: number readonly y: number readonly time: number readonly id?: number readonly kind?: string }
+class Finger
+  readonly kind: string
+  readonly id: number
+  constructor(options: FingerOptions = {})
+  down( at: EventTarget, x: number, y: number, time?: number, options?: PointerOptions ): PointerEvent
+  move( at: EventTarget, x: number, y: number, time?: number, options?: PointerOptions ): PointerEvent
+  up( at: EventTarget, x: number, y: number, time?: number, options?: PointerOptions ): PointerEvent
+  cancel( at: EventTarget, time?: number, options?: PointerOptions ): PointerEvent
+  lostCapture(at: EventTarget): PointerEvent
+export interface FingerOptions { readonly kind?: string readonly id?: number readonly primary?: boolean readonly clock?: { now(): number } }
+function pointerEvent(type: string, x: number, y: number, time: number, options?: PointerOptions): PointerEvent
+export interface PointerOptions { readonly id?: number readonly kind?: string readonly button?: number readonly primary?: boolean readonly buttons?: number readonly coalesced?: readonly CoalescedSample[] readonly failCoalesced?: boolean readonly noCoalesced?: boolean }
+function stubPointerCapture(options?: { throwOnSet?: (() => string | boolean) | undefined; }): () => void

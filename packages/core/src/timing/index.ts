@@ -1,13 +1,12 @@
 export * from './bezier'
-export * from './dynamic_spring'
 export * from './function'
 export * from './linear'
 export * from './spring'
 
+import type { Spring, SpringOptions } from '~/physics/spring'
 import * as Bezier from './bezier'
-import { DynamicSpringTimingFunction } from './dynamic_spring'
 import { LinearTimingFunction } from './linear'
-import { SpringTimingFunction, type SpringTimingFunctionOpt } from './spring'
+import { SpringTimingFunction, type SpringTimingOptions } from './spring'
 
 /**
  * Core timing function presets.
@@ -22,19 +21,13 @@ export const timing = {
         new Bezier.BezierTimingFunction(opt),
 
     /**
-     * Creates a new Spring timing function instance.
-     *
-     * @param {SpringTimingFunctionOpt} opt - Options for configuring the Spring timing function.
+     * The physical spring `{ duration, bounce }` (or a `physics.spring`) as a
+     * timing: closed form in real time, seeded with the timeline's velocity,
+     * ending when settled (`options.tolerance`, 1e-3 by default) or at the
+     * segment's duration.
      */
-    spring: (opt: SpringTimingFunctionOpt) => new SpringTimingFunction(opt),
-
-    /**
-     * Creates a new Dynamic Spring timing function instance.
-     *
-     * @param SpringTimingFunctionOpt} opt - Options for configuring the Spring timing function.
-     */
-    dynamicSpring: (opt: SpringTimingFunctionOpt) =>
-        new DynamicSpringTimingFunction(opt),
+    spring: (spring: SpringOptions | Spring, options?: SpringTimingOptions) =>
+        new SpringTimingFunction(spring, options),
 
     /**
      * Creates linear timing function instance.

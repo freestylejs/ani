@@ -7,14 +7,13 @@ This primitive subscribes to a `timeline`'s state and updates a SolidJS signal o
 
 ### Example
 
-```tsx
+```tsx smoke
 import * as a from "@freestylejs/ani-core";
-import { createAni } from "@freestylejs/ani-solid";
-import { createMemo } from "solid-js";
+import { createAni, createTimeline } from "@freestylejs/ani-solid";
 
 const Counter = () => {
-  // 1. Define the animation and create a timeline instance within a memo.
-  const myTimeline = createMemo(() =>
+  // 1. Define the animation; the component owns the timeline and disposes it on cleanup.
+  const myTimeline = createTimeline(() =>
     a.rafTimeline(a.ani({ to: { count: 100 }, duration: 5 }))
   );
 

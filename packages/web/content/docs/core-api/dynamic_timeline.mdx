@@ -9,7 +9,7 @@ The `rafTimeline` is the execution engine for any animation you create. It takes
 
 ### Example
 
-```typescript
+```typescript live
 import * as a from "@freestylejs/ani-core";
 
 // 1. Define the animation structure.
@@ -103,14 +103,14 @@ Malformed input **throws synchronously from `play()`** and leaves the timeline u
 
 Calling `play()` on a `PLAYING` timeline interrupts it. Pass `interrupt: false` in the config to ignore the call instead; the returned promise then resolves `'skipped'`. `play()` takes the config only: an extra argument throws a `TypeError`.
 
--   **Velocity carries over.** Without `config.velocity`, the new run starts from the current [velocity](#values-and-velocity), so dynamic springs retarget without a visible kink.
+-   **Velocity carries over.** Without `config.velocity`, the new run starts from the current [velocity](#values-and-velocity), so springs retarget without a visible kink.
 -   Pass `velocity: { x: 0 }` (same shape as `from`, partial for records) to start from rest.
 -   `play()` from `IDLE`, `PAUSED` or `ENDED` starts from zero velocity.
 
 #### Values and velocity
 
 -   `value` is a **frozen snapshot** that is stable until the next frame. It never aliases the `from` object you passed to `play()`. It is `null` before the first `play()` and after `reset()`.
--   `velocity` is the per-property velocity in units per second: the integrator velocity for dynamic springs, otherwise the finite difference of the last frame. It is zeros unless the status is `PLAYING`, and `null` before the first advanced frame.
+-   `velocity` is the per-property velocity in units per second: the spring's own velocity for a `timing.spring`, otherwise the finite difference of the last frame. It is zeros unless the status is `PLAYING`, and `null` before the first advanced frame.
 -   `config` is the config of the current run, or `null`.
 
 #### Run result
@@ -138,7 +138,7 @@ An invalid config still throws synchronously before anything changes; no promise
 
 `drive(progress, config)` makes the time follow an external progress value (scroll position, a scrubbed gesture) instead of the clock. It starts a run from `config.from` (`keyframes` and `durations` are honored; `repeat`, `delay` and `velocity` are ignored) and replaces the current run, so a pending `play()` promise resolves `'interrupted'`.
 
-```ts
+```ts live
 import * as a from "@freestylejs/ani-core";
 
 const hero = document.querySelector<HTMLElement>(".hero")!
@@ -179,6 +179,7 @@ See [Reduced motion](/en/docs/guides/reduced-motion).
 When several segments animate the same property at overlapping times (`parallel`, `stagger`, nested trees), the segment that **started most recently** produces the value. If two start together, the later one in declaration order wins.
 
 -   Each segment's `from` is the property's value **at the segment's start time**, captured once. It is never a moving target.
+-   Times within 1e-9 s of each other are **one instant**: sums taken in different orders (a loop's `i * period`, a sequence's durations added one by one) leave the same instant a few ulps apart, and the plan stores one value per instant. A zero-length segment applies at its start time, so a time sampled at that instant shows its value. `rafTimeline` and `waapiTimeline` follow the same rule.
 -   The rule is identical for record and array shapes.
 
 #### Best Practices
@@ -207,7 +208,7 @@ When several segments animate the same property at overlapping times (`parallel`
 | `delay` | `number` | Seconds to wait before starting (finite and `>= 0`). |
 | `keyframes` | `Array<G \| 'keep'>` | Override each `ani` node's `to`. See [Dynamic Animations](/en/docs/core-api/advanced/dynamic-animations). |
 | `durations` | `Array<number \| 'keep'>` | Override each `ani` node's duration (seconds). |
-| `velocity` | `Partial<G>` | Initial velocity (units per second) that seeds dynamic springs. |
+| `velocity` | `Partial<G>` | Initial velocity (units per second) that seeds a `timing.spring`. |
 | `interrupt` | `boolean` | Default `true`. With `false`, a `PLAYING` timeline is left untouched and the promise resolves `'skipped'`. |
 
 #### Members
@@ -223,6 +224,7 @@ When several segments animate the same property at overlapping times (`parallel`
 | `seek(time)` | Jump to `time` seconds and pause. |
 | `reset()` | Return to `IDLE`. |
 | `dispose()` | Stop for good and release everything. |
+| `disposed` | Read-only; `true` once `dispose()` ran. |
 | `bind(target, options?)` | Write the value to `target.style` on every notification. Returns an unbind function. |
 | `onUpdate(cb)` | Subscribe to `{ state, status }` (commit phase). Returns an unsubscribe function. |
 

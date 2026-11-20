@@ -7,7 +7,7 @@ This composable binds a list of elements to a `rafGroup`. Element `i` is written
 
 ### Example
 
-```vue
+```vue smoke
 <script setup>
 import * as a from "@freestylejs/ani-core";
 import { rafGroup } from "@freestylejs/ani-core";
@@ -38,7 +38,7 @@ const items = ["a", "b", "c"];
 -   **Initial style.** `style` is `createStyleSheet(initialValue, resolver)` (or `undefined`), the same object for every item, rendered on the server.
 -   **Group may be reactive.** `group` can be a group or a `Ref` of one; on change every element is rebound.
 -   **Ownership.** The composable never disposes the group you pass. Create it with [`useTimeline`](/en/docs/vue/use-timeline) to dispose it with the component. On unmount all elements are unbound.
--   **Loud misuse.** An invalid index throws a `TypeError` synchronously.
+-   **Loud misuse.** An invalid index throws synchronously: a number that is not a non-negative integer (`-1`, `1.5`, `NaN`) a `RangeError`, a value that is not a number a `TypeError`.
 
 ### API Reference
 

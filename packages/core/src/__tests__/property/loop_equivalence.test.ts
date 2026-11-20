@@ -6,7 +6,12 @@ import { type AnimationNode, ani, loop, sequence } from '~/nodes'
 import { timing } from '~/timing'
 import type { AnimationRecord, TreeOptions } from './gen'
 import { caseMessage, generateTree, mulberry32, type Rng } from './gen'
-import { planDuration } from './helpers'
+import {
+    announceSeeds,
+    expectShare,
+    planDuration,
+    propertyRuns,
+} from './helpers'
 
 /**
  * P7: a loop represented once (periodic) is the loop written out `count`
@@ -17,10 +22,12 @@ import { planDuration } from './helpers'
  * times an ulp apart, and no timing, bezier included, turns that into more.
  */
 
-const CASES = 300
+const CASES = propertyRuns(300)
 const BASE_SEED = 0xa47001
-const ENDLESS_CASES = 150
+const ENDLESS_CASES = propertyRuns(150)
 const ENDLESS_SEED = 0xa47801
+const SIZE_CASES = propertyRuns(50)
+announceSeeds('loop_equivalence', BASE_SEED, CASES, ENDLESS_CASES, SIZE_CASES)
 const TOLERANCE = 1e-9
 /** Finite twin of an endless loop: far more iterations than the test visits. */
 const TWIN_COUNT = 400
@@ -99,7 +106,7 @@ describe('P7: periodic loops equal their flattened form', () => {
     it.each<[string, TreeOptions]>([
         ['times on a grid', { gridTimes: true }],
         ['any times', {}],
-    ])('agree at random times and at iteration boundaries: %s (300 trees)', (_, options) => {
+    ])('agree at random times and at iteration boundaries: %s', (_, options) => {
         let folded = 0
         for (let i = 0; i < CASES; i++) {
             const seed = BASE_SEED + i
@@ -118,7 +125,7 @@ describe('P7: periodic loops equal their flattened form', () => {
             }
         }
         // the generator really produces folded loops
-        expect(folded).toBeGreaterThan(CASES / 10)
+        expectShare(folded, CASES, 1 / 10, 'trees with a folded loop')
     })
 
     it.each([
@@ -157,7 +164,7 @@ describe('P7: periodic loops equal their flattened form', () => {
     })
 
     it('writes no more segments than the flattened form', () => {
-        for (let i = 0; i < 50; i++) {
+        for (let i = 0; i < SIZE_CASES; i++) {
             const seed = BASE_SEED + 5000 + i
             const { node } = generateTree(mulberry32(seed))
             const periodic = buildPlan(node)
@@ -201,7 +208,7 @@ describe('P7: endless loops equal a very large finite count', () => {
     it.each<[string, TreeOptions]>([
         ['times on a grid', { gridTimes: true }],
         ['any times', {}],
-    ])('agree before the finite twin ends: %s (150 trees)', (_, options) => {
+    ])('agree before the finite twin ends: %s', (_, options) => {
         let endlessSeen = 0
         for (let i = 0; i < ENDLESS_CASES; i++) {
             const { endless, finite, seed } = twins(
@@ -233,6 +240,11 @@ describe('P7: endless loops equal a very large finite count', () => {
                 expectSame(left, right, endless.keys, time, seed)
             }
         }
-        expect(endlessSeen).toBeGreaterThan(ENDLESS_CASES / 10)
+        expectShare(
+            endlessSeen,
+            ENDLESS_CASES,
+            1 / 10,
+            'trees with an endless loop'
+        )
     })
 })

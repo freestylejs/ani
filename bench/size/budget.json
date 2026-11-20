@@ -1,0 +1,97 @@
+{
+    "core-raf-minimal": {
+        "measured": {
+            "gzip": 12400,
+            "brotli": 11268
+        },
+        "budget": {
+            "gzip": 12772,
+            "brotli": 11607
+        }
+    },
+    "layout": {
+        "measured": {
+            "gzip": 59514,
+            "brotli": 52496
+        },
+        "budget": {
+            "gzip": 61300,
+            "brotli": 54071
+        }
+    },
+    "react-layout": {
+        "measured": {
+            "gzip": 53332,
+            "brotli": 47007
+        },
+        "budget": {
+            "gzip": 54932,
+            "brotli": 48418
+        }
+    },
+    "adapter-react": {
+        "measured": {
+            "gzip": 1562,
+            "brotli": 1428
+        },
+        "budget": {
+            "gzip": 1609,
+            "brotli": 1471
+        }
+    },
+    "everything": {
+        "measured": {
+            "gzip": 79289,
+            "brotli": 69392
+        },
+        "budget": {
+            "gzip": 81668,
+            "brotli": 71474
+        },
+        "approvedBy": ".changeset/v1-core.md"
+    },
+    "gesture-pan": {
+        "measured": {
+            "gzip": 8935,
+            "brotli": 8024
+        },
+        "budget": {
+            "gzip": 9204,
+            "brotli": 8265
+        },
+        "approvedBy": ".changeset/gesture-package.md"
+    },
+    "gesture": {
+        "measured": {
+            "gzip": 10791,
+            "brotli": 9739
+        },
+        "budget": {
+            "gzip": 11115,
+            "brotli": 10032
+        },
+        "approvedBy": ".changeset/gesture-package.md"
+    },
+    "gesture-scroll": {
+        "measured": {
+            "gzip": 1736,
+            "brotli": 1579
+        },
+        "budget": {
+            "gzip": 1789,
+            "brotli": 1627
+        },
+        "approvedBy": ".changeset/gesture-package.md"
+    },
+    "react-gesture": {
+        "measured": {
+            "gzip": 10360,
+            "brotli": 9334
+        },
+        "budget": {
+            "gzip": 10671,
+            "brotli": 9615
+        },
+        "approvedBy": ".changeset/gesture-package.md"
+    }
+}

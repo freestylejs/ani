@@ -3,7 +3,7 @@ title: follow (a value that chases a target)
 description: A spring-driven value that keeps its velocity when the target changes, so repeated input builds on where the motion is heading.
 ---
 
-`follow` creates a value that springs toward a **target**. Setting a new target keeps the current velocity, so the motion never stops or kinks at an intermediate input. It is built on `rafTimeline` with a `dynamicSpring` timing, and ends once the spring has settled.
+`follow` creates a value that springs toward a **target**. Setting a new target keeps the current velocity, so the motion never stops or kinks at an intermediate input. Each key is a closed-form spring on the follower's own time, and the follower ends once every spring has settled.
 
 ### Example
 
@@ -27,57 +27,43 @@ window.addEventListener("keydown", (event) => {
 });
 ```
 
-Drag and release: follow the pointer with `jump`, then fling with the release velocity.
+Drag and release: a `Pan` from `@freestylejs/ani-gesture` owns the pointer and reports numbers; the follower follows them with `jump`, then flings with the release velocity (`event.velocity`, px/s, the gesture package's one velocity contract).
 
 ```typescript
 import * as a from "@freestylejs/ani-core";
+import { Pan } from "@freestylejs/ani-gesture";
 
-const element = document.createElement("div");
+const element = document.querySelector<HTMLElement>(".card")!;
 const card = a.follow({ x: 0 });
 card.bind(element, {
   resolver: { x: (v) => ({ key: "transform", value: `translateX(${v}px)` }) },
 });
 
-let dragging = false;
-let startX = 0;
-let lastX = 0;
-let lastTime = 0;
-let pointerVelocity = 0; // px per second
-
-element.addEventListener("pointerdown", (event) => {
-  dragging = true;
-  startX = event.clientX;
-  lastX = event.clientX;
-  lastTime = event.timeStamp;
-});
-
-element.addEventListener("pointermove", (event) => {
-  if (!dragging) return;
-  const dt = (event.timeStamp - lastTime) / 1000;
-  if (dt > 0) pointerVelocity = (event.clientX - lastX) / dt;
-  lastX = event.clientX;
-  lastTime = event.timeStamp;
-  card.jump({ x: event.clientX - startX });
-});
-
-element.addEventListener("pointerup", () => {
-  dragging = false;
+const pan = new Pan({
+  // follow the finger: the translation is measured from the press
+  onBegin: (event) => card.jump({ x: event.translation.x }),
+  onChange: (event) => card.jump({ x: event.translation.x }),
   // spring home, starting at the speed of the pointer
-  void card.set({ x: 0 }, { velocity: { x: pointerVelocity } });
+  onEnd: (event) => void card.set({ x: 0 }, { velocity: { x: event.velocity.x } }),
+  // the browser or the page took the touch: no release speed, spring home
+  onCancel: () => void card.set({ x: 0 }),
 });
+pan.attach(element); // pan.attach(null) when the owner goes away
 ```
 
 ### Usage & Concepts
 
--   Keys are fixed by `initial`. `set` and `jump` take a partial record and merge it into the current target / value. An unknown key, a non-finite number or a non-record throws a `TypeError` synchronously and changes nothing.
+-   Keys are fixed by `initial`. `set` and `jump` take a partial record and merge it into the current target / value. An unknown key or a non-record throws a `TypeError`, a non-finite number a `RangeError`, synchronously and changing nothing.
 -   `set(partial)`: `target` changes **immediately**, then the value springs toward it. The current velocity carries over; `options.velocity` replaces it for the given keys.
+-   **Time origin.** A follower knows when its value became true (construction, each `jump()`, each frame that moves it). A `set()` from idle with a non-zero `velocity` continues that motion from then: its first frame advances by the time since, at most one ordinary frame. A drag fed by `jump()` and released with `set(target, { velocity })` neither stalls nor lags, and matches a layout drive released on the same spring. Without velocity, a `set()` from idle starts at the `set()` instant. A `set()` while `PLAYING` continues the running motion.
+-   `spring` is the one spring of Ani, `{ duration, bounce }` (or a `physics.spring(...)`), so a follower and a layout drive on the same spring are one physical motion. Each key moves in closed form on the follower's own time.
 -   The promise of `set` resolves `'ended'` when the spring settles, `'interrupted'` when a later `set` / `jump` replaces the motion and `'disposed'` after `dispose()`. A `set` to the current target while idle resolves `'ended'` at once.
 -   `jump(partial)`: value and target change at once, velocity is `0`, status is `IDLE`. Bound targets are written and listeners notified synchronously; a pending `set` resolves `'interrupted'`.
 -   `status` is `PLAYING` while moving and `IDLE` before any motion and once settled. A moving follower adds one clock subscription, an idle one none.
--   `spring` is `{ m, k, c, tolerance? }`, validated like `a.timing.dynamicSpring` (`RangeError`). The default is `{ m: 1, k: 170, c: 26 }`.
+-   `spring` is `{ duration, bounce? }` (default `{ duration: 0.5, bounce: 0 }`), validated like `physics.spring`: a number out of range is a `RangeError`, a value that is not a number a `TypeError` (code `ANI_INVALID_CONFIG`). The removed `{ m, k, c }` form throws a `TypeError` (code `ANI_REMOVED_API`). `tolerance` is `{ position?, speed? }` in the keys' units (default `1e-3` each): a key settles once both are within it.
 -   `bind(target, [{ resolver }])` writes the value in the commit phase (changed declarations only) and writes the current value at once, also before any motion.
 -   `onUpdate` listeners get one `{ state, status }` frame per clock frame while moving (commit phase), plus the synchronous notification of `jump`.
--   `dispose()` stops the motion and drops bindings and listeners. Later `set` calls resolve `'disposed'`, `jump` does nothing. It is idempotent.
+-   `dispose()` stops the motion and drops bindings and listeners. Later `set` calls resolve `'disposed'`, `jump` does nothing. It is idempotent; `disposed` reads `true` afterwards.
 
 #### Reduced motion
 
@@ -95,7 +81,8 @@ See [Reduced motion](/en/docs/guides/reduced-motion).
 function follow<G extends Record<string, number>>(
   initial: G,
   options?: {
-    spring?: { m: number; k: number; c: number; tolerance?: number }; // { m: 1, k: 170, c: 26 }
+    spring?: { duration: number; bounce?: number } | Spring; // { duration: 0.5, bounce: 0 }
+    tolerance?: { position?: number; speed?: number }; // 1e-3 each
     clock?: AnimationClockInterface;
     reducedMotion?: 'jump' | 'ignore'; // default 'jump'
   }
@@ -106,6 +93,7 @@ interface Follower<G extends Record<string, number>> {
   readonly velocity: Readonly<G>; // units/s, zeros when idle
   readonly target: Readonly<G>;
   readonly status: "IDLE" | "PLAYING";
+  readonly disposed: boolean;
   set(target: Partial<G>, options?: { velocity?: Partial<G> }): Promise<RunResult>;
   jump(value: Partial<G>): void;
   bind(
@@ -122,5 +110,5 @@ interface Follower<G extends Record<string, number>> {
 ### Related Components
 
 -   `rafTimeline` - The engine `follow` is built on.
--   `timing` - `dynamicSpring`, the physics behind the motion.
+-   `timing` - `spring`, the same `{ duration, bounce }` spring as a timing curve.
 -   `clock` - The frame loop the follower subscribes to while moving.

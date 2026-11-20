@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 import * as a from '@freestylejs/ani-core'
-import { createClock, createStyleSheet } from '@freestylejs/ani-core'
+import { createClock } from '@freestylejs/ani-core'
+import { createStyleSheet } from '@freestylejs/ani-core/adapter'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
     type ComponentPublicInstance,

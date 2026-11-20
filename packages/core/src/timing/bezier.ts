@@ -1,4 +1,4 @@
-import { createAniError } from '~/error'
+import { numericError } from '~/error/numeric'
 import {
     type Coord,
     TimingFunction,
@@ -36,16 +36,21 @@ export class BezierTimingFunction extends TimingFunction {
         super()
         // x coordinates must stay within [0, 1] (CSS cubic-bezier contract),
         // otherwise x(t) is non-monotonic and the inverse lookup is invalid.
+        const x2: unknown = this.opt.p2.x
+        const x3: unknown = this.opt.p3.x
         if (
-            !(this.opt.p2.x >= 0 && this.opt.p2.x <= 1) ||
-            !(this.opt.p3.x >= 0 && this.opt.p3.x <= 1)
+            typeof x2 !== 'number' ||
+            typeof x3 !== 'number' ||
+            !(x2 >= 0 && x2 <= 1) ||
+            !(x3 >= 0 && x3 <= 1)
         ) {
-            throw createAniError(
-                RangeError,
+            throw numericError(
                 'ANI_INVALID_NODE',
                 __ANI_DEV__
                     ? '[BezierTimingFunction] control point x values must be within [0, 1].'
-                    : ''
+                    : '',
+                this.opt.p2.x,
+                this.opt.p3.x
             )
         }
         const { p2, p3 } = this.opt

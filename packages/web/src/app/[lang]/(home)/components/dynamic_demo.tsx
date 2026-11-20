@@ -17,7 +17,10 @@ export const DynamicDemo = () => {
                 a.ani({
                     to: { translateX: 0, translateY: 0 },
                     duration: 0.5,
-                    timing: a.timing.spring({ m: 1, k: 200, c: 20 }),
+                    timing: a.timing.spring({
+                        duration: 0.3216,
+                        bounce: 0.2929,
+                    }),
                 })
             ),
         []
@@ -77,7 +80,7 @@ export const DynamicDemo = () => {
                 a.ani({
                     to: { translateX: 0, translateY: 0 },
                     duration: 0.5,
-                    timing: a.timing.spring({ m: 1, k: 200, c: 20 }),
+                    timing: a.timing.spring({ duration: 0.3216, bounce: 0.2929 }),
                 })
             ),
         []

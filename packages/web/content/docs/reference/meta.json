@@ -1,0 +1,19 @@
+{
+    "title": "Reference",
+    "pages": [
+        "core",
+        "core-values",
+        "core-testing",
+        "core-adapter",
+        "layout",
+        "layout-adapter",
+        "react",
+        "react-layout",
+        "react-gesture",
+        "vue",
+        "svelte",
+        "solid",
+        "gesture",
+        "gesture-testing"
+    ]
+}

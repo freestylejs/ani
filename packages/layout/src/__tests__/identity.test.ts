@@ -647,6 +647,55 @@ describe('I-9: late retained handoff (§4.4, OPS-10)', () => {
     })
 })
 
+describe('I-9b: a retained box lives `retain` seconds of the group clock (§5.8)', () => {
+    /** Removes the lead, lets `clockMs` of the group clock and `wallMs` of wall time pass, adds a new lead. */
+    async function handoffAfter(clockMs: number, wallMs: number) {
+        const clock = createManualClock()
+        const group = createLayoutGroup({
+            clock: clock.clock,
+            motion: linearMotion,
+            reducedMotion: 'ignore',
+        })
+        const old = document.createElement('div')
+        document.body.append(old)
+        place(old, { x: 0, y: 0, w: 100, h: 40 })
+        const removeOld = group.add(old, { layoutId: 'hero', radius: false })
+        group.capture()
+        await group.flush()
+        group.capture()
+        removeOld()
+        old.remove()
+        clock.advance(clockMs)
+        const wall = performance.now() + wallMs
+        const spy = vi.spyOn(performance, 'now').mockReturnValue(wall)
+        try {
+            group.capture()
+            const late = document.createElement('div')
+            document.body.append(late)
+            place(late, { x: 200, y: 0, w: 100, h: 40 })
+            group.add(late, { layoutId: 'hero', radius: false })
+            const report = group.flush()
+            // a flight draws its first frame at the departing box (x 0)
+            const flew = late.style.translate.startsWith('-200px')
+            clock.frames(120)
+            await report
+            late.remove()
+            return flew
+        } finally {
+            spy.mockRestore()
+            group.dispose()
+        }
+    }
+
+    it('within retain on the clock the new lead flies, however much wall time passed', async () => {
+        expect(await handoffAfter(500, 5000)).toBe(true)
+    })
+
+    it('past retain on the clock it does not, even with no wall time passed', async () => {
+        expect(await handoffAfter(1500, 0)).toBe(false)
+    })
+})
+
 describe('I-4: layoutKey (§4.7, §7.1)', () => {
     it('accepts any layoutKey value in validateLayoutOptions', () => {
         for (const key of [

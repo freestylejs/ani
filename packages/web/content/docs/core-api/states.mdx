@@ -38,7 +38,7 @@ const result = await myStates.transitionTo('active'); // 'ended'
 `createStates` is ideal for UI components with multiple visual states (e.g., hover, active, disabled, selected) or complex character animations. Each `transitionTo` creates a **new timeline** for the target state and plays it from the current value, so transitions are seamless instead of abrupt cuts.
 
 -   The `from` of the new state is, in order: `timelineConfig.from`, the current timeline's value, the last value the machine showed (it survives `timeline().reset()`), then `initialValue`.
--   When a timeline is **playing**, its velocity is handed to the new one (velocity-continuous retargeting for `dynamicSpring`). Pass `velocity` in `timelineConfig` to override it.
+-   When a timeline is **playing**, its velocity is handed to the new one (velocity-continuous retargeting for a `spring` timing). Pass `velocity` in `timelineConfig` to override it.
 
 #### Transition rules
 
@@ -63,6 +63,7 @@ The `createStates` function returns a controller object with the following membe
 | `onUpdate(callback)` | Receives the same `{ state, status }` frames as a timeline listener, from the current timeline and every later one. Returns an unsubscribe function. |
 | `onTransition(callback)` | Called with `(state, timeline)` right **before** the new timeline starts playing, so listeners see its first update. Returns an unsubscribe function. Errors thrown by callbacks are rethrown asynchronously. |
 | `dispose()` | Disposes the current timeline and clears every binding and subscriber. Idempotent. Afterwards `transitionTo` resolves `'disposed'`. |
+| `disposed` | Read-only; `true` once `dispose()` ran. |
 
 ```typescript
 import * as a from "@freestylejs/ani-core";

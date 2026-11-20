@@ -29,6 +29,7 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
+import { expectedBox } from '../../../packages/layout/src/__tests__/oracle'
 import {
     clearLayoutFaults,
     injectLayoutFault,
@@ -2922,8 +2923,8 @@ function reasonsOf(report: LayoutReport): string[] {
  * MUTATION (§11.3): deliberately wrong decisions at the row's observation
  * boundary. M2/M3/M5/M6 are real engine runs with a mutated clock, capture or
  * capability input; M1 is an explicit checker control that feeds the aged B;
- * M4/M8 are labelled synthetic negative controls; M7 (release `dt`) is
- * P4/L-DRIVE-1 per C3.
+ * M4/M8 are labelled synthetic negative controls; M7 is the §11.3 time-origin
+ * control: a first update forced to `dt = 0` regardless of its origin.
  */
 export async function MUTATION(): Promise<string> {
     const details: string[] = []
@@ -3383,13 +3384,14 @@ export async function MUTATION(): Promise<string> {
             details.push('M6 abort cleanup -> L-OPS-2 (real blocked removal)')
         }
 
-        // 7. release with dt ≠ 0 -> L-DRIVE-1 (§11.3; C3 moves M7 to P4)
+        // 7. first update at dt = 0 regardless of its origin -> L-DRIVE-1 (§11.3)
         {
             const h = harness({ motion })
             const a = node(h.root, boxAt(0, 0))
             h.add(a, { radius: false })
             h.group.capture()
             await h.group.flush()
+            const layout = viewBox(a)
             const handle = h.group.take(a)
             handle.move({ x: 60, y: 20 })
             h.mc.frame(FRAME_MS)
@@ -3399,9 +3401,6 @@ export async function MUTATION(): Promise<string> {
             h.mc.frame(FRAME_MS)
             await microtasks()
             const first = viewBox(a)
-            h.mc.frame(FRAME_MS)
-            await microtasks()
-            const second = viewBox(a)
             const diff = (a0: typeof first, b0: typeof first) =>
                 Math.max(
                     Math.abs(a0.x - b0.x),
@@ -3409,32 +3408,50 @@ export async function MUTATION(): Promise<string> {
                     Math.abs(a0.w - b0.w),
                     Math.abs(a0.h - b0.h)
                 )
+            // §4.5: the drawn hold's release continues the painted frame's
+            // time, so its first frame is the release track one frame on
+            const oneFrame = expectedBox(
+                {
+                    before: held,
+                    after: layout,
+                    velocity: { x: 500, y: 0, w: 0, h: 0 },
+                    fx: 0,
+                    fy: 0,
+                    mode: true,
+                    duration: D,
+                    delay: 0,
+                    timing: motion.timing,
+                },
+                FRAME_MS / 1000
+            )
             const real = {
-                firstError: diff(first, held),
-                secondDx: Math.abs(second.x - first.x),
+                firstError: diff(first, oneFrame),
+                stall: diff(first, held),
             }
-            // the wrong decision: the release's first update advances by dt,
-            // so its first painted frame is the real second frame
+            // the wrong decision: the first update advances by 0, so the
+            // first release frame repeats the held box
             const mutant = {
-                firstError: diff(second, held),
-                secondDx: 0,
+                firstError: diff(held, oneFrame),
+                stall: 0,
             }
             expectMutation(
-                'release with dt ≠ 0 (real second frame as the wrong first)',
+                'first update at dt = 0 regardless of its origin',
                 'L-DRIVE-1',
                 (o) => {
                     if ((o.firstError as number) > TOL)
                         throw new Error(
-                            `L-DRIVE-1: first release frame is ${String(o.firstError)} px from the held box`
+                            `L-DRIVE-1: first release frame is ${String(o.firstError)} px from the track one frame on`
                         )
-                    if (!((o.secondDx as number) > TOL))
-                        throw new Error('L-DRIVE-1: the release never advanced')
+                    if (!((o.stall as number) > TOL))
+                        throw new Error(
+                            'L-DRIVE-1: the first release frame repeated the held box'
+                        )
                 },
                 real,
                 mutant
             )
             details.push(
-                'M7 release first update dt = 0 -> L-DRIVE-1 (wrong first frame control)'
+                'M7 first update at dt = 0 regardless of its origin -> L-DRIVE-1'
             )
             handle.cancel()
             h.dispose()
@@ -3493,6 +3510,124 @@ export async function MUTATION(): Promise<string> {
         quiet.restore()
         clearLayoutFaults()
         layoutRuntime.setMode('animate')
+    }
+}
+
+/* ─────────── an engine's transform composes with layout's pose (§6.1) ─────────── */
+
+/** Layout's inline `translate` / `scale` as numbers (CSS defaults for omitted axes). */
+function poseOf(element: HTMLElement): {
+    tx: number
+    ty: number
+    sx: number
+    sy: number
+} {
+    const t = element.style.translate.split(' ').filter(Boolean).map(parseFloat)
+    const s = element.style.scale.split(' ').filter(Boolean).map(parseFloat)
+    return {
+        tx: t[0] ?? 0,
+        ty: t[1] ?? 0,
+        sx: s[0] ?? 1,
+        sy: s[1] ?? s[0] ?? 1,
+    }
+}
+
+/**
+ * X-COMPOSE (§6.1, F-14): an engine writes an axis-aligned `transform` on a
+ * participant every frame while layout moves it. Per frame, the drawn box is
+ * the product of layout's pose and the engine's map (`translate · scale ·
+ * transform`, origin 0 0), and layout's own writes equal those of the same
+ * run without the engine, bit for bit: layout never converts or writes the
+ * engine's layer, and the engine never writes layout's.
+ */
+export async function X_COMPOSE(): Promise<string> {
+    const quiet = silenceWarnings()
+    const W = 80
+    const H = 60
+    /** The box layout moves to: a different size, so its pose scales. */
+    const BW = 160
+    const BH = 90
+    const run = async (engine: boolean) => {
+        const h = harness({ motion })
+        const a = node(h.root, boxAt(0, 0, W, H))
+        a.style.transform = 'translate(0px, 0px) scale(1)'
+        h.add(a, { radius: false })
+        h.group.capture()
+        await h.group.flush()
+        h.group.capture()
+        a.style.left = '300px'
+        a.style.top = '120px'
+        a.style.width = `${BW}px`
+        a.style.height = `${BH}px`
+        const track = h.group.flush()
+        // the engine: its own closed-form motion on the same clock
+        let time = 0
+        const layer = {
+            ex: 0,
+            es: 1,
+            update(dt: number) {
+                time += dt
+                this.ex = 40 * Math.sin(time * 9)
+                this.es = 1 + 0.25 * Math.sin(time * 5)
+                a.style.transform = `translate(${this.ex}px, 0px) scale(${this.es})`
+            },
+        }
+        if (engine) h.mc.clock.subscribe(layer)
+        const frames: {
+            written: string
+            pose: ReturnType<typeof poseOf>
+            ex: number
+            es: number
+            drawn: ReturnType<typeof viewBox>
+        }[] = []
+        const origin = viewBox(h.root)
+        for (let i = 0; i < 18; i++) {
+            h.mc.frame(FRAME_MS)
+            frames.push({
+                written: `${a.style.translate}|${a.style.scale}`,
+                pose: poseOf(a),
+                ex: layer.ex,
+                es: layer.es,
+                drawn: viewBox(a),
+            })
+        }
+        if (engine) h.mc.clock.unsubscribe(layer)
+        h.group.finish()
+        await track
+        h.dispose()
+        return { frames, origin }
+    }
+    try {
+        const plain = await run(false)
+        const composed = await run(true)
+        let worst = 0
+        let moved = 0
+        for (let i = 0; i < composed.frames.length; i++) {
+            const f = composed.frames[i]!
+            expectEqual(
+                f.written,
+                plain.frames[i]!.written,
+                `frame ${i}: layout's writes with and without the engine layer`
+            )
+            if (f.pose.sx !== 1 && f.pose.tx !== 0) moved++
+            // the drawn map at origin 0 0: B + L + Ls·(E + Es·(p − B))
+            const bx = composed.origin.x + 300
+            const by = composed.origin.y + 120
+            const expected = {
+                x: bx + f.pose.tx + f.pose.sx * f.ex,
+                y: by + f.pose.ty,
+                w: f.pose.sx * f.es * BW,
+                h: f.pose.sy * f.es * BH,
+            }
+            for (const key of ['x', 'y', 'w', 'h'] as const) {
+                worst = Math.max(worst, Math.abs(f.drawn[key] - expected[key]))
+            }
+        }
+        if (moved < 10) throw new Error(`layout moved on only ${moved} frames`)
+        expectClose(worst, 0, 0.05, 'drawn box = layout pose · engine map')
+        return `X_COMPOSE: ${composed.frames.length} frames; layout's writes identical with the engine layer; drawn box = product (worst ${worst.toFixed(4)} px)`
+    } finally {
+        quiet.restore()
     }
 }
 

@@ -319,7 +319,7 @@ describe('WebAni Compiler', () => {
         const node = a.ani({
             to: { translateX: 100 },
             duration: 1,
-            timing: a.timing.spring({ m: 1, k: 100, c: 10 }),
+            timing: a.timing.spring({ duration: 0.628319, bounce: 0.5 }),
         })
 
         const keyframes = compileToKeyframes(constructExecutionPlan(node), {

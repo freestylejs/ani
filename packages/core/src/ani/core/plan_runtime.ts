@@ -1,11 +1,12 @@
 import { createAniError } from '~/error'
+import { numericError } from '~/error/numeric'
 import {
     BezierTimingFunction,
     LinearTimingFunction,
     TimingFunction,
     type TimingFunctionContext,
 } from '~/timing'
-import { END_TOLERANCE } from '~/utils/time'
+import { END_TOLERANCE, INSTANT_TOLERANCE } from '~/utils/time'
 import type {
     ExecutionPlan,
     ExecutionSegment,
@@ -369,12 +370,12 @@ export function compilePlan(
 
         for (let j = 0; j < tos.length; j++) {
             if (!Number.isFinite(tos[j])) {
-                throw createAniError(
-                    TypeError,
+                throw numericError(
                     'ANI_INVALID_CONFIG',
                     __ANI_DEV__
                         ? `[Timeline] segment #${s}: \`to\` ${describe(keys, lanes[j]!)} must be a finite number, received ${tos[j]}.`
-                        : ''
+                        : '',
+                    tos[j]
                 )
             }
             counts[lanes[j]!]!++
@@ -558,7 +559,12 @@ export class PlanRuntime {
     }
 
     /** Value of entry `e` at `local` without touching the live state. */
-    private sampleDetached(e: number, local: number, lane: number): number {
+    sampleDetached(
+        e: number,
+        local: number,
+        lane: number,
+        duration = this.c.eDur[e]!
+    ): number {
         const fn = this.c.eTiming[e]!
         if (this.c.eKind[e] === 2) {
             // same easing as `run`, so a snapshot continues the segment
@@ -573,7 +579,7 @@ export class PlanRuntime {
         ctx.dt = 0
         ctx.from = this.eFrom[e]!
         ctx.to = this.c.eTo[e]!
-        ctx.duration = this.c.eDur[e]!
+        ctx.duration = duration
         ctx.state = this.c.eStateful[e] ? {} : undefined
         ctx.velocity = this.seedFor(e, lane)
         const r = fn.step(local, ctx)
@@ -592,10 +598,15 @@ export class PlanRuntime {
     /**
      * Evaluates every lane at `time` (seconds from timeline start).
      * Any `time` is valid (seek in both directions is deterministic).
-     * @param dt Frame delta handed to legacy (non-stateful) timings.
+     * @param dt Frame delta handed to each stepped timing as `TimingFunctionContext.dt`.
      */
     public evaluate(time: number, dt: number): void {
         this.run(time, dt, false)
+    }
+
+    /** The winning entry for a lane at the last evaluated time. */
+    entryAtLastRead(lane: number): number {
+        return this.cursor[lane]!
     }
 
     /**
@@ -644,11 +655,25 @@ export class PlanRuntime {
             let i = Math.floor((t - origin) / period)
             let local: number
             if (Number.isSafeInteger(i)) {
-                // rounding moves the estimate by an iteration or two at most
-                for (let n = 0; n < 4 && origin + i * period > t; n++) i--
-                for (let n = 0; n < 4 && origin + (i + 1) * period <= t; n++) {
+                // rounding moves the estimate by an iteration or two at most;
+                // a boundary within INSTANT_TOLERANCE after `t` is that
+                // instant, and the next iteration starts at it (one instant,
+                // API.md); the end of the last iteration starts none
+                for (
+                    let n = 0;
+                    n < 4 && origin + i * period > t + INSTANT_TOLERANCE;
+                    n++
+                ) {
+                    i--
+                }
+                for (
+                    let n = 0;
+                    n < 4 && origin + (i + 1) * period <= t + INSTANT_TOLERANCE;
+                    n++
+                ) {
                     i++
                 }
+                if (i > fCount[f]! - 1) i = fCount[f]! - 1
                 local = Math.min(Math.max(t - (origin + i * period), 0), period)
             } else {
                 // beyond 2^53 iterations neighbouring indices are not
@@ -706,19 +731,23 @@ export class PlanRuntime {
                 if (this.folded) allDone = false
             }
 
+            // a segment starting within INSTANT_TOLERANCE after `t` has
+            // started: one instant (API.md, "Same-property overlap"), so a
+            // zero-length one applies at its start
+            const reach = t + INSTANT_TOLERANCE
             let c = cursor[k]!
-            if (c >= lo && eStart[c]! > t) {
+            if (c >= lo && eStart[c]! > reach) {
                 // seek backwards: re-locate the winner
                 let a = lo - 1
                 let b = c
                 while (b - a > 1) {
                     const mid = (a + b) >> 1
-                    if (eStart[mid]! <= t) a = mid
+                    if (eStart[mid]! <= reach) a = mid
                     else b = mid
                 }
                 c = a
             }
-            while (c + 1 < hi && eStart[c + 1]! <= t) c++
+            while (c + 1 < hi && eStart[c + 1]! <= reach) c++
             cursor[k] = c
 
             if (c < lo) {
@@ -728,7 +757,7 @@ export class PlanRuntime {
                 continue
             }
 
-            const local = t - eStart[c]!
+            const local = Math.max(t - eStart[c]!, 0)
             const dur = eDur[c]!
             if (local >= dur - END_TOLERANCE) {
                 values[k] = eTo[c]!

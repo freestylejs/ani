@@ -11,7 +11,6 @@ export type {
     SegmentTiming,
     TimelineCommonConfig,
 } from './ani/core'
-export { normalizeRepeatCount, toIterationCount } from './ani/core'
 export type {
     AnimationStateShape,
     BindOptions,
@@ -19,8 +18,8 @@ export type {
     FollowFrame,
     FollowOptions,
     FollowSetOptions,
-    FollowSpring,
     FollowStatus,
+    FollowTolerance,
     GetTimeline,
     OnUpdateCallback,
     RafGroup,
@@ -53,11 +52,16 @@ export {
     isWaapiTimeline,
     waapiTimeline,
 } from './ani/waapi'
-export type { TimelineControllerHooks } from './binding'
-export { createTimelineController } from './binding'
-export { DEV } from './env'
+export type {
+    Channel,
+    ChannelMotion,
+    ChannelState,
+    ChannelTolerance,
+    Timers,
+} from './engine'
+export { channel, FrameEngine, JUMP } from './engine'
 export type { AniDevWarningCode, AniErrorCode } from './error'
-export { AniError, createAniError, isAniError } from './error'
+export { AniError, isAniError } from './error'
 export type {
     Animatable,
     AnimationClockInterface,
@@ -89,20 +93,22 @@ export type {
     SequenceNode,
     StaggerNode,
 } from './nodes/node_types'
-export type { SettleTolerance, Spring, SpringOptions } from './physics'
+export type {
+    SettleTolerance,
+    Spring,
+    SpringOptions,
+} from './physics'
 export { physics } from './physics'
 export type { Resolver, StylesheetSupportedLiteral } from './style'
-export { createStyleSheet } from './style'
 export type {
     BezierTimingFunctionOpt,
     Coord,
-    SpringTimingFunctionOpt,
+    SpringTimingOptions,
     TimingFunctionContext,
     TimingState,
 } from './timing'
 export {
     BezierTimingFunction,
-    DynamicSpringTimingFunction,
     LinearTimingFunction,
     SpringTimingFunction,
     TimingFunction,

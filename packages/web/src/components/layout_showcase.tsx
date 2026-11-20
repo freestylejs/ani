@@ -516,7 +516,7 @@ function DragDemo() {
         <ShowcaseCard
             id="Drag"
             title="Drag to reorder"
-            description="Built in user land. Pointer capture and velocity stay in the gesture layer; useLayoutDrive keeps the held row under the pointer while state reorders underneath it, then hands velocity to the physical spring on release."
+            description="Built in user land. A Pan from ani-gesture owns the pointer, its capture and its velocity; useLayoutDrive keeps the held row under the pointer while state reorders underneath it, then hands velocity to the physical spring on release."
             tag="useLayoutDrive"
             controls={
                 <>
@@ -527,15 +527,21 @@ function DragDemo() {
                 </>
             }
             code={`const drive = useLayoutDrive()
-const hold = drive.take(row)
-row.setPointerCapture(event.pointerId)
-
-// move: view-space CSS px; layout is the only position writer
-hold.move({ x: dx, y: dy })
-// crossing a slot only changes authored list state
-setOrder(moved(order, from, to))
-// release: recent pointer velocity enters the physical spring once
-hold.release({ x: vx, y: vy })`}
+let hold
+const pan = usePan({
+  // touch-down: take the row where it is drawn
+  onPress: () => { hold = drive.take(row) },
+  // move: view-space CSS px from the press; layout is the only position writer
+  onChange: (e) => {
+    hold.move(e.translation)
+    // crossing a slot only changes authored list state
+    setOrder(moved(order, from, to))
+  },
+  // release: the pointer's velocity enters the physical spring once
+  onEnd: (e) => hold.release(e.velocity),
+  onCancel: () => hold.cancel(),
+})
+// <div ref={pan.attach} />`}
         >
             <DragFixture order={order} onReorder={setOrder} />
         </ShowcaseCard>
@@ -729,7 +735,7 @@ export function LayoutShowcase() {
                 <div className={styles.heroMeta}>
                     <span className={styles.metaPill}>15 examples</span>
                     <span className={styles.metaPill}>
-                        every frame checked in Chromium, Firefox and WebKit
+                        every frame checked in Chromium and WebKit
                     </span>
                     <span className={styles.metaPill}>
                         interrupt anything mid-flight

@@ -1,0 +1,23 @@
+type CancelReason = 'browser' | 'lost-capture' | 'blur' | 'unmount' | 'input' | 'handler' | 'owner' | 'arbitration';
+type FailReason = 'lifted' | 'axis' | 'slop' | 'timeout' | 'pointers' | 'arbitration' | 'browser' | 'blur' | 'unmount' | 'input' | 'handler' | 'owner';
+interface GestureEvent { readonly point: Point; readonly press: Point; readonly translation: Point; readonly travel: Point; readonly velocity: Velocity; readonly pointerType: PointerKind; readonly pointers: number; readonly target: Element; readonly time: number; }
+type LongPress = LongPress$1;
+interface LongPressOptions extends RecognizerOptions<GestureEvent> { duration?: number; allowableMovement?: number; track?: boolean; timers?: Timers; native?: 'suppress' | 'keep'; }
+type Pan = Pan$1;
+interface PanOptions extends RecognizerOptions<GestureEvent> { axis?: 'x' | 'y' | null; slop?: Slop; maxPointers?: number; }
+type Pinch = Pinch$1;
+interface PinchEvent extends GestureEvent { readonly scale: number; readonly zoom: number; readonly scaleVelocity: number; readonly focal: Point; }
+interface PinchOptions extends RecognizerOptions<PinchEvent> { slop?: number; }
+interface Point { readonly x: number; readonly y: number; }
+type PointerKind = 'touch' | 'pen' | 'mouse';
+type Rotation = Rotation$1;
+interface RotationEvent extends GestureEvent { readonly rotation: number; readonly turn: number; readonly rotationVelocity: number; readonly focal: Point; }
+interface RotationOptions extends RecognizerOptions<RotationEvent> { slop?: number; }
+type Tap = Tap$1;
+interface TapOptions extends RecognizerOptions<GestureEvent> { taps?: number; slop?: number; maxDuration?: number; interval?: number; timers?: Timers; onRecognize?(event: GestureEvent): void; }
+function useLongPress(options?: LongPressOptions | undefined): LongPress
+function usePan(options?: PanOptions | undefined): Pan
+function usePinch(options?: PinchOptions | undefined): Pinch
+function useRotation(options?: RotationOptions | undefined): Rotation
+function useTap(options?: TapOptions | undefined): Tap
+type Velocity = Point;

@@ -19,6 +19,13 @@ import type { Box } from '../geometry'
 export interface RectModelOptions {
     readonly widths?: 'exact' | 'chromium'
     readonly rects?: 'exact' | 'firefox'
+    /**
+     * `'matrix'`: rects also draw an inline `transform: matrix(a, 0, 0, d,
+     * e, f)` (an author or presence layer), applied before `scale` and
+     * `translate` about the same origin, as CSS composes them. Off by
+     * default: the rects ignore `transform`.
+     */
+    readonly transform?: 'ignore' | 'matrix'
 }
 
 export interface RectModel {
@@ -68,6 +75,14 @@ function originOf(element: HTMLElement, layout?: Box): [number, number] {
     return [resolve(x, layout?.w ?? 0), resolve(y, layout?.h ?? 0)]
 }
 
+/** The inline `transform: matrix(a, 0, 0, d, e, f)` as `[a, d, e, f]`, or identity. */
+function matrixOf(element: HTMLElement): [number, number, number, number] {
+    const match = /^matrix\(([^)]*)\)$/.exec(element.style.transform)
+    if (!match) return [1, 1, 0, 0]
+    const n = match[1]!.split(',').map((part) => Number.parseFloat(part))
+    return [n[0]!, n[3]!, n[4]!, n[5]!]
+}
+
 function zoomOf(element: HTMLElement): number {
     const value = Number.parseFloat(element.style.zoom)
     return Number.isFinite(value) && value > 0 ? value : 1
@@ -108,6 +123,18 @@ export function createRectModel(initial: RectModelOptions = {}): RectModel {
             const [ox, oy] = originOf(node, layout)
             const cx = layout.x + ox
             const cy = layout.y + oy
+            if (options.transform === 'matrix') {
+                const [a, d, e, f] = matrixOf(node)
+                if (a !== 1 || d !== 1 || e !== 0 || f !== 0) {
+                    transformed = true
+                    box = {
+                        x: cx + e + a * (box.x - cx),
+                        y: cy + f + d * (box.y - cy),
+                        w: a * box.w,
+                        h: d * box.h,
+                    }
+                }
+            }
             box = {
                 x: cx + tx + sx * (box.x - cx),
                 y: cy + ty + sy * (box.y - cy),

@@ -124,14 +124,14 @@ describe('CLK: timeScale', () => {
         expect(s.pending).toBe(1)
     })
 
-    it('A3: invalid timeScale throws RangeError from the setter and keeps the scale', () => {
+    it('A3: invalid timeScale throws from the setter (RangeError for a number, TypeError for a non-number) and keeps the scale', () => {
         const s = setup()
         s.clock.timeScale = 0.5
         const invalid: unknown[] = [-1, Number.NaN, Infinity, '2']
         for (const value of invalid) {
             expect(() => {
                 s.clock.timeScale = value as number
-            }).toThrow(RangeError)
+            }).toThrow(typeof value === 'number' ? RangeError : TypeError)
             expect(() => {
                 s.clock.timeScale = value as number
             }).toThrow(/timeScale/)
@@ -139,10 +139,12 @@ describe('CLK: timeScale', () => {
         }
     })
 
-    it('A3: invalid timeScale throws RangeError from createClock', () => {
+    it('A3: invalid timeScale throws from createClock (RangeError for a number, TypeError for a non-number)', () => {
         const invalid: unknown[] = [-1, Number.NaN, Infinity, '2']
         for (const value of invalid) {
-            expect(() => setup({ timeScale: value })).toThrow(RangeError)
+            expect(() => setup({ timeScale: value })).toThrow(
+                typeof value === 'number' ? RangeError : TypeError
+            )
             expect(() => setup({ timeScale: value })).toThrow(/timeScale/)
         }
     })

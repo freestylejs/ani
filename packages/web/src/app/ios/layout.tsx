@@ -5,7 +5,7 @@ import './style.css'
 export const metadata: Metadata = {
     title: 'Ani — iOS Interaction Lab',
     description:
-        'Eight reusable iOS-inspired interactions built with Ani, with official Motion reference previews and explicit verification boundaries.',
+        'Reusable iOS-inspired interactions built with Ani, with official Motion reference previews where they exist and explicit verification boundaries.',
     robots: { index: false, follow: false },
 }
 

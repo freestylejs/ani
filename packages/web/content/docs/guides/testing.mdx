@@ -88,7 +88,9 @@ The same call is useful to tear down the shared clock on hot module reload.
 
 -   Pass your manual clock to the timelines and to `useAniStates` / `createAniStates` (`clock` option).
 -   Run in `jsdom`. Wrap React updates in `act`.
+-   `jsdom` has no layout and no stylesheet cascade: it can prove lifecycle, ordering, inline writes and warnings, never geometry, CSS or what is visible. Prove layout animation and anything visual in a real browser (Ani's own geometry rows run in Chromium and WebKit on a manual clock).
 -   Assert on `element.style` after calling `manual.frame()`.
+-   With layout, let the commit's flush run before you crank a frame: a layout change is captured during the render and flushed in a microtask after the commit. A `manual.frame()` called synchronously after `flushSync(...)`, in the same task, ages that capture, and the flush then reports the change as `'stale'` (`ANI_DEV_LAYOUT_STALE`) and moves it without motion, which a real clock never does. Await a microtask (or use `act`) between the update and the first `manual.frame()`.
 -   For server rendering, run in the `node` environment and render. See [SSR](/en/docs/guides/ssr).
 
 ### Test reduced motion

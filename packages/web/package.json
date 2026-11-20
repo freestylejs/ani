@@ -3,6 +3,7 @@
     "version": "0.3.1",
     "private": true,
     "scripts": {
+        "prebuild": "node ../../scripts/assert_fresh_dist.mjs",
         "build": "next build",
         "dev": "next dev",
         "start": "next start",
@@ -11,6 +12,7 @@
     },
     "dependencies": {
         "@freestylejs/ani-core": "workspace:^",
+        "@freestylejs/ani-gesture": "workspace:^",
         "@freestylejs/ani-layout": "workspace:^",
         "@freestylejs/ani-react": "workspace:^",
         "@radix-ui/react-slot": "^1.2.4",

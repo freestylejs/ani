@@ -17,8 +17,8 @@ unavailable row is `block`.
 Browser-proxy evidence likewise carries finite positive-integer sample counts,
 finite observed cadence/event-to-DOM values, scene/load context and an exact
 source-state identity. The source identity includes relevant tracked and
-untracked working-tree code, while benchmark result/history directories such
-as the protected `bench/layout/iteration-13/` evidence are excluded.
+untracked working-tree code, while benchmark result/history directories
+(`bench/layout/iteration-*/`, `bench/layout/results/`, `.trace/`) are excluded.
 The benchmark text report emits all six qualification dimensions. Bench-local
 output can establish the existing geometry/script certification only; browser
 proxy, product-content and physical-device evidence remain separate observations
@@ -38,7 +38,11 @@ invocation result (`pass`, scoped to the selected engines/scenes) from
 **certification** (five measured runs, Chromium and WebKit, all required scenes,
 all conclusive browser controls, every self-test file, no pending gate, no
 launch error, non-advisory cost, valid cost run). `bench/layout/ITERATIONS.md` records every failure and the root-cause
-hypothesis; the engine is not fixed in the harness.
+hypothesis; the engine is not fixed in the harness. The report files it names
+were run artifacts and are not kept in the repository; a result is evidence only
+when it is reproduced from a commit. The pinned host now runs macOS 27.2 against
+the pinned 27.0.1, so every cost report is advisory until the instrument is
+re-pinned (ARCHITECTURE §11.5).
 
 ## Requirements
 
@@ -58,7 +62,7 @@ pnpm install --frozen-lockfile --offline
 # the P2/P3 scene set and the S-BULK cost shapes, in Chromium and WebKit
 pnpm bench:layout
 
-# what the checkpoint reviews: the same run plus all eight self-test files and
+# what the checkpoint reviews: the same run plus all eleven self-test files and
 # every browser negative control
 pnpm bench:layout --check
 
@@ -83,13 +87,14 @@ pnpm bench:layout --out bench/layout/results/iter-1.json
 pnpm bench:layout --compare bench/layout/results/iter-0.json
 
 # the pure harness tests alone (oracle, scoring, stats, sampler, aggregation,
-# certification, cost validity, variants, timeouts, fingerprint)
+# certification, cost validity, variants, timeouts, fingerprint, qualification)
 pnpm test:bench-layout
 
 # native-grade fail-closed contract (also included by test:bench-layout)
 node --test bench/layout/qualification.test.ts
 
-# production-source browser proxy + bounded product-scene observations
+# production-define proxy (bundles packages/*/src with NODE_ENV=production and
+# __ANI_DEV__=false, not the published dist) + bounded product-scene observations
 pnpm test:browser --build production --browser chromium --case 'qualification:*'
 pnpm test:browser --build production --browser webkit --case 'qualification:*'
 ```
@@ -107,10 +112,10 @@ measured runs (default 5); one warm-up process is always discarded first.
 Certification requires exactly 5, both engines and all required scenes; a
 `--runs 1`, single-engine or single-scene run is an invocation only. `pass` is
 invocation-scoped and does not include global P4 pending scenes; `certification`
-does. `test:bench-layout` is deliberately not part of `test:ci` while this
-harness is P5a scaffolding: CI remains the package gate, and the harness
-self-tests are a mandatory part of every `--check` run. Including them in CI is
-a P5b decision.
+does. `test:bench-layout` runs inside `test:ci` (package.json), and the harness
+self-tests are also part of every `--check` run. The measured bench itself is
+not a CI gate: its cost rows are a wall-clock tier and advise (ARCHITECTURE
+§11.1 evidence tiers, §11.5).
 
 The page is served under `http://localhost/` because that is a trustworthy
 origin for COOP/COEP. Nothing listens on the port.
@@ -242,7 +247,7 @@ WebKit; Firefox advisory):
 |---|---|---|
 | C1 | Trace completeness contract | required observations/commits/reports/settle frames/participants/pair data; any declared metric n/a fails |
 | G1 | Oracle error: drawn rect against the independent oracle | ≤ 0.05 px every edge |
-| G2 | First-frame continuity against the last presented frame | ≤ 0.05 px (≤ 0.5 px only with `capture-aged`) |
+| G2 | First-frame continuity: the track at its origin against the last presented frame, and the first frame against the oracle at the time since its origin (ARCHITECTURE §4.5) | ≤ 0.05 px (≤ 0.5 px only with `capture-aged`) |
 | G3 | Velocity continuity at each retarget | ≤ 1 % of the larger speed + 1 px/s; observed rect finite difference is supporting evidence (H14-07) |
 | G4 | Spring fidelity against the independent spring oracle | ≤ 0.05 px |
 | G5 | Settle exactness: rect vs layout box, and the pose | ≤ 0.01 px; no pose declaration left |
@@ -384,7 +389,7 @@ policy runs are scored separately with the same gates.
 
 ## Negative controls
 
-The self-tests in all ten files run by `test:bench-layout` feed deliberately
+The self-tests in all eleven files run by `test:bench-layout` feed deliberately
 broken traces and assert each gate fails. The certification input consumes the
 result of the whole suite, not only oracle/scoring:
 
@@ -585,13 +590,14 @@ same public engine surface.
 
 ### Harness additions for P5b
 
-- `oracle.ts`: a timing track from rest has `k = 0` (the §1.6 formula); only a
+- `oracle.ts`: a timing track from rest has `k = 0` (ARCHITECTURE §5.2); only a
   moving retarget carries the analytic velocity bump. A new unit test covers
   the from-rest curve exactly.
 - `SegmentPlan.authoredTranslate` composes an authored gesture translation
   over the layout box for the pre-commit swipe frames.
 - `SegmentPlan.startMoving` starts an author/presence timeline at the commit
-  (its first frame advances by `dt`, unlike a from-rest layout track).
+  (its first frame advances by `dt`; a layout track's first frame advances by
+  the time since its origin, ARCHITECTURE §4.5).
 - `SegmentPlan.toFromB` declares a presence exit target relative to the
   presented box; `presenceExit` keeps it out of G3.
 - `ScenePlan.presenceOpacity` and `shape.presence-opacity` check the declared
@@ -693,6 +699,11 @@ one; `tsc` and `test:bench-layout` are clean.
 
 ### P5c evidence and clarifications (iteration 9, H18 base)
 
+*Historical (2026-10).* The report files this section names (`iteration-*/report.json`) were run
+artifacts and were removed from the tree in commit 3978a27; the values below are what those runs
+recorded, not a current result, and support no present claim (01_decisions Q-E). Re-run the bench at a
+commit for evidence (ARCHITECTURE §11.5).
+
 The 2026-10-29 clarifications resolve the release/status rows:
 
 - **S-REORDER G7 is pass**, not BLOCK: each reorder targets a different
@@ -761,7 +772,12 @@ the same plan/oracle/gates as the primary scene:
   deciding failures/BLOCKs are cost rows (G8–G12, including the 1 ms G12
   timer) is a D12 advisory, exactly like the scene/cost rows.
 
-### H19 measured outcome (`iteration-10/report.json`, five runs)
+### H19 measured outcome (historical; recorded in `iteration-10/report.json`, five runs)
+
+*Historical (2026-10).* The report files this section names (`iteration-*/report.json`) were run
+artifacts and were removed from the tree in commit 3978a27; the values below are what those runs
+recorded, not a current result, and support no present claim (01_decisions Q-E). Re-run the bench at a
+commit for evidence (ARCHITECTURE §11.5).
 
 - **DPR 1/2/3.** All 8 DPR support variants pass in both engines. Worst G1
   edge at the fractional boxes: S-CARD 0.0013 px at DPR 1/3 (frame 102,
@@ -821,23 +837,20 @@ the same plan/oracle/gates as the primary scene:
 | `variants.ts`, `variants.test.ts` | H19 DPR/reduced-motion variant plans and the §9.4 clamp |
 | `bundle.ts` | esbuild page bundle and viewable HTML |
 | `page/` | page-side recorder and the P2/P3/P4 scene pages; `page/scenes/` holds S-CARD, S-SEG, S-PHOTO, S-STACK, S-ACC, S-INSERT, S-ISLAND, S-DELETE, S-REORDER, S-SHEET, S-BULK and the kit |
-| `ITERATIONS.md` | iteration 0/1/2/3 evidence and root-cause hypotheses |
-| `iteration-0/` | historical iteration-0 reports (old base) |
-| `iteration-1/` | fixed-H11b iteration-1 reports |
-| `iteration-2/` | P3-final iteration-2 reports |
-| `iteration-3/` | H15 P5b iteration-1 report |
-| `iteration-4/` | H15 fix-round report |
-| `iteration-5/` | N15 fix report |
-| `iteration-6/` | H16 P5c full §11.6 set, drive scenes and G12 |
-| `iteration-9/` | H17 D10/G12 merge with H18/H16; full 11-scene + cost reports |
+| `ITERATIONS.md` | the historical iteration log: failing metrics and root-cause hypotheses (its report files are no longer in the tree) |
 
 ## Iteration 10 — H17 D10/G12 merge on the H18/H16 base
+
+*Historical (2026-10).* The report files this section names (`iteration-*/report.json`) were run
+artifacts and were removed from the tree in commit 3978a27; the values below are what those runs
+recorded, not a current result, and support no present claim (01_decisions Q-E). Re-run the bench at a
+commit for evidence (ARCHITECTURE §11.5).
 
 `helper/h17` was merged onto H18/H16 `3c24925` at `b7ead0f`. The H17 D10
 relative sustained gate and D11 baseline-subtracted held gate are now the
 harness gates; H18 engine A–F, the H15/H16 scene set and the H16 assertion
-fix are preserved. The final combined report is `iteration-9/report.json` with
-`sourceRevision` `77cc8f9`; the old per-engine files are not certification
+fix are preserved. The final combined report was `iteration-9/report.json` (a run artifact, no longer in
+the tree) with `sourceRevision` `77cc8f9`; the old per-engine files are not certification
 inputs.
 
 Chromium, five runs, all 11 scenes and cost:

@@ -1,4 +1,5 @@
-import { createStyleSheet, type Resolver } from '@freestylejs/ani-core'
+import type { Resolver } from '@freestylejs/ani-core'
+import { createStyleSheet } from '@freestylejs/ani-core/adapter'
 import {
     type Accessor,
     createComputed,

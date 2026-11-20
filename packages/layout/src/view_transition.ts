@@ -1,5 +1,11 @@
-import { type TimingFunction, timing } from '@freestylejs/ani-core'
+import {
+    type AniDevWarningCode,
+    type TimingFunction,
+    timing,
+} from '@freestylejs/ani-core'
+import { devKey, devWarn, noteOwnedWrite } from '@freestylejs/ani-core/adapter'
 import { cssEasing } from './easing'
+import { DEV } from './env'
 import { hasDOM, reducedLayoutMotion, supportsViewTransition } from './feature'
 import {
     assertKeys,
@@ -35,8 +41,10 @@ function defaultTiming(): TimingFunction {
     })
 }
 
-function warn(message: string): void {
-    if (typeof console !== 'undefined') console.warn(`[ani-layout] ${message}`)
+/** A coded development warning (ARCHITECTURE §7.5), once per (code, subject). */
+function warn(code: AniDevWarningCode, subject: object, message: string): void {
+    if (!DEV) return
+    devWarn(code, message, devKey(subject, code))
 }
 
 function hash(value: string): string {
@@ -85,6 +93,7 @@ function setName(element: HTMLElement, value: string, priority = ''): void {
     if (value)
         element.style.setProperty('view-transition-name', value, priority)
     else element.style.removeProperty('view-transition-name')
+    if (DEV) noteOwnedWrite(element, 'view-transition-name')
 }
 
 function restoreNames(saved: Map<HTMLElement, SavedName>): void {
@@ -187,8 +196,13 @@ export async function viewTransition(
     const named = new Map<string, { element: HTMLElement; name: string }>()
     for (const id of ids) {
         if (names.length >= MAX_NAMES) {
+            // the page-wide name registry is the subject: once per page
             warn(
-                `viewTransition: at most ${MAX_NAMES} shared names are allowed; extras are unnamed.`
+                'ANI_DEV_VIEW_TRANSITION_NAME_LIMIT',
+                shared,
+                DEV
+                    ? `viewTransition: at most ${MAX_NAMES} shared names are allowed; extras are unnamed.`
+                    : ''
             )
             break
         }
@@ -221,7 +235,11 @@ export async function viewTransition(
                 performance.now() - started > 100
             ) {
                 warn(
-                    'viewTransition: update took more than 100ms; load data before starting the transition.'
+                    'ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE',
+                    update,
+                    DEV
+                        ? 'viewTransition: update took more than 100ms; load data before starting the transition.'
+                        : ''
                 )
             }
             for (const id of ids) {
@@ -391,7 +409,7 @@ function validateTransitionMotion(motion: unknown): void {
     if (value.type !== undefined && value.type !== 'timing') {
         throw invalidOptions(
             'type',
-            'View Transitions support timing motion only.'
+            DEV ? 'View Transitions support timing motion only.' : ''
         )
     }
 }

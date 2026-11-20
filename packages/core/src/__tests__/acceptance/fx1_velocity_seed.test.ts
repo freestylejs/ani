@@ -38,14 +38,17 @@ describe('FX1: inherited velocity seeds the segment that wins the lane', () => {
                 ani({
                     to: { x: 400 },
                     duration: 2,
-                    timing: timing.dynamicSpring({ m: 1, k: 50, c: 5 }),
+                    timing: timing.spring({
+                        duration: 0.888577,
+                        bounce: 0.646447,
+                    }),
                 }),
             ]),
             sequence([
                 ani({
                     to: { x: 800 },
                     duration: 2,
-                    timing: timing.dynamicSpring({ m: 1, k: 100, c: 10 }),
+                    timing: timing.spring({ duration: 0.628319, bounce: 0.5 }),
                 }),
             ]),
         ])
@@ -56,7 +59,7 @@ describe('FX1: inherited velocity seeds the segment that wins the lane', () => {
         const node = ani({
             to: { x: 800 },
             duration: 2,
-            timing: timing.dynamicSpring({ m: 1, k: 100, c: 10 }),
+            timing: timing.spring({ duration: 0.628319, bounce: 0.5 }),
         })
         expect(interruptAgainstControl(node)).toBeLessThanOrEqual(1e-3)
     })
@@ -64,7 +67,7 @@ describe('FX1: inherited velocity seeds the segment that wins the lane', () => {
     it('A3: a later segment of a sequence is not seeded', () => {
         // The seed belongs to the opening segment only: a spring that starts
         // at 0.5 s begins from rest, whatever the interrupted velocity was.
-        const spring = timing.dynamicSpring({ m: 1, k: 100, c: 10 })
+        const spring = timing.spring({ duration: 0.628319, bounce: 0.5 })
         const node = sequence([
             ani({ to: { x: 100 }, duration: 0.5, timing: timing.linear() }),
             ani({ to: { x: 300 }, duration: 1, timing: spring }),

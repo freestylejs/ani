@@ -8,11 +8,14 @@
             "!**/coverage",
             "!**/node_modules",
             "!**/__snapshots__",
+            "!**/__tests__/fixtures/device/**",
             "!**/.*/**",
             "!**/*.d.ts",
             "!**/*.config.*",
             "!bench/layout/results/**",
-            "!bench/layout/iteration-*/**"
+            "!bench/qualification/results/**",
+            "!bench/layout/iteration-*/**",
+            "!bench/perf/results/**"
         ]
     }
 }

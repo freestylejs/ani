@@ -8,6 +8,13 @@ Core engine for the FreestyleJS animation library: immutable animation trees, th
 npm install @freestylejs/ani-core
 ```
 
+Core is a peer dependency of `@freestylejs/ani-layout` and of the framework adapters (`ani-react`,
+`ani-vue`, `ani-svelte`, `ani-solid`): install it beside them so one copy of its clock and warning
+channel serves the page. Core and those packages are released together under one version number, so
+any one of them works with the others of the same release. `@freestylejs/ani-gesture` imports none
+of them and is versioned alone. `@freestylejs/ani-core/adapter` is for sibling packages, not
+application code.
+
 ## Quick start
 
 ```ts

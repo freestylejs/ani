@@ -4,7 +4,6 @@ import * as a from '@freestylejs/ani-core'
 import {
     type AnimationStateShape,
     createClock,
-    createStyleSheet,
     type Follower,
     type FollowOptions,
     type RafGroup,
@@ -16,6 +15,7 @@ import {
     type StateController,
     type StateProps,
 } from '@freestylejs/ani-core'
+import { createStyleSheet } from '@freestylejs/ani-core/adapter'
 import {
     act,
     type CSSProperties,

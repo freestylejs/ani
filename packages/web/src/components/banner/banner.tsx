@@ -23,7 +23,7 @@ const controller = a.waapiTimeline(
                 duration: 1.5,
             }),
         ],
-        { timing: a.timing.spring({ m: 1, k: 100, c: 20 }) }
+        { timing: a.timing.spring({ duration: 1.364, bounce: 0.0 }) }
     )
 )
 

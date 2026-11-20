@@ -4,7 +4,12 @@
     "compilerOptions": {
         "baseUrl": ".",
         "paths": {
-            "~/*": ["src/*"]
+            "~/*": ["src/*"],
+            "@freestylejs/ani-gesture": ["../gesture/src/index.ts"],
+            "@freestylejs/ani-gesture/testing": [
+                "../gesture/src/testing/index.ts"
+            ],
+            "@freestylejs/ani-layout": ["../layout/src/index.ts"]
         }
     }
 }
