@@ -75,21 +75,48 @@ export interface CardHarness {
     readonly layout: LayoutRecorder
 }
 
-/** The component made one layout group, and its unmount disposed it: a later flush does nothing. */
-async function expectGroupDisposed(harness: CardHarness): Promise<void> {
+/** The one layout group the component made. */
+function theGroup(harness: CardHarness): RecordedGroup {
     const groups = harness.layout.groups
     expect(groups.length, 'the recipe creates one layout group').toBe(1)
-    const group = groups[0]!
+    return groups[0]!
+}
+
+/** While the component is mounted, its group is live. */
+function expectGroupLive(harness: CardHarness, when: string): void {
+    expect(theGroup(harness).disposed, `the layout group is live ${when}`).toBe(
+        false
+    )
+}
+
+/** The component's unmount disposed its group: a later flush does nothing. */
+async function expectGroupDisposed(harness: CardHarness): Promise<void> {
+    const group = theGroup(harness)
     expect(group.disposed, 'the unmount disposes the layout group').toBe(true)
     expect((await group.flush()).status).toBe('disposed')
     expect(group.stats.tracks).toBe(0)
 }
 
 export function cardRecipeTests(harness: CardHarness): void {
-    const mount = (): Promise<HTMLElement> => {
+    // every scenario sees the group live from mount until its unmount, and disposed after it
+    const mount = async (): Promise<HTMLElement> => {
         harness.layout.clear()
-        return harness.mount()
+        const card = await harness.mount()
+        expectGroupLive(harness, 'once the component is mounted')
+        return card
     }
+    const unmount = async (): Promise<void> => {
+        expectGroupLive(harness, 'until the component unmounts')
+        await harness.unmount()
+    }
+
+    it('unmounted before any input, it disposes the group it created', async () => {
+        await mount()
+        await unmount()
+        expect(harness.clockSize(), 'nothing outlives the component').toBe(0)
+        await expectGroupDisposed(harness)
+    })
+
     it('is dragged with the finger and dropped in slot 2, landing there with the layout restored', async () => {
         const card = await mount()
         expect(card.getBoundingClientRect().x).toBe(20)
@@ -106,7 +133,25 @@ export function cardRecipeTests(harness: CardHarness): void {
         expect(Number(card.style.order)).toBe(2)
         expect(card.getBoundingClientRect().x).toBeCloseTo(220, 3)
         expect(card.style.translate).toBe('')
-        await harness.unmount()
+        expectGroupLive(harness, 'after the card lands')
+
+        // the landed card is still the group's: a second drag moves it, a cancel hands it back
+        f.down(card, 260, 60)
+        await harness.frames(1)
+        for (let step = 1; step <= 4; step++) {
+            f.move(card, 260 + step * 10, 60)
+            await harness.frames(1)
+        }
+        expect(
+            card.getBoundingClientRect().x,
+            'a second drag moves the landed card'
+        ).toBeGreaterThan(240)
+        f.cancel(card)
+        await harness.frames(80)
+        expect(Number(card.style.order)).toBe(2)
+        expect(card.getBoundingClientRect().x).toBeCloseTo(220, 3)
+        expect(card.style.translate).toBe('')
+        await unmount()
         expect(harness.clockSize(), 'nothing outlives the component').toBe(0)
         await expectGroupDisposed(harness)
     })
@@ -134,7 +179,7 @@ export function cardRecipeTests(harness: CardHarness): void {
         expect(Number(card.style.order || 0)).toBe(0)
         expect(card.getBoundingClientRect().x).toBeCloseTo(20, 3)
         expect(card.style.translate).toBe('')
-        await harness.unmount()
+        await unmount()
         await expectGroupDisposed(harness)
     })
 
@@ -148,7 +193,7 @@ export function cardRecipeTests(harness: CardHarness): void {
             await harness.frames(1)
         }
         expect(card.getBoundingClientRect().x).toBeGreaterThan(40)
-        await harness.unmount()
+        await unmount()
         expect(card.style.translate, 'the held offset is released').toBe('')
         expect(harness.clockSize(), 'nothing outlives the component').toBe(0)
         await expectGroupDisposed(harness)

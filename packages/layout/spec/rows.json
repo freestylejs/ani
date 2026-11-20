@@ -3358,16 +3358,33 @@
             },
             {
                 "vitest": "packages/core/src/__tests__/docs/card_recipe.ts",
+                "name": "unmounted before any input, it disposes the group it created"
+            },
+            {
+                "vitest": "packages/core/src/__tests__/docs/card_recipe.ts",
+                "name": "a second drag moves the landed card"
+            },
+            {
+                "vitest": "packages/core/src/__tests__/docs/card_recipe.ts",
                 "name": "unmounted in the middle of a drag, it releases the card and disposes its group"
             }
         ],
         "fit": "direct",
         "mutation": [
-            ".trace/ani_final_dx/final_fold/mut_vue_omit_dispose.log:1",
-            ".trace/ani_final_dx/final_fold/mut_svelte_omit_dispose.log:1",
-            ".trace/ani_final_dx/final_fold/mut_solid_omit_dispose.log:1"
+            ".trace/ani_final_dx/final_fold/lc_vue_omit-dispose.log:1",
+            ".trace/ani_final_dx/final_fold/lc_vue_extra-group.log:1",
+            ".trace/ani_final_dx/final_fold/lc_vue_teardown-after-press.log:1",
+            ".trace/ani_final_dx/final_fold/lc_vue_dispose-after-landing.log:1",
+            ".trace/ani_final_dx/final_fold/lc_svelte_omit-dispose.log:1",
+            ".trace/ani_final_dx/final_fold/lc_svelte_extra-group.log:1",
+            ".trace/ani_final_dx/final_fold/lc_svelte_teardown-after-press.log:1",
+            ".trace/ani_final_dx/final_fold/lc_svelte_dispose-after-landing.log:1",
+            ".trace/ani_final_dx/final_fold/lc_solid_omit-dispose.log:1",
+            ".trace/ani_final_dx/final_fold/lc_solid_extra-group.log:1",
+            ".trace/ani_final_dx/final_fold/lc_solid_teardown-after-press.log:1",
+            ".trace/ani_final_dx/final_fold/lc_solid_dispose-after-landing.log:1"
         ],
-        "note": "each framework suite mounts its published recipe with the layout entry recorded; the shared scenario (card_recipe.ts) asserts after every unmount that the one group the recipe created is disposed (flush resolves 'disposed', no tracks), including an unmount in the middle of a drag"
+        "note": "each framework suite mounts its published recipe with the layout entry recorded; the shared scenario (card_recipe.ts) asserts that the one group the recipe created is live from mount until unmount (after a landing too, where a second drag still moves the card) and disposed after every unmount: before any input, after a drop, after a tap and a cancel, and in the middle of a drag"
     },
     {
         "id": "§7.2-01",

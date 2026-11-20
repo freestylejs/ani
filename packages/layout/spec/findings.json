@@ -205,6 +205,6 @@
         "owner": "P8 phase E (helper B)",
         "rules": ["§7.1-09"],
         "status": "resolved",
-        "ruling": "2026-11-20: resolved by phase E and the FINAL fold (FINAL-J-01). Each of Vue, Svelte and Solid has one recipe page (`recipes/vue.mdx`, `recipes/svelte.mdx`, `recipes/solid.mdx`) whose fence its suite mounts as published: the card is added, dragged, reordered through the group and released, and every unmount (at rest and in the middle of a drag) disposes the one group the recipe created, observed through the group itself. Removing the published `dispose()` from any of the three fails its suite. No adapter code is added (strategy §3.4, §4)."
+        "ruling": "2026-11-20: resolved by phase E and the FINAL folds (FINAL-J-01). Each of Vue, Svelte and Solid has one recipe page (`recipes/vue.mdx`, `recipes/svelte.mdx`, `recipes/solid.mdx`) whose fence its suite mounts as published: the card is added, dragged, reordered through the group and released. The one group the recipe created is observed through the group itself: live from mount until unmount (a landed card still drags) and disposed by every unmount, before any input, after a drop, after a tap and a cancel and in the middle of a drag. Four lifecycle mutants of each page (dispose omitted, a second group leaked, teardown only after a press, dispose after the first landing) fail their suite. No adapter code is added (strategy §3.4, §4)."
     }
 ]
