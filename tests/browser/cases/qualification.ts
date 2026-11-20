@@ -722,7 +722,7 @@ async function dragTrials(spec: DragSpec): Promise<string> {
     )
 }
 
-/** Bed 5: a swipe row on `SwipeRowEngine` (kit spring channels, not the layout drive): labelled as such. */
+/** Bed 5: a swipe row on `SwipeRowEngine` (core `Channel` springs, not the layout drive): labelled as such. */
 export async function BED_SWIPE_RELEASE(): Promise<string> {
     labStage()
     const view = mountRoot()
