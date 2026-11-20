@@ -7,15 +7,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as core from '@freestylejs/ani-core'
 import * as testing from '@freestylejs/ani-core/testing'
-import * as gesture from '@freestylejs/ani-gesture'
 import { Finger, stubPointerCapture } from '@freestylejs/ani-gesture/testing'
-import * as layout from '@freestylejs/ani-layout'
-import * as ani from '@freestylejs/ani-svelte'
-import { compile } from 'svelte/compiler'
-import ts from 'typescript'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import * as client from '../../../../node_modules/svelte/src/internal/client/index.js'
-import * as legacy from '../../../../node_modules/svelte/src/internal/flags/legacy.js'
 import { cardRecipeTests } from '../../../core/src/__tests__/docs/card_recipe'
 import {
     mockComputedStyle,
@@ -25,8 +18,8 @@ import {
     type FrameLoop,
     installFrameLoop,
     loadSmokeFence,
-    type Modules,
 } from '../../../core/src/__tests__/docs/fence_runner'
+import { mountSource } from './docs_harness'
 
 // the client build of `svelte`: the default entry of a node run is the server one, which has no components
 vi.mock(
@@ -42,42 +35,11 @@ async function mountFence(
     target: HTMLElement,
     section = 'svelte'
 ) {
-    const svelte = await import('svelte')
     const fence = loadSmokeFence(
         ROOT,
         `packages/web/content/docs/${section}/${page}`
     )
-    const compiled = compile(fence.source, {
-        generate: 'client',
-        filename: 'Example.svelte',
-    })
-    const output = ts.transpileModule(compiled.js.code, {
-        compilerOptions: {
-            module: ts.ModuleKind.CommonJS,
-            target: ts.ScriptTarget.ES2022,
-        },
-    }).outputText
-    const modules: Modules = {
-        svelte,
-        'svelte/internal/client': client,
-        'svelte/internal/disclose-version': {},
-        'svelte/internal/flags/legacy': legacy,
-        '@freestylejs/ani-core': core,
-        '@freestylejs/ani-svelte': ani,
-        '@freestylejs/ani-gesture': gesture,
-        '@freestylejs/ani-layout': layout,
-    }
-    const exports: Record<string, unknown> = {}
-    new Function('exports', 'require', output)(exports, (specifier: string) => {
-        if (!(specifier in modules))
-            throw new Error(
-                `the fence imports "${specifier}", which is not a public entry`
-            )
-        return modules[specifier]
-    })
-    const instance = svelte.mount(exports.default as never, { target })
-    await svelte.tick()
-    return { svelte, instance }
+    return mountSource(fence.source, target)
 }
 
 let loop: FrameLoop

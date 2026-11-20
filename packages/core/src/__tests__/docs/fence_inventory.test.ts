@@ -1,20 +1,25 @@
-// P8 phase E (E-01, E-02): the inventory that ties a published fence to the test that runs it.
+// P8 phase E (E-01, E-02): the inventory that ties every published usage fence to the test that runs it.
 //
-// A fence is run as published by one of three runners, or it is classified:
-//   run     the generic harness executes a core-only fence on a faked frame loop (docs_examples.test.ts)
-//   recipe  a recipe suite loads the fence by its title and executes it (`loadFence`)
-//   smoke   a framework suite compiles and mounts the fence (`loadSmokeFence`)
-//   check   type-checked only, with the named oracle that holds its behavior (below)
-//   listing a declaration listing, checked as ambient declarations
-// A `recipe` or `smoke` fence that no suite loads fails here, so the flag cannot outlive its test.
+// `consumerOf` (consumers.ts) partitions the fences of every README, API.md and docs page:
+//   listing    declarations, checked as ambient declarations (docs_examples.test.ts)
+//   core-run   imports only core: executed on a faked frame loop (docs_examples.test.ts)
+//   recipe     a recipe suite loads the exact body by title (`loadFence`)
+//   smoke      a framework suite mounts the page's component and asserts its output (`loadSmokeFence`)
+//   own-runner a test dedicated to that fence runs it as written
+//   react, solid, vue, svelte, script   the generic runtime suite of that kind mounts or runs it, presses every
+//              element, lets frames pass, releases the owner and fails on anything the page's code throws
+//   role       not usage (configuration, a command, a historical diff): listed with its reason in ROLES
+// A fence in the partition with no consumer, a flag that no suite loads, and a generic suite that does not
+// take its kind all fail here.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { type ExtractedFence, extractDocsFences } from './extractor'
+import { type Consumer, consumerOf, OWN_RUNNERS, ROLES } from './consumers'
+import { extractDocsFences } from './extractor'
 
 const ROOT = resolve(__dirname, '../../../../..')
 
-/** Test files outside this directory that load published fences. */
+/** Test files outside this directory that load published fences or take a kind of fence. */
 function suiteSources(): { path: string; text: string }[] {
     const found: { path: string; text: string }[] = []
     const walk = (dir: string): void => {
@@ -26,7 +31,7 @@ function suiteSources(): { path: string; text: string }[] {
                 walk(full)
             } else if (/\.test\.tsx?$/.test(entry.name)) {
                 const text = readFileSync(full, 'utf8')
-                if (/loadFence\(|loadSmokeFence\(/.test(text))
+                if (/loadFence\(|loadSmokeFence\(|consumerOf\(/.test(text))
                     found.push({ path: relative(ROOT, full), text })
             }
         }
@@ -35,64 +40,55 @@ function suiteSources(): { path: string; text: string }[] {
     return found.filter((s) => !s.path.includes('/docs/'))
 }
 
+/** The generic suite that takes each kind of fence. */
+export const GENERIC: Record<string, string> = {
+    react: 'packages/react/src/__tests__/docs_runtime.test.tsx',
+    script: 'packages/react/src/__tests__/docs_runtime.test.tsx',
+    solid: 'packages/solid/src/__tests__/docs_runtime.test.ts',
+    vue: 'packages/vue/src/__tests__/docs_runtime.test.ts',
+    svelte: 'packages/svelte/src/__tests__/docs_runtime.test.ts',
+}
+
 /** The package whose suite mounts a framework fence: the section of the page, or the recipe's framework. */
-function packageOf(fence: ExtractedFence): string | null {
+function packageOf(filePath: string): string {
     const match = /^packages\/web\/content\/docs\/([^/]+)\/([^/]+)$/.exec(
-        fence.filePath
+        filePath
     )
-    if (!match) return null
+    if (!match) return 'react'
     const [, section, file] = match as unknown as [string, string, string]
     if (section === 'recipes')
         return /^(vue|svelte|solid)\./.test(file)
-            ? (file.split('.')[0] ?? null)
+            ? (file.split('.')[0] as string)
             : 'react'
     return ['react', 'vue', 'svelte', 'solid'].includes(section)
         ? section
         : 'react'
 }
 
-/** The documents whose usage fences are framework components the repository cannot mount, and what holds them. */
-export const CHECK_ONLY: Record<string, { why: string; oracle: string }> =
-    Object.fromEntries(
-        [
-            ['create-ani', 'fsolid_create_ani'],
-            ['create-ani-ref', 'fsolid_ani_ref'],
-            ['create-ani-group', 'fsolid_ani_group'],
-            ['create-ani-states', 'fsolid_ani_states'],
-            ['create-follow', 'fsolid_follow'],
-            ['create-timeline', 'fsolid_create_timeline'],
-        ].map(([page, test]) => [
-            `packages/web/content/docs/solid/${page}.mdx`,
-            {
-                why: 'a Solid JSX component: the repository has no Solid JSX transform (babel-preset-solid), so it is type-checked here',
-                oracle: `packages/solid/src/__tests__/acceptance/${test}.test.ts`,
-            },
-        ])
-    )
-
-describe('P8-E: every published fence is run, or classified with its oracle', () => {
+describe('P8-E: every published fence has a consumer', () => {
     const fences = extractDocsFences(ROOT)
     const suites = suiteSources()
 
     it('a `recipe` fence is loaded by title in a suite, and a `smoke` fence is mounted by the suite of its framework', () => {
         const missing: string[] = []
-        let flagged = 0
         for (const fence of fences) {
             if (!fence.execution) continue
-            flagged++
-            const page = fence.filePath.split('/').pop() as string
+            const page = (fence.filePath.split('/').pop() as string).replace(
+                /\.mdx?$/,
+                ''
+            )
             if (fence.execution === 'recipe') {
                 const ok = suites.some(
                     (s) =>
                         s.text.includes(`'${fence.title}'`) &&
-                        s.text.includes(page.replace('.mdx', ''))
+                        s.text.includes(page)
                 )
                 if (!ok)
                     missing.push(
                         `${fence.filePath}:${fence.fenceLine} (recipe "${fence.title}")`
                     )
             } else {
-                const pkg = packageOf(fence)
+                const pkg = packageOf(fence.filePath)
                 const ok = suites.some(
                     (s) =>
                         s.path.startsWith(`packages/${pkg}/`) &&
@@ -105,33 +101,82 @@ describe('P8-E: every published fence is run, or classified with its oracle', ()
                     )
             }
         }
-        expect(flagged).toBeGreaterThanOrEqual(21)
         expect(missing).toEqual([])
     })
 
-    it('every usage fence of a framework page is mounted by a suite, or listed with its oracle', () => {
-        const unclassified: string[] = []
-        for (const fence of fences) {
-            const section =
-                /^packages\/web\/content\/docs\/(react|vue|svelte|solid)\//.exec(
-                    fence.filePath
-                )
-            if (!section || fence.signature || fence.execution) continue
-            if (!['ts', 'tsx', 'js'].includes(fence.lang)) continue
-            if (!CHECK_ONLY[fence.filePath])
-                unclassified.push(`${fence.filePath}:${fence.fenceLine}`)
-        }
-        expect(unclassified).toEqual([])
-        for (const [page, { oracle }] of Object.entries(CHECK_ONLY)) {
-            expect(existsSync(join(ROOT, page)), page).toBe(true)
-            expect(existsSync(join(ROOT, oracle)), oracle).toBe(true)
+    it('each generic runtime suite takes its kind of fence by `consumerOf`', () => {
+        for (const [kind, file] of Object.entries(GENERIC)) {
+            expect(existsSync(join(ROOT, file)), file).toBe(true)
+            expect(
+                readFileSync(join(ROOT, file), 'utf8'),
+                `${file} takes "${kind}"`
+            ).toContain(`consumerOf(fence) === '${kind}'`)
         }
     })
 
-    it('a flagged fence that no suite loads is found (negative control)', () => {
-        const probe = suites.filter((s) =>
-            s.text.includes('no-such-recipe-title')
+    it('every fence of the public documents is in the partition, and the runners and roles it names exist', () => {
+        const count = new Map<Consumer, number>()
+        for (const fence of fences)
+            count.set(
+                consumerOf(fence),
+                (count.get(consumerOf(fence)) ?? 0) + 1
+            )
+        expect(fences.length).toBeGreaterThan(200)
+        // no usage fence is left to the type checker alone
+        for (const kind of [
+            'react',
+            'script',
+            'solid',
+            'vue',
+            'svelte',
+            'core-run',
+            'smoke',
+            'recipe',
+        ] as const)
+            expect(count.get(kind) ?? 0, kind).toBeGreaterThan(0)
+        for (const own of OWN_RUNNERS) {
+            expect(existsSync(join(ROOT, own.runner)), own.runner).toBe(true)
+            expect(
+                fences.some(
+                    (f) =>
+                        f.filePath === own.page &&
+                        f.rawCode.includes(own.contains)
+                ),
+                `${own.page} still has the fence ${own.runner} runs`
+            ).toBe(true)
+        }
+        for (const role of ROLES)
+            expect(
+                fences.some(
+                    (f) =>
+                        f.filePath === role.page &&
+                        f.rawCode.includes(role.contains)
+                ),
+                `${role.page}: a role names no fence`
+            ).toBe(true)
+    })
+
+    it('a fence in no suite is found (negative control): a flag that nothing loads', () => {
+        expect(
+            suites.some((s) => s.text.includes('no-such-recipe-title'))
+        ).toBe(false)
+        expect(suites.length).toBeGreaterThan(5)
+    })
+
+    it('writes the inventory when asked (ANI_WRITE_INVENTORY=<file>)', async () => {
+        const target = process.env.ANI_WRITE_INVENTORY
+        if (!target) return
+        const { writeFileSync } = await import('node:fs')
+        const rows = fences.map(
+            (f) =>
+                `| ${f.filePath}:${f.codeLine} | ${f.sourceLang} | ${consumerOf(f)} |`
         )
-        expect(probe).toEqual([])
+        const kinds = new Map<Consumer, number>()
+        for (const f of fences)
+            kinds.set(consumerOf(f), (kinds.get(consumerOf(f)) ?? 0) + 1)
+        writeFileSync(
+            target,
+            `# Fence-to-runner inventory\n\n${[...kinds].map(([k, n]) => `- ${k}: ${n}`).join('\n')}\n\n| Fence | Language | Consumer |\n| --- | --- | --- |\n${rows.join('\n')}\n`
+        )
     })
 })

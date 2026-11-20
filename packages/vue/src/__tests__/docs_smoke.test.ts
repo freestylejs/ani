@@ -8,14 +8,9 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as core from '@freestylejs/ani-core'
 import * as testing from '@freestylejs/ani-core/testing'
-import * as gesture from '@freestylejs/ani-gesture'
 import { Finger, stubPointerCapture } from '@freestylejs/ani-gesture/testing'
-import * as layout from '@freestylejs/ani-layout'
-import * as ani from '@freestylejs/ani-vue'
-import ts from 'typescript'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
-import { compileScript, parse } from 'vue/compiler-sfc'
 import { cardRecipeTests } from '../../../core/src/__tests__/docs/card_recipe'
 import {
     mockComputedStyle,
@@ -25,47 +20,10 @@ import {
     type FrameLoop,
     installFrameLoop,
     loadSmokeFence,
-    type Modules,
 } from '../../../core/src/__tests__/docs/fence_runner'
+import { compileFence } from './docs_harness'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..')
-const MODULES: Modules = {
-    vue,
-    '@freestylejs/ani-core': core,
-    '@freestylejs/ani-core/testing': testing,
-    '@freestylejs/ani-vue': ani,
-    '@freestylejs/ani-gesture': gesture,
-    '@freestylejs/ani-layout': layout,
-}
-
-/** The component a single-file-component fence defines, compiled the way a Vue build does. */
-export function compileFence(
-    source: string,
-    extra: Modules = {}
-): vue.Component {
-    const { descriptor } = parse(source)
-    const script = compileScript(descriptor, {
-        id: 'docs',
-        inlineTemplate: true,
-    })
-    const output = ts.transpileModule(script.content, {
-        compilerOptions: {
-            module: ts.ModuleKind.CommonJS,
-            target: ts.ScriptTarget.ES2022,
-        },
-    }).outputText
-    const modules = { ...MODULES, ...extra }
-    const exports: Record<string, unknown> = {}
-    new Function('exports', 'require', output)(exports, (specifier: string) => {
-        if (!(specifier in modules))
-            throw new Error(
-                `the fence imports "${specifier}", which is not a public entry`
-            )
-        return modules[specifier]
-    })
-    return exports.default as vue.Component
-}
-
 let loop: FrameLoop
 
 beforeEach(() => {
@@ -120,7 +78,13 @@ describe('the Vue pages: the published examples run', () => {
         ).toBeLessThan(60)
         await m.frames(3)
         expect(h1.textContent).toBe('Counter: 100')
+        // unmounted while it plays: the component owns the timeline, so nothing keeps running
+        ;(m.container.querySelector('button') as HTMLElement).click()
+        await m.frames(0.5)
         m.app.unmount()
+        expect(core.defaultClock.size, 'the owner disposed what it made').toBe(
+            0
+        )
     })
 
     it('use-ani-ref.mdx: the element renders the initial style and follows the timeline on click', async () => {

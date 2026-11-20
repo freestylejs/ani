@@ -29,6 +29,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
     mockComputedStyle,
     place,
+    placeRowsByIndex,
 } from '../../../../core/src/__tests__/docs/dom_geometry'
 import {
     extractDocsFences,
@@ -855,6 +856,420 @@ describe('scroller.mdx: the published scroller recipe', () => {
     })
 })
 
+// ------------------------------------------------------------------ scroller: pre-scrolled and cancelled
+
+describe('scroller.mdx: a list that is already scrolled, and a touch that is cancelled', () => {
+    function start(scrollTop = 0) {
+        document.body.innerHTML =
+            '<div id="list"><div id="content"></div></div>'
+        const list = document.querySelector<HTMLElement>('#list') as HTMLElement
+        let top = scrollTop
+        Object.defineProperty(list, 'scrollTop', {
+            configurable: true,
+            get: () => top,
+            set: (value: number) => {
+                top = value
+            },
+        })
+        Object.defineProperty(list, 'scrollHeight', {
+            configurable: true,
+            value: 1000,
+        })
+        Object.defineProperty(list, 'clientHeight', {
+            configurable: true,
+            value: 300,
+        })
+        runFence(
+            loadFence(ROOT, `${PAGES}/scroller.mdx`, 'scroller.ts'),
+            PUBLIC
+        )
+        return { list, content: list.firstElementChild as HTMLElement }
+    }
+
+    it('a list entering at 300 px continues from 300 px: a 50 px drag up reaches about 350, not 50', async () => {
+        const { list } = start(300)
+        const f = finger()
+        f.down(list, 100, 250)
+        await settle(1)
+        for (let step = 1; step <= 6; step++) {
+            f.move(list, 100, 250 - step * 10)
+            await settle(1)
+        }
+        expect(list.scrollTop).toBeGreaterThan(330)
+        expect(list.scrollTop).toBeLessThan(380)
+        f.cancel(list)
+        await settle(60)
+    })
+
+    it('a cancelled overscroll bounces back: no transform stays on the content after the frames', async () => {
+        const { list, content } = start(0)
+        const f = finger()
+        f.down(list, 100, 100)
+        await settle(1)
+        for (let step = 1; step <= 6; step++) {
+            f.move(list, 100, 100 + step * 20) // pulled past the top
+            await settle(1)
+        }
+        expect(content.style.transform).toMatch(/^translateY\(/)
+        f.cancel(list)
+        await settle(120)
+        expect(content.style.transform).toBe('')
+        expect(list.scrollTop).toBe(0)
+        expect(core.defaultClock.size, 'the loop stops at rest').toBe(0)
+    })
+
+    it('a press that never became a drag leaves the list where it was', async () => {
+        const { list, content } = start(120)
+        const f = finger()
+        f.down(list, 100, 100)
+        await settle(1)
+        f.up(list, 100, 100)
+        await settle(60)
+        expect(list.scrollTop).toBe(120)
+        expect(content.style.transform).toBe('')
+    })
+})
+
+// ------------------------------------------------------------------ sheet over a list (R3 as one composition)
+
+describe('sheet-and-list.mdx: the published sheet-over-list recipe', () => {
+    const page = `${PAGES}/sheet-and-list.mdx`
+    function start(options: { scrollTop?: number } = {}) {
+        document.body.innerHTML =
+            '<div id="sheet"><div id="list"><div id="content"></div></div></div>'
+        const sheet = document.querySelector<HTMLElement>(
+            '#sheet'
+        ) as HTMLElement
+        const list = document.querySelector<HTMLElement>('#list') as HTMLElement
+        let top = options.scrollTop ?? 0
+        Object.defineProperty(list, 'scrollTop', {
+            configurable: true,
+            get: () => top,
+            set: (value: number) => {
+                top = value
+            },
+        })
+        Object.defineProperty(list, 'scrollHeight', {
+            configurable: true,
+            value: 1000,
+        })
+        Object.defineProperty(list, 'clientHeight', {
+            configurable: true,
+            value: 300,
+        })
+        runFence(loadFence(ROOT, page, 'sheet-and-list.ts'), PUBLIC)
+        const raised = (): number =>
+            -Number.parseFloat(
+                /translateY\((-?[\d.]+)px/.exec(sheet.style.transform)?.[1] ??
+                    '0'
+            )
+        return {
+            sheet,
+            list,
+            content: list.firstElementChild as HTMLElement,
+            raised,
+        }
+    }
+    async function drag(
+        target: HTMLElement,
+        steps: number,
+        step: number,
+        frames = 1,
+        from = 600
+    ) {
+        const f = finger()
+        f.down(target, 100, from)
+        await settle(1)
+        const seen: { raised?: number; top: number }[] = []
+        for (let i = 1; i <= steps; i++) {
+            f.move(target, 100, from - i * step)
+            await settle(frames)
+            seen.push({
+                top:
+                    (target.querySelector('#list') as HTMLElement | null)
+                        ?.scrollTop ?? (target as HTMLElement).scrollTop,
+            })
+        }
+        return { f, seen }
+    }
+
+    it('one input sequence: the sheet takes the drag up to its top, the list takes the rest', async () => {
+        const { sheet, list, raised } = start()
+        const f = finger()
+        f.down(list, 100, 600)
+        await settle(1)
+        const trace: [number, number][] = []
+        for (let i = 1; i <= 14; i++) {
+            f.move(list, 100, 600 - i * 30)
+            await settle(1)
+            trace.push([raised(), list.scrollTop])
+        }
+        // while the sheet is below its top the list does not move; once the sheet is at its top the list does
+        for (const [up, top] of trace)
+            if (up < 239.9) expect(top, 'the list waits for the sheet').toBe(0)
+        const [finalUp, finalTop] = trace.at(-1) as [number, number]
+        expect(finalUp).toBeCloseTo(240, 1)
+        expect(finalTop, 'the remainder scrolled the list').toBeGreaterThan(40)
+        expect(sheet.style.transform).toContain('translateY(-240')
+        f.cancel(list)
+        await settle(80)
+    })
+
+    it('the release goes to the list when it took the last part: it coasts, the sheet rests at its detent', async () => {
+        const { list, raised } = start()
+        const f = finger()
+        f.down(list, 100, 600)
+        await settle(1)
+        for (let i = 1; i <= 14; i++) {
+            f.move(list, 100, 600 - i * 30)
+            await settle(1)
+        }
+        const before = list.scrollTop
+        f.up(list, 100, 180)
+        await settle(3)
+        const first = list.scrollTop
+        await settle(200)
+        expect(
+            list.scrollTop,
+            'the list coasts with the finger velocity'
+        ).toBeGreaterThan(first)
+        expect(list.scrollTop).toBeGreaterThan(before)
+        expect(raised()).toBeCloseTo(240, 1)
+    })
+
+    it('the release goes to the sheet when it took the last part: a slow lift springs it to the nearer detent, a flick to the far one', async () => {
+        for (const [frames, expected] of [
+            [9, 0],
+            [1, 240],
+        ] as const) {
+            const { sheet, list, raised } = start()
+            const f = finger()
+            f.down(list, 100, 600)
+            await settle(1)
+            for (let i = 1; i <= 4; i++) {
+                f.move(list, 100, 600 - i * 22)
+                await settle(frames)
+            }
+            expect(
+                raised(),
+                'the sheet is between its detents'
+            ).toBeGreaterThan(20)
+            expect(raised()).toBeLessThan(120)
+            expect(list.scrollTop, 'the list has not moved').toBe(0)
+            f.up(list, 100, 512)
+            await settle(120)
+            expect(raised(), frames === 9 ? 'slow' : 'flick').toBeCloseTo(
+                expected,
+                0
+            )
+            expect(sheet.style.transform).toBe(`translateY(${-expected}px)`)
+            document.body.innerHTML = ''
+        }
+    })
+
+    it('a list entering at 300 px keeps its offset, and pulling down scrolls the list to 0 before it lowers the sheet', async () => {
+        const { list, raised } = start({ scrollTop: 300 })
+        // the sheet is expanded first
+        const a = finger()
+        a.down(list, 100, 600)
+        await settle(1)
+        for (let i = 1; i <= 12; i++) {
+            a.move(list, 100, 600 - i * 30)
+            await settle(1)
+        }
+        a.cancel(list)
+        await settle(80)
+        expect(raised()).toBeCloseTo(240, 1)
+        const entering = list.scrollTop
+        expect(
+            entering,
+            'cancel left the list where the drag took it'
+        ).toBeGreaterThanOrEqual(300)
+        list.scrollTop = 300
+        const f = finger()
+        f.down(list, 100, 300)
+        await settle(1)
+        for (let i = 1; i <= 6; i++) {
+            f.move(list, 100, 300 - i * 10)
+            await settle(1)
+        }
+        expect(
+            list.scrollTop,
+            'not 50: the model started from 300'
+        ).toBeGreaterThan(330)
+        f.cancel(list)
+        await settle(60)
+        // finger down: the list first, the sheet only after the list is at 0
+        list.scrollTop = 40
+        const g = finger()
+        g.down(list, 100, 100)
+        await settle(1)
+        const seen: [number, number][] = []
+        for (let i = 1; i <= 10; i++) {
+            g.move(list, 100, 100 + i * 20)
+            await settle(1)
+            seen.push([list.scrollTop, raised()])
+        }
+        for (const [top, up] of seen)
+            if (top > 0.5)
+                expect(up, 'the sheet waits for the list').toBeCloseTo(240, 0)
+        expect(
+            (seen.at(-1) as [number, number])[1],
+            'the rest lowered the sheet'
+        ).toBeLessThan(240)
+        g.cancel(list)
+        await settle(80)
+    })
+
+    it('a cancelled touch clears the overscroll and settles the sheet at a detent', async () => {
+        const { list, content, raised } = start({ scrollTop: 700 })
+        const a = finger()
+        a.down(list, 100, 600)
+        await settle(1)
+        for (let i = 1; i <= 12; i++) {
+            a.move(list, 100, 600 - i * 30)
+            await settle(1)
+        }
+        a.cancel(list)
+        await settle(80)
+        list.scrollTop = 700
+        const f = finger()
+        f.down(list, 100, 600)
+        await settle(1)
+        for (let i = 1; i <= 6; i++) {
+            f.move(list, 100, 600 - i * 25) // pulled past the bottom
+            await settle(1)
+        }
+        expect(content.style.transform).toMatch(/^translateY\(/)
+        f.cancel(list)
+        await settle(150)
+        expect(content.style.transform).toBe('')
+        expect(list.scrollTop).toBe(700)
+        expect([0, 240].some((d) => Math.abs(raised() - d) < 0.5)).toBe(true)
+        expect(core.defaultClock.size, 'nothing keeps running').toBe(0)
+    })
+
+    it('a half-raised sheet whose touch is cancelled, and a tap, settle at a detent with no list motion', async () => {
+        const { list, raised } = start()
+        const f = finger()
+        f.down(list, 100, 600)
+        await settle(1)
+        for (let i = 1; i <= 4; i++) {
+            f.move(list, 100, 600 - i * 22)
+            await settle(1)
+        }
+        f.cancel(list)
+        await settle(120)
+        expect([0, 240].some((d) => Math.abs(raised() - d) < 0.5)).toBe(true)
+        expect(list.scrollTop).toBe(0)
+        f.down(list, 100, 600)
+        await settle(1)
+        f.up(list, 100, 600)
+        await settle(60)
+        expect([0, 240].some((d) => Math.abs(raised() - d) < 0.5)).toBe(true)
+    })
+})
+
+// ------------------------------------------------------------------ a swipe list inside layout (R5)
+
+describe('swipe-list.mdx: the published swipe list', () => {
+    function start() {
+        document.body.innerHTML =
+            '<div id="rows"><div class="row" id="a"></div><div class="row" id="b"></div><div class="row" id="c"></div></div>'
+        placeRowsByIndex()
+        const warn = vi
+            .spyOn(console, 'warn')
+            .mockImplementation(() => undefined)
+        runFence(
+            loadFence(ROOT, `${PAGES}/swipe-list.mdx`, 'swipe-list.ts'),
+            PUBLIC
+        )
+        const row = (id: string) =>
+            document.querySelector<HTMLElement>(`#${id}`) as HTMLElement
+        return { row, warn }
+    }
+    const shift = (row: HTMLElement): number =>
+        Number.parseFloat(
+            /translateX\((-?[\d.]+)px/.exec(row.style.transform)?.[1] ?? '0'
+        )
+
+    async function swipe(
+        row: HTMLElement,
+        steps: number,
+        step: number,
+        frames = 1
+    ) {
+        const f = finger()
+        f.down(row, 200, 10)
+        await settle(1)
+        for (let i = 1; i <= steps; i++) {
+            f.move(row, 200 - i * step, 10)
+            await settle(frames)
+        }
+        f.up(row, 200 - steps * step, 10)
+    }
+
+    it('a row swiped away leaves the list: the rows below reflow by layout while an open row keeps its own pose', async () => {
+        const { row, warn } = start()
+        await swipe(row('c'), 8, 12, 8)
+        await settle(80)
+        expect(shift(row('c')), 'row c is open').toBeCloseTo(-80, 1)
+        expect(row('c').getBoundingClientRect().y).toBeCloseTo(220, 3)
+
+        await swipe(row('a'), 14, 30) // far and fast: swiped away
+        expect(document.querySelector('#a'), 'removed').toBeNull()
+        const during: { y: number; transform: string; translate: string }[] = []
+        for (let i = 0; i < 6; i++) {
+            await settle(1)
+            const c = row('c')
+            during.push({
+                y: c.getBoundingClientRect().y,
+                transform: c.style.transform,
+                translate: c.style.translate,
+            })
+        }
+        // layout moves row c up (translate) while its engine's transform does not change
+        expect(during.some((d) => d.y < 219 && d.y > 121)).toBe(true)
+        expect(during.some((d) => d.translate !== '')).toBe(true)
+        for (const d of during) expect(d.transform).toBe('translateX(-80px)')
+        await settle(60)
+        const c = row('c')
+        expect(c.getBoundingClientRect().y).toBeCloseTo(120, 3)
+        expect(c.style.translate).toBe('')
+        expect(shift(c)).toBeCloseTo(-80, 1)
+        expect(row('b').getBoundingClientRect().y).toBeCloseTo(20, 3)
+        expect(
+            warn.mock.calls
+                .map((x) => String(x[0]))
+                .filter((w) => w.includes('OWNED_WRITE'))
+        ).toEqual([])
+
+        // the rows that stay are still swipeable
+        await swipe(row('b'), 8, 12, 8)
+        await settle(80)
+        expect(shift(row('b'))).toBeCloseTo(-80, 1)
+    })
+
+    it('a tap and a cancelled touch leave a row closed', async () => {
+        const { row } = start()
+        const f = finger()
+        f.down(row('b'), 200, 10)
+        await settle(1)
+        f.up(row('b'), 200, 10)
+        await settle(60)
+        expect(shift(row('b'))).toBeCloseTo(0, 1)
+        f.down(row('b'), 200, 10)
+        await settle(1)
+        for (let i = 1; i <= 3; i++) {
+            f.move(row('b'), 200 - i * 4, 10)
+            await settle(1)
+        }
+        f.cancel(row('b'))
+        await settle(80)
+        expect(shift(row('b'))).toBeCloseTo(0, 1)
+    })
+})
+
 // ------------------------------------------------------------------ the recipes use public API only
 
 describe('the published recipes use public API only', () => {
@@ -887,6 +1302,8 @@ describe('the published recipes use public API only', () => {
                 'owned-engine.tsx',
                 'presence-exit.tsx',
                 'scroller.ts',
+                'sheet-and-list.ts',
+                'swipe-list.ts',
                 'swipe-row.ts',
                 'spring-retarget.ts',
             ].sort()

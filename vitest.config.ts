@@ -21,6 +21,9 @@ export default defineConfig({
         testTimeout: 60_000,
         hookTimeout: 30_000,
         retry: 0,
+        // Solid's hyperscript (`solid-js/h`, used by the docs runtime of the Solid examples) imports
+        // `solid-js/web`: processed here, it takes the browser build the aliases name, not the server one
+        server: { deps: { inline: [/solid-js/] } },
         coverage: {
             provider: 'v8',
             reporter: ['html', 'text', 'json-summary'],
@@ -97,6 +100,12 @@ export default defineConfig({
             '@freestylejs/ani-svelte': fileURLToPath(
                 new URL('./packages/svelte/src/index.ts', import.meta.url)
             ),
+            '@freestylejs/ani-codemod': fileURLToPath(
+                new URL('./packages/codemod/src/index.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-solid': fileURLToPath(
+                new URL('./packages/solid/src/index.ts', import.meta.url)
+            ),
             '@freestylejs/ani-react/layout': fileURLToPath(
                 new URL('./packages/react/src/layout/index.ts', import.meta.url)
             ),
@@ -132,14 +141,18 @@ export default defineConfig({
                     import.meta.url
                 )
             ),
-            'solid-js': fileURLToPath(
-                new URL('./node_modules/solid-js/dist/solid.js', import.meta.url)
+            // the more specific aliases first: a string alias matches by prefix
+            'solid-js/h': fileURLToPath(
+                new URL('./node_modules/solid-js/h/dist/h.js', import.meta.url)
             ),
             'solid-js/web': fileURLToPath(
                 new URL(
                     './node_modules/solid-js/web/dist/web.js',
                     import.meta.url
                 )
+            ),
+            'solid-js': fileURLToPath(
+                new URL('./node_modules/solid-js/dist/solid.js', import.meta.url)
             ),
         },
     },

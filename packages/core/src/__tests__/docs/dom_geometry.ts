@@ -137,3 +137,83 @@ export function placeCardsByOrder(className = 'card'): void {
         )
     }
 }
+
+/**
+ * Gives every element a box (80 x 80 at 20, 20, shifted by its inline `translate` and `transform`), so a component a
+ * page renders can be taken, measured and dragged. Restored by `vi.restoreAllMocks`.
+ */
+export function placeEveryElement(): void {
+    const box: Box = { x: 20, y: 20, w: 80, h: 80 }
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+        function (this: HTMLElement) {
+            const [tx = 0, ty = 0] = numbers(this.style.translate)
+            const [ex, ey] = transformShift(this.style.transform)
+            const x = box.x + tx + ex
+            const y = box.y + ty + ey
+            return {
+                x,
+                y,
+                left: x,
+                top: y,
+                right: x + box.w,
+                bottom: y + box.h,
+                width: box.w,
+                height: box.h,
+                toJSON: () => ({}),
+            } as DOMRect
+        }
+    )
+    for (const key of ['offsetWidth', 'offsetHeight'] as const)
+        vi.spyOn(HTMLElement.prototype, key, 'get').mockImplementation(() =>
+            key === 'offsetWidth' ? box.w : box.h
+        )
+}
+
+/**
+ * Places every element of a class by its index among its parent's children: a list of rows, one every 100 px
+ * from y = 20, so removing a row moves the rows below it, as a browser's layout would. Restored by `vi.restoreAllMocks`.
+ */
+export function placeRowsByIndex(className = 'row'): void {
+    const isRow = (element: Element): boolean =>
+        element.classList.contains(className)
+    const box = (element: HTMLElement): Box => ({
+        x: 20,
+        y:
+            20 +
+            100 * [...(element.parentElement?.children ?? [])].indexOf(element),
+        w: 200,
+        h: 80,
+    })
+    const original = HTMLElement.prototype.getBoundingClientRect
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+        function (this: HTMLElement) {
+            if (!isRow(this)) return original.call(this)
+            const [tx = 0, ty = 0] = numbers(this.style.translate)
+            const [ex, ey] = transformShift(this.style.transform)
+            const b = box(this)
+            const x = b.x + tx + ex
+            const y = b.y + ty + ey
+            return {
+                x,
+                y,
+                left: x,
+                top: y,
+                right: x + b.w,
+                bottom: y + b.h,
+                width: b.w,
+                height: b.h,
+                toJSON: () => ({}),
+            } as DOMRect
+        }
+    )
+    for (const key of ['offsetWidth', 'offsetHeight'] as const) {
+        const real = Object.getOwnPropertyDescriptor(HTMLElement.prototype, key)
+        vi.spyOn(HTMLElement.prototype, key, 'get').mockImplementation(
+            function (this: HTMLElement) {
+                if (!isRow(this))
+                    return (real?.get?.call(this) as number | undefined) ?? 0
+                return key === 'offsetWidth' ? box(this).w : box(this).h
+            }
+        )
+    }
+}

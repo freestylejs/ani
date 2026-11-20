@@ -125,3 +125,50 @@ describe('P8-E: the prose names only types a consumer can import', () => {
         ).toEqual([])
     })
 })
+
+/**
+ * P8 phase E (E-03): a public page that names the owned-write warning states it as measured. The warning is
+ * printed for a change layout cannot take in as the author's value; a plain inline replacement is the silent
+ * author path. A paragraph that names the code outside the two pages that state the rule must say so, or link to them.
+ */
+export function overbroadWarnings(file: string, text: string): string[] {
+    // the rule's own two pages, and the generated reference (a union of codes, no promise)
+    if (/errors\.mdx$|who-writes-what\.mdx$|\/reference\//.test(file)) return []
+    const bounded = (paragraph: string): boolean =>
+        paragraph.includes('who-writes-what') ||
+        paragraph.includes('no author path') ||
+        paragraph.includes('/en/docs/errors#ani_dev_layout_owned_write') ||
+        (/\bplain\b/.test(paragraph) && /!important|author/.test(paragraph))
+    return text
+        .split(/\n\s*\n/)
+        .filter(
+            (paragraph) =>
+                paragraph.includes('ANI_DEV_LAYOUT_OWNED_WRITE') &&
+                !bounded(paragraph)
+        )
+        .map((paragraph) => `${file}: ${paragraph.trim().slice(0, 80)}`)
+}
+
+describe('P8-E: the owned-write warning is promised only as measured', () => {
+    it('no public page promises it for any foreign write', () => {
+        const found = publicDocFiles(ROOT).flatMap((path) =>
+            overbroadWarnings(relative(ROOT, path), readFileSync(path, 'utf8'))
+        )
+        expect(found).toEqual([])
+    })
+
+    it('finds the overbroad promise of the drag recipe and accepts a bounded one (negative control)', () => {
+        expect(
+            overbroadWarnings(
+                'recipes/x.mdx',
+                'A foreign write of `translate` while the card is held would print `ANI_DEV_LAYOUT_OWNED_WRITE`.'
+            )
+        ).toHaveLength(1)
+        expect(
+            overbroadWarnings(
+                'recipes/x.mdx',
+                "A plain inline replacement is the author path and is silent; a change at layout's `!important` priority prints `ANI_DEV_LAYOUT_OWNED_WRITE`."
+            )
+        ).toEqual([])
+    })
+})
