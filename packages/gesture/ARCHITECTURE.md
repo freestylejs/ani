@@ -10,7 +10,7 @@ recording named in §12 arrives. A rule's evidence note cites the owner's record
 with two pinches). "Measured" means computed from those recordings; "UIKit" means UIKit's documented value.
 
 **v1 revision (program P8).** The first publication of this package is 1.0.0. The v1 contract below was revised
-from `.trace/ani_final_dx/strategy_v1.md` §3.2, which is the program authority for these changes: begin-relative
+under the P8 program strategy §3.2 (kept with the program records outside the repository): begin-relative
 values on every event (`travel`, `zoom`, `turn`) and no `start*` fields (G-1.4, G-4); the lift contract and the
 terminal-geometry invariant (G-3.2, G-4.1, G-4.3); seconds for every duration option and the `Timers` type that
 replaces gesture's `Clock` (G-1.5, G-4.2, G-4.3, G-7.1); a gesture-owned development build (G-8.1); the

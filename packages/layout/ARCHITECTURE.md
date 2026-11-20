@@ -8,11 +8,11 @@ physical spring and drive seam from v3 remain. This file is the current engine/a
 `.trace` design/release records are evidence, not alternative runtime specifications.
 
 **v4.1 (P8, 2026-11-19)** revises the public surface, the presence watchdog, the ownership
-statement and the release shape under the program authority `.trace/ani_final_dx/strategy_v1.md`
-§3.3–§3.5. §2.5 lists the revisions; §6.1, §7.1, §7.6 and §9.6 carry their rules.
+statement and the release shape under the P8 program strategy (§3.3–§3.5). §2.5 lists the
+revisions; §6.1, §7.1, §7.6 and §9.6 carry their rules.
 
-Current execution plan, authority decisions and checkpoint judgments: `.trace/ani_production_grade/`
-(`00_plan.md`, `01_decisions.md`) and, for P8, `.trace/ani_final_dx/` (`p8_plan.md`).
+The programs' plans, decisions and checkpoint judgments are kept with their records outside the
+repository (`.trace/`, ignored); this file restates every rule they settled and is the authority.
 
 ---
 
