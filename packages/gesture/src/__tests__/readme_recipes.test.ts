@@ -105,7 +105,7 @@ describe('README recipes (G-11.2)', () => {
             'LongPress',
             'openMenu',
             'card',
-            `const holder = { LongPress: function (o) { return new LongPress({ ...o, onBegin: openMenu }) } }\n${code.replace('new LongPress(', 'new holder.LongPress(')}`
+            code
         )
         run(
             createManualClock,

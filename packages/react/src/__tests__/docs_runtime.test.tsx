@@ -114,6 +114,9 @@ const here = (fence: { filePath: string; codeLine: number }) =>
 /** Examples that leave an owner running on purpose, with the reason (the clock check is skipped for them). */
 const LEAVES_RUNNING: Record<string, string> = {}
 
+const makePointer = (type: string, x: number, y: number) =>
+    gestureTesting.pointerEvent(type, x, y, loop.now, { kind: 'touch' })
+
 async function frames(count: number): Promise<void> {
     for (let i = 0; i < count; i++) await act(async () => loop.frame(16))
 }
@@ -161,7 +164,12 @@ describe('React examples: every usage fence is mounted and exercised', () => {
                     )
                 )
             })
-            await exerciseElements(container, window, () => frames(2))
+            await exerciseElements(
+                container,
+                window,
+                () => frames(2),
+                makePointer
+            )
             await frames(60)
             await act(async () => root.unmount())
             container.remove()
@@ -187,6 +195,12 @@ describe('Scripts: every plain usage fence is run against the public entries', (
     )('%s', async (_name, fence) => {
         installFixtures(fence.rawCode, document)
         await runScript(fence, MODULES, loop, () => act(async () => undefined))
+        await exerciseElements(
+            document.body,
+            window,
+            () => frames(2),
+            makePointer
+        )
         await frames(30)
         expect(errors.errors, 'what the page throws').toEqual([])
     })

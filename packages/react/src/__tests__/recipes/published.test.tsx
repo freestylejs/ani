@@ -874,6 +874,7 @@ describe('scroller.mdx: a list that is already scrolled, and a touch that is can
         Object.defineProperty(list, 'scrollHeight', {
             configurable: true,
             value: 1000,
+            writable: true,
         })
         Object.defineProperty(list, 'clientHeight', {
             configurable: true,
@@ -918,6 +919,66 @@ describe('scroller.mdx: a list that is already scrolled, and a touch that is can
         expect(core.defaultClock.size, 'the loop stops at rest').toBe(0)
     })
 
+    it('PageDown stops scripted momentum without taking over the native key', async () => {
+        const { list } = start(120)
+        const f = finger()
+        f.down(list, 100, 250)
+        await settle(1)
+        for (let i = 1; i <= 6; i++) {
+            f.move(list, 100, 250 - i * 20)
+            await settle(1)
+        }
+        f.up(list, 100, 130)
+        await settle(3)
+        const stopped = list.scrollTop
+        const key = new KeyboardEvent('keydown', {
+            key: 'PageDown',
+            cancelable: true,
+        })
+        list.dispatchEvent(key)
+        expect(key.defaultPrevented).toBe(false)
+        await settle(30)
+        expect(list.scrollTop).toBe(stopped)
+    })
+
+    it('an external scroll during an overscroll drops the transform without rewriting scrollTop', async () => {
+        const { list, content } = start()
+        const f = finger()
+        f.down(list, 100, 100)
+        await settle(1)
+        f.move(list, 100, 120)
+        await settle(1)
+        f.move(list, 100, 180)
+        await settle(1)
+        f.cancel(list)
+        await settle(1)
+        expect(content.style.transform).not.toBe('')
+        const write = vi.spyOn(list, 'scrollTop', 'set')
+        list.scrollTop = 40
+        write.mockClear()
+        list.dispatchEvent(new Event('scroll'))
+        expect(content.style.transform).toBe('')
+        await settle(10)
+        expect(write).not.toHaveBeenCalled()
+        expect(list.scrollTop).toBe(40)
+    })
+
+    it('a press remeasures grown content before applying drag travel', async () => {
+        const { list, content } = start(650)
+        Object.defineProperty(list, 'scrollHeight', { value: 1400 })
+        const f = finger()
+        f.down(list, 100, 250)
+        await settle(1)
+        f.move(list, 100, 230)
+        await settle(1)
+        f.move(list, 100, 150)
+        await settle(1)
+        expect(list.scrollTop).toBeCloseTo(730, 3)
+        expect(content.style.transform).toBe('')
+        f.cancel(list)
+        await settle(2)
+    })
+
     it('a press that never became a drag leaves the list where it was', async () => {
         const { list, content } = start(120)
         const f = finger()
@@ -941,6 +1002,7 @@ describe('sheet-and-list.mdx: the published sheet-over-list recipe', () => {
             '#sheet'
         ) as HTMLElement
         const list = document.querySelector<HTMLElement>('#list') as HTMLElement
+        Object.defineProperty(sheet, 'clientHeight', { value: 420 })
         let top = options.scrollTop ?? 0
         Object.defineProperty(list, 'scrollTop', {
             configurable: true,
@@ -1147,6 +1209,43 @@ describe('sheet-and-list.mdx: the published sheet-over-list recipe', () => {
         expect(list.scrollTop).toBe(700)
         expect([0, 240].some((d) => Math.abs(raised() - d) < 0.5)).toBe(true)
         expect(core.defaultClock.size, 'nothing keeps running').toBe(0)
+    })
+
+    it('the sheet takes the remaining down drag through its rubber band and releases to its lower detent', async () => {
+        const { list, raised } = start()
+        const f = finger()
+        f.down(list, 100, 150)
+        await settle(1)
+        f.move(list, 100, 170)
+        await settle(1)
+        f.move(list, 100, 230)
+        await settle(1)
+        expect(list.scrollTop).toBe(0)
+        expect(raised()).toBeLessThan(0)
+        expect(raised()).toBeGreaterThan(-60)
+        f.up(list, 100, 230)
+        await settle(120)
+        expect(raised()).toBeCloseTo(0, 6)
+    })
+
+    it('a tap catching a moving sheet resumes the destination detent', async () => {
+        const { list, raised } = start()
+        const f = finger()
+        f.down(list, 100, 600)
+        await settle(1)
+        for (let i = 1; i <= 4; i++) {
+            f.move(list, 100, 600 - i * 22)
+            await settle(1)
+        }
+        f.up(list, 100, 512)
+        await settle(1)
+        expect(raised()).toBeGreaterThan(66)
+        expect(raised()).toBeLessThan(120)
+        f.down(list, 100, 512)
+        await settle(1)
+        f.up(list, 100, 512)
+        await settle(120)
+        expect(raised()).toBe(240)
     })
 
     it('a half-raised sheet whose touch is cancelled, and a tap, settle at a detent with no list motion', async () => {

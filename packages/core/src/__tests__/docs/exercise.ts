@@ -36,79 +36,38 @@ export function captureErrors(window: Window & typeof globalThis): ErrorLog {
 
 // ------------------------------------------------------------------ pressing every control
 
-/** Every event a reader's pointer and keyboard can raise on an element, in an order a reader would. */
-const EVENTS: readonly [string, () => Event][] = [
-    [
-        'mouseover',
-        () =>
-            new MouseEvent('mouseover', {
-                bubbles: true,
-                clientX: 40,
-                clientY: 30,
-            }),
-    ],
-    [
-        'mouseenter',
-        () => new MouseEvent('mouseenter', { clientX: 40, clientY: 30 }),
-    ],
-    [
-        'pointerdown',
-        () =>
-            new MouseEvent('pointerdown', {
-                bubbles: true,
-                clientX: 40,
-                clientY: 30,
-            }),
-    ],
-    [
-        'pointermove',
-        () =>
-            new MouseEvent('pointermove', {
-                bubbles: true,
-                clientX: 60,
-                clientY: 40,
-            }),
-    ],
-    [
-        'pointerup',
-        () =>
-            new MouseEvent('pointerup', {
-                bubbles: true,
-                clientX: 60,
-                clientY: 40,
-            }),
-    ],
-    [
-        'click',
-        () =>
-            new MouseEvent('click', {
-                bubbles: true,
-                clientX: 60,
-                clientY: 40,
-            }),
-    ],
-    ['mouseout', () => new MouseEvent('mouseout', { bubbles: true })],
-    ['mouseleave', () => new MouseEvent('mouseleave')],
-]
+type MakePointer = (type: string, x: number, y: number) => Event
 
-/**
- * Raises each event on every element under `root` (and on the window for `pointermove`, which a page may
- * listen to there), letting `settle` run between events so a handler's effect is visible to the next.
- */
+/** Exercise each control with its own complete press, drag, lift and click. */
 export async function exerciseElements(
     root: Element,
     window: Window & typeof globalThis,
-    settle: () => Promise<void>
+    settle: () => Promise<void>,
+    makePointer: MakePointer = (type, clientX, clientY) =>
+        new MouseEvent(type, { bubbles: true, clientX, clientY })
 ): Promise<void> {
-    for (const [name, make] of EVENTS) {
-        const targets = [root, ...root.querySelectorAll('*')]
-        for (const target of targets) {
-            if (target.hasAttribute('hidden')) continue
-            target.dispatchEvent(make())
+    const press = { clientX: 40, clientY: 30 }
+    const recognize = { clientX: 60, clientY: 34 }
+    const drag = { clientX: 80, clientY: 38 }
+    const events = [
+        () => new MouseEvent('mouseover', { bubbles: true, ...press }),
+        () => new MouseEvent('mouseenter', press),
+        () => makePointer('pointerdown', press.clientX, press.clientY),
+        () => makePointer('pointermove', recognize.clientX, recognize.clientY),
+        () => makePointer('pointermove', drag.clientX, drag.clientY),
+        () => makePointer('pointerup', drag.clientX, drag.clientY),
+        () => new MouseEvent('click', { bubbles: true, ...drag }),
+        () => new MouseEvent('mouseout', { bubbles: true }),
+        () => new MouseEvent('mouseleave'),
+    ]
+    for (const target of [root, ...root.querySelectorAll('*')]) {
+        if (target.hasAttribute('hidden') || !root.contains(target)) continue
+        for (const event of events) {
+            target.dispatchEvent(event())
             await settle()
         }
-        if (name === 'pointermove') window.dispatchEvent(make())
     }
+    window.dispatchEvent(makePointer('pointermove', drag.clientX, drag.clientY))
 }
 
 // ------------------------------------------------------------------ the application a fragment assumes
