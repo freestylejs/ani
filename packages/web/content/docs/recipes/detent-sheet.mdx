@@ -7,6 +7,8 @@ description: Drag a sheet through layout's drive seam, choose a detent with the 
 
 The sheet rests at one of two detents (a layout state: the `expanded` class). While the finger is down, layout holds the sheet (`take`, `move`). At the lift, `snapTarget` picks the detent nearest to where the release would come to rest (`project`), the change is committed with `group.update`, and `release(velocity)` is called in the same task, so the landing starts from the drawn position at the finger's speed toward the new layout. A press that never became a drag, and a touch the browser took, hand the sheet back.
 
+A sheet that holds a scrolling list is [its own recipe](/en/docs/recipes/sheet-and-list).
+
 Non-drag alternative: the grabber is a button that moves the sheet between the detents. Reduced motion: the finger still drives the sheet; layout's landing follows the clock's policy (`'jump'` by default), so the sheet lands at its detent at once.
 
 ```ts title="detent-sheet.ts" recipe

@@ -61,4 +61,4 @@ const pan = new Pan({
 pan.attach(card)
 ```
 
-A foreign write of `translate` or `scale` on the card while it is held would print `ANI_DEV_LAYOUT_OWNED_WRITE` once (see the rules in [Who writes what](/en/docs/guides/who-writes-what#the-development-check)).
+Development builds measure one fault on the held card: a write of a reserved property in a form with no author path (see [the development check](/en/docs/guides/who-writes-what#the-development-check)). Replacing `translate` or `scale` with a plain inline value, as your own CSS or a re-render does, is the author's path and prints nothing; what is reported is a change at layout's own `!important` priority. The warning's absence is therefore no proof that nothing else writes the property.

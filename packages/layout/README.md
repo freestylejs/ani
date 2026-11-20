@@ -460,8 +460,8 @@ warning about no single element. The docs URL points at the code's entry in the
 [error reference](https://freestyle-ani.vercel.app/en/docs/errors) (cause, consequence, remedy).
 Production builds print nothing. The development checks also report a layout change that no
 capture covered (`ANI_DEV_LAYOUT_UNCAPTURED`: a participant's layout box moved by 1 px or more),
-a foreign write of a property layout owns on a participant with a live track
-(`ANI_DEV_LAYOUT_OWNED_WRITE`, see "Layout and your own engine"), a non-translating transform on a
+a foreign write of a property layout owns, in a form with no author path, on a participant
+with a live track (`ANI_DEV_LAYOUT_OWNED_WRITE`, see "Layout and your own engine"), a non-translating transform on a
 non-participant ancestor (`ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM`) and a viewport-fixed descendant inside
 a participant (`ANI_DEV_LAYOUT_FIXED_DESCENDANT`). Held
 elements are excluded from the uncaptured check. These checks read outside `stats`, so a

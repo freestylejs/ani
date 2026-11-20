@@ -1,0 +1,85 @@
+---
+title: A swipe list that reflows
+description: Rows that swipe open or away with their own engine, in a list that layout reflows when a row goes.
+---
+
+{/* Tested source: the fence below is the file the recipe suite runs (packages/react/src/__tests__/recipes/published.test.tsx). */}
+
+Each row has two writers. **Your engine** owns the row's horizontal pose: a [swipe row](/en/docs/recipes/swipe-row) writes `transform: translateX(...)` and keeps it, open or closed. **Layout** owns the list: every row is a `layout: 'position'` participant, so when a row is swiped away and removed, the rows below it slide up with layout's `translate` while an open row keeps the pose its engine gave it. They compose (CSS applies `translate` and then `transform`), and neither writes the other's property (see [Who writes what](/en/docs/guides/who-writes-what)).
+
+A swipe that ends nearest to the far rest removes the row: the engine is disposed first and `group.update` captures the list, removes the row and flushes, in one call. A swipe that ends nearest to the open or the closed rest launches the engine from the finger's own value and velocity. A press that never became a drag, and a touch the browser took, release at zero velocity.
+
+Non-drag alternative: a delete button that calls the same removal. Reduced motion: the finger still drives the row; the release lands at once under the clock's policy and layout's reflow follows the same policy.
+
+```ts title="swipe-list.ts" recipe
+import { channel, FrameEngine } from '@freestylejs/ani-core'
+import { Pan, snapTarget } from '@freestylejs/ani-gesture'
+import { createLayoutGroup } from '@freestylejs/ani-layout'
+
+const OPEN = -80 // the actions revealed
+const GONE = -300 // swiped away
+const rests = [0, OPEN, GONE]
+
+class SwipeRow extends FrameEngine {
+  private readonly x = channel(0)
+
+  constructor(private readonly element: HTMLElement) {
+    super()
+  }
+
+  get position(): number {
+    return this.x.valueAt(this.now)
+  }
+
+  follow(position: number): void {
+    this.x.jump(position)
+    this.wake()
+  }
+
+  release(position: number, velocity: number): void {
+    this.x.launch(
+      snapTarget(position, velocity, rests),
+      this.now,
+      this.motion({ kind: 'spring', spring: { duration: 0.35, bounce: 0.1 } }),
+      { value: position, velocity }
+    )
+    this.wake()
+  }
+
+  protected step(): void {}
+  protected moving(time: number): boolean {
+    return !this.x.settledAt(time)
+  }
+  protected draw(time: number): void {
+    this.element.style.transform = `translateX(${this.x.valueAt(time)}px)`
+  }
+}
+
+const list = document.querySelector<HTMLElement>('#rows')!
+const group = createLayoutGroup({ motion: { duration: 0.3 } })
+
+for (const row of list.querySelectorAll<HTMLElement>('.row')) {
+  group.add(row, { layout: 'position' }) // layout owns `translate`: the list reflows
+  const engine = new SwipeRow(row) // the engine owns `transform`: the row's horizontal pose
+  let start = 0
+  const pan = new Pan({
+    axis: 'x',
+    onPress: () => {
+      start = engine.position
+      engine.follow(start)
+    },
+    onChange: (event) => engine.follow(start + event.travel.x),
+    onEnd: (event) => {
+      const at = start + event.travel.x
+      if (snapTarget(at, event.velocity.x, rests) === GONE) {
+        pan.attach(null)
+        engine.dispose()
+        void group.update(() => row.remove()) // capture, remove, flush: the rows below reflow
+      } else engine.release(at, event.velocity.x) // px/s
+    },
+    onFail: () => engine.release(engine.position, 0),
+    onCancel: () => engine.release(engine.position, 0),
+  })
+  pan.attach(row)
+}
+```

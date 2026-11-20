@@ -1,0 +1,112 @@
+---
+title: A sheet over a list
+description: One drag moves a sheet and its list: the sheet takes the drag up to its top, the list takes the rest, the release goes to whichever took the last part.
+---
+
+{/* Tested source: the fence below is the file the recipe suite runs (packages/react/src/__tests__/recipes/published.test.tsx). */}
+
+A bottom sheet holds a scrolling list. **One** `Pan` sits on the sheet, and each increment of the finger goes to the two owners in a fixed order. Finger up: the sheet rises to its top first, and the rest scrolls the list (past the list's bound, through the rubber band). Finger down: the list scrolls back to 0 first, and the rest lowers the sheet. At the lift the release goes to **the owner that took the last part**: the list coasts with the finger's velocity (a `ScrollModel`), while the sheet, which never rests between its detents, springs to the detent nearest to where the release would stop, with the finger's velocity (a `follow`). A press that never became a drag, and a touch the browser took, release at zero velocity, so that no overscroll or half-raised sheet is left.
+
+The package exports no scroller helper: this is the binding over public seams. The list stays a real `overflow: auto` element whose `touch-action: none` is author CSS on the list itself; a press starts from the list's own `scrollTop` (`ScrollModel.set`), so a list opened already scrolled continues from where it is. The sheet's raise is an engine's `transform` and the list's overscroll is a `transform` of its one content wrapper (see [Who writes what](/en/docs/guides/who-writes-what)). Native scrolling always wins: a `wheel` or a `scroll` from outside stops the motion.
+
+Non-drag alternative: the list scrolls natively by keyboard, wheel and scrollbar, and the sheet's grabber is a button that moves it between its detents. Reduced motion: the finger still drives both directly; at the lift the list skips its momentum and the follower lands at once under the clock's `'jump'` policy.
+
+```ts title="sheet-and-list.ts" recipe
+import { defaultClock, follow } from '@freestylejs/ani-core'
+import { Pan, ScrollModel, snapTarget } from '@freestylejs/ani-gesture'
+
+const sheet = document.querySelector<HTMLElement>('#sheet')!
+const list = document.querySelector<HTMLElement>('#list')!
+const content = list.firstElementChild as HTMLElement
+const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+const TOP = 240 // how far the sheet rises: 0 collapsed, TOP expanded
+const DETENTS = [0, TOP]
+const maxScroll = () => list.scrollHeight - list.clientHeight
+
+// the sheet's raise is an engine's `transform`; the list's offset is a ScrollModel written to `scrollTop`
+const raise = follow({ y: 0 }, { spring: { duration: 0.35, bounce: 0.1 } })
+raise.bind(sheet, {
+  resolver: { y: (v) => ({ key: 'transform', value: `translateY(${-v}px)` }) },
+})
+const model = new ScrollModel({ min: 0, max: maxScroll(), size: list.clientHeight })
+
+let raised = 0 // the sheet's raise while a finger is down
+let last = 0 // the finger's travel at the previous increment
+let owner: 'sheet' | 'list' = 'sheet' // who took the last part of the drag
+let written = 0
+
+// one write per frame: scrollTop clamped to the element, the rest of the offset as overscroll
+const write = (offset: number) => {
+  written = Math.min(Math.max(offset, 0), maxScroll())
+  list.scrollTop = written
+  content.style.transform = written === offset ? '' : `translateY(${written - offset}px)`
+}
+const loop = {
+  update() {
+    write(model.step(defaultClock.now()))
+    if (model.settled) defaultClock.unsubscribe(loop)
+  },
+}
+const settleList = () => {
+  model.release(0, defaultClock.now()) // no velocity: an overscroll bounces back
+  defaultClock.subscribe(loop)
+}
+
+const pan = new Pan({
+  onPress: () => {
+    defaultClock.unsubscribe(loop) // a finger lands on a moving list...
+    model.set(list.scrollTop) // ...and a list that is already scrolled starts from where it is
+    raise.jump({ y: raise.value.y }) // ...or on a moving sheet
+    raised = raise.value.y
+    last = 0
+  },
+  onChange: (event) => {
+    const increment = last - event.travel.y // finger up is positive
+    last = event.travel.y
+    if (increment > 0) {
+      // finger up: the sheet to its top first, then the list
+      const taken = Math.min(TOP - raised, increment)
+      raised += taken
+      owner = increment > taken ? 'list' : 'sheet'
+      if (increment > taken) model.drag(increment - taken, { overscroll: true })
+    } else {
+      // finger down: the list back to 0 first, then the sheet
+      const rest = model.drag(increment) // what did not fit
+      owner = rest === 0 ? 'list' : 'sheet'
+      if (rest !== 0) raised = Math.max(0, raised + rest)
+    }
+    raise.jump({ y: raised })
+    write(model.offset)
+  },
+  onEnd: (event) => {
+    const velocity = reduced() ? 0 : -event.velocity.y // px/s, positive: the content moves up
+    if (owner === 'list') {
+      // the list took the last part: it coasts, the sheet rests at its detent
+      model.release(velocity, event.time)
+      defaultClock.subscribe(loop)
+      void raise.set({ y: snapTarget(raised, 0, DETENTS) })
+    } else {
+      // the sheet took the last part: it springs to a detent with the finger's velocity
+      model.stop()
+      void raise.set({ y: snapTarget(raised, velocity, DETENTS) }, { velocity: { y: velocity } })
+    }
+  },
+  // a tap, or a touch the browser took: nothing is left half-way
+  onFail: () => {
+    settleList()
+    void raise.set({ y: snapTarget(raised, 0, DETENTS) })
+  },
+  onCancel: () => {
+    settleList()
+    void raise.set({ y: snapTarget(raised, 0, DETENTS) })
+  },
+})
+pan.attach(sheet)
+
+// native scrolling always wins
+list.addEventListener('scroll', () => {
+  if (Math.abs(list.scrollTop - written) > 1) model.set(list.scrollTop)
+})
+list.addEventListener('wheel', () => model.stop())
+```

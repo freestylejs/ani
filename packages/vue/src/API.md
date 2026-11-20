@@ -46,11 +46,11 @@ This composable subscribes to a `timeline`'s state and updates a Vue `ref` on ea
 <script setup>
 import * as a from "@freestylejs/ani-core";
 import { rafTimeline } from "@freestylejs/ani-core";
-import { useAni } from "@freestylejs/ani-vue";
+import { useAni, useTimeline } from "@freestylejs/ani-vue";
 
-// 1. Define the animation structure and create a timeline.
-const myTimeline = rafTimeline(
-  a.ani({ to: { count: 100 }, duration: 5, timing: a.timing.linear() })
+// 1. Define the animation structure; the component owns the timeline and disposes it on unmount.
+const myTimeline = useTimeline(() =>
+  rafTimeline(a.ani({ to: { count: 100 }, duration: 5, timing: a.timing.linear() }))
 );
 
 // 2. Use the composable to get the reactive ref and controller.
