@@ -8,12 +8,17 @@ import { fileURLToPath } from 'node:url'
 import * as core from '@freestylejs/ani-core'
 import * as testing from '@freestylejs/ani-core/testing'
 import { Finger, stubPointerCapture } from '@freestylejs/ani-gesture/testing'
+import * as layout from '@freestylejs/ani-layout'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cardRecipeTests } from '../../../core/src/__tests__/docs/card_recipe'
+import {
+    cardRecipeTests,
+    recordLayoutGroups,
+} from '../../../core/src/__tests__/docs/card_recipe'
 import {
     mockComputedStyle,
     placeCardsByOrder,
 } from '../../../core/src/__tests__/docs/dom_geometry'
+import type { Modules } from '../../../core/src/__tests__/docs/fence_runner'
 import {
     type FrameLoop,
     installFrameLoop,
@@ -33,13 +38,14 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..')
 async function mountFence(
     page: string,
     target: HTMLElement,
-    section = 'svelte'
+    section = 'svelte',
+    extra: Modules = {}
 ) {
     const fence = loadSmokeFence(
         ROOT,
         `packages/web/content/docs/${section}/${page}`
     )
-    return mountSource(fence.source, target)
+    return mountSource(fence.source, target, extra)
 }
 
 let loop: FrameLoop
@@ -176,14 +182,17 @@ describe('recipes/svelte.mdx: the published Svelte recipe', () => {
     afterEach(() => {
         restoreCapture()
     })
+    const recorder = recordLayoutGroups(layout)
     cardRecipeTests({
+        layout: recorder,
         async mount() {
             const target = document.createElement('div')
             document.body.append(target)
             const { svelte, instance } = await mountFence(
                 'svelte.mdx',
                 target,
-                'recipes'
+                'recipes',
+                { '@freestylejs/ani-layout': recorder.module }
             )
             handle = {
                 target,

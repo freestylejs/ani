@@ -11,8 +11,12 @@ import * as client from '../../../../node_modules/svelte/src/internal/client/ind
 import * as legacy from '../../../../node_modules/svelte/src/internal/flags/legacy.js'
 import type { Modules } from '../../../core/src/__tests__/docs/fence_runner'
 
-/** Compiles `source` (a `.svelte` file's text) and mounts it in `target`. */
-export async function mountSource(source: string, target: HTMLElement) {
+/** Compiles `source` (a `.svelte` file's text) and mounts it in `target`; `extra` replaces public entries. */
+export async function mountSource(
+    source: string,
+    target: HTMLElement,
+    extra: Modules = {}
+) {
     const svelte = await import('svelte')
     const compiled = compile(source, {
         generate: 'client',
@@ -33,6 +37,7 @@ export async function mountSource(source: string, target: HTMLElement) {
         '@freestylejs/ani-svelte': ani,
         '@freestylejs/ani-gesture': gesture,
         '@freestylejs/ani-layout': layout,
+        ...extra,
     }
     const exports: Record<string, unknown> = {}
     new Function('exports', 'require', output)(exports, (specifier: string) => {

@@ -9,9 +9,13 @@ import { fileURLToPath } from 'node:url'
 import * as core from '@freestylejs/ani-core'
 import * as testing from '@freestylejs/ani-core/testing'
 import { Finger, stubPointerCapture } from '@freestylejs/ani-gesture/testing'
+import * as layout from '@freestylejs/ani-layout'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
-import { cardRecipeTests } from '../../../core/src/__tests__/docs/card_recipe'
+import {
+    cardRecipeTests,
+    recordLayoutGroups,
+} from '../../../core/src/__tests__/docs/card_recipe'
 import {
     mockComputedStyle,
     placeCardsByOrder,
@@ -177,7 +181,9 @@ describe('recipes/vue.mdx: the published Vue recipe', () => {
     afterEach(() => {
         restoreCapture()
     })
+    const recorder = recordLayoutGroups(layout)
     cardRecipeTests({
+        layout: recorder,
         async mount() {
             const fence = loadSmokeFence(
                 ROOT,
@@ -185,7 +191,11 @@ describe('recipes/vue.mdx: the published Vue recipe', () => {
             )
             const container = document.createElement('div')
             document.body.append(container)
-            app = vue.createApp(compileFence(fence.source))
+            app = vue.createApp(
+                compileFence(fence.source, {
+                    '@freestylejs/ani-layout': recorder.module,
+                })
+            )
             app.mount(container)
             await vue.nextTick()
             return container.querySelector('.card') as HTMLElement

@@ -3343,8 +3343,31 @@
         "id": "§7.1-09",
         "section": "7.1",
         "quote": "**Frameworks.** In v1 layout has one adapter, `@freestylejs/ani-react/layout`. Vue, Svelte and",
-        "rows": [],
-        "note": "finding F-19: the vanilla recipe and the smoke test per framework are phase E"
+        "rows": [
+            {
+                "vitest": "packages/vue/src/__tests__/docs_smoke.test.ts",
+                "name": "recipes/vue.mdx: the published Vue recipe"
+            },
+            {
+                "vitest": "packages/svelte/src/__tests__/docs_smoke.test.ts",
+                "name": "recipes/svelte.mdx: the published Svelte recipe"
+            },
+            {
+                "vitest": "packages/solid/src/__tests__/docs_smoke.test.ts",
+                "name": "recipes/solid.mdx: the published Solid recipe"
+            },
+            {
+                "vitest": "packages/core/src/__tests__/docs/card_recipe.ts",
+                "name": "unmounted in the middle of a drag, it releases the card and disposes its group"
+            }
+        ],
+        "fit": "direct",
+        "mutation": [
+            ".trace/ani_final_dx/final_fold/mut_vue_omit_dispose.log:1",
+            ".trace/ani_final_dx/final_fold/mut_svelte_omit_dispose.log:1",
+            ".trace/ani_final_dx/final_fold/mut_solid_omit_dispose.log:1"
+        ],
+        "note": "each framework suite mounts its published recipe with the layout entry recorded; the shared scenario (card_recipe.ts) asserts after every unmount that the one group the recipe created is disposed (flush resolves 'disposed', no tracks), including an unmount in the middle of a drag"
     },
     {
         "id": "§7.2-01",

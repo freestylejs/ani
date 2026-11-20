@@ -14,7 +14,10 @@ import { Finger, stubPointerCapture } from '@freestylejs/ani-gesture/testing'
 import * as layout from '@freestylejs/ani-layout'
 import * as solid from 'solid-js'
 import { afterEach, beforeEach, describe, vi } from 'vitest'
-import { cardRecipeTests } from '../../../core/src/__tests__/docs/card_recipe'
+import {
+    cardRecipeTests,
+    recordLayoutGroups,
+} from '../../../core/src/__tests__/docs/card_recipe'
 import {
     mockComputedStyle,
     placeCardsByOrder,
@@ -49,7 +52,9 @@ afterEach(() => {
 
 describe('recipes/solid.mdx: the published Solid recipe', () => {
     let dispose: (() => void) | null = null
+    const recorder = recordLayoutGroups(layout)
     cardRecipeTests({
+        layout: recorder,
         async mount() {
             const { mountCard } = runFence(
                 loadSmokeFence(
@@ -59,7 +64,7 @@ describe('recipes/solid.mdx: the published Solid recipe', () => {
                 {
                     'solid-js': solid,
                     '@freestylejs/ani-gesture': gesture,
-                    '@freestylejs/ani-layout': layout,
+                    '@freestylejs/ani-layout': recorder.module,
                 }
             ) as { mountCard: (host: HTMLElement) => () => void }
             const host = document.createElement('div')
