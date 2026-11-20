@@ -1,5 +1,0 @@
-FAIL layout_seq:SEQ_SEEDS_091 (269 ms)
-    K2:seed=97: I2 r2 @30: flush P: rider r2 residual: rider off residual + h by 0.878 px (got 107.97,47.94 120.00×40.00 want 107.97,48.82 120.00×40.00, h -232.03,-10.95)
-      ops [["jank"],["f60"],["take","P"],["capture"],["flush"],["release","P",1],["capture"],["c.centred","r1"],["c.centred","r1"],["flush"],["f60"],["jank"],["c.style","r1"],["f60"],["f120"],["f120"],["f60"],["f120"],["capture"],["c.resize","s"],["flush"],["f120"],["capture"],["c.centred","P"],["flush"],["c.style","r2"],["capture"],["c.centred","s"],["flush"],["f60"],["f60"],["f60"]]
-
-0 passed, 1 failed, 0 known failures, 0 skipped (0.6 s)

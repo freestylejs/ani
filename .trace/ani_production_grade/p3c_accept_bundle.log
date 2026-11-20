@@ -1,7 +1,0 @@
-✔ production browser source build folds production defines (75.786666ms)
-✔ development browser source build keeps development defines (15.130667ms)
-✔ production Node source build folds the same production defines (25.513625ms)
-✔ browser runner accepts an explicit production source build mode (777.354125ms)
-ℹ tests 4
-ℹ pass 4
-ℹ fail 0

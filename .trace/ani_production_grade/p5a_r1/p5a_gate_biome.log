@@ -1,4 +1,0 @@
-== biome: node_modules/.bin/biome check --diagnostic-level=error .
-== HEAD 0fe83ae
-Checked 669 files in 660ms. No fixes applied.
-== exit=0

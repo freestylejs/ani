@@ -1,8 +1,0 @@
-== tsc -p packages/core
-exit 
-== tsc -p packages/layout
-exit 
-== tsc -p packages/react
-exit 
-== bench/size + tests/release (ad hoc)
-exit 

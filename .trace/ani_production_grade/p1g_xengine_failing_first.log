@@ -1,4 +1,0 @@
-FAIL layout_drive:X_ENGINE (163 ms)
-    16 ms frames, mid-interval release frame 1: layout offset {"x":302.5318298339844,"y":-80.67514038085938} vs follower {"x":298.82882346742934,"y":-79.68768625798117}: 3.703 px || 16 ms frames, frame-aligned release frame 1: layout offset {"x":302.5318298339844,"y":-80.67514038085938} vs follower {"x":288,"y":-76.8}: 14.532 px || 8 ms frames, mid-interval release frame 1: layout offset {"x":154.17160034179688,"y":-41.1124267578125} vs follower {"x":150.52687679835512,"y":-40.14050047956136}: 3.645 px || 8 ms frames, frame-aligned release frame 1: layout offset {"x":154.17160034179688,"y":-41.1124267578125} vs follower {"x":144,"y":-38.4}: 10.172 px
-
-0 passed, 1 failed, 0 known failures, 0 skipped (0.4 s)

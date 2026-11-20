@@ -1,4 +1,0 @@
-FAIL layout_soak:KEY_RESTORE (288 ms)
-    1 departed participant elements still alive after a departure with the scope live, after an idle layoutKey change; held by [×1: .2 Window / http://ani.test → .__cases Module → [0] system / SourceTextModule → [4] Generator → .context system / Context → .scopes Set → .table  → .7 Object → .snap snap → .context system / Context → .keyRestored Set → .table  → .5 Object → .element <div id="ksoak-2">]
-
-0 passed, 1 failed, 0 known failures, 0 skipped (0.5 s)

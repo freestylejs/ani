@@ -1,5 +1,7 @@
 # Local
 *.local
+# program records and evidence (plans, judgments, lab traces) stay outside the repository
+.trace/
 @resources
 .agent
 .agents

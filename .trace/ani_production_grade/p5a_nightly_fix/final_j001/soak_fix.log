@@ -1,4 +1,0 @@
-PASS layout_soak:KEY_RESTORE (575 ms)
-    8 elements: no departed participant alive after an idle layoutKey change and a departure with the scope live, the last departure, or dispose() of a held group; the unchanged-key controls too
-
-1 passed, 0 failed, 0 known failures, 0 skipped (0.7 s)

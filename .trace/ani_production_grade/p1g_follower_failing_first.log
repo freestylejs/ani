@@ -1,8 +1,0 @@
-       × frame-aligned release: input before the frame advances one step, not 0 12ms
-       × mid-interval release continues from the jump, not from the set() instant 3ms
-       × a value put in the same interval starts at its jump instant 2ms
-       × a value at rest for longer than a frame advances one ordinary frame 1ms
- FAIL  core/src/ani/raf/__tests__/follow.test.ts > follow() > time origin of a set() from idle (D9) > frame-aligned release: input before the frame advances one step, not 0
- FAIL  core/src/ani/raf/__tests__/follow.test.ts > follow() > time origin of a set() from idle (D9) > mid-interval release continues from the jump, not from the set() instant
- FAIL  core/src/ani/raf/__tests__/follow.test.ts > follow() > time origin of a set() from idle (D9) > a value put in the same interval starts at its jump instant
- FAIL  core/src/ani/raf/__tests__/follow.test.ts > follow() > time origin of a set() from idle (D9) > a value at rest for longer than a frame advances one ordinary frame
