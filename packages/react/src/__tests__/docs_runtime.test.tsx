@@ -16,9 +16,6 @@ import * as gesture from '@freestylejs/ani-gesture'
 import * as gestureTesting from '@freestylejs/ani-gesture/testing'
 import * as layout from '@freestylejs/ani-layout'
 import * as layoutAdapter from '@freestylejs/ani-layout/adapter'
-import * as reactAni from '@freestylejs/ani-react'
-import * as reactGesture from '@freestylejs/ani-react/gesture'
-import * as reactLayout from '@freestylejs/ani-react/layout'
 import * as React from 'react'
 import { act } from 'react'
 import * as jsxRuntime from 'react/jsx-runtime'
@@ -49,6 +46,9 @@ import {
     installFrameLoop,
     runFence,
 } from '../../../core/src/__tests__/docs/fence_runner'
+import * as reactGesture from '../gesture/index'
+import * as reactAni from '../index'
+import * as reactLayout from '../layout/index'
 
 ;(
     globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }

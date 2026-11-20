@@ -7,7 +7,6 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as core from '@freestylejs/ani-core'
 import * as testing from '@freestylejs/ani-core/testing'
-import * as ani from '@freestylejs/ani-react'
 import * as React from 'react'
 import { act } from 'react'
 import * as jsxRuntime from 'react/jsx-runtime'
@@ -19,6 +18,7 @@ import {
     loadSmokeFence,
     runFence,
 } from '../../../core/src/__tests__/docs/fence_runner'
+import * as ani from '../index'
 
 ;(
     globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }

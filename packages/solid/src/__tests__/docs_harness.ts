@@ -3,7 +3,6 @@
 // (`solid-js/h`), whose function props and children are the reactive ones. The component then renders with
 // `solid-js/web`'s `render`, so signals, effects, refs, delegated events and `onCleanup` are Solid's.
 import * as core from '@freestylejs/ani-core'
-import * as ani from '@freestylejs/ani-solid'
 import * as solid from 'solid-js'
 import * as hyper from 'solid-js/h'
 import * as web from 'solid-js/web'
@@ -14,6 +13,7 @@ import {
     samplePropsOf,
 } from '../../../core/src/__tests__/docs/exercise'
 import type { ExtractedFence } from '../../../core/src/__tests__/docs/extractor'
+import * as ani from '../index'
 
 const MODULES: Record<string, unknown> = {
     '@freestylejs/ani-core': core,

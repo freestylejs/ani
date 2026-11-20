@@ -4,12 +4,12 @@
 import * as core from '@freestylejs/ani-core'
 import * as gesture from '@freestylejs/ani-gesture'
 import * as layout from '@freestylejs/ani-layout'
-import * as ani from '@freestylejs/ani-svelte'
 import { compile } from 'svelte/compiler'
 import ts from 'typescript'
 import * as client from '../../../../node_modules/svelte/src/internal/client/index.js'
 import * as legacy from '../../../../node_modules/svelte/src/internal/flags/legacy.js'
 import type { Modules } from '../../../core/src/__tests__/docs/fence_runner'
+import * as ani from '../index'
 
 /** Compiles `source` (a `.svelte` file's text) and mounts it in `target`; `extra` replaces public entries. */
 export async function mountSource(

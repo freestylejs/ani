@@ -3,11 +3,11 @@ import * as core from '@freestylejs/ani-core'
 import * as testing from '@freestylejs/ani-core/testing'
 import * as gesture from '@freestylejs/ani-gesture'
 import * as layout from '@freestylejs/ani-layout'
-import * as ani from '@freestylejs/ani-vue'
 import ts from 'typescript'
 import * as vue from 'vue'
 import { compileScript, parse } from 'vue/compiler-sfc'
 import type { Modules } from '../../../core/src/__tests__/docs/fence_runner'
+import * as ani from '../index'
 
 export const MODULES: Modules = {
     vue,

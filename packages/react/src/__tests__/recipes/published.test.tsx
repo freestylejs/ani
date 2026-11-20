@@ -19,8 +19,6 @@ import * as testing from '@freestylejs/ani-core/testing'
 import * as gesture from '@freestylejs/ani-gesture'
 import { Finger, stubPointerCapture } from '@freestylejs/ani-gesture/testing'
 import * as layout from '@freestylejs/ani-layout'
-import * as reactAni from '@freestylejs/ani-react'
-import * as reactLayout from '@freestylejs/ani-react/layout'
 import * as React from 'react'
 import { act } from 'react'
 import * as jsxRuntime from 'react/jsx-runtime'
@@ -42,6 +40,8 @@ import {
     type Modules,
     runFence,
 } from '../../../../core/src/__tests__/docs/fence_runner'
+import * as reactAni from '../../index'
+import * as reactLayout from '../../layout/index'
 
 ;(
     globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
