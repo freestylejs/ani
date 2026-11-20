@@ -3362,7 +3362,11 @@
             },
             {
                 "vitest": "packages/core/src/__tests__/docs/card_recipe.ts",
-                "name": "a second drag moves the landed card"
+                "name": "is dragged with the finger and dropped in slot 2, landing there with the layout restored"
+            },
+            {
+                "vitest": "packages/core/src/__tests__/docs/card_recipe.ts",
+                "name": "unmounted while the drop is landing, it disposes the group and clears the landing"
             },
             {
                 "vitest": "packages/core/src/__tests__/docs/card_recipe.ts",
@@ -3382,9 +3386,10 @@
             ".trace/ani_final_dx/final_fold/lc_solid_omit-dispose.log:1",
             ".trace/ani_final_dx/final_fold/lc_solid_extra-group.log:1",
             ".trace/ani_final_dx/final_fold/lc_solid_teardown-after-press.log:1",
-            ".trace/ani_final_dx/final_fold/lc_solid_dispose-after-landing.log:1"
+            ".trace/ani_final_dx/final_fold/lc_solid_dispose-after-landing.log:1",
+            ".trace/ani_final_dx/final3_tribunal/scratch/patched-leak-while-landing.log:1"
         ],
-        "note": "each framework suite mounts its published recipe with the layout entry recorded; the shared scenario (card_recipe.ts) asserts that the one group the recipe created is live from mount until unmount (after a landing too, where a second drag still moves the card) and disposed after every unmount: before any input, after a drop, after a tap and a cancel, and in the middle of a drag"
+        "note": "each framework suite mounts its published recipe with the layout entry recorded; the shared scenario (card_recipe.ts) asserts that the one group is live until unmount (including after landing, when a second drag moves the card) and disposed at each tested unmount: before input, during a drag, during an active landing, after a drop settles, and after a tap and cancel"
     },
     {
         "id": "§7.2-01",

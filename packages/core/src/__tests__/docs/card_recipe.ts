@@ -109,6 +109,16 @@ export function cardRecipeTests(harness: CardHarness): void {
         expectGroupLive(harness, 'until the component unmounts')
         await harness.unmount()
     }
+    const dropInSlot2 = async (card: HTMLElement, finger: PointerDriver) => {
+        finger.down(card, 60, 60)
+        await harness.frames(1)
+        for (let step = 1; step <= 6; step++) {
+            finger.move(card, 60 + step * 10, 60)
+            await harness.frames(1)
+        }
+        expect(card.getBoundingClientRect().x).toBeCloseTo(20 + 60, 0)
+        finger.up(card, 120, 60)
+    }
 
     it('unmounted before any input, it disposes the group it created', async () => {
         await mount()
@@ -121,14 +131,7 @@ export function cardRecipeTests(harness: CardHarness): void {
         const card = await mount()
         expect(card.getBoundingClientRect().x).toBe(20)
         const f = harness.finger()
-        f.down(card, 60, 60)
-        await harness.frames(1)
-        for (let step = 1; step <= 6; step++) {
-            f.move(card, 60 + step * 10, 60)
-            await harness.frames(1)
-        }
-        expect(card.getBoundingClientRect().x).toBeCloseTo(20 + 60, 0)
-        f.up(card, 120, 60)
+        await dropInSlot2(card, f)
         await harness.frames(80)
         expect(Number(card.style.order)).toBe(2)
         expect(card.getBoundingClientRect().x).toBeCloseTo(220, 3)
@@ -154,6 +157,23 @@ export function cardRecipeTests(harness: CardHarness): void {
         await unmount()
         expect(harness.clockSize(), 'nothing outlives the component').toBe(0)
         await expectGroupDisposed(harness)
+    })
+
+    it('unmounted while the drop is landing, it disposes the group and clears the landing', async () => {
+        const card = await mount()
+        await dropInSlot2(card, harness.finger())
+        // Let the framework flush the drop, then paint the landing's first frame.
+        await harness.frames(2)
+        expect(Number(card.style.order)).toBe(2)
+        expect(
+            theGroup(harness).stats.tracks,
+            'the group owns an active landing'
+        ).toBeGreaterThan(0)
+
+        await unmount()
+        await expectGroupDisposed(harness)
+        expect(card.style.translate, 'the landing offset is cleared').toBe('')
+        expect(harness.clockSize(), 'nothing outlives the component').toBe(0)
     })
 
     it('a tap and a cancelled touch hand the card back, and the next press still works', async () => {
