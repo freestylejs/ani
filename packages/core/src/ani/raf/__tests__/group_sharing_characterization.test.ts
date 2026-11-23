@@ -1,0 +1,137 @@
+import { describe, expect, it } from 'vitest'
+import { ManualClock } from '~/ani/core/__tests__/manual_clock'
+import { ani } from '~/nodes'
+import { timing } from '~/timing'
+import { rafGroup } from '../group'
+
+const linear = timing.linear()
+
+describe('rafGroup sharing characterization', () => {
+    it('shares one frozen snapshot for equal offset, from and velocity seed', () => {
+        const clock = new ManualClock()
+        const group = rafGroup(
+            ani({ to: { x: 100 }, duration: 1, timing: linear }),
+            { clock, stagger: 0 }
+        )
+
+        void group.play({
+            from: { x: 0 },
+            count: 2,
+            velocity: { x: 10 },
+        })
+
+        const first = group.valueAt(0)
+        const second = group.valueAt(1)
+        expect(first).toBe(second)
+        expect(Object.isFrozen(first)).toBe(true)
+        expect(first).toEqual({ x: 0 })
+
+        clock.tick(0.5)
+
+        expect(group.valueAt(0)).toBe(group.valueAt(1))
+        expect(group.valueAt(0)).toEqual({ x: 50 })
+    })
+
+    it('uses inherited per-target velocity in the runtime-sharing key', () => {
+        const clock = new ManualClock()
+        const spring = ani({
+            to: { x: 100 },
+            duration: 2,
+            timing: timing.spring({ duration: 0.628319, bounce: 0.5 }),
+        })
+        const group = rafGroup(spring, {
+            clock,
+            stagger: (index) => index * 0.2,
+        })
+
+        void group.play({ from: { x: 0 }, count: 2 })
+        clock.run(10, 0.016)
+        expect(group.valueAt(0)).toEqual({ x: 66.22920429370026 })
+        expect(group.valueAt(1)).toEqual({ x: 0 })
+
+        void group.play({ from: { x: 0 }, count: 2 })
+
+        expect(group.valueAt(0)).not.toBe(group.valueAt(1))
+        expect(group.valueAt(0)).toEqual({ x: 0 })
+        expect(group.valueAt(1)).toEqual({ x: 0 })
+
+        clock.tick(0.016)
+
+        expect(group.valueAt(0)).toEqual({ x: 8.719952906303561 })
+        expect(group.valueAt(1)).toEqual({ x: 0 })
+        expect(group.valueAt(0)).not.toBe(group.valueAt(1))
+    })
+
+    it('calls a stagger function once per target with index and count', () => {
+        const clock = new ManualClock()
+        const calls: Array<[number, number]> = []
+        const group = rafGroup(
+            ani({ to: { x: 100 }, duration: 1, timing: linear }),
+            {
+                clock,
+                stagger: (index, count) => {
+                    calls.push([index, count])
+                    return index * 0.25
+                },
+            }
+        )
+
+        void group.play({ from: { x: 0 }, count: 3 })
+        clock.tick(0.25)
+
+        expect(calls).toEqual([
+            [0, 3],
+            [1, 3],
+            [2, 3],
+        ])
+        expect(group.valueAt(0)).toEqual({ x: 25 })
+        expect(group.valueAt(1)).toEqual({ x: 0 })
+        expect(group.valueAt(2)).toEqual({ x: 0 })
+    })
+
+    it('writes bindAt before broad bind targets on play and commit', () => {
+        const clock = new ManualClock()
+        const writes: string[] = []
+        const element = (name: string) =>
+            ({
+                style: new Proxy({} as Record<string, unknown>, {
+                    set(target, property, value) {
+                        writes.push(
+                            `${name}:${String(property)}=${String(value)}`
+                        )
+                        target[String(property)] = value
+                        return true
+                    },
+                    get(target, property) {
+                        return target[String(property)]
+                    },
+                }),
+            }) as unknown as HTMLElement
+
+        const group = rafGroup(
+            ani({
+                to: { translateX: 100 },
+                duration: 1,
+                timing: linear,
+            }),
+            { clock }
+        )
+        group.bind([element('bind0'), element('bind1')])
+        group.bindAt(0, element('at0'))
+
+        void group.play({ from: { translateX: 0 }, count: 2 })
+        expect(writes).toEqual([
+            'at0:transform=translateX(0px)',
+            'bind0:transform=translateX(0px)',
+            'bind1:transform=translateX(0px)',
+        ])
+
+        writes.length = 0
+        clock.tick(0.5)
+        expect(writes).toEqual([
+            'at0:transform=translateX(50px)',
+            'bind0:transform=translateX(50px)',
+            'bind1:transform=translateX(50px)',
+        ])
+    })
+})

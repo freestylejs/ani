@@ -1,0 +1,425 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ani } from '~/nodes'
+import { timing } from '~/timing'
+import { RafAniTimeline } from '../../ani/raf/timeline'
+import {
+    type Animatable,
+    type AnimationClockInterface,
+    createClock,
+    defaultClock,
+    resetDefaultClock,
+    type VisibilitySource,
+} from '../clock'
+
+type FrameCallback = (timestamp: number) => void
+
+class FrameDriver {
+    private nextId = 1
+    private readonly pending = new Map<number, FrameCallback>()
+
+    public time = 0
+    public requests = 0
+    public cancels = 0
+
+    public readonly now = (): number => this.time
+
+    public readonly requestFrame = (callback: FrameCallback): number => {
+        const id = this.nextId++
+        this.requests++
+        this.pending.set(id, callback)
+        return id
+    }
+
+    public readonly cancelFrame = (id: number): void => {
+        this.cancels++
+        this.pending.delete(id)
+    }
+
+    public get pendingCount(): number {
+        return this.pending.size
+    }
+
+    public advance(ms: number): void {
+        this.time += ms
+    }
+
+    public frame(ms: number): void {
+        this.time += ms
+        const entry = this.pending.entries().next().value as
+            | [number, FrameCallback]
+            | undefined
+        if (!entry) throw new Error('no pending frame')
+        const [id, callback] = entry
+        this.pending.delete(id)
+        callback(this.time)
+    }
+}
+
+class VisibilityProbe {
+    public readonly source: VisibilitySource
+    public adds = 0
+    public removes = 0
+    private listener: (() => void) | null = null
+
+    public constructor() {
+        this.source = {
+            hidden: false,
+            addEventListener: (_type, listener) => {
+                this.adds++
+                this.listener = listener
+            },
+            removeEventListener: (_type, listener) => {
+                this.removes++
+                if (this.listener === listener) this.listener = null
+            },
+        }
+    }
+
+    public setHidden(hidden: boolean): void {
+        ;(this.source as { hidden: boolean }).hidden = hidden
+        this.listener?.()
+    }
+}
+
+function record(options: Parameters<typeof createClock>[0] = {}): {
+    driver: FrameDriver
+    clock: ReturnType<typeof createClock>
+    dts: number[]
+} {
+    const driver = new FrameDriver()
+    const clock = createClock({
+        ...options,
+        requestFrame: driver.requestFrame,
+        cancelFrame: driver.cancelFrame,
+        now: driver.now,
+    })
+    const dts: number[] = []
+    clock.subscribe({ update: (dt) => dts.push(dt) })
+    return { driver, clock, dts }
+}
+
+class BareClock implements AnimationClockInterface {
+    private readonly subscribers = new Set<Animatable>()
+
+    public get size(): number {
+        return this.subscribers.size
+    }
+
+    public subscribe(animatable: Animatable): void {
+        this.subscribers.add(animatable)
+    }
+
+    public unsubscribe(animatable: Animatable): void {
+        this.subscribers.delete(animatable)
+    }
+
+    public tick(dt: number): void {
+        const frame = [...this.subscribers]
+        for (const subscriber of frame) subscriber.update(dt)
+        for (const subscriber of frame) subscriber.commit?.()
+    }
+}
+
+afterEach(() => {
+    resetDefaultClock()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+})
+
+describe('clock characterization', () => {
+    it('uses real time at the lag threshold and the ordinary frame just above it', () => {
+        const { driver, dts } = record({
+            lagThreshold: 0.5,
+            maxDeltaTime: Infinity,
+        })
+
+        driver.frame(16)
+        driver.frame(500)
+        driver.frame(500.001)
+
+        expect(dts).toEqual([0.016, 0.5, 0.016])
+    })
+
+    it('tracks ordinary frames only through the 1/20 second boundary', () => {
+        const { driver, clock, dts } = record({
+            lagThreshold: Infinity,
+            maxDeltaTime: Infinity,
+        })
+
+        driver.frame(16)
+        driver.frame(40)
+        driver.frame(50)
+        driver.frame(51)
+
+        expect(dts).toEqual([0.016, 0.04, 0.05, 0.051])
+        expect(clock.startDelta(driver.now() - 1000)).toBe(0.05)
+    })
+
+    it('caps before scaling and snapshots timeScale before the read phase', () => {
+        const { driver, clock, dts } = record({
+            lagThreshold: Infinity,
+            maxDeltaTime: 0.03,
+        })
+
+        clock.timeScale = 0
+        clock.read(() => {
+            clock.timeScale = 2
+        })
+        driver.frame(100)
+        driver.frame(100)
+
+        expect(dts).toEqual([0, 0.06])
+    })
+
+    it('keeps suspension sticky for one frame, consumes it, and clears it on detach', () => {
+        const visibility = new VisibilityProbe()
+        const driver = new FrameDriver()
+        const clock = createClock({
+            requestFrame: driver.requestFrame,
+            cancelFrame: driver.cancelFrame,
+            now: driver.now,
+            visibility: visibility.source,
+            lagThreshold: Infinity,
+        })
+        const dts: number[] = []
+        clock.subscribe({ update: (dt) => dts.push(dt) })
+
+        driver.frame(20)
+        visibility.setHidden(true)
+        visibility.setHidden(false)
+        driver.frame(100)
+        driver.frame(100)
+
+        visibility.setHidden(true)
+        clock.pause()
+        visibility.setHidden(false)
+        driver.advance(1000)
+        clock.resume()
+        driver.frame(40)
+
+        expect(dts).toEqual([0.02, 0.02, 0.1, 0.04])
+    })
+
+    it('restart after pause excludes the paused gap', () => {
+        const { driver, clock, dts } = record({ lagThreshold: Infinity })
+
+        driver.frame(20)
+        clock.pause()
+        driver.advance(1000)
+        clock.resume()
+        driver.frame(30)
+
+        expect(dts).toEqual([0.02, 0.03])
+    })
+
+    it('startDelta measures outside and inside a frame against the correct timestamp', () => {
+        const driver = new FrameDriver()
+        driver.advance(1000)
+        const clock = createClock({
+            requestFrame: driver.requestFrame,
+            cancelFrame: driver.cancelFrame,
+            now: driver.now,
+            lagThreshold: Infinity,
+        })
+
+        expect(clock.startDelta(990)).toBe(0.01)
+        expect(clock.startDelta(1010)).toBe(0)
+
+        const seen: Array<[number, number, number]> = []
+        clock.subscribe({
+            update: (dt) => {
+                seen.push([dt, clock.startDelta(1000), clock.startDelta(1030)])
+            },
+        })
+        driver.frame(20)
+
+        expect(seen).toEqual([[0.02, 0.02, 0]])
+        expect(clock.startDelta(1000)).toBe(0.02)
+        expect(clock.startDelta(1030)).toBe(0)
+    })
+
+    it('gives a subscriber joining an armed loop only its own elapsed time', () => {
+        const driver = new FrameDriver()
+        const clock = createClock({
+            requestFrame: driver.requestFrame,
+            cancelFrame: driver.cancelFrame,
+            now: driver.now,
+            lagThreshold: Infinity,
+        })
+        const first: number[] = []
+        const joined: number[] = []
+        clock.subscribe({ update: (dt) => first.push(dt) })
+
+        driver.advance(50)
+        clock.subscribe({ update: (dt) => joined.push(dt) })
+        driver.frame(50)
+
+        expect(first).toEqual([0.1])
+        expect(joined).toEqual([0.05])
+    })
+
+    it('quarantines on exactly three consecutive failures and a clean tick resets strikes', () => {
+        const driver = new FrameDriver()
+        const errors: unknown[] = []
+        const clock = createClock({
+            requestFrame: driver.requestFrame,
+            cancelFrame: driver.cancelFrame,
+            now: driver.now,
+            onError: (error) => errors.push(error),
+        })
+        const boom = new Error('subscriber boom')
+        let failing = true
+        clock.subscribe({
+            update: () => {
+                if (failing) throw boom
+            },
+        })
+
+        driver.frame(16)
+        driver.frame(16)
+        expect(clock.size).toBe(1)
+
+        failing = false
+        driver.frame(16)
+
+        failing = true
+        driver.frame(16)
+        driver.frame(16)
+        expect(clock.size).toBe(1)
+        driver.frame(16)
+
+        expect(clock.size).toBe(0)
+        expect(errors.slice(0, 5)).toEqual([boom, boom, boom, boom, boom])
+        const quarantine = errors[5] as Error & {
+            code?: string
+            cause?: unknown
+        }
+        expect(quarantine.code).toBe('ANI_SUBSCRIBER_QUARANTINED')
+        expect(quarantine.cause).toBe(boom)
+    })
+
+    it('creates the system reduced-motion query once across dispose and restoreDefaults', () => {
+        const matchMedia = vi.fn(() => ({ matches: true }))
+        vi.stubGlobal('matchMedia', matchMedia)
+
+        expect(defaultClock.reducedMotion).toBe(true)
+        defaultClock.dispose()
+        expect(defaultClock.reducedMotion).toBe(true)
+        resetDefaultClock()
+        expect(defaultClock.reducedMotion).toBe(true)
+
+        expect(matchMedia).toHaveBeenCalledTimes(1)
+        expect(matchMedia).toHaveBeenCalledWith(
+            '(prefers-reduced-motion: reduce)'
+        )
+    })
+
+    it('attaches visibility once per armed period and detaches on idle, pause and dispose', () => {
+        const visibility = new VisibilityProbe()
+        const driver = new FrameDriver()
+        const clock = createClock({
+            requestFrame: driver.requestFrame,
+            cancelFrame: driver.cancelFrame,
+            now: driver.now,
+            visibility: visibility.source,
+        })
+        const subscriber: Animatable = { update: () => undefined }
+
+        clock.subscribe(subscriber)
+        expect([visibility.adds, visibility.removes]).toEqual([1, 0])
+
+        clock.unsubscribe(subscriber)
+        expect([visibility.adds, visibility.removes]).toEqual([1, 1])
+
+        clock.subscribe(subscriber)
+        clock.pause()
+        expect([visibility.adds, visibility.removes]).toEqual([2, 2])
+
+        clock.resume()
+        expect([visibility.adds, visibility.removes]).toEqual([3, 2])
+
+        clock.dispose()
+        expect([visibility.adds, visibility.removes]).toEqual([3, 3])
+    })
+
+    it('re-arms a pending request only after the stale-frame threshold', () => {
+        const driver = new FrameDriver()
+        const clock = createClock({
+            requestFrame: driver.requestFrame,
+            cancelFrame: driver.cancelFrame,
+            now: driver.now,
+        })
+
+        clock.subscribe({ update: () => undefined })
+        expect([driver.requests, driver.cancels, driver.pendingCount]).toEqual([
+            1, 0, 1,
+        ])
+
+        driver.advance(1000)
+        clock.subscribe({ update: () => undefined })
+        expect([driver.requests, driver.cancels, driver.pendingCount]).toEqual([
+            1, 0, 1,
+        ])
+
+        driver.advance(0.001)
+        clock.subscribe({ update: () => undefined })
+        expect([driver.requests, driver.cancels, driver.pendingCount]).toEqual([
+            2, 1, 1,
+        ])
+    })
+
+    it('rethrows a failure from onError asynchronously and keeps the loop alive', () => {
+        const queued: Array<() => void> = []
+        vi.spyOn(globalThis, 'queueMicrotask').mockImplementation((task) => {
+            queued.push(task)
+        })
+        const driver = new FrameDriver()
+        const reportBoom = new Error('report boom')
+        const clock = createClock({
+            requestFrame: driver.requestFrame,
+            cancelFrame: driver.cancelFrame,
+            now: driver.now,
+            onError: () => {
+                throw reportBoom
+            },
+        })
+        clock.subscribe({
+            update: () => {
+                throw new Error('subscriber boom')
+            },
+        })
+
+        driver.frame(16)
+
+        expect(queued).toHaveLength(1)
+        expect(() => queued[0]!()).toThrow(reportBoom)
+        expect(driver.pendingCount).toBe(1)
+        expect(clock.size).toBe(1)
+    })
+
+    it('read is a silent no-op when no frame source exists', () => {
+        vi.stubGlobal('window', undefined)
+        vi.stubGlobal('requestAnimationFrame', undefined)
+        const clock = createClock()
+        const read = vi.fn()
+
+        clock.read(read)
+
+        expect(read).not.toHaveBeenCalled()
+        expect(clock.inFrame).toBe(false)
+        expect(clock.size).toBe(0)
+    })
+
+    it('a bare AnimationClockInterface keeps its supplied first delta', () => {
+        const clock = new BareClock()
+        const timeline = new RafAniTimeline(
+            ani({ to: { x: 100 }, duration: 1, timing: timing.linear() }),
+            { clock }
+        )
+
+        void timeline.playFrom({ from: { x: 0 } }, 10_000)
+        clock.tick(0.25)
+
+        expect(timeline.value).toEqual({ x: 25 })
+    })
+})
