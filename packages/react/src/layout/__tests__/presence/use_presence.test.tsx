@@ -256,4 +256,109 @@ describe('usePresence seam', () => {
 
         await view.unmount()
     })
+
+    it('accepts a willEnter-only phase change once', async () => {
+        const handle = fakeHandle()
+        vi.spyOn(layout, 'createPresence').mockReturnValue(handle)
+        const value = (willEnter: boolean): PresenceContextValue =>
+            fakePresenceContext({
+                token: 4,
+                present: true,
+                willEnter,
+            })
+
+        function PhaseProbe() {
+            const presence = usePresence(motion)
+            return <div ref={presence.ref} />
+        }
+
+        function PhaseApp({ willEnter }: { willEnter: boolean }) {
+            return (
+                <PresenceContext.Provider value={value(willEnter)}>
+                    <PhaseProbe />
+                </PresenceContext.Provider>
+            )
+        }
+
+        const view = await mount(<PhaseApp willEnter={false} />)
+        expect(handle.enter).toHaveBeenCalledTimes(
+            // base 4d917f4
+            0
+        )
+
+        await view.rerender(<PhaseApp willEnter={true} />)
+        expect(handle.enter).toHaveBeenCalledTimes(
+            // base 4d917f4
+            1
+        )
+
+        await view.rerender(<PhaseApp willEnter={true} />)
+        expect(handle.enter).toHaveBeenCalledTimes(
+            // base 4d917f4
+            1
+        )
+
+        await view.unmount()
+    })
+
+    it('keeps initial style when a stale enter completion resolves after a newer phase', async () => {
+        const first = deferred<a.RunResult>()
+        const second = deferred<a.RunResult>()
+        const handle = fakeHandle()
+        handle.enter = vi
+            .fn()
+            .mockReturnValueOnce(first.promise)
+            .mockReturnValueOnce(second.promise)
+        vi.spyOn(layout, 'createPresence').mockReturnValue(handle)
+        const enteringMotion = {
+            initial: { opacity: 0 },
+            present: { opacity: 1 },
+        }
+        let style: ReturnType<typeof usePresence>['style']
+
+        function EnterProbe() {
+            const presence = usePresence(enteringMotion)
+            style = presence.style
+            return <div ref={presence.ref} />
+        }
+
+        function EnterApp({ token }: { token: number }) {
+            return (
+                <PresenceContext.Provider
+                    value={fakePresenceContext({
+                        token,
+                        present: true,
+                        willEnter: true,
+                    })}
+                >
+                    <EnterProbe />
+                </PresenceContext.Provider>
+            )
+        }
+
+        const view = await mount(<EnterApp token={0} />)
+        expect(style).toEqual(
+            // base 4d917f4
+            { opacity: 0 }
+        )
+
+        await view.rerender(<EnterApp token={1} />)
+        expect(handle.enter).toHaveBeenCalledTimes(
+            // base 4d917f4
+            2
+        )
+
+        await act(async () => {
+            first.resolve('ended')
+            await first.promise
+        })
+        expect(style).toEqual(
+            // base 4d917f4
+            { opacity: 0 }
+        )
+
+        second.resolve('ended')
+        await act(async () => second.promise)
+        await view.unmount()
+    })
 })

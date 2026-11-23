@@ -177,4 +177,28 @@ describe('usePresenceControl seam', () => {
         expect(clock.log).toEqual(['subscribe:1', 'unsubscribe:1'])
         expect(context.log).toEqual(['register:1', 'unregister:1'])
     })
+
+    it('safeToRemove disarms an armed watchdog before it can report again', async () => {
+        const clock = createLoggedManualClock()
+        const reports: Array<readonly [number, number]> = []
+        const context = fakePresenceContext({
+            token: 3,
+            present: false,
+            register: () => 9,
+            reportExit: (id, token) => reports.push([id, token]),
+        })
+        const view = await mount(
+            <App presence={context} clock={clock.manual.clock} maxExit={0.02} />
+        )
+
+        latestControl!.safeToRemove()
+        clock.manual.frames(3, 16)
+
+        expect(reports).toEqual(
+            // base 4d917f4
+            [[9, 3]]
+        )
+
+        await view.unmount()
+    })
 })
