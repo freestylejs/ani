@@ -95,7 +95,6 @@ import {
     translationExact,
 } from '../measure'
 import {
-    assertKeys,
     clampMotion,
     invalidNumber,
     invalidOptions,
@@ -106,7 +105,6 @@ import {
     resolveMotion,
     sameTrackOptions,
     validateLayoutOptions,
-    validateMotion,
     validateMotionLayers,
     validateReducedMotion,
 } from '../motion'
@@ -169,883 +167,82 @@ import type {
     LayoutDiagnosticCode,
     LayoutDriveHandle,
     LayoutDriveResult,
-    LayoutDriveState,
     LayoutDriveVector,
     LayoutGroup,
     LayoutGroupOptions,
     LayoutReport,
 } from '../types'
+import {
+    DEFAULT_MAX_NODES,
+    DEFAULT_MAX_PARTICIPANTS,
+    DEFAULT_RETAIN,
+    DEFAULT_THRESHOLD,
+    HOLD_ORIGIN_TOL,
+    IDENTITY_MATRIX,
+    IDENTITY_POSE,
+    MAX_SCALE,
+    MIN_SCALE,
+    MOVER_HEADROOM,
+    NO_ANCESTRY,
+    NO_FLAT,
+    NO_WANTED,
+    NO_WRITES,
+    ONE_FRAME_S,
+    UNOWNED_MAP,
+} from './constants'
+import type {
+    AttributeWrite,
+    Authored,
+    Capture,
+    Drive,
+    DriveFade,
+    DriveHold,
+    EngineState,
+    FrameNode,
+    Geometry,
+    Ghost,
+    Matrix,
+    Mutable,
+    Participant,
+    ParticipantTree,
+    Retained,
+    RetakeState,
+    Run,
+    StyleReader,
+    Timeline,
+    Write,
+} from './model'
+import { validateGroupOptions, validateWaapiOptions } from './options'
+import { microtask, noop } from './platform'
+import {
+    aboutNewOrigin,
+    collectGhosts,
+    currentFadeOpacity,
+    deleteRemoved,
+    epochLayers,
+    fadeEnded,
+    fadeLatched,
+    innerOf,
+    innerPose,
+    isIdentityMap,
+    isLiveHold,
+    keptGeometry,
+    ownLive,
+    rebased,
+    runs,
+    sameMatrix,
+    secondComponent,
+    timelineEnded,
+    timelinePose,
+    timelineRemaining,
+    translated,
+    writtenPose,
+} from './track_math'
 
-/** One ordinary frame, seconds: a continuation shorter than this re-plans under the full motion. */
-const ONE_FRAME_S = 1 / 60
-const DEFAULT_THRESHOLD = 1
-const DEFAULT_MAX_NODES = 300
-/** The share of `maxNodes` from which a flush's movers warn about headroom (§9.1). */
-const MOVER_HEADROOM = 0.8
 /** The owned declarations of a drive with no extra property. */
 const POSE_ONLY: readonly string[] = POSE_PROPERTIES
-const DEFAULT_MAX_PARTICIPANTS = 2000
-const DEFAULT_RETAIN = 1
-const MIN_SCALE = 1 / 50
-const MAX_SCALE = 50
-/** Why a node fails the support check (§4.2). */
-const UNOWNED_MAP = DEV
-    ? 'a map the engine does not own (a scaled, rotated or skewed ancestor that is not a participant, 3D, or CSS zoom)'
-    : 'unsupported'
-const IDENTITY_POSE: Pose = { tx: 0, ty: 0, sx: 1, sy: 1 }
-/** The origin channels' landing/settle tolerance, in px. */
-const HOLD_ORIGIN_TOL = 0.01
 /** The live scope that owns each registered element (§5.10 concurrency). */
 const elementScopes = new WeakMap<Element, object>()
-
-interface Authored {
-    readonly tx: number
-    readonly ty: number
-    readonly sx: number
-    readonly sy: number
-}
-
-/** A participant's frame of reference, frozen at a flush (§3.1). */
-interface Geometry {
-    /** Visual box at rest. */
-    readonly a: Box
-    /** `X = Q(L)` in the local frame. */
-    readonly box: Box
-    /** Transform origin, local frame. */
-    readonly ox: number
-    readonly oy: number
-    /** Inner map `Q`, local frame. */
-    readonly inner: Map2
-    /** View-space map at rest: the parent's rest map ∘ `Q` (`a = rest(L)`). */
-    readonly rest: Map2
-    /** Origin as fractions of the CSS box. */
-    readonly fx: number
-    readonly fy: number
-    readonly authored: Authored
-    /** Corner radii at A in px (x/y per corner), when `radius: true`. */
-    readonly radius: readonly number[] | null
-    /** Authored radius lengths whose percentages resolve against this flush's CSS box. */
-    readonly radiusSource: readonly Len[] | null
-    /** The presence part of the computed `transform` at this flush. */
-    readonly matrix: Measured['matrix']
-    readonly unsupported: string | null
-}
-
-interface DriveFade {
-    readonly role: 'lead' | 'follower'
-    /** This layer's opacity at the start (§5.6). */
-    readonly from: number
-    elapsed: number
-    /** Its time origin (§4.5), taken from its pair's track, independent of it afterwards. */
-    origin: TimeOrigin
-    /** The lead track's law (§5.8). */
-    readonly law: TrackLaw
-    /**
-     * A follower's fade endpoint has been applied (opacity 0, presence
-     * released): it keeps drawing at the lead's track until that track ends,
-     * then stays invisible at the lead's A until presence unmounts it (§5.8,
-     * §9.4). The lead layer clears its fade instead.
-     */
-    finished?: boolean
-}
-
-/**
- * The frame a kept pose timeline was drawn in (§5.7 path 1, §4.4): the nodes
- * its pose depends on, as they stood at the flush that kept it, each with its
- * own clock. It is solved for poses only and writes nothing.
- */
-interface Ghost {
-    /** Parents first; `elapsed` and `posed` are filled in when solved. */
-    readonly nodes: readonly SolveNode[]
-    /** Per node, the pose timeline it was itself drawn with, if any. */
-    readonly timelines: readonly (Timeline | null)[]
-    readonly elapsed: number[]
-    readonly origins: TimeOrigin[]
-    /** The poses solved at `tick`. */
-    solved: {
-        readonly tick: number
-        readonly pose: (i: number) => MovingMap
-    } | null
-}
-
-/**
- * A kept pose timeline: the node's own pose as a function of time, with its
- * rate, read from the ghost of the frame it was drawn in (§5.7 path 1).
- */
-interface Timeline {
-    readonly ghost: Ghost
-    readonly at: number
-    /** The node's origin in the ghost's frame: the pose is about it. */
-    readonly ox: number
-    readonly oy: number
-    /** The ghost nodes its pose depends on: itself, its ancestors, their leads. */
-    readonly deps: readonly number[]
-    /** `finish()`: the pose is identity. */
-    done: boolean
-}
-
-interface Drive {
-    kind: 'track' | 'static' | 'follow' | 'held'
-    track: Track | null
-    /**
-     * Kept by §5.7 path 1 or §4.4 under a participant ancestor: the pose
-     * timeline it writes, in place of `track` (which keeps its targets).
-     */
-    timeline: Timeline | null
-    /** The A its track runs to. */
-    target: Box | null
-    elapsed: number
-    /** Its track's time origin (§4.5). */
-    origin: TimeOrigin
-    fade: DriveFade | null
-    /** A follower held after its lead left: the last drawn box, view space. */
-    frozen: { readonly box: Box; readonly velocity: BoxVelocity } | null
-    /** On-screen radii mixed across a shared handoff (§5.7). */
-    radiusBlend: Pick<RadiusBlend, 'from' | 'to'> | null
-    lead: Participant | null
-    readonly saved: Saved
-    readonly authored: Authored
-    /** Authored corner-radius lengths frozen while layout owns their declarations. */
-    radius: readonly Len[] | null
-    /** The reduced-motion mode its track was planned under. */
-    mode: string
-    run: Run | null
-    release: (() => void) | null
-    /** Last written value per owned property. */
-    readonly written: Map<string, string>
-    /** The authored `inert` attribute it owns (§6), or `null`. */
-    inert: SavedInert | null
-}
-
-interface Participant {
-    readonly element: HTMLElement
-    options: LayoutOptions
-    readonly order: number
-    changed: boolean
-    /** `layoutKey` changed since the previous flush (§4.7). */
-    keyChanged: boolean
-    /** `layoutDependency` at the previous flush, when given. */
-    dependency: { readonly value: unknown } | null
-    /** Visual box at rest at the previous flush. */
-    lastBox: Box | null
-    drive: Drive | null
-    /** A live direct-manipulation hold on this element (§5.10). */
-    hold: DriveHold | null
-    /** The held ancestor whose inherited displacement this participant rides (§5.10). */
-    ride: DriveHold | null
-    /** Geometry from the last flush that measured it. */
-    geometry: Geometry | null
-    /** Nearest participant ancestor at the last flush. */
-    parent: Participant | null
-    removed: boolean
-    /** Resolved motion for a reduced-motion mode, until its options change. */
-    motion: { readonly mode: string; readonly value: Motion } | null
-    /** Every shadow root containing it, innermost first (§4.6, §8). */
-    roots: ShadowRoot[]
-    /** The tree pass that last computed its depth (one pass, no maps). */
-    treePass: number
-    treeDepth: number
-    treeParent: Participant | null
-    treeFlat: HTMLElement | null
-    /** Its index in the current frame, or -1 when it has no drive. */
-    frameIndex: number
-    /** Reusable frame node for this participant (one allocation per drive). */
-    frameNode: FrameNode | null
-    /** Reused plan input (one allocation per participant). */
-    planNode: Mutable<PlanNode> | null
-}
-
-/**
- * One drive hold (§5.10). It is an orthogonal field on the node, not a new
- * motion kind: the drive keeps owning `translate`/`scale`; the hold replaces
- * the held node's origin channels while its size channels keep their track.
- */
-interface DriveHold {
-    handle: LayoutDriveHandle
-    readonly owner: Participant
-    state: LayoutDriveState
-    /** How the hold ended: `release()`/`cancel()` return its completion (§5.10). */
-    readonly outcome: DriveOutcome
-    /** H = take point + offset, view-space CSS px (§5.10). */
-    hx: number
-    hy: number
-    /** The take point, view-space CSS px. */
-    readonly takeX: number
-    readonly takeY: number
-    /** The drawn origin velocity at take (px/s), also `handle.velocity`. */
-    readonly velocity: LayoutDriveVector
-    /** The last measured screen shift (scroll, sticky, toolbars) for the held read. */
-    shiftX: number
-    shiftY: number
-    /** The last solved drawn box, view space (the frame the shift is measured against). */
-    lastDrawn: Box | null
-    /**
-     * The drawn box of the last clock frame (§4.5: the presented state of a
-     * painted hold), or the presented box at take. A write outside a frame (a
-     * flush, a take) is not painted, so it moves `lastDrawn` but not this.
-     */
-    paintedBox: Box | null
-    /** The element's layout offset at the last geometry read. */
-    layoutLeft: number
-    layoutTop: number
-    /** The held node's size channel: its continuation or a constant size (§5.10). */
-    readonly size: HeldSize
-    /** The release origin path; its size channels are unused (the size continuation is). */
-    releaseTrack: Track | null
-    /** The release origin's own clock, independent of the drive and the size. */
-    releaseElapsed: number
-    releaseOrigin: TimeOrigin
-    /**
-     * A clock frame has drawn the release origin path. Until one has, its
-     * start box and incoming velocity are the landing's presented state: a
-     * pose written without a frame was never on screen (§4.5, §5.10; 5.A R8).
-     */
-    releaseDrawn: boolean
-    /**
-     * A `layoutKey` restore in an ancestor moved the presented boxes outside
-     * a frame: the next held read takes no camera shift from it (§5.10; 5.A R6).
-     */
-    keyRebase: boolean
-    /**
-     * The presented state is a painted frame: a clock frame drew the hold, or
-     * it was taken from a node presented moving. A release continues that
-     * frame's time (§4.5, §5.10).
-     */
-    painted: boolean
-    /** The A the release origin is aimed at (may move on a flush). */
-    releaseTarget: Box | null
-    /** The reduced-motion mode the release origin was planned under. */
-    releaseMode: string
-    /** `h` at the last flush, to re-express residual tracks in a new view space. */
-    lastHX: number
-    lastHY: number
-    /** Every descendant participant riding this hold's h. */
-    readonly rides: Set<Participant>
-    /** Why a held read failed, when it did: a diagnostic, then invalidation. */
-    invalidReason: 'unsupported' | null
-    /** Reused per-frame override object (one allocation per hold). */
-    override: { box: Mutable<Box>; velocity: Mutable<Box> } | null
-}
-
-/** A released/cancelled landing caught again by `take` (P4-C1). */
-interface RetakeState {
-    readonly takeX: number
-    readonly takeY: number
-    readonly velocity: LayoutDriveVector
-    /** The caught hold's size channel, handed to the new hold. */
-    readonly size: HeldSize
-    /** The caught hold's presented state is a painted frame. */
-    readonly painted: boolean
-    readonly drawn: ReadonlyMap<Participant, Box>
-    readonly rates: ReadonlyMap<Participant, BoxVelocity>
-    readonly tracked: ReadonlySet<Participant>
-    /**
-     * The pending time origin of each tracked residual no frame has drawn
-     * since it was planned from rest, taken before the landing settles
-     * (§4.5 l.491; 5.A R12).
-     */
-    readonly restOrigins: ReadonlyMap<Participant, number>
-}
-
-/** A hold whose direct manipulation or landing is still live (§5.10). */
-/** A track that has written nothing yet (development checks). */
-const NO_WRITES: ReadonlyMap<string, string> = new Map()
-
-function isLiveHold(hold: DriveHold | null | undefined): hold is DriveHold {
-    return (
-        hold !== null &&
-        hold !== undefined &&
-        (hold.state === 'held' ||
-            hold.state === 'released' ||
-            hold.state === 'cancelled')
-    )
-}
-
-interface Run {
-    readonly id: number
-    /** Nodes still animating in the run. */
-    readonly nodes: Set<Participant>
-    /** Every node that ever joined it (for a failed report). */
-    readonly all: Set<Participant>
-    readonly snapped: LayoutReport['snapped']
-    readonly resolve: (report: LayoutReport) => void
-    done: boolean
-    resolved: boolean
-    /** A terminal status waiting for the transaction's commit. */
-    pending: {
-        readonly status: LayoutStatus
-        readonly snapped: LayoutReport['snapped']
-    } | null
-}
-
-/** The engine's own state at an instant: what its last writes describe (§4.1). */
-interface EngineState {
-    /** Per frame node, the pose the engine last wrote (identity where it wrote none). */
-    readonly poses: Map<Participant, Pose>
-    /** Per frame node, its analytic drawn-box velocity. */
-    readonly rates: Map<Participant, BoxVelocity>
-    /** Per frame node, the time derivative of the pose it last wrote. */
-    readonly poseRates: Map<Participant, Pose>
-    /** Nodes whose own track is moving (running, past its delay). */
-    readonly moving: Set<Participant>
-}
-
-/** One capture (§4.1): what was presented at `t_k`, read in one batch. */
-interface Capture {
-    /** The task stamp: reused while true, re-read in a later task. */
-    live: boolean
-    /** A rendering opportunity passed (or it began in a frame): it supplies no B. */
-    aged: boolean
-    /** Connected participants exceeded `maxParticipants`: it holds no reads (§9.1). */
-    readonly capped: boolean
-    /** Releases the frame marker, if it has not fired. */
-    disarm: () => void
-    /** B per connected participant: the raw rect, nothing divided out. */
-    readonly rects: Map<Participant, Box>
-    /** Registration order at capture; later mounts are in `added`. */
-    readonly registeredThrough: number
-    /** Participants registered after capture that were given a B by captureAdded. */
-    readonly added: Set<Participant>
-    /** Participants that failed the support check, with their subtrees. */
-    readonly unsupported: Map<Participant, string>
-    /** Shared `radius` participants' on-screen corner radii at B. */
-    readonly radius: Map<Participant, readonly number[]>
-    /** The engine's state at `t_k`. */
-    readonly engine: EngineState
-    /**
-     * The inputs of a support pass that found no failure: the same participant
-     * order, parents, rect sizes, layout sizes and poses. A flush that finds
-     * every one byte-identical reuses the pass instead of recomputing it; any
-     * change (or a capture that found a failure) runs the check again.
-     */
-    support: {
-        readonly list: readonly Participant[]
-        /** `list`'s positions, to tell whether a participant is in the pass. */
-        readonly index: ReadonlyMap<Participant, number>
-        readonly parents: readonly number[]
-        readonly rects: readonly Box[]
-        readonly offsets: readonly (readonly [number, number])[]
-        readonly poses: readonly Pose[]
-        /** The pass made no computed-style read (no verification, no exact size). */
-        readonly readFree: boolean
-    } | null
-    /** Per participant, the actively scrolling containers it was inside (§5.8). */
-    readonly scrolling: ReadonlyMap<Participant, readonly EventTarget[]>
-    /** Per connected participant, its flat parent at capture (§5.8 reparents). */
-    readonly flat: ReadonlyMap<Participant, HTMLElement | null>
-    /** The participant-tree pass this capture walked, for the flush to reuse. */
-    readonly tree: ParticipantTree | null
-}
-
-type Matrix = Geometry['matrix']
-type Mutable<T> = { -readonly [K in keyof T]: T[K] }
-const IDENTITY_MATRIX: Matrix = { a: 1, d: 1, e: 0, f: 0 }
-
-/**
- * One check's computed styles (`styleReader`): `has` is true once read, and
- * `transform` classifies a node's computed transforms once per check.
- */
-type StyleReader = ((i: number) => CSSStyleDeclaration) & {
-    readonly has: (i: number) => boolean
-    readonly transform: (i: number) => ReturnType<typeof readTransform>
-}
-
-interface FrameNode {
-    readonly p: Participant
-    parent: number
-    geometry: Geometry
-    /**
-     * The presence matrices of its participant ancestors at the flush that
-     * planned `geometry`: its track lives in that flush's visual space, so a
-     * layer changed since then draws over it (§3.1, §11).
-     */
-    ancestry: ReadonlyMap<Participant, Matrix>
-    /** Reused per-node solve input/output objects (one allocation per drive). */
-    solveNode: SolveNode | null
-    solved: Solved | null
-}
-
-/** One participant-tree pass (§4.6): the list, its parents and flat parents. */
-interface ParticipantTree {
-    readonly list: Participant[]
-    readonly parents: number[]
-    readonly index: Map<Participant, number>
-    /** Each participant's flat parent, by its index in `list`. */
-    readonly flat: (HTMLElement | null)[]
-    readonly tree: FlatTree
-}
-
-const NO_ANCESTRY: ReadonlyMap<Participant, Matrix> = new Map()
-const NO_FLAT: ReadonlyMap<Participant, HTMLElement | null> = new Map()
-
-/** Deletes the participants that left from a participant-keyed scratch. */
-function deleteRemoved(
-    keyed: Map<Participant, unknown> | Set<Participant>
-): void {
-    for (const p of keyed.keys()) if (p.removed) keyed.delete(p)
-}
-const NO_WANTED: readonly boolean[] = []
-
-function sameMatrix(a: Matrix, b: Matrix): boolean {
-    return a.a === b.a && a.d === b.d && a.e === b.e && a.f === b.f
-}
-
-function isIdentityMap(m: Map2): boolean {
-    return (
-        m === IDENTITY_MAP ||
-        (m.x.k === 1 && m.x.b === 0 && m.y.k === 1 && m.y.b === 0)
-    )
-}
-
-/** The inner map `Q` (§3.2) as a pose: authored translate/scale with a presence matrix. */
-function innerPose(au: Authored, m: Matrix): Pose {
-    return {
-        tx: au.tx + au.sx * m.e,
-        ty: au.ty + au.sy * m.f,
-        sx: au.sx * m.a,
-        sy: au.sy * m.d,
-    }
-}
-
-/** The inner map `Q` (§3.2) about the origin. */
-function innerOf(au: Authored, m: Matrix, ox: number, oy: number): Map2 {
-    return aboutOrigin(innerPose(au, m), ox, oy)
-}
-
-/**
- * A kept track re-expressed by `δ` (§5.7 path 2): its B and A origin
- * channels move, its shape, timing, seeds, size channels and anchor offset
- * (relative to the parent's anchor point) stay.
- */
-function translated(track: Track, dx: number, dy: number): Track {
-    const [bx, by, bw, bh] = track.b
-    const [ax, ay, aw, ah] = track.a
-    return {
-        ...track,
-        b: [bx + dx, by + dy, bw, bh],
-        a: [ax + dx, ay + dy, aw, ah],
-    }
-}
-
-/**
- * A kept top-level track in a new flush's geometry (§5.7): the same pose
- * timeline about the new origin, so every pose it writes is the one it would
- * have written, and it lands on the new A.
- *
- * With the pose `x ↦ o + t + s·(x − o)` and `q` the box's point at the track's
- * fractions, a channel is `c = o + t + s·(q − o)` and a size `c_w = s·w`. In
- * the new geometry `c′ = c + Δo + c_w·Δ(q − o)/w` and `c′_w = c_w·w′/w`: a
- * linear map of the channels, which every law carries exactly (its path is
- * linear in the endpoints and the seed).
- */
-function rebased(track: Track, was: Geometry, now: Geometry): Track {
-    const axis = (
-        o: number,
-        q: number,
-        w: number,
-        o2: number,
-        q2: number,
-        w2: number
-    ) => {
-        if (!(w > 0)) return { shift: o2 - o, mix: 0, scale: 1 }
-        return { shift: o2 - o, mix: (q2 - o2 - (q - o)) / w, scale: w2 / w }
-    }
-    const fx = track.fx
-    const fy = track.fy
-    const x = axis(
-        was.ox,
-        was.box.x + fx * was.box.w,
-        was.box.w,
-        now.ox,
-        now.box.x + fx * now.box.w,
-        now.box.w
-    )
-    const y = axis(
-        was.oy,
-        was.box.y + fy * was.box.h,
-        was.box.h,
-        now.oy,
-        now.box.y + fy * now.box.h,
-        now.box.h
-    )
-    const map = (c: Track['b'], shift: number): Track['b'] => [
-        c[0] + x.shift * shift + x.mix * c[2],
-        c[1] + y.shift * shift + y.mix * c[3],
-        c[2] * x.scale,
-        c[3] * y.scale,
-    ]
-    return {
-        ...track,
-        b: map(track.b, 1),
-        a: map(track.a, 1),
-        // the seed is the law's velocity term: no constant part
-        seed: map(track.seed, 0),
-    }
-}
-
-/**
- * A pose map about the origin `from` re-expressed about `to`: the same
- * translate and scale (`x ↦ o + t + s·(x − o)`), with its rate.
- */
-function aboutNewOrigin(m: MovingMap, dx: number, dy: number): MovingMap {
-    return {
-        map: {
-            x: { k: m.map.x.k, b: m.map.x.b + dx * (1 - m.map.x.k) },
-            y: { k: m.map.y.k, b: m.map.y.b + dy * (1 - m.map.y.k) },
-        },
-        rate: {
-            x: { k: m.rate.x.k, b: m.rate.x.b - dx * m.rate.x.k },
-            y: { k: m.rate.y.k, b: m.rate.y.b - dy * m.rate.y.k },
-        },
-    }
-}
-
-/** The ghosts a timeline's pose is read from, its own and the ones they need. */
-function collectGhosts(timeline: Timeline, into: Set<Ghost>): void {
-    if (into.has(timeline.ghost)) return
-    into.add(timeline.ghost)
-    for (const t of timeline.ghost.timelines) if (t) collectGhosts(t, into)
-}
-
-/** The pose timeline has reached identity: every node it depends on is at rest. */
-function timelineEnded(timeline: Timeline): boolean {
-    if (timeline.done) return true
-    const ghost = timeline.ghost
-    return timeline.deps.every((j) => {
-        const own = ghost.timelines[j]
-        if (own) return timelineEnded(own)
-        const track = ghost.nodes[j]!.track
-        return track === null || trackEnded(track, ghost.elapsed[j]!)
-    })
-}
-
-/** Seconds until every track a kept timeline depends on has ended (5.A R7). */
-function timelineRemaining(timeline: Timeline): number {
-    if (timeline.done) return 0
-    const ghost = timeline.ghost
-    let left = 0
-    for (const j of timeline.deps) {
-        const own = ghost.timelines[j]
-        const track = ghost.nodes[j]!.track
-        const rest = own
-            ? timelineRemaining(own)
-            : track === null
-              ? 0
-              : trackEndTime(track) - ghost.elapsed[j]!
-        if (rest > left) left = rest
-    }
-    return left
-}
-
-/** The pose a timeline writes at `tick`, about the node's origin `(ox, oy)` now. */
-function timelinePose(
-    timeline: Timeline,
-    tick: number,
-    ox: number,
-    oy: number
-): MovingMap {
-    if (timelineEnded(timeline)) return STILL_IDENTITY
-    const ghost = timeline.ghost
-    if (ghost.solved?.tick !== tick) {
-        const nodes = ghost.nodes.map((node, j) => {
-            const own = ghost.timelines[j]
-            return {
-                ...node,
-                elapsed: ghost.elapsed[j]!,
-                track: own ? null : node.track,
-                posed: own ? timelinePose(own, tick, node.ox, node.oy) : null,
-            }
-        })
-        ghost.solved = { tick, pose: poseMotion(nodes) }
-    }
-    return aboutNewOrigin(
-        ghost.solved.pose(timeline.at),
-        ox - timeline.ox,
-        oy - timeline.oy
-    )
-}
-
-/**
- * A participant keeps itself and its subtree from settling (§4.5): its own
- * track or fade runs, or a hold is live on it or under it.
- */
-function ownLive(p: Participant): boolean {
-    const d = p.drive
-    if (d !== null && d.kind !== 'held') {
-        if (runs(d)) return true
-        if (d.fade !== null && !fadeEnded(d.fade)) return true
-    }
-    return isLiveHold(p.hold) || isLiveHold(p.ride)
-}
-
-/**
- * A follower whose opacity timeline ended keeps drawing at the lead's track
- * until that track ends; its subtree must not settle into the follower's
- * frozen map before presence unmounts it (§5.8).
- */
-function fadeLatched(p: Participant): boolean {
-    const d = p.drive
-    return (
-        d !== null &&
-        d.kind !== 'held' &&
-        d.fade !== null &&
-        d.fade.role === 'follower' &&
-        fadeEnded(d.fade)
-    )
-}
-
-/** A drive whose own motion still runs: a track before its end, or a timeline. */
-function runs(d: Drive | null): boolean {
-    if (d?.kind !== 'track') return false
-    if (d.timeline) return !timelineEnded(d.timeline)
-    return d.track !== null && !trackEnded(d.track, d.elapsed)
-}
-
-/**
- * The second space-separated component of a declaration layout wrote, as
- * `split(' ')[1]` parses it, without the array; `undefined` when there is
- * none.
- */
-function secondComponent(value: string): number | undefined {
-    const space = value.indexOf(' ')
-    if (space < 0) return undefined
-    const next = value.indexOf(' ', space + 1)
-    return Number.parseFloat(
-        next < 0 ? value.slice(space + 1) : value.slice(space + 1, next)
-    )
-}
-
-/** The pose last written to a node: its own declarations, read back exactly. */
-function writtenPose(d: Drive | null): Pose {
-    if (!d) return IDENTITY_POSE
-    // what is applied: a declaration the author took back (adoptAuthored)
-    // contributes nothing of layout's, the other one still does
-    const translate = d.written.get('translate')
-    const scale = d.written.get('scale')
-    if (translate === undefined && scale === undefined) return IDENTITY_POSE
-    const au = d.authored
-    let px = 1
-    let py = 1
-    if (scale !== undefined) {
-        const sx = Number.parseFloat(scale)
-        const sy = secondComponent(scale)
-        px = sx / au.sx
-        py = (sy ?? sx) / au.sy
-    }
-    if (translate === undefined) return { tx: 0, ty: 0, sx: px, sy: py }
-    const tx = Number.parseFloat(translate)
-    const ty = secondComponent(translate)
-    return {
-        tx: tx - px * au.tx,
-        ty: (ty ?? 0) - py * au.ty,
-        sx: px,
-        sy: py,
-    }
-}
-
-/**
- * Per frame node, its ancestors (root first) whose presence matrix at the
- * flush that planned it differs from the one frozen with their own geometry
- * (§3.1), or `null` when there are none.
- */
-function epochLayers(at: readonly FrameNode[]): (Layer[] | null)[] {
-    return at.map((node) => {
-        let layers: Layer[] | null = null
-        for (let k = node.parent; k >= 0; k = at[k]!.parent) {
-            const g = at[k]!.geometry
-            const m = node.ancestry.get(at[k]!.p) ?? IDENTITY_MATRIX
-            if (sameMatrix(m, g.matrix)) continue
-            layers ??= []
-            layers.unshift({
-                at: k,
-                map: compose(
-                    invert(g.inner),
-                    innerOf(g.authored, m, g.ox, g.oy)
-                ),
-            })
-        }
-        return layers
-    })
-}
-
-/**
- * A kept track's geometry at a new flush: the CSS box and origin as they are
- * now, under the presence matrix frozen with the track (§3.1, §5.5), at rest
- * on `a`, its A in that space.
- */
-function keptGeometry(was: Geometry, now: Geometry, a: Box): Geometry {
-    const css = mapBox(invert(now.inner), now.box)
-    const inner = innerOf(now.authored, was.matrix, now.ox, now.oy)
-    return { ...now, a, box: mapBox(inner, css), inner, matrix: was.matrix }
-}
-
-/** A removed lead's last presented state, in view space as measured (§5.8). */
-interface Retained {
-    readonly box: Box
-    readonly velocity: BoxVelocity | null
-    /** The removed lead's on-screen radii, when it owned radius. */
-    readonly radius: readonly number[] | null
-    /** The actively scrolling containers it was inside when its box was measured (§5.8). */
-    readonly scrolling: readonly EventTarget[]
-    readonly until: number
-}
-
-interface Write {
-    element: HTMLElement
-    property: string
-    /** `''` removes the declaration. */
-    value: string
-    priority: string
-}
-
-/** An attribute write queued with the commit phase (§9.2, §6). */
-interface AttributeWrite {
-    readonly element: HTMLElement
-    readonly name: string
-    /** `null` removes the attribute. */
-    readonly value: string | null
-}
-
-const GROUP_KEYS = [
-    'clock',
-    'motion',
-    'reducedMotion',
-    'threshold',
-    'maxNodes',
-    'maxParticipants',
-    'retain',
-    'onSnap',
-    'engine',
-] as const
-
-function validateGroupOptions(options: unknown): void {
-    if (options === undefined) return
-    if (typeof options !== 'object' || options === null) {
-        throw invalidOptions(
-            'type',
-            DEV
-                ? `layout group options must be an object, received ${String(options)}.`
-                : ''
-        )
-    }
-    const value = options as Record<string, unknown>
-    assertKeys(value, GROUP_KEYS, 'layout group options')
-    const clock = value.clock as Partial<Clock> | undefined
-    if (
-        clock !== undefined &&
-        (typeof clock !== 'object' ||
-            clock === null ||
-            typeof clock.subscribe !== 'function' ||
-            typeof clock.unsubscribe !== 'function')
-    ) {
-        throw invalidOptions('type', DEV ? 'clock must be an Ani clock.' : '')
-    }
-    validateMotion(value.motion)
-    validateMotionLayers([value.motion as LayoutMotion | undefined])
-    if (
-        value.engine === 'waapi' &&
-        resolveMotion([value.motion as LayoutMotion | undefined]).kind ===
-            'spring'
-    ) {
-        throw invalidOptions(
-            'type',
-            DEV
-                ? "the 'waapi' engine realizes timing curves only; a spring motion needs the 'raf' engine."
-                : ''
-        )
-    }
-    validateReducedMotion(value.reducedMotion)
-    const threshold = value.threshold
-    if (
-        threshold !== undefined &&
-        (typeof threshold !== 'number' ||
-            !Number.isFinite(threshold) ||
-            threshold < 0)
-    ) {
-        throw invalidNumber(
-            DEV
-                ? `threshold must be a finite number of px >= 0, received ${String(threshold)}.`
-                : '',
-            threshold
-        )
-    }
-    const maxNodes = value.maxNodes
-    if (
-        maxNodes !== undefined &&
-        (typeof maxNodes !== 'number' ||
-            !Number.isInteger(maxNodes) ||
-            maxNodes < 0)
-    ) {
-        throw invalidNumber(
-            DEV
-                ? `maxNodes must be an integer >= 0, received ${String(maxNodes)}.`
-                : '',
-            maxNodes
-        )
-    }
-    const maxParticipants = value.maxParticipants
-    if (
-        maxParticipants !== undefined &&
-        (typeof maxParticipants !== 'number' ||
-            !Number.isInteger(maxParticipants) ||
-            maxParticipants < 0)
-    ) {
-        throw invalidNumber(
-            DEV
-                ? `maxParticipants must be an integer >= 0, received ${String(maxParticipants)}.`
-                : '',
-            maxParticipants
-        )
-    }
-    const retain = value.retain
-    if (
-        retain !== undefined &&
-        (typeof retain !== 'number' || Number.isNaN(retain) || retain < 0)
-    ) {
-        throw invalidNumber(
-            DEV
-                ? `retain must be a number of seconds >= 0, received ${String(retain)}.`
-                : '',
-            retain
-        )
-    }
-    if (value.onSnap !== undefined && typeof value.onSnap !== 'function') {
-        throw invalidOptions('type', DEV ? 'onSnap must be a function.' : '')
-    }
-    const engine = value.engine
-    if (engine !== undefined && engine !== 'raf' && engine !== 'waapi') {
-        throw invalidOptions(
-            'type',
-            DEV
-                ? `engine must be 'raf' or 'waapi', received ${String(engine)}.`
-                : ''
-        )
-    }
-}
-
-/**
- * The WAAPI engine animates top-level `'position'` participants only (§10);
- * anything else throws when it is registered, never degrades.
- */
-function validateWaapiOptions(
-    options: LayoutOptions | undefined,
-    group: LayoutMotion | undefined
-): void {
-    const reject = (what: string) =>
-        invalidOptions(
-            'type',
-            DEV
-                ? `the 'waapi' engine animates layout: 'position' participants only; ${what} needs the 'raf' engine.`
-                : ''
-        )
-    if (options?.layout !== 'position')
-        throw reject(`layout: ${JSON.stringify(options?.layout ?? true)}`)
-    if (options.layoutAnchor !== undefined) throw reject('layoutAnchor')
-    if (options.layoutId !== undefined) throw reject('layoutId')
-    if (options.radius) throw reject('radius')
-    if (resolveMotion([group, options.motion]).kind === 'spring')
-        throw reject('a spring motion')
-}
 
 function format(n: number): string {
     // avoid exponent notation, which CSS lengths do not accept
@@ -1056,31 +253,8 @@ function format(n: number): string {
     return String(Number(n.toFixed(6)))
 }
 
-function fadeEnded(fade: DriveFade): boolean {
-    return fade.elapsed >= fade.law.duration
-}
-
-/** Current opacity of a running fade layer, sampled for reversal continuity. */
-function currentFadeOpacity(fade: DriveFade): number {
-    return fadeOpacity({
-        role: fade.role,
-        from: fade.from,
-        elapsed: Math.max(0, fade.elapsed),
-        law: fade.law,
-    })
-}
-
-function noop(): void {
-    // a removal after dispose has nothing to undo
-}
-
 function now(): number {
     return typeof performance === 'undefined' ? Date.now() : performance.now()
-}
-
-function microtask(fn: () => void): void {
-    if (typeof queueMicrotask === 'function') queueMicrotask(fn)
-    else void Promise.resolve().then(fn)
 }
 
 export function createLayoutGroup(

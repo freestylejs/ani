@@ -35,12 +35,12 @@ const curve = JSON.parse(read('./curve.json')) as {
     readonly rows: CurveRow[]
 }
 
-/** The engine's own default (packages/layout/src/scope/layout_group.ts). */
+/** The engine's own default (packages/layout/src/scope/constants.ts). */
 function engineDefault(name: string): number {
-    const match = read('../../packages/layout/src/scope/layout_group.ts').match(
+    const match = read('../../packages/layout/src/scope/constants.ts').match(
         new RegExp(`const ${name} = (\\d+)`)
     )
-    assert.ok(match, `${name} not found in scope/layout_group.ts`)
+    assert.ok(match, `${name} not found in scope/constants.ts`)
     return Number(match[1])
 }
 
