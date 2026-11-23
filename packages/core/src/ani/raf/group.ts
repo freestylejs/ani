@@ -1,13 +1,11 @@
 import type { AniGroup, Groupable, RunResult } from '~/ani/core'
 import {
-    normalizeRepeatCount,
     prefersReducedMotion,
     type ReducedMotionPolicy,
     resolveReducedMotionPolicy,
     TimelineBase,
 } from '~/ani/core'
-import { compilePlan, PlanRuntime } from '~/ani/core/plan_runtime'
-import { resolveGroup } from '~/ani/core/resolver'
+import { compilePlan } from '~/ani/core/plan_runtime'
 import { createAniError } from '~/error'
 import { numericError } from '~/error/numeric'
 import {
@@ -18,7 +16,6 @@ import {
 import type { AnimationNode } from '~/nodes'
 import {
     createStyleSheet,
-    createValueStylePlan,
     type Resolver,
     type ValueStylePlan,
 } from '~/style/create_sheet'
@@ -28,8 +25,21 @@ import {
     type StyleWriter,
 } from '~/style/writer'
 import { END_TOLERANCE } from '~/utils/time'
+import {
+    assertGroupPlayConfig,
+    checkGroupOffset,
+    finishGroupPreparation,
+    groupDuration,
+    NO_SEED,
+    type Prepared,
+    prepareGroupPrelude,
+    type Run,
+    resolveGroupCount,
+    resolveGroupVelocitySeed,
+    type SeedInfo,
+} from './group_prepare'
 import { warnDisposed } from './guards'
-import { motionSpeed, scaleVelocitySeed, shouldJump } from './motion_policy'
+import { motionSpeed, shouldJump } from './motion_policy'
 import {
     addNotifier,
     clearNotifier,
@@ -41,7 +51,6 @@ import {
 import { RunTracker } from './run'
 import { isFiniteNumber, reportAsync } from './shared'
 import type { TimelineStatus } from './timeline'
-import { readVelocitySeed } from './velocity_seed'
 
 declare const __ANI_DEV__: boolean
 
@@ -181,170 +190,9 @@ interface Binding {
     readonly writer: StyleWriter | null
 }
 
-interface SheetCache {
-    readonly sheets: Array<Sheet | undefined>
-    // `rev` of the runtime a sheet was built from
-    readonly stamps: Int32Array
-}
-
-interface SeedInfo {
-    readonly seed: number[] | null
-    readonly key: string
-}
-
-const NO_SEED: SeedInfo = { seed: null, key: '' }
-
-/**
- * One run: the distinct `PlanRuntime`s and the targets that share them.
- * Targets of one runtime are listed in index order in `members`.
- */
-interface Run {
-    readonly count: number
-    readonly keys: readonly string[] | null
-    readonly laneCount: number
-    readonly planDuration: number
-    /** One run, offsets included. */
-    readonly duration: number
-    readonly runtimes: readonly PlanRuntime[]
-    readonly offsets: Float64Array
-    readonly runtimeOf: Int32Array
-    readonly members: Int32Array
-    readonly memberStart: Int32Array
-    readonly done: Uint8Array
-    /** Frame delta of the last evaluation of each runtime (0: none). */
-    readonly lastDt: Float64Array
-    /** Bumped whenever a runtime is evaluated. */
-    readonly rev: Int32Array
-    readonly snapshots: Array<Readonly<Groupable> | null>
-    readonly caches: Map<StyleResolver | undefined, SheetCache>
-    /** Declarations of a record run; no style object is built for plain binds. */
-    readonly valuePlan: ValueStylePlan | null
-    /** Formatted transform declaration per runtime, shared by its targets. */
-    readonly transforms: string[]
-    readonly scratch: Record<string, number>
-    /** Runtimes that changed since the last notification. */
-    readonly changed: number[]
-    readonly dirty: Uint8Array
-    doneCount: number
-}
-
-interface Prepared {
-    readonly run: Run
-    readonly delay: number
-    readonly repeat: number
-    readonly speed: number
-}
-
 /** Largest array index: `bindAt` keeps its writer at that position of a sparse array. */
 const MAX_INDEX = 2 ** 32 - 2
 const NO_WRITERS: readonly StyleWriter[] = []
-
-function checkOffset(offset: unknown, index: number): number {
-    if (!isFiniteNumber(offset) || offset < 0) {
-        throw numericError(
-            'ANI_INVALID_CONFIG',
-            __ANI_DEV__
-                ? `[Group] \`stagger\` must be a finite number >= 0 (seconds), received ${offset} for target ${index}.`
-                : '',
-            offset
-        )
-    }
-    return offset
-}
-
-/**
- * Reads one target's `from` in the layout of the first one (`keys`, or an
- * array of `laneCount` values), validating shape and finiteness.
- */
-function readFrom(
-    from: unknown,
-    keys: readonly string[] | null,
-    laneCount: number,
-    index: number
-): number[] {
-    if (typeof from !== 'object' || from === null) {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_CONFIG',
-            __ANI_DEV__
-                ? `[Group] \`from\` must be an array or a record of numbers (target ${index}).`
-                : ''
-        )
-    }
-    const values = new Array<number>(laneCount)
-    if (keys === null) {
-        if (!Array.isArray(from)) {
-            // a structure that differs (a record for an array target): TypeError
-            throw createAniError(
-                TypeError,
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? `[Group] \`from\` of target ${index} must be an array of ${laneCount} numbers like the first target.`
-                    : ''
-            )
-        }
-        if (from.length !== laneCount) {
-            // a count that differs: RangeError
-            throw createAniError(
-                RangeError,
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? `[Group] \`from\` of target ${index} must be an array of ${laneCount} numbers like the first target, received ${from.length}.`
-                    : ''
-            )
-        }
-        for (let i = 0; i < laneCount; i++) {
-            const value = from[i]
-            if (!isFiniteNumber(value)) {
-                throw numericError(
-                    'ANI_INVALID_CONFIG',
-                    __ANI_DEV__
-                        ? `[Group] \`from\` [${i}] must be a finite number, received ${value} (target ${index}).`
-                        : '',
-                    value
-                )
-            }
-            values[i] = value
-        }
-        return values
-    }
-    const record = from as Record<string, unknown>
-    if (Array.isArray(from) || Object.keys(record).length !== laneCount) {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_CONFIG',
-            __ANI_DEV__
-                ? `[Group] \`from\` of target ${index} must be a record with the keys of the first target.`
-                : ''
-        )
-    }
-    for (let i = 0; i < laneCount; i++) {
-        const value = Object.hasOwn(record, keys[i]!)
-            ? record[keys[i]!]
-            : undefined
-        if (!isFiniteNumber(value)) {
-            throw numericError(
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? `[Group] \`from\` "${keys[i]}" must be a finite number, received ${value} (target ${index}).`
-                    : '',
-                value
-            )
-        }
-        values[i] = value
-    }
-    return values
-}
-
-/** Validates `velocity` and aligns it with the `from` layout. */
-function resolveVelocitySeed(
-    velocity: unknown,
-    keys: readonly string[] | null,
-    count: number
-): SeedInfo {
-    const seed = readVelocitySeed(velocity, keys, count, 'Group')
-    return { seed, key: seed.join(',') }
-}
 
 class RafAniGroup<G extends Groupable>
     extends TimelineBase<G>
@@ -381,7 +229,7 @@ class RafAniGroup<G extends Groupable>
     constructor(rootNode: AnimationNode<G>, options: RafGroupOptions = {}) {
         super(rootNode)
         const stagger = options.stagger ?? 0
-        if (typeof stagger !== 'function') checkOffset(stagger, 0)
+        if (typeof stagger !== 'function') checkGroupOffset(stagger, 0)
         this._stagger = stagger
         this._clock = options.clock ?? defaultClock
         this._reducedMotion = resolveReducedMotionPolicy(options.reducedMotion)
@@ -420,45 +268,6 @@ class RafAniGroup<G extends Groupable>
             if (binding.writers.length > count) count = binding.writers.length
         }
         return count
-    }
-
-    private _resolveCount(requested: number | undefined): number {
-        if (requested !== undefined) {
-            if (!Number.isInteger(requested) || requested <= 0) {
-                throw numericError(
-                    'ANI_INVALID_CONFIG',
-                    __ANI_DEV__
-                        ? `[Group] \`count\` must be a positive integer, received ${requested}.`
-                        : '',
-                    requested
-                )
-            }
-            return requested
-        }
-        const bound = this._boundCount()
-        if (bound === 0) {
-            throw createAniError(
-                RangeError,
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? '[Group] `count` is required when no array of targets is bound; `bindAt` bindings do not set the count.'
-                    : ''
-            )
-        }
-        return bound
-    }
-
-    private _resolveOffsets(count: number): Float64Array {
-        const offsets = new Float64Array(count)
-        const stagger = this._stagger
-        if (typeof stagger === 'number') {
-            for (let i = 0; i < count; i++) offsets[i] = i * stagger
-        } else {
-            for (let i = 0; i < count; i++) {
-                offsets[i] = checkOffset(stagger(i, count), i)
-            }
-        }
-        return offsets
     }
 
     /** Current velocity of every lane of one runtime of `run` (0 when idle). */
@@ -520,138 +329,44 @@ class RafAniGroup<G extends Groupable>
         policy: ReducedMotionPolicy,
         reduced: boolean
     ): Prepared {
-        if (typeof config !== 'object' || config === null) {
-            throw createAniError(
-                TypeError,
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__ ? '[Group] `play()` needs a config object.' : ''
-            )
-        }
-        const count = this._resolveCount(config.count)
-        const delay = config.delay ?? 0
-        if (!Number.isFinite(delay) || delay < 0) {
-            throw numericError(
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? `[Group] \`delay\` must be a finite number >= 0 (seconds), received ${delay}.`
-                    : '',
-                delay
-            )
-        }
-        const offsets = this._resolveOffsets(count)
-
-        const source = config.from as unknown
-        const fromOf =
-            typeof source === 'function'
-                ? (source as (index: number) => G)
-                : null
-        const first = fromOf ? fromOf(0) : source
-        if (typeof first !== 'object' || first === null) {
-            throw createAniError(
-                TypeError,
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? '[Group] `from` must be an array or a record of numbers (or a function returning one).'
-                    : ''
-            )
-        }
-        const { keyMap, values: firstValues } = resolveGroup(first as Groupable)
-        const keys = keyMap ? [...keyMap.keys()] : null
-        if (keys?.includes('__proto__')) {
-            throw createAniError(
-                TypeError,
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? '[Group] `__proto__` can not be used as an animated property name.'
-                    : ''
-            )
-        }
-        const laneCount = firstValues.length
-        const firstRead = readFrom(first, keys, laneCount, 0)
+        assertGroupPlayConfig(config)
+        const requestedCount = config.count
+        const count = resolveGroupCount(
+            requestedCount,
+            requestedCount === undefined ? this._boundCount() : 0
+        )
+        const prelude = prepareGroupPrelude(config, count, this._stagger)
 
         const { plan, duration: planDuration } = this._buildExecutionPlan(
             config.keyframes,
             config.durations
         )
-        const compiled = compilePlan(plan, keys, laneCount)
+        const compiled = compilePlan(plan, prelude.keys, prelude.laneCount)
         const fixed =
             config.velocity === undefined
                 ? null
-                : resolveVelocitySeed(config.velocity, keys, laneCount)
-        const inherit = fixed ? null : this._inheritor(keys, laneCount)
-
-        let maxOffset = 0
-        for (let i = 0; i < count; i++) {
-            if (offsets[i]! > maxOffset) maxOffset = offsets[i]!
-        }
-        const duration = planDuration + maxOffset
+                : resolveGroupVelocitySeed(
+                      config.velocity,
+                      prelude.keys,
+                      prelude.laneCount
+                  )
+        const inherit =
+            fixed === null
+                ? this._inheritor(prelude.keys, prelude.laneCount)
+                : null
+        const duration = groupDuration(planDuration, prelude.offsets)
         const speed = motionSpeed(policy, reduced, duration)
 
-        // distinct (offset, from, seed) triples share one runtime
-        const runtimeIndex = new Map<string, number>()
-        const runtimes: PlanRuntime[] = []
-        const runtimeOffsets: number[] = []
-        const runtimeOf = new Int32Array(count)
-        for (let i = 0; i < count; i++) {
-            const values =
-                i === 0 || !fromOf
-                    ? firstRead
-                    : readFrom(fromOf(i), keys, laneCount, i)
-            const info = fixed ?? inherit?.(i) ?? NO_SEED
-            let seed = info.seed
-            if (seed !== null && speed !== 1) {
-                seed = scaleVelocitySeed(seed, speed, true)
-            }
-            const seedKey = seed ? seed.join(',') : ''
-            const id = `${offsets[i]}|${fromOf ? values.join(',') : ''}|${seedKey}`
-            let r = runtimeIndex.get(id)
-            if (r === undefined) {
-                r = runtimes.length
-                runtimeIndex.set(id, r)
-                runtimes.push(new PlanRuntime(compiled, values, seed))
-                runtimeOffsets.push(offsets[i]!)
-            }
-            runtimeOf[i] = r
-        }
-
-        const total = runtimes.length
-        const memberStart = new Int32Array(total + 1)
-        for (let i = 0; i < count; i++) memberStart[runtimeOf[i]! + 1]!++
-        for (let r = 0; r < total; r++) memberStart[r + 1]! += memberStart[r]!
-        const members = new Int32Array(count)
-        const fill = memberStart.slice(0, total)
-        for (let i = 0; i < count; i++) members[fill[runtimeOf[i]!]!++] = i
-        const valuePlan = keys === null ? null : createValueStylePlan(keys)
-
-        const run: Run = {
-            count,
-            keys,
-            laneCount,
+        return finishGroupPreparation(
+            prelude,
+            compiled,
             planDuration,
             duration,
-            runtimes,
-            offsets: Float64Array.from(runtimeOffsets),
-            runtimeOf,
-            members,
-            memberStart,
-            done: new Uint8Array(total),
-            lastDt: new Float64Array(total),
-            rev: new Int32Array(total),
-            snapshots: new Array<Readonly<Groupable> | null>(total).fill(null),
-            caches: new Map(),
-            valuePlan,
-            transforms: new Array<string>(total),
-            scratch: {},
-            changed: [],
-            dirty: new Uint8Array(total),
-            doneCount: 0,
-        }
-        return {
-            run,
-            delay,
-            repeat: normalizeRepeatCount(config.repeat),
+            fixed,
+            inherit,
             speed,
-        }
+            config.repeat
+        )
     }
 
     // ---- evaluation

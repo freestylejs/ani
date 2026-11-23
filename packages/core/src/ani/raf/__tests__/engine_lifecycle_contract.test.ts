@@ -556,6 +556,20 @@ describe('group-only lifecycle contract', () => {
         h.reset()
         await expect(run).resolves.toBe('reset')
     })
+
+    it('validates the execution plan before velocity after group preparation', () => {
+        const h = makeHarness('group')
+        let error: unknown
+        try {
+            void h.play({ durations: [-1], velocity: 'bad' })
+        } catch (caught) {
+            error = caught
+        }
+
+        expect(error).toBeInstanceOf(RangeError)
+        expect((error as { code?: string }).code).toBe('ANI_INVALID_CONFIG')
+        expect((error as Error).message).toContain('durations[0]')
+    })
 })
 
 describe('timeline-only lifecycle contract', () => {
