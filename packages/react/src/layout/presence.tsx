@@ -1,10 +1,4 @@
-import {
-    type Animatable,
-    type AnimationClockInterface,
-    type Clock,
-    defaultClock,
-    type GroupableRecord,
-} from '@freestylejs/ani-core'
+import { defaultClock, type GroupableRecord } from '@freestylejs/ani-core'
 import {
     createStyleSheet,
     devKey,
@@ -27,9 +21,6 @@ import {
 } from '@freestylejs/ani-layout/adapter'
 import {
     type CSSProperties,
-    Fragment,
-    isValidElement,
-    type ReactElement,
     type ReactNode,
     type RefCallback,
     useContext,
@@ -47,6 +38,8 @@ import {
     type PresenceContextValue,
 } from './context'
 import { DEV } from './env'
+import { childrenEntries, retainForWait } from './presence/children'
+import { PresencePhaseClock, presenceClock } from './presence/phase_clock'
 import { type PopReaders, popBox } from './presence/pop_geometry'
 
 const POP_READERS: PopReaders<HTMLElement> = {
@@ -69,32 +62,6 @@ export interface AnimatePresenceProps {
      * This is data, not an exit-variant resolver.
      */
     custom?: unknown
-}
-
-function keyOf(child: ReactElement, index: number): string {
-    return child.key === null ? String(index) : String(child.key)
-}
-
-function childrenEntries(
-    children: ReactNode
-): Array<readonly [PresenceKey, ReactNode]> {
-    const result: Array<readonly [PresenceKey, ReactNode]> = []
-    const visit = (node: ReactNode): void => {
-        if (Array.isArray(node)) {
-            for (const child of node) visit(child)
-            return
-        }
-        if (!isValidElement(node)) return
-        if (node.type === Fragment) {
-            visit(
-                (node as ReactElement<{ children?: ReactNode }>).props.children
-            )
-            return
-        }
-        result.push([keyOf(node, result.length), node])
-    }
-    visit(children)
-    return result
 }
 
 /**
@@ -131,15 +98,7 @@ export function AnimatePresence(props: AnimatePresenceProps): ReactNode {
     onExitComplete.current = props.onExitComplete
 
     const rawPairs = childrenEntries(props.children)
-    const willExit =
-        props.mode === 'wait' &&
-        entries.some(
-            (entry) =>
-                entry.present && !rawPairs.some(([key]) => key === entry.key)
-        )
-    const pairs = willExit
-        ? rawPairs.filter(([key]) => entries.some((entry) => entry.key === key))
-        : rawPairs
+    const pairs = retainForWait(entries, rawPairs, props.mode)
     for (const [key, child] of pairs) childMap.current.set(key, child)
     const previousPresent = new Map(
         entries.map((entry) => [entry.key, entry.present] as const)
@@ -318,51 +277,6 @@ export interface UsePresenceResult<E extends HTMLElement> {
 
 /** `usePresenceControl`'s watchdog limit (s) without `maxExit` (§9.6). */
 const CONTROL_MAX_EXIT = 10
-
-/**
- * The presence clock by the one-clock rule (layout ARCHITECTURE §9.6): an
- * explicit `clock` wins, else the enclosing `LayoutGroup`'s, else
- * `defaultClock`. The exit and its watchdog run on it.
- */
-function presenceClock(
-    explicit: AnimationClockInterface | undefined,
-    group: AnimationClockInterface | undefined
-): AnimationClockInterface {
-    return explicit ?? group ?? defaultClock
-}
-
-/**
- * New presence phases join the clock selected by their commit. A departing
- * timeline or watchdog still unsubscribes from the clock it joined.
- */
-class PresencePhaseClock implements AnimationClockInterface {
-    private readonly subscriptions = new Map<Animatable, Clock>()
-
-    constructor(public current: Clock) {}
-
-    get reducedMotion(): boolean {
-        return this.current.reducedMotion
-    }
-
-    now(): number {
-        return this.current.now()
-    }
-
-    startDelta(origin: number): number {
-        return this.current.startDelta(origin)
-    }
-
-    subscribe(animatable: Animatable): void {
-        const clock = this.subscriptions.get(animatable) ?? this.current
-        clock.subscribe(animatable)
-        this.subscriptions.set(animatable, clock)
-    }
-
-    unsubscribe(animatable: Animatable): void {
-        this.subscriptions.get(animatable)?.unsubscribe(animatable)
-        this.subscriptions.delete(animatable)
-    }
-}
 
 /**
  * Creates a per-element presence handle bound to the surrounding

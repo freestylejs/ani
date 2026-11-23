@@ -931,3 +931,159 @@ describe('popLayout geometry characterization', () => {
         expect(await runReadOrder(containing)).toEqual(expected)
     })
 })
+
+it('characterizes a containing block scaled 2x horizontally and 1x vertically', async () => {
+    expect(
+        await runPopCase({
+            name: 'non-uniform block scale x',
+            blockStyle: { position: 'relative' },
+            blockRect: [100, 50, 400, 100],
+            rowStyle: { width: '0px', height: '0px' },
+            rowRect: [160, 90, 80, 40],
+        })
+    ).toEqual(
+        // base 4d917f4
+        { left: '30px', top: '40px', width: '40px', height: '40px' }
+    )
+})
+
+it('characterizes a containing block scaled 1x horizontally and 2x vertically', async () => {
+    expect(
+        await runPopCase({
+            name: 'non-uniform block scale y',
+            blockStyle: { position: 'relative' },
+            blockRect: [100, 50, 200, 200],
+            rowStyle: { width: '0px', height: '0px' },
+            rowRect: [160, 90, 80, 40],
+        })
+    ).toEqual(
+        // base 4d917f4
+        { left: '60px', top: '20px', width: '80px', height: '20px' }
+    )
+})
+
+it('characterizes zero CSS size with non-uniform own scale 2 3', async () => {
+    expect(
+        await runPopCase({
+            name: 'own scale 2 3 with zero CSS size',
+            blockStyle: {},
+            rowStyle: { width: '0px', height: '0px', scale: '2 3' },
+            rowRect: [130, 80, 80, 60],
+        })
+    ).toEqual(
+        // base 4d917f4
+        { left: '130px', top: '80px', width: '40px', height: '20px' }
+    )
+})
+
+it('characterizes zero CSS width through a negative own scale', async () => {
+    expect(
+        await runPopCase({
+            name: 'negative own scale',
+            blockStyle: {},
+            rowStyle: { width: '0px', height: '20px', scale: '-2' },
+            rowRect: [130, 80, 80, 40],
+        })
+    ).toEqual(
+        // base 4d917f4
+        { left: '210px', top: '120px', width: '40px', height: '20px' }
+    )
+})
+
+it('characterizes zero CSS width through a negative transform matrix', async () => {
+    expect(
+        await runPopCase({
+            name: 'negative own matrix',
+            blockStyle: {},
+            rowStyle: {
+                width: '0px',
+                height: '20px',
+                transform: 'matrix(-1, 0, 0, 1, 0, 0)',
+            },
+            rowRect: [130, 80, 40, 20],
+        })
+    ).toEqual(
+        // base 4d917f4
+        { left: '170px', top: '80px', width: '40px', height: '20px' }
+    )
+})
+
+it('characterizes a 90deg rotation with explicit CSS size', async () => {
+    expect(
+        await runPopCase({
+            name: 'rotate 90 with CSS size',
+            blockStyle: {},
+            rowStyle: { width: '40px', height: '20px', rotate: '90deg' },
+            rowRect: [130, 80, 20, 40],
+        })
+    ).toEqual(
+        // base 4d917f4
+        { left: '150px', top: '80px', width: '40px', height: '20px' }
+    )
+})
+
+it('characterizes a 90deg rotation with zero CSS width and height', async () => {
+    expect(
+        await runPopCase({
+            name: 'rotate 90 without CSS size',
+            blockStyle: {},
+            rowStyle: { width: '0px', height: '0px', rotate: '90deg' },
+            rowRect: [130, 80, 20, 40],
+        })
+    ).toEqual(
+        // base 4d917f4
+        { left: '170px', top: '80px', width: '20px', height: '40px' }
+    )
+})
+
+it('characterizes a 90deg rotation with zero CSS height', async () => {
+    expect(
+        await runPopCase({
+            name: 'rotate 90 with zero CSS height',
+            blockStyle: {},
+            rowStyle: { width: '40px', height: '0px', rotate: '90deg' },
+            rowRect: [130, 80, 20, 40],
+        })
+    ).toEqual(
+        // base 4d917f4
+        { left: '170px', top: '80px', width: '40px', height: '40px' }
+    )
+})
+
+it('characterizes the unique minimum corner of a 90deg rotated authored matrix', async () => {
+    expect(
+        await runPopCase({
+            name: 'rotate 90 unique minimum corner',
+            blockStyle: {},
+            rowStyle: {
+                width: '40px',
+                height: '20px',
+                rotate: '90deg',
+                transform: 'matrix(-1, -1, 1, 6.123233995736766e-17, 0, 0)',
+            },
+            rowRect: [130, 80, 40, 40],
+        })
+    ).toEqual(
+        // base 4d917f4
+        { left: '130px', top: '120px', width: '40px', height: '20px' }
+    )
+})
+
+it('characterizes the off-diagonal zero-height fallback after a 90deg rotation', async () => {
+    expect(
+        await runPopCase({
+            name: 'rotate 90 zero-height off-diagonal fallback',
+            blockStyle: {},
+            rowStyle: {
+                width: '40px',
+                height: '0px',
+                rotate: '90deg',
+                transform: 'matrix(-6.123233995736766e-17, 1, 2, 1, 0, 0)',
+            },
+            rowRect: [130, 80, 80, 80],
+        })
+    ).toEqual(
+        // base 4d917f4
+        { left: '250px', top: '80px', width: '40px', height: '80px' }
+    )
+})
