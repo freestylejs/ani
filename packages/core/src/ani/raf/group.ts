@@ -29,6 +29,7 @@ import {
 } from '~/style/writer'
 import { END_TOLERANCE } from '~/utils/time'
 import { warnDisposed } from './guards'
+import { motionSpeed, scaleVelocitySeed, shouldJump } from './motion_policy'
 import {
     addNotifier,
     clearNotifier,
@@ -37,6 +38,7 @@ import {
     invalidateNotifier,
     notifierSize,
 } from './notifier'
+import { RunTracker } from './run'
 import { isFiniteNumber, reportAsync } from './shared'
 import type { TimelineStatus } from './timeline'
 import { readVelocitySeed } from './velocity_seed'
@@ -363,12 +365,7 @@ class RafAniGroup<G extends Groupable>
     private _delay = 0
     private _remainingRepeats = 0
     private _advanced = false
-    private _resolve: ((result: RunResult) => void) | null = null
-    /** Bumped on every play/reset/seek: a pending commit belongs to one run. */
-    private _runId = 0
-    // update() produced a change that commit() has not published yet
-    private _pending = false
-    private _pendingRunId = 0
+    readonly #runTracker = new RunTracker()
 
     readonly #notifier = createNotifier<RafGroupFrame<G>>()
     /** Array bindings (`bind`): one writer per target. */
@@ -520,7 +517,8 @@ class RafAniGroup<G extends Groupable>
 
     private _prepare(
         config: RafGroupPlayConfig<G>,
-        maxDuration: number
+        policy: ReducedMotionPolicy,
+        reduced: boolean
     ): Prepared {
         if (typeof config !== 'object' || config === null) {
             throw createAniError(
@@ -587,10 +585,7 @@ class RafAniGroup<G extends Groupable>
             if (offsets[i]! > maxOffset) maxOffset = offsets[i]!
         }
         const duration = planDuration + maxOffset
-        const speed =
-            Number.isFinite(duration) && duration > maxDuration
-                ? duration / maxDuration
-                : 1
+        const speed = motionSpeed(policy, reduced, duration)
 
         // distinct (offset, from, seed) triples share one runtime
         const runtimeIndex = new Map<string, number>()
@@ -605,7 +600,7 @@ class RafAniGroup<G extends Groupable>
             const info = fixed ?? inherit?.(i) ?? NO_SEED
             let seed = info.seed
             if (seed !== null && speed !== 1) {
-                seed = seed.map((v) => v / speed)
+                seed = scaleVelocitySeed(seed, speed, true)
             }
             const seedKey = seed ? seed.join(',') : ''
             const id = `${offsets[i]}|${fromOf ? values.join(',') : ''}|${seedKey}`
@@ -746,9 +741,7 @@ class RafAniGroup<G extends Groupable>
      * was replaced since the update.
      */
     commit(): void {
-        if (!this._pending) return
-        this._pending = false
-        if (this._pendingRunId !== this._runId) return
+        if (!this.#runTracker.takePending()) return
         this._notify()
     }
 
@@ -764,8 +757,7 @@ class RafAniGroup<G extends Groupable>
 
         this._evaluate(run, time, dt, false)
         if (dt > 0) this._advanced = true
-        this._pending = true
-        this._pendingRunId = this._runId
+        this.#runTracker.markPending()
 
         const reachedEnd = time >= duration - END_TOLERANCE
         if (reachedEnd || run.doneCount === run.runtimes.length) {
@@ -788,7 +780,7 @@ class RafAniGroup<G extends Groupable>
             ) {
                 this._status = 'ENDED'
                 this._clock.unsubscribe(this)
-                this._settle('ended')
+                this.#runTracker.settle('ended')
                 return
             }
             if (this._remainingRepeats !== Infinity) this._remainingRepeats -= 1
@@ -807,13 +799,6 @@ class RafAniGroup<G extends Groupable>
             this._evaluate(run, carry, carry, false)
             return
         }
-    }
-
-    private _settle(result: RunResult): void {
-        const resolve = this._resolve
-        if (!resolve) return
-        this._resolve = null
-        resolve(result)
     }
 
     // ---- values, styles, listeners
@@ -1132,26 +1117,24 @@ class RafAniGroup<G extends Groupable>
         // ---- validate & prepare (no state is touched until this succeeds)
         const policy = this._reducedMotion
         const reduced = policy !== 'ignore' && prefersReducedMotion(this._clock)
-        const jump = reduced && policy === 'jump'
-        const maxDuration =
-            reduced && typeof policy === 'object'
-                ? policy.maxDuration
-                : Infinity
-        const { run, delay, repeat, speed } = this._prepare(config, maxDuration)
+        const jump = shouldJump(policy, reduced)
+        const { run, delay, repeat, speed } = this._prepare(
+            config,
+            policy,
+            reduced
+        )
 
         // ---- commit
-        this._settle('interrupted')
-        const promise = new Promise<RunResult>((resolve) => {
-            this._resolve = resolve
-        })
-        this._runId++
+        this.#runTracker.settle('interrupted')
+        const promise = this.#runTracker.begin()
+        this.#runTracker.bump()
         invalidateNotifier(this.#notifier)
         this._run = run
         this._remainingRepeats = repeat
         this._delay = delay
         this._groupTime = 0
         this._advanced = false
-        this._pending = false
+        this.#runTracker.clearPending()
         this._speed = speed
         if (jump) {
             this._jumpToEnd(run)
@@ -1176,7 +1159,7 @@ class RafAniGroup<G extends Groupable>
                 this._touch(run, r)
             }
             this._groupTime = maxSettled
-            this._pending = false
+            this.#runTracker.clearPending()
             this._status = 'PAUSED'
             this._notify()
             return
@@ -1188,9 +1171,9 @@ class RafAniGroup<G extends Groupable>
         }
         run.doneCount = run.runtimes.length
         this._groupTime = run.duration
-        this._pending = false
+        this.#runTracker.clearPending()
         this._status = 'ENDED'
-        this._settle('ended')
+        this.#runTracker.settle('ended')
         this._notify()
     }
 
@@ -1227,12 +1210,12 @@ class RafAniGroup<G extends Groupable>
     public reset(): void {
         if (this._disposed) return
         this._clear()
-        this._settle('reset')
+        this.#runTracker.settle('reset')
         this._notify()
     }
 
     private _clear(): void {
-        this._runId++
+        this.#runTracker.bump()
         invalidateNotifier(this.#notifier)
         this._status = 'IDLE'
         this._run = null
@@ -1240,7 +1223,7 @@ class RafAniGroup<G extends Groupable>
         this._delay = 0
         this._remainingRepeats = 0
         this._advanced = false
-        this._pending = false
+        this.#runTracker.clearPending()
         this._speed = 1
         this._clock.unsubscribe(this)
     }
@@ -1258,7 +1241,7 @@ class RafAniGroup<G extends Groupable>
         if (this._disposed) return
         this._disposed = true
         this._clear()
-        this._settle('disposed')
+        this.#runTracker.settle('disposed')
         clearNotifier(this.#notifier)
         for (const binding of [...this._bindings]) this._dropBinding(binding)
         for (let b = this._atBindings.length - 1; b >= 0; b--)
@@ -1302,7 +1285,7 @@ class RafAniGroup<G extends Groupable>
             this._status = 'PAUSED'
             this._clock.unsubscribe(this)
         }
-        this._runId++
+        this.#runTracker.bump()
         invalidateNotifier(this.#notifier)
         const target = Math.max(0, Math.min(time, run.duration))
         this._delay = 0

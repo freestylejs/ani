@@ -1,6 +1,7 @@
 import { MAX_REENTRY, reportAsync } from './shared'
 
 type Listener<P> = (payload: P) => void
+// Slots: listeners, per-listener re-entry depth, invalidation epoch.
 type Notifier<P> = [
     listeners: Set<Listener<P>>,
     running: Map<Listener<P>, number>,

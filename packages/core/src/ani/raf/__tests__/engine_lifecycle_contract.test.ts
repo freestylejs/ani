@@ -546,6 +546,18 @@ describe.each(ENGINES)('%s lifecycle contract', (kind) => {
     })
 })
 
+describe('group-only lifecycle contract', () => {
+    it('reads reducedMotion exactly once for a valid play', async () => {
+        const h = makeHarness('group')
+
+        const run = h.play()
+
+        expect(h.clock.reducedReads).toBe(1)
+        h.reset()
+        await expect(run).resolves.toBe('reset')
+    })
+})
+
 describe('timeline-only lifecycle contract', () => {
     it('returns skipped without disturbing the active run when interrupt is false', async () => {
         const h = makeHarness('timeline')
