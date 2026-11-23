@@ -62,6 +62,48 @@ describe('rafGroup sharing characterization', () => {
         expect(group.valueAt(0)).not.toBe(group.valueAt(1))
     })
 
+    it('keeps equal offset/from runtimes separate when inherited seeds differ', () => {
+        const clock = new ManualClock()
+        const spring = ani({
+            to: { x: 100 },
+            duration: 2,
+            timing: timing.spring({ duration: 0.628319, bounce: 0.5 }),
+        })
+        const group = rafGroup(spring, { clock, stagger: 0 })
+
+        void group.play({
+            from: (index) => ({ x: index === 0 ? 0 : 50 }),
+            count: 2,
+        })
+        clock.run(10, 0.016)
+
+        void group.play({ from: { x: 0 }, count: 2 })
+        expect(group.valueAt(0)).not.toBe(group.valueAt(1))
+
+        clock.tick(0.016)
+        expect(group.valueAt(0)).toEqual({ x: 8.719952906303561 })
+        expect(group.valueAt(1)).toEqual({ x: 4.965884766234382 })
+        expect(group.valueAt(0)).not.toBe(group.valueAt(1))
+    })
+
+    it.each([
+        [1.5, 'ENDED', 100],
+        [-1, 'ENDED', 100],
+        [Number.NaN, 'ENDED', 100],
+    ] as const)('normalizes group repeat %s before lifecycle bookkeeping', (repeat, status, x) => {
+        const clock = new ManualClock()
+        const group = rafGroup(
+            ani({ to: { x: 100 }, duration: 1, timing: linear }),
+            { clock }
+        )
+
+        void group.play({ from: { x: 0 }, count: 1, repeat })
+        clock.tick(repeat === 1.5 ? 2 : 1)
+
+        expect(group.status).toBe(status)
+        expect(group.valueAt(0)).toEqual({ x })
+    })
+
     it('calls a stagger function once per target with index and count', () => {
         const clock = new ManualClock()
         const calls: Array<[number, number]> = []

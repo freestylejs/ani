@@ -28,17 +28,20 @@ export const NO_SEED: SeedInfo = { seed: null, key: '' }
 
 interface SheetCache {
     readonly sheets: Array<Record<string, unknown> | undefined>
+    // `rev` of the runtime a sheet was built from
     readonly stamps: Int32Array
 }
 
 /**
- * One group run: distinct runtimes and the targets that share them.
+ * One run: the distinct `PlanRuntime`s and the targets that share them.
+ * Targets of one runtime are listed in index order in `members`.
  */
 export interface Run {
     readonly count: number
     readonly keys: readonly string[] | null
     readonly laneCount: number
     readonly planDuration: number
+    /** One run, offsets included. */
     readonly duration: number
     readonly runtimes: readonly PlanRuntime[]
     readonly offsets: Float64Array
@@ -46,13 +49,18 @@ export interface Run {
     readonly members: Int32Array
     readonly memberStart: Int32Array
     readonly done: Uint8Array
+    /** Frame delta of the last evaluation of each runtime (0: none). */
     readonly lastDt: Float64Array
+    /** Bumped whenever a runtime is evaluated. */
     readonly rev: Int32Array
     readonly snapshots: Array<Readonly<Groupable> | null>
     readonly caches: Map<StyleResolver | undefined, SheetCache>
+    /** Declarations of a record run; no style object is built for plain binds. */
     readonly valuePlan: ValueStylePlan | null
+    /** Formatted transform declaration per runtime, shared by its targets. */
     readonly transforms: string[]
     readonly scratch: Record<string, number>
+    /** Runtimes that changed since the last notification. */
     readonly changed: number[]
     readonly dirty: Uint8Array
     doneCount: number
@@ -148,6 +156,10 @@ function resolveGroupOffsets(
     return offsets
 }
 
+/**
+ * Reads one target's `from` in the layout of the first one (`keys`, or an
+ * array of `laneCount` values), validating shape and finiteness.
+ */
 export function readGroupFrom(
     from: unknown,
     keys: readonly string[] | null,
@@ -166,6 +178,7 @@ export function readGroupFrom(
     const values = new Array<number>(laneCount)
     if (keys === null) {
         if (!Array.isArray(from)) {
+            // a structure that differs (a record for an array target): TypeError
             throw createAniError(
                 TypeError,
                 'ANI_INVALID_CONFIG',
@@ -175,6 +188,7 @@ export function readGroupFrom(
             )
         }
         if (from.length !== laneCount) {
+            // a count that differs: RangeError
             throw createAniError(
                 RangeError,
                 'ANI_INVALID_CONFIG',
@@ -282,6 +296,7 @@ export function prepareGroupPrelude<G extends Groupable>(
     }
 }
 
+/** Validates `velocity` and aligns it with the `from` layout. */
 export function resolveGroupVelocitySeed(
     velocity: unknown,
     keys: readonly string[] | null,
@@ -314,6 +329,7 @@ export function finishGroupPreparation<G extends Groupable>(
 ): Prepared {
     const { count, keys, laneCount, offsets, fromOf, firstRead } = prelude
 
+    // distinct (offset, from, seed) triples share one runtime
     const runtimeIndex = new Map<string, number>()
     const runtimes: PlanRuntime[] = []
     const runtimeOffsets: number[] = []
