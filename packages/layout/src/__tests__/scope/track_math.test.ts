@@ -253,6 +253,12 @@ describe('scope/track_math base goldens', () => {
         expect(timelineRemaining(timeline)).toBe(1.5)
         expect(timelineRemaining(timeline)).toBeGreaterThanOrEqual(0)
         expect(
+            timelineRemaining({
+                ...timeline,
+                done: true,
+            })
+        ).toBe(0)
+        expect(
             timelineEnded({
                 ...timeline,
                 deps: [],

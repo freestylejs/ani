@@ -111,7 +111,6 @@ import {
 import {
     type Action,
     type IdHistory,
-    type LayoutStatus,
     leadChanges,
     moved,
     type PlanNode,
@@ -144,11 +143,9 @@ import {
     drawnRates,
     drawnVelocities,
     type Fade,
-    fadeOpacity,
     INSTANT_LAW,
     type Layer,
     movingParents,
-    poseMotion,
     type RadiusBlend,
     type Solved,
     type SolveNode,
@@ -195,7 +192,6 @@ import type {
     Authored,
     Capture,
     Drive,
-    DriveFade,
     DriveHold,
     EngineState,
     FrameNode,
@@ -214,8 +210,8 @@ import type {
 } from './model'
 import { validateGroupOptions, validateWaapiOptions } from './options'
 import { microtask, noop } from './platform'
+import { createRuns, resolved } from './runs'
 import {
-    aboutNewOrigin,
     collectGhosts,
     currentFadeOpacity,
     deleteRemoved,
@@ -231,7 +227,6 @@ import {
     rebased,
     runs,
     sameMatrix,
-    secondComponent,
     timelineEnded,
     timelinePose,
     timelineRemaining,
@@ -486,8 +481,15 @@ export function createLayoutGroup(
     let aborting = false
     /** A report waits for the enclosing transaction's writes. */
     let deferDepth = 0
-    /** Every unresolved run, including one whose terminal status is pending. */
-    const liveRuns = new Set<Run>()
+    const runLedger = createRuns(() => deferDepth)
+    const {
+        activeRunId,
+        flushDeferred,
+        interrupt,
+        liveRuns,
+        resolveNow,
+        resolveRun,
+    } = runLedger
     /** Participants this flush/frame touched, for a narrowed failed report. */
     let touched: Set<Participant> | null = null
     /** The snaps of the flush, delivered after its diagnostics (§9.2). */
@@ -575,65 +577,6 @@ export function createLayoutGroup(
 
     function connectedParticipants(): Participant[] {
         return [...registry.values()].filter((p) => p.element.isConnected)
-    }
-
-    /** Resolves a run now (no transaction is open). */
-    function resolveNow(
-        run: Run,
-        status: LayoutStatus,
-        snapped: LayoutReport['snapped']
-    ): void {
-        if (run.resolved) return
-        run.resolved = true
-        run.done = true
-        run.pending = null
-        liveRuns.delete(run)
-        run.resolve({ status, snapped })
-    }
-
-    /**
-     * A terminal report waits for the transaction's writes to succeed (§9.2,
-     * OPS-02): until then a later fault can still turn it into `'failed'`.
-     */
-    function resolveRun(
-        run: Run,
-        status: LayoutStatus,
-        snapped: LayoutReport['snapped']
-    ): void {
-        if (run.resolved) return
-        if (run.pending) {
-            const first = resolveLayoutStatus([run.pending.status, status])
-            if (first === run.pending.status) return
-            run.pending = { status, snapped }
-            return
-        }
-        run.done = true
-        if (deferDepth > 0) {
-            run.pending = { status, snapped }
-            return
-        }
-        resolveNow(run, status, snapped)
-    }
-
-    /** The transaction committed: its reports become observable. */
-    function flushDeferred(): void {
-        for (const run of [...liveRuns]) {
-            const pending = run.pending
-            if (!pending) continue
-            resolveNow(run, pending.status, pending.snapped)
-        }
-    }
-
-    /** The run an element belongs to now, or the newest unresolved run. */
-    function activeRunId(): number | null {
-        for (const node of frame) {
-            const run = node.p.drive?.run
-            if (run && !run.resolved) return run.id
-        }
-        for (const run of liveRuns) {
-            if (!run.resolved) return run.id
-        }
-        return null
     }
 
     /** Queues a settled drive's saved declarations for an exact restore. */
@@ -3497,11 +3440,11 @@ export function createLayoutGroup(
 
     const realizer = createRaf(clock, {
         read() {
-            frameBoundary(readHolds, undefined, activeRunId())
+            frameBoundary(readHolds, undefined, activeRunId(frame))
         },
         update(dt) {
             deferDepth += 1
-            const active = activeRunId()
+            const active = activeRunId(frame)
             frameRunId = active
             return frameBoundary(() => step(dt), false, active)
         },
@@ -4219,22 +4162,6 @@ export function createLayoutGroup(
         microtask(() => {
             current.live = false
         })
-    }
-
-    /* ───────────────────────── flush ───────────────────────── */
-
-    function resolved(
-        status: LayoutStatus,
-        snapped: LayoutReport['snapped'] = []
-    ): Promise<LayoutReport> {
-        return Promise.resolve({ status, snapped })
-    }
-
-    function interrupt(run: Run | null): void {
-        if (!run || run.resolved) return
-        for (const p of run.nodes) if (p.drive?.run === run) p.drive.run = null
-        run.nodes.clear()
-        resolveRun(run, 'interrupted', run.snapped)
     }
 
     /**
@@ -7489,7 +7416,7 @@ export function createLayoutGroup(
     ): T {
         readsAt = { rects: stats.rects, styles: stats.styles }
         const previous = runId
-        const active = hint === undefined ? activeRunId() : hint
+        const active = hint === undefined ? activeRunId(frame) : hint
         if (hint === undefined) frameRunId = active
         runId = active
         try {
@@ -7822,7 +7749,7 @@ export function createLayoutGroup(
             if (!nested) flushDeferred()
         } catch (error) {
             if (nested) throw error
-            abort(error, activeRunId(), affected)
+            abort(error, activeRunId(frame), affected)
         } finally {
             if (!nested) deferDepth -= 1
         }
@@ -8215,7 +8142,7 @@ export function createLayoutGroup(
             try {
                 finishAll('ended')
             } catch (error) {
-                abort(error, activeRunId(), affected)
+                abort(error, activeRunId(frame), affected)
             }
         },
 
@@ -8225,7 +8152,7 @@ export function createLayoutGroup(
             try {
                 finishAll('disposed')
             } catch (error) {
-                abort(error, activeRunId(), affected)
+                abort(error, activeRunId(frame), affected)
             } finally {
                 disposed = true
                 unregisterRuntimeScope()
