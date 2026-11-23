@@ -377,6 +377,28 @@ describe.each(ENGINES)('%s lifecycle contract', (kind) => {
         await expect(replay!).resolves.toBe('reset')
     })
 
+    it('settles a reduced-motion jump before its single ENDED listener can replay', async () => {
+        const h = makeHarness(kind, {
+            reduced: true,
+            reducedMotion: 'jump',
+        })
+        let replay: Promise<RunResult> | null = null
+        let replayed = false
+        h.onUpdate((frame) => {
+            if (frame.status !== 'ENDED' || replayed) return
+            replayed = true
+            replay = h.play({ from: { x: 10 } })
+        })
+
+        const first = h.play()
+
+        await expect(first).resolves.toBe('ended')
+        expect(replay).not.toBeNull()
+        await expect(replay!).resolves.toBe('ended')
+        expect(h.clock.size).toBe(0)
+        h.dispose()
+    })
+
     it('drops an update-to-commit hand-over after play() starts a new run', () => {
         const h = makeHarness(kind)
         const seen: Frame[] = []

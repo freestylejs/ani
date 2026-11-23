@@ -238,6 +238,30 @@ describe('clock characterization', () => {
         expect(clock.startDelta(1030)).toBe(0)
     })
 
+    it('startDelta inside a frame uses that frame scale when timeScale changes mid-frame', () => {
+        const driver = new FrameDriver()
+        driver.advance(1000)
+        const clock = createClock({
+            requestFrame: driver.requestFrame,
+            cancelFrame: driver.cancelFrame,
+            now: driver.now,
+            lagThreshold: Infinity,
+        })
+        clock.timeScale = 2
+        const seen: Array<[number, number]> = []
+        clock.subscribe({
+            update: (dt) => {
+                clock.timeScale = 4
+                seen.push([dt, clock.startDelta(1000)])
+            },
+        })
+
+        driver.frame(20)
+
+        expect(seen).toEqual([[0.04, 0.04]])
+        expect(clock.startDelta(1000)).toBe(0.08)
+    })
+
     it('gives a subscriber joining an armed loop only its own elapsed time', () => {
         const driver = new FrameDriver()
         const clock = createClock({

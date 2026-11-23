@@ -8,7 +8,6 @@ import {
 } from '~/ani/core'
 import { compilePlan, PlanRuntime } from '~/ani/core/plan_runtime'
 import { resolveGroup } from '~/ani/core/resolver'
-import { devKey, devWarn } from '~/dev'
 import { createAniError } from '~/error'
 import { numericError } from '~/error/numeric'
 import {
@@ -29,8 +28,18 @@ import {
     type StyleWriter,
 } from '~/style/writer'
 import { END_TOLERANCE } from '~/utils/time'
-import { isFiniteNumber, MAX_REENTRY, reportAsync } from './shared'
+import { warnDisposed } from './guards'
+import {
+    addNotifier,
+    clearNotifier,
+    createNotifier,
+    emitNotifier,
+    invalidateNotifier,
+    notifierSize,
+} from './notifier'
+import { isFiniteNumber, reportAsync } from './shared'
 import type { TimelineStatus } from './timeline'
+import { readVelocitySeed } from './velocity_seed'
 
 declare const __ANI_DEV__: boolean
 
@@ -224,7 +233,6 @@ interface Prepared {
     readonly speed: number
 }
 
-/** Times one listener may be on the stack: its call plus one nested notification. */
 /** Largest array index: `bindAt` keeps its writer at that position of a sparse array. */
 const MAX_INDEX = 2 ** 32 - 2
 const NO_WRITERS: readonly StyleWriter[] = []
@@ -332,49 +340,7 @@ function resolveVelocitySeed(
     keys: readonly string[] | null,
     count: number
 ): SeedInfo {
-    if (velocity === null || typeof velocity !== 'object') {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_CONFIG',
-            __ANI_DEV__
-                ? '[Group] `velocity` must be an array or record shaped like `from`.'
-                : ''
-        )
-    }
-    if (keys === null && !Array.isArray(velocity)) {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_CONFIG',
-            __ANI_DEV__
-                ? '[Group] `velocity` must be an array when `from` is an array.'
-                : ''
-        )
-    }
-    if (keys !== null && Array.isArray(velocity)) {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_CONFIG',
-            __ANI_DEV__
-                ? '[Group] `velocity` must be a record when `from` is a record.'
-                : ''
-        )
-    }
-    const source = velocity as Record<string, unknown>
-    const seed = new Array<number>(count).fill(0)
-    for (let i = 0; i < count; i++) {
-        const value = source[keys ? keys[i]! : i]
-        if (value === undefined) continue
-        if (!isFiniteNumber(value)) {
-            throw numericError(
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? `[Group] \`velocity\` ${keys ? `"${keys[i]}"` : `[${i}]`} must be a finite number, received ${value}.`
-                    : '',
-                value
-            )
-        }
-        seed[i] = value
-    }
+    const seed = readVelocitySeed(velocity, keys, count, 'Group')
     return { seed, key: seed.join(',') }
 }
 
@@ -400,16 +366,11 @@ class RafAniGroup<G extends Groupable>
     private _resolve: ((result: RunResult) => void) | null = null
     /** Bumped on every play/reset/seek: a pending commit belongs to one run. */
     private _runId = 0
-    /**
-     * Bumped on play/reset/seek: the frame being notified is stale, so the
-     * remaining listeners skip it.
-     */
-    private _epoch = 0
     // update() produced a change that commit() has not published yet
     private _pending = false
     private _pendingRunId = 0
 
-    private readonly _listeners = new Set<Listener<G>>()
+    readonly #notifier = createNotifier<RafGroupFrame<G>>()
     /** Array bindings (`bind`): one writer per target. */
     private readonly _bindings = new Set<Binding>()
     /** `bindAt` bindings in insertion order: a dense list to write. */
@@ -419,8 +380,6 @@ class RafAniGroup<G extends Groupable>
     // dense `bindAt` writers by target index; used only when indices are unique
     private readonly _atWriters: Array<StyleWriter | undefined> = []
     private _atDense = true
-    // how often a listener is on the stack; bounds re-entrant notifications
-    private readonly _running = new Map<Listener<G>, number>()
 
     constructor(rootNode: AnimationNode<G>, options: RafGroupOptions = {}) {
         super(rootNode)
@@ -1147,30 +1106,13 @@ class RafAniGroup<G extends Groupable>
             }
             run.changed.length = 0
         }
-        const listeners = this._listeners
-        if (listeners.size === 0) return
-        const epoch = this._epoch
+        const notifier = this.#notifier
+        if (notifierSize(notifier) === 0) return
         const frame: RafGroupFrame<G> = {
             states: this._states(run),
             status: this._status,
         }
-        for (const listener of listeners) {
-            // a listener played / reset / sought this group: the frame is stale
-            if (epoch !== this._epoch) return
-            // a listener that calls play() / seek() / reset() sees the nested
-            // notification once; deeper re-entry would never terminate
-            const depth = this._running.get(listener) ?? 0
-            if (depth >= MAX_REENTRY) continue
-            this._running.set(listener, depth + 1)
-            try {
-                listener(frame)
-            } catch (error) {
-                reportAsync(error)
-            } finally {
-                if (depth === 0) this._running.delete(listener)
-                else this._running.set(listener, depth)
-            }
-        }
+        emitNotifier(notifier, frame)
     }
 
     // ---- public API
@@ -1183,13 +1125,7 @@ class RafAniGroup<G extends Groupable>
      */
     public play(config: RafGroupPlayConfig<G>): Promise<RunResult> {
         if (this._disposed) {
-            if (__ANI_DEV__) {
-                devWarn(
-                    'ANI_DEV_DISPOSED_USE',
-                    '[Group] `play()` on a disposed group is a no-op.',
-                    devKey(this, 'play')
-                )
-            }
+            if (__ANI_DEV__) warnDisposed(this, 'Group', 'play')
             return Promise.resolve('disposed')
         }
 
@@ -1209,7 +1145,7 @@ class RafAniGroup<G extends Groupable>
             this._resolve = resolve
         })
         this._runId++
-        this._epoch++
+        invalidateNotifier(this.#notifier)
         this._run = run
         this._remainingRepeats = repeat
         this._delay = delay
@@ -1263,13 +1199,7 @@ class RafAniGroup<G extends Groupable>
      */
     public pause(): void {
         if (this._disposed) {
-            if (__ANI_DEV__) {
-                devWarn(
-                    'ANI_DEV_DISPOSED_USE',
-                    '[Group] `pause()` on a disposed group is a no-op.',
-                    devKey(this, 'pause')
-                )
-            }
+            if (__ANI_DEV__) warnDisposed(this, 'Group', 'pause')
             return
         }
         if (this._status !== 'PLAYING') return
@@ -1282,13 +1212,7 @@ class RafAniGroup<G extends Groupable>
      */
     public resume(): void {
         if (this._disposed) {
-            if (__ANI_DEV__) {
-                devWarn(
-                    'ANI_DEV_DISPOSED_USE',
-                    '[Group] `resume()` on a disposed group is a no-op.',
-                    devKey(this, 'resume')
-                )
-            }
+            if (__ANI_DEV__) warnDisposed(this, 'Group', 'resume')
             return
         }
         if (this._status !== 'PAUSED' || !this._run) return
@@ -1309,7 +1233,7 @@ class RafAniGroup<G extends Groupable>
 
     private _clear(): void {
         this._runId++
-        this._epoch++
+        invalidateNotifier(this.#notifier)
         this._status = 'IDLE'
         this._run = null
         this._groupTime = 0
@@ -1335,7 +1259,7 @@ class RafAniGroup<G extends Groupable>
         this._disposed = true
         this._clear()
         this._settle('disposed')
-        this._listeners.clear()
+        clearNotifier(this.#notifier)
         for (const binding of [...this._bindings]) this._dropBinding(binding)
         for (let b = this._atBindings.length - 1; b >= 0; b--)
             this._dropBinding(this._atBindings[b]!)
@@ -1351,13 +1275,7 @@ class RafAniGroup<G extends Groupable>
      */
     public seek(time: number): void {
         if (this._disposed) {
-            if (__ANI_DEV__) {
-                devWarn(
-                    'ANI_DEV_DISPOSED_USE',
-                    '[Group] `seek()` on a disposed group is a no-op.',
-                    devKey(this, 'seek')
-                )
-            }
+            if (__ANI_DEV__) warnDisposed(this, 'Group', 'seek')
             return
         }
         const run = this._run
@@ -1385,7 +1303,7 @@ class RafAniGroup<G extends Groupable>
             this._clock.unsubscribe(this)
         }
         this._runId++
-        this._epoch++
+        invalidateNotifier(this.#notifier)
         const target = Math.max(0, Math.min(time, run.duration))
         this._delay = 0
         this._groupTime = target
@@ -1427,13 +1345,7 @@ class RafAniGroup<G extends Groupable>
         options?: RafGroupBindOptions
     ): () => void {
         if (this._disposed) {
-            if (__ANI_DEV__) {
-                devWarn(
-                    'ANI_DEV_DISPOSED_USE',
-                    '[Group] `bind()` on a disposed group is a no-op.',
-                    devKey(this, 'bind')
-                )
-            }
+            if (__ANI_DEV__) warnDisposed(this, 'Group', 'bind')
             return () => undefined
         }
         const writers: StyleWriter[] = []
@@ -1485,13 +1397,7 @@ class RafAniGroup<G extends Groupable>
         }
         const writer = createStyleWriter(target)
         if (this._disposed) {
-            if (__ANI_DEV__) {
-                devWarn(
-                    'ANI_DEV_DISPOSED_USE',
-                    '[Group] `bindAt()` on a disposed group is a no-op.',
-                    devKey(this, 'bindAt')
-                )
-            }
+            if (__ANI_DEV__) warnDisposed(this, 'Group', 'bindAt')
             return () => undefined
         }
         if (index <= 100_000) {
@@ -1524,19 +1430,10 @@ class RafAniGroup<G extends Groupable>
      */
     public onUpdate(listener: Listener<G>): () => void {
         if (this._disposed) {
-            if (__ANI_DEV__) {
-                devWarn(
-                    'ANI_DEV_DISPOSED_USE',
-                    '[Group] `onUpdate()` on a disposed group is a no-op.',
-                    devKey(this, 'onUpdate')
-                )
-            }
+            if (__ANI_DEV__) warnDisposed(this, 'Group', 'onUpdate')
             return () => undefined
         }
-        this._listeners.add(listener)
-        return () => {
-            this._listeners.delete(listener)
-        }
+        return addNotifier(this.#notifier, listener)
     }
 }
 
