@@ -17,7 +17,7 @@ const INLINE_MAP =
 
 /** The layout files only real layout can run (sources relative to the repo). */
 const ENGINE_FILES = [
-    'packages/layout/src/scope.ts',
+    'packages/layout/src/scope/layout_group.ts',
     'packages/layout/src/dom.ts',
     'packages/layout/src/runtime.ts',
     'packages/layout/src/realize/raf.ts',

@@ -42,7 +42,7 @@ export default defineConfig({
                 // the layout DOM engine needs real layout: its coverage is
                 // gated in Chromium (`pnpm test:browser --coverage`,
                 // tests/browser/coverage.ts)
-                'layout/src/scope.ts',
+                'layout/src/scope/layout_group.ts',
                 'layout/src/dom.ts',
                 'layout/src/realize/**',
             ],

@@ -521,7 +521,7 @@ export async function runSequence(
                         .split('\n')
                         .filter(
                             (l) =>
-                                l.includes('scope.ts') ||
+                                /scope(\.ts|\/)/.test(l) ||
                                 l.includes('solve') ||
                                 l.includes('plan')
                         )
