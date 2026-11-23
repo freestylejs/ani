@@ -32,6 +32,31 @@ describe('presence import graph', () => {
         ])
     })
 
+    it('keeps use_presence on the planned hook dependencies', () => {
+        expect(importsOf('use_presence.ts')).toEqual([
+            '../../ani/owned',
+            '../context',
+            '../env',
+            './phase_clock',
+            './pop_geometry',
+            '@freestylejs/ani-core',
+            '@freestylejs/ani-core/adapter',
+            '@freestylejs/ani-layout',
+            '@freestylejs/ani-layout/adapter',
+            'react',
+        ])
+    })
+
+    it('keeps use_presence_control on the planned hook dependencies', () => {
+        expect(importsOf('use_presence_control.ts')).toEqual([
+            '../../ani/owned',
+            '../context',
+            './phase_clock',
+            '@freestylejs/ani-layout/adapter',
+            'react',
+        ])
+    })
+
     it.each(
         presenceSources
     )('%s does not import the presence facade', (name) => {

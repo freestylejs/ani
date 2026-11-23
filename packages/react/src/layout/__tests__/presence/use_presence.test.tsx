@@ -1,0 +1,259 @@
+// @vitest-environment jsdom
+
+import type { Clock } from '@freestylejs/ani-core'
+import * as a from '@freestylejs/ani-core'
+import type {
+    PresenceExitResult,
+    PresenceHandle,
+} from '@freestylejs/ani-layout'
+import * as layout from '@freestylejs/ani-layout'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, mount } from '../../../__tests__/helpers'
+import {
+    LayoutContext,
+    type LayoutContextValue,
+    PresenceContext,
+    type PresenceContextValue,
+} from '../../context'
+import { PresencePhaseClock } from '../../presence/phase_clock'
+import {
+    type UsePresenceResult,
+    usePresence,
+} from '../../presence/use_presence'
+import { createLoggedManualClock, fakePresenceContext } from './support'
+
+const motion = {
+    present: { opacity: 1 },
+    exit: a.ani({
+        to: { opacity: 0 },
+        duration: 0.2,
+        timing: a.timing.linear(),
+    }),
+}
+
+let latest: UsePresenceResult<HTMLElement> | undefined
+
+function layoutValue(clock: Clock): LayoutContextValue {
+    return {
+        scope: {} as LayoutContextValue['scope'],
+        presenceClock: clock,
+        namespace: undefined,
+        motion: undefined,
+    }
+}
+
+function Probe(): null {
+    latest = usePresence(motion)
+    return null
+}
+
+function App({
+    presence,
+    clock,
+}: {
+    presence: PresenceContextValue
+    clock?: Clock | undefined
+}) {
+    return (
+        <LayoutContext.Provider value={clock ? layoutValue(clock) : null}>
+            <PresenceContext.Provider value={presence}>
+                <Probe />
+            </PresenceContext.Provider>
+        </LayoutContext.Provider>
+    )
+}
+
+function fakeHandle(exit?: () => Promise<PresenceExitResult>): PresenceHandle {
+    let disposed = false
+    return {
+        phase: 'present',
+        enter: vi.fn(async () => 'ended' as const),
+        exit: vi.fn(exit ?? (async () => 'exited' as const)),
+        dispose: vi.fn(() => {
+            disposed = true
+        }),
+        get disposed() {
+            return disposed
+        },
+    }
+}
+
+function deferred<T>() {
+    let resolve!: (value: T) => void
+    const promise = new Promise<T>((done) => {
+        resolve = done
+    })
+    return { promise, resolve }
+}
+
+afterEach(() => {
+    latest = undefined
+    vi.restoreAllMocks()
+    document.body.innerHTML = ''
+})
+
+describe('usePresence seam', () => {
+    it('registers the attached element document, keeps the same element, and releases before replacing it', async () => {
+        const documents: Array<Document | undefined> = []
+        const unregistered: number[] = []
+        let nextId = 0
+        const context = fakePresenceContext({
+            register: (doc) => {
+                documents.push(doc)
+                return ++nextId
+            },
+            unregister: (id) => unregistered.push(id),
+        })
+        const firstHandle = fakeHandle()
+        const secondHandle = fakeHandle()
+        const create = vi
+            .spyOn(layout, 'createPresence')
+            .mockReturnValueOnce(firstHandle)
+            .mockReturnValueOnce(secondHandle)
+        const view = await mount(<App presence={context} />)
+        const first = document.createElement('div')
+        const second = document.createElement('div')
+
+        await act(async () => latest!.ref(first))
+        expect(create).toHaveBeenCalledTimes(1)
+        expect(documents).toEqual([first.ownerDocument])
+
+        await act(async () => latest!.ref(first))
+        expect(create).toHaveBeenCalledTimes(1)
+        expect(documents).toEqual([first.ownerDocument])
+
+        await act(async () => latest!.ref(second))
+        expect(firstHandle.dispose).toHaveBeenCalledTimes(1)
+        expect(unregistered).toEqual([1])
+        expect(create).toHaveBeenCalledTimes(2)
+        expect(documents).toEqual([first.ownerDocument, second.ownerDocument])
+
+        await act(async () => {
+            latest!.ref(null)
+            await Promise.resolve()
+        })
+        expect(secondHandle.dispose).toHaveBeenCalledTimes(1)
+        expect(unregistered).toEqual([1, 2])
+
+        await view.unmount()
+    })
+
+    it('deduplicates a phase key and reports only exited or timeout results', async () => {
+        const first = deferred<PresenceExitResult>()
+        const second = deferred<PresenceExitResult>()
+        const third = deferred<PresenceExitResult>()
+        const handle = fakeHandle(
+            vi
+                .fn()
+                .mockReturnValueOnce(first.promise)
+                .mockReturnValueOnce(second.promise)
+                .mockReturnValueOnce(third.promise)
+        )
+        vi.spyOn(layout, 'createPresence').mockReturnValue(handle)
+        const reports: Array<readonly [number, number]> = []
+        const base = fakePresenceContext({
+            register: () => 7,
+            reportExit: (id, token) => reports.push([id, token]),
+        })
+        const value = (token: number): PresenceContextValue => ({
+            ...base,
+            present: false,
+            willEnter: false,
+            token,
+        })
+        const view = await mount(<App presence={{ ...base, present: true }} />)
+        await act(async () => latest!.ref(document.createElement('div')))
+
+        await view.rerender(<App presence={value(1)} />)
+        expect(handle.exit).toHaveBeenCalledTimes(1)
+        await view.rerender(<App presence={value(1)} />)
+        expect(handle.exit).toHaveBeenCalledTimes(1)
+        first.resolve('interrupted')
+        await act(async () => first.promise)
+        expect(reports).toEqual([])
+
+        await view.rerender(<App presence={value(2)} />)
+        second.resolve('exited')
+        await act(async () => second.promise)
+        expect(reports).toEqual([[7, 2]])
+
+        await view.rerender(<App presence={value(3)} />)
+        third.resolve('timeout')
+        await act(async () => third.promise)
+        expect(reports).toEqual([
+            [7, 2],
+            [7, 3],
+        ])
+
+        await view.unmount()
+    })
+    it('ignores a stale exit completion after the handle is replaced', async () => {
+        const stale = deferred<PresenceExitResult>()
+        const firstHandle = fakeHandle(() => stale.promise)
+        const secondHandle = fakeHandle()
+        vi.spyOn(layout, 'createPresence')
+            .mockReturnValueOnce(firstHandle)
+            .mockReturnValueOnce(secondHandle)
+        const reports: Array<readonly [number, number]> = []
+        let nextId = 0
+        const base = fakePresenceContext({
+            register: () => ++nextId,
+            reportExit: (id, token) => reports.push([id, token]),
+        })
+        const view = await mount(<App presence={base} />)
+        await act(async () => latest!.ref(document.createElement('div')))
+
+        await view.rerender(
+            <App presence={{ ...base, present: false, token: 1 }} />
+        )
+        expect(firstHandle.exit).toHaveBeenCalledTimes(1)
+
+        await act(async () => latest!.ref(document.createElement('div')))
+        expect(firstHandle.dispose).toHaveBeenCalledTimes(1)
+
+        stale.resolve('exited')
+        await act(async () => stale.promise)
+        expect(reports).toEqual([])
+
+        await view.unmount()
+    })
+
+    it('updates the group phase clock only when a new phase key is accepted', async () => {
+        const first = createLoggedManualClock()
+        const second = createLoggedManualClock()
+        const context = fakePresenceContext({
+            present: true,
+            willEnter: false,
+            token: 0,
+        })
+        let phaseClock: PresencePhaseClock | undefined
+        vi.spyOn(layout, 'createPresence').mockImplementation(
+            (_element, _motion, options) => {
+                phaseClock = options?.clock as PresencePhaseClock
+                return fakeHandle()
+            }
+        )
+        const view = await mount(
+            <App presence={context} clock={first.manual.clock} />
+        )
+        await act(async () => latest!.ref(document.createElement('div')))
+
+        expect(phaseClock).toBeInstanceOf(PresencePhaseClock)
+        expect(phaseClock!.current).toBe(first.manual.clock)
+
+        await view.rerender(
+            <App presence={context} clock={second.manual.clock} />
+        )
+        expect(phaseClock!.current).toBe(first.manual.clock)
+
+        await view.rerender(
+            <App
+                presence={{ ...context, token: 1 }}
+                clock={second.manual.clock}
+            />
+        )
+        expect(phaseClock!.current).toBe(second.manual.clock)
+
+        await view.unmount()
+    })
+})
