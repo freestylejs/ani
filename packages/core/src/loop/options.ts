@@ -1,3 +1,4 @@
+// Pure clock option validation; depends only on clock types and core error helpers.
 import { createAniError } from '../error/ani_error'
 import { numericError } from '../error/numeric'
 import type {

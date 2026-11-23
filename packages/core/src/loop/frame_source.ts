@@ -1,3 +1,4 @@
+// Stateless clock frame-source resolution/request/cancel helpers; imported only by loop/clock.
 export type FrameRequest = (callback: (timestamp: number) => void) => number
 export type FrameCancel = (id: number) => void
 

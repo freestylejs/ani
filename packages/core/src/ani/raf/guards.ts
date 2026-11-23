@@ -1,3 +1,4 @@
+// Shared disposed-use warning helper for RAF timeline/group; depends only on the dev warning API.
 import { devKey, devWarn } from '~/dev'
 
 type DisposedKind = 'Timeline' | 'Group'

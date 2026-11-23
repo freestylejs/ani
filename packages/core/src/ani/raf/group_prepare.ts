@@ -1,3 +1,4 @@
+// Pure rafGroup preparation/runtime packing; depends downward on core plan/value helpers, never on the group engine.
 import type { Groupable } from '~/ani/core'
 import { normalizeRepeatCount } from '~/ani/core'
 import { type CompiledPlan, PlanRuntime } from '~/ani/core/plan_runtime'
@@ -15,7 +16,7 @@ import { readVelocitySeed } from './velocity_seed'
 
 declare const __ANI_DEV__: boolean
 
-export type GroupStagger = number | ((index: number, count: number) => number)
+type GroupStagger = number | ((index: number, count: number) => number)
 
 type StyleResolver = Resolver<Record<string, number>>
 
@@ -78,7 +79,7 @@ interface GroupPrepareConfig<G extends Groupable> {
     readonly delay?: number
 }
 
-export interface GroupPrelude<G extends Groupable> {
+interface GroupPrelude<G extends Groupable> {
     readonly count: number
     readonly delay: number
     readonly offsets: Float64Array
@@ -160,7 +161,7 @@ function resolveGroupOffsets(
  * Reads one target's `from` in the layout of the first one (`keys`, or an
  * array of `laneCount` values), validating shape and finiteness.
  */
-export function readGroupFrom(
+function readGroupFrom(
     from: unknown,
     keys: readonly string[] | null,
     laneCount: number,

@@ -1,3 +1,4 @@
+// Public clock interfaces/types only; imported and re-exported by loop/clock.
 export interface Animatable {
     /** Read phase: measure layout or sample inputs. Must not write the DOM. */
     read?(): void

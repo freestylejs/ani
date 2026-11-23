@@ -1,3 +1,4 @@
+// Ordered RAF listener notification shared by timeline/group; depends only on raf/shared.
 import { MAX_REENTRY, reportAsync } from './shared'
 
 type Listener<P> = (payload: P) => void

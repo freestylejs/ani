@@ -1,3 +1,4 @@
+// Pure reduced-motion and velocity-scaling policy shared by RAF engines; depends only on core policy types.
 import type { ReducedMotionPolicy } from '~/ani/core'
 
 export function shouldJump(

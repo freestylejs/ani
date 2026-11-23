@@ -1,3 +1,4 @@
+// Shared velocity-seed validation for RAF engines; depends on core errors plus raf/shared finiteness.
 import { createAniError } from '~/error'
 import { numericError } from '~/error/numeric'
 import { isFiniteNumber } from './shared'

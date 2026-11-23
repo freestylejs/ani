@@ -1,3 +1,4 @@
+// Shared RAF run settlement/id/pending tracker; depends only on the core RunResult type.
 import type { RunResult } from '~/ani/core'
 
 export class RunTracker {

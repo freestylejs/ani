@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { createClock } from '../clock'
 import {
     assertConfigureOptions,
     assertCreateClockOptions,
@@ -107,6 +108,25 @@ describe('clock options', () => {
         expect(() =>
             assertConfigureOptions({ lagThreshold: 0.2, maxDeltaTime: 1 })
         ).not.toThrow()
+    })
+
+    it('rejects arrays through the public createClock and configure APIs', () => {
+        expectAniError(
+            () =>
+                createClock([] as unknown as Parameters<typeof createClock>[0]),
+            TypeError,
+            '[ANI_INVALID_OPTIONS] [createClock] Expected an options object, received an array.'
+        )
+
+        const clock = createClock()
+        expectAniError(
+            () =>
+                clock.configure(
+                    [] as unknown as Parameters<typeof clock.configure>[0]
+                ),
+            TypeError,
+            '[ANI_INVALID_OPTIONS] [Clock] configure() takes { lagThreshold, maxDeltaTime }, received an array.'
+        )
     })
 
     it('validates createClock shape before allowed keys', () => {
