@@ -129,7 +129,8 @@ describe('scope/runs', () => {
         ledger.touch(first)
         expect(ledger.touchedList()).toBeNull()
 
-        ledger.beginTouching([first])
+        ledger.beginTouching()
+        ledger.touch(first)
         ledger.touch(second)
         ledger.touch(first)
         expect(ledger.touchedList()).toEqual([first, second])

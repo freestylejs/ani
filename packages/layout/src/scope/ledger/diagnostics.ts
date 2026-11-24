@@ -188,7 +188,7 @@ export class Diagnostics {
     }
 
     /** A user callback's throw: `callback-error` to the listeners, async rethrow in dev. */
-    userCallbackError(error: unknown, element?: HTMLElement): void {
+    #userCallbackError(error: unknown, element?: HTMLElement): void {
         this.#runtime.reportCallbackError(error, {
             scope: this.#scopeId,
             run: this.#runId,
@@ -218,7 +218,7 @@ export class Diagnostics {
                 this.#fault.at('onSnap')
                 this.#scope.onSnap?.(element, reason)
             } catch (error) {
-                this.userCallbackError(error, element)
+                this.#userCallbackError(error, element)
             }
         }
     }

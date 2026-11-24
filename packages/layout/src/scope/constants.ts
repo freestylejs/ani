@@ -12,6 +12,8 @@ const DEFAULT_MAX_PARTICIPANTS = 2000
 const DEFAULT_RETAIN = 1
 const MIN_SCALE = 1 / 50
 const MAX_SCALE = 50
+/** The maximum depth of a shadow-root walk. */
+const MAX_SHADOW_DEPTH = 1000
 /** Why a node fails the support check (§4.2). */
 const UNOWNED_MAP = DEV
     ? 'a map the engine does not own (a scaled, rotated or skewed ancestor that is not a participant, 3D, or CSS zoom)'
@@ -35,6 +37,7 @@ export {
     IDENTITY_MATRIX,
     IDENTITY_POSE,
     MAX_SCALE,
+    MAX_SHADOW_DEPTH,
     MIN_SCALE,
     MOVER_HEADROOM,
     NO_ANCESTRY,

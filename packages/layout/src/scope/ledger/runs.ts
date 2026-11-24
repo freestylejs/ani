@@ -97,8 +97,8 @@ export class RunLedger {
         return this.#deferDepth > 0
     }
 
-    beginTouching(seed: Iterable<Participant> = []): void {
-        this.#touched = new Set(seed)
+    beginTouching(): void {
+        this.#touched = new Set()
     }
 
     touch(participant: Participant): void {

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { Diagnostics } from '../../scope/ledger/diagnostics'
-import type { LayoutDiagnostic } from '../../types'
+import type { LayoutDiagnostic, LayoutGroupOptions } from '../../types'
 
 function fixture(
     options: {
         readonly listening?: boolean
-        readonly onSnap?: (element: HTMLElement, reason: never) => void
+        readonly onSnap?: LayoutGroupOptions['onSnap']
     } = {}
 ) {
     const emitted: LayoutDiagnostic[] = []
@@ -39,7 +39,9 @@ function fixture(
         { at: (point) => faults.push(point) },
         {
             isClosed: () => closed,
-            onSnap: options.onSnap as never,
+            get onSnap() {
+                return options.onSnap
+            },
             maxNodes: 300,
             waapi: false,
         }
@@ -116,6 +118,20 @@ describe('Diagnostics', () => {
         expect(f.emitted).toEqual([])
     })
 
+    it('reports movers only while building a transaction diagnostic', () => {
+        const f = fixture()
+        f.diagnostics.countMovers(3)
+        f.diagnostics.diagnose('capture-less-flush', 'snap')
+
+        expect(f.emitted[0]!.metrics.movers).toBe(0)
+
+        f.diagnostics.open()
+        f.diagnostics.diagnose('mover-cap', 'snap')
+        f.diagnostics.deliver()
+
+        expect(f.emitted[1]!.metrics.movers).toBe(3)
+    })
+
     it('restores nested run ids', () => {
         const f = fixture()
         const outer = f.diagnostics.enterRun(10)
@@ -177,5 +193,28 @@ describe('Diagnostics', () => {
 
         expect(calls).toEqual([])
         expect(f.faults).toEqual([])
+    })
+
+    it('reads the current onSnap from scope facts for each call', () => {
+        const calls: string[] = []
+        const options: { onSnap: LayoutGroupOptions['onSnap'] } = {
+            onSnap: () => calls.push('initial'),
+        }
+        const f = fixture(options)
+        const first = {} as HTMLElement
+        const second = {} as HTMLElement
+        options.onSnap = () => {
+            calls.push('changed')
+            options.onSnap = () => calls.push('later')
+        }
+
+        f.diagnostics.notifySnaps([
+            { element: first, reason: 'stale' },
+            { element: second, reason: 'stale' },
+        ])
+        options.onSnap = undefined
+        f.diagnostics.notifySnaps([{ element: first, reason: 'stale' }])
+
+        expect(calls).toEqual(['changed', 'later'])
     })
 })

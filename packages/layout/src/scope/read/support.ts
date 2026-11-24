@@ -1,0 +1,156 @@
+import { borderSize, readComputedStyle, readTransform } from '../../dom'
+import type { Box, Pose } from '../../geometry'
+import { type AxisScale, type SupportNode, supportCheck } from '../../measure'
+import { IDENTITY_POSE, UNOWNED_MAP } from '../constants'
+import type { ReadCounts } from '../ledger/read_stats'
+import type { Capture, Participant, StyleReader } from '../model'
+
+/**
+ * Whether a clean support pass still describes this batch: the same
+ * participants, parents, rect sizes, layout sizes and poses. Positions are
+ * not inputs of the check (§4.2 compares each axis's size interval), so a
+ * layout move does not invalidate it.
+ */
+export function supportMatches(
+    support: NonNullable<Capture['support']>,
+    list: readonly Participant[],
+    parents: readonly number[],
+    rects: readonly Box[],
+    offsets: readonly (readonly [number, number])[],
+    poses: ReadonlyMap<Participant, Pose>
+): boolean {
+    if (support.list.length !== list.length) return false
+    for (let i = 0; i < list.length; i++) {
+        const a = rects[i]!
+        const b = support.rects[i]!
+        const oa = offsets[i]!
+        const ob = support.offsets[i]!
+        const pose = poses.get(list[i]!) ?? IDENTITY_POSE
+        const was = support.poses[i] ?? IDENTITY_POSE
+        if (
+            list[i] !== support.list[i] ||
+            parents[i] !== support.parents[i] ||
+            Math.abs(a.w - b.w) > 1e-4 ||
+            Math.abs(a.h - b.h) > 1e-4 ||
+            oa[0] !== ob[0] ||
+            oa[1] !== ob[1] ||
+            Math.abs(pose.sx - was.sx) > 1e-4 ||
+            Math.abs(pose.sy - was.sy) > 1e-4
+        ) {
+            return false
+        }
+    }
+    return true
+}
+
+/**
+ * The support check (§4.2) over one batch of rects and layout sizes,
+ * parents first: per node, why its box shows a map the engine does not
+ * own (its own computed transform's cause when that is what failed, its
+ * parent's for a subtree), or `null` when it passes. A node's computed
+ * values are read at most once per batch (`styleOf`), and only when the
+ * check needs them.
+ */
+export function supportOf(
+    list: readonly Participant[],
+    parents: readonly number[],
+    rects: readonly Box[],
+    offsets: readonly (readonly [number, number])[],
+    poses: ReadonlyMap<Participant, Pose>,
+    styleOf: StyleReader,
+    wanted?: readonly boolean[]
+): readonly (string | null)[] {
+    const poseOf = (i: number) => poses.get(list[i]!) ?? IDENTITY_POSE
+    if (wanted && !wanted.some(Boolean)) {
+        return new Array<string | null>(list.length).fill(null)
+    }
+    const indices: number[] = []
+    const slot = new Map<number, number>()
+    list.forEach((_, i) => {
+        if (wanted && !wanted[i]) return
+        slot.set(i, indices.length)
+        indices.push(i)
+    })
+    // A wanted node's participant parent is wanted too (the caller marks
+    // the driven subtree's ancestors), so the remap is total.
+    const nodes: SupportNode[] = indices.map((i) => ({
+        parent: parents[i]! >= 0 ? (slot.get(parents[i]!) ?? -1) : -1,
+        rect: rects[i]!,
+        offset: offsets[i]!,
+        pose: poseOf(i),
+    }))
+    const causes: (string | null)[] = list.map(() => null)
+    const innerOf = (k: number): AxisScale | 'unsupported' => {
+        const i = indices[k]!
+        const transform = styleOf.transform(i)
+        if (typeof transform === 'string') {
+            causes[i] = transform
+            return 'unsupported'
+        }
+        // the computed scale holds the pose the engine wrote
+        const pose = poseOf(i)
+        return {
+            sx: (transform.scale[0] * transform.matrix.a) / pose.sx,
+            sy: (transform.scale[1] * transform.matrix.d) / pose.sy,
+        }
+    }
+    const { supported } = supportCheck(
+        nodes,
+        innerOf,
+        (k) => {
+            const i = indices[k]!
+            const size = borderSize(styleOf(i))
+            return size
+                ? { w: size[0], h: size[1] }
+                : { w: Number.NaN, h: Number.NaN }
+        },
+        // values already read in this check are q, not assumed (§4.2)
+        (k) => (styleOf.has(indices[k]!) ? innerOf(k) : null)
+    )
+    const reasons: (string | null)[] = list.map(() => null)
+    indices.forEach((i, k) => {
+        const parent = parents[i]!
+        const parentSlot = parent >= 0 ? (slot.get(parent) ?? -1) : -1
+        reasons[i] = supported[k]
+            ? null
+            : parentSlot >= 0 && !supported[parentSlot]
+              ? reasons[parent]!
+              : (causes[i] ?? UNOWNED_MAP)
+    })
+    return reasons
+}
+
+/**
+ * Computed styles of one batch (one check: a capture, or a flush), each
+ * element read at most once and counted; never reused across batches.
+ * Every read of a batch precedes its writes, so a value classified once
+ * is the value of the whole batch.
+ */
+export function styleReader(
+    stats: Pick<ReadCounts, 'styles'>,
+    list: readonly Participant[]
+): StyleReader {
+    const styles: (CSSStyleDeclaration | undefined)[] = new Array(list.length)
+    const transforms: (ReturnType<typeof readTransform> | undefined)[] =
+        new Array(list.length)
+    const read = (i: number): CSSStyleDeclaration => {
+        let style = styles[i]
+        if (!style) {
+            style = readComputedStyle(list[i]!.element)
+            styles[i] = style
+            stats.styles += 1
+        }
+        return style
+    }
+    return Object.assign(read, {
+        has: (i: number) => styles[i] !== undefined,
+        transform: (i: number) => {
+            let transform = transforms[i]
+            if (transform === undefined) {
+                transform = readTransform(read(i))
+                transforms[i] = transform
+            }
+            return transform
+        },
+    })
+}

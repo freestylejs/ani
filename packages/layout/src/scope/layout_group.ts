@@ -2,7 +2,6 @@
  * The layout scope: registry, capture epochs, flush, runs and lifecycle
  * (§4, §5.5, §5.6, §9). The public `LayoutGroup`.
  */
-import { type Clock, defaultClock } from '@freestylejs/ani-core'
 import { devKey } from '@freestylejs/ani-core/adapter'
 import { createLayoutDevChecks } from '../dev'
 import {
@@ -12,11 +11,7 @@ import {
     borderSize,
     containsFlat,
     type FlatTree,
-    flatParent,
     flatTree,
-    isShadowRoot,
-    type KnownRoots,
-    type Len,
     type Measured,
     measure,
     OPACITY_PROPERTIES,
@@ -28,9 +23,7 @@ import {
     readComputedStyle,
     readLayoutOffsets,
     readOffsetSize,
-    readRadius,
     readTransform,
-    replacedOwned,
     resolveLen,
     save,
     saveInert,
@@ -63,7 +56,6 @@ import {
     type MovingMap,
     mapBox,
     movingOnto,
-    ownMap,
     type Pose,
     STILL_IDENTITY,
     still,
@@ -72,7 +64,6 @@ import {
 } from '../geometry'
 import { HeldSize, HOLD_SIZE_TOL, type TimeOrigin } from '../held_size'
 import {
-    type AxisScale,
     frameJump,
     type KeepAncestor,
     type KeepPath,
@@ -81,25 +72,19 @@ import {
     presentedLayoutBoxes,
     presentedVelocities,
     type ScreenBoundInput,
-    type SupportNode,
     screenBound,
     staleReported,
     supportCheck,
     translationExact,
 } from '../measure'
 import {
-    clampMotion,
     invalidNumber,
     invalidOptions,
-    type LayoutMotion,
     type LayoutOptions,
-    type Motion,
     ownsRadius,
-    resolveMotion,
     sameTrackOptions,
     validateLayoutOptions,
     validateMotionLayers,
-    validateReducedMotion,
 } from '../motion'
 import {
     type Action,
@@ -161,10 +146,6 @@ import type {
     LayoutReport,
 } from '../types'
 import {
-    DEFAULT_MAX_NODES,
-    DEFAULT_MAX_PARTICIPANTS,
-    DEFAULT_RETAIN,
-    DEFAULT_THRESHOLD,
     HOLD_ORIGIN_TOL,
     IDENTITY_MATRIX,
     IDENTITY_POSE,
@@ -172,19 +153,17 @@ import {
     MIN_SCALE,
     MOVER_HEADROOM,
     NO_ANCESTRY,
-    NO_FLAT,
-    NO_WANTED,
     NO_WRITES,
     ONE_FRAME_S,
-    UNOWNED_MAP,
 } from './constants'
+import { ScopeConfig } from './ledger/config'
 import { Diagnostics, warn } from './ledger/diagnostics'
+import { LeadHistory } from './ledger/leads'
+import { Participants } from './ledger/participants'
 import { ReadStats } from './ledger/read_stats'
 import { RunLedger, resolved } from './ledger/runs'
 import { OwnedWrites } from './ledger/writes'
 import type {
-    Authored,
-    Capture,
     Drive,
     DriveHold,
     EngineState,
@@ -194,25 +173,26 @@ import type {
     Matrix,
     Mutable,
     Participant,
-    ParticipantTree,
-    Retained,
     RetakeState,
     Run,
-    StyleReader,
     Timeline,
 } from './model'
 import { validateGroupOptions, validateWaapiOptions } from './options'
 import { microtask, noop } from './platform'
+import { CaptureController } from './read/capture'
+import { measureGeometry, resolveGeometry } from './read/geometry'
+import { ancestorsAmong, RootWatch } from './read/root_watch'
+import { fillOffsets, ReadScratch, resetNulls } from './read/scratch'
+import { styleReader, supportMatches, supportOf } from './read/support'
+import { TreeReader } from './read/tree'
 import {
     collectGhosts,
     currentFadeOpacity,
-    deleteRemoved,
     epochLayers,
     fadeEnded,
     fadeLatched,
     innerOf,
     innerPose,
-    isIdentityMap,
     isLiveHold,
     keptGeometry,
     ownLive,
@@ -228,8 +208,6 @@ import {
 
 /** The owned declarations of a drive with no extra property. */
 const POSE_ONLY: readonly string[] = POSE_PROPERTIES
-/** The live scope that owns each registered element (§5.10 concurrency). */
-const elementScopes = new WeakMap<Element, object>()
 
 function format(n: number): string {
     // avoid exponent notation, which CSS lengths do not accept
@@ -250,169 +228,15 @@ export function createLayoutGroup(
     validateGroupOptions(options)
     // the one write-then-read of the engine, outside every flush and frame
     if (hasDOM()) snapsReferenceBox(document)
-    const clock: Clock = options.clock ?? defaultClock
-    const policy = validateReducedMotion(options.reducedMotion)
-    const threshold = options.threshold ?? DEFAULT_THRESHOLD
-    const maxNodes = options.maxNodes ?? DEFAULT_MAX_NODES
-    const maxParticipants = options.maxParticipants ?? DEFAULT_MAX_PARTICIPANTS
-    const retain = options.retain ?? DEFAULT_RETAIN
-    const groupMotion: LayoutMotion | undefined = options.motion
-    const waapi = options.engine === 'waapi'
+    const config = new ScopeConfig(options)
     /** The running animation of each WAAPI track, with the track it draws. */
     const animations = new Map<
         Participant,
         { readonly animation: Animation; readonly track: Track }
     >()
 
-    const registry = new Map<HTMLElement, Participant>()
-    /** This scope's identity in `elementScopes`, so a second live scope refuses it. */
-    const scopeToken = {}
-    /**
-     * The shadow roots that hold a participant, open or closed, by host,
-     * with how many participants each holds: every flat-tree walk finds a
-     * slot of a closed root through them (§4.6).
-     */
-    const roots = new Map<Element, ShadowRoot>()
-    const rootUsers = new Map<ShadowRoot, number>()
-    let scopeDocument: Document | null = null
-    /** Child-list/slot changes since the last tree pass; empty means the shape is unchanged. */
-    let structureObserver: MutationObserver | null = null
-    /** A mutation callback ran since the last tree check (its records are already consumed). */
-    let structureDirty = false
-    let sequence = 0
-    let treePass = 0
-    let capture: Capture | null = null
-    /** The last support pass whose inputs were clean, for the next capture. */
-    let lastSupport: Capture['support'] = null
-    /**
-     * Capture scratch, double-buffered: `lastSupport` retains the previous
-     * pass's rects, offsets and poses, so the next capture must write the
-     * other slot. A capped capture uses no scratch and does not advance it.
-     */
-    interface CaptureScratch {
-        slot: number
-        rects: Box[]
-        offsets: [number, number][]
-        poses: Pose[]
-        wanted: boolean[]
-        unsupported: (string | null)[]
-        unpresented: boolean[]
-        rectsMap: Map<Participant, Box>
-        unsupportedMap: Map<Participant, string>
-        radiusMap: Map<Participant, readonly number[]>
-        added: Set<Participant>
-        scrolling: Map<Participant, readonly EventTarget[]>
-        flat: Map<Participant, HTMLElement | null>
-    }
-    /**
-     * Flush scratch, one slot per scope: `flushBody` is synchronous and none
-     * of these arrays outlives it. Kept objects (geometry, lastBox) are
-     * individual values, never the arrays.
-     */
-    interface FlushScratch {
-        rects: Box[]
-        offsets: [number, number][]
-        hasChild: boolean[]
-        subtreeDriven: boolean[]
-        unmeasured: boolean[]
-        beforeRects: (Box | null)[]
-        geometry: (Geometry | null)[]
-        fulls: (Map2 | null)[]
-        chained: boolean[]
-        why: (string | null)[]
-        bounds: (number | undefined)[]
-        lateRegisteredNow: boolean[]
-        scrollActive: boolean[]
-        presented: ({
-            css: Box
-            origin: readonly [number, number]
-        } | null)[]
-        wanted: boolean[]
-        lastBoxes: (Box | null)[]
-        lastGeometry: (Geometry | null)[]
-        lastParent: (Participant | null)[]
-    }
-    const captureScratch: (CaptureScratch | null)[] = [null, null]
-    let captureScratchSlot = 0
-    let lastSupportSlot: number | null = null
-    /** A participant left since the capture scratch last forgot departures. */
-    let scratchHoldsDeparted = false
-    function captureScratchFor(): CaptureScratch {
-        let slot = captureScratchSlot
-        if (slot === lastSupportSlot) slot ^= 1
-        captureScratchSlot = slot ^ 1
-        let scratch = captureScratch[slot]
-        if (!scratch) {
-            scratch = {
-                slot,
-                rects: [],
-                offsets: [],
-                poses: [],
-                wanted: [],
-                unsupported: [],
-                unpresented: [],
-                rectsMap: new Map(),
-                unsupportedMap: new Map(),
-                radiusMap: new Map(),
-                added: new Set(),
-                scrolling: new Map(),
-                flat: new Map(),
-            }
-            captureScratch[slot] = scratch
-        }
-        scratch.rects.length = 0
-        scratch.poses.length = 0
-        scratch.rectsMap.clear()
-        scratch.unsupportedMap.clear()
-        scratch.radiusMap.clear()
-        scratch.added.clear()
-        scratch.scrolling.clear()
-        scratch.flat.clear()
-        return scratch
-    }
-    function resetWanted(wanted: boolean[], length: number): boolean[] {
-        if (wanted.length < length) wanted.length = length
-        for (let i = 0; i < length; i++) wanted[i] = false
-        return wanted
-    }
-    function resetNulls<T>(values: (T | null)[], length: number): (T | null)[] {
-        values.length = length
-        values.fill(null)
-        return values
-    }
-    function fillOffsets(
-        list: readonly Participant[],
-        offsets: [number, number][]
-    ): void {
-        for (let i = 0; i < list.length; i++) {
-            const element = list[i]!.element
-            const pair = offsets[i] ?? (offsets[i] = [0, 0])
-            readOffsetSize(element, pair)
-        }
-        offsets.length = list.length
-    }
-    const flushScratch: FlushScratch = {
-        rects: [],
-        offsets: [],
-        hasChild: [],
-        subtreeDriven: [],
-        unmeasured: [],
-        beforeRects: [],
-        geometry: [],
-        fulls: [],
-        chained: [],
-        why: [],
-        bounds: [],
-        lateRegisteredNow: [],
-        scrollActive: [],
-        presented: [],
-        wanted: [],
-        lastBoxes: [],
-        lastGeometry: [],
-        lastParent: [],
-    }
-    /** The last participant-tree pass: a capture or flush reuses it when its inputs verify. */
-    let lastTree: ParticipantTree | null = null
+    const participants = new Participants()
+    const readScratch = new ReadScratch()
     let frame: FrameNode[] = []
     /** Last flush used the measured-jump shortcut; package-internal test seam. */
     let lastKeepShortcut = false
@@ -422,7 +246,6 @@ export function createLayoutGroup(
         { put, putAttribute, adoptAuthored, saveInert },
         { at: layoutFault }
     )
-    let disposed = false
     /**
      * H18-G: participants with a live or just-invalidated hold. The held read
      * and the invalidation event run over this set, not the whole registry,
@@ -435,10 +258,7 @@ export function createLayoutGroup(
      * drawn box of the last solve knows (5.A R6). Cleared by the next frame.
      */
     const keyRestored = new Set<Participant>()
-    /** Previous lead per `layoutId`. */
-    const leads = new Map<string, Participant>()
-    /** Drawn boxes and velocities of leads removed within `retain` seconds. */
-    const retained = new Map<string, Retained>()
+    const leadHistory = new LeadHistory()
     const readStats = new ReadStats()
     const stats = readStats.counts
 
@@ -455,10 +275,12 @@ export function createLayoutGroup(
         readStats,
         { at: (point) => layoutFault(point) },
         {
-            isClosed: () => disposed,
-            onSnap: options.onSnap,
-            maxNodes,
-            waapi,
+            isClosed: () => participants.closed,
+            get onSnap() {
+                return options.onSnap
+            },
+            maxNodes: config.maxNodes,
+            waapi: config.waapi,
         }
     )
     let aborting = false
@@ -466,325 +288,26 @@ export function createLayoutGroup(
     /** The run of the current frame's update, carried into its commit. */
     let frameRunId: number | null = null
 
-    function connectedParticipants(): Participant[] {
-        return [...registry.values()].filter((p) => p.element.isConnected)
-    }
-
     const runtimeScope = {
         snap(): void {
-            if (disposed) return
+            if (participants.closed) return
             snapToDisabled()
         },
         resume(): void {
-            if (disposed) return
-            syncListeners()
+            if (participants.closed) return
+            rootWatch.sync()
         },
     }
     const unregisterRuntimeScope = registerRuntimeScope(runtimeScope)
 
-    /**
-     * Tracks every shadow root containing a participant's element (§4.6,
-     * H12-05), not only the immediate one. Run at `add` and, for every
-     * connected participant, at each capture and flush; a root the element
-     * left is dropped, a new one tracked (`getRootNode()`, no layout read).
-     */
-    const MAX_SHADOW_DEPTH = 1000
-
-    /** Every shadow root containing `element`, innermost first, cycle-guarded. */
-    function rootChain(element: Element): ShadowRoot[] {
-        const chain: ShadowRoot[] = []
-        const seen = new Set<ShadowRoot>()
-        let node: Node = element
-        let root = node.getRootNode()
-        for (
-            let depth = 0;
-            isShadowRoot(root) && !seen.has(root) && depth < MAX_SHADOW_DEPTH;
-            depth++
-        ) {
-            seen.add(root)
-            chain.push(root)
-            node = root.host
-            root = node.getRootNode()
-        }
-        return chain
-    }
-
-    function addRoot(root: ShadowRoot): void {
-        rootUsers.set(root, (rootUsers.get(root) ?? 0) + 1)
-        roots.set(root.host, root)
-    }
-
-    function removeRoot(root: ShadowRoot): void {
-        const users = (rootUsers.get(root) ?? 1) - 1
-        if (users > 0) {
-            rootUsers.set(root, users)
-            return
-        }
-        rootUsers.delete(root)
-        if (roots.get(root.host) === root) roots.delete(root.host)
-    }
-
-    /**
-     * Tracks every root containing a participant, not only its immediate one
-     * (H12-05): a nested closed root must be walkable from its host. An
-     * element not yet in a document tracks no root.
-     */
-    function trackRoot(p: Participant): void {
-        // the common case: no shadow root at all, so no root chain to build
-        if (!isShadowRoot(p.element.getRootNode())) {
-            if (p.roots.length === 0) return
-            for (const root of p.roots) removeRoot(root)
-            p.roots = []
-            syncListeners()
-            return
-        }
-        const chain = rootChain(p.element)
-        const same =
-            chain.length === p.roots.length &&
-            chain.every((root, i) => p.roots[i] === root)
-        if (same) return
-        for (const root of p.roots) {
-            if (!chain.includes(root)) removeRoot(root)
-        }
-        for (const root of chain) {
-            if (!p.roots.includes(root)) addRoot(root)
-        }
-        p.roots = chain
-        syncListeners()
-    }
-
-    /** Drops every root a participant was tracked in. */
-    function dropRoot(p: Participant): void {
-        for (const root of p.roots) removeRoot(root)
-        if (p.roots.length === 0) return
-        p.roots = []
-        // its listeners stay until the end of the task (§5.8)
-        syncListeners()
-    }
-
-    /** The known roots with `element`'s chain, for a check before it is registered. */
-    function rootsWith(element: HTMLElement): KnownRoots {
-        const chain = rootChain(element)
-        if (chain.every((root) => roots.get(root.host) === root)) return roots
-        const next = new Map(roots)
-        for (const root of chain) next.set(root.host, root)
-        return next
-    }
-
-    /**
-     * The focused element, walked down through shadow roots (§8, H12-05):
-     * `document.activeElement` is retargeted to a shadow host, so the innermost
-     * focused element is the open root's `activeElement`, or the one of a
-     * closed root the scope knows because a participant lives in it. The walk
-     * is cycle-guarded and bounded.
-     */
-    function focusedElement(doc: Document): Element | null {
-        let active: Element | null = doc.activeElement
-        const seen = new Set<Element>()
-        for (
-            let depth = 0;
-            active !== null && depth < MAX_SHADOW_DEPTH && !seen.has(active);
-            depth++
-        ) {
-            seen.add(active)
-            const root: ShadowRoot | null =
-                (active as HTMLElement).shadowRoot ?? roots.get(active) ?? null
-            const next = root?.activeElement ?? null
-            if (next === null || next === active) break
-            active = next
-        }
-        return active
-    }
-
-    /** The flat-tree chain of the focused element, for containment by identity (§8). */
-    function focusedChain(doc: Document, tree: FlatTree): Set<Element> {
-        const chain = new Set<Element>()
-        // a copy: the focus walk must not add roots to the pass's listeners
-        const walk = tree.passed === null ? tree : { ...tree, passed: null }
-        for (
-            let node: Node | null = focusedElement(doc);
-            node !== null;
-            node = flatParent(node, walk)
-        ) {
-            if (node.nodeType === 1) chain.add(node as Element)
-        }
-        return chain
-    }
-
-    /* ─────────────── actively scrolling containers (§5.8) ─────────────── */
-
-    /**
-     * Scroll event targets (a scroll container, or the document) from their
-     * first `scroll` event until their `scrollend`; where `scrollend` is
-     * unavailable, every target that scrolled since the listeners were armed.
-     * Time never clears it.
-     */
-    const active = new Set<EventTarget>()
-    /** Registered participants with a `layoutId`: the listeners are armed while there is one. */
-    let shared = 0
-    /**
-     * Per event root, its listeners' removal: the document, every shadow root
-     * holding a participant, and every shadow root on a participant's
-     * flat-ancestor chain as the last pass walked it.
-     */
-    let listening: Map<Document | ShadowRoot, () => void> | null = null
-    let scrollEnds = false
-    /** The shadow roots on the flat-ancestor chains of the last capture or flush (§5.8). */
-    let chainRoots: ReadonlySet<ShadowRoot> = new Set()
-    /** The end-of-task check is queued. */
-    let checking = false
-    const onScroll = (event: Event): void => {
-        if (event.target) active.add(event.target)
-    }
-    const onScrollEnd = (event: Event): void => {
-        if (event.target) active.delete(event.target)
-    }
-    const LISTENER = { capture: true, passive: true } as const
-
-    /** One passive capture-phase `scroll` and `scrollend` pair on an event root, while armed. */
-    function listen(root: Document | ShadowRoot): void {
-        if (!listening || listening.has(root)) return
-        root.addEventListener('scroll', onScroll, LISTENER)
-        if (scrollEnds)
-            root.addEventListener('scrollend', onScrollEnd, LISTENER)
-        listening.set(root, () => {
-            root.removeEventListener('scroll', onScroll, LISTENER)
-            if (scrollEnds) {
-                root.removeEventListener('scrollend', onScrollEnd, LISTENER)
-            }
-        })
-    }
-
-    function unlisten(root: Document | ShadowRoot): void {
-        const remove = listening?.get(root)
-        if (!remove) return
-        remove()
-        listening!.delete(root)
-    }
-
-    /**
-     * Arms the listeners while the scope has a shared participant: on the
-     * document, every shadow root holding a participant and every shadow
-     * root on the chains the last pass walked. What they no longer cover is
-     * disarmed once, at the end of the task (§5.8).
-     */
-    function syncListeners(): void {
-        if (shared > 0 && scopeDocument) {
-            if (!listening) {
-                listening = new Map()
-                const view = scopeDocument.defaultView
-                scrollEnds = 'onscrollend' in (view ?? scopeDocument)
-                listen(scopeDocument)
-            }
-            for (const root of rootUsers.keys()) listen(root)
-            for (const root of chainRoots) listen(root)
-        }
-        if (listening && !checking) {
-            checking = true
-            microtask(endOfTask)
-        }
-    }
-
-    /**
-     * The end of the task (§5.8): with no shared participant left, a real
-     * disarm, which clears the active state; otherwise a shadow root that no
-     * participant's chain reaches any more stops listening. A lead removed
-     * and re-added within the task keeps every listener and the state.
-     */
-    function endOfTask(): void {
-        checking = false
-        if (!listening) return
-        if (shared === 0) {
-            disarm()
-            return
-        }
-        for (const root of [...listening.keys()]) {
-            if (
-                isShadowRoot(root) &&
-                !rootUsers.has(root) &&
-                !chainRoots.has(root)
-            ) {
-                unlisten(root)
-            }
-        }
-    }
-
-    /** Removes every listener and clears the active state (§3.3). */
-    function disarm(): void {
-        if (listening) for (const remove of listening.values()) remove()
-        listening = null
-        active.clear()
-    }
-
-    /** Counts a participant's `layoutId` in or out (`sign` 1 or -1). */
-    function share(options: LayoutOptions, sign: 1 | -1): void {
-        if (options.layoutId !== undefined) shared += sign
-    }
-
-    /**
-     * Per connected participant, the active containers it was inside (a
-     * proper flat-tree ancestor; the document for every node) when the
-     * capture read its B (§5.8). One walk per DOM node, shared by siblings.
-     */
-    function scrollingAround(
-        list: readonly Participant[],
-        flat: readonly (HTMLElement | null)[],
-        tree: FlatTree,
-        into?: Map<Participant, readonly EventTarget[]>
-    ): Map<Participant, readonly EventTarget[]> {
-        const around = into ?? new Map<Participant, readonly EventTarget[]>()
-        around.clear()
-        if (active.size === 0) return around
-        // a removed container scrolls nothing a participant is drawn in
-        for (const target of active) {
-            if (target !== scopeDocument && !(target as Node).isConnected)
-                active.delete(target)
-        }
-        const top: readonly EventTarget[] =
-            scopeDocument && active.has(scopeDocument) ? [scopeDocument] : []
-        const containersOf = ancestorsAmong(active, tree, top)
-        list.forEach((p, i) => {
-            const containers = containersOf(flat[i]!)
-            if (containers.length > 0) around.set(p, containers)
-        })
-        return around
-    }
-
-    /**
-     * The members of `candidates` at or above a node in the flat tree,
-     * outermost first, after `top`: one walk per DOM node, shared by every
-     * node below it (one pass, the DOM unchanged).
-     */
-    function ancestorsAmong(
-        candidates: ReadonlySet<EventTarget>,
-        tree: FlatTree,
-        top: readonly EventTarget[] = []
-    ): (node: Node | null) => readonly EventTarget[] {
-        const memo = new Map<Node, readonly EventTarget[]>()
-        const of = (node: Node | null): readonly EventTarget[] => {
-            if (!node) return top
-            const known = memo.get(node)
-            if (known) return known
-            const above = of(flatParent(node, tree))
-            const value = candidates.has(node) ? [...above, node] : above
-            memo.set(node, value)
-            return value
-        }
-        return of
-    }
-
-    function assertDocument(element: HTMLElement): void {
-        if (scopeDocument && element.ownerDocument !== scopeDocument) {
-            const targetUrl = element.ownerDocument.URL || 'about:blank'
-            const boundUrl = scopeDocument.URL || 'about:blank'
-            throw invalidOptions(
-                'type',
-                DEV
-                    ? `element belongs to another document (${targetUrl}); this layout scope is bound to ${boundUrl}.`
-                    : ''
-            )
-        }
-    }
+    const rootWatch = new RootWatch(participants, { microtask })
+    const treeReader = new TreeReader(participants, rootWatch, {
+        get Observer() {
+            return typeof MutationObserver === 'undefined'
+                ? undefined
+                : MutationObserver
+        },
+    })
 
     /* ───────────────────────── frame ───────────────────────── */
 
@@ -1060,9 +583,10 @@ export function createLayoutGroup(
             return existing
         }
         // the WAAPI engine writes no inline style
-        const radius = !waapi && ownsRadius(p.options) && g.radius
-        const extra = !waapi && (properties.length > 0 || radius || anchor)
-        const all: string[] = waapi
+        const radius = !config.waapi && ownsRadius(p.options) && g.radius
+        const extra =
+            !config.waapi && (properties.length > 0 || radius || anchor)
+        const all: string[] = config.waapi
             ? []
             : extra
               ? [...POSE_PROPERTIES, ...properties]
@@ -1075,13 +599,13 @@ export function createLayoutGroup(
             timeline: null,
             target: null,
             elapsed: 0,
-            origin: clock.now(),
+            origin: config.clock.now(),
             fade: null,
             frozen: null,
             radiusBlend: null,
             lead: null,
             inert: null,
-            saved: save(p.element, waapi ? [] : extra ? all : POSE_ONLY),
+            saved: save(p.element, config.waapi ? [] : extra ? all : POSE_ONLY),
             authored: g.authored,
             radius: g.radiusSource,
             mode: reduced,
@@ -1425,7 +949,7 @@ export function createLayoutGroup(
 
     /** The capture read phase's rect read for one held element (§5.10, §4.5). */
     function readHolds(): void {
-        if (disposed || !hasDOM()) return
+        if (participants.closed || !hasDOM()) return
         for (const p of holds) {
             const hold = p.hold
             if (!hold || hold.state !== 'held') continue
@@ -1435,7 +959,10 @@ export function createLayoutGroup(
                 hold.releaseTrack = null
                 continue
             }
-            if (scopeDocument && p.element.ownerDocument !== scopeDocument) {
+            if (
+                participants.document &&
+                p.element.ownerDocument !== participants.document
+            ) {
                 markInvalidated(hold)
                 hold.releaseTrack = null
                 continue
@@ -1665,7 +1192,7 @@ export function createLayoutGroup(
             d.target = a
             d.kind = 'static'
             d.elapsed = 0
-            d.origin = clock.now()
+            d.origin = config.clock.now()
             d.mode = reduced
             return
         }
@@ -1694,7 +1221,7 @@ export function createLayoutGroup(
                 Math.abs(residual.y) > 1e-6 ||
                 Math.abs(residual.w) > 1e-6 ||
                 Math.abs(residual.h) > 1e-6)
-        const motion = motionOf(p, reduced)
+        const motion = config.motionOf(p, reduced)
         // H13-08/P4-C10: preserve an anchored child's layoutAnchor in the
         // residual frame; the solve then rides the parent's drawn anchor
         const anchor = p.options.layoutAnchor
@@ -1791,7 +1318,7 @@ export function createLayoutGroup(
             d.target = a
             d.kind = 'static'
             d.elapsed = 0
-            d.origin = clock.now()
+            d.origin = config.clock.now()
             d.mode = reduced
             return
         }
@@ -1802,7 +1329,7 @@ export function createLayoutGroup(
             ? d.origin
             : undrawnFromRest
               ? pendingRest
-              : clock.now()
+              : config.clock.now()
         if (d.run) {
             const old = d.run
             old.nodes.delete(p)
@@ -1824,7 +1351,7 @@ export function createLayoutGroup(
     /** Every registered participant under `element` in the flat tree. */
     function descendantsOf(element: HTMLElement): Participant[] {
         const found: Participant[] = []
-        for (const q of registry.values()) {
+        for (const q of participants.values()) {
             if (q.removed || !q.element.isConnected || q.element === element)
                 continue
             if (containsFlat(element, q.element)) found.push(q)
@@ -1876,7 +1403,7 @@ export function createLayoutGroup(
 
     /** A held element's take: validates, reads, freezes the origin channels and starts frames. */
     function takeDrive(element: HTMLElement): LayoutDriveHandle {
-        const p = registry.get(element)
+        const p = participants.get(element)
         if (!p || p.removed) {
             throw invalidOptions(
                 'type',
@@ -1891,8 +1418,8 @@ export function createLayoutGroup(
                 DEV ? 'take: the element is not connected.' : ''
             )
         }
-        assertDocument(element)
-        if (disposed) {
+        participants.assertDocument(element)
+        if (participants.closed) {
             throw invalidOptions(
                 'type',
                 DEV ? 'take: the layout group is disposed.' : ''
@@ -1933,7 +1460,7 @@ export function createLayoutGroup(
             )
         }
         // no held ancestor or descendant
-        for (const q of registry.values()) {
+        for (const q of participants.values()) {
             const other = q.hold
             if (!other || q === p) continue
             if (!isLiveHold(other)) continue
@@ -1956,7 +1483,7 @@ export function createLayoutGroup(
             })
             return terminalHandle()
         }
-        if (waapi) {
+        if (config.waapi) {
             throw invalidOptions(
                 'type',
                 DEV
@@ -1969,7 +1496,7 @@ export function createLayoutGroup(
         // so a nested held node and its riders are solved under their real
         // parents, not as top-level nodes whose pose the browser composes
         // again under the parent (the nested held title's double h).
-        const current = participantTree()
+        const current = treeReader.pass()
         current.list.forEach((q, i) => {
             const parent = current.parents[i]!
             q.parent = parent >= 0 ? current.list[parent]! : null
@@ -2230,7 +1757,7 @@ export function createLayoutGroup(
             new HeldSize({
                 track: sizeTrack,
                 elapsed: p.drive?.elapsed ?? 0,
-                origin: p.drive ? p.drive.origin : clock.now(),
+                origin: p.drive ? p.drive.origin : config.clock.now(),
                 ...(sizeTrack
                     ? trackSize(sizeTrack, p.drive!.elapsed)
                     : {
@@ -2254,7 +1781,7 @@ export function createLayoutGroup(
                 g.fx,
                 g.fy,
                 size.origin,
-                reducedMode(),
+                config.reducedMode,
                 size.track
                     ? trackEndTime(size.track) - size.elapsed
                     : kept
@@ -2268,8 +1795,8 @@ export function createLayoutGroup(
                 'static',
                 g,
                 [],
-                reducedMode(),
-                knownTransformAnchoring(doc) === true && !waapi
+                config.reducedMode,
+                knownTransformAnchoring(doc) === true && !config.waapi
             )
         }
         const [holdLayoutLeft, holdLayoutTop] = readLayoutOffset(element)
@@ -2300,7 +1827,7 @@ export function createLayoutGroup(
                 (retake?.painted ?? false) ||
                 Math.hypot(velocity.x, velocity.y) > 1e-9,
             releaseTarget: null,
-            releaseMode: reducedMode(),
+            releaseMode: config.reducedMode,
             lastHX: 0,
             lastHY: 0,
             rides: new Set(),
@@ -2332,7 +1859,7 @@ export function createLayoutGroup(
             return parent.geometry?.a ?? null
         }
         for (const q of descendantsOf(element)) {
-            const qg = measureGeometry(q, frameMaps)
+            const qg = measureGeometry(stats, q, frameMaps)
             if (!qg) continue
             if (!q.drive) {
                 ensureDrive(
@@ -2340,8 +1867,8 @@ export function createLayoutGroup(
                     'static',
                     qg,
                     [],
-                    reducedMode(),
-                    knownTransformAnchoring(doc) === true && !waapi
+                    config.reducedMode,
+                    knownTransformAnchoring(doc) === true && !config.waapi
                 )
             }
             q.ride = hold
@@ -2357,7 +1884,7 @@ export function createLayoutGroup(
                         v,
                         h,
                         velocity,
-                        reducedMode(),
+                        config.reducedMode,
                         q.parent,
                         q.parent
                             ? (retake.rates.get(q.parent) ?? ZERO_VELOCITY)
@@ -2375,7 +1902,7 @@ export function createLayoutGroup(
                     v,
                     h,
                     velocity,
-                    reducedMode(),
+                    config.reducedMode,
                     q.parent,
                     q.parent
                         ? (engine.rates.get(q.parent) ?? ZERO_VELOCITY)
@@ -2450,7 +1977,7 @@ export function createLayoutGroup(
      * it. Development builds say so once per handle.
      */
     function warnReleaseOrder(hold: DriveHold): void {
-        if (!DEV || capture === null) return
+        if (!DEV || captureController.current === null) return
         warn(
             'ANI_DEV_DRIVE_RELEASE_ORDER',
             hold,
@@ -2535,7 +2062,7 @@ export function createLayoutGroup(
     ): void {
         if (size.aimedAt(target.w, target.h)) return
         const moving = Math.abs(size.vw) > 1e-9 || Math.abs(size.vh) > 1e-9
-        const resolved = motionOf(p, reduced)
+        const resolved = config.motionOf(p, reduced)
         const motion =
             resolved.kind === 'timing' &&
             remaining !== null &&
@@ -2605,7 +2132,8 @@ export function createLayoutGroup(
             // takes it): the release lands at the new A. Under an open
             // capture that re-layout is the commit's, which the flush adopts
             // and retargets the landing to (§5.10 "Commit before release")
-            const layoutMoved = capture === null && (dx !== 0 || dy !== 0)
+            const layoutMoved =
+                captureController.current === null && (dx !== 0 || dy !== 0)
             const layoutDelta = Math.max(
                 Math.abs(rect.w - g.a.w),
                 Math.abs(rect.h - g.a.h)
@@ -2645,12 +2173,12 @@ export function createLayoutGroup(
             }
         }
         hold.state = state
-        const reduced = reducedMode()
+        const reduced = config.reducedMode
         const target = g.a
         // §4.5: a hold a frame has drawn continues that frame's time; one no
         // frame has drawn starts from rest at this instant. Its size
         // continuation starts in step with it.
-        const origin: TimeOrigin = hold.painted ? null : clock.now()
+        const origin: TimeOrigin = hold.painted ? null : config.clock.now()
         // H18-E, §4.5: the release starts at the presented origin of the last
         // painted frame, moved by the camera since, not at the last finger
         // target H and not at a pose written since without a frame (a flush,
@@ -2720,7 +2248,7 @@ export function createLayoutGroup(
             speed > 1e-9 ||
             Math.abs(hold.size.vw) > 1e-6 ||
             Math.abs(hold.size.vh) > 1e-6
-        const motion = motionOf(p, reduced)
+        const motion = config.motionOf(p, reduced)
         const refusal: { settle: number | null } = { settle: null }
         const track = createTrack(
             before,
@@ -2780,7 +2308,11 @@ export function createLayoutGroup(
         d.elapsed = 0
         d.origin = origin
         d.mode = reduced
-        if (trackEnded(track, 0) && !runLedger.deferring && !clock.inFrame) {
+        if (
+            trackEnded(track, 0) &&
+            !runLedger.deferring &&
+            !config.clock.inFrame
+        ) {
             // An explicit jump needs no clock time. Re-solve the scene so
             // live ancestors and descendant residuals keep their projection;
             // finishing the entire hold here would incorrectly erase them.
@@ -2925,7 +2457,7 @@ export function createLayoutGroup(
      * frame's `dt`, a pending origin the clock's start delta from it.
      */
     function advanceOf(origin: TimeOrigin, dt: number): number {
-        return origin === null ? dt : clock.startDelta(origin)
+        return origin === null ? dt : config.clock.startDelta(origin)
     }
 
     /**
@@ -3169,7 +2701,7 @@ export function createLayoutGroup(
         return running
     }
 
-    const realizer = createRaf(clock, {
+    const realizer = createRaf(config.clock, {
         read() {
             frameBoundary(readHolds, undefined, runLedger.activeRunId(frame))
         },
@@ -3199,199 +2731,6 @@ export function createLayoutGroup(
     /* ───────────────────────── capture ───────────────────────── */
 
     /**
-     * One pass's participant tree (a capture, a flush): the connected
-     * participants, parents first, with their nearest participant ancestors
-     * and their flat parents. Each participant's root is re-tracked first
-     * (§4.6); the pass's flat tree is built after, and the shadow roots on the
-     * chains its walks pass are the ones the listeners cover (§5.8).
-     */
-    /**
-     * Whether a pass can be reused: the same registry order and connections,
-     * no shadow-root membership, every participant's flat parent unchanged,
-     * and every distinct flat parent still resolves to the same nearest
-     * participant. The check is structural, not a heuristic: a reparented
-     * ancestor container changes the nearest participant of the distinct flat
-     * parent it contains and invalidates the pass.
-     */
-    /**
-     * Whether a shadow root sits on an element's flat-ancestor chain (cache
-     * invalidation). Results are memoized per validation pass: 1,000
-     * participants walk the same container chains, and each node's answer is
-     * independent of which participant reached it. A known shadow host
-     * disables reuse for every participant below it.
-     */
-    function shadowInAncestry(
-        first: Node | null,
-        tree: FlatTree,
-        memo: Map<Node, boolean>
-    ): boolean {
-        const chain: Node[] = []
-        let node = first
-        let found = false
-        while (node) {
-            const known = memo.get(node)
-            if (known !== undefined) {
-                found = known
-                break
-            }
-            chain.push(node)
-            const host = node as Element
-            if (host.shadowRoot !== null || roots.has(host)) {
-                found = true
-                break
-            }
-            if (chain.length >= MAX_SHADOW_DEPTH) break
-            node = flatParent(node, tree)
-        }
-        for (const visited of chain) memo.set(visited, found)
-        return found
-    }
-
-    function sameParticipantTree(previous: ParticipantTree): boolean {
-        if (roots.size !== 0 || chainRoots.size !== 0) return false
-        if (registry.size !== previous.list.length) return false
-        const shadowMemo = new Map<Node, boolean>()
-        let i = 0
-        for (const p of registry.values()) {
-            if (
-                p !== previous.list[i] ||
-                !p.element.isConnected ||
-                p.roots.length !== 0
-            ) {
-                return false
-            }
-            // H17-03: an ancestor that just gained a shadow root can slot this
-            // element without a child-list record on the document; the flat
-            // parent and the ancestry check both invalidate that cache.
-            const first = flatParent(p.element, previous.tree)
-            if (
-                first !== previous.flat[i] ||
-                shadowInAncestry(first, previous.tree, shadowMemo)
-            ) {
-                return false
-            }
-            i += 1
-        }
-        // No observed child-list or slot/name change since the pass: every
-        // nearest participant ancestor is unchanged. `style` writes (the
-        // engine's own poses, a scene's layout) are not structural.
-        if (!structureChanged()) return true
-        const above = new Map<Node, Participant | null>()
-        const checked = new Set<HTMLElement>()
-        for (let k = 0; k < previous.list.length; k++) {
-            const p = previous.list[k]!
-            const first = flatParent(p.element, previous.tree)
-            if (first !== previous.flat[k]) return false
-            if (first === null || checked.has(first)) continue
-            checked.add(first)
-            const parent = nearestParticipant(first, previous.tree, above)
-            const expected =
-                previous.parents[k]! >= 0
-                    ? previous.list[previous.parents[k]!]!
-                    : null
-            if (parent !== expected) return false
-        }
-        return true
-    }
-
-    /** Whether the document's child list or a slot/name attribute changed since the last check. */
-    function structureChanged(): boolean {
-        if (typeof MutationObserver === 'undefined' || !scopeDocument) {
-            return true
-        }
-        if (!structureObserver) return true
-        if (structureDirty) {
-            structureDirty = false
-            return true
-        }
-        return structureObserver.takeRecords().length > 0
-    }
-
-    /** Starts observing the document's shape as of the tree pass that just ran. */
-    function ensureStructureObserver(): void {
-        if (
-            structureObserver ||
-            typeof MutationObserver === 'undefined' ||
-            !scopeDocument
-        ) {
-            return
-        }
-        structureObserver = new MutationObserver(() => {
-            // the callback consumes its records; the flag is the later check's
-            // only evidence that a structural mutation happened
-            structureDirty = true
-        })
-        structureObserver.observe(scopeDocument, {
-            childList: true,
-            subtree: true,
-            attributes: true,
-            attributeFilter: ['slot', 'name'],
-        })
-    }
-
-    function participantTree(
-        previous?: ParticipantTree | null
-    ): ParticipantTree {
-        if (previous && sameParticipantTree(previous)) {
-            lastTree = previous
-            syncListeners()
-            return previous
-        }
-        const list: Participant[] = []
-        for (const p of registry.values()) {
-            if (p.element.isConnected) list.push(p)
-        }
-        for (const p of list) trackRoot(p)
-        const passed = new Set<ShadowRoot>()
-        const tree = flatTree(roots, passed)
-        const above = new Map<Node, Participant | null>()
-        const pass = ++treePass
-        const depthOf = (p: Participant): number => {
-            if (p.treePass === pass) return p.treeDepth
-            const first = flatParent(p.element, tree)
-            const parent = nearestParticipant(first, tree, above)
-            const d = parent ? depthOf(parent) + 1 : 0
-            p.treePass = pass
-            p.treeDepth = d
-            p.treeParent = parent
-            p.treeFlat = first
-            return d
-        }
-        // registration order is usually already parent-first; only sort when
-        // the observed depths are not non-decreasing (one pass either way)
-        let ordered = true
-        let lastDepth = 0
-        for (const p of list) {
-            const d = depthOf(p)
-            if (d < lastDepth) ordered = false
-            lastDepth = d
-        }
-        if (!ordered)
-            list.sort((a, b) => a.treeDepth - b.treeDepth || a.order - b.order)
-        const index = new Map<Participant, number>()
-        list.forEach((p, i) => index.set(p, i))
-        const parents = list.map((p) => {
-            const parent = p.treeParent
-            return parent ? index.get(parent)! : -1
-        })
-        // every chain was walked, from each participant up: with their own
-        // roots, the shadow roots on them
-        for (const p of list) for (const root of p.roots) passed.add(root)
-        chainRoots = passed
-        syncListeners()
-        const result: ParticipantTree = {
-            list,
-            parents,
-            index,
-            flat: list.map((p) => p.treeFlat),
-            tree,
-        }
-        lastTree = result
-        ensureStructureObserver()
-        return result
-    }
-
-    /**
      * The engine's own state now: the pose it last wrote to each frame node
      * and the analytic velocity of each drawn box, both at the instant its
      * last writes describe (§4.1). No DOM read.
@@ -3407,12 +2746,12 @@ export function createLayoutGroup(
                 poseRates: new Map(),
                 moving,
             }
-        if (waapi) syncAnimations()
+        if (config.waapi) syncAnimations()
         const frameAt = frame
         const nodes = solveNodes(frameAt)
         const velocities = drawnVelocities(nodes)
         // a WAAPI track writes no declaration: its pose is its animation's value
-        const solved = waapi ? solve(nodes) : null
+        const solved = config.waapi ? solve(nodes) : null
         frameAt.forEach((node, i) => {
             const d = node.p.drive
             poses.set(node.p, solved ? solved[i]!.pose : writtenPose(d))
@@ -3440,684 +2779,7 @@ export function createLayoutGroup(
         }
     }
 
-    /**
-     * Whether a clean support pass still describes this batch: the same
-     * participants, parents, rect sizes, layout sizes and poses. Positions are
-     * not inputs of the check (§4.2 compares each axis's size interval), so a
-     * layout move does not invalidate it.
-     */
-    function supportMatches(
-        support: NonNullable<Capture['support']>,
-        list: readonly Participant[],
-        parents: readonly number[],
-        rects: readonly Box[],
-        offsets: readonly (readonly [number, number])[],
-        poses: ReadonlyMap<Participant, Pose>
-    ): boolean {
-        if (support.list.length !== list.length) return false
-        for (let i = 0; i < list.length; i++) {
-            const a = rects[i]!
-            const b = support.rects[i]!
-            const oa = offsets[i]!
-            const ob = support.offsets[i]!
-            const pose = poses.get(list[i]!) ?? IDENTITY_POSE
-            const was = support.poses[i] ?? IDENTITY_POSE
-            if (
-                list[i] !== support.list[i] ||
-                parents[i] !== support.parents[i] ||
-                Math.abs(a.w - b.w) > 1e-4 ||
-                Math.abs(a.h - b.h) > 1e-4 ||
-                oa[0] !== ob[0] ||
-                oa[1] !== ob[1] ||
-                Math.abs(pose.sx - was.sx) > 1e-4 ||
-                Math.abs(pose.sy - was.sy) > 1e-4
-            ) {
-                return false
-            }
-        }
-        return true
-    }
-
-    /**
-     * The support check (§4.2) over one batch of rects and layout sizes,
-     * parents first: per node, why its box shows a map the engine does not
-     * own (its own computed transform's cause when that is what failed, its
-     * parent's for a subtree), or `null` when it passes. A node's computed
-     * values are read at most once per batch (`styleOf`), and only when the
-     * check needs them.
-     */
-    function supportOf(
-        list: readonly Participant[],
-        parents: readonly number[],
-        rects: readonly Box[],
-        offsets: readonly (readonly [number, number])[],
-        poses: ReadonlyMap<Participant, Pose>,
-        styleOf: StyleReader,
-        wanted?: readonly boolean[]
-    ): readonly (string | null)[] {
-        const poseOf = (i: number) => poses.get(list[i]!) ?? IDENTITY_POSE
-        if (wanted && !wanted.some(Boolean)) {
-            return new Array<string | null>(list.length).fill(null)
-        }
-        const indices: number[] = []
-        const slot = new Map<number, number>()
-        list.forEach((_, i) => {
-            if (wanted && !wanted[i]) return
-            slot.set(i, indices.length)
-            indices.push(i)
-        })
-        // A wanted node's participant parent is wanted too (the caller marks
-        // the driven subtree's ancestors), so the remap is total.
-        const nodes: SupportNode[] = indices.map((i) => ({
-            parent: parents[i]! >= 0 ? (slot.get(parents[i]!) ?? -1) : -1,
-            rect: rects[i]!,
-            offset: offsets[i]!,
-            pose: poseOf(i),
-        }))
-        const causes: (string | null)[] = list.map(() => null)
-        const innerOf = (k: number): AxisScale | 'unsupported' => {
-            const i = indices[k]!
-            const transform = styleOf.transform(i)
-            if (typeof transform === 'string') {
-                causes[i] = transform
-                return 'unsupported'
-            }
-            // the computed scale holds the pose the engine wrote
-            const pose = poseOf(i)
-            return {
-                sx: (transform.scale[0] * transform.matrix.a) / pose.sx,
-                sy: (transform.scale[1] * transform.matrix.d) / pose.sy,
-            }
-        }
-        const { supported } = supportCheck(
-            nodes,
-            innerOf,
-            (k) => {
-                const i = indices[k]!
-                const size = borderSize(styleOf(i))
-                return size
-                    ? { w: size[0], h: size[1] }
-                    : { w: Number.NaN, h: Number.NaN }
-            },
-            // values already read in this check are q, not assumed (§4.2)
-            (k) => (styleOf.has(indices[k]!) ? innerOf(k) : null)
-        )
-        const reasons: (string | null)[] = list.map(() => null)
-        indices.forEach((i, k) => {
-            const parent = parents[i]!
-            const parentSlot = parent >= 0 ? (slot.get(parent) ?? -1) : -1
-            reasons[i] = supported[k]
-                ? null
-                : parentSlot >= 0 && !supported[parentSlot]
-                  ? reasons[parent]!
-                  : (causes[i] ?? UNOWNED_MAP)
-        })
-        return reasons
-    }
-
-    /**
-     * Computed styles of one batch (one check: a capture, or a flush), each
-     * element read at most once and counted; never reused across batches.
-     * Every read of a batch precedes its writes, so a value classified once
-     * is the value of the whole batch.
-     */
-    function styleReader(list: readonly Participant[]): StyleReader {
-        const styles: (CSSStyleDeclaration | undefined)[] = new Array(
-            list.length
-        )
-        const transforms: (ReturnType<typeof readTransform> | undefined)[] =
-            new Array(list.length)
-        const read = (i: number): CSSStyleDeclaration => {
-            let style = styles[i]
-            if (!style) {
-                style = readComputedStyle(list[i]!.element)
-                styles[i] = style
-                stats.styles += 1
-            }
-            return style
-        }
-        return Object.assign(read, {
-            has: (i: number) => styles[i] !== undefined,
-            transform: (i: number) => {
-                let transform = transforms[i]
-                if (transform === undefined) {
-                    transform = readTransform(read(i))
-                    transforms[i] = transform
-                }
-                return transform
-            },
-        })
-    }
-
-    /**
-     * The capture the clock's read callback will age, if it is still armed:
-     * at most one `clock.read` registration is pending per scope, and it
-     * holds no capture once that capture is disarmed or replaced.
-     */
-    let markerTarget: Capture | null = null
-    let markerPending = false
-    const onMarkerRead = (): void => {
-        markerPending = false
-        const target = markerTarget
-        markerTarget = null
-        if (!target) return
-        target.aged = true
-        target.disarm()
-    }
-
-    /**
-     * Arms the capture's frame marker (§4.1): the clock's read callback and
-     * the owner window's animation frame, whichever runs first, ages it. The
-     * marker reads and writes nothing; the other half is cancelled (the
-     * clock's cannot be: the scope's one pending registration is pointed at
-     * the newest armed capture, or at none).
-     */
-    function armMarker(current: Capture, view: Window | null): void {
-        let request: number | null = null
-        let armed = true
-        current.disarm = () => {
-            if (!armed) return
-            armed = false
-            if (request !== null) view?.cancelAnimationFrame(request)
-            request = null
-            if (markerTarget === current) markerTarget = null
-        }
-        markerTarget = current
-        if (!markerPending) {
-            markerPending = true
-            clock.read(onMarkerRead)
-        }
-        if (typeof view?.requestAnimationFrame === 'function') {
-            request = view.requestAnimationFrame(() => {
-                request = null
-                if (!armed) return
-                current.aged = true
-                current.disarm()
-            })
-        }
-    }
-
-    /**
-     * Typed post-mount lifecycle: a participant registered after the render's
-     * capture is given B = its current box, so it appears at its layout
-     * without a false `'stale'`. Only the same task's live capture is eligible;
-     * this operation never creates, refreshes or un-ages an epoch.
-     */
-    function captureAdded(element: HTMLElement): void {
-        if (!capture?.live || capture.aged || capture.capped) return
-        const p = registry.get(element)
-        if (!p) return
-        // Adoption ends document-affine ownership before any geometry read,
-        // just as capture()/flush() do for the established participants.
-        if (scopeDocument && element.ownerDocument !== scopeDocument) {
-            documentMismatch(p)
-            return
-        }
-        if (!element.isConnected) return
-        // an existing participant at the capture is never re-read here; a
-        // presence enter owns the mount's first frame, and an author-replaced
-        // declaration keeps its §4.4 path
-        if (
-            p.order <= capture.registeredThrough ||
-            capture.added.has(p) ||
-            presenceOf(element) !== undefined
-        )
-            return
-        // §9.1: count connected participants before any read; over the cap the
-        // mount takes no B and the flush snaps the whole scope (N2)
-        if (connectedParticipants().length > maxParticipants) return
-        capture.rects.set(p, viewRect(element))
-        capture.added.add(p)
-        capture.support = null
-        stats.rects += 1
-    }
-
-    function takeCapture(arm = true): void {
-        if (disposed || !hasDOM()) return
-        readStats.mark()
-        evictAdopted()
-        if (capture?.live) return
-        capture?.disarm()
-        // a capture that begins inside a rendering-update callback may follow
-        // an unpresented change of the same frame: it is aged at once (§4.1)
-        const inFrame = clock.inFrame
-        const pass = participantTree(lastTree)
-        const { list, parents, flat, tree } = pass
-        diagnostics.setParticipants(list.length)
-        // §4.1, §9.1: count connected participants before any read; over the
-        // cap the capture reads nothing and the flush snaps the whole scope
-        if (list.length > maxParticipants) {
-            const capped: Capture = {
-                live: true,
-                aged: false,
-                capped: true,
-                disarm: noop,
-                rects: new Map(),
-                registeredThrough: sequence,
-                added: new Set(),
-                unsupported: new Map(),
-                radius: new Map(),
-                engine: {
-                    poses: new Map(),
-                    rates: new Map(),
-                    poseRates: new Map(),
-                    moving: new Set(),
-                },
-                scrolling: new Map(),
-                flat: NO_FLAT,
-                support: null,
-                tree: null,
-            }
-            capture = capped
-            stats.captures += 1
-            microtask(() => {
-                capped.live = false
-            })
-            return
-        }
-        const scratch = captureScratchFor()
-        const engine = engineState()
-        // 1. one rect and one layout size per connected participant
-        const rects = scratch.rects
-        const offsets = scratch.offsets
-        for (const p of list) rects.push(viewRect(p.element))
-        fillOffsets(list, offsets)
-        stats.rects += list.length
-        stats.offsets += list.length
-        dev?.captureRead(list)
-        // 2. the support check on what was presented. A plain driven/static
-        // box is re-checked at flush; capture-time exactness is needed for a
-        // transformed bounding box (rect != layout size), presence and
-        // degenerate boxes (C-6b, L_MEAS-12).
-        const wanted = resetWanted(scratch.wanted, list.length)
-        let captureWanted: boolean[] | null = null
-        for (let i = 0; i < list.length; i++) {
-            const p = list[i]!
-            if (
-                presenceOf(p.element) !== undefined ||
-                offsets[i]![0] <= 1 ||
-                offsets[i]![1] <= 1 ||
-                Math.abs(rects[i]!.w - offsets[i]![0]) > 0.5 ||
-                Math.abs(rects[i]!.h - offsets[i]![1]) > 0.5
-            ) {
-                wanted[i] = true
-                captureWanted = wanted
-            }
-        }
-        if (captureWanted) {
-            for (let i = list.length - 1; i >= 0; i--) {
-                if (captureWanted[i] && parents[i]! >= 0)
-                    captureWanted[parents[i]!] = true
-            }
-        }
-        const stylesBefore = stats.styles
-        let styleOf: StyleReader | null = null
-        const styles = (): StyleReader => (styleOf ??= styleReader(list))
-        const reused =
-            lastSupport !== null &&
-            supportMatches(
-                lastSupport,
-                list,
-                parents,
-                rects,
-                offsets,
-                engine.poses
-            )
-        const unsupported = reused
-            ? resetNulls(scratch.unsupported, list.length)
-            : supportOf(
-                  list,
-                  parents,
-                  rects,
-                  offsets,
-                  engine.poses,
-                  styles(),
-                  captureWanted ?? NO_WANTED
-              )
-        const readFree = stats.styles === stylesBefore
-        // 3. after every rect: shared corner radii at B, on screen (a driven
-        // node's own declarations are drawn at its poses' scale)
-        const radius = scratch.radiusMap
-        let hasRadius = false
-        if (shared > 0)
-            for (const p of list) {
-                if (p.options.layoutId !== undefined && ownsRadius(p.options)) {
-                    hasRadius = true
-                    break
-                }
-            }
-        if (hasRadius) {
-            const kx: number[] = []
-            const ky: number[] = []
-            list.forEach((p, i) => {
-                const pose = engine.poses.get(p) ?? IDENTITY_POSE
-                const parent = parents[i]!
-                kx.push((parent >= 0 ? kx[parent]! : 1) * pose.sx)
-                ky.push((parent >= 0 ? ky[parent]! : 1) * pose.sy)
-                if (p.options.layoutId === undefined || !ownsRadius(p.options))
-                    return
-                const value = readRadius(styles()(i))
-                if (!value) return
-                radius.set(
-                    p,
-                    value.map((r, j) => r * (j % 2 === 0 ? kx[i]! : ky[i]!))
-                )
-            })
-        }
-        // an owned declaration the author replaced inline since layout wrote
-        // it is unpresented (the same task): that node and its subtree are
-        // not drawn as presented, so they supply no B (§4.1, §6)
-        const unpresented = scratch.unpresented
-        unpresented.length = 0
-        const presentedRects = scratch.rectsMap
-        const failing = scratch.unsupportedMap
-        list.forEach((p, i) => {
-            const parent = parents[i]!
-            const un =
-                (parent >= 0 && unpresented[parent]!) ||
-                (p.drive !== null && replacedOwned(p.element, p.drive.written))
-            unpresented.push(un)
-            if (un) radius.delete(p)
-            else presentedRects.set(p, rects[i]!)
-            const reason = unsupported[i]
-            if (reason) failing.set(p, reason)
-        })
-        const support =
-            failing.size === 0
-                ? {
-                      list,
-                      index: pass.index,
-                      parents,
-                      rects,
-                      offsets,
-                      poses: (() => {
-                          const poses = scratch.poses
-                          poses.length = 0
-                          for (const p of list)
-                              poses.push(engine.poses.get(p) ?? IDENTITY_POSE)
-                          return poses
-                      })(),
-                      readFree,
-                  }
-                : null
-        if (captureWanted || support === null) {
-            lastSupport = null
-            lastSupportSlot = null
-        } else {
-            lastSupport = support
-            lastSupportSlot = scratch.slot
-        }
-        const scrolling = scrollingAround(list, flat, tree, scratch.scrolling)
-        const current: Capture = {
-            live: true,
-            aged: inFrame,
-            capped: false,
-            disarm: noop,
-            rects: presentedRects,
-            registeredThrough: sequence,
-            added: scratch.added,
-            unsupported: failing,
-            radius,
-            engine,
-            scrolling,
-            support,
-            tree: pass,
-            // only a participant inside an active container can be degraded
-            flat:
-                scrolling.size > 0
-                    ? (() => {
-                          for (let i = 0; i < list.length; i++)
-                              scratch.flat.set(list[i]!, flat[i]!)
-                          return scratch.flat
-                      })()
-                    : NO_FLAT,
-        }
-        if (inFrame) {
-            warn(
-                'ANI_DEV_LAYOUT_IN_FRAME_CAPTURE',
-                diagnostics.subject,
-                DEV
-                    ? 'capture() or update() ran while the clock runs a frame (a requestAnimationFrame callback), so its capture is aged and the change does not animate. Call it from an ordinary task: an event handler, a timer or a promise callback.'
-                    : ''
-            )
-        } else if (arm) {
-            armMarker(
-                current,
-                (scopeDocument ?? list[0]?.element.ownerDocument ?? document)
-                    .defaultView
-            )
-        }
-        capture = current
-        stats.captures += 1
-        microtask(() => {
-            current.live = false
-        })
-    }
-
     /* ───────────────────────── flush ───────────────────────── */
-
-    /**
-     * The nearest live participant at or above `first` (an element's flat
-     * parent) in the pass's flat tree. Every ancestor walked that is not one
-     * remembers the answer in `above` (one tree build, the registry
-     * unchanged), so siblings share the walk of their common ancestors.
-     */
-    function nearestParticipant(
-        first: HTMLElement | null,
-        tree: FlatTree,
-        above: Map<Node, Participant | null>
-    ): Participant | null {
-        let found: Participant | null = null
-        const walked: Node[] = []
-        for (
-            let node: HTMLElement | null = first;
-            node;
-            node = flatParent(node, tree)
-        ) {
-            const known = above.get(node)
-            if (known !== undefined) {
-                found = known
-                break
-            }
-            const p = registry.get(node)
-            if (p && !p.removed && node.isConnected) {
-                found = p
-                break
-            }
-            walked.push(node)
-        }
-        for (const node of walked) above.set(node, found)
-        return found
-    }
-
-    function resolveGeometry(
-        p: Participant,
-        rect: Box,
-        m: Measured,
-        parentFull: Map2,
-        parentRest: Map2,
-        dpr: number
-    ): { geometry: Geometry; full: Map2 } {
-        const atTop = isIdentityMap(parentFull) && isIdentityMap(parentRest)
-        const translated =
-            !atTop &&
-            parentFull.x.k === 1 &&
-            parentFull.y.k === 1 &&
-            parentRest.x.k === 1 &&
-            parentRest.y.k === 1
-        const local = atTop
-            ? rect
-            : translated
-              ? {
-                    x: rect.x - parentFull.x.b,
-                    y: rect.y - parentFull.y.b,
-                    w: rect.w,
-                    h: rect.h,
-                }
-              : mapBox(invert(parentFull), rect)
-        let unsupported = m.unsupported
-        const kx = m.scale[0] * m.matrix.a
-        const ky = m.scale[1] * m.matrix.d
-        if (!(kx > 0) || !(ky > 0))
-            unsupported ??= DEV ? 'a zero or negative scale' : 'unsupported'
-        const sx = kx > 0 ? kx : 1
-        const sy = ky > 0 ? ky : 1
-        const w = local.w / sx
-        const h = local.h / sy
-        const [originX, originY] = usedOrigin(m.origin, m.originPct, w, h, dpr)
-        const own = {
-            kx: sx,
-            ky: sy,
-            tx: resolveLen(m.translate[0], w) + m.scale[0] * m.matrix.e,
-            ty: resolveLen(m.translate[1], h) + m.scale[1] * m.matrix.f,
-            ox: originX,
-            oy: originY,
-        }
-        const css = unmapOwn(local, own)
-        const ownMapped = ownMap(css, own)
-        const full = atTop
-            ? ownMapped
-            : translated
-              ? {
-                    x: {
-                        k: ownMapped.x.k,
-                        b: ownMapped.x.b + parentFull.x.b,
-                    },
-                    y: {
-                        k: ownMapped.y.k,
-                        b: ownMapped.y.b + parentFull.y.b,
-                    },
-                }
-              : compose(parentFull, ownMapped)
-        const authored: Authored = p.drive?.authored ?? {
-            tx: resolveLen(m.translate[0], css.w),
-            ty: resolveLen(m.translate[1], css.h),
-            sx: m.scale[0],
-            sy: m.scale[1],
-        }
-        const ox = css.x + originX
-        const oy = css.y + originY
-        const inner = aboutOrigin(
-            {
-                tx: authored.tx + authored.sx * m.matrix.e,
-                ty: authored.ty + authored.sy * m.matrix.f,
-                sx: authored.sx * m.matrix.a,
-                sy: authored.sy * m.matrix.d,
-            },
-            ox,
-            oy
-        )
-        const box = mapBox(inner, css)
-        const rest = atTop
-            ? inner
-            : translated
-              ? {
-                    x: { k: inner.x.k, b: inner.x.b + parentRest.x.b },
-                    y: { k: inner.y.k, b: inner.y.b + parentRest.y.b },
-                }
-              : compose(parentRest, inner)
-        let radius: number[] | null = null
-        if (m.radius) {
-            radius = m.radius.map((len: Len, i) =>
-                resolveLen(len, i % 2 === 0 ? css.w : css.h)
-            )
-        }
-        return {
-            geometry: {
-                a: atTop
-                    ? box
-                    : translated
-                      ? {
-                            x: box.x + parentRest.x.b,
-                            y: box.y + parentRest.y.b,
-                            w: box.w,
-                            h: box.h,
-                        }
-                      : mapBox(parentRest, box),
-                box,
-                ox,
-                oy,
-                inner,
-                rest,
-                fx: css.w > 0 ? m.origin[0] / css.w : 0.5,
-                fy: css.h > 0 ? m.origin[1] / css.h : 0.5,
-                authored,
-                radius,
-                radiusSource: m.radius,
-                matrix: m.matrix,
-                unsupported,
-            },
-            full,
-        }
-    }
-
-    /**
-     * A participant's geometry from one take read, through the same
-     * `resolveGeometry` a flush uses (§5.10). A rest descendant has no
-     * geometry of its own; the hold needs one to draw it at `A + h`.
-     */
-    function measureGeometry(
-        p: Participant,
-        frameMaps?: ReadonlyMap<Participant, Map2>
-    ): Geometry | null {
-        if (p.geometry) return p.geometry
-        const element = p.element
-        const doc = element.ownerDocument
-        const parent = p.parent
-        let parentFull: Map2 = IDENTITY_MAP
-        let parentRest: Map2 = IDENTITY_MAP
-        if (parent) {
-            const pg = measureGeometry(parent, frameMaps)
-            const current = frameMaps?.get(parent)
-            if (pg) {
-                parentFull = current ?? pg.rest
-                parentRest = pg.rest
-            }
-        }
-        const rect = viewRect(element)
-        stats.rects += 1
-        const style = readComputedStyle(element)
-        stats.styles += 1
-        const measured = measure(
-            element,
-            ownsRadius(p.options),
-            () => animatedOwned(doc),
-            snapsReferenceBox(doc),
-            style,
-            readTransform(style)
-        )
-        if (measured.unsupported || !(rect.w > 0) || !(rect.h > 0)) return null
-        const dpr = doc.defaultView?.devicePixelRatio ?? 1
-        const g = resolveGeometry(
-            p,
-            rect,
-            measured,
-            parentFull,
-            parentRest,
-            dpr
-        ).geometry
-        p.geometry = g
-        return g
-    }
-
-    function reducedMode(): 'jump' | 'clamp' | 'none' {
-        if (policy === 'ignore' || !clock.reducedMotion) return 'none'
-        return policy === 'jump' ? 'jump' : 'clamp'
-    }
-
-    function motionOf(
-        p: Participant,
-        reduced: 'jump' | 'clamp' | 'none'
-    ): Motion {
-        if (p.motion?.mode === reduced) return p.motion.value
-        const motion = resolveMotion([groupMotion, p.options.motion])
-        const value =
-            reduced === 'clamp' && typeof policy === 'object'
-                ? clampMotion(motion, policy.maxDuration)
-                : motion
-        p.motion = { mode: reduced, value }
-        return value
-    }
 
     /**
      * `v` of a driven node is its analytic velocity at `t_k` as the user sees
@@ -4219,7 +2881,7 @@ export function createLayoutGroup(
      * `'failed'` and reports `internal-error`.
      */
     function flush(): Promise<LayoutReport> {
-        if (disposed) return resolved('disposed')
+        if (participants.closed) return resolved('disposed')
         const id = nextLayoutRunId()
         diagnostics.enterRun(id)
         readStats.mark()
@@ -4228,7 +2890,7 @@ export function createLayoutGroup(
         runLedger.defer()
         runLedger.beginTouching()
         if (frame.length > 0) {
-            for (const p of registry.values()) {
+            for (const p of participants.values()) {
                 if (p.drive) runLedger.touch(p)
             }
         }
@@ -4240,7 +2902,7 @@ export function createLayoutGroup(
             diagnostics.deliver()
             // no user callback runs while the transaction is open (§9.2);
             // a reentrant flush/dispose/setMode here sees consistent state
-            if (!disposed) diagnostics.notifySnaps(snaps)
+            if (!participants.closed) diagnostics.notifySnaps(snaps)
             return report
         } catch (error) {
             const affected = runLedger.touchedList() ?? []
@@ -4252,20 +2914,19 @@ export function createLayoutGroup(
             runLedger.endTouching()
             diagnostics.close()
             diagnostics.countMovers(0)
-            writes.averFocus(null)
+            writes.avertFocus(null)
             diagnostics.restoreRun(null)
             // the capture that saw a departure is consumed (§9.5 Retention)
-            if (registry.size === 0) releaseScratch()
-            else if (scratchHoldsDeparted) forgetDeparted()
+            if (participants.size === 0) releaseScratch()
+            else if (readScratch.holdsDeparted) forgetDeparted()
         }
     }
 
     function flushBody(id: number): Promise<LayoutReport> {
-        if (disposed) return resolved('disposed')
+        if (participants.closed) return resolved('disposed')
+        const flushScratch = readScratch.flush
         evictAdopted()
-        const cap = capture
-        capture = null
-        cap?.disarm()
+        const cap = captureController.consume()
         dev?.flushStart()
         if (!hasDOM()) return resolved('no-change')
         /**
@@ -4295,13 +2956,13 @@ export function createLayoutGroup(
         // restores are written with the others, after every read); the author's
         // inline changes to owned properties are taken in (§6)
         if (frame.length > 0)
-            for (const p of registry.values()) {
+            for (const p of participants.values()) {
                 if (!p.drive) continue
                 if (p.element.isConnected) {
                     adoptAuthored(p.element, p.drive.saved, p.drive.written)
                 } else settle(p, true)
             }
-        const { list, parents, index, flat, tree } = participantTree(cap?.tree)
+        const { list, parents, index, flat, tree } = treeReader.pass(cap?.tree)
         diagnostics.setParticipants(list.length)
         if (list.length === 0) {
             frame = []
@@ -4313,7 +2974,7 @@ export function createLayoutGroup(
         // §4.3 gate 1, §9.1: a capture that counted over the participant cap
         // latches, even if the scope shrank before the flush; read nothing
         // and snap the whole scope (N3)
-        if (cap?.capped || list.length > maxParticipants) {
+        if (cap?.capped || list.length > config.maxParticipants) {
             if (runLedger.touching) for (const p of list) runLedger.touch(p)
             return cappedFlush(list)
         }
@@ -4324,12 +2985,13 @@ export function createLayoutGroup(
          * keeps a deep participant chain linear.
          */
         const doc = list[0]!.element.ownerDocument
-        const focusChain = shared > 0 ? focusedChain(doc, tree) : null
-        writes.averFocus(focusChain)
+        const focusChain =
+            rootWatch.sharedCount > 0 ? rootWatch.focusedChain(doc, tree) : null
+        writes.avertFocus(focusChain)
         // layout owns the exiting follower's `inert` (§6, §8); an author
         // removal is re-asserted only when focus is not inside it
         if (frame.length > 0)
-            for (const p of registry.values()) {
+            for (const p of participants.values()) {
                 if (!p.drive || p.drive.inert === null) continue
                 writes.assertInert(p.element, p.drive)
             }
@@ -4423,7 +3085,7 @@ export function createLayoutGroup(
         // before its first rect read; counted in `stats.probes`
         if (
             knownTransformAnchoring(doc) === undefined &&
-            reducedMode() !== 'jump' &&
+            config.reducedMode !== 'jump' &&
             (fresh !== null || frame.length > 0)
         ) {
             probeTransformAnchoring(doc)
@@ -4444,7 +3106,7 @@ export function createLayoutGroup(
         stats.offsets += list.length
         dev?.flushRead(list)
         const viewport = viewportBox(doc)
-        const styleOf = styleReader(list)
+        const styleOf = styleReader(stats, list)
 
         const geometry = resetNulls(flushScratch.geometry, list.length)
         const fulls = resetNulls(flushScratch.fulls, list.length)
@@ -4576,8 +3238,8 @@ export function createLayoutGroup(
             // retarget, so the measured-jump shortcut stays off.
             skipsKeeps =
                 fresh.scrolling.size === 0 &&
-                retained.size === 0 &&
-                shared === 0
+                !leadHistory.hasRetained &&
+                rootWatch.sharedCount === 0
             if (skipsKeeps) {
                 for (const node of frame) {
                     const p = node.p
@@ -4611,8 +3273,8 @@ export function createLayoutGroup(
                     // layout box; keep the full path rather than assuming the
                     // jump is an exact translation.
                     if (
-                        Math.abs(r.w - b.w) >= threshold ||
-                        Math.abs(r.h - b.h) >= threshold
+                        Math.abs(r.w - b.w) >= config.threshold ||
+                        Math.abs(r.h - b.h) >= config.threshold
                     ) {
                         skipsKeeps = false
                         break
@@ -4641,8 +3303,8 @@ export function createLayoutGroup(
                         }
                     }
                     if (
-                        Math.abs(r.x - b.x) < threshold &&
-                        Math.abs(r.y - b.y) < threshold
+                        Math.abs(r.x - b.x) < config.threshold &&
+                        Math.abs(r.y - b.y) < config.threshold
                     ) {
                         skipsKeeps = false
                         break
@@ -4736,25 +3398,24 @@ export function createLayoutGroup(
             })
         }
 
-        const reduced = reducedMode()
+        const reduced = config.reducedMode
         const ids = new Map<string, IdHistory>()
         // retention runs on the group's clock, as every other time here
-        const at = clock.now()
-        for (const [id, entry] of retained) {
-            if (entry.until < at) retained.delete(id)
-        }
+        const at = config.clock.now()
+        leadHistory.expire(at)
         const idsOf = (): Map<string, IdHistory> => {
             ids.clear()
-            if (shared === 0) return ids
+            if (rootWatch.sharedCount === 0) return ids
             for (const p of list) {
                 const id = p.options.layoutId
                 if (id === undefined || ids.has(id)) continue
-                const previous = leads.get(id)
+                const previous = leadHistory.lead(id)
                 const lead =
                     previous && !previous.removed
                         ? index.get(previous)
                         : undefined
-                const kept = lead === undefined ? retained.get(id) : undefined
+                const kept =
+                    lead === undefined ? leadHistory.retained(id) : undefined
                 ids.set(id, {
                     lead: lead ?? null,
                     retained: kept?.box ?? null,
@@ -5106,7 +3767,7 @@ export function createLayoutGroup(
                  * the index-aligned list, so the shape is unchanged.
                  */
                 if (
-                    shared === 0 &&
+                    rootWatch.sharedCount === 0 &&
                     d === null &&
                     parents[i]! < 0 &&
                     !hasChild[i] &&
@@ -5118,10 +3779,10 @@ export function createLayoutGroup(
                     unowned[i] === null &&
                     (g === null || g === undefined || g.unsupported === null) &&
                     before !== null &&
-                    Math.abs(before.x - a.x) < threshold &&
-                    Math.abs(before.y - a.y) < threshold &&
-                    Math.abs(before.w - a.w) < threshold &&
-                    Math.abs(before.h - a.h) < threshold
+                    Math.abs(before.x - a.x) < config.threshold &&
+                    Math.abs(before.y - a.y) < config.threshold &&
+                    Math.abs(before.w - a.w) < config.threshold &&
+                    Math.abs(before.h - a.h) < config.threshold
                 ) {
                     why[i] = null
                     return null
@@ -5132,7 +3793,7 @@ export function createLayoutGroup(
                 const options = p.options
                 // the node's own classified cause names the failure first
                 let unsupported = g?.unsupported ?? unowned[i] ?? null
-                if (waapi && !unsupported) {
+                if (config.waapi && !unsupported) {
                     if (parents[i]! >= 0 || hasChild[i])
                         unsupported = DEV
                             ? "a nested participant (the 'waapi' engine)"
@@ -5162,7 +3823,9 @@ export function createLayoutGroup(
                 }
                 const hasDependency = 'layoutDependency' in options
                 const presence =
-                    shared === 0 ? undefined : presenceOf(p.element)
+                    rootWatch.sharedCount === 0
+                        ? undefined
+                        : presenceOf(p.element)
                 let underHold = p.hold !== null
                 if (anyHold && !underHold) {
                     for (let a = p.parent; a && !underHold; a = a.parent) {
@@ -5180,7 +3843,7 @@ export function createLayoutGroup(
                 node.fy = g?.fy ?? 0.5
                 node.before = before
                 node.velocity = carriesDrawnVelocity({
-                    waapi,
+                    waapi: config.waapi,
                     ownTrack: moving,
                     delayed: holding,
                     underHold,
@@ -5206,10 +3869,11 @@ export function createLayoutGroup(
                     : null
                 node.mode = options.layout ?? true
                 node.anchor = options.layoutAnchor ?? null
-                node.motion = motionOf(p, reduced)
+                node.motion = config.motionOf(p, reduced)
                 node.layoutId = p.keyChanged ? null : (options.layoutId ?? null)
                 node.crossfade = options.layoutCrossfade ?? true
-                node.exiting = shared === 0 ? false : exitingNow(p)
+                node.exiting =
+                    rootWatch.sharedCount === 0 ? false : exitingNow(p)
                 node.presenceOpacity = presence?.opacity ?? false
                 node.focusInside = focusChain?.has(p.element) ?? false
                 node.unsupported = unsupported !== null
@@ -5272,17 +3936,19 @@ export function createLayoutGroup(
         if (
             fresh &&
             (fresh.scrolling.size > 0 ||
-                [...retained.values()].some((r) => r.scrolling.length > 0))
+                [...leadHistory.retainedValues()].some(
+                    (r) => r.scrolling.length > 0
+                ))
         ) {
             // every container a departing node was inside, but the document
             const departed = new Set<EventTarget>()
             for (const containers of fresh.scrolling.values()) {
                 for (const c of containers) departed.add(c)
             }
-            for (const r of retained.values()) {
+            for (const r of leadHistory.retainedValues()) {
                 for (const c of r.scrolling) departed.add(c)
             }
-            departed.delete(scopeDocument!)
+            departed.delete(participants.document!)
             /** Each node's containers now: one walk per DOM node for the flush. */
             const around = ancestorsAmong(departed, tree)
             const now: (readonly EventTarget[] | undefined)[] = []
@@ -5297,7 +3963,7 @@ export function createLayoutGroup(
                 i: number
             ) =>
                 containers?.some((c) => {
-                    if (c === scopeDocument) {
+                    if (c === participants.document) {
                         fixed[i] ??= viewportFixed(list[i]!.element, stats)
                         return fixed[i]!
                     }
@@ -5326,7 +3992,7 @@ export function createLayoutGroup(
                 if (from !== 'retained' && unmeasured[from]) continue
                 const departing =
                     from === 'retained'
-                        ? retained.get(id)?.scrolling
+                        ? leadHistory.retained(id)?.scrolling
                         : fresh.scrolling.get(list[from]!)
                 if (outside(departing, i)) scrollActive[i] = true
             }
@@ -5342,7 +4008,9 @@ export function createLayoutGroup(
                     outside(
                         reparented
                             ? containers
-                            : containers.filter((c) => c !== scopeDocument),
+                            : containers.filter(
+                                  (c) => c !== participants.document
+                              ),
                         i
                     )
                 ) {
@@ -5357,9 +4025,9 @@ export function createLayoutGroup(
             nodes,
             ids: idsOf(),
             viewport,
-            threshold,
-            maxNodes,
-            leadless: shared === 0,
+            threshold: config.threshold,
+            maxNodes: config.maxNodes,
+            leadless: rootWatch.sharedCount === 0,
             retargetOnly,
         })
         for (;;) {
@@ -5390,9 +4058,9 @@ export function createLayoutGroup(
                 nodes,
                 ids: idsOf(),
                 viewport,
-                threshold,
-                maxNodes,
-                leadless: shared === 0,
+                threshold: config.threshold,
+                maxNodes: config.maxNodes,
+                leadless: rootWatch.sharedCount === 0,
                 retargetOnly,
             })
         }
@@ -5409,16 +4077,17 @@ export function createLayoutGroup(
                     ? { value: p.options.layoutDependency }
                     : null
         })
-        for (const [id, lead] of result.leads) leads.set(id, list[lead]!)
-        if (shared > 0)
+        for (const [id, lead] of result.leads)
+            leadHistory.setLead(id, list[lead]!)
+        if (rootWatch.sharedCount > 0)
             for (const p of list) {
                 const id = p.options.layoutId
                 if (id === undefined || result.leads.has(id) || exitingNow(p)) {
                     continue
                 }
-                const current = leads.get(id)
+                const current = leadHistory.lead(id)
                 if (!current || current.removed || p.order >= current.order) {
-                    leads.set(id, p)
+                    leadHistory.setLead(id, p)
                 }
             }
         for (const warning of result.warnings) {
@@ -5480,7 +4149,7 @@ export function createLayoutGroup(
         if (
             result.status !== 'capped' &&
             holdMoverIndices.size > 0 &&
-            actionMovers + holdMoverIndices.size > maxNodes
+            actionMovers + holdMoverIndices.size > config.maxNodes
         ) {
             const cappedSnaps = [...result.snapped]
             const seen = new Set(cappedSnaps.map((entry) => entry.index))
@@ -5518,13 +4187,13 @@ export function createLayoutGroup(
             DEV &&
             result.status !== 'capped' &&
             diagnostics.movers > 0 &&
-            diagnostics.movers >= MOVER_HEADROOM * maxNodes
+            diagnostics.movers >= MOVER_HEADROOM * config.maxNodes
         ) {
             warn(
                 'ANI_DEV_LAYOUT_MOVER_HEADROOM',
                 diagnostics.subject,
                 DEV
-                    ? `a flush moved ${diagnostics.movers} visible participants, at least 80 % of maxNodes (${maxNodes}); past ${maxNodes} the whole change jumps instead of animating. Narrow the scope (one LayoutGroup per region) or raise maxNodes after measuring on your slowest device.`
+                    ? `a flush moved ${diagnostics.movers} visible participants, at least 80 % of maxNodes (${config.maxNodes}); past ${config.maxNodes} the whole change jumps instead of animating. Narrow the scope (one LayoutGroup per region) or raise maxNodes after measuring on your slowest device.`
                     : ''
             )
         }
@@ -5576,7 +4245,7 @@ export function createLayoutGroup(
         if (capped) {
             // the cap displaces the running tracks: their reports are
             // interrupted, not ended (§9.3, OPS-19)
-            for (const p of registry.values()) {
+            for (const p of participants.values()) {
                 if (p.drive?.run) runLedger.interrupt(p.drive.run)
             }
             // P4-C4: a capped flush invalidates every live hold and stops its
@@ -5661,7 +4330,7 @@ export function createLayoutGroup(
                             bound: r ? boundOf(i) : Number.POSITIVE_INFINITY,
                             translationExact: r?.exact ?? false,
                         },
-                        threshold,
+                        config.threshold,
                         () => 0
                     )
                 } else if (action.kind !== 'follow') {
@@ -5675,7 +4344,7 @@ export function createLayoutGroup(
                             bound: 0,
                             translationExact: true,
                         },
-                        threshold,
+                        config.threshold,
                         (from, to) =>
                             moved(from, to, {
                                 mode: node.mode,
@@ -5704,7 +4373,7 @@ export function createLayoutGroup(
         }
         for (const { element, reason } of snapped) {
             if (reason === 'unsupported') {
-                const i = index.get(registry.get(element)!)!
+                const i = index.get(participants.get(element)!)!
                 warn(
                     'ANI_DEV_LAYOUT_UNSUPPORTED',
                     element,
@@ -5717,7 +4386,7 @@ export function createLayoutGroup(
                     'ANI_DEV_LAYOUT_MOVER_CAP',
                     diagnostics.subject,
                     DEV
-                        ? `more than ${maxNodes} visible participants moved at once; the change snaps. Raise maxNodes or narrow the scope.`
+                        ? `more than ${config.maxNodes} visible participants moved at once; the change snaps. Raise maxNodes or narrow the scope.`
                         : ''
                 )
             } else if (reason === 'stale') {
@@ -5744,7 +4413,7 @@ export function createLayoutGroup(
         }
         for (const { element, reason } of snapped) {
             if (reason !== 'unsupported') continue
-            const i = index.get(registry.get(element)!)!
+            const i = index.get(participants.get(element)!)!
             if (springTimeouts.has(i)) continue
             diagnostics.diagnose('unsupported-geometry', 'snap', {
                 element,
@@ -5836,7 +4505,7 @@ export function createLayoutGroup(
                 g,
                 properties,
                 reduced,
-                anchorFallback && !waapi
+                anchorFallback && !config.waapi
             )
 
         // Radius handoff state comes from B's radii, measured by the fresh
@@ -5845,7 +4514,7 @@ export function createLayoutGroup(
             number,
             Pick<RadiusBlend, 'from' | 'to'>
         >()
-        if (shared > 0)
+        if (rootWatch.sharedCount > 0)
             actions.forEach((action, i) => {
                 if (action.kind !== 'track' || !ownsRadius(list[i]!.options))
                     return
@@ -5862,7 +4531,7 @@ export function createLayoutGroup(
                         source =
                             id === undefined
                                 ? null
-                                : (retained.get(id)?.radius ?? null)
+                                : (leadHistory.retained(id)?.radius ?? null)
                     }
                 } else if (list[i]!.drive?.radiusBlend) {
                     // A retarget of a running blend starts from what is painted.
@@ -5878,7 +4547,7 @@ export function createLayoutGroup(
             number,
             { readonly lead: number; readonly follower: number }
         >()
-        if (shared > 0)
+        if (rootWatch.sharedCount > 0)
             actions.forEach((action, i) => {
                 if (action.kind !== 'track' || !action.fadeLead) return
                 const leadFade = list[i]!.drive?.fade
@@ -6120,7 +4789,7 @@ export function createLayoutGroup(
                     continue
                 }
                 const i = index.get(p)!
-                const reducedNow = reducedMode()
+                const reducedNow = config.reducedMode
                 // a released landing follows a policy change at the next flush;
                 // a held phase never does (§5.10, §9.4)
                 // a cancelled landing is a release with zero velocity (§5.10)
@@ -6163,7 +4832,7 @@ export function createLayoutGroup(
                     if (pinned) {
                         hold.size.settleAt(g.a.w, g.a.h)
                     } else {
-                        const motion = motionOf(p, reducedNow)
+                        const motion = config.motionOf(p, reducedNow)
                         const moving =
                             Math.abs(hold.size.vw) > 1e-6 ||
                             Math.abs(hold.size.vh) > 1e-6
@@ -6171,7 +4840,7 @@ export function createLayoutGroup(
                         // a new one starts from rest now
                         const origin: TimeOrigin =
                             hold.size.track === null
-                                ? clock.now()
+                                ? config.clock.now()
                                 : hold.size.origin
                         const refusal: { settle: number | null } = {
                             settle: null,
@@ -6289,7 +4958,7 @@ export function createLayoutGroup(
                         // the landing keeps its time origin (§4.5)
                         const origin = hold.releaseOrigin
                         if (b && v) {
-                            const motion = motionOf(p, reducedNow)
+                            const motion = config.motionOf(p, reducedNow)
                             const speed = Math.hypot(v.x, v.y)
                             const track = createTrack(
                                 b,
@@ -6397,9 +5066,9 @@ export function createLayoutGroup(
                         'static',
                         g,
                         [],
-                        reducedMode(),
+                        config.reducedMode,
                         knownTransformAnchoring(p.element.ownerDocument) ===
-                            true && !waapi
+                            true && !config.waapi
                     )
                 }
                 if (p.drive?.kind === 'follow' || p.drive?.kind === 'held')
@@ -6427,7 +5096,7 @@ export function createLayoutGroup(
                         d.target = g.a
                         d.kind = 'static'
                         d.elapsed = 0
-                        d.origin = clock.now()
+                        d.origin = config.clock.now()
                         d.mode = reduced
                     }
                     continue
@@ -6459,7 +5128,7 @@ export function createLayoutGroup(
                             anchor: null,
                             fx: g.fx,
                             fy: g.fy,
-                        }) < threshold)
+                        }) < config.threshold)
                 if (residualKeeps) {
                     // §5.7 path 2: a presented layout move translates the residual
                     const target = p.drive!.target
@@ -6475,7 +5144,7 @@ export function createLayoutGroup(
                 }
                 if (
                     running ||
-                    distance >= threshold ||
+                    distance >= config.threshold ||
                     nodes[i]!.optionsChanged ||
                     reduced === 'jump'
                 ) {
@@ -6596,10 +5265,10 @@ export function createLayoutGroup(
                     const r = reexpress[i]
                     const was = frozen.get(p)?.geometry
                     const landsAtA =
-                        Math.abs(d.target.x - g.a.x) <= threshold &&
-                        Math.abs(d.target.y - g.a.y) <= threshold &&
-                        Math.abs(d.target.w - g.a.w) <= threshold &&
-                        Math.abs(d.target.h - g.a.h) <= threshold
+                        Math.abs(d.target.x - g.a.x) <= config.threshold &&
+                        Math.abs(d.target.y - g.a.y) <= config.threshold &&
+                        Math.abs(d.target.w - g.a.w) <= config.threshold &&
+                        Math.abs(d.target.h - g.a.h) <= config.threshold
                     if (d.timeline) {
                         if (!(replanned[i] === true && landsAtA)) {
                             // its pose timeline goes on in this flush's geometry
@@ -6633,10 +5302,10 @@ export function createLayoutGroup(
                         // lands on the same A: keep the track and let solve
                         // counter-project it through this flush's parent map.
                         replanned[i] === true &&
-                        Math.abs(d.target.x - g.a.x) <= threshold &&
-                        Math.abs(d.target.y - g.a.y) <= threshold &&
-                        Math.abs(d.target.w - g.a.w) <= threshold &&
-                        Math.abs(d.target.h - g.a.h) <= threshold
+                        Math.abs(d.target.x - g.a.x) <= config.threshold &&
+                        Math.abs(d.target.y - g.a.y) <= config.threshold &&
+                        Math.abs(d.target.w - g.a.w) <= config.threshold &&
+                        Math.abs(d.target.h - g.a.h) <= config.threshold
                     ) {
                         d.timeline = null
                         d.target = g.a
@@ -6717,7 +5386,7 @@ export function createLayoutGroup(
                         ? d
                             ? d.origin
                             : null
-                        : clock.now()
+                        : config.clock.now()
                     drive.release?.()
                     drive.release = null
                     drive.track = action.track
@@ -6800,14 +5469,14 @@ export function createLayoutGroup(
                     // (not planned yet) the lead's own rule from its previous one
                     const origin: TimeOrigin =
                         track === null
-                            ? clock.now()
+                            ? config.clock.now()
                             : lead.drive?.track === track
                               ? lead.drive.origin
                               : track.moving
                                 ? lead.drive
                                     ? lead.drive.origin
                                     : null
-                                : clock.now()
+                                : config.clock.now()
                     const drive = startDrive(
                         p,
                         'follow',
@@ -6818,7 +5487,7 @@ export function createLayoutGroup(
                     drive.timeline = null
                     drive.target = null
                     drive.elapsed = 0
-                    drive.origin = clock.now()
+                    drive.origin = config.clock.now()
                     drive.lead = lead
                     drive.radiusBlend = radiusBlendFrom.get(action.lead) ?? null
                     drive.fade = {
@@ -6921,7 +5590,7 @@ export function createLayoutGroup(
         })
         frame = next
 
-        if (waapi) {
+        if (config.waapi) {
             writes.commit()
             playTracks()
         } else {
@@ -6983,21 +5652,15 @@ export function createLayoutGroup(
         if (aborting) return
         aborting = true
         const affectedSet = new Set(
-            affected ?? runLedger.touchedList() ?? connectedParticipants()
+            affected ?? runLedger.touchedList() ?? participants.connected()
         )
         const runReport = failedSnaps([...affectedSet])
         let callbacks = false
         try {
-            try {
-                capture?.disarm()
-            } catch {
-                // a marker failure must not stop the boundary
-            }
-            capture = null
-            markerTarget = null
+            captureController.discard()
             // clear writes, then restore every owned declaration below
             writes.discardPending()
-            for (const p of registry.values()) {
+            for (const p of participants.values()) {
                 const d = p.drive
                 if (!d) continue
                 try {
@@ -7043,7 +5706,7 @@ export function createLayoutGroup(
             frame = []
             stats.tracks = 0
             try {
-                disarm()
+                rootWatch.disarm()
             } catch {
                 // listeners are best effort too
             }
@@ -7061,7 +5724,7 @@ export function createLayoutGroup(
                 const at = nodes.length > 0 ? nodes : [...run.all]
                 runLedger.resolveNow(run, 'failed', failedSnaps(at))
             }
-            diagnostics.setParticipants(connectedParticipants().length)
+            diagnostics.setParticipants(participants.connected().length)
             // state is consistent and this transaction's state is closed
             // before any user callback can re-enter the engine
             runLedger.endTouching()
@@ -7125,7 +5788,7 @@ export function createLayoutGroup(
                 'ANI_DEV_LAYOUT_PARTICIPANT_CAP',
                 diagnostics.subject,
                 DEV
-                    ? `more than ${maxParticipants} connected participants; the change snaps without a read. Raise maxParticipants or narrow the scope.`
+                    ? `more than ${config.maxParticipants} connected participants; the change snaps without a read. Raise maxParticipants or narrow the scope.`
                     : ''
             )
         }
@@ -7156,8 +5819,8 @@ export function createLayoutGroup(
         // crossfade still ends as a completed fade: the lead snaps to A and
         // gives its opacity back, while the exiting follower stays invisible
         // and inert at its last pose until presence unmounts it (F2).
-        for (const p of registry.values()) holdFinishedFollower(p)
-        for (const p of registry.values()) {
+        for (const p of participants.values()) holdFinishedFollower(p)
+        for (const p of participants.values()) {
             const d = p.drive
             if (!d || d.kind === 'held') continue
             settle(p)
@@ -7216,7 +5879,7 @@ export function createLayoutGroup(
         d.timeline = null
         d.target = p.geometry?.a ?? null
         d.elapsed = 0
-        d.origin = clock.now()
+        d.origin = config.clock.now()
     }
 
     /**
@@ -7316,7 +5979,7 @@ export function createLayoutGroup(
                 if (d.track) d.elapsed = trackEndTime(d.track)
                 if (d.fade) d.fade.elapsed = d.fade.law.duration
             }
-            if (status === 'ended' && !waapi) {
+            if (status === 'ended' && !config.waapi) {
                 step(null)
                 writes.commit()
             }
@@ -7349,7 +6012,7 @@ export function createLayoutGroup(
             stats.tracks = 0
             // §7.2: the kill switch also disarms the scroll listeners;
             // setMode('animate') re-arms them through resume()
-            if (status === 'disabled') disarm()
+            if (status === 'disabled') rootWatch.disarm()
             holds.clear()
             if (!nested) runLedger.flushDeferred()
         } finally {
@@ -7364,7 +6027,7 @@ export function createLayoutGroup(
      */
     function snapToDisabled(): void {
         readStats.mark()
-        diagnostics.setParticipants(connectedParticipants().length)
+        diagnostics.setParticipants(participants.connected().length)
         const previous = diagnostics.runId
         let affected: number | null = null
         const movers: {
@@ -7461,24 +6124,20 @@ export function createLayoutGroup(
      * document (§4.6, §7.2 `document-mismatch`).
      */
     function documentMismatch(p: Participant): void {
-        p.removed = true
-        registry.delete(p.element)
+        participants.remove(p)
         dev?.removed(p.element)
-        if (elementScopes.get(p.element) === scopeToken) {
-            elementScopes.delete(p.element)
-        }
-        dropRoot(p)
-        share(p.options, -1)
-        syncListeners()
+        participants.releaseClaim(p.element)
+        rootWatch.dropRoot(p)
+        rootWatch.share(p.options, -1)
+        rootWatch.sync()
         invalidateHold(p)
         const id = p.options.layoutId
-        if (id !== undefined && leads.get(id) === p) {
-            leads.delete(id)
-            retained.delete(id)
+        if (id !== undefined && leadHistory.lead(id) === p) {
+            leadHistory.forget(id)
         }
-        forgetCaptured(p)
+        captureController.forgetCaptured(p)
         stopParticipantDrive(p, true)
-        diagnostics.setParticipants(connectedParticipants().length)
+        diagnostics.setParticipants(participants.connected().length)
         releaseDeparted(p)
         diagnostics.diagnose('document-mismatch', 'finish', {
             element: p.element,
@@ -7486,9 +6145,9 @@ export function createLayoutGroup(
     }
 
     function evictAdopted(): void {
-        if (!scopeDocument) return
-        for (const p of [...registry.values()]) {
-            if (p.element.ownerDocument !== scopeDocument) {
+        if (!participants.document) return
+        for (const p of [...participants.values()]) {
+            if (p.element.ownerDocument !== participants.document) {
                 documentMismatch(p)
             }
         }
@@ -7512,7 +6171,7 @@ export function createLayoutGroup(
                 }
             }
         }
-        forgetCaptured(p)
+        captureController.forgetCaptured(p)
         stopParticipantDrive(p, true)
         p.lastBox = null
         p.geometry = null
@@ -7528,13 +6187,9 @@ export function createLayoutGroup(
      */
     function releaseDeparted(p: Participant): void {
         forgetKeyRestored(p)
-        if (lastSupport?.index.has(p)) {
-            lastSupport = null
-            lastSupportSlot = null
-        }
-        scratchHoldsDeparted = true
+        readScratch.noteDeparted(p)
         dropStaleLayers()
-        if (registry.size === 0 && !diagnostics.buffering) releaseScratch()
+        if (participants.size === 0 && !diagnostics.buffering) releaseScratch()
     }
 
     /**
@@ -7545,7 +6200,7 @@ export function createLayoutGroup(
      */
     function forgetKeyRestored(p: Participant): void {
         if (!keyRestored.delete(p)) return
-        for (const q of registry.values()) {
+        for (const q of participants.values()) {
             for (let a = q.parent; a; a = a.parent) {
                 if (a === p) {
                     keyRestored.add(q)
@@ -7562,43 +6217,22 @@ export function createLayoutGroup(
 
     /** Deletes departed participants from both capture scratch slots. */
     function forgetDeparted(): void {
-        scratchHoldsDeparted = false
         dropStaleLayers()
-        for (const scratch of captureScratch) {
-            if (!scratch) continue
-            deleteRemoved(scratch.rectsMap)
-            deleteRemoved(scratch.unsupportedMap)
-            deleteRemoved(scratch.radiusMap)
-            deleteRemoved(scratch.added)
-            deleteRemoved(scratch.scrolling)
-            deleteRemoved(scratch.flat)
-        }
+        readScratch.forgetDeparted()
     }
 
     /** Drops every scratch and cache reference to participants. */
     function releaseScratch(): void {
-        scratchHoldsDeparted = false
+        readScratch.release()
         keyRestored.clear()
-        captureScratch[0] = null
-        captureScratch[1] = null
-        lastTree = null
-        lastSupport = null
-        lastSupportSlot = null
+        treeReader.invalidate()
         epochs = null
-        flushScratch.lastParent.length = 0
-    }
-
-    /** A participant whose identity ended has no B in the open capture. */
-    function forgetCaptured(p: Participant): void {
-        capture?.rects.delete(p)
-        capture?.radius.delete(p)
-        capture?.unsupported.delete(p)
     }
 
     function validateWaapiNesting(element: HTMLElement): void {
         // the new element's root counts before it is registered
-        const known = flatTree(rootsWith(element))
-        for (const other of registry.keys()) {
+        const known = flatTree(rootWatch.rootsWith(element))
+        for (const other of participants.keys()) {
             if (
                 other !== element &&
                 (containsFlat(other, element, known) ||
@@ -7617,17 +6251,19 @@ export function createLayoutGroup(
     /** Development checks (§7.5): never constructed in production. */
     const dev = DEV
         ? createLayoutDevChecks({
-              participants: connectedParticipants,
-              isParticipant: (element) => registry.has(element as HTMLElement),
+              participants: () => participants.connected(),
+              isParticipant: (element) =>
+                  participants.has(element as HTMLElement),
               heldElements: () =>
                   [...holds]
                       .filter((p) => isLiveHold(p.hold))
                       .map((p) => p.element),
-              captureOpen: () => capture !== null,
+              captureOpen: (): boolean => captureController.current !== null,
               warn,
               // §7.6: running or held tracks and what layout writes on them
               liveTracks: () =>
-                  connectedParticipants()
+                  participants
+                      .connected()
                       .filter((p) => p.drive !== null || isLiveHold(p.hold))
                       .map((p) => ({
                           element: p.element,
@@ -7637,100 +6273,94 @@ export function createLayoutGroup(
           })
         : null
 
+    const captureController: CaptureController = new CaptureController({
+        participants,
+        config,
+        tree: treeReader,
+        roots: rootWatch,
+        scratch: readScratch,
+        reads: readStats,
+        diagnostics,
+        dev,
+        engine: engineState,
+        evict: evictAdopted,
+        mismatch: documentMismatch,
+        microtask,
+    })
+
+    // Keep the root entry-point anchors (R14 / S-14).
+    const takeCapture = (adopt: boolean): void => captureController.take(adopt)
+    const captureAdded = (element: HTMLElement): void =>
+        captureController.added(element)
+
+    function updateRegistered(
+        p: Participant,
+        nextOptions: LayoutOptions
+    ): void {
+        // only a change that draws another track retargets (§3.3 inv. 5)
+        if (!Object.is(p.options.layoutKey, nextOptions.layoutKey)) {
+            resetLayoutKey(p)
+        } else if (
+            !sameTrackOptions(p.options, nextOptions, config.groupMotion)
+        ) {
+            p.changed = true
+        }
+        rootWatch.share(p.options, -1)
+        rootWatch.share(nextOptions, 1)
+        p.options = nextOptions
+        p.motion = null
+    }
+
     const group: LayoutGroup = {
         add(element, layoutOptions) {
             validateLayoutOptions(layoutOptions)
-            validateMotionLayers([groupMotion, layoutOptions?.motion])
-            assertDocument(element)
-            if (waapi) {
-                validateWaapiOptions(layoutOptions, groupMotion)
+            validateMotionLayers([config.groupMotion, layoutOptions?.motion])
+            participants.assertDocument(element)
+            if (config.waapi) {
+                validateWaapiOptions(layoutOptions, config.groupMotion)
                 validateWaapiNesting(element)
             }
-            if (disposed) return noop
-            const owner = elementScopes.get(element)
-            if (owner !== undefined && owner !== scopeToken) {
-                throw invalidOptions(
-                    'type',
-                    DEV
-                        ? 'the element is already registered in another layout group; one element belongs to at most one live scope.'
-                        : ''
-                )
-            }
-            scopeDocument ??= element.ownerDocument
+            if (participants.closed) return noop
+            participants.claim(element)
             const nextOptions = layoutOptions ?? {}
-            let p = registry.get(element)
+            let p = participants.get(element)
             if (p) {
-                // only a change that draws another track retargets (§3.3 inv. 5)
-                if (!Object.is(p.options.layoutKey, nextOptions.layoutKey)) {
-                    resetLayoutKey(p)
-                } else if (
-                    !sameTrackOptions(p.options, nextOptions, groupMotion)
-                ) {
-                    p.changed = true
-                }
-                share(p.options, -1)
-                share(nextOptions, 1)
-                p.options = nextOptions
-                p.motion = null
+                updateRegistered(p, nextOptions)
             } else {
-                p = {
-                    element,
-                    options: nextOptions,
-                    order: ++sequence,
-                    changed: false,
-                    keyChanged: false,
-                    dependency: null,
-                    lastBox: null,
-                    drive: null,
-                    hold: null,
-                    ride: null,
-                    geometry: null,
-                    parent: null,
-                    removed: false,
-                    motion: null,
-                    roots: [],
-                    treePass: 0,
-                    treeDepth: 0,
-                    treeParent: null,
-                    treeFlat: null,
-                    frameIndex: -1,
-                    frameNode: null,
-                    planNode: null,
-                }
-                registry.set(element, p)
-                elementScopes.set(element, scopeToken)
-                trackRoot(p)
-                share(nextOptions, 1)
+                p = participants.register(element, nextOptions)
+                rootWatch.trackRoot(p)
+                rootWatch.share(nextOptions, 1)
                 dev?.added(element)
             }
-            syncListeners()
+            rootWatch.sync()
             const self = p
             return () => {
-                if (self.removed || registry.get(element) !== self) return
-                self.removed = true
-                registry.delete(element)
+                if (self.removed || participants.get(element) !== self) return
+                participants.remove(self)
                 dev?.removed(element)
-                if (elementScopes.get(element) === scopeToken) {
-                    elementScopes.delete(element)
-                }
-                dropRoot(self)
-                share(self.options, -1)
-                syncListeners()
+                participants.releaseClaim(element)
+                rootWatch.dropRoot(self)
+                rootWatch.share(self.options, -1)
+                rootWatch.sync()
                 const id = self.options.layoutId
-                if (id !== undefined && leads.get(id) === self) {
+                if (id !== undefined && leadHistory.lead(id) === self) {
                     // its last presented box, radius and velocity, in view
                     // space as the fresh capture measured them (§5.8); with no
                     // valid measurement nothing is retained
-                    const seen = capture && !capture.aged ? capture : null
+                    const seen =
+                        captureController.current &&
+                        !captureController.current.aged
+                            ? captureController.current
+                            : null
                     const box = seen?.rects.get(self)
-                    leads.delete(id)
+                    leadHistory.dropLead(id)
                     if (
                         seen &&
                         box &&
-                        retain > 0 &&
-                        element.ownerDocument === scopeDocument
+                        config.retain > 0 &&
+                        element.ownerDocument === participants.document
                     )
-                        retained.set(id, {
+                        leadHistory.retain(id, {
                             box,
                             velocity: seen.engine.moving.has(self)
                                 ? (seen.engine.rates.get(self) ?? null)
@@ -7739,7 +6369,7 @@ export function createLayoutGroup(
                                 ? (seen.radius.get(self) ?? null)
                                 : null,
                             scrolling: seen.scrolling.get(self) ?? [],
-                            until: clock.now() + retain * 1000,
+                            until: config.clock.now() + config.retain * 1000,
                         })
                 }
                 const d = self.drive
@@ -7774,23 +6404,16 @@ export function createLayoutGroup(
 
         set(element, layoutOptions) {
             validateLayoutOptions(layoutOptions)
-            validateMotionLayers([groupMotion, layoutOptions?.motion])
-            assertDocument(element)
-            if (waapi) {
-                validateWaapiOptions(layoutOptions, groupMotion)
+            validateMotionLayers([config.groupMotion, layoutOptions?.motion])
+            participants.assertDocument(element)
+            if (config.waapi) {
+                validateWaapiOptions(layoutOptions, config.groupMotion)
                 validateWaapiNesting(element)
             }
-            const p = registry.get(element)
+            const p = participants.get(element)
             if (!p) return
-            if (!Object.is(p.options.layoutKey, layoutOptions.layoutKey)) {
-                resetLayoutKey(p)
-            } else if (!sameTrackOptions(p.options, layoutOptions, groupMotion))
-                p.changed = true
-            share(p.options, -1)
-            share(layoutOptions, 1)
-            p.options = layoutOptions
-            p.motion = null
-            syncListeners()
+            updateRegistered(p, layoutOptions)
+            rootWatch.sync()
         },
 
         capture: () => takeCapture(true),
@@ -7806,15 +6429,14 @@ export function createLayoutGroup(
             try {
                 mutate()
             } catch (error) {
-                capture?.disarm()
-                capture = null
+                captureController.abandon()
                 throw error
             }
             return flush()
         },
 
         finish() {
-            if (disposed) return
+            if (participants.closed) return
             const affected = frame.map((node) => node.p)
             try {
                 finishAll('ended')
@@ -7824,47 +6446,31 @@ export function createLayoutGroup(
         },
 
         dispose() {
-            if (disposed) return
+            if (participants.closed) return
             const affected = frame.map((node) => node.p)
             try {
                 finishAll('disposed')
             } catch (error) {
                 abort(error, runLedger.activeRunId(frame), affected)
             } finally {
-                disposed = true
+                participants.close()
                 unregisterRuntimeScope()
+                captureController.discard()
+                participants.releaseAll(rootWatch.dropRoot)
+                rootWatch.reset()
                 try {
-                    capture?.disarm()
-                } catch {
-                    // disposal still completes
-                }
-                capture = null
-                markerTarget = null
-                for (const p of registry.values()) {
-                    p.removed = true
-                    if (elementScopes.get(p.element) === scopeToken) {
-                        elementScopes.delete(p.element)
-                    }
-                    dropRoot(p)
-                }
-                registry.clear()
-                shared = 0
-                chainRoots = new Set()
-                try {
-                    structureObserver?.disconnect()
+                    treeReader.disconnect()
                     dev?.dispose()
                 } catch {
                     // disposal still completes
                 }
-                structureObserver = null
                 try {
-                    disarm()
+                    rootWatch.disarm()
                 } catch {
                     // disposal still completes
                 }
                 frame = []
-                leads.clear()
-                retained.clear()
+                leadHistory.clear()
                 writes.clearRestingStyles()
                 runLedger.endTouching()
                 releaseScratch()
@@ -7873,12 +6479,13 @@ export function createLayoutGroup(
         },
 
         get disposed() {
-            return disposed
+            return participants.closed
         },
 
         get stats() {
             return readStats.snapshot(
-                [...registry.values()].filter((p) => isLiveHold(p.hold)).length
+                [...participants.values()].filter((p) => isLiveHold(p.hold))
+                    .length
             )
         },
     }

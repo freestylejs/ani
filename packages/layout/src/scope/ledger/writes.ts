@@ -167,7 +167,7 @@ export class OwnedWrites {
             this.#queueAttribute(element, 'inert', '')
     }
 
-    averFocus(set: ReadonlySet<Element> | null): void {
+    avertFocus(set: ReadonlySet<Element> | null): void {
         this.#focusAverted = set
     }
 
