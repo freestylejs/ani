@@ -70,6 +70,17 @@ describe('scope/participants', () => {
         expect(a.size).toBe(0)
     })
 
+    it('keeps the first document when claim is called with another document', () => {
+        const a = new Participants()
+        const first = doc('https://a.test/')
+        const foreign = doc('https://b.test/')
+        a.claim(element(first))
+        a.claim(element(foreign))
+        expect(a.document).toBe(first)
+        expect(a.size).toBe(0)
+        expect(a.sequence).toBe(0)
+    })
+
     it('preserves registration order, keeps an existing record, and filters only by current connectivity', () => {
         const a = new Participants()
         const document = doc('')

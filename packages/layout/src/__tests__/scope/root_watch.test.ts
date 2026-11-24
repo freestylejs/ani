@@ -144,6 +144,22 @@ describe('scope/root_watch', () => {
         expect(watch.sharedCount).toBe(0)
     })
 
+    it('drops a participant root chain once even when dropRoot is repeated', () => {
+        const f = fixture()
+        const host = append(f.doc.body)
+        const root = host.attachShadow({ mode: 'closed' })
+        const p = participant(append(root))
+        const q = participant(append(root))
+        f.watch.trackRoot(p)
+        f.watch.trackRoot(q)
+        f.watch.dropRoot(p)
+        f.watch.dropRoot(p)
+        expect(f.watch.rootOf(host)).toBe(root)
+        expect(p.roots).toEqual([])
+        f.watch.dropRoot(q)
+        expect(f.watch.rootOf(host)).toBeUndefined()
+    })
+
     it('tracks a participant moved out of shadow roots and does not re-count an unchanged chain', () => {
         const f = fixture()
         const host = append(f.doc.body)

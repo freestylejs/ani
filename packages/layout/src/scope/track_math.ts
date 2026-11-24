@@ -279,6 +279,15 @@ function secondComponent(value: string): number | undefined {
     )
 }
 
+function format(n: number): string {
+    // avoid exponent notation, which CSS lengths do not accept
+    if (n === 0) return '0'
+    // integer channels (the t = 0 translation of an integer layout delta, a
+    // scale of 1) need no decimal formatting
+    if (Number.isInteger(n)) return String(n)
+    return String(Number(n.toFixed(6)))
+}
+
 /** The pose last written to a node: its own declarations, read back exactly. */
 function writtenPose(d: Drive | null): Pose {
     if (!d) return IDENTITY_POSE
@@ -365,6 +374,7 @@ export {
     epochLayers,
     fadeEnded,
     fadeLatched,
+    format,
     innerOf,
     innerPose,
     isIdentityMap,

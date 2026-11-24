@@ -124,9 +124,12 @@ export class Diagnostics {
         this.#runtime.emit(event)
     }
 
-    open(): void {
-        this.#inTransaction = true
+    open(id: number): void {
+        this.#runId = id
+        this.#flushMovers = 0
         this.#buffered = []
+        this.#inTransaction = true
+        this.#flushSnaps = []
     }
 
     /** Delivers a flush's buffered diagnostics after its state is consistent. */
@@ -145,6 +148,8 @@ export class Diagnostics {
 
     close(): void {
         this.#inTransaction = false
+        this.#flushMovers = 0
+        this.#runId = null
     }
 
     get buffering(): boolean {

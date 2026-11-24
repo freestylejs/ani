@@ -87,7 +87,7 @@ export class OwnedWrites {
     }
 
     /** Queues a settled drive's saved declarations for an exact restore. */
-    queueSaved(element: HTMLElement, saved: Saved): void {
+    #queueSaved(element: HTMLElement, saved: Saved): void {
         for (const [property, [value, priority]] of saved) {
             this.#queueWrite(element, property, value, priority)
         }
@@ -107,7 +107,7 @@ export class OwnedWrites {
     }
 
     /** Queues the authored `inert` outcome, whatever the DOM shows now. */
-    queueInertRestore(element: HTMLElement, saved: SavedInert): void {
+    #queueInertRestore(element: HTMLElement, saved: SavedInert): void {
         this.#queueAttribute(
             element,
             'inert',
@@ -149,7 +149,7 @@ export class OwnedWrites {
         if (!saved) return
         d.inert = null
         this.#restingInert.set(element, saved)
-        this.queueInertRestore(element, saved)
+        this.#queueInertRestore(element, saved)
     }
 
     /**
@@ -175,12 +175,25 @@ export class OwnedWrites {
         this.#resting.set(element, saved)
     }
 
-    get restingSaved(): ReadonlyMap<HTMLElement, Saved> {
-        return this.#resting
-    }
-
-    get restingInertSaved(): ReadonlyMap<HTMLElement, SavedInert> {
-        return this.#restingInert
+    /** Restages both saved restore batches after pending writes were discarded. */
+    restageResting(): void {
+        // every drive that settled earlier in this transaction
+        for (const [element, saved] of this.#resting) {
+            try {
+                this.#queueSaved(element, saved)
+            } catch {
+                // a failing element must not hide the others
+            }
+        }
+        // an inert restore queued by a follower settled earlier must land
+        // even though its drive is gone (H12-02)
+        for (const [element, saved] of this.#restingInert) {
+            try {
+                this.#queueInertRestore(element, saved)
+            } catch {
+                // a failing element must not hide the others
+            }
+        }
     }
 
     clearResting(): void {

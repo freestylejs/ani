@@ -176,6 +176,29 @@ describe('scope/read/capture', () => {
         expect(first.live).toBe(false)
     })
 
+    it('consumes and abandons open captures with exactly one disarm each', () => {
+        const f = fixture()
+        f.add()
+        f.capture.take()
+        const first = f.capture.current!
+        const firstDisarm = vi.spyOn(first, 'disarm')
+        expect(f.capture.consume()).toBe(first)
+        expect(f.capture.current).toBeNull()
+        expect(firstDisarm).toHaveBeenCalledTimes(1)
+        expect(f.capture.consume()).toBeNull()
+        expect(firstDisarm).toHaveBeenCalledTimes(1)
+
+        f.endTask()
+        f.capture.take()
+        const second = f.capture.current!
+        const secondDisarm = vi.spyOn(second, 'disarm')
+        f.capture.abandon()
+        expect(f.capture.current).toBeNull()
+        expect(secondDisarm).toHaveBeenCalledTimes(1)
+        f.capture.abandon()
+        expect(secondDisarm).toHaveBeenCalledTimes(1)
+    })
+
     it('ages by the clock read and cancels the competing window marker', () => {
         const f = fixture()
         f.add()

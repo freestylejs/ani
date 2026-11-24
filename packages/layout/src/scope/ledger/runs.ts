@@ -117,12 +117,3 @@ export class RunLedger {
         this.#touched = null
     }
 }
-
-function resolved(
-    status: LayoutStatus,
-    snapped: LayoutReport['snapped'] = []
-): Promise<LayoutReport> {
-    return Promise.resolve({ status, snapped })
-}
-
-export { resolved }

@@ -145,13 +145,11 @@ export class RootWatch {
 
     /**
      * Tracks every shadow root containing a participant's element (§4.6,
-     * H12-05), not only the immediate one. Run at `add` and, for every
-     * connected participant, at each capture and flush; a root the element
-     * left is dropped, a new one tracked (`getRootNode()`, no layout read).
-     *
-     * Tracks every root containing a participant, not only its immediate one
-     * (H12-05): a nested closed root must be walkable from its host. An
-     * element not yet in a document tracks no root.
+     * H12-05), not only the immediate one: a nested closed root must be
+     * walkable from its host. Run at `add` and, for every connected
+     * participant, at each capture and flush; a root the element left is
+     * dropped, a new one tracked (`getRootNode()`, no layout read).
+     * An element not yet in a document tracks no root.
      */
     trackRoot(p: Participant): void {
         // the common case: no shadow root at all, so no root chain to build

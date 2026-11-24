@@ -73,9 +73,8 @@ describe('Diagnostics', () => {
     it('buffers transaction diagnostics and delivers them in order after closing', () => {
         const f = fixture()
         f.diagnostics.setParticipants(4)
+        f.diagnostics.open(42)
         f.diagnostics.countMovers(3)
-        f.diagnostics.enterRun(42)
-        f.diagnostics.open()
 
         f.diagnostics.diagnose('capture-less-flush', 'snap')
         f.diagnostics.diagnose('mover-cap', 'snap', { springSettleMs: 9 })
@@ -107,7 +106,7 @@ describe('Diagnostics', () => {
 
     it('discards a failed transaction buffer before any delivery', () => {
         const f = fixture()
-        f.diagnostics.open()
+        f.diagnostics.open(42)
         f.diagnostics.diagnose('internal-error', 'abort')
 
         f.diagnostics.discard()
@@ -125,11 +124,58 @@ describe('Diagnostics', () => {
 
         expect(f.emitted[0]!.metrics.movers).toBe(0)
 
-        f.diagnostics.open()
+        f.diagnostics.open(42)
+        f.diagnostics.countMovers(3)
         f.diagnostics.diagnose('mover-cap', 'snap')
         f.diagnostics.deliver()
 
         expect(f.emitted[1]!.metrics.movers).toBe(3)
+    })
+
+    it('opens a fresh flush even with leftover movers, snaps, buffer and run id', () => {
+        const f = fixture()
+        f.diagnostics.open(41)
+        f.diagnostics.diagnose('capture-less-flush', 'snap')
+        f.diagnostics.close()
+        f.diagnostics.countMovers(9)
+        f.diagnostics.stageSnaps([
+            { element: {} as HTMLElement, reason: 'stale' },
+        ])
+        f.diagnostics.enterRun(91)
+
+        f.diagnostics.open(42)
+
+        expect(f.diagnostics.runId).toBe(42)
+        expect(f.diagnostics.movers).toBe(0)
+        expect(f.diagnostics.buffering).toBe(true)
+        expect(f.diagnostics.takeStagedSnaps()).toEqual([])
+        f.diagnostics.diagnose('mover-cap', 'snap')
+        expect(f.emitted).toEqual([])
+        f.diagnostics.deliver()
+        expect(f.emitted.map((event) => event.code)).toEqual(['mover-cap'])
+        expect(f.emitted[0]).toMatchObject({ run: 42, metrics: { movers: 0 } })
+    })
+
+    it('closes the flush, clearing flag, movers and run but retaining staged data', () => {
+        const f = fixture()
+        const snapped = [
+            { element: {} as HTMLElement, reason: 'stale' as const },
+        ]
+        f.diagnostics.open(42)
+        f.diagnostics.countMovers(3)
+        f.diagnostics.stageSnaps(snapped)
+        f.diagnostics.diagnose('mover-cap', 'snap')
+
+        f.diagnostics.close()
+
+        expect(f.diagnostics.buffering).toBe(false)
+        expect(f.diagnostics.movers).toBe(0)
+        expect(f.diagnostics.runId).toBeNull()
+        expect(f.diagnostics.takeStagedSnaps()).toBe(snapped)
+        f.diagnostics.diagnose('capture-less-flush', 'snap')
+        expect(f.emitted.map((event) => event.run)).toEqual([null])
+        f.diagnostics.deliver()
+        expect(f.emitted.map((event) => event.run)).toEqual([null, 42])
     })
 
     it('restores nested run ids', () => {

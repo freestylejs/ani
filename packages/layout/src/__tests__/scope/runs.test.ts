@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { RunLedger, resolved } from '../../scope/ledger/runs'
+import { RunLedger } from '../../scope/ledger/runs'
 import type { FrameNode, Participant, Run } from '../../scope/model'
+import { resolved } from '../../scope/report'
 import type { LayoutReport } from '../../types'
 
 function makeRun(id: number, onResolve?: (report: LayoutReport) => void) {

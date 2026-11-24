@@ -23,11 +23,13 @@ function fakeElement(inert: string | null = null): HTMLElement {
 function fixture(
     options: {
         readonly adopt?: (saved: Saved) => boolean
+        readonly saveInert?: (element: Element) => SavedInert
         readonly throwStyle?: string
         readonly throwAttribute?: HTMLElement
     } = {}
 ) {
     const events: string[] = []
+    const targets: Element[] = []
     const savedInert: SavedInert[] = []
     let fault = false
     const writes = new OwnedWrites(
@@ -36,12 +38,14 @@ function fixture(
                 events.push('adopt')
                 return options.adopt?.(saved) ?? false
             },
-            put: (_element, property, value, priority) => {
+            put: (element, property, value, priority) => {
+                targets.push(element)
                 events.push(`style:${property}:${value}:${priority}`)
                 if (property === options.throwStyle)
                     throw new Error('style write')
             },
             putAttribute: (element, name, value) => {
+                targets.push(element)
                 events.push(`attr:${name}:${String(value)}`)
                 if (element === options.throwAttribute)
                     throw new Error('attribute write')
@@ -50,7 +54,10 @@ function fixture(
             },
             saveInert: (element) => {
                 const value = element.getAttribute('inert')
-                const saved = { present: value !== null, value }
+                const saved = options.saveInert?.(element) ?? {
+                    present: value !== null,
+                    value,
+                }
                 savedInert.push(saved)
                 return saved
             },
@@ -65,6 +72,7 @@ function fixture(
     return {
         writes,
         events,
+        targets,
         savedInert,
         fault: (enabled: boolean) => {
             fault = enabled
@@ -295,23 +303,102 @@ describe('OwnedWrites', () => {
 
         expect(() => writes.commit()).toThrow('write fault')
         expect(events).toEqual(['adopt', 'fault:write'])
-        expect(writes.restingSaved.get(element)).toBe(drive.saved)
-        expect(writes.restingInertSaved.get(element)).toEqual({
-            present: false,
-            value: null,
-        })
-        fault(false)
-        writes.commit()
-
+        // The pending batch survived the fault.
+        writes.drainBestEffort()
         expect(events).toEqual([
             'adopt',
-            'fault:write',
             'fault:write',
             'attr:inert:null',
             'style:translate:1px:',
         ])
-        expect(writes.restingSaved.size).toBe(0)
-        expect(writes.restingInertSaved.size).toBe(0)
+
+        // Even after discarding pending writes, the saved records survive.
+        events.length = 0
+        writes.discardPending()
+        writes.restageResting()
+        writes.drainBestEffort()
+        expect(events).toEqual(['attr:inert:null', 'style:translate:1px:'])
+
+        fault(false)
+        writes.commit()
+        writes.restageResting()
+        writes.drainBestEffort()
+        expect(events).toEqual([
+            'attr:inert:null',
+            'style:translate:1px:',
+            'fault:write',
+        ])
+    })
+
+    it('restages settled styles before inert, isolating a throw for each element in each pass', () => {
+        const first = fakeElement('authored-first')
+        const second = fakeElement('authored-second')
+        const staged: string[] = []
+        let staging = false
+        let fail = true
+        const { writes, events, targets } = fixture({
+            saveInert: (element) => {
+                const value = element.getAttribute('inert')
+                return {
+                    present: value !== null,
+                    get value() {
+                        if (staging) {
+                            staged.push(`inert:${value}`)
+                            if (fail && element === first)
+                                throw new Error('first inert')
+                        }
+                        return value
+                    },
+                }
+            },
+        })
+        const a = fakeDrive(new Map([['translate', ['1px', '']]]))
+        const b = fakeDrive(new Map([['scale', ['2', 'important']]]))
+        for (const [element, d] of [
+            [first, a],
+            [second, b],
+        ] as const) {
+            const iterate = d.saved[Symbol.iterator].bind(d.saved)
+            d.saved[Symbol.iterator] = () => {
+                staged.push(element === first ? 'style:first' : 'style:second')
+                if (fail && element === first) throw new Error('first style')
+                return iterate()
+            }
+            writes.rememberResting(element, d.saved)
+            writes.ownInert({ element } as Participant, d)
+            writes.releaseInert(element, d)
+        }
+        writes.discardPending()
+        staging = true
+        expect(() => writes.restageResting()).not.toThrow()
+        // Drain order alone cannot distinguish reversed staging passes.
+        expect(staged).toEqual([
+            'style:first',
+            'style:second',
+            'inert:authored-first',
+            'inert:authored-second',
+        ])
+        expect(events).toEqual([])
+        writes.drainBestEffort()
+        expect(events).toEqual([
+            'attr:inert:authored-second',
+            'style:scale:2:important',
+        ])
+        expect(targets).toEqual([second, second])
+
+        // Both maps survive restaging and draining; a later cleanup can retry.
+        events.length = 0
+        targets.length = 0
+        fail = false
+        writes.restageResting()
+        writes.drainBestEffort()
+        expect(events).toEqual([
+            'attr:inert:authored-first',
+            'attr:inert:authored-second',
+            'style:translate:1px:',
+            'style:scale:2:important',
+        ])
+        expect(targets).toEqual([first, second, first, second])
     })
 
     it('best-effort drain attempts all attributes and styles, preserving order after a throw', () => {
@@ -321,10 +408,20 @@ describe('OwnedWrites', () => {
             throwAttribute: first,
             throwStyle: 'translate',
         })
-        writes.queueSaved(first, new Map([['translate', ['1px', 'important']]]))
-        writes.queueSaved(second, new Map([['scale', ['2', 'important']]]))
-        writes.queueInertRestore(first, { present: true, value: 'first' })
-        writes.queueInertRestore(second, { present: true, value: 'second' })
+        first.setAttribute('inert', 'first')
+        second.setAttribute('inert', 'second')
+        const a = fakeDrive(new Map([['translate', ['1px', 'important']]]))
+        const b = fakeDrive(new Map([['scale', ['2', 'important']]]))
+        for (const [element, drive] of [
+            [first, a],
+            [second, b],
+        ] as const) {
+            writes.rememberResting(element, drive.saved)
+            writes.ownInert({ element } as Participant, drive)
+            writes.releaseInert(element, drive)
+        }
+        writes.discardPending()
+        writes.restageResting()
 
         expect(() => writes.drainBestEffort()).not.toThrow()
         expect(events).toEqual([
@@ -338,17 +435,23 @@ describe('OwnedWrites', () => {
     })
 
     it('clears only the resting styles at disposal and both records at transaction close', () => {
-        const { writes } = fixture()
+        const { writes, events } = fixture()
         const element = fakeElement()
-        const drive = fakeDrive()
+        const drive = fakeDrive(new Map([['translate', ['1px', '']]]))
         writes.rememberResting(element, drive.saved)
         writes.ownInert({ element } as Participant, drive)
         writes.releaseInert(element, drive)
+        writes.discardPending()
 
         writes.clearRestingStyles()
-        expect(writes.restingSaved.size).toBe(0)
-        expect(writes.restingInertSaved.size).toBe(1)
+        writes.restageResting()
+        writes.drainBestEffort()
+        expect(events).toEqual(['attr:inert:null'])
+
+        writes.rememberResting(element, drive.saved)
         writes.clearResting()
-        expect(writes.restingInertSaved.size).toBe(0)
+        writes.restageResting()
+        writes.drainBestEffort()
+        expect(events).toEqual(['attr:inert:null'])
     })
 })
