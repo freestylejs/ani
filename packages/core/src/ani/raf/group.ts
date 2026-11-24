@@ -14,17 +14,10 @@ import {
     defaultClock,
 } from '~/loop'
 import type { AnimationNode } from '~/nodes'
-import {
-    createStyleSheet,
-    type Resolver,
-    type ValueStylePlan,
-} from '~/style/create_sheet'
-import {
-    createStyleWriter,
-    formatTransform,
-    type StyleWriter,
-} from '~/style/writer'
+import type { Resolver } from '~/style/create_sheet'
+import { createStyleWriter, type StyleWriter } from '~/style/writer'
 import { END_TOLERANCE } from '~/utils/time'
+import { GroupBindings } from './group_bindings'
 import {
     assertGroupPlayConfig,
     checkGroupOffset,
@@ -49,7 +42,7 @@ import {
     notifierSize,
 } from './notifier'
 import { RunTracker } from './run'
-import { isFiniteNumber, reportAsync } from './shared'
+import { isFiniteNumber } from './shared'
 import type { TimelineStatus } from './timeline'
 
 declare const __ANI_DEV__: boolean
@@ -178,21 +171,8 @@ export interface RafGroup<G extends Groupable> {
 }
 
 type Listener<G extends Groupable> = (frame: RafGroupFrame<G>) => void
-type Sheet = Record<string, unknown>
-type StyleResolver = Resolver<Record<string, number>>
-
-interface Binding {
-    readonly writers: readonly StyleWriter[]
-    readonly resolver: StyleResolver | undefined
-    /** `bindAt`: the only position of `writers` that is set; `null` for `bind`. */
-    readonly index: number | null
-    /** `bindAt` writer (same as `writers[index]`), `null` for `bind`. */
-    readonly writer: StyleWriter | null
-}
-
 /** Largest array index: `bindAt` keeps its writer at that position of a sparse array. */
 const MAX_INDEX = 2 ** 32 - 2
-const NO_WRITERS: readonly StyleWriter[] = []
 
 class RafAniGroup<G extends Groupable>
     extends TimelineBase<G>
@@ -216,15 +196,13 @@ class RafAniGroup<G extends Groupable>
     readonly #runTracker = new RunTracker()
 
     readonly #notifier = createNotifier<RafGroupFrame<G>>()
-    /** Array bindings (`bind`): one writer per target. */
-    private readonly _bindings = new Set<Binding>()
-    /** `bindAt` bindings in insertion order: a dense list to write. */
-    private readonly _atBindings: Binding[] = []
-    // how many `_atBindings` use a resolver (rare: the plain loop is hot)
-    private _atResolved = 0
-    // dense `bindAt` writers by target index; used only when indices are unique
-    private readonly _atWriters: Array<StyleWriter | undefined> = []
-    private _atDense = true
+    readonly #binder = new GroupBindings()
+    /** Array bindings (`bind`): the binder's exact Set, kept for the hot guard. */
+    private readonly _bindings: GroupBindings['bindings']
+    /** `bindAt` bindings: the binder's exact insertion-order array. */
+    private readonly _atBindings: GroupBindings['atBindings']
+    /** Dense `bindAt` writers: the binder's exact writer array. */
+    private readonly _atWriters: GroupBindings['atWriters']
 
     constructor(rootNode: AnimationNode<G>, options: RafGroupOptions = {}) {
         super(rootNode)
@@ -234,6 +212,9 @@ class RafAniGroup<G extends Groupable>
         this._clock = options.clock ?? defaultClock
         this._reducedMotion = resolveReducedMotionPolicy(options.reducedMotion)
         this._planDuration = this._buildExecutionPlan().duration
+        this._bindings = this.#binder.bindings
+        this._atBindings = this.#binder.atBindings
+        this._atWriters = this.#binder.atWriters
 
         this.play = this.play.bind(this)
         this.pause = this.pause.bind(this)
@@ -260,15 +241,6 @@ class RafAniGroup<G extends Groupable>
     }
 
     // ---- run preparation (no state is touched)
-
-    private _boundCount(): number {
-        let count = 0
-        for (const binding of this._bindings) {
-            if (binding.index !== null) continue
-            if (binding.writers.length > count) count = binding.writers.length
-        }
-        return count
-    }
 
     /** Current velocity of every lane of one runtime of `run` (0 when idle). */
     private _runtimeVelocity(run: Run, index: number): number[] {
@@ -333,7 +305,7 @@ class RafAniGroup<G extends Groupable>
         const requestedCount = config.count
         const count = resolveGroupCount(
             requestedCount,
-            requestedCount === undefined ? this._boundCount() : 0
+            requestedCount === undefined ? this.#binder.boundCount() : 0
         )
         const prelude = prepareGroupPrelude(config, count, this._stagger)
 
@@ -537,252 +509,6 @@ class RafAniGroup<G extends Groupable>
         return snapshot
     }
 
-    private _sheet(
-        run: Run,
-        resolver: StyleResolver | undefined,
-        runtime: number
-    ): Sheet | undefined {
-        let cache = run.caches.get(resolver)
-        if (cache === undefined) {
-            cache = {
-                sheets: new Array<Sheet | undefined>(run.runtimes.length),
-                stamps: new Int32Array(run.runtimes.length).fill(-1),
-            }
-            run.caches.set(resolver, cache)
-        }
-        const rev = run.rev[runtime]!
-        if (cache.stamps[runtime] === rev) return cache.sheets[runtime]
-        const keys = run.keys!
-        const values = run.runtimes[runtime]!.values
-        const scratch = run.scratch
-        for (let i = 0; i < keys.length; i++) scratch[keys[i]!] = values[i]!
-        let sheet: Sheet | undefined
-        try {
-            sheet = createStyleSheet(scratch, resolver)
-        } catch (error) {
-            reportAsync(error)
-        }
-        cache.sheets[runtime] = sheet
-        cache.stamps[runtime] = rev
-        return sheet
-    }
-
-    private _dropBinding(binding: Binding, report = false): void {
-        if (binding.writer === null)
-            for (const writer of binding.writers) writer.release()
-        else binding.writer.release()
-        if (binding.index === null) {
-            this._bindings.delete(binding)
-        } else {
-            const at = this._atBindings
-            const position = at.indexOf(binding)
-            if (position !== -1) {
-                at.splice(position, 1)
-                if (binding.resolver !== undefined) this._atResolved--
-            }
-            if (this._atWriters[binding.index] === binding.writer) {
-                this._atWriters[binding.index] = undefined
-            }
-        }
-        if (report) {
-            reportAsync(
-                createAniError(
-                    TypeError,
-                    'ANI_INVALID_OPTIONS',
-                    __ANI_DEV__
-                        ? '[Group] `bind()` can only style record values; positional (array) values have no style property.'
-                        : ''
-                )
-            )
-        }
-    }
-
-    private _writeOne(writer: StyleWriter, sheet: Sheet): void {
-        try {
-            writer.write(sheet)
-        } catch (error) {
-            reportAsync(error)
-        }
-    }
-
-    private _writeValues(
-        writer: StyleWriter,
-        plan: ValueStylePlan,
-        values: ArrayLike<number>,
-        transform?: string
-    ): void {
-        try {
-            writer.writeValues(plan, values, transform)
-        } catch (error) {
-            reportAsync(error)
-        }
-    }
-
-    /** Writes the targets of every runtime that changed since the last notification. */
-    private _writeChanged(run: Run): void {
-        if (run.keys === null) {
-            for (const binding of this._bindings)
-                this._dropBinding(binding, true)
-            const at = this._atBindings
-            for (let b = at.length - 1; b >= 0; b--)
-                this._dropBinding(at[b]!, true)
-            return
-        }
-
-        const { changed, members, memberStart, transforms } = run
-        const plan = run.valuePlan!
-        if (plan.parts.length > 0) {
-            for (let c = 0; c < changed.length; c++) {
-                const r = changed[c]!
-                transforms[r] = formatTransform(plan, run.runtimes[r]!.values)
-            }
-        }
-
-        // The common case: every target shares one runtime, so no binding
-        // needs a runtime lookup or a dirty check.
-        const at = this._atBindings
-        if (run.runtimes.length === 1 && run.dirty[0] !== 0) {
-            const values = run.runtimes[0]!.values
-            const transform = transforms[0]
-            if (this._atResolved === 0) {
-                if (this._atDense) {
-                    const writers = this._atWriters
-                    const limit = Math.min(run.count, writers.length)
-                    for (let i = 0; i < limit; i++) {
-                        const writer = writers[i]
-                        if (writer === undefined) continue
-                        try {
-                            writer.writeValues(plan, values, transform)
-                        } catch (error) {
-                            reportAsync(error)
-                        }
-                    }
-                } else {
-                    for (let b = 0; b < at.length; b++) {
-                        const binding = at[b]!
-                        const index = binding.index!
-                        if (index >= run.count) continue
-                        try {
-                            binding.writer!.writeValues(plan, values, transform)
-                        } catch (error) {
-                            reportAsync(error)
-                        }
-                    }
-                }
-            } else {
-                for (let b = 0; b < at.length; b++) {
-                    const binding = at[b]!
-                    const index = binding.index!
-                    if (index >= run.count) continue
-                    if (binding.resolver === undefined) {
-                        try {
-                            binding.writer!.writeValues(plan, values, transform)
-                        } catch (error) {
-                            reportAsync(error)
-                        }
-                    } else {
-                        const sheet = this._sheet(run, binding.resolver, 0)
-                        if (sheet !== undefined) {
-                            this._writeOne(binding.writer!, sheet)
-                        }
-                    }
-                }
-            }
-        } else {
-            for (let b = 0; b < at.length; b++) {
-                const binding = at[b]!
-                const index = binding.index!
-                if (index >= run.count) continue
-                const r = run.runtimeOf[index]!
-                if (!run.dirty[r]) continue
-                if (binding.resolver === undefined) {
-                    this._writeValues(
-                        binding.writer!,
-                        plan,
-                        run.runtimes[r]!.values,
-                        transforms[r]
-                    )
-                } else {
-                    const sheet = this._sheet(run, binding.resolver, r)
-                    if (sheet !== undefined) {
-                        this._writeOne(binding.writer!, sheet)
-                    }
-                }
-            }
-        }
-
-        for (const binding of this._bindings) {
-            const { writers, resolver } = binding
-            for (let c = 0; c < changed.length; c++) {
-                const r = changed[c]!
-                const start = memberStart[r]!
-                if (members[start]! >= writers.length) continue
-                if (resolver === undefined) {
-                    const values = run.runtimes[r]!.values
-                    const transform = transforms[r]
-                    for (let m = start; m < memberStart[r + 1]!; m++) {
-                        const target = members[m]!
-                        if (target >= writers.length) break
-                        this._writeValues(
-                            writers[target]!,
-                            plan,
-                            values,
-                            transform
-                        )
-                    }
-                    continue
-                }
-                const sheet = this._sheet(run, resolver, r)
-                if (sheet === undefined) continue
-                for (let m = start; m < memberStart[r + 1]!; m++) {
-                    const target = members[m]!
-                    if (target >= writers.length) break
-                    this._writeOne(writers[target]!, sheet)
-                }
-            }
-        }
-    }
-
-    private _writeAll(run: Run, binding: Binding): void {
-        if (run.keys === null) {
-            this._dropBinding(binding, true)
-            return
-        }
-        const plan = run.valuePlan!
-        if (binding.writer !== null) {
-            const index = binding.index!
-            if (index >= run.count) return
-            const r = run.runtimeOf[index]!
-            if (binding.resolver === undefined) {
-                const values = run.runtimes[r]!.values
-                const transform =
-                    plan.parts.length === 0
-                        ? undefined
-                        : formatTransform(plan, values)
-                this._writeValues(binding.writer, plan, values, transform)
-                return
-            }
-            const sheet = this._sheet(run, binding.resolver, r)
-            if (sheet !== undefined) this._writeOne(binding.writer, sheet)
-            return
-        }
-        const length = Math.min(binding.writers.length, run.count)
-        for (let i = binding.index ?? 0; i < length; i++) {
-            const r = run.runtimeOf[i]!
-            if (binding.resolver === undefined) {
-                const values = run.runtimes[r]!.values
-                const transform =
-                    plan.parts.length === 0
-                        ? undefined
-                        : formatTransform(plan, values)
-                this._writeValues(binding.writers[i]!, plan, values, transform)
-                continue
-            }
-            const sheet = this._sheet(run, binding.resolver, r)
-            if (sheet !== undefined) this._writeOne(binding.writers[i]!, sheet)
-        }
-    }
-
     private _states(run: Run | null): Array<Readonly<AniGroup<G>>> {
         if (!run) return []
         const states = new Array<Readonly<AniGroup<G>>>(run.count)
@@ -799,7 +525,7 @@ class RafAniGroup<G extends Groupable>
         const run = this._run
         if (run) {
             if (this._bindings.size > 0 || this._atBindings.length > 0) {
-                this._writeChanged(run)
+                this.#binder.writeChanged(run)
             }
             for (let c = 0; c < run.changed.length; c++) {
                 run.dirty[run.changed[c]!] = 0
@@ -958,12 +684,7 @@ class RafAniGroup<G extends Groupable>
         this._clear()
         this.#runTracker.settle('disposed')
         clearNotifier(this.#notifier)
-        for (const binding of [...this._bindings]) this._dropBinding(binding)
-        for (let b = this._atBindings.length - 1; b >= 0; b--)
-            this._dropBinding(this._atBindings[b]!)
-        this._atWriters.length = 0
-        this._atDense = true
-        this._atResolved = 0
+        this.#binder.dispose()
     }
 
     /**
@@ -1050,25 +771,7 @@ class RafAniGroup<G extends Groupable>
         for (let i = 0; i < targets.length; i++) {
             writers.push(createStyleWriter(targets[i]!))
         }
-        return this._attach({
-            writers,
-            resolver: options?.resolver,
-            index: null,
-            writer: null,
-        })
-    }
-
-    private _attach(binding: Binding): () => void {
-        const index = binding.index
-        if (index === null) this._bindings.add(binding)
-        else {
-            this._atBindings.push(binding)
-            if (binding.resolver !== undefined) this._atResolved++
-        }
-        if (this._run) this._writeAll(this._run, binding)
-        return () => {
-            this._dropBinding(binding)
-        }
+        return this.#binder.attachAll(writers, options?.resolver, this._run)
     }
 
     /**
@@ -1098,25 +801,12 @@ class RafAniGroup<G extends Groupable>
             if (__ANI_DEV__) warnDisposed(this, 'Group', 'bindAt')
             return () => undefined
         }
-        if (index <= 100_000) {
-            if (this._atWriters[index] === undefined)
-                this._atWriters[index] = writer
-            else this._atDense = false
-        } else {
-            this._atDense = false
-        }
-        const detach = this._attach({
-            writers: NO_WRITERS,
-            resolver: options?.resolver,
+        return this.#binder.attachAt(
             index,
             writer,
-        })
-        return () => {
-            detach()
-            if (this._atWriters[index] === writer) {
-                this._atWriters[index] = undefined
-            }
-        }
+            options?.resolver,
+            this._run
+        )
     }
 
     /**

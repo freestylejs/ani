@@ -131,6 +131,48 @@ describe('rafGroup sharing characterization', () => {
         expect(group.valueAt(2)).toEqual({ x: 0 })
     })
 
+    it('keeps bindAt index 100000 dense and 100001 out of the dense writer table', () => {
+        const clock = new ManualClock()
+        const group = rafGroup(
+            ani({ to: { translateX: 100 }, duration: 1, timing: linear }),
+            { clock }
+        )
+        const writers = (
+            group as unknown as {
+                _atWriters: Array<unknown>
+            }
+        )._atWriters
+
+        const dense = { style: {} as CSSStyleDeclaration }
+        const sparse = { style: {} as CSSStyleDeclaration }
+        group.bindAt(100_000, dense)
+        expect(writers[100_000]).toBeDefined()
+
+        group.bindAt(100_001, sparse)
+        expect(writers[100_001]).toBeUndefined()
+    })
+
+    it('binds before play and writes a later broad binding immediately', () => {
+        const clock = new ManualClock()
+        const group = rafGroup(
+            ani({ to: { translateX: 100 }, duration: 1, timing: linear }),
+            { clock }
+        )
+        const first = { style: {} as Record<string, unknown> }
+        const second = { style: {} as Record<string, unknown> }
+        group.bind([first as unknown as HTMLElement])
+
+        void group.play({ from: { translateX: 0 } })
+        expect(first.style.transform).toBe('translateX(0px)')
+
+        group.bind([second as unknown as HTMLElement])
+        expect(second.style.transform).toBe('translateX(0px)')
+
+        clock.tick(0.5)
+        expect(first.style.transform).toBe('translateX(50px)')
+        expect(second.style.transform).toBe('translateX(50px)')
+    })
+
     it('writes bindAt before broad bind targets on play and commit', () => {
         const clock = new ManualClock()
         const writes: string[] = []
