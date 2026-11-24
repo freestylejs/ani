@@ -2,12 +2,8 @@
  * The layout scope: registry, capture epochs, flush, runs and lifecycle
  * (§4, §5.5, §5.6, §9). The public `LayoutGroup`.
  */
-import {
-    type AniDevWarningCode,
-    type Clock,
-    defaultClock,
-} from '@freestylejs/ani-core'
-import { devKey, devWarn } from '@freestylejs/ani-core/adapter'
+import { type Clock, defaultClock } from '@freestylejs/ani-core'
+import { devKey } from '@freestylejs/ani-core/adapter'
 import { createLayoutDevChecks } from '../dev'
 import {
     ANCHOR_PROPERTY,
@@ -24,7 +20,6 @@ import {
     type Measured,
     measure,
     OPACITY_PROPERTIES,
-    OWNED_PRIORITY,
     ownedAnimationIn,
     POSE_PROPERTIES,
     put,
@@ -37,8 +32,6 @@ import {
     readTransform,
     replacedOwned,
     resolveLen,
-    type Saved,
-    type SavedInert,
     save,
     saveInert,
     viewportBox,
@@ -159,8 +152,6 @@ import {
     ZERO_VELOCITY,
 } from '../solve'
 import type {
-    LayoutDiagnostic,
-    LayoutDiagnosticAction,
     LayoutDiagnosticCode,
     LayoutDriveHandle,
     LayoutDriveResult,
@@ -187,8 +178,11 @@ import {
     ONE_FRAME_S,
     UNOWNED_MAP,
 } from './constants'
+import { Diagnostics, warn } from './ledger/diagnostics'
+import { ReadStats } from './ledger/read_stats'
+import { RunLedger, resolved } from './ledger/runs'
+import { OwnedWrites } from './ledger/writes'
 import type {
-    AttributeWrite,
     Authored,
     Capture,
     Drive,
@@ -206,11 +200,9 @@ import type {
     Run,
     StyleReader,
     Timeline,
-    Write,
 } from './model'
 import { validateGroupOptions, validateWaapiOptions } from './options'
 import { microtask, noop } from './platform'
-import { createRuns, resolved } from './runs'
 import {
     collectGhosts,
     currentFadeOpacity,
@@ -426,10 +418,10 @@ export function createLayoutGroup(
     let lastKeepShortcut = false
     /** Advances with every clock update: the instant ghost poses are solved for. */
     let tick = 0
-    let pending: Write[] = []
-    /** Applied write records, reused so a commit does not allocate 2M of them. */
-    const writePool: Write[] = []
-    let pendingAttributes: AttributeWrite[] = []
+    const writes = new OwnedWrites(
+        { put, putAttribute, adoptAuthored, saveInert },
+        { at: layoutFault }
+    )
     let disposed = false
     /**
      * H18-G: participants with a live or just-invalidated hold. The held read
@@ -447,168 +439,35 @@ export function createLayoutGroup(
     const leads = new Map<string, Participant>()
     /** Drawn boxes and velocities of leads removed within `retain` seconds. */
     const retained = new Map<string, Retained>()
-    /** This scope's identity in development-warning keys (§7.5). */
-    const devSubject: object = {}
-    /** Every read the engine makes, counted where it is made (§7.1). */
-    const stats = {
-        captures: 0,
-        rects: 0,
-        offsets: 0,
-        styles: 0,
-        /** `offsetLeft`/`offsetTop` layout reads (H18-F F4), counted, not hidden. */
-        layoutOffsets: 0,
-        probes: 0,
-        parents: 0,
-        tracks: 0,
-        /** The visible movers the last flush counted against `maxNodes` (§9.1). */
-        lastMovers: 0,
-    }
+    const readStats = new ReadStats()
+    const stats = readStats.counts
 
     /* ─────────────────── diagnostics (§7.2, §9.2) ─────────────────── */
 
-    const scopeId = nextLayoutScopeId()
-    /** The connected participants of the last pass. */
-    let participants = 0
-    /** The visible movers this flush counted against `maxNodes`; 0 outside a flush. */
-    let flushMovers = 0
-    /** Reads at the start of the current capture, flush or frame. */
-    let readsAt = { rects: 0, styles: 0 }
-    /** The id of the flush or frame being executed, for its diagnostics. */
-    let runId: number | null = null
-    /** Flush events wait here until the engine's state is consistent. */
-    let buffered: LayoutDiagnostic[] | null = null
-    let inTransaction = false
+    const diagnostics = new Diagnostics(
+        nextLayoutScopeId(),
+        {
+            hasListeners: hasDiagnosticListeners,
+            noteBuilt: noteDiagnosticBuilt,
+            emit: emitDiagnostic,
+            reportCallbackError,
+        },
+        readStats,
+        { at: (point) => layoutFault(point) },
+        {
+            isClosed: () => disposed,
+            onSnap: options.onSnap,
+            maxNodes,
+            waapi,
+        }
+    )
     let aborting = false
-    /** A report waits for the enclosing transaction's writes. */
-    let deferDepth = 0
-    const runLedger = createRuns(() => deferDepth)
-    const {
-        activeRunId,
-        flushDeferred,
-        interrupt,
-        liveRuns,
-        resolveNow,
-        resolveRun,
-    } = runLedger
-    /** Participants this flush/frame touched, for a narrowed failed report. */
-    let touched: Set<Participant> | null = null
-    /** The snaps of the flush, delivered after its diagnostics (§9.2). */
-    let flushSnaps: LayoutReport['snapped'] = []
-    /** Saved declarations of drives settled inside an uncommitted transaction. */
-    const resting = new Map<HTMLElement, Saved>()
-    /** Authored `inert` records of followers released in an uncommitted transaction. */
-    const restingInert = new Map<HTMLElement, SavedInert>()
+    const runLedger = new RunLedger()
     /** The run of the current frame's update, carried into its commit. */
     let frameRunId: number | null = null
-    /** Elements whose flat-tree focus containment is true for this flush. */
-    let focusAverted: ReadonlySet<Element> | null = null
-
-    function metricsNow(springSettleMs: number | null = null) {
-        return {
-            participants,
-            rectReads: stats.rects - readsAt.rects,
-            styleReads: stats.styles - readsAt.styles,
-            springSettleMs,
-            movers: inTransaction ? flushMovers : 0,
-            maxNodes,
-        }
-    }
-
-    /**
-     * Emits one diagnostic, when anyone listens (§7.2 Cost). During a flush
-     * it is buffered, so no user callback runs while the engine mutates; the
-     * buffer is delivered once the state is consistent.
-     */
-    function diagnose(
-        code: LayoutDiagnosticCode,
-        action: LayoutDiagnosticAction,
-        detail: {
-            readonly element?: HTMLElement
-            readonly reason?: SnapReason
-            readonly error?: unknown
-            readonly springSettleMs?: number | null
-        } = {}
-    ): void {
-        if (!hasDiagnosticListeners()) return
-        noteDiagnosticBuilt()
-        const event: LayoutDiagnostic = {
-            version: 1,
-            code,
-            scope: scopeId,
-            run: runId,
-            engine: waapi ? 'waapi' : 'raf',
-            action,
-            ...(detail.element !== undefined && { element: detail.element }),
-            ...(detail.reason !== undefined && { reason: detail.reason }),
-            metrics: metricsNow(detail.springSettleMs ?? null),
-            ...('error' in detail && { error: detail.error }),
-        }
-        if (inTransaction) {
-            ;(buffered ??= []).push(event)
-            return
-        }
-        emitDiagnostic(event)
-    }
-
-    /** Delivers a flush's buffered diagnostics after its state is consistent. */
-    function dispatchDiagnostics(): void {
-        const events = buffered
-        buffered = null
-        inTransaction = false
-        if (!events) return
-        for (const event of events) emitDiagnostic(event)
-    }
-
-    /** A user callback's throw: `callback-error` to the listeners, async rethrow in dev. */
-    function userCallbackError(error: unknown, element?: HTMLElement): void {
-        reportCallbackError(error, {
-            scope: scopeId,
-            run: runId,
-            engine: waapi ? 'waapi' : 'raf',
-            metrics: metricsNow(),
-            ...(element !== undefined && { element }),
-        })
-    }
-
-    /** Records a participant the current transaction has read, written or ended. */
-    function touch(p: Participant): void {
-        touched?.add(p)
-    }
 
     function connectedParticipants(): Participant[] {
         return [...registry.values()].filter((p) => p.element.isConnected)
-    }
-
-    /** Queues a settled drive's saved declarations for an exact restore. */
-    function queueSaved(element: HTMLElement, saved: Saved): void {
-        for (const [property, [value, priority]] of saved) {
-            queueWrite(element, property, value, priority)
-        }
-    }
-
-    /**
-     * `onSnap` calls, each isolated after the engine's state is consistent
-     * (§7.2, §9.2): one throwing callback cannot change the engine and does
-     * not stop the other calls.
-     */
-    function notifySnaps(
-        snapped: readonly {
-            readonly element: HTMLElement
-            readonly reason: SnapReason
-        }[]
-    ): void {
-        const seen = new Set<HTMLElement>()
-        for (const { element, reason } of snapped) {
-            if (disposed) return
-            if (seen.has(element)) continue
-            seen.add(element)
-            try {
-                layoutFault('onSnap')
-                options.onSnap?.(element, reason)
-            } catch (error) {
-                userCallbackError(error, element)
-            }
-        }
     }
 
     const runtimeScope = {
@@ -622,19 +481,6 @@ export function createLayoutGroup(
         },
     }
     const unregisterRuntimeScope = registerRuntimeScope(runtimeScope)
-
-    /**
-     * A coded development warning (§7.5), once per (code, subject): the
-     * element it concerns, its hold, or `devSubject` for a scope-wide one.
-     */
-    function warn(
-        code: AniDevWarningCode,
-        subject: object,
-        message: string
-    ): void {
-        if (!DEV) return
-        devWarn(code, message, devKey(subject, code))
-    }
 
     /**
      * Tracks every shadow root containing a participant's element (§4.6,
@@ -1072,120 +918,6 @@ export function createLayoutGroup(
         return out
     }
 
-    function writeValue(
-        element: HTMLElement,
-        d: Drive,
-        property: string,
-        value: string
-    ): void {
-        if (d.written.get(property) === value) return
-        d.written.set(property, value)
-        queueWrite(element, property, value, OWNED_PRIORITY)
-    }
-
-    /** Queues one inline declaration, reusing an applied record when possible. */
-    function queueWrite(
-        element: HTMLElement,
-        property: string,
-        value: string,
-        priority: string
-    ): void {
-        const pooled = writePool.pop()
-        if (pooled) {
-            pooled.element = element
-            pooled.property = property
-            pooled.value = value
-            pooled.priority = priority
-            pending.push(pooled)
-        } else {
-            pending.push({ element, property, value, priority })
-        }
-    }
-
-    /**
-     * Queues the saved declarations of `d` (the author's latest, §6) for the
-     * write phase: never between reads, never outside a commit (§4.2, §4.3).
-     */
-    function queueRestore(
-        element: HTMLElement,
-        d: Drive,
-        properties?: readonly string[]
-    ): void {
-        adoptAuthored(element, d.saved, d.written)
-        for (const [property, [value, priority]] of d.saved) {
-            if (properties && !properties.includes(property)) continue
-            queueWrite(element, property, value, priority)
-        }
-    }
-
-    /** Queues one attribute write with the commit phase (§9.2). */
-    function queueAttribute(
-        element: HTMLElement,
-        name: string,
-        value: string | null
-    ): void {
-        // the batch has one outcome per attribute: its last write
-        pendingAttributes = pendingAttributes.filter(
-            (w) => w.element !== element || w.name !== name
-        )
-        pendingAttributes.push({ element, name, value })
-    }
-
-    /**
-     * Takes ownership of the follower's `inert` (§6): the authored attribute
-     * (present or absent, and its value) is saved, and the element is made
-     * inert without rewriting an authored value.
-     */
-    /** Queues the authored `inert` outcome, whatever the DOM shows now. */
-    function queueInertRestore(element: HTMLElement, saved: SavedInert): void {
-        queueAttribute(element, 'inert', saved.present ? saved.value : null)
-    }
-
-    function ownInert(p: Participant, d: Drive): void {
-        if (d.inert !== null || !p.element.isConnected) return
-        // C5: a focus-skipped follower is not made inert
-        if (focusAverted?.has(p.element)) return
-        // a re-own in one transaction keeps the authored record of the first
-        // ownership, not the layout write still on the DOM
-        const saved = restingInert.get(p.element) ?? saveInert(p.element)
-        d.inert = saved
-        if (!p.element.hasAttribute('inert'))
-            queueAttribute(
-                p.element,
-                'inert',
-                saved.present ? (saved.value ?? '') : ''
-            )
-    }
-
-    /**
-     * Gives the authored `inert` back byte-identically (§6, §9.2). The restore
-     * is queued **unconditionally**: a pending set from the same batch must be
-     * replaced by it, not trusted as already applied (H12-01). The authored
-     * record lives on `restingInert` until the commit lands, so an abort can
-     * put it back after the drive is gone (H12-02).
-     */
-    function releaseInert(element: HTMLElement, d: Drive): void {
-        const saved = d.inert
-        if (!saved) return
-        d.inert = null
-        restingInert.set(element, saved)
-        queueInertRestore(element, saved)
-    }
-
-    /**
-     * The author removed an owned `inert` mid-run and focus is not inside:
-     * layout owns it while the follower exits. With focus inside, release
-     * instead; re-inerting would take the user's focus (H12-04, C5).
-     */
-    function assertInert(element: HTMLElement, d: Drive): void {
-        if (d.inert === null) return
-        if (focusAverted?.has(element)) {
-            releaseInert(element, d)
-            return
-        }
-        if (!element.hasAttribute('inert')) queueAttribute(element, 'inert', '')
-    }
-
     /**
      * Ends a pair's crossfade without settling its pose: a pair whose handoff
      * was skipped for focus (§8) gives both opacities back at A, and a
@@ -1202,7 +934,7 @@ export function createLayoutGroup(
             d.release?.()
             d.release = null
         }
-        releaseInert(p.element, d)
+        writes.releaseInert(p.element, d)
     }
 
     function queuePose(node: FrameNode, solved: Solved): void {
@@ -1212,15 +944,15 @@ export function createLayoutGroup(
         const element = node.p.element
         // in the same mutation as its first pose write (§11.4 S2)
         if (d.saved.has(ANCHOR_PROPERTY)) {
-            writeValue(element, d, ANCHOR_PROPERTY, 'none')
+            writes.writeValue(element, d, ANCHOR_PROPERTY, 'none')
         }
-        writeValue(
+        writes.writeValue(
             element,
             d,
             'translate',
             `${format(pose.tx + pose.sx * a.tx)}px ${format(pose.ty + pose.sy * a.ty)}px`
         )
-        writeValue(
+        writes.writeValue(
             element,
             d,
             'scale',
@@ -1228,11 +960,11 @@ export function createLayoutGroup(
         )
         // only while it owns a fade: a lead gives its opacity back at the end
         if (solved.opacity !== null && d.fade !== null) {
-            writeValue(element, d, 'opacity', format(solved.opacity))
+            writes.writeValue(element, d, 'opacity', format(solved.opacity))
         }
         if (solved.radius) {
             RADIUS_PROPERTIES.forEach((property, corner) => {
-                writeValue(
+                writes.writeValue(
                     element,
                     d,
                     property,
@@ -1247,7 +979,7 @@ export function createLayoutGroup(
         if (!run) return
         run.nodes.delete(p)
         if (run.nodes.size === 0) {
-            resolveRun(run, 'ended', run.snapped)
+            runLedger.resolveRun(run, 'ended', run.snapped)
         }
     }
 
@@ -1258,7 +990,7 @@ export function createLayoutGroup(
         run.nodes.delete(p)
         p.drive!.run = null
         if (run.nodes.size === 0) {
-            resolveRun(run, 'disposed', run.snapped)
+            runLedger.resolveRun(run, 'disposed', run.snapped)
         }
     }
 
@@ -1271,7 +1003,7 @@ export function createLayoutGroup(
         if (p.hold) invalidateHold(p)
         const d = p.drive
         if (!d) return
-        touch(p)
+        runLedger.touch(p)
         stopAnimation(p)
         if (cancelled) cancelRunNode(p)
         else finishRunNode(p)
@@ -1279,9 +1011,9 @@ export function createLayoutGroup(
         p.drive = null
         if (p.geometry) p.lastBox = p.geometry.a
         // the transaction must restore this even if its commit later throws
-        resting.set(p.element, d.saved)
-        queueRestore(p.element, d)
-        releaseInert(p.element, d)
+        writes.rememberResting(p.element, d.saved)
+        writes.queueRestore(p.element, d)
+        writes.releaseInert(p.element, d)
     }
 
     /**
@@ -1313,7 +1045,7 @@ export function createLayoutGroup(
                 !ownsRadius(p.options) &&
                 existing.saved.has(RADIUS_PROPERTIES[0])
             ) {
-                queueRestore(p.element, existing, RADIUS_PROPERTIES)
+                writes.queueRestore(p.element, existing, RADIUS_PROPERTIES)
                 for (const prop of RADIUS_PROPERTIES) {
                     existing.saved.delete(prop)
                     existing.written.delete(prop)
@@ -2035,7 +1767,7 @@ export function createLayoutGroup(
             // child riding h at its own A (a residual jump) and report the
             // typed refusal; the hold itself continues.
             if (track === 'spring-timeout') {
-                diagnose('spring-timeout', 'snap', {
+                diagnostics.diagnose('spring-timeout', 'snap', {
                     element: p.element,
                     reason: 'unsupported',
                     springSettleMs:
@@ -2049,7 +1781,7 @@ export function createLayoutGroup(
                         ? 'reduced motion found no residual path that fits maxDuration; the descendant residual jumps to its layout.'
                         : ''
                 )
-                diagnose('reduced-no-fit', 'snap', {
+                diagnostics.diagnose('reduced-no-fit', 'snap', {
                     element: p.element,
                     reason: 'reduced',
                 })
@@ -2075,7 +1807,7 @@ export function createLayoutGroup(
             const old = d.run
             old.nodes.delete(p)
             d.run = null
-            interrupt(old)
+            runLedger.interrupt(old)
         }
         d.kind = 'track'
         d.track = track
@@ -2139,7 +1871,7 @@ export function createLayoutGroup(
         }
         // a release that lands at once happens outside a flush/frame: its
         // byte-exact restores must reach the DOM now, not in a later commit
-        if (deferDepth === 0) commitWrites()
+        if (!runLedger.deferring) writes.commit()
     }
 
     /** A held element's take: validates, reads, freezes the origin channels and starts frames. */
@@ -2192,7 +1924,7 @@ export function createLayoutGroup(
                     ? 'take refused an exiting crossfade follower: it is inert and being removed.'
                     : ''
             )
-            diagnose('drive-rejected', 'none', { element })
+            diagnostics.diagnose('drive-rejected', 'none', { element })
             throw invalidOptions(
                 'type',
                 DEV
@@ -2218,7 +1950,7 @@ export function createLayoutGroup(
             }
         }
         if (layoutRuntime.mode === 'snap') {
-            diagnose('runtime-disabled', 'snap', {
+            diagnostics.diagnose('runtime-disabled', 'snap', {
                 element,
                 reason: 'disabled',
             })
@@ -2418,12 +2150,12 @@ export function createLayoutGroup(
             invalidateHold(p)
             if (p.drive) settle(p)
             pruneFrame()
-            if (deferDepth === 0) {
+            if (!runLedger.deferring) {
                 // a fault in these restores aborts the boundary cleanly and
                 // leaves no new hold behind
                 const ok = frameBoundary(
                     () => {
-                        commitWrites()
+                        writes.commit()
                         return true
                     },
                     false,
@@ -2658,11 +2390,11 @@ export function createLayoutGroup(
         // H13-05R2: the old landing's restores were committed in this task;
         // write the new hold's t = 0 pose before returning, so a synchronous
         // read after take is the drawn box B, not the restored layout A
-        if (retake !== null && deferDepth === 0) {
+        if (retake !== null && !runLedger.deferring) {
             frameBoundary(
                 () => {
                     step(null)
-                    commitWrites()
+                    writes.commit()
                     return true
                 },
                 false,
@@ -2895,7 +2627,7 @@ export function createLayoutGroup(
                             ? 'a held element cannot be drawn exactly any more; the hold ends and the element snaps to its layout.'
                             : ''
                     )
-                    diagnose('unsupported-geometry', 'snap', {
+                    diagnostics.diagnose('unsupported-geometry', 'snap', {
                         element: p.element,
                         reason: 'unsupported',
                     })
@@ -3010,7 +2742,7 @@ export function createLayoutGroup(
             // P4-C8: a reduced no-fit is a released jump, not invalidation;
             // a spring refusal is a typed snap
             if (track === 'spring-timeout') {
-                diagnose('spring-timeout', 'snap', {
+                diagnostics.diagnose('spring-timeout', 'snap', {
                     element: p.element,
                     reason: 'unsupported',
                     springSettleMs:
@@ -3024,7 +2756,7 @@ export function createLayoutGroup(
                         ? 'reduced motion found no release path that fits maxDuration; the element lands at its layout.'
                         : ''
                 )
-                diagnose('reduced-no-fit', 'snap', {
+                diagnostics.diagnose('reduced-no-fit', 'snap', {
                     element: p.element,
                     reason: 'reduced',
                 })
@@ -3048,16 +2780,16 @@ export function createLayoutGroup(
         d.elapsed = 0
         d.origin = origin
         d.mode = reduced
-        if (trackEnded(track, 0) && deferDepth === 0 && !clock.inFrame) {
+        if (trackEnded(track, 0) && !runLedger.deferring && !clock.inFrame) {
             // An explicit jump needs no clock time. Re-solve the scene so
             // live ancestors and descendant residuals keep their projection;
             // finishing the entire hold here would incorrectly erase them.
-            deferDepth += 1
+            runLedger.defer()
             try {
                 const running = frameBoundary(
                     () => {
                         const active = step(null)
-                        commitWrites()
+                        writes.commit()
                         return active
                     },
                     false,
@@ -3066,8 +2798,7 @@ export function createLayoutGroup(
                 if (running) realizer.start()
                 else realizer.stop()
             } finally {
-                deferDepth -= 1
-                if (deferDepth === 0) flushDeferred()
+                if (runLedger.undefer()) runLedger.flushDeferred()
             }
         } else {
             realizer.start()
@@ -3135,7 +2866,7 @@ export function createLayoutGroup(
                     if (animations.get(p)?.animation !== animation) return
                     d.elapsed = trackEndTime(track)
                     settle(p)
-                    commitWrites()
+                    writes.commit()
                     pruneFrame()
                     stats.tracks = animations.size
                 }
@@ -3143,7 +2874,7 @@ export function createLayoutGroup(
             animations.set(p, { animation, track })
         }
         if (settled) {
-            commitWrites()
+            writes.commit()
             pruneFrame()
         }
         stats.tracks = animations.size
@@ -3151,7 +2882,7 @@ export function createLayoutGroup(
 
     function restoreOpacity(element: HTMLElement, d: Drive): void {
         if (!d.saved.has('opacity')) return
-        queueRestore(element, d, OPACITY_PROPERTIES)
+        writes.queueRestore(element, d, OPACITY_PROPERTIES)
         d.written.delete('opacity')
     }
 
@@ -3170,7 +2901,7 @@ export function createLayoutGroup(
         // the pair never draws at two different timelines (§9.4). A jump
         // converts this drive to `held` at the caller.
         fade.finished = true
-        writeValue(p.element, d, 'opacity', '0')
+        writes.writeValue(p.element, d, 'opacity', '0')
         d.release?.()
         d.release = null
     }
@@ -3217,7 +2948,7 @@ export function createLayoutGroup(
                         ? 'a held element cannot be drawn exactly any more (a map the engine does not own or a box resize); the hold ends and the element snaps to its layout.'
                         : ''
                 )
-                diagnose('unsupported-geometry', 'snap', {
+                diagnostics.diagnose('unsupported-geometry', 'snap', {
                     element: p.element,
                     reason: 'unsupported',
                 })
@@ -3440,11 +3171,11 @@ export function createLayoutGroup(
 
     const realizer = createRaf(clock, {
         read() {
-            frameBoundary(readHolds, undefined, activeRunId(frame))
+            frameBoundary(readHolds, undefined, runLedger.activeRunId(frame))
         },
         update(dt) {
-            deferDepth += 1
-            const active = activeRunId(frame)
+            runLedger.defer()
+            const active = runLedger.activeRunId(frame)
             frameRunId = active
             return frameBoundary(() => step(dt), false, active)
         },
@@ -3452,16 +3183,15 @@ export function createLayoutGroup(
             try {
                 frameBoundary(
                     () => {
-                        commitWrites()
-                        flushDeferred()
+                        writes.commit()
+                        runLedger.flushDeferred()
                     },
                     undefined,
                     frameRunId
                 )
             } finally {
                 frameRunId = null
-                deferDepth -= 1
-                if (deferDepth === 0) flushDeferred()
+                if (runLedger.undefer()) runLedger.flushDeferred()
             }
         },
     })
@@ -3944,7 +3674,7 @@ export function createLayoutGroup(
 
     function takeCapture(arm = true): void {
         if (disposed || !hasDOM()) return
-        readsAt = { rects: stats.rects, styles: stats.styles }
+        readStats.mark()
         evictAdopted()
         if (capture?.live) return
         capture?.disarm()
@@ -3953,7 +3683,7 @@ export function createLayoutGroup(
         const inFrame = clock.inFrame
         const pass = participantTree(lastTree)
         const { list, parents, flat, tree } = pass
-        participants = list.length
+        diagnostics.setParticipants(list.length)
         // §4.1, §9.1: count connected participants before any read; over the
         // cap the capture reads nothing and the flush snaps the whole scope
         if (list.length > maxParticipants) {
@@ -4145,7 +3875,7 @@ export function createLayoutGroup(
         if (inFrame) {
             warn(
                 'ANI_DEV_LAYOUT_IN_FRAME_CAPTURE',
-                devSubject,
+                diagnostics.subject,
                 DEV
                     ? 'capture() or update() ran while the clock runs a frame (a requestAnimationFrame callback), so its capture is aged and the change does not animate. Call it from an ordinary task: an event handler, a timer or a promise callback.'
                     : ''
@@ -4163,6 +3893,8 @@ export function createLayoutGroup(
             current.live = false
         })
     }
+
+    /* ───────────────────────── flush ───────────────────────── */
 
     /**
      * The nearest live participant at or above `first` (an element's flat
@@ -4489,43 +4221,39 @@ export function createLayoutGroup(
     function flush(): Promise<LayoutReport> {
         if (disposed) return resolved('disposed')
         const id = nextLayoutRunId()
-        runId = id
-        readsAt = { rects: stats.rects, styles: stats.styles }
-        flushMovers = 0
-        inTransaction = true
-        buffered = []
-        deferDepth += 1
-        touched = new Set()
+        diagnostics.enterRun(id)
+        readStats.mark()
+        diagnostics.countMovers(0)
+        diagnostics.open()
+        runLedger.defer()
+        runLedger.beginTouching()
         if (frame.length > 0) {
             for (const p of registry.values()) {
-                if (p.drive) touched.add(p)
+                if (p.drive) runLedger.touch(p)
             }
         }
-        flushSnaps = []
+        diagnostics.stageSnaps([])
         try {
             const report = flushBody(id)
-            flushDeferred()
-            const snaps = flushSnaps
-            flushSnaps = []
-            dispatchDiagnostics()
+            runLedger.flushDeferred()
+            const snaps = diagnostics.takeStagedSnaps()
+            diagnostics.deliver()
             // no user callback runs while the transaction is open (§9.2);
             // a reentrant flush/dispose/setMode here sees consistent state
-            if (!disposed) notifySnaps(snaps)
+            if (!disposed) diagnostics.notifySnaps(snaps)
             return report
         } catch (error) {
-            const affected = [...(touched ?? [])]
-            buffered = null
-            inTransaction = false
+            const affected = runLedger.touchedList() ?? []
+            diagnostics.discard()
             abort(error, id, affected)
             return resolved('failed', failedSnaps(affected))
         } finally {
-            deferDepth -= 1
-            if (deferDepth === 0) flushDeferred()
-            touched = null
-            inTransaction = false
-            flushMovers = 0
-            focusAverted = null
-            runId = null
+            if (runLedger.undefer()) runLedger.flushDeferred()
+            runLedger.endTouching()
+            diagnostics.close()
+            diagnostics.countMovers(0)
+            writes.averFocus(null)
+            diagnostics.restoreRun(null)
             // the capture that saw a departure is consumed (§9.5 Retention)
             if (registry.size === 0) releaseScratch()
             else if (scratchHoldsDeparted) forgetDeparted()
@@ -4574,10 +4302,10 @@ export function createLayoutGroup(
                 } else settle(p, true)
             }
         const { list, parents, index, flat, tree } = participantTree(cap?.tree)
-        participants = list.length
+        diagnostics.setParticipants(list.length)
         if (list.length === 0) {
             frame = []
-            commitWrites()
+            writes.commit()
             realizer.stop()
             stats.tracks = 0
             return resolved('no-change')
@@ -4586,7 +4314,7 @@ export function createLayoutGroup(
         // latches, even if the scope shrank before the flush; read nothing
         // and snap the whole scope (N3)
         if (cap?.capped || list.length > maxParticipants) {
-            if (touched) for (const p of list) touched.add(p)
+            if (runLedger.touching) for (const p of list) runLedger.touch(p)
             return cappedFlush(list)
         }
         /**
@@ -4597,13 +4325,13 @@ export function createLayoutGroup(
          */
         const doc = list[0]!.element.ownerDocument
         const focusChain = shared > 0 ? focusedChain(doc, tree) : null
-        focusAverted = focusChain
+        writes.averFocus(focusChain)
         // layout owns the exiting follower's `inert` (§6, §8); an author
         // removal is re-asserted only when focus is not inside it
         if (frame.length > 0)
             for (const p of registry.values()) {
                 if (!p.drive || p.drive.inert === null) continue
-                assertInert(p.element, p.drive)
+                writes.assertInert(p.element, p.drive)
             }
         const hasChild = flushScratch.hasChild
         hasChild.length = list.length
@@ -4735,7 +4463,7 @@ export function createLayoutGroup(
             for (let i = 0; i < list.length; i++) {
                 if (!wanted[i] || geometry[i]) continue
                 const p = list[i]!
-                touch(p)
+                runLedger.touch(p)
                 let m = measure(
                     p.element,
                     ownsRadius(p.options),
@@ -5697,7 +5425,7 @@ export function createLayoutGroup(
             if (warning.kind === 'duplicate-id') {
                 warn(
                     'ANI_DEV_LAYOUT_DUPLICATE_ID',
-                    devKey(devSubject, warning.id),
+                    devKey(diagnostics.subject, warning.id),
                     DEV
                         ? `two live participants share layoutId "${warning.id}"; the newest leads and the other animates on its own.`
                         : ''
@@ -5784,19 +5512,19 @@ export function createLayoutGroup(
 
         // §9.1: the visible movers this flush counted against maxNodes (the
         // plan's and the held ones), and its headroom
-        flushMovers = result.movers + holdMoverIndices.size
-        stats.lastMovers = flushMovers
+        diagnostics.countMovers(result.movers + holdMoverIndices.size)
+        stats.lastMovers = diagnostics.movers
         if (
             DEV &&
             result.status !== 'capped' &&
-            flushMovers > 0 &&
-            flushMovers >= MOVER_HEADROOM * maxNodes
+            diagnostics.movers > 0 &&
+            diagnostics.movers >= MOVER_HEADROOM * maxNodes
         ) {
             warn(
                 'ANI_DEV_LAYOUT_MOVER_HEADROOM',
-                devSubject,
+                diagnostics.subject,
                 DEV
-                    ? `a flush moved ${flushMovers} visible participants, at least 80 % of maxNodes (${maxNodes}); past ${maxNodes} the whole change jumps instead of animating. Narrow the scope (one LayoutGroup per region) or raise maxNodes after measuring on your slowest device.`
+                    ? `a flush moved ${diagnostics.movers} visible participants, at least 80 % of maxNodes (${maxNodes}); past ${maxNodes} the whole change jumps instead of animating. Narrow the scope (one LayoutGroup per region) or raise maxNodes after measuring on your slowest device.`
                     : ''
             )
         }
@@ -5849,7 +5577,7 @@ export function createLayoutGroup(
             // the cap displaces the running tracks: their reports are
             // interrupted, not ended (§9.3, OPS-19)
             for (const p of registry.values()) {
-                if (p.drive?.run) interrupt(p.drive.run)
+                if (p.drive?.run) runLedger.interrupt(p.drive.run)
             }
             // P4-C4: a capped flush invalidates every live hold and stops its
             // read; the held node/riders are reported as capped
@@ -5867,10 +5595,10 @@ export function createLayoutGroup(
             }
         } else if (disabled) {
             // a flush that meets the kill switch reports its movers disabled
-            for (const run of [...liveRuns]) {
+            for (const run of runLedger.unresolved()) {
                 if (run.resolved) continue
                 const nodes = [...run.nodes]
-                resolveRun(
+                runLedger.resolveRun(
                     run,
                     'disabled',
                     nodes.map((p) => ({
@@ -5987,7 +5715,7 @@ export function createLayoutGroup(
             } else if (reason === 'capped') {
                 warn(
                     'ANI_DEV_LAYOUT_MOVER_CAP',
-                    devSubject,
+                    diagnostics.subject,
                     DEV
                         ? `more than ${maxNodes} visible participants moved at once; the change snaps. Raise maxNodes or narrow the scope.`
                         : ''
@@ -5995,7 +5723,7 @@ export function createLayoutGroup(
             } else if (reason === 'stale') {
                 warn(
                     'ANI_DEV_LAYOUT_STALE',
-                    devSubject,
+                    diagnostics.subject,
                     DEV
                         ? 'no valid measurement of what was presented (capture-less or aged flush), so participants that moved appear at their new layout without motion. Call capture() (or update()) in the task that changes the DOM.'
                         : ''
@@ -6008,7 +5736,7 @@ export function createLayoutGroup(
         for (const warning of result.warnings) {
             if (warning.kind !== 'spring-timeout') continue
             springTimeouts.add(warning.index)
-            diagnose('spring-timeout', 'snap', {
+            diagnostics.diagnose('spring-timeout', 'snap', {
                 element: list[warning.index]!.element,
                 reason: 'unsupported',
                 springSettleMs: warning.settleMs,
@@ -6018,16 +5746,16 @@ export function createLayoutGroup(
             if (reason !== 'unsupported') continue
             const i = index.get(registry.get(element)!)!
             if (springTimeouts.has(i)) continue
-            diagnose('unsupported-geometry', 'snap', {
+            diagnostics.diagnose('unsupported-geometry', 'snap', {
                 element,
                 reason,
             })
         }
         if (capped && result.status === 'capped') {
-            diagnose('mover-cap', 'snap')
+            diagnostics.diagnose('mover-cap', 'snap')
         }
         for (const i of disabledMovers) {
-            diagnose('runtime-disabled', 'snap', {
+            diagnostics.diagnose('runtime-disabled', 'snap', {
                 element: list[i]!.element,
                 reason: 'disabled',
             })
@@ -6047,7 +5775,7 @@ export function createLayoutGroup(
                         : ''
                 )
             }
-            diagnose(
+            diagnostics.diagnose(
                 reason,
                 reason === 'focus-in-follower' ? 'none' : 'enter',
                 {
@@ -6063,13 +5791,13 @@ export function createLayoutGroup(
                       ? 'capture-aged'
                       : 'capture-less-flush'
             for (const i of staleReportedAt) {
-                diagnose(code, 'snap', {
+                diagnostics.diagnose(code, 'snap', {
                     element: list[i]!.element,
                     reason: 'stale',
                 })
             }
         } else if (cap === null || cap.capped || cap.aged) {
-            diagnose(
+            diagnostics.diagnose(
                 cap === null || cap.capped
                     ? 'capture-less-flush'
                     : 'capture-aged',
@@ -6092,7 +5820,7 @@ export function createLayoutGroup(
                     resolved: false,
                     pending: null,
                 }
-                liveRuns.add(created)
+                runLedger.track(created)
                 run = created
             })
         }
@@ -6305,7 +6033,9 @@ export function createLayoutGroup(
             }
             const leadDrive = d.lead.drive
             if (leadDrive?.fade?.role === 'lead') dropCrossfade(d.lead)
-            diagnose('focus-in-follower', 'none', { element: p.element })
+            diagnostics.diagnose('focus-in-follower', 'none', {
+                element: p.element,
+            })
             focusSettled.add(p)
             settle(p)
         }
@@ -6351,7 +6081,7 @@ export function createLayoutGroup(
         if (layoutRuntime.mode === 'snap') {
             for (const p of list) {
                 if (!liveHoldOf(p)) continue
-                diagnose('runtime-disabled', 'snap', {
+                diagnostics.diagnose('runtime-disabled', 'snap', {
                     element: p.element,
                     reason: 'disabled',
                 })
@@ -6471,7 +6201,7 @@ export function createLayoutGroup(
                         )
                         if (typeof track === 'string') {
                             if (track === 'spring-timeout') {
-                                diagnose('spring-timeout', 'snap', {
+                                diagnostics.diagnose('spring-timeout', 'snap', {
                                     element: p.element,
                                     reason: 'unsupported',
                                     springSettleMs:
@@ -6788,7 +6518,7 @@ export function createLayoutGroup(
             const nx = presented.w > 0 ? g.a.w / presented.w : 1
             const ny = presented.h > 0 ? g.a.h / presented.h : 1
             for (let corner = 0; corner < 4; corner++) {
-                writeValue(
+                writes.writeValue(
                     p.element,
                     drive,
                     RADIUS_PROPERTIES[corner]!,
@@ -6828,16 +6558,16 @@ export function createLayoutGroup(
             }
             if (p.hold !== null) {
                 // the hold owns this node's origin; its event rule already ran
-                touch(p)
+                runLedger.touch(p)
                 return
             }
             if (p.ride !== null) {
                 // a residual is drawn at its own box plus h; no normal action
-                touch(p)
+                runLedger.touch(p)
                 return
             }
             if (focusSettled.has(p)) return
-            if (action.kind !== 'none' || d) touch(p)
+            if (action.kind !== 'none' || d) runLedger.touch(p)
             switch (action.kind) {
                 case 'none':
                     if (reduced === 'jump' && d?.fade) {
@@ -6955,7 +6685,7 @@ export function createLayoutGroup(
                         const old = d.run
                         old.nodes.delete(p)
                         d.run = null
-                        interrupt(old)
+                        runLedger.interrupt(old)
                     }
                     const wasFollower =
                         d?.kind === 'follow' || d?.kind === 'held'
@@ -6977,7 +6707,7 @@ export function createLayoutGroup(
                         // a reversing follower keeps its current opacity as the
                         // new lead's from (§5.8), but is interactive again
                         if (!action.fadeLead) restoreOpacity(p.element, drive)
-                        releaseInert(p.element, drive)
+                        writes.releaseInert(p.element, drive)
                     }
                     // §4.5: a node painted moving continues from that frame's
                     // time: B and its velocity are the drawn box and velocity
@@ -7011,7 +6741,7 @@ export function createLayoutGroup(
                     const startedRun = run as Run | null
                     startedRun?.nodes.add(p)
                     startedRun?.all.add(p)
-                    touch(p)
+                    runLedger.touch(p)
                     return
                 }
                 case 'follow': {
@@ -7020,8 +6750,8 @@ export function createLayoutGroup(
                         if (blend && d) d.radiusBlend = blend
                         // the follower is inert for its whole exit (§6, §8)
                         if (d) {
-                            ownInert(p, d)
-                            assertInert(p.element, d)
+                            writes.ownInert(p, d)
+                            writes.assertInert(p.element, d)
                         }
                         return
                     }
@@ -7029,7 +6759,7 @@ export function createLayoutGroup(
                         const old = d.run
                         old.nodes.delete(p)
                         d.run = null
-                        interrupt(old)
+                        runLedger.interrupt(old)
                     }
                     if (reduced === 'jump') {
                         // §9.4: jump ends the crossfade at once. The pair has
@@ -7050,14 +6780,14 @@ export function createLayoutGroup(
                         drive.lead = null
                         drive.radiusBlend = null
                         drive.fade = null
-                        writeValue(p.element, drive, 'opacity', '0')
+                        writes.writeValue(p.element, drive, 'opacity', '0')
                         writeJumpRadius(
                             p,
                             geometry[action.lead]?.radius ?? null,
                             drive,
                             g!
                         )
-                        ownInert(p, drive)
+                        writes.ownInert(p, drive)
                         drive.release?.()
                         drive.release = null
                         return
@@ -7109,7 +6839,7 @@ export function createLayoutGroup(
                         drive.release = release
                     }
                     // §5.8/§8: no duplicate interactive target while the pair fades
-                    ownInert(p, drive)
+                    writes.ownInert(p, drive)
                     return
                 }
             }
@@ -7192,22 +6922,22 @@ export function createLayoutGroup(
         frame = next
 
         if (waapi) {
-            commitWrites()
+            writes.commit()
             playTracks()
         } else {
             // the pose at each node's current time (t = 0 for a new track)
             const running = frame.length > 0 && step(null)
-            commitWrites()
+            writes.commit()
             if (running) realizer.start()
             else realizer.stop()
         }
 
-        flushSnaps = snapped
+        diagnostics.stageSnaps(snapped)
 
         const started = run as Run | null
         if (promise && started) {
             if (started.nodes.size === 0 && !started.done) {
-                resolveRun(started, 'ended', snapped)
+                runLedger.resolveRun(started, 'ended', snapped)
             }
             return promise
         }
@@ -7228,32 +6958,6 @@ export function createLayoutGroup(
     }
 
     /* ─────────────────── transactional boundary (§9.2) ─────────────────── */
-
-    /** Applies the queued writes; the fault seam's `write` point throws before any. */
-    function commitWrites(): void {
-        layoutFault('write')
-        drainWrites()
-        // the restores of drives settled in this transaction were applied
-        resting.clear()
-        restingInert.clear()
-    }
-
-    function drainWrites(): void {
-        const attributes = pendingAttributes
-        pendingAttributes = []
-        for (const w of attributes) {
-            putAttribute(w.element, w.name, w.value)
-        }
-        const writes = pending
-        pending = []
-        for (const w of writes) {
-            put(w.element, w.property, w.value, w.priority)
-            if (writePool.length < 1024) {
-                w.element = null!
-                writePool.push(w)
-            }
-        }
-    }
 
     /** Every affected node as `'failed'` (§9.2 step 4). */
     function failedSnaps(at: readonly Participant[]): LayoutReport['snapped'] {
@@ -7279,7 +6983,7 @@ export function createLayoutGroup(
         if (aborting) return
         aborting = true
         const affectedSet = new Set(
-            affected ?? touched ?? connectedParticipants()
+            affected ?? runLedger.touchedList() ?? connectedParticipants()
         )
         const runReport = failedSnaps([...affectedSet])
         let callbacks = false
@@ -7292,8 +6996,7 @@ export function createLayoutGroup(
             capture = null
             markerTarget = null
             // clear writes, then restore every owned declaration below
-            pending = []
-            pendingAttributes = []
+            writes.discardPending()
             for (const p of registry.values()) {
                 const d = p.drive
                 if (!d) continue
@@ -7312,50 +7015,31 @@ export function createLayoutGroup(
                 p.drive = null
                 if (p.geometry) p.lastBox = p.geometry.a
                 try {
-                    resting.set(p.element, d.saved)
-                    queueRestore(p.element, d)
+                    writes.rememberResting(p.element, d.saved)
+                    writes.queueRestore(p.element, d)
                 } catch {
                     // the direct saved write below still runs
                 }
-                releaseInert(p.element, d)
+                writes.releaseInert(p.element, d)
             }
             // every drive that settled earlier in this transaction
-            for (const [element, saved] of resting) {
+            for (const [element, saved] of writes.restingSaved) {
                 try {
-                    queueSaved(element, saved)
+                    writes.queueSaved(element, saved)
                 } catch {
                     // a failing element must not hide the others
                 }
             }
             // an inert restore queued by a follower settled earlier must land
             // even though its drive is gone (H12-02)
-            for (const [element, saved] of restingInert) {
+            for (const [element, saved] of writes.restingInertSaved) {
                 try {
-                    queueInertRestore(element, saved)
+                    writes.queueInertRestore(element, saved)
                 } catch {
                     // a failing element must not hide the others
                 }
             }
-            // best effort: one failing put still leaves the rest written and
-            // every cleanup step below runs; attributes first, as one batch
-            const attributes = pendingAttributes
-            pendingAttributes = []
-            for (const w of attributes) {
-                try {
-                    putAttribute(w.element, w.name, w.value)
-                } catch {
-                    // handled as a cleanup failure; the first error is reported
-                }
-            }
-            const writes = pending
-            pending = []
-            for (const w of writes) {
-                try {
-                    put(w.element, w.property, w.value, w.priority)
-                } catch {
-                    // handled as a cleanup failure; the first error is reported
-                }
-            }
+            writes.drainBestEffort()
             frame = []
             stats.tracks = 0
             try {
@@ -7371,38 +7055,35 @@ export function createLayoutGroup(
             // every affected report resolves `'failed'`; report only its
             // affected run nodes, never every connected participant (§9.2)
             const report = runReport
-            for (const run of [...liveRuns]) {
+            for (const run of runLedger.unresolved()) {
                 if (run.resolved) continue
                 const nodes = [...run.all].filter((p) => affectedSet.has(p))
                 const at = nodes.length > 0 ? nodes : [...run.all]
-                resolveNow(run, 'failed', failedSnaps(at))
+                runLedger.resolveNow(run, 'failed', failedSnaps(at))
             }
-            participants = connectedParticipants().length
+            diagnostics.setParticipants(connectedParticipants().length)
             // state is consistent and this transaction's state is closed
             // before any user callback can re-enter the engine
-            touched = null
-            resting.clear()
-            restingInert.clear()
+            runLedger.endTouching()
+            writes.clearResting()
             aborting = false
             callbacks = true
-            const previous = runId
-            runId = id
+            const previous = diagnostics.enterRun(id)
             try {
-                diagnose('internal-error', 'abort', { error })
+                diagnostics.diagnose('internal-error', 'abort', { error })
             } catch {
                 // a listener failure is isolated by the stream
             }
             try {
-                notifySnaps(report)
+                diagnostics.notifySnaps(report)
             } catch {
                 // onSnap is isolated; this is only a last-resort guard
             }
-            runId = previous
+            diagnostics.restoreRun(previous)
         } finally {
             if (!callbacks) {
-                touched = null
-                resting.clear()
-                restingInert.clear()
+                runLedger.endTouching()
+                writes.clearResting()
                 aborting = false
             }
         }
@@ -7414,11 +7095,10 @@ export function createLayoutGroup(
         fallback: T,
         hint?: number | null
     ): T {
-        readsAt = { rects: stats.rects, styles: stats.styles }
-        const previous = runId
-        const active = hint === undefined ? activeRunId(frame) : hint
+        readStats.mark()
+        const active = hint === undefined ? runLedger.activeRunId(frame) : hint
         if (hint === undefined) frameRunId = active
-        runId = active
+        const previous = diagnostics.enterRun(active)
         try {
             return work()
         } catch (error) {
@@ -7429,7 +7109,7 @@ export function createLayoutGroup(
             )
             return fallback
         } finally {
-            runId = previous
+            diagnostics.restoreRun(previous)
         }
     }
 
@@ -7443,7 +7123,7 @@ export function createLayoutGroup(
         if (!disabled) {
             warn(
                 'ANI_DEV_LAYOUT_PARTICIPANT_CAP',
-                devSubject,
+                diagnostics.subject,
                 DEV
                     ? `more than ${maxParticipants} connected participants; the change snaps without a read. Raise maxParticipants or narrow the scope.`
                     : ''
@@ -7456,10 +7136,10 @@ export function createLayoutGroup(
         if (disabled) {
             // the winning condition is the kill switch: a pending report is
             // disabled, never a cap event for a superseded condition
-            for (const run of [...liveRuns]) {
+            for (const run of runLedger.unresolved()) {
                 if (run.resolved) continue
                 const nodes = [...run.nodes]
-                resolveRun(
+                runLedger.resolveRun(
                     run,
                     'disabled',
                     nodes.map((p) => ({
@@ -7470,7 +7150,7 @@ export function createLayoutGroup(
             }
         } else {
             // the cap displaces running tracks: their reports are interrupted
-            for (const run of [...liveRuns]) interrupt(run)
+            for (const run of runLedger.unresolved()) runLedger.interrupt(run)
         }
         // §5.8/§9.1: a cap is a degradation, not the author's removal. A live
         // crossfade still ends as a completed fade: the lead snaps to A and
@@ -7482,16 +7162,18 @@ export function createLayoutGroup(
             if (!d || d.kind === 'held') continue
             settle(p)
         }
-        commitWrites()
+        writes.commit()
         pruneFrame()
         realizer.stop()
         stats.tracks = 0
         if (disabled) {
-            diagnose('runtime-disabled', 'snap', { reason: 'disabled' })
+            diagnostics.diagnose('runtime-disabled', 'snap', {
+                reason: 'disabled',
+            })
         } else {
-            diagnose('participant-cap', 'snap')
+            diagnostics.diagnose('participant-cap', 'snap')
         }
-        flushSnaps = snapped
+        diagnostics.stageSnaps(snapped)
         return resolved(disabled ? 'disabled' : 'capped', snapped)
     }
 
@@ -7591,8 +7273,8 @@ export function createLayoutGroup(
     }
 
     function finishAll(status: 'ended' | 'disposed' | 'disabled'): void {
-        const nested = deferDepth > 0
-        if (!nested) deferDepth += 1
+        const nested = runLedger.deferring
+        if (!nested) runLedger.defer()
         try {
             // §5.10: a dispose ends every hold 'disposed'; finish() and the
             // kill switch end them without landing ('invalidated')
@@ -7604,7 +7286,7 @@ export function createLayoutGroup(
             }
             // every unresolved run reports the cause before its nodes settle,
             // but the report is not observable until the writes below succeed
-            for (const run of [...liveRuns]) {
+            for (const run of runLedger.unresolved()) {
                 if (run.resolved) continue
                 const merged = new Map(
                     run.snapped.map((entry) => [entry.element, entry.reason])
@@ -7614,7 +7296,7 @@ export function createLayoutGroup(
                         merged.set(p.element, 'disabled')
                     }
                 }
-                resolveRun(
+                runLedger.resolveRun(
                     run,
                     status,
                     [...merged].map(([element, reason]) => ({
@@ -7636,7 +7318,7 @@ export function createLayoutGroup(
             }
             if (status === 'ended' && !waapi) {
                 step(null)
-                commitWrites()
+                writes.commit()
             }
             if (status === 'disabled') {
                 // a crossfade ends as a completed fade: the lead gets its
@@ -7661,7 +7343,7 @@ export function createLayoutGroup(
                 if (!d) continue
                 if (status === 'disposed' || d.kind !== 'held') settle(node.p)
             }
-            commitWrites()
+            writes.commit()
             pruneFrame()
             realizer.stop()
             stats.tracks = 0
@@ -7669,9 +7351,9 @@ export function createLayoutGroup(
             // setMode('animate') re-arms them through resume()
             if (status === 'disabled') disarm()
             holds.clear()
-            if (!nested) flushDeferred()
+            if (!nested) runLedger.flushDeferred()
         } finally {
-            if (!nested) deferDepth -= 1
+            if (!nested) runLedger.undefer()
         }
     }
 
@@ -7681,9 +7363,9 @@ export function createLayoutGroup(
      * resolve `'disabled'`. Synchronous; never throws.
      */
     function snapToDisabled(): void {
-        readsAt = { rects: stats.rects, styles: stats.styles }
-        participants = connectedParticipants().length
-        const previous = runId
+        readStats.mark()
+        diagnostics.setParticipants(connectedParticipants().length)
+        const previous = diagnostics.runId
         let affected: number | null = null
         const movers: {
             readonly participant: Participant
@@ -7709,19 +7391,18 @@ export function createLayoutGroup(
             }
             finished.push({ element: node.p.element, reason: 'disabled' })
         }
-        runId = affected
+        diagnostics.enterRun(affected)
         try {
             finishAll('disabled')
             for (const mover of movers) {
-                const current = runId
-                runId = mover.run ?? affected
-                diagnose('runtime-disabled', 'snap', {
+                const current = diagnostics.enterRun(mover.run ?? affected)
+                diagnostics.diagnose('runtime-disabled', 'snap', {
                     element: mover.participant.element,
                     reason: 'disabled',
                 })
-                runId = current
+                diagnostics.restoreRun(current)
             }
-            if (movers.length > 0) notifySnaps(finished)
+            if (movers.length > 0) diagnostics.notifySnaps(finished)
         } catch (error) {
             abort(
                 error,
@@ -7729,7 +7410,7 @@ export function createLayoutGroup(
                 frame.map((node) => node.p)
             )
         } finally {
-            runId = previous
+            diagnostics.restoreRun(previous)
         }
     }
 
@@ -7742,16 +7423,16 @@ export function createLayoutGroup(
         work: () => void,
         affected: readonly Participant[]
     ): void {
-        const nested = deferDepth > 0
-        if (!nested) deferDepth += 1
+        const nested = runLedger.deferring
+        if (!nested) runLedger.defer()
         try {
             work()
-            if (!nested) flushDeferred()
+            if (!nested) runLedger.flushDeferred()
         } catch (error) {
             if (nested) throw error
-            abort(error, activeRunId(frame), affected)
+            abort(error, runLedger.activeRunId(frame), affected)
         } finally {
-            if (!nested) deferDepth -= 1
+            if (!nested) runLedger.undefer()
         }
     }
 
@@ -7759,12 +7440,9 @@ export function createLayoutGroup(
         const d = p.drive
         if (!d) return
         writeLifecycle(() => {
-            pending = pending.filter((w) => w.element !== p.element)
-            pendingAttributes = pendingAttributes.filter(
-                (w) => w.element !== p.element
-            )
+            writes.discardFor(p.element)
             settle(p, cancelled)
-            commitWrites()
+            writes.commit()
             rebuildFrame()
             stats.tracks = countTracks()
             if (
@@ -7800,9 +7478,11 @@ export function createLayoutGroup(
         }
         forgetCaptured(p)
         stopParticipantDrive(p, true)
-        participants = connectedParticipants().length
+        diagnostics.setParticipants(connectedParticipants().length)
         releaseDeparted(p)
-        diagnose('document-mismatch', 'finish', { element: p.element })
+        diagnostics.diagnose('document-mismatch', 'finish', {
+            element: p.element,
+        })
     }
 
     function evictAdopted(): void {
@@ -7854,7 +7534,7 @@ export function createLayoutGroup(
         }
         scratchHoldsDeparted = true
         dropStaleLayers()
-        if (registry.size === 0 && !inTransaction) releaseScratch()
+        if (registry.size === 0 && !diagnostics.buffering) releaseScratch()
     }
 
     /**
@@ -8067,13 +7747,10 @@ export function createLayoutGroup(
                     // unmount cancels its track (§9): the run reports
                     // 'disposed' if nothing else of it is left
                     writeLifecycle(() => {
-                        pending = pending.filter((w) => w.element !== element)
-                        pendingAttributes = pendingAttributes.filter(
-                            (w) => w.element !== element
-                        )
+                        writes.discardFor(element)
                         settle(self, true)
                         holds.delete(self)
-                        commitWrites()
+                        writes.commit()
                         rebuildFrame()
                         stats.tracks = countTracks()
                         // unsubscribe once this task's microtasks have run,
@@ -8142,7 +7819,7 @@ export function createLayoutGroup(
             try {
                 finishAll('ended')
             } catch (error) {
-                abort(error, activeRunId(frame), affected)
+                abort(error, runLedger.activeRunId(frame), affected)
             }
         },
 
@@ -8152,7 +7829,7 @@ export function createLayoutGroup(
             try {
                 finishAll('disposed')
             } catch (error) {
-                abort(error, activeRunId(frame), affected)
+                abort(error, runLedger.activeRunId(frame), affected)
             } finally {
                 disposed = true
                 unregisterRuntimeScope()
@@ -8188,8 +7865,8 @@ export function createLayoutGroup(
                 frame = []
                 leads.clear()
                 retained.clear()
-                resting.clear()
-                touched = null
+                writes.clearRestingStyles()
+                runLedger.endTouching()
                 releaseScratch()
                 stats.tracks = 0
             }
@@ -8200,24 +7877,9 @@ export function createLayoutGroup(
         },
 
         get stats() {
-            return {
-                captures: stats.captures,
-                reads:
-                    stats.rects +
-                    stats.offsets +
-                    stats.styles +
-                    stats.layoutOffsets,
-                rects: stats.rects,
-                offsets: stats.offsets,
-                styles: stats.styles,
-                layoutOffsets: stats.layoutOffsets,
-                probes: stats.probes,
-                parents: stats.parents,
-                tracks: stats.tracks,
-                holds: [...registry.values()].filter((p) => isLiveHold(p.hold))
-                    .length,
-                lastMovers: stats.lastMovers,
-            }
+            return readStats.snapshot(
+                [...registry.values()].filter((p) => isLiveHold(p.hold)).length
+            )
         },
     }
     // test-only observation of the measured-jump shortcut; no public export

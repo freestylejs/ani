@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { RunLedger, resolved } from '../../scope/ledger/runs'
 import type { FrameNode, Participant, Run } from '../../scope/model'
-import { createRuns, resolved } from '../../scope/runs'
 import type { LayoutReport } from '../../types'
 
 function makeRun(id: number, onResolve?: (report: LayoutReport) => void) {
@@ -23,11 +23,10 @@ function makeRun(id: number, onResolve?: (report: LayoutReport) => void) {
 
 describe('scope/runs', () => {
     it('defers a terminal report, upgrades by status precedence, then flushes once', () => {
-        let deferDepth = 0
-        const ledger = createRuns(() => deferDepth)
+        const ledger = new RunLedger()
         const { run, reports } = makeRun(1)
-        ledger.liveRuns.add(run)
-        deferDepth = 1
+        ledger.track(run)
+        ledger.defer()
 
         ledger.resolveRun(run, 'ended', [])
         expect(run.pending?.status).toBe('ended')
@@ -39,12 +38,12 @@ describe('scope/runs', () => {
         expect(run.pending?.status).toBe('failed')
         expect(reports).toEqual([])
 
-        deferDepth = 0
+        ledger.undefer()
         ledger.flushDeferred()
         expect(reports).toHaveLength(1)
         expect(reports[0]?.status).toBe('failed')
         expect(run.resolved).toBe(true)
-        expect(ledger.liveRuns.has(run)).toBe(false)
+        expect(ledger.unresolved()).not.toContain(run)
 
         ledger.resolveRun(run, 'disposed', [])
         ledger.flushDeferred()
@@ -52,28 +51,26 @@ describe('scope/runs', () => {
     })
 
     it('flushDeferred resolves pending runs in liveRuns insertion order', () => {
-        let deferDepth = 0
-        const ledger = createRuns(() => deferDepth)
+        const ledger = new RunLedger()
         const order: number[] = []
-        deferDepth = 1
+        ledger.defer()
 
         for (const id of [3, 1, 2]) {
             const { run } = makeRun(id, () => order.push(id))
-            ledger.liveRuns.add(run)
+            ledger.track(run)
             ledger.resolveRun(run, 'ended', [])
         }
 
-        deferDepth = 0
+        ledger.undefer()
         ledger.flushDeferred()
         expect(order).toEqual([3, 1, 2])
     })
 
     it('activeRunId prefers the current frame, then the live-run ledger', () => {
-        const deferDepth = 0
-        const ledger = createRuns(() => deferDepth)
+        const ledger = new RunLedger()
         const frameRun = makeRun(11).run
         const ledgerRun = makeRun(22).run
-        ledger.liveRuns.add(ledgerRun)
+        ledger.track(ledgerRun)
         const frame = [
             {
                 p: { drive: { run: frameRun } },
@@ -88,15 +85,14 @@ describe('scope/runs', () => {
     })
 
     it('interrupt detaches owned nodes and resolves the run interrupted', () => {
-        const deferDepth = 0
-        const ledger = createRuns(() => deferDepth)
+        const ledger = new RunLedger()
         const { run, reports } = makeRun(8)
         const participant = {
             drive: { run },
         } as Participant
         run.nodes.add(participant)
         run.all.add(participant)
-        ledger.liveRuns.add(run)
+        ledger.track(run)
 
         ledger.interrupt(run)
 
@@ -110,5 +106,36 @@ describe('scope/runs', () => {
             status: 'no-change',
             snapped: [],
         })
+    })
+
+    it('tracks nested deferral depth and reports the outer release', () => {
+        const ledger = new RunLedger()
+
+        ledger.defer()
+        ledger.defer()
+
+        expect(ledger.deferring).toBe(true)
+        expect(ledger.undefer()).toBe(false)
+        expect(ledger.deferring).toBe(true)
+        expect(ledger.undefer()).toBe(true)
+        expect(ledger.deferring).toBe(false)
+    })
+
+    it('owns the touched set lifecycle and ignores touch while it is closed', () => {
+        const ledger = new RunLedger()
+        const first = {} as Participant
+        const second = {} as Participant
+
+        ledger.touch(first)
+        expect(ledger.touchedList()).toBeNull()
+
+        ledger.beginTouching([first])
+        ledger.touch(second)
+        ledger.touch(first)
+        expect(ledger.touchedList()).toEqual([first, second])
+
+        ledger.endTouching()
+        ledger.touch(second)
+        expect(ledger.touchedList()).toBeNull()
     })
 })

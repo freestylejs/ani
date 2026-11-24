@@ -1,13 +1,25 @@
-import { type LayoutStatus, resolveLayoutStatus } from '../plan'
-import type { LayoutReport } from '../types'
-import type { FrameNode, Run } from './model'
+import { type LayoutStatus, resolveLayoutStatus } from '../../plan'
+import type { LayoutReport } from '../../types'
+import type { FrameNode, Participant, Run } from '../model'
 
-function createRuns(deferDepth: () => number) {
+export class RunLedger {
     /** Every unresolved run, including one whose terminal status is pending. */
-    const liveRuns = new Set<Run>()
+    readonly #liveRuns = new Set<Run>()
+    /** A report waits for the enclosing transaction's writes. */
+    #deferDepth = 0
+    /** Participants this flush/frame touched, for a narrowed failed report. */
+    #touched: Set<Participant> | null = null
+
+    track(run: Run): void {
+        this.#liveRuns.add(run)
+    }
+
+    unresolved(): Run[] {
+        return [...this.#liveRuns]
+    }
 
     /** Resolves a run now (no transaction is open). */
-    function resolveNow(
+    resolveNow(
         run: Run,
         status: LayoutStatus,
         snapped: LayoutReport['snapped']
@@ -16,7 +28,7 @@ function createRuns(deferDepth: () => number) {
         run.resolved = true
         run.done = true
         run.pending = null
-        liveRuns.delete(run)
+        this.#liveRuns.delete(run)
         run.resolve({ status, snapped })
     }
 
@@ -24,7 +36,7 @@ function createRuns(deferDepth: () => number) {
      * A terminal report waits for the transaction's writes to succeed (§9.2,
      * OPS-02): until then a later fault can still turn it into `'failed'`.
      */
-    function resolveRun(
+    resolveRun(
         run: Run,
         status: LayoutStatus,
         snapped: LayoutReport['snapped']
@@ -37,48 +49,72 @@ function createRuns(deferDepth: () => number) {
             return
         }
         run.done = true
-        if (deferDepth() > 0) {
+        if (this.#deferDepth > 0) {
             run.pending = { status, snapped }
             return
         }
-        resolveNow(run, status, snapped)
+        this.resolveNow(run, status, snapped)
     }
 
     /** The transaction committed: its reports become observable. */
-    function flushDeferred(): void {
-        for (const run of [...liveRuns]) {
+    flushDeferred(): void {
+        for (const run of [...this.#liveRuns]) {
             const pending = run.pending
             if (!pending) continue
-            resolveNow(run, pending.status, pending.snapped)
+            this.resolveNow(run, pending.status, pending.snapped)
         }
     }
 
     /** The run an element belongs to now, or the newest unresolved run. */
-    function activeRunId(frame: readonly FrameNode[]): number | null {
+    activeRunId(frame: readonly FrameNode[]): number | null {
         for (const node of frame) {
             const run = node.p.drive?.run
             if (run && !run.resolved) return run.id
         }
-        for (const run of liveRuns) {
+        for (const run of this.#liveRuns) {
             if (!run.resolved) return run.id
         }
         return null
     }
 
-    function interrupt(run: Run | null): void {
+    interrupt(run: Run | null): void {
         if (!run || run.resolved) return
         for (const p of run.nodes) if (p.drive?.run === run) p.drive.run = null
         run.nodes.clear()
-        resolveRun(run, 'interrupted', run.snapped)
+        this.resolveRun(run, 'interrupted', run.snapped)
     }
 
-    return {
-        activeRunId,
-        flushDeferred,
-        interrupt,
-        liveRuns,
-        resolveNow,
-        resolveRun,
+    defer(): void {
+        this.#deferDepth += 1
+    }
+
+    undefer(): boolean {
+        this.#deferDepth -= 1
+        return this.#deferDepth === 0
+    }
+
+    get deferring(): boolean {
+        return this.#deferDepth > 0
+    }
+
+    beginTouching(seed: Iterable<Participant> = []): void {
+        this.#touched = new Set(seed)
+    }
+
+    touch(participant: Participant): void {
+        this.#touched?.add(participant)
+    }
+
+    touchedList(): Participant[] | null {
+        return this.#touched === null ? null : [...this.#touched]
+    }
+
+    get touching(): boolean {
+        return this.#touched !== null
+    }
+
+    endTouching(): void {
+        this.#touched = null
     }
 }
 
@@ -89,4 +125,4 @@ function resolved(
     return Promise.resolve({ status, snapped })
 }
 
-export { createRuns, resolved }
+export { resolved }
