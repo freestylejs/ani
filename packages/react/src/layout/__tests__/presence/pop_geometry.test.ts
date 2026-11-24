@@ -956,6 +956,7 @@ describe('pop geometry', () => {
 
 it('handles a containing block scaled 2x horizontally and 1x vertically', () => {
     const element = geometryGraph({
+        name: 'handles a containing block scaled 2x horizontally and 1x vertically',
         blockStyle: { position: 'relative' },
         blockRect: [100, 50, 400, 100],
         rowStyle: { width: '0px', height: '0px' },
@@ -969,6 +970,7 @@ it('handles a containing block scaled 2x horizontally and 1x vertically', () => 
 
 it('handles a containing block scaled 1x horizontally and 2x vertically', () => {
     const element = geometryGraph({
+        name: 'handles a containing block scaled 1x horizontally and 2x vertically',
         blockStyle: { position: 'relative' },
         blockRect: [100, 50, 200, 200],
         rowStyle: { width: '0px', height: '0px' },
@@ -982,6 +984,7 @@ it('handles a containing block scaled 1x horizontally and 2x vertically', () => 
 
 it('unscales zero CSS size with non-uniform own scale 2 3', () => {
     const element = geometryGraph({
+        name: 'unscales zero CSS size with non-uniform own scale 2 3',
         blockStyle: {},
         rowStyle: { width: '0px', height: '0px', scale: '2 3' },
         rowRect: [130, 80, 80, 60],
@@ -994,6 +997,7 @@ it('unscales zero CSS size with non-uniform own scale 2 3', () => {
 
 it('unscales zero CSS width through a negative own scale', () => {
     const element = geometryGraph({
+        name: 'unscales zero CSS width through a negative own scale',
         blockStyle: {},
         rowStyle: { width: '0px', height: '20px', scale: '-2' },
         rowRect: [130, 80, 80, 40],
@@ -1006,6 +1010,7 @@ it('unscales zero CSS width through a negative own scale', () => {
 
 it('unscales zero CSS width through a negative transform matrix', () => {
     const element = geometryGraph({
+        name: 'unscales zero CSS width through a negative transform matrix',
         blockStyle: {},
         rowStyle: {
             width: '0px',
@@ -1022,6 +1027,7 @@ it('unscales zero CSS width through a negative transform matrix', () => {
 
 it('lifts a 90deg rotation with explicit CSS size', () => {
     const element = geometryGraph({
+        name: 'lifts a 90deg rotation with explicit CSS size',
         blockStyle: {},
         rowStyle: { width: '40px', height: '20px', rotate: '90deg' },
         rowRect: [130, 80, 20, 40],
@@ -1034,6 +1040,7 @@ it('lifts a 90deg rotation with explicit CSS size', () => {
 
 it('lifts a 90deg rotation with zero CSS width and height', () => {
     const element = geometryGraph({
+        name: 'lifts a 90deg rotation with zero CSS width and height',
         blockStyle: {},
         rowStyle: { width: '0px', height: '0px', rotate: '90deg' },
         rowRect: [130, 80, 20, 40],
@@ -1046,6 +1053,7 @@ it('lifts a 90deg rotation with zero CSS width and height', () => {
 
 it('lifts a 90deg rotation with zero CSS height', () => {
     const element = geometryGraph({
+        name: 'lifts a 90deg rotation with zero CSS height',
         blockStyle: {},
         rowStyle: { width: '40px', height: '0px', rotate: '90deg' },
         rowRect: [130, 80, 20, 40],
@@ -1058,6 +1066,7 @@ it('lifts a 90deg rotation with zero CSS height', () => {
 
 it('keeps the unique minimum corner of a 90deg rotated authored matrix', () => {
     const element = geometryGraph({
+        name: 'keeps the unique minimum corner of a 90deg rotated authored matrix',
         blockStyle: {},
         rowStyle: {
             width: '40px',
@@ -1075,6 +1084,7 @@ it('keeps the unique minimum corner of a 90deg rotated authored matrix', () => {
 
 it('keeps the off-diagonal zero-height fallback after a 90deg rotation', () => {
     const element = geometryGraph({
+        name: 'keeps the off-diagonal zero-height fallback after a 90deg rotation',
         blockStyle: {},
         rowStyle: {
             width: '40px',

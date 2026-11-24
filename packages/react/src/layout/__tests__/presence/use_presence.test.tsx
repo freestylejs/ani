@@ -313,6 +313,7 @@ describe('usePresence seam', () => {
         const enteringMotion = {
             initial: { opacity: 0 },
             present: { opacity: 1 },
+            exit: motion.exit,
         }
         let style: ReturnType<typeof usePresence>['style']
 

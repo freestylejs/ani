@@ -19,6 +19,7 @@ const importsOf = (name: string): string[] =>
 const graphNodes = [
     'presence.tsx',
     'presence/animate_presence.tsx',
+    'presence/exit_registry.ts',
     'presence/use_presence.ts',
     'presence/use_presence_control.ts',
     'presence/children.ts',
@@ -81,6 +82,13 @@ describe('presence import graph', () => {
         ])
     })
 
+    it('keeps exit_registry limited to layout presence state', () => {
+        expect(importsOf('exit_registry.ts')).toEqual([
+            '@freestylejs/ani-layout',
+            '@freestylejs/ani-layout/adapter',
+        ])
+    })
+
     it('keeps use_presence on the planned hook dependencies', () => {
         expect(importsOf('use_presence.ts')).toEqual([
             '../../ani/owned',
@@ -116,7 +124,9 @@ describe('presence import graph', () => {
             'presence/animate_presence.tsx': [
                 'context.ts',
                 'presence/children.ts',
+                'presence/exit_registry.ts',
             ],
+            'presence/exit_registry.ts': [],
             'presence/use_presence.ts': [
                 'context.ts',
                 'presence/phase_clock.ts',
@@ -152,6 +162,7 @@ describe('presence import graph', () => {
     })
 
     it.each([
+        'exit_registry.ts',
         'pop_geometry.ts',
         'phase_clock.ts',
         'children.ts',

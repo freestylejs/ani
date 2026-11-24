@@ -1,17 +1,7 @@
 import { devKey, devWarn } from '@freestylejs/ani-core/adapter'
 import type { PresenceEntry, PresenceKey } from '@freestylejs/ani-layout'
-import {
-    reconcilePresence,
-    settlePresence,
-} from '@freestylejs/ani-layout/adapter'
-import {
-    type ReactNode,
-    useContext,
-    useEffect,
-    useMemo,
-    useRef,
-    useState,
-} from 'react'
+import { reconcilePresence } from '@freestylejs/ani-layout/adapter'
+import { type ReactNode, useContext, useEffect, useRef, useState } from 'react'
 import { useIsoLayoutEffect } from '../../ani/owned'
 import {
     existingScopes,
@@ -21,6 +11,7 @@ import {
 } from '../context'
 import { DEV } from '../env'
 import { childrenEntries, retainForWait } from './children'
+import { ExitRegistry } from './exit_registry'
 
 export interface AnimatePresenceProps {
     children?: ReactNode
@@ -57,16 +48,27 @@ export function AnimatePresence(props: AnimatePresenceProps): ReactNode {
     )
     const entriesRef = useRef(entries)
     const childMap = useRef(new Map<PresenceKey, ReactNode>())
-    const registrants = useRef(new Map<PresenceKey, Set<number>>())
-    const completed = useRef(
-        new Map<PresenceKey, { token: number; ids: Set<number> }>()
-    )
-    const nextRegistrant = useRef(0)
     const willEnter = useRef(new Map<PresenceKey, boolean>())
     const initialRender = useRef(true)
     const committedKeys = useRef(new Set<PresenceKey>())
     const onExitComplete = useRef(props.onExitComplete)
     onExitComplete.current = props.onExitComplete
+
+    const [registry] = useState(
+        () =>
+            new ExitRegistry<ReactNode>({
+                entries: () => entriesRef.current,
+                commit: (next) => {
+                    entriesRef.current = next
+                    setEntries(next)
+                },
+                forget: (key) => {
+                    childMap.current.delete(key)
+                    willEnter.current.delete(key)
+                },
+                onExitComplete: (key) => onExitComplete.current?.(String(key)),
+            })
+    )
 
     const rawPairs = childrenEntries(props.children)
     const pairs = retainForWait(entries, rawPairs, props.mode)
@@ -83,7 +85,7 @@ export function AnimatePresence(props: AnimatePresenceProps): ReactNode {
             )
         } else if (previousPresent.get(key) === false) {
             willEnter.current.set(key, true)
-            completed.current.delete(key)
+            registry.reenter(key)
         }
     }
     if (nextEntries !== entries) setEntries(nextEntries)
@@ -108,90 +110,9 @@ export function AnimatePresence(props: AnimatePresenceProps): ReactNode {
         }
     }, [nextEntries, waiting])
 
-    const settle = useMemo(
-        () => (key: PresenceKey, token: number) => {
-            const next = settlePresence(entriesRef.current, key, token)
-            if (next === entriesRef.current) return
-            entriesRef.current = next
-            childMap.current.delete(key)
-            willEnter.current.delete(key)
-            completed.current.delete(key)
-            setEntries(next)
-            onExitComplete.current?.(String(key))
-        },
-        []
-    )
-
-    const maybeSettle = useMemo(
-        () => (key: PresenceKey) => {
-            const entry = entriesRef.current.find(
-                (candidate) => candidate.key === key
-            )
-            if (!entry || entry.present) return
-            const ids = registrants.current.get(key)
-            const done = completed.current.get(key)
-            if (!ids || ids.size === 0) {
-                settle(key, entry.token)
-                return
-            }
-            if (
-                done?.token === entry.token &&
-                [...ids].every((id) => done.ids.has(id))
-            ) {
-                settle(key, entry.token)
-            }
-        },
-        [settle]
-    )
-
-    const register = useMemo(
-        () => (key: PresenceKey, document?: Document) => {
-            if (document) documents.current.add(document)
-            const id = ++nextRegistrant.current
-            let ids = registrants.current.get(key)
-            if (!ids) {
-                ids = new Set()
-                registrants.current.set(key, ids)
-            }
-            ids.add(id)
-            return id
-        },
-        []
-    )
-    const unregister = useMemo(
-        () => (key: PresenceKey, id: number) => {
-            const ids = registrants.current.get(key)
-            ids?.delete(id)
-            if (ids?.size === 0) registrants.current.delete(key)
-            const done = completed.current.get(key)
-            done?.ids.delete(id)
-            maybeSettle(key)
-        },
-        [maybeSettle]
-    )
-    const reportExit = useMemo(
-        () => (key: PresenceKey, id: number, token: number) => {
-            const entry = entriesRef.current.find(
-                (candidate) => candidate.key === key
-            )
-            if (!entry || entry.present || entry.token !== token) return
-            let done = completed.current.get(key)
-            if (!done || done.token !== token) {
-                done = { token, ids: new Set() }
-                completed.current.set(key, done)
-            }
-            done.ids.add(id)
-            maybeSettle(key)
-        },
-        [maybeSettle]
-    )
-
     useIsoLayoutEffect(() => {
         for (const entry of nextEntries) {
-            if (
-                !entry.present &&
-                (registrants.current.get(entry.key)?.size ?? 0) === 0
-            ) {
+            if (!entry.present && registry.registrantCount(entry.key) === 0) {
                 if (DEV && committedKeys.current.has(entry.key)) {
                     // once per (AnimatePresence, departing key)
                     devWarn(
@@ -200,15 +121,15 @@ export function AnimatePresence(props: AnimatePresenceProps): ReactNode {
                             ? `AnimatePresence has no usePresence registrant for "${String(entry.key)}"; releasing it now.`
                             : '',
                         devKey(
-                            registrants,
+                            registry,
                             `ANI_DEV_PRESENCE_NO_REGISTRANT:${String(entry.key)}`
                         )
                     )
                 }
-                settle(entry.key, entry.token)
+                registry.settle(entry.key, entry.token)
             }
         }
-    }, [nextEntries, settle])
+    }, [nextEntries, registry])
 
     return (
         <>
@@ -220,10 +141,14 @@ export function AnimatePresence(props: AnimatePresenceProps): ReactNode {
                     willEnter: willEnter.current.get(entry.key) ?? true,
                     popLayout: props.mode === 'popLayout',
                     custom: props.custom,
-                    register: (document) => register(entry.key, document),
-                    unregister: (id) => unregister(entry.key, id),
-                    settle: () => settle(entry.key, entry.token),
-                    reportExit: (id) => reportExit(entry.key, id, entry.token),
+                    register: (document) => {
+                        if (document) documents.current.add(document)
+                        return registry.register(entry.key)
+                    },
+                    unregister: (id) => registry.unregister(entry.key, id),
+                    settle: () => registry.settle(entry.key, entry.token),
+                    reportExit: (id) =>
+                        registry.reportExit(entry.key, id, entry.token),
                 }
                 return (
                     <PresenceContext.Provider
