@@ -183,6 +183,16 @@ describe('GroupBindings', () => {
         expect(binder.atBindings).toHaveLength(1)
     })
 
+    it('defers attachAt at the active run count without writing', () => {
+        const binder = new GroupBindings()
+        const writer = fakeWriter('at')
+        const run = makeRun({ runtimeOf: [0, 0] })
+
+        expect(() => binder.attachAt(2, writer, undefined, run)).not.toThrow()
+        expect(writer.values).toEqual([])
+        expect(writer.sheets).toEqual([])
+    })
+
     it('uses changed runtimes for broad binds and dirty runtimes for bindAt', () => {
         const binder = new GroupBindings()
         const broad0 = fakeWriter('broad-0')

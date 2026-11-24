@@ -200,6 +200,29 @@ describe('clock characterization', () => {
         expect(dts).toEqual([0.02, 0.02, 0.1, 0.04])
     })
 
+    it('caps a suspended join delta at the ordinary frame and its own elapsed time', () => {
+        const visibility = new VisibilityProbe()
+        const { driver, clock, dts } = record({
+            visibility: visibility.source,
+            lagThreshold: Infinity,
+        })
+        const joined: number[] = []
+        const lateJoined: number[] = []
+
+        driver.frame(20)
+        driver.advance(100)
+        clock.subscribe({ update: (dt) => joined.push(dt) })
+        driver.advance(90)
+        clock.subscribe({ update: (dt) => lateJoined.push(dt) })
+        visibility.setHidden(true)
+        driver.frame(10)
+
+        expect(dts).toEqual([0.02, 0.02])
+        expect(joined).toEqual([0.02])
+        expect(lateJoined).toEqual([0.01])
+        clock.dispose()
+    })
+
     it('restart after pause excludes the paused gap', () => {
         const { driver, clock, dts } = record({ lagThreshold: Infinity })
 
@@ -238,6 +261,19 @@ describe('clock characterization', () => {
         expect(clock.startDelta(1030)).toBe(0)
     })
 
+    it('startDelta outside a frame uses an own now method on the clock instance', () => {
+        const driver = new FrameDriver()
+        driver.advance(1000)
+        const clock = createClock({
+            requestFrame: driver.requestFrame,
+            cancelFrame: driver.cancelFrame,
+            now: driver.now,
+        })
+        clock.now = () => 1010
+
+        expect(clock.startDelta(1000)).toBe(0.01)
+    })
+
     it('startDelta inside a frame uses that frame scale when timeScale changes mid-frame', () => {
         const driver = new FrameDriver()
         driver.advance(1000)
@@ -260,6 +296,85 @@ describe('clock characterization', () => {
 
         expect(seen).toEqual([[0.04, 0.04]])
         expect(clock.startDelta(1000)).toBe(0.08)
+    })
+
+    it('uses the captured frame scale for a subscriber that joined the armed loop', () => {
+        const driver = new FrameDriver()
+        const clock = createClock({
+            requestFrame: driver.requestFrame,
+            cancelFrame: driver.cancelFrame,
+            now: driver.now,
+            lagThreshold: Infinity,
+        })
+        const joined: number[] = []
+        clock.timeScale = 2
+        clock.subscribe({
+            update: () => {
+                clock.timeScale = 4
+            },
+        })
+
+        driver.advance(50)
+        clock.subscribe({ update: (dt) => joined.push(dt) })
+        driver.frame(50)
+
+        expect(joined).toEqual([0.1])
+    })
+
+    it('uses the updated ordinary frame for a join delta after the frame dt used the old one', () => {
+        const driver = new FrameDriver()
+        const clock = createClock({
+            requestFrame: driver.requestFrame,
+            cancelFrame: driver.cancelFrame,
+            now: driver.now,
+            lagThreshold: 0.03,
+            maxDeltaTime: Infinity,
+        })
+        const first: number[] = []
+        const joined: number[] = []
+        clock.subscribe({ update: (dt) => first.push(dt) })
+        clock.subscribe({ update: (dt) => joined.push(dt) })
+
+        driver.frame(40)
+
+        expect(first).toEqual([0.016666666666666666])
+        expect(joined).toEqual([0.04])
+    })
+
+    it('restoreDefaults leaves the active frame timestamp/scale and last timestamp intact', () => {
+        const driver = new FrameDriver()
+        const clock = createClock({
+            requestFrame: driver.requestFrame,
+            cancelFrame: driver.cancelFrame,
+            now: driver.now,
+            lagThreshold: Infinity,
+        })
+        const internal = clock as ReturnType<typeof createClock> & {
+            restoreDefaults(): void
+            dispose(): void
+        }
+        internal.dispose = () => undefined
+        clock.timeScale = 2
+
+        const seen: Array<[number, number]> = []
+        let first = true
+        clock.subscribe({
+            update: (dt) => {
+                if (first) {
+                    first = false
+                    internal.restoreDefaults()
+                }
+                seen.push([dt, clock.startDelta(0)])
+            },
+        })
+
+        driver.frame(20)
+        driver.frame(40)
+
+        expect(seen).toEqual([
+            [0.04, 0.03333333333333333],
+            [0.04, 0.04],
+        ])
     })
 
     it('gives a subscriber joining an armed loop only its own elapsed time', () => {
@@ -338,6 +453,77 @@ describe('clock characterization', () => {
         )
     })
 
+    it('resetDefaultClock restores fresh timing after a changed ordinary frame and suspension', () => {
+        const driver = new FrameDriver()
+        const visibility = new VisibilityProbe()
+        vi.stubGlobal('window', {
+            requestAnimationFrame: driver.requestFrame,
+            cancelAnimationFrame: driver.cancelFrame,
+        })
+        vi.stubGlobal('performance', { now: driver.now })
+        vi.stubGlobal('document', visibility.source)
+
+        defaultClock.timeScale = 3
+        defaultClock.configure({ lagThreshold: 0.1, maxDeltaTime: 0.01 })
+        const previous: number[] = []
+        defaultClock.subscribe({ update: (dt) => previous.push(dt) })
+        driver.frame(40)
+        visibility.setHidden(true)
+        driver.frame(300)
+        expect(previous).toEqual([0.03, 0.03])
+        visibility.setHidden(true)
+        resetDefaultClock()
+
+        const reset: number[] = []
+        defaultClock.subscribe({ update: (dt) => reset.push(dt) })
+        driver.frame(200)
+        driver.frame(600)
+        defaultClock.dispose()
+
+        const fresh = createClock()
+        const initial: number[] = []
+        fresh.subscribe({ update: (dt) => initial.push(dt) })
+        driver.frame(200)
+        driver.frame(600)
+        fresh.dispose()
+
+        expect(reset).toEqual([0.2, 0.016666666666666666])
+        expect(reset).toEqual(initial)
+    })
+
+    it('clears a suspension when detach runs with no visibility source attached', () => {
+        const driver = new FrameDriver()
+        let listener: (() => void) | null = null
+        const visibility: VisibilitySource = {
+            hidden: true,
+            addEventListener: (_type, next) => {
+                listener = next
+            },
+            removeEventListener: (_type, removed) => {
+                if (listener === removed) removed()
+                listener = null
+            },
+        }
+        const clock = createClock({
+            requestFrame: driver.requestFrame,
+            cancelFrame: driver.cancelFrame,
+            now: driver.now,
+            visibility,
+            lagThreshold: Infinity,
+        })
+        const dts: number[] = []
+        const subscriber: Animatable = { update: (dt) => dts.push(dt) }
+
+        clock.subscribe(subscriber)
+        clock.unsubscribe(subscriber)
+        clock.dispose()
+
+        clock.subscribe(subscriber)
+        driver.frame(100)
+
+        expect(dts).toEqual([0.1])
+    })
+
     it('attaches visibility once per armed period and detaches on idle, pause and dispose', () => {
         const visibility = new VisibilityProbe()
         const driver = new FrameDriver()
@@ -364,6 +550,53 @@ describe('clock characterization', () => {
 
         clock.dispose()
         expect([visibility.adds, visibility.removes]).toEqual([3, 3])
+    })
+
+    it('detaches visibility when a frame request throws and attaches again on retry', () => {
+        const visibility = new VisibilityProbe()
+        const add = vi.spyOn(visibility.source, 'addEventListener')
+        const remove = vi.spyOn(visibility.source, 'removeEventListener')
+        const driver = new FrameDriver()
+        const boom = new Error('frame request failed')
+        const requestFrame = vi
+            .fn(driver.requestFrame)
+            .mockImplementationOnce(() => {
+                throw boom
+            })
+        const errors: unknown[] = []
+        const clock = createClock({
+            requestFrame,
+            cancelFrame: driver.cancelFrame,
+            now: driver.now,
+            visibility: visibility.source,
+            onError: (error) => errors.push(error),
+        })
+        const subscriber: Animatable = { update: () => undefined }
+
+        clock.subscribe(subscriber)
+        expect(errors).toEqual([boom])
+        expect([
+            visibility.adds,
+            visibility.removes,
+            driver.pendingCount,
+        ]).toEqual([1, 1, 0])
+        expect(remove).toHaveBeenCalledWith(
+            'visibilitychange',
+            add.mock.calls[0]![1]
+        )
+
+        clock.subscribe(subscriber)
+        expect([
+            visibility.adds,
+            visibility.removes,
+            driver.pendingCount,
+        ]).toEqual([2, 1, 1])
+        expect(add).toHaveBeenLastCalledWith(
+            'visibilitychange',
+            add.mock.calls[0]![1]
+        )
+        expect(errors).toEqual([boom])
+        clock.dispose()
     })
 
     it('re-arms a pending request only after the stale-frame threshold', () => {

@@ -46,6 +46,7 @@ const TIER = new Map<string, number>([
     ['loop/options.ts', 1],
     ['loop/time_base.ts', 1],
     ['loop/frame_source.ts', 1],
+    ['loop/visibility_watch.ts', 1],
     ['loop/read_queue.ts', 1],
 ])
 

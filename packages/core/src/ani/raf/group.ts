@@ -198,11 +198,11 @@ class RafAniGroup<G extends Groupable>
     readonly #notifier = createNotifier<RafGroupFrame<G>>()
     readonly #binder = new GroupBindings()
     /** Array bindings (`bind`): the binder's exact Set, kept for the hot guard. */
-    private readonly _bindings: GroupBindings['bindings']
+    private readonly _bindings: ReadonlySet<GroupBindings['atBindings'][number]>
     /** `bindAt` bindings: the binder's exact insertion-order array. */
-    private readonly _atBindings: GroupBindings['atBindings']
+    private readonly _atBindings: readonly GroupBindings['atBindings'][number][]
     /** Dense `bindAt` writers: the binder's exact writer array. */
-    private readonly _atWriters: GroupBindings['atWriters']
+    private readonly _atWriters: ReadonlyArray<StyleWriter | undefined>
 
     constructor(rootNode: AnimationNode<G>, options: RafGroupOptions = {}) {
         super(rootNode)

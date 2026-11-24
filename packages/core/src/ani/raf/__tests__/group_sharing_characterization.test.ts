@@ -152,6 +152,30 @@ describe('rafGroup sharing characterization', () => {
         expect(writers[100_001]).toBeUndefined()
     })
 
+    it('defers bindAt beyond the active count until a run includes the index', () => {
+        const clock = new ManualClock()
+        const group = rafGroup(
+            ani({ to: { translateX: 100 }, duration: 1, timing: linear }),
+            { clock }
+        )
+        const at2 = { style: {} as CSSStyleDeclaration }
+        const at5 = { style: {} as CSSStyleDeclaration }
+
+        void group.play({ from: { translateX: 0 }, count: 2 })
+        expect(() => group.bindAt(2, at2)).not.toThrow()
+        expect(() => group.bindAt(5, at5)).not.toThrow()
+        expect(at2.style).toEqual({})
+        expect(at5.style).toEqual({})
+
+        clock.tick(0.5)
+        expect(at2.style).toEqual({})
+        expect(at5.style).toEqual({})
+
+        void group.play({ from: { translateX: 10 }, count: 3 })
+        expect(at2.style.transform).toBe('translateX(10px)')
+        expect(at5.style).toEqual({})
+    })
+
     it('binds before play and writes a later broad binding immediately', () => {
         const clock = new ManualClock()
         const group = rafGroup(

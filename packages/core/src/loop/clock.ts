@@ -12,13 +12,11 @@ import {
     resolveFrameSource,
 } from './frame_source'
 import {
-    assertConfigureOptions,
     assertCreateClockOptions,
-    assertPositive,
-    assertTimeScale,
     resolveReducedMotion,
     resolveVisibility,
 } from './options'
+import { TimeBase } from './time_base'
 import type {
     Animatable,
     AnimationClockInterface,
@@ -27,8 +25,8 @@ import type {
     CreateClockOptions,
     ReducedMotionSource,
     TimedClock,
-    VisibilitySource,
 } from './types'
+import { VisibilityWatch } from './visibility_watch'
 
 export type {
     Animatable,
@@ -52,30 +50,12 @@ export function isTimedClock(
     )
 }
 
-const DEFAULT_LAG_THRESHOLD = 1 / 2
-/**
- * Gaps up to this (seconds) are ordinary frames (>= 20 fps); the latest one
- * is what a suspension advances by.
- */
-const ORDINARY_FRAME_LIMIT = 1 / 20
-const DEFAULT_FRAME = 1 / 60
 /**
  * Consecutive failing ticks after which a subscriber is unsubscribed.
  */
 const QUARANTINE_AFTER = 3
 // Marks "did not throw this tick" in the per-tick failure slots.
 const NO_ERROR = Symbol('no-error')
-// `true` resolves the environment document lazily, so server rendering and
-// documents without event support are a silent no-op.
-function defaultVisibilitySource(): VisibilitySource | null {
-    const doc = (globalThis as { document?: VisibilitySource }).document
-    if (!doc) return null
-    return typeof doc.addEventListener === 'function' &&
-        typeof doc.removeEventListener === 'function'
-        ? doc
-        : null
-}
-
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
 
 function rethrowAsync(error: unknown): void {
@@ -123,24 +103,13 @@ class AnimationClock implements Clock {
     // Consecutive failing ticks per subscriber; touched only on errors.
     readonly #strikes: Map<Animatable, number> = new Map()
 
-    #scale = 1
     #isPaused = false
-    #maxDeltaTime = Infinity
-    #lagThreshold = DEFAULT_LAG_THRESHOLD
-    // Latest ordinary frame gap: what a suspension advances by.
-    #ordinaryFrame = DEFAULT_FRAME
+    readonly #time: TimeBase
     readonly #options: CreateClockOptions
-    readonly #visibility: boolean | VisibilitySource
+    readonly #visibility: VisibilityWatch
     readonly #reducedMotionOption: 'system' | boolean | ReducedMotionSource
     // Created once, on the first read of the 'system' preference.
     #systemQuery: ReducedMotionSource | null = null
-
-    // Page visibility: the listener exists only while the loop is armed and is
-    // created once per clock. `suspended` is sticky for one frame.
-    #visibilitySource: VisibilitySource | null = null
-    #visibilityAttached = false
-    #visibilityListener: (() => void) | null = null
-    #suspended = false
 
     #armed = false
     #ticking = false
@@ -149,20 +118,19 @@ class AnimationClock implements Clock {
     #generation = 0
     #armedSource: FrameSource | null = null
     #armedAt = 0
-    #lastTimestamp = 0
-    // The frame being run (valid while `ticking`): its timestamp and its time
-    // scale, so `startDelta` measures with the scale `dt` was computed with.
-    #frameTimestamp = 0
-    #frameScale = 1
 
     public constructor(options: CreateClockOptions = {}) {
         this.#options = options
-        this.#visibility = resolveVisibility(this.#options.visibility)
+        const visibility = resolveVisibility(this.#options.visibility)
+        this.#visibility = new VisibilityWatch(visibility, (error) =>
+            this.#report(error)
+        )
         this.#reducedMotionOption = resolveReducedMotion(
             this.#options.reducedMotion
         )
+        this.#time = new TimeBase(() => this.now())
         if (this.#options.timeScale !== undefined) {
-            this.#scale = assertTimeScale(this.#options.timeScale)
+            this.#time.scale = this.#options.timeScale
         }
         const timing: ClockTimingOptions = {}
         if (this.#options.lagThreshold !== undefined) {
@@ -180,17 +148,7 @@ class AnimationClock implements Clock {
      * nothing.
      */
     public configure(timing: ClockTimingOptions): void {
-        assertConfigureOptions(timing)
-        const lag =
-            timing.lagThreshold === undefined
-                ? this.#lagThreshold
-                : assertPositive('lagThreshold', timing.lagThreshold)
-        const max =
-            timing.maxDeltaTime === undefined
-                ? this.#maxDeltaTime
-                : assertPositive('maxDeltaTime', timing.maxDeltaTime)
-        this.#lagThreshold = lag
-        this.#maxDeltaTime = max
+        this.#time.configure(timing)
     }
 
     /**
@@ -220,11 +178,11 @@ class AnimationClock implements Clock {
     }
 
     public get timeScale(): number {
-        return this.#scale
+        return this.#time.scale
     }
 
     public set timeScale(value: number) {
-        this.#scale = assertTimeScale(value)
+        this.#time.scale = value
     }
 
     public get paused(): boolean {
@@ -238,7 +196,7 @@ class AnimationClock implements Clock {
         if (this.#ticking) return
         this.#cancelPending()
         this.#armed = false
-        this.#detachVisibility()
+        this.#visibility.detach()
     }
 
     public resume(): void {
@@ -330,7 +288,7 @@ class AnimationClock implements Clock {
         ) {
             this.#cancelPending()
             this.#armed = false
-            this.#detachVisibility()
+            this.#visibility.detach()
         }
     }
 
@@ -349,7 +307,7 @@ class AnimationClock implements Clock {
         this.#readCount = 0
         this.#cancelPending()
         this.#armed = false
-        this.#detachVisibility()
+        this.#visibility.detach()
     }
 
     /**
@@ -358,57 +316,7 @@ class AnimationClock implements Clock {
      */
     restoreDefaults(): void {
         this.dispose()
-        this.#scale = 1
-        this.#maxDeltaTime = Infinity
-        this.#lagThreshold = DEFAULT_LAG_THRESHOLD
-        this.#ordinaryFrame = DEFAULT_FRAME
-    }
-
-    /**
-     * Listens only while the loop is armed: `true` resolves the environment
-     * document, a broken or missing source is skipped silently. Attaching
-     * happens once per armed period, so re-arms never add a second listener.
-     */
-    #attachVisibility(): void {
-        if (this.#visibilityAttached || this.#visibility === false) return
-        const source =
-            this.#visibility === true
-                ? defaultVisibilitySource()
-                : this.#visibility
-        if (!source) return
-        this.#visibilityAttached = true
-        this.#visibilitySource = source
-        if (!this.#visibilityListener) {
-            // One function per clock; it reads the source's state at event
-            // time, which is what makes only real hidden events suspend.
-            this.#visibilityListener = () => {
-                if (this.#visibilitySource?.hidden) this.#suspended = true
-            }
-        }
-        try {
-            source.addEventListener(
-                'visibilitychange',
-                this.#visibilityListener
-            )
-        } catch (error) {
-            this.#report(error)
-        }
-    }
-
-    #detachVisibility(): void {
-        this.#suspended = false
-        if (!this.#visibilityAttached) return
-        this.#visibilityAttached = false
-        const source = this.#visibilitySource
-        if (!source || !this.#visibilityListener) return
-        try {
-            source.removeEventListener(
-                'visibilitychange',
-                this.#visibilityListener
-            )
-        } catch (error) {
-            this.#report(error)
-        }
+        this.#time.restoreDefaults()
     }
 
     public now(): number {
@@ -425,20 +333,15 @@ class AnimationClock implements Clock {
                 origin
             )
         }
-        const ticking = this.#ticking
-        const seconds =
-            ((ticking ? this.#frameTimestamp : this.now()) - origin) / 1000
-        if (!(seconds > 0)) return 0
-        const delta = Math.min(seconds, this.#ordinaryFrame, this.#maxDeltaTime)
-        return delta * (ticking ? this.#frameScale : this.#scale)
+        return this.#time.startDelta(origin, this.#ticking)
     }
 
     #arm(source: FrameSource, restartTime: boolean): void {
         const generation = ++this.#generation
         const callback = (timestamp: number) => this.tick(generation, timestamp)
         try {
-            if (restartTime) this.#lastTimestamp = this.now()
-            this.#attachVisibility()
+            if (restartTime) this.#time.restart(this.now())
+            this.#visibility.attach()
             this.#frameId = requestSourceFrame(source, callback)
             this.#armed = true
             this.#armedSource = source
@@ -447,7 +350,7 @@ class AnimationClock implements Clock {
             // Frame source is broken: stay idle, a later subscribe retries.
             this.#armed = false
             this.#frameId = null
-            this.#detachVisibility()
+            this.#visibility.detach()
             this.#report(error)
         }
     }
@@ -473,23 +376,6 @@ class AnimationClock implements Clock {
         } catch (reportError) {
             rethrowAsync(reportError)
         }
-    }
-
-    /**
-     * Elapsed seconds -> delta handed to subscribers (lag smoothing):
-     * negative / NaN -> 0; up to `lagThreshold` -> real time; a longer gap or
-     * a suspended frame -> one ordinary frame, never more than the elapsed
-     * time of the subscriber itself. Never above `maxDeltaTime`.
-     */
-    #toDelta(seconds: number, suspended: boolean): number {
-        if (!(seconds > 0)) return 0
-        let delta = seconds
-        if (suspended) {
-            delta = Math.min(this.#ordinaryFrame, seconds)
-        } else if (seconds > this.#lagThreshold) {
-            delta = this.#ordinaryFrame
-        }
-        return delta > this.#maxDeltaTime ? this.#maxDeltaTime : delta
     }
 
     // Counts consecutive failing ticks; the third one quarantines the subscriber.
@@ -530,17 +416,8 @@ class AnimationClock implements Clock {
         this.#frameId = null
         this.#ticking = true
 
-        const elapsed = (timestamp - this.#lastTimestamp) / 1000
-        const suspended = this.#suspended
-        this.#suspended = false
-        const scale = this.#scale
-        const dt = this.#toDelta(elapsed, suspended) * scale
-        this.#frameTimestamp = timestamp
-        this.#frameScale = scale
-        if (!suspended && elapsed > 0 && elapsed <= ORDINARY_FRAME_LIMIT) {
-            this.#ordinaryFrame = elapsed
-        }
-        this.#lastTimestamp = timestamp
+        const suspended = this.#visibility.takeSuspended()
+        const dt = this.#time.beginFrame(timestamp, suspended)
 
         const snapshot = this.#snapshot
         const updated = this.#updated
@@ -591,11 +468,11 @@ class AnimationClock implements Clock {
                     const joined = this.#joinedAt.get(subscriber)
                     if (joined !== undefined) {
                         this.#joinedAt.delete(subscriber)
-                        delta =
-                            this.#toDelta(
-                                (timestamp - joined) / 1000,
-                                suspended
-                            ) * scale
+                        delta = this.#time.joinDelta(
+                            timestamp,
+                            joined,
+                            suspended
+                        )
                     }
                 }
                 updated[i] = true
@@ -645,7 +522,7 @@ class AnimationClock implements Clock {
                 if (source) this.#arm(source, false)
             }
             // Anything but a live loop holds no visibility listener.
-            if (!this.#armed) this.#detachVisibility()
+            if (!this.#armed) this.#visibility.detach()
         }
     }
 }
