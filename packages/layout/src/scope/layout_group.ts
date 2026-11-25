@@ -5,7 +5,6 @@
 import { devKey } from '@freestylejs/ani-core/adapter'
 import { createLayoutDevChecks } from '../dev'
 import {
-    ANCHOR_PROPERTY,
     adoptAuthored,
     animatedOwned,
     borderSize,
@@ -14,21 +13,15 @@ import {
     flatTree,
     measure,
     OPACITY_PROPERTIES,
-    POSE_PROPERTIES,
     put,
     putAttribute,
     RADIUS_PROPERTIES,
-    readComputedStyle,
-    readOffsetSize,
-    readTransform,
-    save,
     saveInert,
     viewportBox,
     viewportFixed,
     viewRect,
 } from '../dom'
 import { carriesDrawnVelocity, originVelocity } from '../drawn_velocity'
-import { DriveOutcome } from '../drive_outcome'
 import { DEV } from '../env'
 import { layoutFault } from '../fault'
 import {
@@ -50,7 +43,7 @@ import {
     still,
     unmapOwn,
 } from '../geometry'
-import { HeldSize, HOLD_SIZE_TOL, type TimeOrigin } from '../held_size'
+import { HOLD_SIZE_TOL, type TimeOrigin } from '../held_size'
 import {
     frameJump,
     type KeepAncestor,
@@ -62,11 +55,9 @@ import {
     type ScreenBoundInput,
     screenBound,
     staleReported,
-    supportCheck,
     translationExact,
 } from '../measure'
 import {
-    invalidNumber,
     invalidOptions,
     type LayoutOptions,
     ownsRadius,
@@ -102,11 +93,9 @@ import {
     reportCallbackError,
 } from '../runtime'
 import {
-    type AnchorPath,
     type BoxVelocity,
     createTrack,
     drawnBoxes,
-    drawnRates,
     INSTANT_LAW,
     type RadiusBlend,
     type SolveNode,
@@ -116,14 +105,12 @@ import {
     trackEnded,
     trackEndTime,
     trackOrigin,
-    trackSize,
     ZERO_VELOCITY,
 } from '../solve'
 import type {
     LayoutDiagnosticCode,
     LayoutDriveHandle,
     LayoutDriveResult,
-    LayoutDriveVector,
     LayoutGroup,
     LayoutGroupOptions,
     LayoutReport,
@@ -137,17 +124,15 @@ import {
     MOVER_HEADROOM,
     NO_ANCESTRY,
     NO_WRITES,
-    ONE_FRAME_S,
 } from './constants'
+import { DriveStarter } from './drive/drive_starter'
+import { DriveRelease } from './drive/release'
+import { descendantsOf, ResidualPlanner } from './drive/residual'
+import { DriveTake } from './drive/take'
 import { Fades } from './execution/fades'
 import { FrameList } from './execution/frame_list'
-import { FrameStepper, hasLiveResiduals } from './execution/frame_stepper'
-import {
-    alignNestedFades,
-    chainOf,
-    HeldReads,
-    unposedRead,
-} from './execution/held_reads'
+import { FrameStepper } from './execution/frame_stepper'
+import { alignNestedFades, HeldReads } from './execution/held_reads'
 import { NativeAnimations } from './execution/native_animations'
 import { markInvalidated, Settling } from './execution/settling'
 import { Transaction } from './execution/transaction'
@@ -167,14 +152,13 @@ import type {
     Matrix,
     Mutable,
     Participant,
-    RetakeState,
     Run,
     Timeline,
 } from './model'
 import { validateGroupOptions, validateWaapiOptions } from './options'
 import { microtask, noop } from './platform'
 import { CaptureController } from './read/capture'
-import { measureGeometry, resolveGeometry } from './read/geometry'
+import { resolveGeometry } from './read/geometry'
 import { ancestorsAmong, RootWatch } from './read/root_watch'
 import { fillOffsets, ReadScratch, resetNulls } from './read/scratch'
 import { styleReader, supportMatches, supportOf } from './read/support'
@@ -191,14 +175,8 @@ import {
     rebased,
     runs,
     sameMatrix,
-    timelineEnded,
-    timelineRemaining,
     translated,
-    writtenPose,
 } from './track_math'
-
-/** The owned declarations of a drive with no extra property. */
-const POSE_ONLY: readonly string[] = POSE_PROPERTIES
 
 function now(): number {
     return typeof performance === 'undefined' ? Date.now() : performance.now()
@@ -222,6 +200,7 @@ export function createLayoutGroup(
         { put, putAttribute, adoptAuthored, saveInert },
         { at: layoutFault }
     )
+    const driveStarter = new DriveStarter(config, writes)
     const leadHistory = new LeadHistory()
     const readStats = new ReadStats()
     const stats = readStats.counts
@@ -248,6 +227,12 @@ export function createLayoutGroup(
         }
     )
     const runLedger = new RunLedger()
+    const residualPlanner = new ResidualPlanner(
+        config,
+        diagnostics,
+        runLedger,
+        warn
+    )
     const settling = new Settling(writes, runLedger, nativeAnimations)
     const fades = new Fades(writes)
 
@@ -271,1242 +256,6 @@ export function createLayoutGroup(
                 : MutationObserver
         },
     })
-
-    /* ───────────────────────── frame ───────────────────────── */
-
-    /**
-     * Starts or continues a drive (§4.3, §5.10). A held node needs a drive
-     * even when it has no track; take creates one through this same path, so
-     * its ownership and the byte-exact restore are identical.
-     */
-    function ensureDrive(
-        p: Participant,
-        kind: Drive['kind'],
-        g: Geometry,
-        properties: readonly string[],
-        reduced: 'jump' | 'clamp' | 'none',
-        anchor: boolean
-    ): Drive {
-        const existing = p.drive
-        if (existing) {
-            // an owned property it did not save yet (opacity for a new
-            // crossfade, corners when `radius` was turned on mid-run)
-            const wanted = [...properties]
-            if (ownsRadius(p.options) && g.radius)
-                wanted.push(...RADIUS_PROPERTIES)
-            if (anchor) wanted.push(ANCHOR_PROPERTY)
-            const missing = wanted.filter((prop) => !existing.saved.has(prop))
-            for (const [k, v] of save(p.element, missing))
-                existing.saved.set(k, v)
-            // corners it no longer owns go back now
-            if (
-                !ownsRadius(p.options) &&
-                existing.saved.has(RADIUS_PROPERTIES[0])
-            ) {
-                writes.queueRestore(p.element, existing, RADIUS_PROPERTIES)
-                for (const prop of RADIUS_PROPERTIES) {
-                    existing.saved.delete(prop)
-                    existing.written.delete(prop)
-                }
-                existing.radius = null
-            } else if (ownsRadius(p.options)) {
-                existing.radius = g.radiusSource
-            }
-            // a new action invalidates a previous frozen-follower box
-            existing.frozen = null
-            existing.kind = kind
-            return existing
-        }
-        // the WAAPI engine writes no inline style
-        const radius = !config.waapi && ownsRadius(p.options) && g.radius
-        const extra =
-            !config.waapi && (properties.length > 0 || radius || anchor)
-        const all: string[] = config.waapi
-            ? []
-            : extra
-              ? [...POSE_PROPERTIES, ...properties]
-              : []
-        if (radius) all.push(...RADIUS_PROPERTIES)
-        if (anchor) all.push(ANCHOR_PROPERTY)
-        const d: Drive = {
-            kind,
-            track: null,
-            timeline: null,
-            target: null,
-            elapsed: 0,
-            origin: config.clock.now(),
-            fade: null,
-            frozen: null,
-            radiusBlend: null,
-            lead: null,
-            inert: null,
-            saved: save(p.element, config.waapi ? [] : extra ? all : POSE_ONLY),
-            authored: g.authored,
-            radius: g.radiusSource,
-            mode: reduced,
-            run: null,
-            release: null,
-            written: new Map(),
-        }
-        p.drive = d
-        return d
-    }
-
-    /* ─────────────────────── drive (§5.10) ─────────────────────── */
-
-    /**
-     * Re-plans one descendant's residual from its presented `(B − h, v − ḣ)`
-     * toward its A (§5.10). `drawn` and `velocity` are the descendant's
-     * absolute presented state; `h` and `dh` the held node's displacement
-     * and its rate.
-     */
-    function planResidual(
-        p: Participant,
-        drawn: Box | null,
-        velocity: BoxVelocity | null,
-        h: { x: number; y: number },
-        dh: { x: number; y: number },
-        reduced: 'jump' | 'clamp' | 'none',
-        anchorParent: Participant | null = null,
-        parentVelocity: BoxVelocity | null = null,
-        parentDrawn: { readonly w: number; readonly h: number } | null = null,
-        restOrigin: number | null | undefined = undefined
-    ): void {
-        const d = p.drive
-        const g = p.geometry
-        if (!d || !g) return
-        const a = g.a
-        if (!drawn || !velocity) return
-        const before: Box = {
-            x: drawn.x - h.x,
-            y: drawn.y - h.y,
-            w: drawn.w,
-            h: drawn.h,
-        }
-        if (reduced === 'jump') {
-            // P4-C8/H13-10R: the jump policy settles a residual at its own A;
-            // it stays a rider, so h still carries it with the parent
-            d.track = null
-            d.timeline = null
-            d.target = a
-            d.kind = 'static'
-            d.elapsed = 0
-            d.origin = config.clock.now()
-            d.mode = reduced
-            return
-        }
-        const residual: BoxVelocity = {
-            x: velocity.x - dh.x,
-            y: velocity.y - dh.y,
-            w: velocity.w,
-            h: velocity.h,
-        }
-        // §4.5 l.491: a residual no frame has drawn since it was planned from
-        // rest (its time origin is still pending and its track is not a
-        // moving one; a static residual is A, at rest) re-plans from rest and
-        // keeps that origin: its analytic rate was never presented (5.A R12).
-        // An undrawn moving residual keeps its start velocity below. A retake
-        // passes the state it took before the caught landing settled
-        const pendingRest =
-            restOrigin === undefined
-                ? d.origin !== null && !(d.track?.moving ?? false)
-                    ? d.origin
-                    : null
-                : restOrigin
-        const undrawnFromRest = pendingRest !== null
-        const moving =
-            !undrawnFromRest &&
-            (Math.abs(residual.x) > 1e-6 ||
-                Math.abs(residual.y) > 1e-6 ||
-                Math.abs(residual.w) > 1e-6 ||
-                Math.abs(residual.h) > 1e-6)
-        const motion = config.motionOf(p, reduced)
-        // H13-08/P4-C10: preserve an anchored child's layoutAnchor in the
-        // residual frame; the solve then rides the parent's drawn anchor
-        const anchor = p.options.layoutAnchor
-        const pg = anchor && anchorParent ? anchorParent.geometry : null
-        let path: AnchorPath | null = null
-        if (anchor && pg) {
-            const parentResidualV = parentVelocity
-                ? {
-                      x: parentVelocity.x - dh.x,
-                      y: parentVelocity.y - dh.y,
-                      w: parentVelocity.w,
-                      h: parentVelocity.h,
-                  }
-                : ZERO_VELOCITY
-            const point = (box: Box) => ({
-                x: box.x + anchor.x * box.w,
-                y: box.y + anchor.y * box.h,
-            })
-            const from = point(before)
-            const to = point(a)
-            const parentPoint = point(pg.a)
-            // H13-08R: `before` is displaced by the held origin h, but an
-            // anchor offset is measured from the parent's drawn anchor, not
-            // its origin. A parent size change under the hold contributes
-            // (u − fx)·Δw at the anchor; without it the child jumps by that
-            // amount when the parent reflows.
-            const anchorDX = parentDrawn
-                ? (anchor.x - pg.fx) * (parentDrawn.w - pg.a.w)
-                : 0
-            const anchorDY = parentDrawn
-                ? (anchor.y - pg.fy) * (parentDrawn.h - pg.a.h)
-                : 0
-            path = {
-                u: anchor.x,
-                v: anchor.y,
-                fromX: from.x - parentPoint.x - anchorDX,
-                fromY: from.y - parentPoint.y - anchorDY,
-                toX: to.x - parentPoint.x,
-                toY: to.y - parentPoint.y,
-                velocity: moving
-                    ? {
-                          x:
-                              residual.x +
-                              anchor.x * residual.w -
-                              (parentResidualV.x +
-                                  anchor.x * parentResidualV.w),
-                          y:
-                              residual.y +
-                              anchor.y * residual.h -
-                              (parentResidualV.y +
-                                  anchor.y * parentResidualV.h),
-                      }
-                    : null,
-            }
-        }
-        const refusal: { settle: number | null } = { settle: null }
-        const track = createTrack(
-            before,
-            a,
-            moving ? residual : null,
-            g.fx,
-            g.fy,
-            p.options.layout ?? true,
-            moving ? { ...motion, delay: 0 } : motion,
-            path,
-            refusal
-        )
-        if (typeof track === 'string') {
-            // H13-30: a refused residual is not silently ignored. Keep the
-            // child riding h at its own A (a residual jump) and report the
-            // typed refusal; the hold itself continues.
-            if (track === 'spring-timeout') {
-                diagnostics.diagnose('spring-timeout', 'snap', {
-                    element: p.element,
-                    reason: 'unsupported',
-                    springSettleMs:
-                        refusal.settle === null ? null : refusal.settle * 1000,
-                })
-            } else {
-                warn(
-                    'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
-                    p.element,
-                    DEV
-                        ? 'reduced motion found no residual path that fits maxDuration; the descendant residual jumps to its layout.'
-                        : ''
-                )
-                diagnostics.diagnose('reduced-no-fit', 'snap', {
-                    element: p.element,
-                    reason: 'reduced',
-                })
-            }
-            d.track = null
-            d.timeline = null
-            d.target = a
-            d.kind = 'static'
-            d.elapsed = 0
-            d.origin = config.clock.now()
-            d.mode = reduced
-            return
-        }
-        // §4.5: a moving residual continues its drive's time (the last painted
-        // frame, or the origin of a track no frame has drawn yet); one at
-        // rest starts from rest now
-        const origin: TimeOrigin = moving
-            ? d.origin
-            : undrawnFromRest
-              ? pendingRest
-              : config.clock.now()
-        if (d.run) {
-            const old = d.run
-            old.nodes.delete(p)
-            d.run = null
-            runLedger.interrupt(old)
-        }
-        d.kind = 'track'
-        d.track = track
-        d.timeline = null
-        d.target = a
-        d.elapsed = 0
-        d.origin = origin
-        d.mode = reduced
-        d.lead = null
-        d.fade = null
-        d.radiusBlend = null
-    }
-
-    /** Every registered participant under `element` in the flat tree. */
-    function descendantsOf(element: HTMLElement): Participant[] {
-        const found: Participant[] = []
-        for (const q of participants.values()) {
-            if (q.removed || !q.element.isConnected || q.element === element)
-                continue
-            if (containsFlat(element, q.element)) found.push(q)
-        }
-        return found
-    }
-
-    /** A held element's take: validates, reads, freezes the origin channels and starts frames. */
-    function takeDrive(element: HTMLElement): LayoutDriveHandle {
-        const p = participants.get(element)
-        if (!p || p.removed) {
-            throw invalidOptions(
-                'type',
-                DEV
-                    ? 'take: the element is not registered in this layout group.'
-                    : ''
-            )
-        }
-        if (!element.isConnected) {
-            throw invalidOptions(
-                'type',
-                DEV ? 'take: the element is not connected.' : ''
-            )
-        }
-        participants.assertDocument(element)
-        if (participants.closed) {
-            throw invalidOptions(
-                'type',
-                DEV ? 'take: the layout group is disposed.' : ''
-            )
-        }
-        // P4-C1: a released/cancelled landing may be caught again, but only
-        // after every precondition and the current take geometry validate.
-        // Nothing below may mutate the old landing before the new hold is
-        // certain to be created.
-        const existingHold = p.hold
-        if (existingHold !== null) {
-            if (
-                existingHold.state !== 'released' &&
-                existingHold.state !== 'cancelled'
-            ) {
-                throw invalidOptions(
-                    'type',
-                    DEV ? 'take: the element is already held or landing.' : ''
-                )
-            }
-        }
-        if (p.drive?.kind === 'follow' || p.drive?.kind === 'held') {
-            // P4-C2: an exiting follower is inert and being removed; the
-            // internal follower hold is not a drive hold
-            warn(
-                'ANI_DEV_DRIVE_FOLLOWER_TAKE',
-                element,
-                DEV
-                    ? 'take refused an exiting crossfade follower: it is inert and being removed.'
-                    : ''
-            )
-            diagnostics.diagnose('drive-rejected', 'none', { element })
-            throw invalidOptions(
-                'type',
-                DEV
-                    ? 'take: an exiting crossfade follower is inert and cannot be taken.'
-                    : ''
-            )
-        }
-        // no held ancestor or descendant
-        for (const q of participants.values()) {
-            const other = q.hold
-            if (!other || q === p) continue
-            if (!isLiveHold(other)) continue
-            if (
-                containsFlat(q.element, element) ||
-                containsFlat(element, q.element)
-            ) {
-                throw invalidOptions(
-                    'type',
-                    DEV
-                        ? 'take: a held element cannot have a held ancestor or descendant.'
-                        : ''
-                )
-            }
-        }
-        if (layoutRuntime.mode === 'snap') {
-            diagnostics.diagnose('runtime-disabled', 'snap', {
-                element,
-                reason: 'disabled',
-            })
-            return terminalHandle()
-        }
-        if (config.waapi) {
-            throw invalidOptions(
-                'type',
-                DEV
-                    ? "the 'waapi' engine cannot take a drive hold; use engine: 'raf'."
-                    : ''
-            )
-        }
-        // H18-D: take may run before the first flush (the scene starts at rest
-        // and takes immediately). Resolve the current participant parentage
-        // so a nested held node and its riders are solved under their real
-        // parents, not as top-level nodes whose pose the browser composes
-        // again under the parent (the nested held title's double h).
-        const current = treeReader.pass()
-        current.list.forEach((q, i) => {
-            const parent = current.parents[i]!
-            q.parent = parent >= 0 ? current.list[parent]! : null
-        })
-        const doc = element.ownerDocument
-        const snappedReference = snapsReferenceBox(doc)
-        // the support check on the presented box (§4.2): one rect, one
-        // layout-size pair and one computed style, all before any write
-        const rect = viewRect(element)
-        stats.rects += 1
-        const offset = readOffsetSize(element)
-        stats.offsets += 1
-        const style = readComputedStyle(element)
-        stats.styles += 1
-        const measured = measure(
-            element,
-            ownsRadius(p.options),
-            () => animatedOwned(doc),
-            snappedReference,
-            style,
-            readTransform(style)
-        )
-        if (measured.unsupported) {
-            throw invalidOptions(
-                'type',
-                DEV
-                    ? `take: the element cannot be driven (${measured.unsupported}).`
-                    : ''
-            )
-        }
-        if (!(rect.w > 0) || !(rect.h > 0)) {
-            throw invalidOptions(
-                'type',
-                DEV ? 'take: the element is zero-sized.' : ''
-            )
-        }
-        // E = E_π · p · q: fold the participant ancestors' exact scales into
-        // this node's pose and run the §4.2 comparison once for this element
-        const engine = frameList.engineState()
-        let expectedX = 1
-        let expectedY = 1
-        for (const a of chainOf(p)) {
-            const apose = engine.poses.get(a) ?? writtenPose(a.drive)
-            const ag = a.geometry
-            if (ag) {
-                expectedX *= apose.sx * ag.inner.x.k
-                expectedY *= apose.sy * ag.inner.y.k
-                continue
-            }
-            // an undriven participant ancestor has no geometry: its computed
-            // scale is its inner map (the §4.2 check would read it too)
-            const astyle = readComputedStyle(a.element)
-            stats.styles += 1
-            const at = readTransform(astyle)
-            if (typeof at === 'string') {
-                throw invalidOptions(
-                    'type',
-                    DEV
-                        ? `take: a participant ancestor cannot be measured (${at}).`
-                        : ''
-                )
-            }
-            expectedX *= apose.sx * at.scale[0] * at.matrix.a
-            expectedY *= apose.sy * at.scale[1] * at.matrix.d
-        }
-        const pose = engine.poses.get(p) ?? writtenPose(p.drive)
-        // the computed scale holds the pose the engine wrote: q is divided out
-        const ownX = (measured.scale[0] * measured.matrix.a) / (pose.sx || 1)
-        const ownY = (measured.scale[1] * measured.matrix.d) / (pose.sy || 1)
-        if (!(ownX > 0) || !(ownY > 0)) {
-            throw invalidOptions(
-                'type',
-                DEV ? 'take: the element has a zero or negative scale.' : ''
-            )
-        }
-        const support = supportCheck(
-            [
-                {
-                    parent: -1,
-                    rect,
-                    offset,
-                    pose: {
-                        sx: expectedX * pose.sx,
-                        sy: expectedY * pose.sy,
-                    },
-                },
-            ],
-            () => ({ sx: ownX, sy: ownY }),
-            () => {
-                const exact = borderSize(style)
-                return exact
-                    ? { w: exact[0], h: exact[1] }
-                    : { w: Number.NaN, h: Number.NaN }
-            }
-        )
-        if (!support.supported[0]) {
-            throw invalidOptions(
-                'type',
-                DEV ? 'take: the element geometry is not supported.' : ''
-            )
-        }
-        const frameNodes =
-            frameList.nodes.length > 0
-                ? frameList.solveNodes(frameList.nodes)
-                : []
-        const frameSolved = frameNodes.length > 0 ? solve(frameNodes) : []
-        const frameMaps = new Map<Participant, Map2>()
-        const drawnMap = new Map<Participant, Box>()
-        frameList.nodes.forEach((node, i) => {
-            frameMaps.set(node.p, frameSolved[i]!.map)
-            drawnMap.set(node.p, frameSolved[i]!.drawn)
-        })
-        // a rest participant has no measured geometry; take measures it now,
-        // through the same resolveGeometry the flush uses, so its A and
-        // frame maps are exact without adding a read to any frame
-        let parentFull: Map2 = IDENTITY_MAP
-        let parentRest: Map2 = IDENTITY_MAP
-        if (p.parent) {
-            const parent = p.parent
-            parentFull =
-                frameList.nodes.findIndex((node) => node.p === parent) >= 0
-                    ? (frameMaps.get(parent) ?? IDENTITY_MAP)
-                    : (parent.geometry?.rest ?? IDENTITY_MAP)
-            parentRest = parent.geometry?.rest ?? IDENTITY_MAP
-        }
-        const dpr = doc.defaultView?.devicePixelRatio ?? 1
-        // P4-C9: take reads, not the stale last-flush geometry. A driven
-        // node's rect is under its last written pose; divide parent and pose
-        // out before resolving the CSS box. A rest node's rect is its box.
-        const read = unposedRead(p, rect, measured, parentFull, dpr)
-        const g = resolveGeometry(
-            p,
-            read.rect,
-            read.measured,
-            parentFull,
-            parentRest,
-            dpr
-        ).geometry
-
-        // Everything validated: now the old landing may be settled. Its
-        // presented state is captured first so the new hold starts exactly
-        // where the finger caught it.
-        let retake: RetakeState | null = null
-        if (existingHold !== null) {
-            const drawn0 = new Map<Participant, Box>()
-            const rate0 = new Map<Participant, BoxVelocity>()
-            const tracked0 = new Set<Participant>()
-            const restOrigins0 = new Map<Participant, number>()
-            const rates0 =
-                frameNodes.length > 0 ? drawnRates(frameNodes).velocities : []
-            frameList.nodes.forEach((node, i) => {
-                drawn0.set(node.p, frameSolved[i]!.drawn)
-                rate0.set(node.p, rates0[i]!)
-                if (
-                    node.p !== p &&
-                    node.p.drive?.kind === 'track' &&
-                    runs(node.p.drive)
-                ) {
-                    tracked0.add(node.p)
-                    const o = node.p.drive.origin
-                    if (o !== null && !(node.p.drive.track?.moving ?? false))
-                        restOrigins0.set(node.p, o)
-                }
-            })
-            const pRate = rate0.get(p) ?? ZERO_VELOCITY
-            retake = {
-                takeX: rect.x + g.fx * rect.w,
-                takeY: rect.y + g.fy * rect.h,
-                velocity: originVelocity(pRate, g.fx, g.fy),
-                size: existingHold.size.clone(),
-                painted: existingHold.painted,
-                drawn: drawn0,
-                rates: rate0,
-                tracked: tracked0,
-                restOrigins: restOrigins0,
-            }
-            // §5.10: a landing caught by a new take ends 'interrupted'
-            existingHold.outcome.settle('interrupted')
-            markInvalidated(existingHold)
-            existingHold.releaseTrack = null
-            settling.invalidateHold(p)
-            if (p.drive) settling.settle(p)
-            frameList.prune()
-            if (!runLedger.deferring) {
-                // a fault in these restores aborts the boundary cleanly and
-                // leaves no new hold behind
-                const ok = transaction.frameBoundary(
-                    () => {
-                        writes.commit()
-                        return true
-                    },
-                    false,
-                    null
-                )
-                if (!ok) return terminalHandle()
-            }
-            p.geometry = null
-        }
-        // the take read is the node's A from now on, in its frame node too: a
-        // node already in the frame (a rider, a running track) would keep the
-        // geometry of the flush that planned it, and its landing would aim at
-        // an A the release does not use (§5.10)
-        heldReads.adoptHeldGeometry(p, g)
-        // the baseline the first held read measures camera motion against:
-        // the last solve's analytic drawn box, unless none is current (the
-        // node is not in the frame, or a key restore since the last frame
-        // changed it or an ancestor): then the take's own read (5.A R6)
-        const restored = frameList.isKeyRestored([p, ...chainOf(p)])
-        const analytic = (restored ? undefined : drawnMap.get(p)) ?? rect
-        const takeX = retake ? retake.takeX : rect.x + g.fx * rect.w
-        const takeY = retake ? retake.takeY : rect.y + g.fy * rect.h
-        const drawnVelocity = engine.rates.get(p) ?? ZERO_VELOCITY
-        // A trackless child under an animating participant ancestor is
-        // counter-projected to its own A, so its own drawn rate is zero. The
-        // handle must still carry the ancestor's drawn origin velocity
-        // (P4-C10): the finger catches that motion.
-        const ownTrack =
-            p.drive?.kind === 'track' &&
-            p.drive.track !== null &&
-            p.drive.timeline === null &&
-            !trackEnded(p.drive.track, p.drive.elapsed)
-        let ancestorVX = 0
-        let ancestorVY = 0
-        if (!retake && !ownTrack && p.drive?.timeline === null) {
-            const chain = chainOf(p)
-            for (let i = chain.length - 1; i >= 0; i--) {
-                const ancestor = chain[i]!
-                const rate = engine.rates.get(ancestor)
-                if (!rate) continue
-                const v = originVelocity(
-                    rate,
-                    ancestor.geometry?.fx ?? 0.5,
-                    ancestor.geometry?.fy ?? 0.5
-                )
-                if (Math.hypot(v.x, v.y) > 1e-6) {
-                    ancestorVX = v.x
-                    ancestorVY = v.y
-                    break
-                }
-            }
-        }
-        const own = originVelocity(drawnVelocity, g.fx, g.fy)
-        const velocity: LayoutDriveVector = retake
-            ? retake.velocity
-            : { x: own.x + ancestorVX, y: own.y + ancestorVY }
-        // a running track is the size continuation. A kept pose timeline has
-        // no single size track: its size continues from the presented size
-        // and the timeline's size rate (continuous at the take, 5.A R7)
-        const running =
-            p.drive?.kind === 'track' &&
-            p.drive.track !== null &&
-            p.drive.timeline === null &&
-            !trackEnded(p.drive.track, p.drive.elapsed)
-        const kept =
-            p.drive?.kind === 'track' &&
-            p.drive.timeline !== null &&
-            !timelineEnded(p.drive.timeline)
-        const sizeTrack = running ? p.drive!.track : null
-        const size =
-            retake?.size ??
-            new HeldSize({
-                track: sizeTrack,
-                elapsed: p.drive?.elapsed ?? 0,
-                origin: p.drive ? p.drive.origin : config.clock.now(),
-                ...(sizeTrack
-                    ? trackSize(sizeTrack, p.drive!.elapsed)
-                    : {
-                          w: rect.w,
-                          h: rect.h,
-                          vw: kept ? drawnVelocity.w : 0,
-                          vh: kept ? drawnVelocity.h : 0,
-                      }),
-                targetW: g.a.w,
-                targetH: g.a.h,
-            })
-        size.retarget(g.a.w, g.a.h)
-        // §5.10: the size channels keep a track aimed at the take read's A; a
-        // continuation that ends elsewhere (5.A R1) or a kept timeline's size
-        // (R7) continues toward it, ending when its motion would have ended
-        if ((size.track !== null || kept) && !size.near(g.a.w, g.a.h)) {
-            aimHeldSize(
-                p,
-                size,
-                g.a,
-                g.fx,
-                g.fy,
-                size.origin,
-                config.reducedMode,
-                size.track
-                    ? trackEndTime(size.track) - size.elapsed
-                    : kept
-                      ? timelineRemaining(p.drive!.timeline!)
-                      : null
-            )
-        }
-        if (!p.drive) {
-            ensureDrive(
-                p,
-                'static',
-                g,
-                [],
-                config.reducedMode,
-                knownTransformAnchoring(doc) === true && !config.waapi
-            )
-        }
-        const [holdLayoutLeft, holdLayoutTop] =
-            heldReads.readLayoutOffset(element)
-        const hold: DriveHold = {
-            handle: undefined as unknown as LayoutDriveHandle,
-            owner: p,
-            state: 'held',
-            outcome: new DriveOutcome(),
-            hx: takeX,
-            hy: takeY,
-            takeX,
-            takeY,
-            velocity,
-            shiftX: retake ? 0 : rect.x - analytic.x,
-            shiftY: retake ? 0 : rect.y - analytic.y,
-            lastDrawn: { ...(retake ? rect : analytic) },
-            paintedBox: { ...(retake ? rect : analytic) },
-            layoutLeft: holdLayoutLeft,
-            layoutTop: holdLayoutTop,
-            size,
-            releaseTrack: null,
-            releaseElapsed: 0,
-            releaseOrigin: null,
-            releaseDrawn: false,
-            keyRebase: false,
-            // a node presented moving was drawn so by its last painted frame
-            painted:
-                (retake?.painted ?? false) ||
-                Math.hypot(velocity.x, velocity.y) > 1e-9,
-            releaseTarget: null,
-            releaseMode: config.reducedMode,
-            lastHX: 0,
-            lastHY: 0,
-            rides: new Set(),
-            invalidReason: null,
-            override: null,
-        }
-        const handle = makeHandle(hold)
-        hold.handle = handle
-        p.hold = hold
-        frameList.hold(p)
-        heldReads.ensureFrameFor(p)
-        // descendants ride one common displacement from the take (§5.10)
-        const h = {
-            x: takeX - (g.a.x + g.fx * g.a.w),
-            y: takeY - (g.a.y + g.fy * g.a.h),
-        }
-        const anchorDrawnOf = (
-            parent: Participant | null
-        ): { w: number; h: number } | null => {
-            if (!parent) return null
-            if (parent === p) {
-                return retake ? (retake.drawn.get(p) ?? rect) : rect
-            }
-            const b = retake ? retake.drawn.get(parent) : drawnMap.get(parent)
-            if (b) return b
-            if (parent.hold) {
-                return { w: parent.hold.size.w, h: parent.hold.size.h }
-            }
-            return parent.geometry?.a ?? null
-        }
-        for (const q of descendantsOf(element)) {
-            const qg = measureGeometry(stats, q, frameMaps)
-            if (!qg) continue
-            if (!q.drive) {
-                ensureDrive(
-                    q,
-                    'static',
-                    qg,
-                    [],
-                    config.reducedMode,
-                    knownTransformAnchoring(doc) === true && !config.waapi
-                )
-            }
-            q.ride = hold
-            hold.rides.add(q)
-            heldReads.ensureFrameFor(q)
-            if (retake) {
-                const b = retake.drawn.get(q) ?? null
-                const v = retake.rates.get(q) ?? null
-                if (retake.tracked.has(q) && b && v) {
-                    planResidual(
-                        q,
-                        b,
-                        v,
-                        h,
-                        velocity,
-                        config.reducedMode,
-                        q.parent,
-                        q.parent
-                            ? (retake.rates.get(q.parent) ?? ZERO_VELOCITY)
-                            : null,
-                        anchorDrawnOf(q.parent),
-                        retake.restOrigins.get(q) ?? null
-                    )
-                }
-            } else if (q.drive?.kind === 'track' && runs(q.drive)) {
-                const b = drawnMap.get(q) ?? qg.a
-                const v = engine.rates.get(q) ?? ZERO_VELOCITY
-                planResidual(
-                    q,
-                    b,
-                    v,
-                    h,
-                    velocity,
-                    config.reducedMode,
-                    q.parent,
-                    q.parent
-                        ? (engine.rates.get(q.parent) ?? ZERO_VELOCITY)
-                        : null,
-                    anchorDrawnOf(q.parent)
-                )
-            }
-        }
-        hold.lastHX = h.x
-        hold.lastHY = h.y
-        realizer.start()
-        // H13-05R2: the old landing's restores were committed in this task;
-        // write the new hold's t = 0 pose before returning, so a synchronous
-        // read after take is the drawn box B, not the restored layout A
-        if (retake !== null && !runLedger.deferring) {
-            transaction.frameBoundary(
-                () => {
-                    frameStepper.step(null)
-                    writes.commit()
-                    return true
-                },
-                false,
-                null
-            )
-        }
-        return handle
-    }
-
-    /** The handle object shared by the live hold and the terminal snap result. */
-    function makeHandle(hold: DriveHold): LayoutDriveHandle {
-        return {
-            get state() {
-                return hold.state
-            },
-            velocity: hold.velocity,
-            move(offset) {
-                if (hold.state !== 'held') {
-                    warn(
-                        'ANI_DEV_DRIVE_TERMINAL_MOVE',
-                        hold,
-                        DEV
-                            ? 'move() on a terminal drive handle is a no-op.'
-                            : ''
-                    )
-                    return
-                }
-                validateVector(offset, 'move offset')
-                hold.hx = hold.takeX + offset.x
-                hold.hy = hold.takeY + offset.y
-            },
-            release(velocity = { x: 0, y: 0 }) {
-                if (hold.state === 'held') {
-                    validateVector(velocity, 'release velocity')
-                    warnReleaseOrder(hold)
-                    releaseHold(hold, velocity, 'released')
-                }
-                return hold.outcome.completion()
-            },
-            cancel() {
-                if (hold.state === 'held') {
-                    warnReleaseOrder(hold)
-                    releaseHold(hold, { x: 0, y: 0 }, 'cancelled')
-                }
-                return hold.outcome.completion()
-            },
-        }
-    }
-
-    /**
-     * §5.10 "Commit before release": a release while the capture is open and
-     * not yet flushed starts toward the old A, and the flush then retargets
-     * it. Development builds say so once per handle.
-     */
-    function warnReleaseOrder(hold: DriveHold): void {
-        if (!DEV || captureController.current === null) return
-        warn(
-            'ANI_DEV_DRIVE_RELEASE_ORDER',
-            hold,
-            DEV
-                ? 'release() or cancel() ran while a capture was open and not flushed: the landing starts toward the old layout and the flush retargets it. Commit first (group.update(commit), or let the framework flush), then release.'
-                : ''
-        )
-    }
-
-    function terminalHandle(): LayoutDriveHandle {
-        const outcome = DriveOutcome.ended('invalidated')
-        const handle: LayoutDriveHandle = {
-            state: 'invalidated',
-            velocity: { x: 0, y: 0 },
-            move() {
-                warn(
-                    'ANI_DEV_DRIVE_TERMINAL_MOVE',
-                    handle,
-                    DEV
-                        ? 'move() on an invalidated drive handle is a no-op.'
-                        : ''
-                )
-            },
-            release() {
-                return outcome.completion()
-            },
-            cancel() {
-                return outcome.completion()
-            },
-        }
-        return handle
-    }
-
-    function validateVector(
-        value: LayoutDriveVector | undefined,
-        label: string
-    ): void {
-        if (typeof value !== 'object' || value === null) {
-            throw invalidOptions(
-                'type',
-                DEV ? `${label} must be a finite { x, y } vector.` : ''
-            )
-        }
-        if (
-            typeof value.x !== 'number' ||
-            typeof value.y !== 'number' ||
-            !Number.isFinite(value.x) ||
-            !Number.isFinite(value.y)
-        ) {
-            throw invalidNumber(
-                DEV ? `${label} must be a finite { x, y } vector.` : '',
-                value.x,
-                value.y
-            )
-        }
-    }
-
-    /**
-     * Release or cancel (§5.10): the held origin starts its own track toward
-     * the current A with the supplied velocity exactly once; the release
-     * velocity never enters a descendant's residual. `'jump'` lands at A with
-     * no motion.
-     */
-    /**
-     * §5.10 "size channels keep their track": a held node's size continuation
-     * is a track aimed at its size target. One that ends elsewhere (a contract
-     * miss moved A under a running track), or a size a kept pose timeline
-     * draws with no single size track, continues from the current size and
-     * rate toward `target`, ending when the motion it continues would have
-     * ended (`remaining` seconds, when known). No read. An aimed continuation
-     * is left alone; a constant size starts from rest under the full motion.
-     */
-    function aimHeldSize(
-        p: Participant,
-        size: HeldSize,
-        target: Box,
-        fx: number,
-        fy: number,
-        origin: TimeOrigin,
-        reduced: 'jump' | 'clamp' | 'none',
-        remaining: number | null
-    ): void {
-        if (size.aimedAt(target.w, target.h)) return
-        const moving = Math.abs(size.vw) > 1e-9 || Math.abs(size.vh) > 1e-9
-        const resolved = config.motionOf(p, reduced)
-        const motion =
-            resolved.kind === 'timing' &&
-            remaining !== null &&
-            remaining > ONE_FRAME_S
-                ? { ...resolved, duration: remaining }
-                : resolved
-        const track = createTrack(
-            { x: target.x, y: target.y, w: size.w, h: size.h },
-            target,
-            moving ? { x: 0, y: 0, w: size.vw, h: size.vh } : null,
-            fx,
-            fy,
-            true,
-            motion,
-            null
-        )
-        if (typeof track !== 'string') {
-            size.continueAlong(track, origin, target.w, target.h)
-        } else if (size.track) {
-            // a refused continuation must not keep a stale end: land the size
-            size.settleAt(target.w, target.h)
-        }
-    }
-
-    function releaseHold(
-        hold: DriveHold,
-        velocity: LayoutDriveVector,
-        state: 'released' | 'cancelled'
-    ): void {
-        const p = hold.owner
-        const d = p.drive
-        let g = p.geometry
-        if (!d || !g) {
-            markInvalidated(hold)
-            hold.releaseTrack = null
-            return
-        }
-        // one last read before the release: the current screen shift, the
-        // current A and a final support check (outside a frame, so no write
-        // precedes it)
-        let presented: Box | null = null
-        const was = { fx: g.fx, fy: g.fy }
-        if (p.element.isConnected) {
-            const rect = viewRect(p.element)
-            stats.rects += 1
-            presented = rect
-            const last = hold.lastDrawn
-            // the element's own re-layout (its integer offset, its size) is
-            // not camera motion, so the offsets are read when the rect moved
-            let dx = 0
-            let dy = 0
-            if (
-                last !== null &&
-                (Math.abs(rect.x - last.x) > 0.01 ||
-                    Math.abs(rect.y - last.y) > 0.01 ||
-                    Math.abs(rect.w - last.w) > 0.01 ||
-                    Math.abs(rect.h - last.h) > 0.01)
-            ) {
-                const [layoutLeft, layoutTop] = heldReads.readLayoutOffset(
-                    p.element
-                )
-                dx = layoutLeft - hold.layoutLeft
-                dy = layoutTop - hold.layoutTop
-                hold.layoutLeft = layoutLeft
-                hold.layoutTop = layoutTop
-            }
-            const sizeMoved = last !== null && !hold.size.near(rect.w, rect.h)
-            // a re-layout that moves the box at its size (as the held read
-            // takes it): the release lands at the new A. Under an open
-            // capture that re-layout is the commit's, which the flush adopts
-            // and retargets the landing to (§5.10 "Commit before release")
-            const layoutMoved =
-                captureController.current === null && (dx !== 0 || dy !== 0)
-            const layoutDelta = Math.max(
-                Math.abs(rect.w - g.a.w),
-                Math.abs(rect.h - g.a.h)
-            )
-            if (
-                sizeMoved ||
-                layoutMoved ||
-                (!hold.size.track && layoutDelta > 0.01)
-            ) {
-                const measured = heldReads.heldRectSupported(p, rect)
-                if (measured === null) {
-                    markInvalidated(hold)
-                    hold.invalidReason = 'unsupported'
-                    hold.releaseTrack = null
-                    warn(
-                        'ANI_DEV_DRIVE_HOLD_UNSUPPORTED',
-                        p.element,
-                        DEV
-                            ? 'a held element cannot be drawn exactly any more; the hold ends and the element snaps to its layout.'
-                            : ''
-                    )
-                    diagnostics.diagnose('unsupported-geometry', 'snap', {
-                        element: p.element,
-                        reason: 'unsupported',
-                    })
-                    frameStepper.finishHold(hold, 'invalidated')
-                    return
-                }
-                // H13-02R: release/landing target from the take read
-                g = heldReads.adoptPresented(p, hold, rect, measured)
-            }
-            if (last) {
-                // camera motion since the last write
-                const shift = heldReads.heldCameraShift(
-                    p,
-                    rect,
-                    last,
-                    dx,
-                    dy,
-                    was,
-                    g
-                )
-                hold.shiftX = shift.x
-                hold.shiftY = shift.y
-            }
-        }
-        hold.state = state
-        const reduced = config.reducedMode
-        const target = g.a
-        // §4.5: a hold a frame has drawn continues that frame's time; one no
-        // frame has drawn starts from rest at this instant. Its size
-        // continuation starts in step with it.
-        const origin: TimeOrigin = hold.painted ? null : config.clock.now()
-        // H18-E, §4.5: the release starts at the presented origin of the last
-        // painted frame, moved by the camera since, not at the last finger
-        // target H and not at a pose written since without a frame (a flush,
-        // a resize in place in this task): neither was ever on screen. `H` is
-        // only the fallback when the element could not be read.
-        const painted = presented ? hold.paintedBox : null
-        const originX = painted
-            ? painted.x + g.fx * painted.w + hold.shiftX
-            : hold.hx - hold.shiftX
-        const originY = painted
-            ? painted.y + g.fy * painted.h + hold.shiftY
-            : hold.hy - hold.shiftY
-        if (reduced === 'jump') {
-            // jump: land at A with no motion; the size snaps too
-            hold.size.settleAt(target.w, target.h)
-            hold.releaseTrack = null
-            hold.releaseTarget = target
-            frameStepper.finishHold(hold, 'ended')
-            return
-        }
-        // the size continuation is independent of the release origin: plan it
-        // now if the presented size differs from A beyond the hold tolerance,
-        // or re-aim one that ends elsewhere (5.A R1), so the landing settles
-        if (hold.size.near(target.w, target.h)) {
-            hold.size.settleAt(target.w, target.h)
-        } else {
-            const continued = hold.size.track
-            aimHeldSize(
-                p,
-                hold.size,
-                target,
-                g.fx,
-                g.fy,
-                origin,
-                reduced,
-                continued ? trackEndTime(continued) - hold.size.elapsed : null
-            )
-        }
-        const size = { w: hold.size.w, h: hold.size.h }
-        const before: Box = {
-            x: originX - g.fx * size.w,
-            y: originY - g.fy * size.h,
-            w: size.w,
-            h: size.h,
-        }
-        const distance = Math.max(
-            Math.abs(before.x + g.fx * before.w - (target.x + g.fx * target.w)),
-            Math.abs(before.y + g.fy * before.h - (target.y + g.fy * target.h))
-        )
-        const sizeDistance = Math.max(
-            Math.abs(before.w - target.w),
-            Math.abs(before.h - target.h)
-        )
-        const speed = Math.hypot(velocity.x, velocity.y)
-        if (
-            speed < 1e-9 &&
-            distance <= HOLD_ORIGIN_TOL &&
-            sizeDistance <= HOLD_SIZE_TOL &&
-            !hasLiveResiduals(hold)
-        ) {
-            hold.releaseTrack = null
-            hold.releaseTarget = target
-            frameStepper.finishHold(hold, 'ended')
-            return
-        }
-        const moving =
-            speed > 1e-9 ||
-            Math.abs(hold.size.vw) > 1e-6 ||
-            Math.abs(hold.size.vh) > 1e-6
-        const motion = config.motionOf(p, reduced)
-        const refusal: { settle: number | null } = { settle: null }
-        const track = createTrack(
-            before,
-            target,
-            {
-                x: velocity.x,
-                y: velocity.y,
-                w: 0,
-                h: 0,
-            },
-            g.fx,
-            g.fy,
-            true,
-            moving ? { ...motion, delay: 0 } : motion,
-            null,
-            refusal
-        )
-        if (typeof track === 'string') {
-            // P4-C8: a reduced no-fit is a released jump, not invalidation;
-            // a spring refusal is a typed snap
-            if (track === 'spring-timeout') {
-                diagnostics.diagnose('spring-timeout', 'snap', {
-                    element: p.element,
-                    reason: 'unsupported',
-                    springSettleMs:
-                        refusal.settle === null ? null : refusal.settle * 1000,
-                })
-            } else {
-                warn(
-                    'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
-                    p.element,
-                    DEV
-                        ? 'reduced motion found no release path that fits maxDuration; the element lands at its layout.'
-                        : ''
-                )
-                diagnostics.diagnose('reduced-no-fit', 'snap', {
-                    element: p.element,
-                    reason: 'reduced',
-                })
-            }
-            hold.releaseTrack = null
-            hold.releaseTarget = target
-            hold.size.settleAt(target.w, target.h)
-            frameStepper.finishHold(hold, 'ended')
-            return
-        }
-        hold.releaseTrack = track
-        hold.releaseElapsed = 0
-        hold.releaseOrigin = origin
-        hold.releaseDrawn = false
-        hold.releaseTarget = target
-        hold.releaseMode = reduced
-        d.kind = 'track'
-        d.track = track
-        d.timeline = null
-        d.target = target
-        d.elapsed = 0
-        d.origin = origin
-        d.mode = reduced
-        if (
-            trackEnded(track, 0) &&
-            !runLedger.deferring &&
-            !config.clock.inFrame
-        ) {
-            // An explicit jump needs no clock time. Re-solve the scene so
-            // live ancestors and descendant residuals keep their projection;
-            // finishing the entire hold here would incorrectly erase them.
-            runLedger.defer()
-            try {
-                const running = transaction.frameBoundary(
-                    () => {
-                        const active = frameStepper.step(null)
-                        writes.commit()
-                        return active
-                    },
-                    false,
-                    null
-                )
-                if (running) realizer.start()
-                else realizer.stop()
-            } finally {
-                if (runLedger.undefer()) runLedger.flushDeferred()
-            }
-        } else {
-            realizer.start()
-        }
-    }
 
     /* ───────────────────────── WAAPI (§10) ───────────────────────── */
 
@@ -2813,7 +1562,7 @@ export function createLayoutGroup(
                 const held = isLiveHold(list[i]!.hold)
                 if (!held) continue
                 holdMoverIndices.add(i)
-                for (const q of descendantsOf(list[i]!.element)) {
+                for (const q of descendantsOf(list[i]!.element, participants)) {
                     const qi = index.get(q)
                     if (qi !== undefined) holdMoverIndices.add(qi)
                 }
@@ -3177,7 +1926,7 @@ export function createLayoutGroup(
             g: Geometry,
             properties: readonly string[]
         ): Drive =>
-            ensureDrive(
+            driveStarter.ensure(
                 p,
                 kind,
                 g,
@@ -3742,7 +2491,7 @@ export function createLayoutGroup(
                 }
                 if (!g) continue
                 if (!p.drive) {
-                    ensureDrive(
+                    driveStarter.ensure(
                         p,
                         'static',
                         g,
@@ -3829,7 +2578,7 @@ export function createLayoutGroup(
                     nodes[i]!.optionsChanged ||
                     reduced === 'jump'
                 ) {
-                    planResidual(
+                    residualPlanner.plan(
                         p,
                         b,
                         v,
@@ -4752,7 +3501,51 @@ export function createLayoutGroup(
         nextLayoutRunId,
     })
 
+    const driveRelease = new DriveRelease({
+        transaction,
+        stepper: frameStepper,
+        heldReads,
+        capture: captureController,
+        runs: runLedger,
+        diagnostics,
+        config,
+        stats,
+        writes,
+        realizer,
+        warn,
+    })
+
+    const handleOps = {
+        get captureOpen() {
+            return captureController.current !== null
+        },
+        release: driveRelease.release.bind(driveRelease),
+    }
+
+    const driveTake = new DriveTake({
+        participants,
+        tree: treeReader,
+        frame: frameList,
+        heldReads,
+        settling,
+        runs: runLedger,
+        writes,
+        diagnostics,
+        config,
+        stats,
+        transaction,
+        stepper: frameStepper,
+        realizer,
+        starter: driveStarter,
+        residual: residualPlanner,
+        handleOps,
+        warn,
+    })
+
     // Keep the root entry-point anchors (R14 / S-14).
+    function takeDrive(element: HTMLElement): LayoutDriveHandle {
+        return driveTake.take(element)
+    }
     const takeCapture = (adopt: boolean): void => captureController.take(adopt)
     const captureAdded = (element: HTMLElement): void =>
         captureController.added(element)

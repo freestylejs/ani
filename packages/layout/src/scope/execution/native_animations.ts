@@ -28,7 +28,9 @@ export class NativeAnimations {
         this.#animations.set(p, { animation, track })
     }
 
-    get(p: Participant) {
+    get(
+        p: Participant
+    ): { readonly animation: Animation; readonly track: Track } | undefined {
         return this.#animations.get(p)
     }
 
