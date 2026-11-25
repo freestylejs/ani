@@ -285,6 +285,34 @@ describe('sampleTimelines (A4)', () => {
         })
     })
 
+    it('does not resample a running pose timeline under a participant ancestor', () => {
+        const f = fixture()
+        f.decision.actions[2] = NONE
+        const timeline: Timeline = {
+            ...priorTimeline(),
+            ghost: {
+                nodes: [f.solved[1]!],
+                timelines: [null],
+                elapsed: [0.25],
+                origins: [31],
+                solved: null,
+            },
+            deps: [0],
+        }
+        const d = f.list[1]!.drive!
+        d.track = null
+        d.timeline = timeline
+        expect(f.sample().size).toBe(0)
+        expect(f.frame.solveNodes).not.toHaveBeenCalled()
+        expect(d.timeline).toBe(timeline)
+
+        f.decision.actions[2] = KEEP
+        expect([...f.sample().keys()]).toEqual([2])
+        expect(f.frame.solveNodes).toHaveBeenCalledExactlyOnceWith(
+            f.entry.drawnFrame
+        )
+    })
+
     it('uses a missing reexpression as no measured translation, and excludes a measured translation beside a wanted track', () => {
         const f = fixture()
         f.read.reexpress[1] = { path: 'translate', exact: true, dx: 2, dy: 3 }

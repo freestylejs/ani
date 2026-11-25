@@ -32,6 +32,7 @@ import {
     ZERO_VELOCITY,
 } from '../../solve'
 import { createRectModel } from '../rect_model'
+import { geometry as makeGeometry } from './fixtures'
 
 afterEach(() => {
     vi.restoreAllMocks()
@@ -70,21 +71,13 @@ const track: Track = {
 }
 
 function geometry(a: Box): Geometry {
-    return {
+    return makeGeometry({
         a,
         box: a,
         ox: a.x + a.w / 2,
         oy: a.y + a.h / 2,
-        fx: 0.5,
-        fy: 0.5,
-        inner: IDENTITY_MAP,
-        rest: IDENTITY_MAP,
         authored,
-        matrix: IDENTITY_MATRIX,
-        radius: null,
-        radiusSource: null,
-        unsupported: null,
-    }
+    })
 }
 
 function drive(): Drive {

@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as dom from '../../dom'
-import { IDENTITY_MAP } from '../../geometry'
 import type { LayoutOptions } from '../../motion'
-import { IDENTITY_MATRIX } from '../../scope/constants'
 import { DriveStarter } from '../../scope/drive/drive_starter'
 import type { Drive, Geometry, Participant } from '../../scope/model'
+import {
+    drive as makeDrive,
+    geometry as makeGeometry,
+    participant as makeParticipant,
+} from './fixtures'
 
 const poseKeys = ['translate', 'scale']
 const cornerKeys = [
@@ -23,21 +26,15 @@ const radiusSource = Array.from({ length: 8 }, (_, i) => ({
 const oldRadius = [{ px: 7, pct: 0 }]
 
 function geometry(radius: boolean): Geometry {
-    return {
+    return makeGeometry({
         a: box,
         box,
         ox: 40,
         oy: 30,
-        inner: IDENTITY_MAP,
-        rest: IDENTITY_MAP,
-        fx: 0.5,
-        fy: 0.5,
         authored,
         radius: radius ? [1, 2, 3, 4, 5, 6, 7, 8] : null,
         radiusSource: radius ? radiusSource : null,
-        matrix: IDENTITY_MATRIX,
-        unsupported: null,
-    }
+    })
 }
 
 function participant(
@@ -45,53 +42,21 @@ function participant(
     options: LayoutOptions,
     g: Geometry
 ): Participant {
-    return {
-        element,
-        options,
-        order: 0,
-        changed: false,
-        keyChanged: false,
-        dependency: null,
-        lastBox: null,
-        drive: null,
-        hold: null,
-        ride: null,
-        geometry: g,
-        parent: null,
-        removed: false,
-        motion: null,
-        roots: [],
-        treePass: 0,
-        treeDepth: 0,
-        treeParent: null,
-        treeFlat: null,
-        frameIndex: -1,
-        frameNode: null,
-        planNode: null,
-    }
+    return makeParticipant(element, 0, { options, geometry: g })
 }
 
 function existingDrive(): Drive {
-    return {
-        kind: 'follow',
-        track: null,
-        timeline: null,
+    return makeDrive('follow', {
         target: box,
         elapsed: 2,
         origin: 17,
-        fade: null,
         frozen: { box, velocity: { x: 1, y: 2, w: 3, h: 4 } },
-        radiusBlend: null,
-        lead: null,
-        inert: null,
         saved: new Map([['translate', ['12px', 'important']]]),
         authored: { tx: 9, ty: 8, sx: 1, sy: 1 },
         radius: oldRadius,
         mode: 'clamp',
-        run: null,
-        release: null,
         written: new Map([['translate', '4px']]),
-    }
+    })
 }
 
 function savedEntry(property: string): readonly [string, string] {

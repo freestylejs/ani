@@ -3,10 +3,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as dom from '../../dom'
 import * as feature from '../../feature'
-import { type Box, IDENTITY_MAP } from '../../geometry'
+import type { Box } from '../../geometry'
 import { resolveMotion } from '../../motion'
 import * as planner from '../../plan'
-import { IDENTITY_MATRIX } from '../../scope/constants'
 import type { FlushEntry, FlushReadState } from '../../scope/flush/pass'
 import { FlushReads } from '../../scope/flush/reads'
 import type {
@@ -23,6 +22,11 @@ import { ReadScratch } from '../../scope/read/scratch'
 import * as support from '../../scope/read/support'
 import { type BoxVelocity, createTrack } from '../../solve'
 import { createRectModel } from '../rect_model'
+import {
+    drive as makeDrive,
+    geometry as makeGeometry,
+    participant as makeParticipant,
+} from './fixtures'
 
 type Ports = ConstructorParameters<typeof FlushReads>[0]
 
@@ -41,48 +45,11 @@ function participant(order: number): Participant {
     const element = document.createElement('div')
     element.style.transformOrigin = '20px 20px'
     document.body.append(element)
-    return {
-        element,
-        options: {},
-        order,
-        changed: false,
-        keyChanged: false,
-        dependency: null,
-        lastBox: null,
-        drive: null,
-        hold: null,
-        ride: null,
-        geometry: null,
-        parent: null,
-        removed: false,
-        motion: null,
-        roots: [],
-        treePass: 0,
-        treeDepth: 0,
-        treeParent: null,
-        treeFlat: null,
-        frameIndex: -1,
-        frameNode: null,
-        planNode: null,
-    }
+    return makeParticipant(element, order)
 }
 
 function geometry(): Geometry {
-    return {
-        a: box(0),
-        box: box(0),
-        ox: 20,
-        oy: 20,
-        inner: IDENTITY_MAP,
-        rest: IDENTITY_MAP,
-        fx: 0.5,
-        fy: 0.5,
-        authored: { tx: 0, ty: 0, sx: 1, sy: 1 },
-        radius: null,
-        radiusSource: null,
-        matrix: IDENTITY_MATRIX,
-        unsupported: null,
-    }
+    return makeGeometry({ a: box(0), box: box(0), oy: 20 })
 }
 
 function running(p: Participant): FrameNode {
@@ -100,26 +67,12 @@ function running(p: Participant): FrameNode {
     if (typeof track === 'string') throw new Error(track)
     p.geometry = g
     p.lastBox = g.a
-    p.drive = {
-        kind: 'track',
+    p.drive = makeDrive('track', {
         track,
         target: box(10),
-        timeline: null,
         elapsed: 0.1,
-        origin: null,
-        fade: null,
-        frozen: null,
-        radiusBlend: null,
-        lead: null,
-        saved: new Map(),
         authored: g.authored,
-        radius: null,
-        mode: 'none',
-        run: null,
-        release: null,
-        written: new Map(),
-        inert: null,
-    }
+    })
     return {
         p,
         parent: -1,

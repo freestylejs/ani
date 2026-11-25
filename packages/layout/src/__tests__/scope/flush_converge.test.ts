@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flatTree } from '../../dom'
-import { type Box, IDENTITY_MAP } from '../../geometry'
+import type { Box } from '../../geometry'
 import * as planner from '../../plan'
-import { IDENTITY_MATRIX, IDENTITY_POSE } from '../../scope/constants'
+import { IDENTITY_POSE } from '../../scope/constants'
 import type { FlushEntry } from '../../scope/flush/pass'
 import { converge } from '../../scope/flush/read/converge'
 import type { Geometry, Participant } from '../../scope/model'
 import { ReadScratch } from '../../scope/read/scratch'
 import { INSTANT_LAW, type Track } from '../../solve'
+import { geometry as makeGeometry } from './fixtures'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -39,21 +40,16 @@ function geometry(
     fy = 0.5,
     unsupported: string | null = null
 ): Geometry {
-    return {
+    return makeGeometry({
         a: box(),
         box: box(),
         ox: 50,
         oy: 40,
         fx,
         fy,
-        inner: IDENTITY_MAP,
-        rest: IDENTITY_MAP,
         authored: IDENTITY_POSE,
-        matrix: IDENTITY_MATRIX,
-        radius: null,
-        radiusSource: null,
         unsupported,
-    }
+    })
 }
 
 function result(actions: readonly planner.Action[]): planner.Plan {

@@ -21,9 +21,11 @@ const PURE = [
     'scope/constants',
     'scope/options',
     'scope/track_math',
+    'scope/report',
+    'scope/flush/read/planned',
 ] as const
 
-const TYPES_ONLY = ['scope/model'] as const
+const TYPES_ONLY = ['scope/model', 'scope/flush/pass'] as const
 let moduleUnderTest = ''
 
 /**

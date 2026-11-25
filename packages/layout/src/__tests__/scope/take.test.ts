@@ -9,7 +9,7 @@ import { type Box, IDENTITY_MAP, type Map2 } from '../../geometry'
 import { HeldSize } from '../../held_size'
 import { invalidOptions, resolveMotion } from '../../motion'
 import { layoutRuntime } from '../../runtime'
-import { IDENTITY_MATRIX, IDENTITY_POSE } from '../../scope/constants'
+import { IDENTITY_POSE } from '../../scope/constants'
 import { DriveHandles } from '../../scope/drive/handle'
 import { DriveTake } from '../../scope/drive/take'
 import type {
@@ -35,6 +35,11 @@ import {
 } from '../../solve'
 import type { LayoutDriveHandle, LayoutDriveVector } from '../../types'
 import { createRectModel } from '../rect_model'
+import {
+    drive as makeDrive,
+    geometry as makeGeometry,
+    participant,
+} from './fixtures'
 
 const a = { x: 100, y: 50, w: 80, h: 40 }
 const b = { x: 10, y: 20, w: 40, h: 20 }
@@ -47,21 +52,16 @@ const motion = resolveMotion([
 type Reduced = 'none' | 'clamp' | 'jump'
 
 function geometry(box: Box = a, rest: Map2 = IDENTITY_MAP): Geometry {
-    return {
+    return makeGeometry({
         a: box,
         box,
         ox: box.x + 20,
         oy: box.y + 30,
         fx: 20 / box.w,
         fy: 30 / box.h,
-        inner: IDENTITY_MAP,
         rest,
         authored,
-        matrix: IDENTITY_MATRIX,
-        radius: null,
-        radiusSource: null,
-        unsupported: null,
-    }
+    })
 }
 
 function trackTo(target: Box = a, velocity: BoxVelocity | null = null): Track {
@@ -83,53 +83,13 @@ function drive(
     kind: Drive['kind'] = 'static',
     track: Track | null = null
 ): Drive {
-    return {
-        kind,
+    return makeDrive(kind, {
         track,
-        timeline: null,
         target: a,
         elapsed: 0.5,
         origin: 17,
-        fade: null,
-        frozen: null,
-        radiusBlend: null,
-        lead: null,
-        inert: null,
-        saved: new Map(),
         authored,
-        radius: null,
-        mode: 'none',
-        run: null,
-        release: null,
-        written: new Map(),
-    }
-}
-
-function participant(element: HTMLElement, order: number): Participant {
-    return {
-        element,
-        options: {},
-        order,
-        changed: false,
-        keyChanged: false,
-        dependency: null,
-        lastBox: null,
-        drive: null,
-        hold: null,
-        ride: null,
-        geometry: null,
-        parent: null,
-        removed: false,
-        motion: null,
-        roots: [],
-        treePass: 0,
-        treeDepth: 0,
-        treeParent: null,
-        treeFlat: null,
-        frameIndex: -1,
-        frameNode: null,
-        planNode: null,
-    }
+    })
 }
 
 function solveNode(g: Geometry, overrides: Partial<SolveNode> = {}): SolveNode {

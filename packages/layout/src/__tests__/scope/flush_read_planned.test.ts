@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { flatTree } from '../../dom'
-import { type Box, IDENTITY_MAP } from '../../geometry'
+import type { Box } from '../../geometry'
 import { IDENTITY_MATRIX } from '../../scope/constants'
 import type { FlushEntry } from '../../scope/flush/pass'
 import { plannedBoxes, reexpress } from '../../scope/flush/read/planned'
@@ -11,58 +11,21 @@ import type {
     Drive,
     EngineState,
     FrameNode,
-    Geometry,
     Participant,
     ParticipantTree,
 } from '../../scope/model'
 import { ReadScratch } from '../../scope/read/scratch'
 import { INSTANT_LAW, type Track } from '../../solve'
+import {
+    geometry,
+    drive as makeDrive,
+    participant as makeParticipant,
+} from './fixtures'
 
 const box = (x = 0, y = 0, w = 40, h = 20): Box => ({ x, y, w, h })
 
-function geometry(): Geometry {
-    return {
-        a: box(),
-        box: box(),
-        ox: 20,
-        oy: 10,
-        fx: 0.5,
-        fy: 0.5,
-        inner: IDENTITY_MAP,
-        rest: IDENTITY_MAP,
-        authored: { tx: 0, ty: 0, sx: 1, sy: 1 },
-        matrix: IDENTITY_MATRIX,
-        radius: null,
-        radiusSource: null,
-        unsupported: null,
-    }
-}
-
 function participant(order: number): Participant {
-    return {
-        element: document.createElement('div'),
-        order,
-        options: {},
-        changed: false,
-        keyChanged: false,
-        dependency: null,
-        lastBox: null,
-        drive: null,
-        hold: null,
-        ride: null,
-        geometry: null,
-        parent: null,
-        removed: false,
-        motion: null,
-        roots: [],
-        treePass: 0,
-        treeDepth: 0,
-        treeParent: null,
-        treeFlat: null,
-        frameIndex: -1,
-        frameNode: null,
-        planNode: null,
-    }
+    return makeParticipant(document.createElement('div'), order)
 }
 
 const track: Track = {
@@ -78,26 +41,11 @@ const track: Track = {
 }
 
 function drive(): Drive {
-    return {
-        kind: 'track',
+    return makeDrive('track', {
         track,
         target: box(8),
-        timeline: null,
-        elapsed: 0,
-        origin: null,
-        fade: null,
-        frozen: null,
-        radiusBlend: null,
-        lead: null,
-        saved: new Map(),
         authored: geometry().authored,
-        radius: null,
-        mode: 'none',
-        run: null,
-        release: null,
-        written: new Map(),
-        inert: null,
-    }
+    })
 }
 
 function node(p: Participant, parent = -1, g = geometry()): FrameNode {

@@ -3,58 +3,36 @@
 import { devKey } from '@freestylejs/ani-core/adapter'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Box } from '../../geometry'
-import { IDENTITY_MAP } from '../../geometry'
 import type { Action, Plan } from '../../plan'
-import { IDENTITY_MATRIX, IDENTITY_POSE } from '../../scope/constants'
+import { IDENTITY_POSE } from '../../scope/constants'
 import { enforceMoverCap, recordPlan } from '../../scope/flush/record'
 import * as diagnostics from '../../scope/ledger/diagnostics'
 import type { DriveHold, Geometry, Participant } from '../../scope/model'
 import { INSTANT_LAW } from '../../solve'
+import {
+    geometry as makeGeometry,
+    participant as makeParticipant,
+} from './fixtures'
 
 afterEach(() => vi.restoreAllMocks())
 
 const box = (x: number): Box => ({ x, y: x + 2, w: 40, h: 30 })
-const geometry = (x: number): Geometry => ({
-    a: box(x),
-    box: box(x + 100),
-    ox: 20,
-    oy: 15,
-    fx: 0.5,
-    fy: 0.5,
-    inner: IDENTITY_MAP,
-    rest: IDENTITY_MAP,
-    matrix: IDENTITY_MATRIX,
-    authored: IDENTITY_POSE,
-    radius: null,
-    radiusSource: null,
-    unsupported: null,
-})
+const geometry = (x: number): Geometry =>
+    makeGeometry({
+        a: box(x),
+        box: box(x + 100),
+        oy: 15,
+        authored: IDENTITY_POSE,
+    })
 
 function participant(doc: Document, order: number): Participant {
-    return {
-        element: doc.createElement('div'),
-        order,
-        options: {},
+    return makeParticipant(doc.createElement('div'), order, {
         changed: true,
         keyChanged: true,
         dependency: { value: 'old' },
         lastBox: box(-100),
-        drive: null,
-        hold: null,
-        ride: null,
         geometry: geometry(-200),
-        parent: null,
-        removed: false,
-        motion: null,
-        roots: [],
-        treePass: 0,
-        treeDepth: 0,
-        treeParent: null,
-        treeFlat: null,
-        frameIndex: -1,
-        frameNode: null,
-        planNode: null,
-    }
+    })
 }
 
 const NONE: Action = { kind: 'none' }

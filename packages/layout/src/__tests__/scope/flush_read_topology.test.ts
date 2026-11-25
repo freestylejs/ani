@@ -2,9 +2,8 @@
 
 import { describe, expect, it } from 'vitest'
 import { flatTree } from '../../dom'
-import { type Box, IDENTITY_MAP } from '../../geometry'
+import type { Box } from '../../geometry'
 import { linkPresence } from '../../presence_link'
-import { IDENTITY_MATRIX } from '../../scope/constants'
 import type { FlushEntry } from '../../scope/flush/pass'
 import { readTopology } from '../../scope/flush/read/topology'
 import type {
@@ -18,6 +17,10 @@ import type {
     ParticipantTree,
 } from '../../scope/model'
 import { ReadScratch } from '../../scope/read/scratch'
+import {
+    geometry as makeGeometry,
+    participant as makeParticipant,
+} from './fixtures'
 
 type Entry = Pick<FlushEntry, 'scratch' | 'topology' | 'fresh'>
 
@@ -33,48 +36,11 @@ function engine(): EngineState {
 }
 
 function participant(order: number): Participant {
-    return {
-        element: document.createElement('div'),
-        order,
-        options: {},
-        changed: false,
-        keyChanged: false,
-        dependency: null,
-        lastBox: null,
-        drive: null,
-        hold: null,
-        ride: null,
-        geometry: null,
-        parent: null,
-        removed: false,
-        motion: null,
-        roots: [],
-        treePass: 0,
-        treeDepth: 0,
-        treeParent: null,
-        treeFlat: null,
-        frameIndex: -1,
-        frameNode: null,
-        planNode: null,
-    }
+    return makeParticipant(document.createElement('div'), order)
 }
 
 function geometry(x: number): Geometry {
-    return {
-        a: box(x),
-        box: box(x),
-        ox: x + 20,
-        oy: 10,
-        fx: 0.5,
-        fy: 0.5,
-        inner: IDENTITY_MAP,
-        rest: IDENTITY_MAP,
-        authored: { tx: 0, ty: 0, sx: 1, sy: 1 },
-        matrix: IDENTITY_MATRIX,
-        radius: null,
-        radiusSource: null,
-        unsupported: null,
-    }
+    return makeGeometry({ a: box(x), box: box(x), ox: x + 20 })
 }
 
 function node(p: Participant): FrameNode {

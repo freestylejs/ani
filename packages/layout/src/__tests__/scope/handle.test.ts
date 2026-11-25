@@ -11,6 +11,7 @@ import { aimHeldSize } from '../../scope/drive/held_size_aim'
 import type { DriveHold, Participant } from '../../scope/model'
 import type { Track } from '../../solve'
 import type { LayoutDriveHandle, LayoutDriveVector } from '../../types'
+import { participant as makeParticipant } from './fixtures'
 
 const target = { x: 100, y: 50, w: 120, h: 60 }
 const velocity = { x: 31, y: -17 }
@@ -19,30 +20,7 @@ const timingMotion = resolveMotion([
 ])
 
 function participant(): Participant {
-    return {
-        element: document.createElement('div'),
-        options: {},
-        order: 0,
-        changed: false,
-        keyChanged: false,
-        dependency: null,
-        lastBox: null,
-        drive: null,
-        hold: null,
-        ride: null,
-        geometry: null,
-        parent: null,
-        removed: false,
-        motion: null,
-        roots: [],
-        treePass: 0,
-        treeDepth: 0,
-        treeParent: null,
-        treeFlat: null,
-        frameIndex: -1,
-        frameNode: null,
-        planNode: null,
-    }
+    return makeParticipant(document.createElement('div'), 0)
 }
 
 function size(track: Track | null = null, vw = 0, vh = 0): HeldSize {

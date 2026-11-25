@@ -3,10 +3,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flatTree } from '../../dom'
 import type { Box } from '../../geometry'
-import { IDENTITY_MAP } from '../../geometry'
 import type { Motion } from '../../motion'
 import { linkPresence } from '../../presence_link'
-import { IDENTITY_MATRIX, IDENTITY_POSE } from '../../scope/constants'
+import { IDENTITY_POSE } from '../../scope/constants'
 import { PlanInput } from '../../scope/flush/read/plan_input'
 import type {
     Drive,
@@ -16,6 +15,11 @@ import type {
     Retained,
 } from '../../scope/model'
 import { INSTANT_LAW, type Track } from '../../solve'
+import {
+    drive as makeDrive,
+    geometry as makeGeometry,
+    participant as makeParticipant,
+} from './fixtures'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -39,69 +43,22 @@ const track: Track = {
     moving: true,
 }
 function drive(): Drive {
-    return {
-        kind: 'track',
-        track,
-        target: box(8),
-        timeline: null,
-        elapsed: 0.2,
-        origin: null,
-        fade: null,
-        frozen: null,
-        radiusBlend: null,
-        lead: null,
-        saved: new Map(),
-        authored: IDENTITY_POSE,
-        radius: null,
-        mode: 'none',
-        run: null,
-        release: null,
-        written: new Map(),
-        inert: null,
-    }
+    return makeDrive('track', { track, target: box(8), elapsed: 0.2 })
 }
 function geometry(a = box(), unsupported: string | null = null): Geometry {
-    return {
+    return makeGeometry({
         a,
         box: box(1, 2),
         ox: 25,
         oy: 60,
         fx: 0.25,
         fy: 0.75,
-        inner: IDENTITY_MAP,
-        rest: IDENTITY_MAP,
         authored: IDENTITY_POSE,
-        matrix: IDENTITY_MATRIX,
-        radius: null,
-        radiusSource: null,
         unsupported,
-    }
+    })
 }
 function participant(order: number): Participant {
-    return {
-        element: document.createElement('div'),
-        order,
-        options: {},
-        changed: false,
-        keyChanged: false,
-        dependency: null,
-        lastBox: null,
-        drive: null,
-        hold: null,
-        ride: null,
-        geometry: null,
-        parent: null,
-        removed: false,
-        motion: null,
-        roots: [],
-        treePass: 0,
-        treeDepth: 0,
-        treeParent: null,
-        treeFlat: null,
-        frameIndex: -1,
-        frameNode: null,
-        planNode: null,
-    }
+    return makeParticipant(document.createElement('div'), order)
 }
 const hold = (state: DriveHold['state'] = 'held'): DriveHold =>
     ({ state }) as DriveHold

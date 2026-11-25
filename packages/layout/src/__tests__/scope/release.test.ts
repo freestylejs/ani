@@ -4,7 +4,7 @@ import { timing } from '@freestylejs/ani-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Measured } from '../../dom'
 import { DriveOutcome } from '../../drive_outcome'
-import { type Box, IDENTITY_MAP } from '../../geometry'
+import type { Box } from '../../geometry'
 import { HeldSize } from '../../held_size'
 import { type Motion, resolveMotion } from '../../motion'
 import { IDENTITY_MATRIX } from '../../scope/constants'
@@ -13,6 +13,11 @@ import { DriveRelease } from '../../scope/drive/release'
 import type { Drive, DriveHold, Geometry, Participant } from '../../scope/model'
 import { createTrack, type Track, trackOrigin } from '../../solve'
 import type { LayoutDriveHandle, LayoutDriveResult } from '../../types'
+import {
+    drive as makeDrive,
+    geometry as makeGeometry,
+    participant as makeParticipant,
+} from './fixtures'
 
 const a = { x: 100, y: 50, w: 80, h: 40 }
 const drawn = { x: 10, y: 20, w: 80, h: 40 }
@@ -39,7 +44,7 @@ const measured: Measured = {
 }
 
 function geometry(box: Box, fx = 0.25, fy = 0.75): Geometry {
-    return {
+    return makeGeometry({
         a: box,
         box,
         ox: box.x + fx * box.w,
@@ -47,13 +52,7 @@ function geometry(box: Box, fx = 0.25, fy = 0.75): Geometry {
         fx,
         fy,
         authored,
-        matrix: IDENTITY_MATRIX,
-        inner: IDENTITY_MAP,
-        rest: IDENTITY_MAP,
-        radius: null,
-        radiusSource: null,
-        unsupported: null,
-    }
+    })
 }
 
 function trackTo(target = a): Track {
@@ -72,53 +71,14 @@ function trackTo(target = a): Track {
 }
 
 function drive(): Drive {
-    return {
-        kind: 'static',
-        track: null,
-        timeline: null,
-        target: null,
-        elapsed: 3,
-        origin: 7,
-        fade: null,
-        frozen: null,
-        radiusBlend: null,
-        lead: null,
-        inert: null,
-        saved: new Map(),
-        authored,
-        radius: null,
-        mode: 'none',
-        run: null,
-        release: null,
-        written: new Map(),
-    }
+    return makeDrive('static', { elapsed: 3, origin: 7, authored })
 }
 
 function participant(): Participant {
-    return {
-        element: document.createElement('div'),
-        options: {},
-        order: 0,
-        changed: false,
-        keyChanged: false,
-        dependency: null,
-        lastBox: null,
+    return makeParticipant(document.createElement('div'), 0, {
         drive: drive(),
-        hold: null,
-        ride: null,
         geometry: geometry(a),
-        parent: null,
-        removed: false,
-        motion: null,
-        roots: [],
-        treePass: 0,
-        treeDepth: 0,
-        treeParent: null,
-        treeFlat: null,
-        frameIndex: -1,
-        frameNode: null,
-        planNode: null,
-    }
+    })
 }
 
 function fixture() {

@@ -2,9 +2,9 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flatTree, readTransform } from '../../dom'
-import { type Box, IDENTITY_MAP } from '../../geometry'
+import type { Box } from '../../geometry'
 import type { Action, Plan, PlanNode } from '../../plan'
-import { IDENTITY_MATRIX, IDENTITY_POSE } from '../../scope/constants'
+import { IDENTITY_POSE } from '../../scope/constants'
 import { FlushOutcome } from '../../scope/flush/outcome'
 import type { FlushEntry, FlushReadState } from '../../scope/flush/pass'
 import * as diagnosticModule from '../../scope/ledger/diagnostics'
@@ -20,6 +20,11 @@ import type {
 } from '../../scope/model'
 import { ReadScratch } from '../../scope/read/scratch'
 import { INSTANT_LAW, type Track } from '../../solve'
+import {
+    drive as makeDrive,
+    geometry as makeGeometry,
+    participant as makeParticipant,
+} from './fixtures'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -46,70 +51,21 @@ const TRACK: Action = {
     handoffFrom: undefined,
 }
 const box = (x = 0, y = 0, w = 100, h = 40): Box => ({ x, y, w, h })
-const geometry = (a = box()): Geometry => ({
-    a,
-    box: a,
-    ox: a.w / 2,
-    oy: a.h / 2,
-    fx: 0.5,
-    fy: 0.5,
-    inner: IDENTITY_MAP,
-    rest: IDENTITY_MAP,
-    authored: IDENTITY_POSE,
-    matrix: IDENTITY_MATRIX,
-    radius: null,
-    radiusSource: null,
-    unsupported: null,
-})
+const geometry = (a = box()): Geometry =>
+    makeGeometry({
+        a,
+        box: a,
+        ox: a.w / 2,
+        oy: a.h / 2,
+        authored: IDENTITY_POSE,
+    })
 
 function participant(order: number): Participant {
-    return {
-        element: document.createElement('div'),
-        order,
-        options: {},
-        changed: false,
-        keyChanged: false,
-        dependency: null,
-        lastBox: null,
-        drive: null,
-        hold: null,
-        ride: null,
-        geometry: null,
-        parent: null,
-        removed: false,
-        motion: null,
-        roots: [],
-        treePass: 0,
-        treeDepth: 0,
-        treeParent: null,
-        treeFlat: null,
-        frameIndex: -1,
-        frameNode: null,
-        planNode: null,
-    }
+    return makeParticipant(document.createElement('div'), order)
 }
 
 function drive(run: Run | null = null): Drive {
-    return {
-        kind: 'track',
-        track,
-        target: box(),
-        timeline: null,
-        elapsed: 0.2,
-        origin: null,
-        fade: null,
-        frozen: null,
-        radiusBlend: null,
-        lead: null,
-        saved: new Map(),
-        authored: IDENTITY_POSE,
-        radius: null,
-        mode: 'none',
-        run,
-        release: null,
-        written: new Map(),
-        inert: null,
-    }
+    return makeDrive('track', { track, target: box(), elapsed: 0.2, run })
 }
 
 function run(id: number, ...nodes: Participant[]): Run {
@@ -400,6 +356,24 @@ describe('FlushOutcome', () => {
             ['capture-less-flush', 'snap'],
         ])
         expect(f.ports.participants.values).not.toHaveBeenCalled()
+    })
+
+    it('keeps the disabled action array without a second rewrite under reduced jump', () => {
+        const actions = [TRACK, KEEP, START_FOLLOW, STATIC]
+        const f = fixture(actions)
+        const map = vi.spyOn(actions, 'map')
+        f.mode.value = 'snap'
+        f.read.reduced = 'jump'
+        const d = f.evaluate()
+        expect(d.disabled).toBe(true)
+        expect(d.snapped).toEqual([
+            f.snap(0, 'disabled'),
+            f.snap(1, 'disabled'),
+            f.snap(2, 'disabled'),
+        ])
+        expect(d.actions).toEqual([NONE, NONE, NONE, NONE])
+        expect(map).toHaveBeenCalledTimes(1)
+        expect(d.actions).toBe(map.mock.results[0]!.value)
     })
 
     it('does not disable or replace actions when runtime snap has no movers', () => {

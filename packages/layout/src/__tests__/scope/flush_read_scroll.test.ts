@@ -14,34 +14,12 @@ import type {
     Retained,
 } from '../../scope/model'
 import { ReadScratch } from '../../scope/read/scratch'
+import { participant as makeParticipant } from './fixtures'
 
 const box = (x = 0, y = 0, w = 40, h = 20): Box => ({ x, y, w, h })
 
 function participant(order: number): Participant {
-    return {
-        element: document.createElement('div'),
-        order,
-        options: {},
-        changed: false,
-        keyChanged: false,
-        dependency: null,
-        lastBox: null,
-        drive: null,
-        hold: null,
-        ride: null,
-        geometry: null,
-        parent: null,
-        removed: false,
-        motion: null,
-        roots: [],
-        treePass: 0,
-        treeDepth: 0,
-        treeParent: null,
-        treeFlat: null,
-        frameIndex: -1,
-        frameNode: null,
-        planNode: null,
-    }
+    return makeParticipant(document.createElement('div'), order)
 }
 
 function fixture(parents: number[], registeredThrough = parents.length) {

@@ -2,11 +2,15 @@
 
 import { timing } from '@freestylejs/ani-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { type Box, IDENTITY_MAP } from '../../geometry'
+import type { Box } from '../../geometry'
 import { type LayoutOptions, type Motion, resolveMotion } from '../../motion'
-import { IDENTITY_MATRIX } from '../../scope/constants'
 import { descendantsOf, ResidualPlanner } from '../../scope/drive/residual'
 import type { Drive, Geometry, Participant, Run } from '../../scope/model'
+import {
+    drive as makeDrive,
+    geometry as makeGeometry,
+    participant as makeParticipant,
+} from './fixtures'
 
 const a = { x: 100, y: 50, w: 80, h: 40 }
 const drawn = { x: 160, y: 90, w: 100, h: 60 }
@@ -19,74 +23,28 @@ const timingMotion = resolveMotion([
 ])
 
 function geometry(box: Box): Geometry {
-    return {
+    return makeGeometry({
         a: box,
         box,
         ox: box.x + box.w / 2,
         oy: box.y + box.h / 2,
-        fx: 0.5,
-        fy: 0.5,
         authored,
-        matrix: IDENTITY_MATRIX,
-        inner: IDENTITY_MAP,
-        rest: IDENTITY_MAP,
-        radius: null,
-        radiusSource: null,
-        unsupported: null,
-    }
+    })
 }
 
 function drive(origin: number | null = null): Drive {
-    return {
-        kind: 'static',
-        track: null,
-        timeline: null,
-        target: null,
-        elapsed: 3,
-        origin,
-        fade: null,
-        frozen: null,
-        radiusBlend: null,
-        lead: null,
-        inert: null,
-        saved: new Map(),
-        authored,
-        radius: null,
-        mode: 'none',
-        run: null,
-        release: null,
-        written: new Map(),
-    }
+    return makeDrive('static', { elapsed: 3, origin, authored })
 }
 
 function participant(
     element = document.createElement('div'),
     options: LayoutOptions = {}
 ): Participant {
-    return {
-        element,
+    return makeParticipant(element, 0, {
         options,
-        order: 0,
-        changed: false,
-        keyChanged: false,
-        dependency: null,
-        lastBox: null,
         drive: drive(),
-        hold: null,
-        ride: null,
         geometry: geometry(a),
-        parent: null,
-        removed: false,
-        motion: null,
-        roots: [],
-        treePass: 0,
-        treeDepth: 0,
-        treeParent: null,
-        treeFlat: null,
-        frameIndex: -1,
-        frameNode: null,
-        planNode: null,
-    }
+    })
 }
 
 function run(p: Participant): Run {

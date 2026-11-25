@@ -13,6 +13,7 @@ import type {
     Participant,
 } from '../../scope/model'
 import * as support from '../../scope/read/support'
+import { drive as makeDrive, participant as makeParticipant } from './fixtures'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -20,54 +21,14 @@ const box = (x = 0, y = 0, w = 40, h = 20): Box => ({ x, y, w, h })
 const len = (px: number) => ({ px, pct: 0 })
 
 function drive(): Drive {
-    return {
-        kind: 'static',
-        track: null,
-        timeline: null,
-        target: null,
-        elapsed: 0,
-        origin: null,
-        fade: null,
-        frozen: null,
-        radiusBlend: null,
-        lead: null,
-        saved: new Map(),
-        authored: IDENTITY_POSE,
-        radius: null,
-        mode: 'none',
-        run: null,
-        release: null,
-        written: new Map(),
-        inert: null,
-    }
+    return makeDrive('static')
 }
 
 function fixture(parents = [-1]) {
     const doc = document.implementation.createHTMLDocument()
-    const list: Participant[] = parents.map((_, order) => ({
-        element: doc.createElement('div'),
-        order,
-        options: {},
-        changed: false,
-        keyChanged: false,
-        dependency: null,
-        lastBox: null,
-        drive: null,
-        hold: null,
-        ride: null,
-        geometry: null,
-        parent: null,
-        removed: false,
-        motion: null,
-        roots: [],
-        treePass: 0,
-        treeDepth: 0,
-        treeParent: null,
-        treeFlat: null,
-        frameIndex: -1,
-        frameNode: null,
-        planNode: null,
-    }))
+    const list: Participant[] = parents.map((_, order) =>
+        makeParticipant(doc.createElement('div'), order)
+    )
     const styles = list.map(({ element }) =>
         Object.assign(element.style, {
             display: 'block',

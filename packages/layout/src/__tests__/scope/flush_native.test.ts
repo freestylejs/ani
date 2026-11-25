@@ -385,6 +385,25 @@ describe('realize (A14)', () => {
         expect(f.stats.tracks).toBe(-7)
     })
 
+    it('starts then stops a RAF realization as the same frame finishes, without RAF commands in WAAPI', () => {
+        const f = fixture()
+        f.config.waapi = false
+        f.add(61)
+        f.frameStepper.step.mockReturnValueOnce(true).mockReturnValueOnce(false)
+        f.run()
+        expect(f.realizer.start).toHaveBeenCalledTimes(1)
+        expect(f.realizer.stop).not.toHaveBeenCalled()
+        f.run()
+        expect(f.realizer.start).toHaveBeenCalledTimes(1)
+        expect(f.realizer.stop).toHaveBeenCalledTimes(1)
+        f.config.waapi = true
+        f.run()
+        expect(f.frameStepper.step).toHaveBeenCalledTimes(2)
+        expect(f.realizer.start).toHaveBeenCalledTimes(1)
+        expect(f.realizer.stop).toHaveBeenCalledTimes(1)
+        expect(f.play).toHaveBeenCalledTimes(1)
+    })
+
     it('empty RAF frame skips stepping, commits and stops', () => {
         const f = fixture()
         f.config.waapi = false

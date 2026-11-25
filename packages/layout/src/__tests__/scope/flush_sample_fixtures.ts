@@ -1,8 +1,8 @@
 // Hand-built data for the stale and pre-action flush unit tests.
 import { DriveOutcome } from '../../drive_outcome'
-import { type Box, IDENTITY_MAP } from '../../geometry'
+import type { Box } from '../../geometry'
 import { HeldSize } from '../../held_size'
-import { IDENTITY_MATRIX, IDENTITY_POSE } from '../../scope/constants'
+import { IDENTITY_POSE } from '../../scope/constants'
 import type {
     Capture,
     Drive,
@@ -14,6 +14,11 @@ import type {
 } from '../../scope/model'
 import { INSTANT_LAW, type Track } from '../../solve'
 import type { LayoutDriveHandle } from '../../types'
+import {
+    drive as makeDrive,
+    geometry as makeGeometry,
+    participant as makeParticipant,
+} from './fixtures'
 
 export const track: Track = {
     a: [0, 0, 100, 40],
@@ -30,70 +35,22 @@ export const box = (x = 0, y = 0, w = 100, h = 40): Box => ({ x, y, w, h })
 export const geometry = (
     a = box(),
     radius: readonly number[] | null = null
-): Geometry => ({
-    a,
-    box: a,
-    ox: a.w / 2,
-    oy: a.h / 2,
-    fx: 0.5,
-    fy: 0.5,
-    inner: IDENTITY_MAP,
-    rest: IDENTITY_MAP,
-    authored: IDENTITY_POSE,
-    matrix: IDENTITY_MATRIX,
-    radius,
-    radiusSource: null,
-    unsupported: null,
-})
+): Geometry =>
+    makeGeometry({
+        a,
+        box: a,
+        ox: a.w / 2,
+        oy: a.h / 2,
+        authored: IDENTITY_POSE,
+        radius,
+    })
 
 export function participant(order: number): Participant {
-    return {
-        element: document.createElement('div'),
-        order,
-        options: {},
-        changed: false,
-        keyChanged: false,
-        dependency: null,
-        lastBox: null,
-        drive: null,
-        hold: null,
-        ride: null,
-        geometry: null,
-        parent: null,
-        removed: false,
-        motion: null,
-        roots: [],
-        treePass: 0,
-        treeDepth: 0,
-        treeParent: null,
-        treeFlat: null,
-        frameIndex: -1,
-        frameNode: null,
-        planNode: null,
-    }
+    return makeParticipant(document.createElement('div'), order)
 }
 
 export function drive(): Drive {
-    return {
-        kind: 'track',
-        track,
-        target: box(),
-        timeline: null,
-        elapsed: 0.2,
-        origin: null,
-        fade: null,
-        frozen: null,
-        radiusBlend: null,
-        lead: null,
-        saved: new Map(),
-        authored: IDENTITY_POSE,
-        radius: null,
-        mode: 'none',
-        run: null,
-        release: null,
-        written: new Map(),
-        inert: null,
-    }
+    return makeDrive('track', { track, target: box(), elapsed: 0.2 })
 }
 
 export function heldParticipant(order: number) {
