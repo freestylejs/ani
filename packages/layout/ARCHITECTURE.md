@@ -1395,7 +1395,28 @@ usePresenceControl(options?: { maxExit?: number }): { isPresent, safeToRemove } 
 | Pure | `plan.ts` | Per flush: who animates, the keep test, handoff, crossfade pairs, every snap reason, status precedence. |
 | Pure | `solve.ts` | Per frame: tracks (timing and spring) → drawn boxes → poses, opacities, radii, the perceptual timeline, held origins. |
 | Shell | `dom.ts` | Raw participant geometry/computed-style reads (rects, layout sizes, offsets, held support), owned-style and attribute writes and byte-exact restore, flat-tree ancestry primitives. Scope interprets these values and retains read accounting. |
-| Shell | `scope.ts` | Registry, epochs, captures and their aging, runs, the drive state machine, `layoutKey`, document affinity, active-scroller listeners, the transactional boundary; the public `LayoutGroup`. |
+| Shell | `scope.ts` | Public `createLayoutGroup` re-export (facade). |
+| Shell | `scope/layout_group.ts` | Scope composition, public `LayoutGroup`, runtime/dev adapters and benchmark/test anchors. |
+| Pure | `scope/constants.ts` | Layout defaults and immutable constants. |
+| Pure | `scope/options.ts` | Group and WAAPI option validation. |
+| Types | `scope/model.ts` | Shared participant, drive, frame, capture, run and geometry model contracts. |
+| Pure | `scope/track_math.ts` | Track/fade/hold predicates and math over model values. |
+| Pure | `scope/report.ts` | Resolved report helper. |
+| Shell | `scope/platform.ts` | Platform microtask/no-op helpers. |
+| Shell | `scope/ledger/` | Participants (registry/claims/document), ScopeConfig (resolved configuration), ReadStats (read counters), Diagnostics (stream and buffering), RunLedger (runs and deferred outcomes), OwnedWrites (ownership/restoration queues), LeadHistory (shared leads/retained history). |
+| Shell | `scope/read/` | RootWatch (roots/listeners), TreeReader (tree/observer), ReadScratch (capture slots/support/scratch), CaptureController (capture/aging), geometry/support read functions. |
+| Shell | `scope/execution/` | NativeAnimations (native drives), FrameList (frame/holds/epochs), FrameStepper (frame steps), HeldReads (live holds), Settling (settle/invalidate), Fades (fade endings), Transaction (flush/frame/abort boundary). |
+| Shell | `scope/drive/` | DriveStarter (drive initialization), DriveTake (take), DriveHandles (handle assembly), DriveRelease (release), ResidualPlanner (residuals), `held_size_aim.ts` (size continuation). |
+| Types | `scope/flush/pass.ts` | Synchronous flush stage contracts; borrowed data, not a retained owner. |
+| Shell | `scope/flush/` | FlushBody (orchestration), FlushReads (read/plan), FlushOutcome (outcome), FlushApply (apply), capped flush, record and stale-report helpers. |
+| Shell | `scope/flush/read/` | FlushMeasurement, PlanInput; topology/view/keep/scroll/convergence stages. |
+| Pure | `scope/flush/read/planned.ts` | Planned boxes and kept-track re-expression. |
+| Shell | `scope/flush/apply/` | ActionApplier; handoff/focus/frame/holds/riders/native/timelines application and sampling helpers. |
+| Shell | `scope/lifecycle/registration.ts` | Registration: add/set and WAAPI nesting validation. |
+| Shell | `scope/lifecycle/departures.ts` | Departures: removal/adoption, key identity changes, individual drive termination and lifecycle write boundary. |
+| Shell | `scope/lifecycle/retention.ts` | ScratchRetention: cross-owner departure/cache lifetime transitions. |
+| Shell | `scope/lifecycle/ending.ts` | ScopeEnding: finish/runtime snap and shared terminal transition. |
+| Shell | `scope/lifecycle/disposal.ts` | ScopeDisposal: scope teardown. |
 | Shell | `runtime.ts` | `layoutRuntime`, the diagnostics stream and its isolation. |
 | Shell | `realize/raf.ts` | The one `Animatable`. |
 | Shell | `realize/waapi.ts` | The WAAPI engine's animations, sampled easing and its validation (§10). |
@@ -1412,9 +1433,10 @@ usePresenceControl(options?: { maxExit?: number }): { isPresent, safeToRemove } 
 | Shell | `adapter.ts` | The `@freestylejs/ani-layout/adapter` entry (§7.1); no logic of its own. |
 
 The pure modules and `physics` import nothing from the DOM or the clock. Participant layout/computed-style
-reads and owned-style/attribute mutations go through `dom.ts`; `scope.ts` retains transaction order,
-read accounting, registry/connectivity and listener lifecycle. The isolated browser capability probes
-remain in `feature.ts` (§4). Only `realize/*` realizes tracks. The React adapter calls the
+reads and owned-style/attribute mutations go through `dom.ts`; `scope/execution/transaction.ts` owns
+transaction order and `scope/layout_group.ts` composes the units, including read accounting,
+registry/connectivity and listener lifecycle. The isolated browser capability probes remain in
+`feature.ts` (§4). Only `realize/*` realizes tracks. The React adapter calls the
 public typed group API (including the post-mount `captureAdded` operation of §7.1),
 `layoutRuntime`, and `mergeLayoutMotion`, `sameLayoutMotion`, the motion validators and the
 presence helpers of `@freestylejs/ani-layout/adapter`. It has no hidden symbol protocol or
@@ -1820,8 +1842,9 @@ once, failing-first, when the row lands.
   (the bench cost gates of §11.5, production-mode proxies, device runs) advise and carry their
   label; a proxy that bundles `src` with production defines says so.
 - **Coverage:** the pure modules count in the jsdom coverage of `pnpm test:ci`; the DOM engine
-  (`scope.ts`, `dom.ts`, `runtime.ts`, `realize/*`) is covered by the V8 coverage of every Chromium
-  case page, mapped to the sources and gated by `pnpm test:browser --coverage`.
+  (`scope/layout_group.ts`, `dom.ts`, `runtime.ts`, `realize/*`) is covered by the V8 coverage of every Chromium
+  case page, mapped to the sources and gated by `pnpm test:browser --coverage`; the unit-counted modules of
+  `scope/` are covered by the unit suites. Browser engine coverage counts every loaded file under `scope/`.
 
 ### 11.2 Rows (manual clock; Chromium and WebKit gate, Firefox per §11.1)
 

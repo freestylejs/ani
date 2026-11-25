@@ -1,0 +1,113 @@
+import type { Saved } from '../../dom'
+import type { LayoutReport } from '../../types'
+import type { Drive, DriveHold, Participant, Run } from '../model'
+
+interface SettleWrites {
+    rememberResting(element: HTMLElement, saved: Saved): void
+    queueRestore(element: HTMLElement, d: Drive): void
+    releaseInert(element: HTMLElement, d: Drive): void
+}
+
+interface SettleRuns {
+    touch(p: Participant): void
+    resolveRun(
+        run: Run,
+        status: 'ended' | 'disposed',
+        snapped: LayoutReport['snapped']
+    ): void
+}
+
+interface SettleAnimations {
+    stop(p: Participant): void
+}
+
+/**
+ * Makes a hold terminal `invalidated` and settles its completion (§5.10):
+ * `'invalidated'`, unless an earlier site already decided how it ended (a
+ * re-take or a retarget `'interrupted'`, a dispose `'disposed'`).
+ */
+export function markInvalidated(hold: DriveHold): void {
+    hold.state = 'invalidated'
+    hold.outcome.settle('invalidated')
+}
+
+/** Settles drives, their holds and run membership in the base effect order. */
+export class Settling {
+    readonly #writes: SettleWrites
+    readonly #runs: SettleRuns
+    readonly #native: SettleAnimations
+
+    constructor(
+        writes: SettleWrites,
+        runs: SettleRuns,
+        native: SettleAnimations
+    ) {
+        this.#writes = writes
+        this.#runs = runs
+        this.#native = native
+    }
+
+    finishRunNode(p: Participant): void {
+        const run = p.drive?.run
+        if (!run) return
+        run.nodes.delete(p)
+        if (run.nodes.size === 0) {
+            this.#runs.resolveRun(run, 'ended', run.snapped)
+        }
+    }
+
+    /** A node leaves its run unfinished: unregistered or gone from the document (§9). */
+    #cancelRunNode(p: Participant): void {
+        const run = p.drive?.run
+        if (!run) return
+        run.nodes.delete(p)
+        p.drive!.run = null
+        if (run.nodes.size === 0) {
+            this.#runs.resolveRun(run, 'disposed', run.snapped)
+        }
+    }
+
+    /** Queues the restore of every owned declaration of `p` and drops its drive. */
+    settle(p: Participant, cancelled = false): void {
+        if (p.ride) {
+            p.ride.rides.delete(p)
+            p.ride = null
+        }
+        if (p.hold) this.invalidateHold(p)
+        const d = p.drive
+        if (!d) return
+        this.#runs.touch(p)
+        this.#native.stop(p)
+        if (cancelled) this.#cancelRunNode(p)
+        else this.finishRunNode(p)
+        d.release?.()
+        p.drive = null
+        if (p.geometry) p.lastBox = p.geometry.a
+        // the transaction must restore this even if its commit later throws
+        this.#writes.rememberResting(p.element, d.saved)
+        this.#writes.queueRestore(p.element, d)
+        this.#writes.releaseInert(p.element, d)
+    }
+
+    /**
+     * Ends a live hold for a lifecycle event: the handle becomes
+     * `invalidated` (a terminal state), reads stop, its riding descendants
+     * stop riding, and the node follows the caller's event rule. A
+     * `released`/`cancelled` landing is still live under P4-C3, so a
+     * normative invalidation (kill switch, abort, cap, removal, support
+     * failure) invalidates it too; only normal completion leaves the terminal
+     * `released`/`cancelled` state (`finishHold` never calls this).
+     */
+    invalidateHold(p: Participant): void {
+        const hold = p.hold
+        if (!hold) return
+        markInvalidated(hold)
+        p.hold = null
+        hold.releaseTrack = null
+        for (const rider of hold.rides) {
+            if (rider.ride === hold) rider.ride = null
+            if (rider.drive) this.settle(rider)
+        }
+        hold.rides.clear()
+    }
+}

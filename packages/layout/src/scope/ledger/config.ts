@@ -1,0 +1,61 @@
+import {
+    type Clock,
+    defaultClock,
+    type ReducedMotionPolicy,
+} from '@freestylejs/ani-core'
+import {
+    clampMotion,
+    type LayoutMotion,
+    type Motion,
+    resolveMotion,
+    validateReducedMotion,
+} from '../../motion'
+import type { LayoutGroupOptions } from '../../types'
+import {
+    DEFAULT_MAX_NODES,
+    DEFAULT_MAX_PARTICIPANTS,
+    DEFAULT_RETAIN,
+    DEFAULT_THRESHOLD,
+} from '../constants'
+import type { Participant } from '../model'
+
+/** Resolves and owns the immutable group configuration at construction; reduced preference stays live. */
+export class ScopeConfig {
+    readonly clock: Clock
+    readonly #policy: ReducedMotionPolicy
+    readonly threshold: number
+    readonly maxNodes: number
+    readonly maxParticipants: number
+    readonly retain: number
+    readonly groupMotion: LayoutMotion | undefined
+    readonly waapi: boolean
+
+    constructor(options: LayoutGroupOptions) {
+        this.clock = options.clock ?? defaultClock
+        this.#policy = validateReducedMotion(options.reducedMotion)
+        this.threshold = options.threshold ?? DEFAULT_THRESHOLD
+        this.maxNodes = options.maxNodes ?? DEFAULT_MAX_NODES
+        this.maxParticipants =
+            options.maxParticipants ?? DEFAULT_MAX_PARTICIPANTS
+        this.retain = options.retain ?? DEFAULT_RETAIN
+        this.groupMotion = options.motion
+        this.waapi = options.engine === 'waapi'
+    }
+
+    get reducedMode(): 'jump' | 'clamp' | 'none' {
+        if (this.#policy === 'ignore' || !this.clock.reducedMotion)
+            return 'none'
+        return this.#policy === 'jump' ? 'jump' : 'clamp'
+    }
+
+    motionOf(p: Participant, reduced: 'jump' | 'clamp' | 'none'): Motion {
+        if (p.motion?.mode === reduced) return p.motion.value
+        const motion = resolveMotion([this.groupMotion, p.options.motion])
+        const value =
+            reduced === 'clamp' && typeof this.#policy === 'object'
+                ? clampMotion(motion, this.#policy.maxDuration)
+                : motion
+        p.motion = { mode: reduced, value }
+        return value
+    }
+}

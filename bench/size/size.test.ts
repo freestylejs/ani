@@ -89,13 +89,15 @@ test('the budgets are measured + 3 % and no higher than the merge base accepted,
 })
 
 test('a budget raised by hand without an approving changeset line fails the ratchet', () => {
+    // the committed entry may carry an approval of its own; this raise has none
+    const { approvedBy: _approval, ...layout } = budget.layout as Budget[string]
     const raised: Budget = {
         ...budget,
         layout: {
-            ...(budget.layout as Budget[string]),
+            ...layout,
             budget: {
-                gzip: (budget.layout as Budget[string]).budget.gzip + 1000,
-                brotli: (budget.layout as Budget[string]).budget.brotli,
+                gzip: layout.budget.gzip + 1000,
+                brotli: layout.budget.brotli,
             },
         },
     }

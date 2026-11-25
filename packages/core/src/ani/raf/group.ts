@@ -1,14 +1,11 @@
 import type { AniGroup, Groupable, RunResult } from '~/ani/core'
 import {
-    normalizeRepeatCount,
     prefersReducedMotion,
     type ReducedMotionPolicy,
     resolveReducedMotionPolicy,
     TimelineBase,
 } from '~/ani/core'
-import { compilePlan, PlanRuntime } from '~/ani/core/plan_runtime'
-import { resolveGroup } from '~/ani/core/resolver'
-import { devKey, devWarn } from '~/dev'
+import { compilePlan } from '~/ani/core/plan_runtime'
 import { createAniError } from '~/error'
 import { numericError } from '~/error/numeric'
 import {
@@ -17,19 +14,35 @@ import {
     defaultClock,
 } from '~/loop'
 import type { AnimationNode } from '~/nodes'
-import {
-    createStyleSheet,
-    createValueStylePlan,
-    type Resolver,
-    type ValueStylePlan,
-} from '~/style/create_sheet'
-import {
-    createStyleWriter,
-    formatTransform,
-    type StyleWriter,
-} from '~/style/writer'
+import type { Resolver } from '~/style/create_sheet'
+import { createStyleWriter, type StyleWriter } from '~/style/writer'
 import { END_TOLERANCE } from '~/utils/time'
-import { isFiniteNumber, MAX_REENTRY, reportAsync } from './shared'
+import { GroupBindings } from './group_bindings'
+import {
+    assertGroupPlayConfig,
+    checkGroupOffset,
+    finishGroupPreparation,
+    groupDuration,
+    NO_SEED,
+    type Prepared,
+    prepareGroupPrelude,
+    type Run,
+    resolveGroupCount,
+    resolveGroupVelocitySeed,
+    type SeedInfo,
+} from './group_prepare'
+import { warnDisposed } from './guards'
+import { motionSpeed, shouldJump } from './motion_policy'
+import {
+    addNotifier,
+    clearNotifier,
+    createNotifier,
+    emitNotifier,
+    invalidateNotifier,
+    notifierSize,
+} from './notifier'
+import { RunTracker } from './run'
+import { isFiniteNumber } from './shared'
 import type { TimelineStatus } from './timeline'
 
 declare const __ANI_DEV__: boolean
@@ -158,225 +171,8 @@ export interface RafGroup<G extends Groupable> {
 }
 
 type Listener<G extends Groupable> = (frame: RafGroupFrame<G>) => void
-type Sheet = Record<string, unknown>
-type StyleResolver = Resolver<Record<string, number>>
-
-interface Binding {
-    readonly writers: readonly StyleWriter[]
-    readonly resolver: StyleResolver | undefined
-    /** `bindAt`: the only position of `writers` that is set; `null` for `bind`. */
-    readonly index: number | null
-    /** `bindAt` writer (same as `writers[index]`), `null` for `bind`. */
-    readonly writer: StyleWriter | null
-}
-
-interface SheetCache {
-    readonly sheets: Array<Sheet | undefined>
-    // `rev` of the runtime a sheet was built from
-    readonly stamps: Int32Array
-}
-
-interface SeedInfo {
-    readonly seed: number[] | null
-    readonly key: string
-}
-
-const NO_SEED: SeedInfo = { seed: null, key: '' }
-
-/**
- * One run: the distinct `PlanRuntime`s and the targets that share them.
- * Targets of one runtime are listed in index order in `members`.
- */
-interface Run {
-    readonly count: number
-    readonly keys: readonly string[] | null
-    readonly laneCount: number
-    readonly planDuration: number
-    /** One run, offsets included. */
-    readonly duration: number
-    readonly runtimes: readonly PlanRuntime[]
-    readonly offsets: Float64Array
-    readonly runtimeOf: Int32Array
-    readonly members: Int32Array
-    readonly memberStart: Int32Array
-    readonly done: Uint8Array
-    /** Frame delta of the last evaluation of each runtime (0: none). */
-    readonly lastDt: Float64Array
-    /** Bumped whenever a runtime is evaluated. */
-    readonly rev: Int32Array
-    readonly snapshots: Array<Readonly<Groupable> | null>
-    readonly caches: Map<StyleResolver | undefined, SheetCache>
-    /** Declarations of a record run; no style object is built for plain binds. */
-    readonly valuePlan: ValueStylePlan | null
-    /** Formatted transform declaration per runtime, shared by its targets. */
-    readonly transforms: string[]
-    readonly scratch: Record<string, number>
-    /** Runtimes that changed since the last notification. */
-    readonly changed: number[]
-    readonly dirty: Uint8Array
-    doneCount: number
-}
-
-interface Prepared {
-    readonly run: Run
-    readonly delay: number
-    readonly repeat: number
-    readonly speed: number
-}
-
-/** Times one listener may be on the stack: its call plus one nested notification. */
 /** Largest array index: `bindAt` keeps its writer at that position of a sparse array. */
 const MAX_INDEX = 2 ** 32 - 2
-const NO_WRITERS: readonly StyleWriter[] = []
-
-function checkOffset(offset: unknown, index: number): number {
-    if (!isFiniteNumber(offset) || offset < 0) {
-        throw numericError(
-            'ANI_INVALID_CONFIG',
-            __ANI_DEV__
-                ? `[Group] \`stagger\` must be a finite number >= 0 (seconds), received ${offset} for target ${index}.`
-                : '',
-            offset
-        )
-    }
-    return offset
-}
-
-/**
- * Reads one target's `from` in the layout of the first one (`keys`, or an
- * array of `laneCount` values), validating shape and finiteness.
- */
-function readFrom(
-    from: unknown,
-    keys: readonly string[] | null,
-    laneCount: number,
-    index: number
-): number[] {
-    if (typeof from !== 'object' || from === null) {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_CONFIG',
-            __ANI_DEV__
-                ? `[Group] \`from\` must be an array or a record of numbers (target ${index}).`
-                : ''
-        )
-    }
-    const values = new Array<number>(laneCount)
-    if (keys === null) {
-        if (!Array.isArray(from)) {
-            // a structure that differs (a record for an array target): TypeError
-            throw createAniError(
-                TypeError,
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? `[Group] \`from\` of target ${index} must be an array of ${laneCount} numbers like the first target.`
-                    : ''
-            )
-        }
-        if (from.length !== laneCount) {
-            // a count that differs: RangeError
-            throw createAniError(
-                RangeError,
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? `[Group] \`from\` of target ${index} must be an array of ${laneCount} numbers like the first target, received ${from.length}.`
-                    : ''
-            )
-        }
-        for (let i = 0; i < laneCount; i++) {
-            const value = from[i]
-            if (!isFiniteNumber(value)) {
-                throw numericError(
-                    'ANI_INVALID_CONFIG',
-                    __ANI_DEV__
-                        ? `[Group] \`from\` [${i}] must be a finite number, received ${value} (target ${index}).`
-                        : '',
-                    value
-                )
-            }
-            values[i] = value
-        }
-        return values
-    }
-    const record = from as Record<string, unknown>
-    if (Array.isArray(from) || Object.keys(record).length !== laneCount) {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_CONFIG',
-            __ANI_DEV__
-                ? `[Group] \`from\` of target ${index} must be a record with the keys of the first target.`
-                : ''
-        )
-    }
-    for (let i = 0; i < laneCount; i++) {
-        const value = Object.hasOwn(record, keys[i]!)
-            ? record[keys[i]!]
-            : undefined
-        if (!isFiniteNumber(value)) {
-            throw numericError(
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? `[Group] \`from\` "${keys[i]}" must be a finite number, received ${value} (target ${index}).`
-                    : '',
-                value
-            )
-        }
-        values[i] = value
-    }
-    return values
-}
-
-/** Validates `velocity` and aligns it with the `from` layout. */
-function resolveVelocitySeed(
-    velocity: unknown,
-    keys: readonly string[] | null,
-    count: number
-): SeedInfo {
-    if (velocity === null || typeof velocity !== 'object') {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_CONFIG',
-            __ANI_DEV__
-                ? '[Group] `velocity` must be an array or record shaped like `from`.'
-                : ''
-        )
-    }
-    if (keys === null && !Array.isArray(velocity)) {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_CONFIG',
-            __ANI_DEV__
-                ? '[Group] `velocity` must be an array when `from` is an array.'
-                : ''
-        )
-    }
-    if (keys !== null && Array.isArray(velocity)) {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_CONFIG',
-            __ANI_DEV__
-                ? '[Group] `velocity` must be a record when `from` is a record.'
-                : ''
-        )
-    }
-    const source = velocity as Record<string, unknown>
-    const seed = new Array<number>(count).fill(0)
-    for (let i = 0; i < count; i++) {
-        const value = source[keys ? keys[i]! : i]
-        if (value === undefined) continue
-        if (!isFiniteNumber(value)) {
-            throw numericError(
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? `[Group] \`velocity\` ${keys ? `"${keys[i]}"` : `[${i}]`} must be a finite number, received ${value}.`
-                    : '',
-                value
-            )
-        }
-        seed[i] = value
-    }
-    return { seed, key: seed.join(',') }
-}
 
 class RafAniGroup<G extends Groupable>
     extends TimelineBase<G>
@@ -397,39 +193,28 @@ class RafAniGroup<G extends Groupable>
     private _delay = 0
     private _remainingRepeats = 0
     private _advanced = false
-    private _resolve: ((result: RunResult) => void) | null = null
-    /** Bumped on every play/reset/seek: a pending commit belongs to one run. */
-    private _runId = 0
-    /**
-     * Bumped on play/reset/seek: the frame being notified is stale, so the
-     * remaining listeners skip it.
-     */
-    private _epoch = 0
-    // update() produced a change that commit() has not published yet
-    private _pending = false
-    private _pendingRunId = 0
+    readonly #runTracker = new RunTracker()
 
-    private readonly _listeners = new Set<Listener<G>>()
-    /** Array bindings (`bind`): one writer per target. */
-    private readonly _bindings = new Set<Binding>()
-    /** `bindAt` bindings in insertion order: a dense list to write. */
-    private readonly _atBindings: Binding[] = []
-    // how many `_atBindings` use a resolver (rare: the plain loop is hot)
-    private _atResolved = 0
-    // dense `bindAt` writers by target index; used only when indices are unique
-    private readonly _atWriters: Array<StyleWriter | undefined> = []
-    private _atDense = true
-    // how often a listener is on the stack; bounds re-entrant notifications
-    private readonly _running = new Map<Listener<G>, number>()
+    readonly #notifier = createNotifier<RafGroupFrame<G>>()
+    readonly #binder = new GroupBindings()
+    /** Array bindings (`bind`): the binder's exact Set, kept for the hot guard. */
+    private readonly _bindings: ReadonlySet<GroupBindings['atBindings'][number]>
+    /** `bindAt` bindings: the binder's exact insertion-order array. */
+    private readonly _atBindings: readonly GroupBindings['atBindings'][number][]
+    /** Dense `bindAt` writers: the binder's exact writer array. */
+    private readonly _atWriters: ReadonlyArray<StyleWriter | undefined>
 
     constructor(rootNode: AnimationNode<G>, options: RafGroupOptions = {}) {
         super(rootNode)
         const stagger = options.stagger ?? 0
-        if (typeof stagger !== 'function') checkOffset(stagger, 0)
+        if (typeof stagger !== 'function') checkGroupOffset(stagger, 0)
         this._stagger = stagger
         this._clock = options.clock ?? defaultClock
         this._reducedMotion = resolveReducedMotionPolicy(options.reducedMotion)
         this._planDuration = this._buildExecutionPlan().duration
+        this._bindings = this.#binder.bindings
+        this._atBindings = this.#binder.atBindings
+        this._atWriters = this.#binder.atWriters
 
         this.play = this.play.bind(this)
         this.pause = this.pause.bind(this)
@@ -456,54 +241,6 @@ class RafAniGroup<G extends Groupable>
     }
 
     // ---- run preparation (no state is touched)
-
-    private _boundCount(): number {
-        let count = 0
-        for (const binding of this._bindings) {
-            if (binding.index !== null) continue
-            if (binding.writers.length > count) count = binding.writers.length
-        }
-        return count
-    }
-
-    private _resolveCount(requested: number | undefined): number {
-        if (requested !== undefined) {
-            if (!Number.isInteger(requested) || requested <= 0) {
-                throw numericError(
-                    'ANI_INVALID_CONFIG',
-                    __ANI_DEV__
-                        ? `[Group] \`count\` must be a positive integer, received ${requested}.`
-                        : '',
-                    requested
-                )
-            }
-            return requested
-        }
-        const bound = this._boundCount()
-        if (bound === 0) {
-            throw createAniError(
-                RangeError,
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? '[Group] `count` is required when no array of targets is bound; `bindAt` bindings do not set the count.'
-                    : ''
-            )
-        }
-        return bound
-    }
-
-    private _resolveOffsets(count: number): Float64Array {
-        const offsets = new Float64Array(count)
-        const stagger = this._stagger
-        if (typeof stagger === 'number') {
-            for (let i = 0; i < count; i++) offsets[i] = i * stagger
-        } else {
-            for (let i = 0; i < count; i++) {
-                offsets[i] = checkOffset(stagger(i, count), i)
-            }
-        }
-        return offsets
-    }
 
     /** Current velocity of every lane of one runtime of `run` (0 when idle). */
     private _runtimeVelocity(run: Run, index: number): number[] {
@@ -561,143 +298,47 @@ class RafAniGroup<G extends Groupable>
 
     private _prepare(
         config: RafGroupPlayConfig<G>,
-        maxDuration: number
+        policy: ReducedMotionPolicy,
+        reduced: boolean
     ): Prepared {
-        if (typeof config !== 'object' || config === null) {
-            throw createAniError(
-                TypeError,
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__ ? '[Group] `play()` needs a config object.' : ''
-            )
-        }
-        const count = this._resolveCount(config.count)
-        const delay = config.delay ?? 0
-        if (!Number.isFinite(delay) || delay < 0) {
-            throw numericError(
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? `[Group] \`delay\` must be a finite number >= 0 (seconds), received ${delay}.`
-                    : '',
-                delay
-            )
-        }
-        const offsets = this._resolveOffsets(count)
-
-        const source = config.from as unknown
-        const fromOf =
-            typeof source === 'function'
-                ? (source as (index: number) => G)
-                : null
-        const first = fromOf ? fromOf(0) : source
-        if (typeof first !== 'object' || first === null) {
-            throw createAniError(
-                TypeError,
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? '[Group] `from` must be an array or a record of numbers (or a function returning one).'
-                    : ''
-            )
-        }
-        const { keyMap, values: firstValues } = resolveGroup(first as Groupable)
-        const keys = keyMap ? [...keyMap.keys()] : null
-        if (keys?.includes('__proto__')) {
-            throw createAniError(
-                TypeError,
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? '[Group] `__proto__` can not be used as an animated property name.'
-                    : ''
-            )
-        }
-        const laneCount = firstValues.length
-        const firstRead = readFrom(first, keys, laneCount, 0)
+        assertGroupPlayConfig(config)
+        const requestedCount = config.count
+        const count = resolveGroupCount(
+            requestedCount,
+            requestedCount === undefined ? this.#binder.boundCount() : 0
+        )
+        const prelude = prepareGroupPrelude(config, count, this._stagger)
 
         const { plan, duration: planDuration } = this._buildExecutionPlan(
             config.keyframes,
             config.durations
         )
-        const compiled = compilePlan(plan, keys, laneCount)
+        const compiled = compilePlan(plan, prelude.keys, prelude.laneCount)
         const fixed =
             config.velocity === undefined
                 ? null
-                : resolveVelocitySeed(config.velocity, keys, laneCount)
-        const inherit = fixed ? null : this._inheritor(keys, laneCount)
+                : resolveGroupVelocitySeed(
+                      config.velocity,
+                      prelude.keys,
+                      prelude.laneCount
+                  )
+        const inherit =
+            fixed === null
+                ? this._inheritor(prelude.keys, prelude.laneCount)
+                : null
+        const duration = groupDuration(planDuration, prelude.offsets)
+        const speed = motionSpeed(policy, reduced, duration)
 
-        let maxOffset = 0
-        for (let i = 0; i < count; i++) {
-            if (offsets[i]! > maxOffset) maxOffset = offsets[i]!
-        }
-        const duration = planDuration + maxOffset
-        const speed =
-            Number.isFinite(duration) && duration > maxDuration
-                ? duration / maxDuration
-                : 1
-
-        // distinct (offset, from, seed) triples share one runtime
-        const runtimeIndex = new Map<string, number>()
-        const runtimes: PlanRuntime[] = []
-        const runtimeOffsets: number[] = []
-        const runtimeOf = new Int32Array(count)
-        for (let i = 0; i < count; i++) {
-            const values =
-                i === 0 || !fromOf
-                    ? firstRead
-                    : readFrom(fromOf(i), keys, laneCount, i)
-            const info = fixed ?? inherit?.(i) ?? NO_SEED
-            let seed = info.seed
-            if (seed !== null && speed !== 1) {
-                seed = seed.map((v) => v / speed)
-            }
-            const seedKey = seed ? seed.join(',') : ''
-            const id = `${offsets[i]}|${fromOf ? values.join(',') : ''}|${seedKey}`
-            let r = runtimeIndex.get(id)
-            if (r === undefined) {
-                r = runtimes.length
-                runtimeIndex.set(id, r)
-                runtimes.push(new PlanRuntime(compiled, values, seed))
-                runtimeOffsets.push(offsets[i]!)
-            }
-            runtimeOf[i] = r
-        }
-
-        const total = runtimes.length
-        const memberStart = new Int32Array(total + 1)
-        for (let i = 0; i < count; i++) memberStart[runtimeOf[i]! + 1]!++
-        for (let r = 0; r < total; r++) memberStart[r + 1]! += memberStart[r]!
-        const members = new Int32Array(count)
-        const fill = memberStart.slice(0, total)
-        for (let i = 0; i < count; i++) members[fill[runtimeOf[i]!]!++] = i
-        const valuePlan = keys === null ? null : createValueStylePlan(keys)
-
-        const run: Run = {
-            count,
-            keys,
-            laneCount,
+        return finishGroupPreparation(
+            prelude,
+            compiled,
             planDuration,
             duration,
-            runtimes,
-            offsets: Float64Array.from(runtimeOffsets),
-            runtimeOf,
-            members,
-            memberStart,
-            done: new Uint8Array(total),
-            lastDt: new Float64Array(total),
-            rev: new Int32Array(total),
-            snapshots: new Array<Readonly<Groupable> | null>(total).fill(null),
-            caches: new Map(),
-            valuePlan,
-            transforms: new Array<string>(total),
-            scratch: {},
-            changed: [],
-            dirty: new Uint8Array(total),
-            doneCount: 0,
-        }
-        return {
-            run,
-            delay,
-            repeat: normalizeRepeatCount(config.repeat),
+            fixed,
+            inherit,
             speed,
-        }
+            config.repeat
+        )
     }
 
     // ---- evaluation
@@ -787,9 +428,7 @@ class RafAniGroup<G extends Groupable>
      * was replaced since the update.
      */
     commit(): void {
-        if (!this._pending) return
-        this._pending = false
-        if (this._pendingRunId !== this._runId) return
+        if (!this.#runTracker.takePending()) return
         this._notify()
     }
 
@@ -805,8 +444,7 @@ class RafAniGroup<G extends Groupable>
 
         this._evaluate(run, time, dt, false)
         if (dt > 0) this._advanced = true
-        this._pending = true
-        this._pendingRunId = this._runId
+        this.#runTracker.markPending()
 
         const reachedEnd = time >= duration - END_TOLERANCE
         if (reachedEnd || run.doneCount === run.runtimes.length) {
@@ -829,7 +467,7 @@ class RafAniGroup<G extends Groupable>
             ) {
                 this._status = 'ENDED'
                 this._clock.unsubscribe(this)
-                this._settle('ended')
+                this.#runTracker.settle('ended')
                 return
             }
             if (this._remainingRepeats !== Infinity) this._remainingRepeats -= 1
@@ -848,13 +486,6 @@ class RafAniGroup<G extends Groupable>
             this._evaluate(run, carry, carry, false)
             return
         }
-    }
-
-    private _settle(result: RunResult): void {
-        const resolve = this._resolve
-        if (!resolve) return
-        this._resolve = null
-        resolve(result)
     }
 
     // ---- values, styles, listeners
@@ -878,252 +509,6 @@ class RafAniGroup<G extends Groupable>
         return snapshot
     }
 
-    private _sheet(
-        run: Run,
-        resolver: StyleResolver | undefined,
-        runtime: number
-    ): Sheet | undefined {
-        let cache = run.caches.get(resolver)
-        if (cache === undefined) {
-            cache = {
-                sheets: new Array<Sheet | undefined>(run.runtimes.length),
-                stamps: new Int32Array(run.runtimes.length).fill(-1),
-            }
-            run.caches.set(resolver, cache)
-        }
-        const rev = run.rev[runtime]!
-        if (cache.stamps[runtime] === rev) return cache.sheets[runtime]
-        const keys = run.keys!
-        const values = run.runtimes[runtime]!.values
-        const scratch = run.scratch
-        for (let i = 0; i < keys.length; i++) scratch[keys[i]!] = values[i]!
-        let sheet: Sheet | undefined
-        try {
-            sheet = createStyleSheet(scratch, resolver)
-        } catch (error) {
-            reportAsync(error)
-        }
-        cache.sheets[runtime] = sheet
-        cache.stamps[runtime] = rev
-        return sheet
-    }
-
-    private _dropBinding(binding: Binding, report = false): void {
-        if (binding.writer === null)
-            for (const writer of binding.writers) writer.release()
-        else binding.writer.release()
-        if (binding.index === null) {
-            this._bindings.delete(binding)
-        } else {
-            const at = this._atBindings
-            const position = at.indexOf(binding)
-            if (position !== -1) {
-                at.splice(position, 1)
-                if (binding.resolver !== undefined) this._atResolved--
-            }
-            if (this._atWriters[binding.index] === binding.writer) {
-                this._atWriters[binding.index] = undefined
-            }
-        }
-        if (report) {
-            reportAsync(
-                createAniError(
-                    TypeError,
-                    'ANI_INVALID_OPTIONS',
-                    __ANI_DEV__
-                        ? '[Group] `bind()` can only style record values; positional (array) values have no style property.'
-                        : ''
-                )
-            )
-        }
-    }
-
-    private _writeOne(writer: StyleWriter, sheet: Sheet): void {
-        try {
-            writer.write(sheet)
-        } catch (error) {
-            reportAsync(error)
-        }
-    }
-
-    private _writeValues(
-        writer: StyleWriter,
-        plan: ValueStylePlan,
-        values: ArrayLike<number>,
-        transform?: string
-    ): void {
-        try {
-            writer.writeValues(plan, values, transform)
-        } catch (error) {
-            reportAsync(error)
-        }
-    }
-
-    /** Writes the targets of every runtime that changed since the last notification. */
-    private _writeChanged(run: Run): void {
-        if (run.keys === null) {
-            for (const binding of this._bindings)
-                this._dropBinding(binding, true)
-            const at = this._atBindings
-            for (let b = at.length - 1; b >= 0; b--)
-                this._dropBinding(at[b]!, true)
-            return
-        }
-
-        const { changed, members, memberStart, transforms } = run
-        const plan = run.valuePlan!
-        if (plan.parts.length > 0) {
-            for (let c = 0; c < changed.length; c++) {
-                const r = changed[c]!
-                transforms[r] = formatTransform(plan, run.runtimes[r]!.values)
-            }
-        }
-
-        // The common case: every target shares one runtime, so no binding
-        // needs a runtime lookup or a dirty check.
-        const at = this._atBindings
-        if (run.runtimes.length === 1 && run.dirty[0] !== 0) {
-            const values = run.runtimes[0]!.values
-            const transform = transforms[0]
-            if (this._atResolved === 0) {
-                if (this._atDense) {
-                    const writers = this._atWriters
-                    const limit = Math.min(run.count, writers.length)
-                    for (let i = 0; i < limit; i++) {
-                        const writer = writers[i]
-                        if (writer === undefined) continue
-                        try {
-                            writer.writeValues(plan, values, transform)
-                        } catch (error) {
-                            reportAsync(error)
-                        }
-                    }
-                } else {
-                    for (let b = 0; b < at.length; b++) {
-                        const binding = at[b]!
-                        const index = binding.index!
-                        if (index >= run.count) continue
-                        try {
-                            binding.writer!.writeValues(plan, values, transform)
-                        } catch (error) {
-                            reportAsync(error)
-                        }
-                    }
-                }
-            } else {
-                for (let b = 0; b < at.length; b++) {
-                    const binding = at[b]!
-                    const index = binding.index!
-                    if (index >= run.count) continue
-                    if (binding.resolver === undefined) {
-                        try {
-                            binding.writer!.writeValues(plan, values, transform)
-                        } catch (error) {
-                            reportAsync(error)
-                        }
-                    } else {
-                        const sheet = this._sheet(run, binding.resolver, 0)
-                        if (sheet !== undefined) {
-                            this._writeOne(binding.writer!, sheet)
-                        }
-                    }
-                }
-            }
-        } else {
-            for (let b = 0; b < at.length; b++) {
-                const binding = at[b]!
-                const index = binding.index!
-                if (index >= run.count) continue
-                const r = run.runtimeOf[index]!
-                if (!run.dirty[r]) continue
-                if (binding.resolver === undefined) {
-                    this._writeValues(
-                        binding.writer!,
-                        plan,
-                        run.runtimes[r]!.values,
-                        transforms[r]
-                    )
-                } else {
-                    const sheet = this._sheet(run, binding.resolver, r)
-                    if (sheet !== undefined) {
-                        this._writeOne(binding.writer!, sheet)
-                    }
-                }
-            }
-        }
-
-        for (const binding of this._bindings) {
-            const { writers, resolver } = binding
-            for (let c = 0; c < changed.length; c++) {
-                const r = changed[c]!
-                const start = memberStart[r]!
-                if (members[start]! >= writers.length) continue
-                if (resolver === undefined) {
-                    const values = run.runtimes[r]!.values
-                    const transform = transforms[r]
-                    for (let m = start; m < memberStart[r + 1]!; m++) {
-                        const target = members[m]!
-                        if (target >= writers.length) break
-                        this._writeValues(
-                            writers[target]!,
-                            plan,
-                            values,
-                            transform
-                        )
-                    }
-                    continue
-                }
-                const sheet = this._sheet(run, resolver, r)
-                if (sheet === undefined) continue
-                for (let m = start; m < memberStart[r + 1]!; m++) {
-                    const target = members[m]!
-                    if (target >= writers.length) break
-                    this._writeOne(writers[target]!, sheet)
-                }
-            }
-        }
-    }
-
-    private _writeAll(run: Run, binding: Binding): void {
-        if (run.keys === null) {
-            this._dropBinding(binding, true)
-            return
-        }
-        const plan = run.valuePlan!
-        if (binding.writer !== null) {
-            const index = binding.index!
-            if (index >= run.count) return
-            const r = run.runtimeOf[index]!
-            if (binding.resolver === undefined) {
-                const values = run.runtimes[r]!.values
-                const transform =
-                    plan.parts.length === 0
-                        ? undefined
-                        : formatTransform(plan, values)
-                this._writeValues(binding.writer, plan, values, transform)
-                return
-            }
-            const sheet = this._sheet(run, binding.resolver, r)
-            if (sheet !== undefined) this._writeOne(binding.writer, sheet)
-            return
-        }
-        const length = Math.min(binding.writers.length, run.count)
-        for (let i = binding.index ?? 0; i < length; i++) {
-            const r = run.runtimeOf[i]!
-            if (binding.resolver === undefined) {
-                const values = run.runtimes[r]!.values
-                const transform =
-                    plan.parts.length === 0
-                        ? undefined
-                        : formatTransform(plan, values)
-                this._writeValues(binding.writers[i]!, plan, values, transform)
-                continue
-            }
-            const sheet = this._sheet(run, binding.resolver, r)
-            if (sheet !== undefined) this._writeOne(binding.writers[i]!, sheet)
-        }
-    }
-
     private _states(run: Run | null): Array<Readonly<AniGroup<G>>> {
         if (!run) return []
         const states = new Array<Readonly<AniGroup<G>>>(run.count)
@@ -1140,37 +525,20 @@ class RafAniGroup<G extends Groupable>
         const run = this._run
         if (run) {
             if (this._bindings.size > 0 || this._atBindings.length > 0) {
-                this._writeChanged(run)
+                this.#binder.writeChanged(run)
             }
             for (let c = 0; c < run.changed.length; c++) {
                 run.dirty[run.changed[c]!] = 0
             }
             run.changed.length = 0
         }
-        const listeners = this._listeners
-        if (listeners.size === 0) return
-        const epoch = this._epoch
+        const notifier = this.#notifier
+        if (notifierSize(notifier) === 0) return
         const frame: RafGroupFrame<G> = {
             states: this._states(run),
             status: this._status,
         }
-        for (const listener of listeners) {
-            // a listener played / reset / sought this group: the frame is stale
-            if (epoch !== this._epoch) return
-            // a listener that calls play() / seek() / reset() sees the nested
-            // notification once; deeper re-entry would never terminate
-            const depth = this._running.get(listener) ?? 0
-            if (depth >= MAX_REENTRY) continue
-            this._running.set(listener, depth + 1)
-            try {
-                listener(frame)
-            } catch (error) {
-                reportAsync(error)
-            } finally {
-                if (depth === 0) this._running.delete(listener)
-                else this._running.set(listener, depth)
-            }
-        }
+        emitNotifier(notifier, frame)
     }
 
     // ---- public API
@@ -1183,39 +551,31 @@ class RafAniGroup<G extends Groupable>
      */
     public play(config: RafGroupPlayConfig<G>): Promise<RunResult> {
         if (this._disposed) {
-            if (__ANI_DEV__) {
-                devWarn(
-                    'ANI_DEV_DISPOSED_USE',
-                    '[Group] `play()` on a disposed group is a no-op.',
-                    devKey(this, 'play')
-                )
-            }
+            if (__ANI_DEV__) warnDisposed(this, 'Group', 'play')
             return Promise.resolve('disposed')
         }
 
         // ---- validate & prepare (no state is touched until this succeeds)
         const policy = this._reducedMotion
         const reduced = policy !== 'ignore' && prefersReducedMotion(this._clock)
-        const jump = reduced && policy === 'jump'
-        const maxDuration =
-            reduced && typeof policy === 'object'
-                ? policy.maxDuration
-                : Infinity
-        const { run, delay, repeat, speed } = this._prepare(config, maxDuration)
+        const jump = shouldJump(policy, reduced)
+        const { run, delay, repeat, speed } = this._prepare(
+            config,
+            policy,
+            reduced
+        )
 
         // ---- commit
-        this._settle('interrupted')
-        const promise = new Promise<RunResult>((resolve) => {
-            this._resolve = resolve
-        })
-        this._runId++
-        this._epoch++
+        this.#runTracker.settle('interrupted')
+        const promise = this.#runTracker.begin()
+        this.#runTracker.bump()
+        invalidateNotifier(this.#notifier)
         this._run = run
         this._remainingRepeats = repeat
         this._delay = delay
         this._groupTime = 0
         this._advanced = false
-        this._pending = false
+        this.#runTracker.clearPending()
         this._speed = speed
         if (jump) {
             this._jumpToEnd(run)
@@ -1240,7 +600,7 @@ class RafAniGroup<G extends Groupable>
                 this._touch(run, r)
             }
             this._groupTime = maxSettled
-            this._pending = false
+            this.#runTracker.clearPending()
             this._status = 'PAUSED'
             this._notify()
             return
@@ -1252,9 +612,9 @@ class RafAniGroup<G extends Groupable>
         }
         run.doneCount = run.runtimes.length
         this._groupTime = run.duration
-        this._pending = false
+        this.#runTracker.clearPending()
         this._status = 'ENDED'
-        this._settle('ended')
+        this.#runTracker.settle('ended')
         this._notify()
     }
 
@@ -1263,13 +623,7 @@ class RafAniGroup<G extends Groupable>
      */
     public pause(): void {
         if (this._disposed) {
-            if (__ANI_DEV__) {
-                devWarn(
-                    'ANI_DEV_DISPOSED_USE',
-                    '[Group] `pause()` on a disposed group is a no-op.',
-                    devKey(this, 'pause')
-                )
-            }
+            if (__ANI_DEV__) warnDisposed(this, 'Group', 'pause')
             return
         }
         if (this._status !== 'PLAYING') return
@@ -1282,13 +636,7 @@ class RafAniGroup<G extends Groupable>
      */
     public resume(): void {
         if (this._disposed) {
-            if (__ANI_DEV__) {
-                devWarn(
-                    'ANI_DEV_DISPOSED_USE',
-                    '[Group] `resume()` on a disposed group is a no-op.',
-                    devKey(this, 'resume')
-                )
-            }
+            if (__ANI_DEV__) warnDisposed(this, 'Group', 'resume')
             return
         }
         if (this._status !== 'PAUSED' || !this._run) return
@@ -1303,20 +651,20 @@ class RafAniGroup<G extends Groupable>
     public reset(): void {
         if (this._disposed) return
         this._clear()
-        this._settle('reset')
+        this.#runTracker.settle('reset')
         this._notify()
     }
 
     private _clear(): void {
-        this._runId++
-        this._epoch++
+        this.#runTracker.bump()
+        invalidateNotifier(this.#notifier)
         this._status = 'IDLE'
         this._run = null
         this._groupTime = 0
         this._delay = 0
         this._remainingRepeats = 0
         this._advanced = false
-        this._pending = false
+        this.#runTracker.clearPending()
         this._speed = 1
         this._clock.unsubscribe(this)
     }
@@ -1334,14 +682,9 @@ class RafAniGroup<G extends Groupable>
         if (this._disposed) return
         this._disposed = true
         this._clear()
-        this._settle('disposed')
-        this._listeners.clear()
-        for (const binding of [...this._bindings]) this._dropBinding(binding)
-        for (let b = this._atBindings.length - 1; b >= 0; b--)
-            this._dropBinding(this._atBindings[b]!)
-        this._atWriters.length = 0
-        this._atDense = true
-        this._atResolved = 0
+        this.#runTracker.settle('disposed')
+        clearNotifier(this.#notifier)
+        this.#binder.dispose()
     }
 
     /**
@@ -1351,13 +694,7 @@ class RafAniGroup<G extends Groupable>
      */
     public seek(time: number): void {
         if (this._disposed) {
-            if (__ANI_DEV__) {
-                devWarn(
-                    'ANI_DEV_DISPOSED_USE',
-                    '[Group] `seek()` on a disposed group is a no-op.',
-                    devKey(this, 'seek')
-                )
-            }
+            if (__ANI_DEV__) warnDisposed(this, 'Group', 'seek')
             return
         }
         const run = this._run
@@ -1384,8 +721,8 @@ class RafAniGroup<G extends Groupable>
             this._status = 'PAUSED'
             this._clock.unsubscribe(this)
         }
-        this._runId++
-        this._epoch++
+        this.#runTracker.bump()
+        invalidateNotifier(this.#notifier)
         const target = Math.max(0, Math.min(time, run.duration))
         this._delay = 0
         this._groupTime = target
@@ -1427,38 +764,14 @@ class RafAniGroup<G extends Groupable>
         options?: RafGroupBindOptions
     ): () => void {
         if (this._disposed) {
-            if (__ANI_DEV__) {
-                devWarn(
-                    'ANI_DEV_DISPOSED_USE',
-                    '[Group] `bind()` on a disposed group is a no-op.',
-                    devKey(this, 'bind')
-                )
-            }
+            if (__ANI_DEV__) warnDisposed(this, 'Group', 'bind')
             return () => undefined
         }
         const writers: StyleWriter[] = []
         for (let i = 0; i < targets.length; i++) {
             writers.push(createStyleWriter(targets[i]!))
         }
-        return this._attach({
-            writers,
-            resolver: options?.resolver,
-            index: null,
-            writer: null,
-        })
-    }
-
-    private _attach(binding: Binding): () => void {
-        const index = binding.index
-        if (index === null) this._bindings.add(binding)
-        else {
-            this._atBindings.push(binding)
-            if (binding.resolver !== undefined) this._atResolved++
-        }
-        if (this._run) this._writeAll(this._run, binding)
-        return () => {
-            this._dropBinding(binding)
-        }
+        return this.#binder.attachAll(writers, options?.resolver, this._run)
     }
 
     /**
@@ -1485,34 +798,15 @@ class RafAniGroup<G extends Groupable>
         }
         const writer = createStyleWriter(target)
         if (this._disposed) {
-            if (__ANI_DEV__) {
-                devWarn(
-                    'ANI_DEV_DISPOSED_USE',
-                    '[Group] `bindAt()` on a disposed group is a no-op.',
-                    devKey(this, 'bindAt')
-                )
-            }
+            if (__ANI_DEV__) warnDisposed(this, 'Group', 'bindAt')
             return () => undefined
         }
-        if (index <= 100_000) {
-            if (this._atWriters[index] === undefined)
-                this._atWriters[index] = writer
-            else this._atDense = false
-        } else {
-            this._atDense = false
-        }
-        const detach = this._attach({
-            writers: NO_WRITERS,
-            resolver: options?.resolver,
+        return this.#binder.attachAt(
             index,
             writer,
-        })
-        return () => {
-            detach()
-            if (this._atWriters[index] === writer) {
-                this._atWriters[index] = undefined
-            }
-        }
+            options?.resolver,
+            this._run
+        )
     }
 
     /**
@@ -1524,19 +818,10 @@ class RafAniGroup<G extends Groupable>
      */
     public onUpdate(listener: Listener<G>): () => void {
         if (this._disposed) {
-            if (__ANI_DEV__) {
-                devWarn(
-                    'ANI_DEV_DISPOSED_USE',
-                    '[Group] `onUpdate()` on a disposed group is a no-op.',
-                    devKey(this, 'onUpdate')
-                )
-            }
+            if (__ANI_DEV__) warnDisposed(this, 'Group', 'onUpdate')
             return () => undefined
         }
-        this._listeners.add(listener)
-        return () => {
-            this._listeners.delete(listener)
-        }
+        return addNotifier(this.#notifier, listener)
     }
 }
 

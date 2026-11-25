@@ -147,7 +147,7 @@ use of thread time is relative, in the A/B gate below, where both sides
 share the same conditions.
 
 `envelope.test.ts` fails in any of these cases:
-- the default in `packages/layout/src/scope.ts` leaves the envelope;
+- the default in `packages/layout/src/scope/constants.ts` leaves the envelope;
 - `curve.json` was recorded against another default;
 - `curve.json` is missing a row, or its cliff or cap rows lose their status or
   diagnostics;

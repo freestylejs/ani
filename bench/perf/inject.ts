@@ -85,7 +85,7 @@ export function injectSlowdown(out: string, factor: number): void {
         ],
     ])
     writeFileSync(clock, readFileSync(clock, 'utf8') + slowHelper(factor))
-    const scope = join(out, 'packages/layout/src/scope.ts')
+    const scope = join(out, 'packages/layout/src/scope/layout_group.ts')
     edit(scope, [
         [
             '        capture: () => takeCapture(true),\n',
