@@ -10,7 +10,7 @@ import { hasLiveResiduals } from '../execution/frame_stepper'
 import { markInvalidated } from '../execution/settling'
 import type { ReadCounts } from '../ledger/read_stats'
 import type { DriveHold, Geometry, Participant } from '../model'
-import { aimHeldSize } from './handle'
+import { aimHeldSize } from './held_size_aim'
 
 interface ReleaseTransaction {
     frameBoundary<T>(work: () => T, fallback: T, hint?: number | null): T

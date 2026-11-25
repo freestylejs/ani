@@ -10,7 +10,7 @@ import { HeldSize } from '../../held_size'
 import { invalidOptions, resolveMotion } from '../../motion'
 import { layoutRuntime } from '../../runtime'
 import { IDENTITY_MATRIX, IDENTITY_POSE } from '../../scope/constants'
-import { createHandle } from '../../scope/drive/handle'
+import { DriveHandles } from '../../scope/drive/handle'
 import { DriveTake } from '../../scope/drive/take'
 import type {
     Drive,
@@ -471,6 +471,7 @@ function fixture() {
     const warn = vi.fn((code: string, _subject: object, _message: string) => {
         events.push(code)
     })
+    const handles = new DriveHandles(handleOps, warn)
     const take = new DriveTake({
         participants,
         tree,
@@ -487,7 +488,7 @@ function fixture() {
         realizer,
         starter,
         residual,
-        handleOps,
+        handles,
         warn,
     })
     function landing(
@@ -535,7 +536,7 @@ function fixture() {
             invalidReason: null,
             override: null,
         }
-        h.handle = createHandle(h, handleOps, warn)
+        h.handle = handles.live(h)
         q.hold = h
         q.geometry ??= geometry()
         q.drive ??= drive()

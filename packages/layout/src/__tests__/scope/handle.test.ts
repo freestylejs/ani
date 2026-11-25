@@ -6,11 +6,8 @@ import { DriveOutcome } from '../../drive_outcome'
 import { HeldSize } from '../../held_size'
 import { type Motion, resolveMotion } from '../../motion'
 import { ONE_FRAME_S } from '../../scope/constants'
-import {
-    aimHeldSize,
-    createHandle,
-    terminalHandle,
-} from '../../scope/drive/handle'
+import { DriveHandles } from '../../scope/drive/handle'
+import { aimHeldSize } from '../../scope/drive/held_size_aim'
 import type { DriveHold, Participant } from '../../scope/model'
 import type { Track } from '../../solve'
 import type { LayoutDriveHandle, LayoutDriveVector } from '../../types'
@@ -116,8 +113,7 @@ function fixture(captureInitiallyOpen = false) {
     const warn = vi.fn((code: string, _subject: object, _message: string) => {
         events.push(code)
     })
-    const handle = createHandle(
-        hold,
+    const handles = new DriveHandles(
         {
             get captureOpen() {
                 return readCapture()
@@ -126,6 +122,7 @@ function fixture(captureInitiallyOpen = false) {
         },
         warn
     )
+    const handle = handles.live(hold)
     hold.handle = handle
     return {
         hold,
@@ -354,7 +351,11 @@ describe('drive handle (§5.10)', () => {
 
     it('terminal handles start invalidated, have zero velocity, and complete once without validating input', async () => {
         const warn = vi.fn()
-        const handle = terminalHandle(warn)
+        const handles = new DriveHandles(
+            { captureOpen: false, release: vi.fn() },
+            warn
+        )
+        const handle = handles.terminal()
         expect(handle.state).toBe('invalidated')
         expect(handle.velocity).toEqual({ x: 0, y: 0 })
         expect(() => handle.move({ x: NaN, y: Infinity })).not.toThrow()
@@ -366,7 +367,7 @@ describe('drive handle (§5.10)', () => {
         const completion = handle.release({ x: Infinity, y: NaN })
         expect(handle.cancel()).toBe(completion)
         expect(handle.release()).toBe(completion)
-        expect(terminalHandle(warn).cancel()).not.toBe(completion)
+        expect(handles.terminal().cancel()).not.toBe(completion)
         await expect(completion).resolves.toBe('invalidated')
         expect(warn).toHaveBeenCalledTimes(1)
     })

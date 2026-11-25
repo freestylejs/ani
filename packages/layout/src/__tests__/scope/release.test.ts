@@ -8,7 +8,7 @@ import { type Box, IDENTITY_MAP } from '../../geometry'
 import { HeldSize } from '../../held_size'
 import { type Motion, resolveMotion } from '../../motion'
 import { IDENTITY_MATRIX } from '../../scope/constants'
-import { createHandle } from '../../scope/drive/handle'
+import { DriveHandles } from '../../scope/drive/handle'
 import { DriveRelease } from '../../scope/drive/release'
 import type { Drive, DriveHold, Geometry, Participant } from '../../scope/model'
 import { createTrack, type Track, trackOrigin } from '../../solve'
@@ -342,8 +342,7 @@ function fixture() {
         realizer,
         warn,
     })
-    const handle = createHandle(
-        hold,
+    const handles = new DriveHandles(
         {
             get captureOpen() {
                 return capture.current !== null
@@ -352,6 +351,7 @@ function fixture() {
         },
         warn
     )
+    const handle = handles.live(hold)
     hold.handle = handle
     return {
         p,

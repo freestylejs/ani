@@ -51,7 +51,7 @@ import {
     timelineRemaining,
     writtenPose,
 } from '../track_math'
-import { aimHeldSize, createHandle, terminalHandle } from './handle'
+import { aimHeldSize } from './held_size_aim'
 import { descendantsOf } from './residual'
 
 interface TakeParticipants {
@@ -151,13 +151,9 @@ interface TakeResidual {
     ): void
 }
 
-interface TakeHandleOperations {
-    readonly captureOpen: boolean
-    release(
-        hold: DriveHold,
-        velocity: LayoutDriveVector,
-        state: 'released' | 'cancelled'
-    ): void
+interface TakeHandles {
+    live(hold: DriveHold): LayoutDriveHandle
+    terminal(): LayoutDriveHandle
 }
 
 interface TakePorts {
@@ -176,12 +172,9 @@ interface TakePorts {
     readonly realizer: TakeRealizer
     readonly starter: TakeStarter
     readonly residual: TakeResidual
-    readonly handleOps: TakeHandleOperations
+    readonly handles: TakeHandles
     warn(
-        code:
-            | 'ANI_DEV_DRIVE_FOLLOWER_TAKE'
-            | 'ANI_DEV_DRIVE_TERMINAL_MOVE'
-            | 'ANI_DEV_DRIVE_RELEASE_ORDER',
+        code: 'ANI_DEV_DRIVE_FOLLOWER_TAKE',
         subject: object,
         message: string
     ): void
@@ -261,7 +254,7 @@ export class DriveTake {
                 element,
                 reason: 'disabled',
             })
-            return terminalHandle(this.#ports.warn)
+            return this.#ports.handles.terminal()
         }
         if (this.#ports.config.waapi) {
             throw invalidOptions(
@@ -371,7 +364,7 @@ export class DriveTake {
                 frameSolved
             )
             if (!this.#settleLanding(p, existingHold))
-                return terminalHandle(this.#ports.warn)
+                return this.#ports.handles.terminal()
             p.geometry = null
         }
         // the take read is the node's A from now on, in its frame node too: a
@@ -437,11 +430,7 @@ export class DriveTake {
             invalidReason: null,
             override: null,
         }
-        const handle = createHandle(
-            hold,
-            this.#ports.handleOps,
-            this.#ports.warn
-        )
+        const handle = this.#ports.handles.live(hold)
         hold.handle = handle
         p.hold = hold
         this.#ports.frame.hold(p)
