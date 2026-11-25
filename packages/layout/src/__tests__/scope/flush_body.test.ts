@@ -4,7 +4,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as dom from '../../dom'
 import * as feature from '../../feature'
 import { FlushBody } from '../../scope/flush/body'
-import type { FlushEntry } from '../../scope/flush/pass'
+import * as capped from '../../scope/flush/capped'
+import type {
+    FlushDecision,
+    FlushEntry,
+    FlushReadState,
+} from '../../scope/flush/pass'
 import type {
     Capture,
     Drive,
@@ -15,6 +20,7 @@ import type {
 } from '../../scope/model'
 import { ReadScratch } from '../../scope/read/scratch'
 import type { LayoutReport } from '../../types'
+import { engine } from './flush_sample_fixtures'
 
 function timeline(at: number): Timeline {
     // Only identity is observed by B1; no solve belongs in this stage.
@@ -174,11 +180,86 @@ function fixture(withDev = true) {
         events.push('capped')
         return capReport
     })
+    vi.spyOn(capped, 'cappedFlush').mockImplementation((list) =>
+        cappedFlush(list)
+    )
+    const stages: string[] = []
+    const stageState = {
+        read: null as FlushReadState | null,
+        status: 'run' as FlushReadState['result']['status'],
+        decision: {
+            actions: [],
+            snapped: [],
+            disabled: false,
+        } as FlushDecision,
+        promise: normalReport as Promise<LayoutReport> | null,
+        onApply: () => {
+            // No apply mutation unless supplied by the test.
+        },
+    }
+    const read: FlushReadState = {
+        focusChain: null,
+        anyHold: false,
+        anyRide: false,
+        stale: false,
+        engine: engine(),
+        frozen: new Map(),
+        anchorFallback: false,
+        styleOf: Object.assign(
+            () => {
+                throw new Error('unexpected style read')
+            },
+            {
+                has: () => false,
+                transform: () => {
+                    throw new Error('unexpected transform read')
+                },
+            }
+        ),
+        velocity: new Map(),
+        reduced: 'none',
+        reexpress: [],
+        unowned: [],
+        nodes: [],
+        result: {
+            get status() {
+                stages.push('status')
+                return stageState.status
+            },
+            actions: [],
+            snapped: [],
+            degraded: [],
+            leads: new Map(),
+            handoffs: new Map(),
+            warnings: [],
+            movers: 0,
+        },
+    }
+    stageState.read = read
     const flushFrom = vi.fn((_entry: FlushEntry) => {
         events.push('from')
-        return normalReport
+        stages.push('read')
+        return stageState.read
     })
+    const evaluate = vi.fn((_entry: FlushEntry, _read: FlushReadState) => {
+        stages.push('outcome')
+        return stageState.decision
+    })
+    const apply = vi.fn(
+        (
+            _entry: FlushEntry,
+            _read: FlushReadState,
+            _decision: FlushDecision
+        ) => {
+            stages.push('apply')
+            stageState.onApply()
+            return stageState.promise
+        }
+    )
     const ports: Ports = {
+        runtime: { mode: 'animate' },
+        fades: { holdFinishedFollower: vi.fn() },
+        warn: vi.fn(),
         participants: {
             get closed() {
                 events.push('closed')
@@ -215,6 +296,7 @@ function fixture(withDev = true) {
               }
             : null,
         frame: {
+            prune: vi.fn(),
             get nodes() {
                 events.push('nodes')
                 return state.frame
@@ -239,6 +321,9 @@ function fixture(withDev = true) {
         },
         tree: { pass: treePass },
         diagnostics: {
+            subject: {},
+            diagnose: vi.fn(),
+            stageSnaps: vi.fn(),
             setParticipants(count) {
                 events.push(`participants:${count}`)
                 state.count = count
@@ -264,6 +349,9 @@ function fixture(withDev = true) {
             },
         },
         runs: {
+            unresolved: vi.fn(() => []),
+            resolveRun: vi.fn(),
+            interrupt: vi.fn(),
             get touching() {
                 events.push('touching')
                 return state.touching
@@ -273,8 +361,9 @@ function fixture(withDev = true) {
                 state.touched.push(p)
             },
         },
-        cappedFlush,
-        flushFrom,
+        reads: { readAndPlan: flushFrom },
+        outcome: { evaluate },
+        apply: { run: apply },
     }
     const body = new FlushBody(ports)
 
@@ -304,6 +393,11 @@ function fixture(withDev = true) {
         flushFrom,
         normalReport,
         capReport,
+        stages,
+        stageState,
+        read,
+        evaluate,
+        apply,
         expectScratchAndStats,
     }
 }
@@ -625,5 +719,74 @@ describe('FlushBody B0–B3', () => {
         expect(second.scratch).toBe(first.scratch)
         expect(second.topology).toBe(first.topology)
         expect(f.cappedFlush).not.toHaveBeenCalled()
+    })
+})
+
+describe('FlushBody normal stages and ladder', () => {
+    it('passes the entry and read state by identity, samples capped before apply, and returns its promise unchanged', () => {
+        const f = fixture()
+        expect(f.body.run(31)).toBe(f.normalReport)
+        const entry = f.flushFrom.mock.calls[0]![0]
+        expect(f.evaluate).toHaveBeenCalledExactlyOnceWith(entry, f.read)
+        expect(f.apply).toHaveBeenCalledExactlyOnceWith(
+            entry,
+            f.read,
+            f.stageState.decision
+        )
+        expect(f.stages).toEqual(['read', 'outcome', 'status', 'apply'])
+    })
+
+    it('stops at a null read state', async () => {
+        const f = fixture()
+        f.stageState.read = null
+        expect(await f.body.run(32)).toEqual({
+            status: 'no-change',
+            snapped: [],
+        })
+        expect(f.stages).toEqual(['read'])
+        expect(f.evaluate).not.toHaveBeenCalled()
+        expect(f.apply).not.toHaveBeenCalled()
+    })
+
+    it.each([
+        ['capped', true, ['reduced', 'stale'], 'disabled'],
+        ['capped', false, ['reduced', 'stale'], 'capped'],
+        ['run', false, ['stale', 'reduced'], 'reduced'],
+        ['run', false, ['stale'], 'stale'],
+        ['run', false, [], 'no-change'],
+    ] as const)('ladder for plan %s, disabled %s, snaps %j is %s', async (status, disabled, reasons, expected) => {
+        const f = fixture()
+        f.stageState.status = status
+        f.stageState.decision = {
+            actions: [],
+            disabled,
+            snapped: reasons.map((reason) => ({
+                element: f.a.element,
+                reason,
+            })),
+        }
+        f.stageState.promise = null
+        const report = await f.body.run(33)
+        expect(report.status).toBe(expected)
+        expect(report.snapped).toBe(f.stageState.decision.snapped)
+        expect(f.stages).toEqual(['read', 'outcome', 'status', 'apply'])
+    })
+
+    it('derives capped before apply and reports an A7 append through the original array', async () => {
+        const f = fixture()
+        f.stageState.status = 'capped'
+        f.stageState.promise = null
+        const snapped = f.stageState.decision.snapped
+        f.stageState.onApply = () => {
+            f.stageState.status = 'run'
+            snapped.push({ element: f.c.element, reason: 'unsupported' })
+        }
+        const report = await f.body.run(34)
+        expect(report.status).toBe('capped')
+        expect(report.snapped).toBe(snapped)
+        expect(report.snapped).toEqual([
+            { element: f.c.element, reason: 'unsupported' },
+        ])
+        expect(f.stages).toEqual(['read', 'outcome', 'status', 'apply'])
     })
 })

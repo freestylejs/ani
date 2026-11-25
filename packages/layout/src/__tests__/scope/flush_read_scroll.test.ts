@@ -96,14 +96,10 @@ function fixture(parents: number[], registeredThrough = parents.length) {
         retained: (id: string) => retained.get(id),
     }
     const read = () =>
-        readScrollActive(
-            entry,
-            { document },
-            history,
-            stats,
-            () => ids,
-            (p) => exiting.has(p)
-        )
+        readScrollActive(entry, { document }, history, stats, {
+            ids: () => ids,
+            exiting: (p) => exiting.has(p),
+        })
     return {
         list,
         entry,
@@ -462,8 +458,7 @@ describe('scope/flush/readScrollActive: reparent and document scroller', () => {
             { document },
             f.history,
             f.stats,
-            unexpected,
-            unexpected
+            { ids: unexpected, exiting: unexpected }
         )
         expect(result).toEqual({
             lateRegisteredNow: [true],

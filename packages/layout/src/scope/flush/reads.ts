@@ -125,39 +125,22 @@ export class FlushReads {
             }
         const { anyHold, anyRide, anyDrive, stale, engine, frozen } =
             readTopology(entry, this.#ports.frame)
-        const { hasChild, subtreeDriven, unmeasured, beforeRects } =
-            entry.scratch
 
         // 1. reads: every rect and layout size, then computed styles of what
         // the support check and the plan need
         // `doc` and the focus chain were computed before the inert re-assert
         if (doc === null) return null
-        const {
-            snapsReference,
-            anchorFallback,
-            dpr,
-            rects,
-            offsets,
-            viewport,
-        } = readView(doc, entry, this.#ports)
+        const { snapsReference, anchorFallback, dpr, viewport } = readView(
+            doc,
+            entry,
+            this.#ports
+        )
         const styleOf = styleReader(this.#ports.stats, list)
 
         const geometry = entry.scratch.geometry
         const measurement = new FlushMeasurement(
-            {
-                list,
-                parents,
-                rects,
-                offsets,
-                dpr,
-                doc,
-                snapsReference,
-                styleOf,
-                fresh: entry.fresh,
-                engine,
-                geometry,
-                fulls: entry.scratch.fulls,
-            },
+            entry,
+            { dpr, doc, snapsReference, styleOf, engine },
             this.#ports
         )
         // every node with a driven node at or above it divides out poses
@@ -223,22 +206,10 @@ export class FlushReads {
         bounds.length = list.length
         bounds.fill(undefined)
         /** Why each node cannot be animated exactly, for its warning. */
-        const why = resetNulls(entry.scratch.why, list.length)
+        resetNulls(entry.scratch.why, list.length)
         const input = new PlanInput(
+            entry,
             {
-                list,
-                parents,
-                index,
-                tree,
-                geometry,
-                rects,
-                beforeRects,
-                hasChild,
-                subtreeDriven,
-                unmeasured,
-                lateRegisteredNow: entry.scratch.lateRegisteredNow,
-                scrollActive: entry.scratch.scrollActive,
-                why,
                 planned,
                 reexpress,
                 velocity,
@@ -250,14 +221,12 @@ export class FlushReads {
             this.#ports
         )
 
-        const exiting = (p: Participant) => input.exiting(p)
         readScrollActive(
             entry,
             this.#ports.participants,
             this.#ports.history,
             this.#ports.stats,
-            () => input.ids(),
-            exiting
+            input
         )
 
         const { nodes, result } = converge(
@@ -269,7 +238,7 @@ export class FlushReads {
             retargetOnly
         )
 
-        recordPlan(entry, result, exiting, this.#ports)
+        recordPlan(entry, result, input, this.#ports)
         const finalResult = enforceMoverCap(
             entry.topology,
             anyHold,

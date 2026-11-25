@@ -3,7 +3,7 @@
 // to `packages/layout/src` (the converter vitest's v8 provider uses), merged
 // over all cases and gated by `ENGINE_FLOORS`. jsdom has no layout, so these
 // files are excluded from the vitest coverage (vitest.config.ts).
-import { resolve } from 'node:path'
+import { relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parse } from 'acorn'
 import convert from 'ast-v8-to-istanbul'
@@ -23,6 +23,13 @@ const ENGINE_FILES = [
     'packages/layout/src/realize/raf.ts',
     'packages/layout/src/realize/waapi.ts',
 ]
+
+/**
+ * `scope/` holds the scope engine that was one file (`scope.ts`): every file
+ * under it that a case bundle loads counts too, so moving code between its
+ * files never changes what is measured (a types-only module loads nothing).
+ */
+const ENGINE_DIR = resolve('packages/layout/src/scope') + sep
 
 /**
  * Floors a few points below the measured values (2026-10-23, all Chromium
@@ -91,7 +98,9 @@ export class EngineCoverage {
             coverage: { url: BUNDLE_URL, functions: script.functions },
         })
         for (const [file, coverage] of Object.entries(data)) {
-            if (this.files.has(file)) this.map.addFileCoverage(coverage)
+            if (this.files.has(file) || file.startsWith(ENGINE_DIR)) {
+                this.map.addFileCoverage(coverage)
+            }
         }
     }
 
@@ -99,7 +108,12 @@ export class EngineCoverage {
     report(write: (line: string) => void, gate: boolean): string[] {
         const total = libCoverage.createCoverageSummary()
         const rows: string[] = []
-        for (const file of ENGINE_FILES) {
+        const moved = this.map
+            .files()
+            .filter((path) => !this.files.has(path))
+            .sort()
+            .map((path) => relative(resolve(), path))
+        for (const file of [...ENGINE_FILES, ...moved]) {
             const path = resolve(file)
             if (!this.map.files().includes(path)) {
                 rows.push(`  ${file}: not loaded`)

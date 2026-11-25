@@ -208,7 +208,7 @@ describe('recordPlan', () => {
         recordPlan(
             f.view,
             plan([NONE, NONE, NONE], { leads: new Map([['planned', 1]]) }),
-            f.exiting,
+            { exiting: f.exiting },
             f.ports
         )
         expect(a!.geometry).toBe(measured)
@@ -232,7 +232,7 @@ describe('recordPlan', () => {
         recordPlan(
             f.view,
             plan([], { leads: new Map([['planned', 1]]) }),
-            f.exiting,
+            { exiting: f.exiting },
             f.ports
         )
         expect(f.exiting.mock.calls).toEqual([[f.list[2]], [f.list[3]]])
@@ -261,7 +261,7 @@ describe('recordPlan', () => {
             previous.removed = removed
             f.history.set('key', previous)
         }
-        recordPlan(f.view, plan([]), f.exiting, f.ports)
+        recordPlan(f.view, plan([]), { exiting: f.exiting }, f.ports)
         expect(f.history.get('key')).toBe(takes ? p : previous)
         expect(f.ports.history.setLead).toHaveBeenCalledTimes(takes ? 1 : 0)
     })
@@ -279,7 +279,7 @@ describe('recordPlan', () => {
         recordPlan(
             f.view,
             plan([], { leads: new Map([['planned', 0]]) }),
-            f.exiting,
+            { exiting: f.exiting },
             f.ports
         )
         expect(f.log).toEqual([
@@ -316,7 +316,7 @@ describe('recordPlan', () => {
                     { kind: 'spring-timeout', index: 1, settleMs: null },
                 ],
             }),
-            f.exiting,
+            { exiting: f.exiting },
             f.ports
         )
         expect(f.warning.mock.calls).toEqual([

@@ -1,10 +1,11 @@
 import { adoptAuthored } from '../../dom'
 import { hasDOM } from '../../feature'
+import { resolveLayoutStatus } from '../../plan'
 import type { LayoutReport } from '../../types'
-import type { ReadCounts } from '../ledger/read_stats'
 import type { Capture, FrameNode, Participant, ParticipantTree } from '../model'
 import { resolved } from '../report'
-import type { FlushEntry } from './pass'
+import { type CappedPorts, cappedFlush } from './capped'
+import type { FlushDecision, FlushEntry, FlushReadState } from './pass'
 
 interface BodyParticipants {
     readonly closed: boolean
@@ -21,23 +22,30 @@ interface BodyRuns {
     touch(p: Participant): void
 }
 
-interface BodyPorts {
+interface BodyPorts extends CappedPorts {
     readonly participants: BodyParticipants
     readonly scratch: { readonly flush: FlushEntry['scratch'] }
     readonly captures: { consume(): Capture | null }
     readonly dev: { flushStart(): void } | null
-    readonly frame: BodyFrame
-    readonly settling: { settle(p: Participant, cancelled: boolean): void }
+    readonly frame: BodyFrame & CappedPorts['frame']
+    readonly settling: { settle(p: Participant, cancelled?: boolean): void }
     readonly tree: { pass(previous?: ParticipantTree | null): ParticipantTree }
-    readonly diagnostics: { setParticipants(count: number): void }
-    readonly writes: { commit(): void }
-    readonly realizer: { stop(): void }
-    readonly stats: Pick<ReadCounts, 'tracks'>
-    readonly config: { readonly maxParticipants: number }
-    readonly runs: BodyRuns
+    readonly diagnostics: CappedPorts['diagnostics'] & {
+        setParticipants(count: number): void
+    }
+    readonly runs: BodyRuns & CappedPorts['runs']
     evict(): void
-    cappedFlush(list: readonly Participant[]): Promise<LayoutReport>
-    flushFrom(entry: FlushEntry): Promise<LayoutReport>
+    readonly reads: { readAndPlan(entry: FlushEntry): FlushReadState | null }
+    readonly outcome: {
+        evaluate(entry: FlushEntry, read: FlushReadState): FlushDecision
+    }
+    readonly apply: {
+        run(
+            entry: FlushEntry,
+            read: FlushReadState,
+            decision: FlushDecision
+        ): Promise<LayoutReport> | null
+    }
 }
 
 /** Gates a flush, sampling the drawn frame before settling departed drives. */
@@ -100,7 +108,7 @@ export class FlushBody {
         if (cap?.capped || list.length > this.#ports.config.maxParticipants) {
             if (this.#ports.runs.touching)
                 for (const p of list) this.#ports.runs.touch(p)
-            return this.#ports.cappedFlush(list)
+            return cappedFlush(list, this.#ports)
         }
         const entry: FlushEntry = {
             id,
@@ -111,6 +119,27 @@ export class FlushBody {
             drawnState,
             topology,
         }
-        return this.#ports.flushFrom(entry)
+        const read = this.#ports.reads.readAndPlan(entry)
+        if (read === null) return resolved('no-change')
+        const decision = this.#ports.outcome.evaluate(entry, read)
+        const capped = read.result.status === 'capped' && !decision.disabled
+        const promise = this.#ports.apply.run(entry, read, decision)
+        // no track ran (§9.3): the first status that applies, in order
+        return (
+            promise ??
+            resolved(
+                resolveLayoutStatus([
+                    ...(decision.disabled ? (['disabled'] as const) : []),
+                    ...(capped ? (['capped'] as const) : []),
+                    ...(decision.snapped.some((s) => s.reason === 'reduced')
+                        ? (['reduced'] as const)
+                        : []),
+                    ...(decision.snapped.some((s) => s.reason === 'stale')
+                        ? (['stale'] as const)
+                        : []),
+                ]) ?? 'no-change',
+                decision.snapped
+            )
+        )
     }
 }

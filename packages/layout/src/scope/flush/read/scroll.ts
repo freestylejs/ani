@@ -12,8 +12,10 @@ export function readScrollActive(
         retained(id: string): Retained | undefined
     },
     stats: { parents: number; styles: number },
-    idsOf: () => ReadonlyMap<string, IdHistory>,
-    exitingNow: (p: Participant) => boolean
+    input: {
+        ids(): ReadonlyMap<string, IdHistory>
+        exiting(p: Participant): boolean
+    }
 ) {
     const { list, parents, flat, tree } = entry.topology
     const { unmeasured } = entry.scratch
@@ -91,10 +93,10 @@ export function readScrollActive(
         const changes = leadChanges(
             list.map((p) => ({
                 layoutId: p.keyChanged ? null : (p.options.layoutId ?? null),
-                exiting: exitingNow(p),
+                exiting: input.exiting(p),
                 order: p.order,
             })),
-            idsOf()
+            input.ids()
         )
         for (const { id, index: i, from } of changes) {
             // without a valid B on either side nothing is handed over; a

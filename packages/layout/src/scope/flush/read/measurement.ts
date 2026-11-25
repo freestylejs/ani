@@ -1,31 +1,27 @@
 import { animatedOwned, measure, RADIUS_PROPERTIES } from '../../../dom'
-import { type Box, IDENTITY_MAP, type Map2 } from '../../../geometry'
+import { IDENTITY_MAP } from '../../../geometry'
 import { ownsRadius } from '../../../motion'
 import type { ReadCounts } from '../../ledger/read_stats'
-import type {
-    Capture,
-    EngineState,
-    Geometry,
-    Participant,
-    StyleReader,
-} from '../../model'
+import type { EngineState, Participant, StyleReader } from '../../model'
 import { resolveGeometry } from '../../read/geometry'
 import { resetNulls } from '../../read/scratch'
 import { supportMatches, supportOf } from '../../read/support'
+import type { FlushEntry } from '../pass'
+
+interface MeasureEntry extends Pick<FlushEntry, 'fresh'> {
+    readonly topology: Pick<FlushEntry['topology'], 'list' | 'parents'>
+    readonly scratch: Pick<
+        FlushEntry['scratch'],
+        'rects' | 'offsets' | 'geometry' | 'fulls'
+    >
+}
 
 interface MeasureView {
-    readonly list: readonly Participant[]
-    readonly parents: readonly number[]
-    readonly rects: readonly Box[]
-    readonly offsets: readonly (readonly [number, number])[]
     readonly dpr: number
     readonly doc: Document
     readonly snapsReference: boolean
     readonly styleOf: StyleReader
-    readonly fresh: Capture | null
     readonly engine: EngineState
-    readonly geometry: (Geometry | null)[]
-    readonly fulls: (Map2 | null)[]
 }
 
 interface MeasurePorts {
@@ -35,6 +31,7 @@ interface MeasurePorts {
 
 /** One flush's measurement cache and the support verdict derived from it. */
 export class FlushMeasurement {
+    readonly #entry: MeasureEntry
     readonly #view: MeasureView
     readonly #ports: MeasurePorts
     #animated: Set<Element> | null = null
@@ -46,25 +43,19 @@ export class FlushMeasurement {
         return this.#animated
     }
 
-    constructor(view: MeasureView, ports: MeasurePorts) {
+    constructor(entry: MeasureEntry, view: MeasureView, ports: MeasurePorts) {
+        this.#entry = entry
         this.#view = view
         this.#ports = ports
-        resetNulls(view.geometry, view.list.length)
-        resetNulls(view.fulls, view.list.length)
+        resetNulls(entry.scratch.geometry, entry.topology.list.length)
+        resetNulls(entry.scratch.fulls, entry.topology.list.length)
     }
 
     /** Measures the wanted nodes and their ancestors; returns the new ones. */
     measure(wanted: boolean[]): number[] {
-        const {
-            list,
-            parents,
-            geometry,
-            fulls,
-            rects,
-            dpr,
-            styleOf,
-            snapsReference,
-        } = this.#view
+        const { list, parents } = this.#entry.topology
+        const { geometry, fulls, rects } = this.#entry.scratch
+        const { dpr, styleOf, snapsReference } = this.#view
         // ancestors of every wanted node are wanted
         for (let i = list.length - 1; i >= 0; i--) {
             if (wanted[i] && parents[i]! >= 0) wanted[parents[i]!] = true
@@ -116,9 +107,10 @@ export class FlushMeasurement {
     }
 
     #reusableSupport(): (string | null)[] | null {
-        const { list, parents, rects, offsets, engine, styleOf, geometry } =
-            this.#view
-        const s = this.#view.fresh?.support
+        const { list, parents } = this.#entry.topology
+        const { rects, offsets, geometry } = this.#entry.scratch
+        const { engine, styleOf } = this.#view
+        const s = this.#entry.fresh?.support
         if (
             !s ||
             !s.readFree ||
@@ -141,7 +133,9 @@ export class FlushMeasurement {
     }
 
     #supportNow() {
-        const { list, parents, rects, offsets, engine, styleOf } = this.#view
+        const { list, parents } = this.#entry.topology
+        const { rects, offsets } = this.#entry.scratch
+        const { engine, styleOf } = this.#view
         const reused = this.#reusableSupport()
         if (reused) return reused
         const flushed = supportOf(
@@ -153,7 +147,8 @@ export class FlushMeasurement {
             styleOf
         )
         return list.map(
-            (p, i) => this.#view.fresh?.unsupported.get(p) ?? flushed[i] ?? null
+            (p, i) =>
+                this.#entry.fresh?.unsupported.get(p) ?? flushed[i] ?? null
         )
     }
 

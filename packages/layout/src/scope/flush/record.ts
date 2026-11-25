@@ -37,7 +37,7 @@ interface CapMoverPorts {
 export function recordPlan(
     view: RecordView,
     result: Plan,
-    exiting: (p: Participant) => boolean,
+    input: { exiting(p: Participant): boolean },
     ports: RecordPlanPorts
 ): void {
     const { list, parents } = view.topology
@@ -59,7 +59,7 @@ export function recordPlan(
     if (ports.roots.sharedCount > 0)
         for (const p of list) {
             const id = p.options.layoutId
-            if (id === undefined || result.leads.has(id) || exiting(p)) {
+            if (id === undefined || result.leads.has(id) || input.exiting(p)) {
                 continue
             }
             const current = ports.history.lead(id)

@@ -108,19 +108,21 @@ const hold = (state: DriveHold['state'] = 'held'): DriveHold =>
 
 function fixture(n = 1) {
     const list = Array.from({ length: n }, (_, i) => participant(i + 11))
-    const view: ConstructorParameters<typeof PlanInput>[0] & {
-        parents: number[]
-        geometry: (Geometry | null)[]
-        rects: Box[]
-        beforeRects: (Box | null)[]
-        hasChild: boolean[]
-        subtreeDriven: boolean[]
-        unmeasured: boolean[]
-        lateRegisteredNow: boolean[]
-        scrollActive: boolean[]
-        velocity: Map<Participant, Box>
-        focusChain: Set<Element>
-    } = {
+    const view: ConstructorParameters<typeof PlanInput>[1] &
+        ConstructorParameters<typeof PlanInput>[0]['topology'] &
+        ConstructorParameters<typeof PlanInput>[0]['scratch'] & {
+            parents: number[]
+            geometry: (Geometry | null)[]
+            rects: Box[]
+            beforeRects: (Box | null)[]
+            hasChild: boolean[]
+            subtreeDriven: boolean[]
+            unmeasured: boolean[]
+            lateRegisteredNow: boolean[]
+            scrollActive: boolean[]
+            velocity: Map<Participant, Box>
+            focusChain: Set<Element>
+        } = {
         list,
         parents: list.map(() => -1),
         index: new Map(list.map((p, i) => [p, i])),
@@ -157,7 +159,7 @@ function fixture(n = 1) {
         retained: vi.fn((id: string) => kept.get(id)),
     }
     const ports = { roots, config, history }
-    const input = new PlanInput(view, ports)
+    const input = new PlanInput({ topology: view, scratch: view }, view, ports)
     const verdict: (string | null)[] = list.map(() => null)
     return {
         list,
@@ -309,15 +311,19 @@ describe('PlanInput', () => {
             .fn()
             .mockReturnValueOnce(0.3)
             .mockReturnValueOnce(0.1)
-        const input = new PlanInput(f.view, {
-            ...f.ports,
-            config: {
-                ...f.config,
-                get threshold() {
-                    return threshold()
+        const input = new PlanInput(
+            { topology: f.view, scratch: f.view },
+            f.view,
+            {
+                ...f.ports,
+                config: {
+                    ...f.config,
+                    get threshold() {
+                        return threshold()
+                    },
                 },
-            },
-        })
+            }
+        )
         expect(input.nodes(f.verdict)[0]).not.toBeNull()
         expect(threshold).toHaveBeenCalledTimes(2)
     })
@@ -590,6 +596,7 @@ describe('PlanInput', () => {
         f.view.parents[2] = 1
         f.view.velocity.set(p, box(2, 3, 4, 5))
         const input = new PlanInput(
+            { topology: f.view, scratch: f.view },
             { ...f.view, anyHold: true, skipsKeeps: true },
             f.ports
         )
@@ -626,7 +633,11 @@ describe('PlanInput', () => {
         f.p.hold = hold('invalidated')
         expect(read()).toMatchObject({ skip: false, velocity: null })
         f.p.hold = hold()
-        const noHold = new PlanInput(f.view, f.ports)
+        const noHold = new PlanInput(
+            { topology: f.view, scratch: f.view },
+            f.view,
+            f.ports
+        )
         expect(noHold.nodes(f.verdict)[2]).toMatchObject({
             skip: false,
             velocity: null,

@@ -1,8 +1,6 @@
-import type { FlatTree } from '../../../dom'
 import { carriesDrawnVelocity } from '../../../drawn_velocity'
 import { DEV } from '../../../env'
 import { supportsLinearEasing } from '../../../feature'
-import type { Box } from '../../../geometry'
 import type { Motion } from '../../../motion'
 import type { IdHistory, PlanNode } from '../../../plan'
 import {
@@ -12,25 +10,31 @@ import {
 } from '../../../presence_link'
 import type { BoxVelocity } from '../../../solve'
 import { MAX_SCALE, MIN_SCALE } from '../../constants'
-import type { Geometry, Mutable, Participant, Retained } from '../../model'
+import type { Mutable, Participant, Retained } from '../../model'
 import { isLiveHold, runs } from '../../track_math'
-import type { FlushReadState } from '../pass'
+import type { FlushEntry, FlushReadState } from '../pass'
 import type { plannedBoxes } from './planned'
 
+interface PlanEntry {
+    readonly topology: Pick<
+        FlushEntry['topology'],
+        'list' | 'parents' | 'index' | 'tree'
+    >
+    readonly scratch: Pick<
+        FlushEntry['scratch'],
+        | 'geometry'
+        | 'rects'
+        | 'beforeRects'
+        | 'hasChild'
+        | 'subtreeDriven'
+        | 'unmeasured'
+        | 'lateRegisteredNow'
+        | 'scrollActive'
+        | 'why'
+    >
+}
+
 interface PlanView {
-    readonly list: readonly Participant[]
-    readonly parents: readonly number[]
-    readonly index: ReadonlyMap<Participant, number>
-    readonly tree: FlatTree
-    readonly geometry: readonly (Geometry | null)[]
-    readonly rects: readonly Box[]
-    readonly beforeRects: readonly (Box | null)[]
-    readonly hasChild: readonly boolean[]
-    readonly subtreeDriven: readonly boolean[]
-    readonly unmeasured: readonly boolean[]
-    readonly lateRegisteredNow: readonly boolean[]
-    readonly scrollActive: readonly boolean[]
-    readonly why: (string | null)[]
     readonly planned: ReturnType<typeof plannedBoxes>
     readonly reexpress: FlushReadState['reexpress']
     readonly velocity: ReadonlyMap<Participant, BoxVelocity>
@@ -55,19 +59,21 @@ interface PlanPorts {
 
 /** One flush's plan-node assembly and shared-id/presence memos. */
 export class PlanInput {
+    readonly #entry: PlanEntry
     readonly #view: PlanView
     readonly #ports: PlanPorts
     readonly #ids = new Map<string, IdHistory>()
     /** Each node's exiting presence, walked once for the whole plan. */
     readonly #exitingMemo = new Map<Element, PresenceLink | null>()
 
-    constructor(view: PlanView, ports: PlanPorts) {
+    constructor(entry: PlanEntry, view: PlanView, ports: PlanPorts) {
+        this.#entry = entry
         this.#view = view
         this.#ports = ports
     }
 
     ids(): ReadonlyMap<string, IdHistory> {
-        const { list, index } = this.#view
+        const { list, index } = this.#entry.topology
         const ids = this.#ids
         ids.clear()
         if (this.#ports.roots.sharedCount === 0) return ids
@@ -92,16 +98,17 @@ export class PlanInput {
 
     exiting(p: Participant): boolean {
         return (
-            exitingPresence(p.element, this.#view.tree, this.#exitingMemo) !==
-            null
+            exitingPresence(
+                p.element,
+                this.#entry.topology.tree,
+                this.#exitingMemo
+            ) !== null
         )
     }
 
     nodes(unowned: readonly (string | null)[]): (PlanNode | null)[] {
+        const { list, parents, index } = this.#entry.topology
         const {
-            list,
-            parents,
-            index,
             geometry,
             rects,
             beforeRects,
@@ -111,6 +118,8 @@ export class PlanInput {
             lateRegisteredNow,
             scrollActive,
             why,
+        } = this.#entry.scratch
+        const {
             planned,
             reexpress,
             velocity,

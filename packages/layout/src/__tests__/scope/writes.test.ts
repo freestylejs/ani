@@ -455,3 +455,32 @@ describe('OwnedWrites', () => {
         expect(events).toEqual(['attr:inert:null'])
     })
 })
+
+it('commits the replacement pending style queue after an attribute write', () => {
+    const a = fakeElement()
+    const b = fakeElement()
+    const first = fakeDrive()
+    const next = fakeDrive()
+    const applied: [HTMLElement, string, string][] = []
+    let writes!: OwnedWrites
+    writes = new OwnedWrites(
+        {
+            adoptAuthored: () => false,
+            saveInert: () => ({ present: false, value: null }),
+            put: (element, property, value) => {
+                applied.push([element, property, value])
+            },
+            putAttribute: () => {
+                writes.discardFor(a)
+                writes.writeValue(b, next, 'opacity', '0.7')
+            },
+        },
+        { at: () => undefined }
+    )
+    writes.writeValue(a, first, 'opacity', '0.4')
+    writes.ownInert({ element: a } as Participant, first)
+    writes.commit()
+    expect(applied).toEqual([[b, 'opacity', '0.7']])
+    writes.commit()
+    expect(applied).toEqual([[b, 'opacity', '0.7']])
+})

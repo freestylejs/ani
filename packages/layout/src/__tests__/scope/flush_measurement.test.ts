@@ -104,7 +104,7 @@ function fixture(parents = [-1]) {
         moving: new Set(),
     }
     const rects = list.map(() => box())
-    const offsets = list.map(() => [40, 20] as const)
+    const offsets = list.map(() => [40, 20] as [number, number])
     const geometry: (Geometry | null)[] = []
     const fulls: (Map2 | null)[] = []
     const touch = vi.fn((_p: Participant) => undefined)
@@ -156,7 +156,12 @@ function fixture(parents = [-1]) {
         touch,
         getAnimations,
         capture,
-        measurement: () => new FlushMeasurement(view, ports),
+        measurement: () =>
+            new FlushMeasurement(
+                { topology: view, scratch: view, fresh: view.fresh },
+                view,
+                ports
+            ),
     }
 }
 

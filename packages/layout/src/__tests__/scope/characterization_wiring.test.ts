@@ -487,3 +487,304 @@ it('a capture-less flush with a held frame probes a previously unprobed document
     void f.group.flush()
     expect(f.group.stats.probes).toBe(1)
 })
+
+// T-8.0: member-level survivors, through the real group and public observables.
+it('taking a parent interrupts the prior independent descendant run immediately', async () => {
+    const f = fixture()
+    const parent = f.element(box(0, 0, 500, 200))
+    const child = f.element(box(20, 20), parent)
+    f.group.add(parent)
+    f.group.add(child)
+    await f.baseline()
+    f.group.capture()
+    f.model.place(child, box(300, 20))
+    const settled = vi.fn()
+    void f.group.flush().then(settled)
+    f.mc.frames(3)
+    const presented = f.model.rect(child).x
+    expect(presented).toBeGreaterThan(20)
+    expect(presented).toBeLessThan(300)
+    expect(settled).not.toHaveBeenCalled()
+
+    const hold = f.group.take(parent)
+    await Promise.resolve()
+    expect(hold.state).toBe('held')
+    expect(settled).toHaveBeenCalledExactlyOnceWith({
+        status: 'interrupted',
+        snapped: [],
+    })
+    f.mc.frames(40)
+    expect(f.model.rect(child).x).toBeCloseTo(300, 6)
+})
+
+it('a zero-duration landing stops its clock even with a latched follower', async () => {
+    const f = fixture()
+    const old = f.element(box(0))
+    const card = f.element(box(0, 100))
+    let exiting = false
+    const unlink = linkPresence(old, {
+        get exiting() {
+            return exiting
+        },
+        opacity: false,
+        hold: vi.fn(),
+    })
+    try {
+        f.group.add(old, { layoutId: 'shared', radius: false })
+        f.group.add(card, { motion: { duration: 0 } })
+        await f.baseline()
+        f.group.capture()
+        exiting = true
+        const lead = f.element(box(200))
+        f.group.add(lead, { layoutId: 'shared', radius: false })
+        const run = f.group.flush()
+        f.mc.frames(40)
+        await expect(run).resolves.toMatchObject({ status: 'ended' })
+        expect(old.style.opacity).toBe('0')
+        expect(old.hasAttribute('inert')).toBe(true)
+        expect(f.mc.clock.size).toBe(0)
+
+        const hold = f.group.take(card)
+        hold.move({ x: 80, y: 0 })
+        f.mc.frame(16)
+        expect(f.model.rect(card).x).toBeCloseTo(80, 6)
+        const done = hold.release()
+        expect(f.model.rect(card).x).toBeCloseTo(0, 6)
+        expect(old.style.opacity).toBe('0')
+        expect(f.mc.clock.size).toBe(0)
+        await expect(done).resolves.toBe('ended')
+    } finally {
+        unlink()
+    }
+})
+
+it('an unsupported held-frame read publishes the invalidation diagnostic', async () => {
+    const f = fixture()
+    const el = f.element(box(0))
+    f.group.add(el)
+    await f.baseline()
+    const hold = f.group.take(el)
+    hold.move({ x: 40, y: 20 })
+    f.mc.frame(16)
+    const listener = vi.fn()
+    const stop = layoutRuntime.onDiagnostic(listener)
+    try {
+        el.style.rotate = '20deg'
+        f.model.place(el, box(0, 0, 80, 80))
+        f.mc.frame(16)
+        expect(hold.state).toBe('invalidated')
+        expect(listener).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                code: 'unsupported-geometry',
+                action: 'snap',
+                element: el,
+                reason: 'unsupported',
+            })
+        )
+        expect(el.style.translate).toBe('')
+        expect(f.group.stats.holds).toBe(0)
+    } finally {
+        stop()
+    }
+})
+
+it('an already settled hold releases the subscription without another frame', async () => {
+    const f = fixture()
+    const el = f.element(box(0))
+    f.group.add(el)
+    await f.baseline()
+    const hold = f.group.take(el)
+    expect(f.mc.clock.size).toBe(1)
+    const done = hold.release()
+    expect(f.mc.clock.size).toBe(0)
+    expect(f.group.stats.holds).toBe(0)
+    expect(f.model.rect(el).x).toBe(0)
+    await expect(done).resolves.toBe('ended')
+})
+
+/** jsdom's missing browser animation endpoint, not a scope collaborator. */
+function nativeEndpoint(el: HTMLElement) {
+    const cancel = vi.fn()
+    const currentTime = vi.fn(() => 160)
+    const animate = vi.fn(() => ({
+        get currentTime() {
+            return currentTime()
+        },
+        playState: 'paused',
+        pause: vi.fn(),
+        play: vi.fn(),
+        cancel,
+        finished: new Promise<Animation>(() => undefined),
+    }))
+    Object.defineProperty(el, 'animate', {
+        configurable: true,
+        value: animate,
+    })
+    return { animate, cancel, currentTime }
+}
+
+it('aborting a flush cancels an already running native animation', async () => {
+    vi.stubGlobal('CSS', { supports: () => true })
+    vi.stubGlobal('requestAnimationFrame', () => 0)
+    try {
+        const f = fixture({ engine: 'waapi' })
+        const a = f.element(box(0))
+        const b = f.element(box(0, 100))
+        const endpoint = nativeEndpoint(a)
+        nativeEndpoint(b)
+        f.group.add(a, { layout: 'position' })
+        f.group.add(b, { layout: 'position' })
+        await f.baseline()
+        f.group.capture()
+        f.model.place(a, box(100))
+        const first = f.group.flush()
+        expect(endpoint.animate).toHaveBeenCalledTimes(1)
+        expect(endpoint.cancel).not.toHaveBeenCalled()
+
+        f.group.capture()
+        f.model.place(b, box(80, 100))
+        injectLayoutFault('measure')
+        const failed = await f.group.flush()
+        expect(failed.status).toBe('failed')
+        expect(endpoint.cancel).toHaveBeenCalledTimes(1)
+        expect(f.group.stats.tracks).toBe(0)
+        await expect(first).resolves.toMatchObject({ status: 'failed' })
+    } finally {
+        vi.unstubAllGlobals()
+    }
+})
+
+it('successive degraded flushes have distinct run ids in one diagnostic scope', async () => {
+    const f = fixture()
+    const el = f.element(box(0))
+    f.group.add(el)
+    await f.baseline()
+    const listener = vi.fn<Parameters<typeof layoutRuntime.onDiagnostic>[0]>()
+    const stop = layoutRuntime.onDiagnostic(listener)
+    try {
+        f.model.place(el, box(100))
+        await expect(f.group.flush()).resolves.toMatchObject({
+            status: 'stale',
+        })
+        f.model.place(el, box(200))
+        await expect(f.group.flush()).resolves.toMatchObject({
+            status: 'stale',
+        })
+        const events = listener.mock.calls
+            .map(([event]) => event)
+            .filter((event) => event.code === 'capture-less-flush')
+        expect(events).toHaveLength(2)
+        expect(events[0]!.scope).toBe(events[1]!.scope)
+        expect(events[0]!.run).toBeGreaterThan(0)
+        expect(events[1]!.run).toBeGreaterThan(events[0]!.run!)
+    } finally {
+        stop()
+    }
+})
+
+it('an onSnap fault is isolated and the other snap still reaches its callback', async () => {
+    const { clearLayoutFaults } = await import('../../fault')
+    const onSnap = vi.fn()
+    const f = fixture({ onSnap })
+    const a = f.element(box(0))
+    const b = f.element(box(200))
+    a.style.rotate = '10deg'
+    b.style.rotate = '10deg'
+    f.group.add(a)
+    f.group.add(b)
+    f.group.capture()
+    f.model.place(a, box(80))
+    f.model.place(b, box(280))
+    const listener = vi.fn()
+    const stop = layoutRuntime.onDiagnostic(listener)
+    const error = new Error('onSnap fault')
+    const thrown: unknown[] = []
+    const queue = vi
+        .spyOn(globalThis, 'queueMicrotask')
+        .mockImplementation((work) => {
+            try {
+                work()
+            } catch (failure) {
+                thrown.push(failure)
+            }
+        })
+    try {
+        injectLayoutFault('onSnap', error)
+        const report = f.group.flush()
+        queue.mockRestore()
+        expect(onSnap).toHaveBeenCalledExactlyOnceWith(b, 'unsupported')
+        expect(listener).toHaveBeenCalledWith(
+            expect.objectContaining({
+                code: 'callback-error',
+                element: a,
+                error,
+            })
+        )
+        expect(thrown).toEqual([error])
+        await expect(report).resolves.toEqual({
+            status: 'no-change',
+            snapped: [
+                { element: a, reason: 'unsupported' },
+                { element: b, reason: 'unsupported' },
+            ],
+        })
+    } finally {
+        queue.mockRestore()
+        clearLayoutFaults()
+        stop()
+    }
+})
+
+it('disposing from the first snap suppresses the remaining callbacks', async () => {
+    const onSnap = vi.fn(() => f.group.dispose())
+    const f = fixture({ onSnap })
+    const a = f.element(box(0))
+    const b = f.element(box(200))
+    a.style.rotate = '10deg'
+    b.style.rotate = '10deg'
+    f.group.add(a)
+    f.group.add(b)
+    f.group.capture()
+    f.model.place(a, box(80))
+    f.model.place(b, box(280))
+    const report = await f.group.flush()
+    expect(report).toEqual({
+        status: 'no-change',
+        snapped: [
+            { element: a, reason: 'unsupported' },
+            { element: b, reason: 'unsupported' },
+        ],
+    })
+    expect(onSnap).toHaveBeenCalledExactlyOnceWith(a, 'unsupported')
+    await expect(f.group.flush()).resolves.toEqual({
+        status: 'disposed',
+        snapped: [],
+    })
+})
+
+it('capture samples native animation time before measuring the presented rect', async () => {
+    vi.stubGlobal('CSS', { supports: () => true })
+    vi.stubGlobal('requestAnimationFrame', () => 0)
+    try {
+        const f = fixture({ engine: 'waapi' })
+        const el = f.element(box(0))
+        const endpoint = nativeEndpoint(el)
+        f.group.add(el, { layout: 'position' })
+        await f.baseline()
+        f.group.capture()
+        f.model.place(el, box(100))
+        void f.group.flush()
+        expect(endpoint.animate).toHaveBeenCalledTimes(1)
+
+        endpoint.currentTime.mockClear()
+        const rect = vi.spyOn(el, 'getBoundingClientRect')
+        f.group.capture()
+        expect(endpoint.currentTime).toHaveBeenCalledTimes(1)
+        expect(rect).toHaveBeenCalledTimes(1)
+        expect(endpoint.currentTime.mock.invocationCallOrder[0]!).toBeLessThan(
+            rect.mock.invocationCallOrder[0]!
+        )
+    } finally {
+        vi.unstubAllGlobals()
+    }
+})
