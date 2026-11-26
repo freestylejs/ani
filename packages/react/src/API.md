@@ -203,11 +203,29 @@ function useWaapiFollow<G extends Record<string, number>>(
 Owns a native follower (`waapiFollow`, core `ARCHITECTURE.md` §11) the way `useFollow` owns `follow`: `initial` and `options` are read on the first render only, `ref` binds the element, `style` is built from `initial`, and `follower` is one object for the component's lifetime, disposed one microtask after unmount. The follower is created inertly in render, so a server render only emits `style` and needs no Web Animations API; binding needs it. The value must resolve to `transform` and/or `opacity`.
 
 ```tsx
+import { useRef } from 'react'
 import { useWaapiFollow } from '@freestylejs/ani-react'
+import { usePan } from '@freestylejs/ani-react/gesture'
 
-const { ref, style, follower } = useWaapiFollow({ translateY: 0 })
-// held:     onPointerMove={(e) => follower.jump({ translateY: e.clientY })}
-// released: onPointerUp={() => void follower.set({ translateY: 0 }, { velocity: { translateY: 900 } })}
+function Sheet() {
+    const { ref, style, follower } = useWaapiFollow({ translateY: 0 })
+    const start = useRef(0) // survives a re-render during the drag
+    const pan = usePan({
+        axis: 'y',
+        onBegin: () => (start.current = follower.value.translateY),
+        onChange: (event) => follower.jump({ translateY: start.current + event.travel.y }), // held: inline
+        onEnd: (event) => void follower.set({ translateY: 0 }, { velocity: { translateY: event.velocity.y } }), // released: native
+    })
+    return (
+        <div
+            ref={(element) => {
+                ref(element)
+                pan.attach(element)
+            }}
+            style={style}
+        />
+    )
+}
 ```
 
 ---

@@ -315,30 +315,28 @@ Each `set` becomes a run: one closed-form spring channel per key, one native ani
 
 ```typescript
 import * as a from '@freestylejs/ani-core'
+import { Pan } from '@freestylejs/ani-gesture'
 
 const sheet = a.waapiFollow({ translateY: 0 }, { spring: { duration: 0.45, bounce: 0.1 } })
 sheet.bind(element) // transform: translateY(...)
 
-let grabY = 0
-let startY = 0
-let last = { y: 0, t: 0, v: 0 }
-element.addEventListener('pointerdown', (e) => {
-    grabY = e.clientY
-    startY = sheet.value.translateY // where the release is scheduled to be now
-    sheet.jump({ translateY: startY }) // held: inline, the run ends
-    last = { y: e.clientY, t: e.timeStamp, v: 0 }
+let start = 0
+const pan = new Pan({
+    axis: 'y',
+    onPress() {
+        // caught: hold the sheet where its release is scheduled to be now (inline; the run ends)
+        sheet.jump({ translateY: sheet.value.translateY })
+    },
+    onBegin: () => (start = sheet.value.translateY),
+    onChange: (event) => sheet.jump({ translateY: start + event.travel.y }), // held: inline, 1:1
+    onEnd(event) {
+        // released: the browser plays the spring, carrying the finger's velocity (px/s)
+        const to = sheet.value.translateY > 200 ? 400 : 0
+        void sheet.set({ translateY: to }, { velocity: { translateY: event.velocity.y } })
+    },
+    onFail: () => void sheet.set({ translateY: sheet.value.translateY > 200 ? 400 : 0 }), // pressed, never dragged
 })
-element.addEventListener('pointermove', (e) => {
-    if (e.buttons === 0) return
-    sheet.jump({ translateY: startY + e.clientY - grabY })
-    const dt = (e.timeStamp - last.t) / 1000
-    last = { y: e.clientY, t: e.timeStamp, v: dt > 0 ? (e.clientY - last.y) / dt : last.v }
-})
-element.addEventListener('pointerup', () => {
-    // released: the browser plays the spring, carrying the finger's velocity
-    const to = sheet.value.translateY > 200 ? 400 : 0
-    void sheet.set({ translateY: to }, { velocity: { translateY: last.v } })
-})
+pan.attach(element)
 ```
 
 ### Usage & Concepts
