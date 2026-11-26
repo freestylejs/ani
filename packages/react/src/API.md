@@ -174,7 +174,7 @@ function useFollow<G extends Record<string, number>>(
 }
 ```
 
-Owns the follower (`follow`); `initial` and `options` are read on the first render only. `ref` binds the element with `follower.bind`; `style` is built from `initial`. `follower` is one object for the component's lifetime (StrictMode's effect replay keeps it) and is disposed one microtask after unmount.
+Owns the follower (`follow`); `initial` and the follower's options are read on the first render only. `ref` binds the element with `follower.bind`; the `resolver` is read when an element attaches (the latest render's) and stays that binding's until it detaches. `style` is built from the first render's `initial`. `follower` is one object for the component's lifetime (StrictMode's effect replay keeps it) and is disposed one microtask after unmount.
 
 ```tsx
 import { useFollow } from '@freestylejs/ani-react'
@@ -200,7 +200,7 @@ function useWaapiFollow<G extends Record<string, number>>(
 }
 ```
 
-Owns a native follower (`waapiFollow`, core `ARCHITECTURE.md` §11) the way `useFollow` owns `follow`: `initial` and `options` are read on the first render only, `ref` binds the element, `style` is built from `initial`, and `follower` is one object for the component's lifetime, disposed one microtask after unmount. The follower is created inertly in render, so a server render only emits `style` and needs no Web Animations API; binding needs it. The value must resolve to `transform` and/or `opacity`.
+Owns a native follower (`waapiFollow`, core `ARCHITECTURE.md` §11) the way `useFollow` owns `follow`: `initial` and the follower's options are read on the first render only, `ref` binds the element with the `resolver` of the render it attaches in (fixed for that binding), `style` is built from the first render's `initial`, and `follower` is one object for the component's lifetime, disposed one microtask after unmount. The follower is created inertly in render, so a server render only emits `style` and needs no Web Animations API; binding needs it. The value must resolve to `transform` and/or `opacity`.
 
 ```tsx title="Native follower drag"
 import { useCallback, useRef } from 'react'

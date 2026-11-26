@@ -618,13 +618,47 @@ export async function F5(): Promise<string> {
 /** C-11.5: rAF, the document timeline, performance and pointer event share an origin. */
 export async function F6(): Promise<string> {
     const element = createContainer()
+    // The axes matter while a run is in flight, when its clock animation keeps
+    // the document timeline sampled every frame. With nothing animating,
+    // WebKit can leave `document.timeline.currentTime` one sample stale.
+    const flight = element.animate([{ opacity: 1 }, { opacity: 1 }], {
+        duration: 10_000,
+    })
     try {
-        const ts = await nextFrame()
-        const timeline = ms(document.timeline.currentTime, 'document timeline')
-        const now = performance.now()
-        expectEqual(ts, timeline, 'rAF equals document timeline')
-        const gap = now - timeline
-        expectEqual(gap >= 0 && gap <= 50, true, `wall−timeline gap ${gap} ms`)
+        await flight.ready
+        let ts = 0
+        let timeline = 0
+        let gap = 0
+        for (let i = 0; i < 8; i++) {
+            // both readings in the same frame callback: a continuation after
+            // it may already see the next timeline sample
+            const frame = await new Promise<{
+                ts: number
+                timeline: CSSNumberish | null
+                now: number
+            }>((resolve) =>
+                requestAnimationFrame((stamp) =>
+                    resolve({
+                        ts: stamp,
+                        timeline: document.timeline.currentTime,
+                        now: performance.now(),
+                    })
+                )
+            )
+            ts = frame.ts
+            timeline = ms(frame.timeline, 'document timeline')
+            expectEqual(
+                ts,
+                timeline,
+                `frame ${i}: rAF equals document timeline`
+            )
+            gap = frame.now - timeline
+            expectEqual(
+                gap >= 0 && gap <= 50,
+                true,
+                `frame ${i}: wall−timeline gap ${gap} ms`
+            )
+        }
         let delivered: number | undefined
         element.addEventListener(
             'pointerdown',
@@ -646,8 +680,9 @@ export async function F6(): Promise<string> {
             3,
             'PointerEvent timeStamp on performance axis'
         )
-        return `rAF=timeline=${ts.toFixed(3)} ms; performance gap=${gap.toFixed(3)} ms; pointer timestamp=${delivered.toFixed(3)} ms (outside read bracket by ${pointerGap.toFixed(3)} ms)`
+        return `8 frames during a running animation: rAF = timeline (last ${ts.toFixed(3)} ms); performance gap=${gap.toFixed(3)} ms; pointer timestamp=${delivered.toFixed(3)} ms (outside read bracket by ${pointerGap.toFixed(3)} ms)`
     } finally {
+        flight.cancel()
         element.remove()
     }
 }

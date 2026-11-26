@@ -102,6 +102,43 @@ describe('useWaapiFollow', () => {
         expect(fake.live()).toHaveLength(0)
     })
 
+    it('the resolver is the attaching render’s and stays fixed for that binding', async () => {
+        const resolverOf =
+            (fn: 'translateX' | 'translateY') => (v: number) => ({
+                key: 'transform',
+                value: `${fn}(${v}px)`,
+            })
+        let follower!: ReturnType<
+            typeof useWaapiFollow<{ x: number }>
+        >['follower']
+        function C(props: { axis: 'translateX' | 'translateY'; at?: string }) {
+            const handle = useWaapiFollow(
+                { x: 1 },
+                { resolver: { x: resolverOf(props.axis) } }
+            )
+            follower = handle.follower
+            return props.at === undefined ? null : (
+                <div key={props.at} ref={handle.ref} />
+            )
+        }
+        const view = await mount(<C axis="translateX" />)
+        // late attach: the render it attaches in supplies the resolver
+        await view.rerender(<C axis="translateY" at="a" />)
+        const first = view.container.firstElementChild as HTMLElement
+        expect(first.style.transform).toBe('translateY(1px)')
+        // a later render's resolver does not change the live binding
+        await view.rerender(<C axis="translateX" at="a" />)
+        await act(async () => follower.jump({ x: 2 }))
+        expect(first.style.transform).toBe('translateY(2px)')
+        // a replacement element binds with the render it attaches in
+        await view.rerender(<C axis="translateX" at="b" />)
+        await flush()
+        const second = view.container.firstElementChild as HTMLElement
+        expect(second).not.toBe(first)
+        expect(second.style.transform).toBe('translateX(2px)')
+        await view.unmount()
+    })
+
     it('a resolver outside { transform, opacity } throws at bind (C-11.3)', async () => {
         const errors: unknown[] = []
         const onError = (event: ErrorEvent) => {

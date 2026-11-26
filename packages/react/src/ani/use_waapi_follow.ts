@@ -21,7 +21,9 @@ import { useOwned } from './owned'
  * element; `follower.set(target, { velocity })` releases it to the browser's
  * animation engine.
  *
- * `initial` and `options` are read on the first render only. The follower is
+ * `initial` and the follower's options are read on the first render only;
+ * the `resolver` is read when an element attaches and is fixed for that
+ * binding. The follower is
  * created inertly in render (server-safe: the server render only emits the
  * initial `style`), bound in the ref callback and disposed on unmount;
  * `follower` is stable, also under StrictMode's replay.
