@@ -52,4 +52,46 @@ describe('svelte useWaapiFollow', () => {
         expect(follower.disposed).toBe(true)
         expect(fake.live()).toHaveLength(0)
     })
+
+    it('uses the resolver for initial style, action writes, and action reattachment in flight', async () => {
+        const a = document.createElement('div')
+        const b = document.createElement('div')
+        const { action, style, follower } = useWaapiFollow(
+            { x: 5 },
+            {
+                resolver: {
+                    x: (v) => ({
+                        key: 'transform',
+                        value: `translateX(${2 * v}px)`,
+                    }),
+                },
+            }
+        )
+        expect(style).toBe('transform: translateX(10px)')
+        expect(fake.animations).toHaveLength(0)
+        expect(fake.pendingFrames).toBe(0)
+        follower.jump({ x: 20 })
+        const first = action(a) as ActionReturn
+        expect(a.style.transform).toBe('translateX(40px)')
+        const run = follower.set({ x: 100 })
+        const old = fake.elements()[0]!
+        expect(old.keyframes.at(-1)!.transform).toBe('translateX(200px)')
+        fake.frame()
+        fake.resolvePending()
+        fake.advance(50)
+        const value = follower.value.x
+        first.destroy?.()
+        expect(old.playState).toBe('idle')
+        expect(a.style.transform).toBe(`translateX(${2 * value}px)`)
+        expect(fake.elements()).toHaveLength(0)
+        expect(fake.clocks()).toHaveLength(1)
+        const second = action(b) as ActionReturn
+        expect(b.style.transform).toBe(a.style.transform)
+        expect(fake.elements()).toHaveLength(1)
+        expect(fake.elements()[0]!.effect.target).toBe(b)
+        for (const destroy of scope.destroyers.splice(0)) destroy()
+        second.destroy?.()
+        expect(await run).toBe('disposed')
+        expect(fake.live()).toHaveLength(0)
+    })
 })

@@ -49,7 +49,7 @@ export interface IosMapsSheetProps extends IosMotionProps {
     readonly places?: readonly MapsPlace[] | undefined
     readonly defaultDetent?: MapsDetent | undefined
     readonly onDetentChange?: ((detent: MapsDetent) => void) | undefined
-    /** Search-sheet releases on the document timeline; place and shade still use the supplied clock. */
+    /** Search-sheet releases on the document timeline; place and shade still use the supplied clock, without synchronization to the native sheet. */
     readonly engine?: 'raf' | 'waapi' | undefined
 }
 
@@ -498,8 +498,10 @@ function NativeSheet(props: SheetProps) {
 
 /**
  * One detented sheet over a real native scroller (G-7.5). Its top is real
- * CSS (`data-detent`), so the sheet is a position-only layout participant: a
- * detent change is one layout flush. One axis-free Pan on the sheet hands
+ * CSS (`data-detent`) on the RAF path, where the sheet is a position-only
+ * layout participant and a detent change is one layout flush. The native
+ * search sheet instead keeps a fixed layout top and binds only the follower.
+ * One axis-free Pan on the sheet hands
  * the finger to the sheet and its list in the G-7.2 order
  * (`SheetListBinding`); the layout drive holds the sheet's share, and the
  * lift lands it on the detent projected with the scroll deceleration
@@ -716,6 +718,8 @@ function shadeOf(top: number, medium: number, large: number): number {
  * The map shade is a core follower with the very same spring, so the RAF
  * path moves in lockstep without reading the DOM. Opt-in native search-sheet
  * motion uses the document timeline instead; the place card and shade stay RAF.
+ * The shade receives the same spring and finger velocity on release, but its
+ * time base and programmatic retargets are independent of the native sheet.
  */
 export function IosMapsSheet({
     clock,
