@@ -13,14 +13,19 @@ Units, everywhere in Ani: **durations, delays and intervals are seconds; timesta
 Core computes numbers over time: springs, channels, timelines, followers and the frame clock that drives them. It
 knows nothing about layout boxes or pointers. The only DOM it touches is the style a caller explicitly binds
 (`bind`, timelines' `bind`) and the reduced-motion and visibility sources it is given.
-- There is no automatic or hybrid engine: `rafTimeline` / `follow` / `FrameEngine` run on the frame clock;
-  `waapiTimeline` runs on the document timeline. The caller chooses; core never hands one to the other.
+- There is no automatic or hybrid engine. There are two execution backends: the frame clock (`rafTimeline`,
+  `rafGroup`, `createStates`, `follow`, `FrameEngine`) and the document timeline (`waapiTimeline`,
+  `waapiFollow`). The caller chooses; core never hands one to the other. `waapiFollow` is a primitive on the
+  document-timeline backend: it writes a jump inline in the calling task (as `follow.jump` does), realizes every
+  other motion as a run of one native animation per bound element plus a targetless run clock, uses one
+  `requestAnimationFrame` per run only for the first-frame rule (C-11.7), and never subscribes to the frame
+  clock (§11).
 - Developer warnings are measured facts (§9). A guess is never printed.
 
 ### 1.2 Entries (C-1.2)
 | Entry | Holds | Guarantee |
 |---|---|---|
-| `@freestylejs/ani-core` | the product API: clock, physics, `Channel`, `FrameEngine`, `follow`, timelines, nodes, timing, style sheet values, errors | semver; exact declaration snapshot |
+| `@freestylejs/ani-core` | the product API: clock, physics, `Channel`, `FrameEngine`, `follow`, `waapiFollow`, timelines, nodes, timing, style sheet values, errors | semver; exact declaration snapshot |
 | `@freestylejs/ani-core/values` | value codecs | semver; snapshot |
 | `@freestylejs/ani-core/testing` | `createManualClock`, `resetDefaultClock` | semver; snapshot |
 | `@freestylejs/ani-core/adapter` | what sibling `@freestylejs/*` packages need (`devWarn`, `devKey`, `noteOwnedWrite`, `ownedWritesOf`, `DEV`, `createAniError`, `createTimelineController`, `createStyleSheet`, `normalizeRepeatCount`, `toIterationCount`) | stable within one release of the lockstep group only; not an application API |
@@ -34,10 +39,12 @@ Channel (pure)      legs of closed-form motion on its owner's time    no clock, 
 Clock               frames, phases, time, reduced motion, visibility
 FrameEngine         a numbers-first renderer on a Clock (abstract)    subscribes only while something moves
 follow              keyed followers: one Channel per key on the follower’s frame time
+waapiFollow         keyed native followers: one run of Channels per command on the document timeline
 timelines           rafTimeline / rafGroup / states (frame clock), waapiTimeline (document timeline)
 ```
 Imports point downward only. `Channel` depends on physics, and `FrameEngine` and `follow` each depend on the
-clock and `Channel`.
+clock and `Channel`. `waapiFollow` depends on `Channel`, the style writer and the Web Animations API; it reads
+only the reduced-motion preference of a clock and never subscribes to one.
 
 ## 2. Time
 
@@ -270,8 +277,11 @@ the first of two times and lands on `to` there:
 
 The segment's `duration` is a cap, not a stretch: the spring's own `duration` sets its speed. The timing is stateful
 (the runtime gives it a state slot and reads its velocity) and a pure function of the queried time: frame-rate
-independent and exact under seek. The WAAPI compiler samples the same evaluation, every 1/60 s and at every plan
-instant, so each keyframe equals the RAF value at its time to 1e-9. Between samples WAAPI interpolates linearly (the
+independent and exact under seek. The WAAPI compiler samples the same evaluation, every 1/120 s (`SAMPLE_RATE`,
+`ani/waapi/sampling.ts`, shared with `waapiFollow`, C-11.6) and at every plan instant, so each keyframe equals
+the RAF value at its time to 1e-9. The same constant is the `dt` the compiler hands to stepped timings
+(`TimingFunctionContext.dt`): the built-in timings are pure functions of time, so only a custom timing that
+reads `dt` sees the change from the former 1/60 s. Between samples WAAPI interpolates linearly (the
 chord error of the curve), and a cap's landing is a left-hand keyframe followed by `to` at the same offset, so both
 engines jump at the cap. The compiler checks the spring driving the lane just before the boundary. When that
 spring ends there, its evaluation at the cap with the duration clamp disabled determines whether it lands.
@@ -286,6 +296,7 @@ at the cap even with the clamp disabled. There is no second spring timing (`timi
 |---|---|
 | timelines | `reducedMotion: 'jump' \| 'ignore' \| { maxDuration }` read at play |
 | `follow` | `'jump' \| 'ignore'` (§6.4) |
+| `waapiFollow` | `'jump' \| 'ignore'`, read at each `set` (C-11.10) |
 | `FrameEngine` subclasses | `motion(m)` with the motion's `reduced` substitute, `JUMP` by default (§5.5) |
 
 ## 9. Diagnostics (C-9.1)
@@ -332,3 +343,111 @@ Entries are explicit (`exports`, no `"./*"`); an `/adapter` entry is stable only
 | an entry is removed | its snapshot, or its `exports` subpath, is gone | major |
 | a name is added to an `/adapter` entry | a snapshot line is added | minor |
 | a default threshold changes | no declaration changes | no surface-gate bump. See G-11.2 for the gesture threshold release policy. |
+
+## 11. waapiFollow: the native follower
+`waapiFollow` is the document-timeline counterpart of `follow` (§6): Ani owns the trajectory, the browser only plays
+it. Its terms: a **run** is what one `set` starts (its own Channels, its keyframes, one animation per bound element
+and one run clock); its local time **τ** is in seconds, `τ = 0` at the launch state; a binding's **footprint** is the
+set of declarations it writes. The rule ids `WF-n` of the native-execution proposal (revision 2) are `C-11.n`.
+
+### 11.1 Shape and state (C-11.1)
+`waapiFollow(initial, { spring?, tolerance?, reducedMotion?, clock? })` returns `value`, `velocity`, `target`,
+`status` (`IDLE` / `PLAYING`), `set(target, { velocity? })`, `jump(value)`, `bind(element, { resolver? })`,
+`dispose()`, `disposed`. `spring`, `tolerance` and `reducedMotion` take `follow`'s inputs and defaults (C-6.1);
+`clock` only provides the reduced-motion preference, as `waapiTimeline`'s does (default `defaultClock`): time always
+comes from the document timeline. There is no `onUpdate`, no frame clock and no delay. The current run's Channels,
+one per key, are the only motion state: the animations and the inline declarations are projections of them and are
+never read back for physics (computed style, `commitStyles()` and an animation's `currentTime` are never read).
+
+### 11.2 Phases (C-11.2)
+`jump` writes inline in the calling task and ends any run (**HELD**). `set` starts a new run that plays one animation
+per bound element (**FLYING**). The end of a run writes the target inline and removes every animation (**LANDED**).
+`status` is `PLAYING` from a `set` until its run lands, ends or is disposed.
+
+### 11.3 Footprint and ownership (C-11.3)
+Each binding has one `createStyleWriter` and a footprint: the keys of the style sheet of the bound value, a
+non-empty subset of `{ transform, opacity }`, fixed at `bind`. A resolver must return exactly that key set for
+every value; `bind` and every prepare check it and throw `TypeError` `ANI_INVALID_OPTIONS` otherwise. Ownership runs
+from `bind` to unbind or `dispose`. `bind` writes the current value inline at once, which registers the footprint
+with the development check. Exclusivity is Ani's own promise: no other Ani writer touches the footprint, nothing
+locks it in production, and a foreign writer is reported in development builds only, as
+`ANI_DEV_CONFLICTING_WRITERS` on its inline write; while a run flies the animation masks that write, and landing
+overwrites it.
+
+### 11.4 Prepare, then commit (C-11.4)
+A `set` builds the new run without touching the current one: for each key `channel(…).launch(to, 0, spring, state)`
+from the state at τ now (C-11.5), the given `velocity` replacing the carried one per key; then the keyframes, each
+binding's resolved values and every `KeyframeEffect` and `Animation`, the run clock included. A throw anywhere in
+prepare (invalid input, a resolver, the horizon, construction) changes nothing. Commit runs no user code and
+constructs nothing: activate the new animations paused at 0, cancel the old run's animations, swap the run and
+settle the old run's promise as `'interrupted'`. Only activation can throw, and only on a platform fault: the
+follower then cancels the new animations it had activated and rethrows, and the old run keeps playing. With no delay,
+a fresh launch from the current state is exactly the trajectory `retarget` would give (C-4.3). A `set` from rest to
+the current value with no velocity resolves `'ended'` and starts nothing; a run whose every Channel is already
+settled lands at once.
+
+### 11.5 Run clock and reading state (C-11.5)
+Each run's clock is a targetless animation (`new KeyframeEffect(null, null, { duration })`) started in the same
+callback as the run's element animations, so the browser gives them one start time. `value` and `velocity`
+evaluate the run's Channels at:
+
+| Phase of the run | τ |
+|---|---|
+| Prepared (paused at 0, until the first frame) | 0 |
+| Pending (played, `startTime` null) | `clock.currentTime / 1000`, the hold the follower set |
+| Running | `(performance.now() − clock.startTime) / 1000`, at least 0 |
+| Settled (τ ≥ the horizon) | the target exactly, velocity 0 |
+
+The result is the state the native timeline is scheduled to show at that wall instant, not a measured pixel.
+
+### 11.6 Sampling (C-11.6)
+Keyframes are taken every `SAMPLE_RATE` (1/120 s, the constant of C-7.1) of τ and at the horizon. Each equals
+`Channel.valueAt` at its time to 1e-9, and the last is the target exactly. The horizon is the latest `settlesAt` of
+the run's Channels; above 10 s (or a spring that never settles) prepare throws `RangeError` `ANI_INVALID_CONFIG` and
+never degrades. Between keyframes the browser interpolates linearly: for the canonical set (400 px, 0.5 s, bounce
+0, from rest; 400 px, 0.5 s, bounce 0.2, 2,000 px/s; 120 px, 0.35 s, bounce 0.3) the chord error is at most 0.5 px.
+It scales as D·(Δt/T)², so it is an acceptance level for that set, not a bound for every spring.
+
+### 11.7 First frame and joining (C-11.7)
+A run's animations and clock are created paused at 0 in the command's task. In one `requestAnimationFrame`
+callback each gets `currentTime = h = min(max(0, ts − origin), 1000/60)` and then `play()`, where `origin` is
+`performance.now()` at the command (layout's §10 rule; layout's copy is not shared). A binding added during a run
+gets the run's keyframes: when the clock's start time is resolved it takes that `startTime` and runs at once;
+before the first frame it is started with the run; while the clock is pending it is held paused at the clock's
+`currentTime` and takes the clock's `startTime` when the clock is ready. A hidden document runs no frame, so the
+run stays Prepared until its first visible frame.
+
+### 11.8 Landing and stale callbacks (C-11.8)
+When the clock finishes, the follower writes the target inline on every binding and cancels every animation of the
+run, in one task. Element animations use `fill: 'forwards'`, so the end is held if the callback runs late. Every
+frame, `ready` and `finished` callback checks that its run is still the current one and drops itself otherwise.
+
+### 11.9 Results (C-11.9)
+The `set` promise resolves `'ended'`, `'interrupted'` or `'disposed'`, as `follow`'s (C-6.2).
+
+### 11.10 Reduced motion (C-11.10)
+Read from the preference at each `set`. Under `'jump'` (the default) with the preference on, the follower ends any
+run, writes the target inline at once, starts no run and resolves `'ended'`. `'ignore'` plays normally. A change of
+the preference during a run applies from the next `set`.
+
+### 11.11 Unbind and dispose (C-11.11)
+Unbind writes the scheduled state (C-11.5) inline, cancels that binding's animation and releases its writer; the run
+continues for the other bindings, and with none left on its clock alone. `dispose()` does this for every binding,
+cancels the clock and resolves `'disposed'`; it is idempotent, and `set`, `jump` or `bind` after it warn
+`ANI_DEV_DISPOSED_USE` and do nothing.
+
+### 11.12 Properties (C-11.12)
+Only `transform` and `opacity` are written (C-11.3). `filter`, the individual transform properties and every other
+property wait for device evidence, and layout's reserved `translate` / `scale` (layout §6.1) are never written.
+Compositor eligibility is measured, never promised.
+
+### 11.13 Held means jump (C-11.13)
+Each `set` prepares a run, so calling `set` at input rate during a drag is outside the contract. Spring-smoothed
+tracking under the finger stays on `follow`.
+
+### 11.14 Platform and server rendering (C-11.14)
+Construction validates its input and is otherwise inert: it touches no DOM and no Web Animations API, so a server
+render or a discarded render is safe (`useTimeline`'s factory contract). The first `bind` or `set` checks for
+`KeyframeEffect`, `Animation`, `document.timeline` and `requestAnimationFrame` and throws `TypeError`
+`ANI_INVALID_OPTIONS` when one is missing; there is no frame-clock fallback (C-1.1). The existing code fits, so no
+new error code is added.
