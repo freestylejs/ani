@@ -1,35 +1,34 @@
 //! Track B host: one Tauri window (WKWebView on macOS) loading the measurement
 //! scenes the orchestrator serves.
 //!
-//! The window never pops up: the app is an accessory (no Dock icon) that never
-//! asks to be activated over another app, the window is unfocused, not
-//! focusable, undecorated, click-through, auxiliary (outside Stage Manager) and
-//! floats in the bottom-left corner of the work area, so the compositor shows
-//! it without taking anything from the user. The orchestrator's focus watcher
-//! fails a run if the host is ever activated.
+//! The app is an accessory (no Dock icon); its window is unfocused, not
+//! focusable, undecorated, click-through, auxiliary (outside Stage Manager),
+//! and ordered behind every other window at normal level, at the spot the
+//! orchestrator found free of other apps' windows (`ANI_TRACKB_POSITION`,
+//! logical points from the top-left of the main screen). It is never raised:
+//! where another window covers it, it is simply not seen. The orchestrator's
+//! watcher fails the session on any activation or z-order violation.
 //!
 //! `ANI_TRACKB_URL` names the page (default `http://127.0.0.1:4785/`). The web
 //! view itself is Tauri's default: no preference, no private API, so what is
 //! measured is what a Tauri app gets.
 
 use tauri::{
-    ActivationPolicy, LogicalSize, Manager, PhysicalPosition, RunEvent, WebviewUrl, WebviewWindow,
+    ActivationPolicy, LogicalPosition, LogicalSize, Manager, RunEvent, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
 
 /// The window's content size, logical points (the scenes are laid out for it).
 const WIDTH: f64 = 480.0;
-const HEIGHT: f64 = 80.0;
-const MARGIN: f64 = 8.0;
+const HEIGHT: f64 = 40.0;
 const LABEL: &str = "stage";
 
 /// Puts the window on screen without activating the app or taking focus.
 ///
 /// The window is created hidden (Tauri's `show()` would make it key), marked
 /// auxiliary so Stage Manager does not keep it off screen with the inactive
-/// app's stage, and ordered in with `orderFrontRegardless`, which never
-/// activates the app. Off screen, WebKit treats the page as hidden (no rAF).
-fn order_front_quietly(window: &WebviewWindow) {
+/// app's stage, and ordered behind other windows without activation.
+fn order_back_quietly(window: &WebviewWindow) {
     #[cfg(target_os = "macos")]
     if let Ok(ns_window) = window.ns_window() {
         let ns_window = ns_window as *const objc2_app_kit::NSWindow;
@@ -41,7 +40,7 @@ fn order_front_quietly(window: &WebviewWindow) {
             (*ns_window).setCollectionBehavior(
                 B::CanJoinAllSpaces | B::Stationary | B::IgnoresCycle | B::FullScreenAuxiliary | B::Auxiliary,
             );
-            (*ns_window).orderFrontRegardless();
+            (*ns_window).orderBack(None);
         }
     }
     #[cfg(not(target_os = "macos"))]
@@ -50,10 +49,15 @@ fn order_front_quietly(window: &WebviewWindow) {
 
 fn main() {
     let url = std::env::var("ANI_TRACKB_URL").unwrap_or_else(|_| "http://127.0.0.1:4785/".into());
+    let position: Vec<f64> = std::env::var("ANI_TRACKB_POSITION")
+        .expect("ANI_TRACKB_POSITION names the free spot (x,top)")
+        .split(',')
+        .map(|v| v.trim().parse().expect("ANI_TRACKB_POSITION is x,top"))
+        .collect();
+    assert_eq!(position.len(), 2, "ANI_TRACKB_POSITION is x,top");
     let builder = tauri::Builder::default();
-    // tao asks for activation at launch; without "ignoring other apps" the
-    // request is refused while another app is active, so the host never
-    // takes focus from the user
+    // tao still requests activation at launch; do not ask it to override
+    // the foreground app. The watcher must verify the actual outcome.
     #[cfg(target_os = "macos")]
     let builder = builder.activate_ignoring_other_apps(false);
     let app = builder
@@ -70,7 +74,7 @@ fn main() {
             .resizable(false)
             .decorations(false)
             .shadow(false)
-            .always_on_top(true)
+            .always_on_top(false)
             .visible_on_all_workspaces(true)
             .skip_taskbar(true)
             .focused(false)
@@ -78,13 +82,7 @@ fn main() {
             .visible(false)
             .build()?;
             window.set_size(LogicalSize::new(WIDTH, HEIGHT))?;
-            if let Some(monitor) = window.primary_monitor()? {
-                let area = monitor.work_area();
-                let scale = monitor.scale_factor();
-                let x = area.position.x + (MARGIN * scale) as i32;
-                let y = area.position.y + area.size.height as i32 - ((HEIGHT + MARGIN) * scale) as i32;
-                window.set_position(PhysicalPosition::new(x, y))?;
-            }
+            window.set_position(LogicalPosition::new(position[0], position[1]))?;
             window.set_ignore_cursor_events(true)?;
             Ok(())
         })
@@ -95,7 +93,7 @@ fn main() {
         // by the builder's visibility being applied afterwards)
         if let RunEvent::Ready = event {
             if let Some(window) = handle.get_webview_window(LABEL) {
-                order_front_quietly(&window);
+                order_back_quietly(&window);
             }
         }
     });

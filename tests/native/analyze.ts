@@ -24,6 +24,29 @@ const LUMA_EPSILON = 0.2
 const FRAME_120_MS = 1000 / 120
 const FRAME_60_MS = 1000 / 60
 
+export interface ControlRates {
+    readonly hz120: number
+    readonly hz60: number
+}
+
+export function calibrationFor(before: ControlRates, after: ControlRates) {
+    return {
+        before,
+        after,
+        used: {
+            hz120: Math.min(before.hz120, after.hz120),
+            hz60: Math.max(before.hz60, after.hz60),
+        },
+        valid: [before, after].every(
+            (c) =>
+                Number.isFinite(c.hz120) &&
+                c.hz120 >= 95 &&
+                c.hz60 >= 54 &&
+                c.hz60 <= 63
+        ),
+    }
+}
+
 export interface Cadence {
     /** Complete frames delivered by the stream. */
     readonly frames: number
@@ -48,10 +71,105 @@ export interface Cadence {
     readonly samples: readonly { readonly ms: number; readonly value: number }[]
 }
 
+/** B2's relative cadence decision. Undefined means the evidence is ineligible. */
+export function sceneVerdict(
+    runs: readonly Pick<Cadence, 'hz' | 'share120' | 'share60'>[],
+    calibration: ReturnType<typeof calibrationFor>,
+    sessionEligible: boolean
+):
+    | {
+          medianHz: number
+          share120: number
+          share60: number
+          presents120: boolean
+      }
+    | undefined {
+    if (runs.length < 3 || !calibration.valid || !sessionEligible)
+        return undefined
+    const medianHz = median(runs.map((r) => r.hz))
+    const share120 = median(runs.map((r) => r.share120))
+    const share60 = median(runs.map((r) => r.share60))
+    const { hz120, hz60 } = calibration.used
+    return {
+        medianHz,
+        share120,
+        share60,
+        presents120:
+            medianHz >= 0.9 * hz120 &&
+            medianHz >= 1.5 * hz60 &&
+            share120 >= 0.65 &&
+            share60 <= 0.1,
+    }
+}
+
+/** Presented updates and gaps during a main-thread block, on the display axis. */
+export interface BlockEvidence {
+    /** Updates presented from one 60 Hz frame after the block began to its end. */
+    readonly updatesDuring: number
+    /** Longest interval between presented updates that overlaps the block, ms. */
+    readonly longestGapMs: number
+    readonly blockMs: number
+}
+
+/** Conventional median (the mean of the two middle values for an even count). */
+export function median(xs: readonly number[]): number {
+    const sorted = [...xs].sort((a, b) => a - b)
+    const mid = Math.floor(sorted.length / 2)
+    return (sorted[mid]! + sorted[Math.floor((sorted.length - 1) / 2)]!) / 2
+}
+
+/** Two 60 Hz frames: the most a path presenting through a block may pause, ms. */
+export const THROUGH_GAP_MS = 33.4
+/** The fewest updates presented during a 120 ms block by a path that keeps presenting. */
+export const THROUGH_UPDATES = 6
+/** One 60 Hz frame: the longest interval at a catch with no held frame, ms. */
+export const CATCH_HOLD_MS = 16.7
+
+/**
+ * The prospective block criterion (PLAN_B round 2): `through` when the median
+ * run presents at least THROUGH_UPDATES updates during the block and pauses
+ * at most THROUGH_GAP_MS over it; `holds` when its longest interval is at
+ * least the block's length; `neither` otherwise. Fewer than 3 runs: undefined.
+ */
+export function blockVerdict(blocks: readonly BlockEvidence[]):
+    | {
+          updatesDuring: number
+          longestGapMs: number
+          outcome: 'through' | 'holds' | 'neither'
+      }
+    | undefined {
+    if (blocks.length < 3) return undefined
+    const updatesDuring = median(blocks.map((b) => b.updatesDuring))
+    const longestGapMs = median(blocks.map((b) => b.longestGapMs))
+    const blockMs = median(blocks.map((b) => b.blockMs))
+    const outcome =
+        updatesDuring >= THROUGH_UPDATES && longestGapMs <= THROUGH_GAP_MS
+            ? 'through'
+            : longestGapMs >= blockMs
+              ? 'holds'
+              : 'neither'
+    return { updatesDuring, longestGapMs, outcome }
+}
+
+/** Q6: no held frame at the catch when every run's longest interval near it is at most CATCH_HOLD_MS. */
+export function catchVerdict(
+    holds: readonly number[]
+): { maxHoldMs: number; heldFrame: boolean } | undefined {
+    if (holds.length < 3) return undefined
+    const maxHoldMs = Math.max(...holds)
+    return { maxHoldMs, heldFrame: maxHoldMs > CATCH_HOLD_MS }
+}
+
 export class FrameLog {
     readonly frames: readonly Frame[]
 
     constructor(frames: readonly Frame[]) {
+        let previous = -Infinity
+        for (const frame of frames) {
+            if (!Number.isFinite(frame.t) || frame.t < 0 || frame.t <= previous)
+                throw new Error('invalid or unordered capture timestamp')
+            previous = frame.t
+        }
         this.frames = frames
     }
 
@@ -63,6 +181,30 @@ export class FrameLog {
     /** Display time of the first presented update of `signal`, ns. */
     firstUpdateNs(signal: Signal): number | undefined {
         return this.cadence(signal).firstNs
+    }
+
+    /**
+     * What was presented while the main thread was blocked over [fromNs,
+     * toNs] (display time): updates from one 60 Hz frame after the block
+     * began (a frame already in flight at its start is not counted) to its
+     * end, and the longest interval between updates that overlaps it.
+     */
+    during(signal: Signal, fromNs: number, toNs: number): BlockEvidence {
+        const all = this.cadence(signal)
+        const first = all.firstNs ?? 0
+        const times = all.samples.map((s) => first + s.ms * 1e6)
+        const updatesDuring = times.filter(
+            (t) => t >= fromNs + 1e9 / 60 && t <= toNs
+        ).length
+        let longestGapMs = 0
+        for (let i = 1; i < times.length; i++) {
+            if (times[i]! >= fromNs && times[i - 1]! <= toNs)
+                longestGapMs = Math.max(
+                    longestGapMs,
+                    (times[i]! - times[i - 1]!) / 1e6
+                )
+        }
+        return { updatesDuring, longestGapMs, blockMs: (toNs - fromNs) / 1e6 }
     }
 
     /** Presented updates of `signal`, optionally only those inside [fromNs, toNs]. */

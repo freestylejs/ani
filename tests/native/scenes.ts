@@ -38,11 +38,21 @@ export interface SceneReport {
     /** rAF timestamps during the scene (only the RAF-driven scenes keep a loop). */
     readonly raf?: readonly number[]
     /**
-     * A reference instant, ms from the start of motion (the catch of Q6, or
-     * the end of a block), around which the presented path is checked for a
-     * step: the orchestrator fits it with a smooth curve.
+     * The main-thread block, wall time (epoch ms: `performance.timeOrigin +
+     * performance.now()`); the orchestrator maps it onto display time.
      */
-    readonly markMs?: number
+    readonly blockEpoch?: readonly [number, number]
+    /**
+     * A reference instant, epoch ms (the catch of Q6, or the end of a block),
+     * around which the presented path is checked for a held frame or a step.
+     */
+    readonly markEpoch?: number
+    /** Synchronous cost of the call that starts the motion, ms. */
+    readonly setupMs?: number
+    /** When the call that starts the motion began, epoch ms. */
+    readonly startEpoch?: number
+    /** `document.visibilityState` when the motion started. */
+    readonly visibility?: string
     readonly detail?: string
 }
 
@@ -60,11 +70,27 @@ interface Scene {
 const frame = () =>
     new Promise<number>((resolve) => requestAnimationFrame(resolve))
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+/** Wall time, epoch ms, in the clock the capture's clock pair also reads. */
+const epoch = () => performance.timeOrigin + performance.now()
+/** What the running scene's block and mark were (reset per job by the driver). */
+const instants: {
+    block: [number, number] | undefined
+    mark: number | undefined
+} = {
+    block: undefined,
+    mark: undefined,
+}
 function block(ms: number): void {
+    const start = epoch()
     const end = performance.now() + ms
     while (performance.now() < end) {
         // a busy main thread: no task, no rAF, no style or layout can run
     }
+    instants.block = [start, epoch()]
+}
+/** Records the scene's reference instant (the catch, or a block's end). */
+function mark(): void {
+    instants.mark = epoch()
 }
 
 /** Time from launch until the spring's speed stays below FAST_SPEED, ms. */
@@ -151,8 +177,11 @@ function viewTransitionScenes(): Scene[] {
     const move = (marker: HTMLElement) => {
         marker.style.left = `${20 + TRAVEL}px`
     }
-    /** The browser's own transition, retimed on `ready` with `easing`. */
-    const raw = (name: string, easing: () => string): Scene => ({
+    /**
+     * The browser's own transition, retimed on `ready` with `easing`, or left
+     * as the browser runs it (its default 0.25 s ease) when `easing` is null.
+     */
+    const raw = (name: string, easing: (() => string) | null): Scene => ({
         name,
         signal: 'position',
         totalMs: VT_MS,
@@ -163,6 +192,7 @@ function viewTransitionScenes(): Scene[] {
                     move(marker)
                 )
                 await transition.ready
+                if (easing === null) return { fastMs: 200 }
                 for (const animation of document.getAnimations()) {
                     const pseudo = (animation.effect as KeyframeEffect | null)
                         ?.pseudoElement
@@ -177,6 +207,7 @@ function viewTransitionScenes(): Scene[] {
         },
     })
     return [
+        raw('vt_raw_default', null),
         raw('vt_raw_linear', () => 'linear'),
         raw('vt_raw_linearfn', () => curveEasing(48)),
         {
@@ -202,45 +233,90 @@ function viewTransitionScenes(): Scene[] {
 }
 
 /**
- * The stall pair with the block after four frames of motion, so the RAF
- * follower has presented frames before the block and a held frame shows as a
- * gap of the block's length; the native follower keeps presenting through it.
+ * Stall pairs with the block after four frames of motion, so a frame-clock
+ * path has presented frames before the block and a held frame shows as a gap
+ * of the block's length, while a native path keeps presenting through it.
+ * Each pair moves the same geometry with the same law on both engines.
  */
 function lateBlockScenes(): Scene[] {
-    const scene = (name: string, native: boolean): Scene => ({
+    const scene = (
+        name: string,
+        totalMs: number,
+        fastMs: number,
+        prepare: (marker: HTMLElement) => () => void
+    ): Scene => ({
         name,
         signal: 'position',
-        totalMs: 1600,
+        totalMs,
         arm: (_, marker) => {
-            const f = native
-                ? a.waapiFollow({ translateX: 0 }, { spring: SPRING })
-                : a.follow({ translateX: 0 }, { spring: SPRING })
-            f.bind(marker)
+            const launch = prepare(marker)
             return async () => {
                 const loop = rafLoop()
-                const t0 = performance.now()
-                void f.set(
-                    { translateX: TRAVEL },
-                    { velocity: { translateX: RELEASE_VELOCITY } }
-                )
+                launch()
                 for (let i = 0; i < 4; i++) await frame()
-                const markMs = performance.now() - t0
                 block(BLOCK_MS)
-                await sleep(1300)
-                return {
-                    fastMs: springFastMs(-TRAVEL, RELEASE_VELOCITY),
-                    raf: loop.stop(),
-                    detail: JSON.stringify({
-                        blockStartMs: markMs,
-                        blockMs: BLOCK_MS,
-                    }),
-                }
+                await sleep(totalMs - 300)
+                return { fastMs, blockMs: BLOCK_MS, raf: loop.stop() }
             }
         },
     })
+    const follower = (native: boolean) => (marker: HTMLElement) => {
+        const f = native
+            ? a.waapiFollow({ translateX: 0 }, { spring: SPRING })
+            : a.follow({ translateX: 0 }, { spring: SPRING })
+        f.bind(marker)
+        return () =>
+            void f.set(
+                { translateX: TRAVEL },
+                { velocity: { translateX: RELEASE_VELOCITY } }
+            )
+    }
+    const timeline = (native: boolean) => (marker: HTMLElement) => {
+        const motion = a.ani({
+            to: { translateX: TRAVEL },
+            duration: LINEAR_MS / 1000,
+            timing: a.timing.linear(),
+        })
+        if (native) {
+            const t = a.waapiTimeline(motion)
+            return () => void t.play(marker, { from: { translateX: 0 } })
+        }
+        const t = a.rafTimeline(motion)
+        t.bind(marker)
+        return () => void t.play({ from: { translateX: 0 } })
+    }
+    const layout = (engine: 'waapi' | 'raf') => (marker: HTMLElement) => {
+        marker.style.left = '0px'
+        const group = createLayoutGroup({
+            engine,
+            motion: { type: 'spring', ...SPRING },
+        })
+        group.add(marker, { layout: 'position' })
+        return () => {
+            group.capture()
+            marker.style.left = `${TRAVEL}px`
+            group.flush()
+        }
+    }
+    const releaseMs = springFastMs(-TRAVEL, RELEASE_VELOCITY)
+    const restMs = springFastMs(-TRAVEL, 0)
     return [
-        scene('follow_late_block', true),
-        scene('raf_follow_late_block', false),
+        scene('follow_late_block', 1600, releaseMs, follower(true)),
+        scene('raf_follow_late_block', 1600, releaseMs, follower(false)),
+        scene(
+            'waapi_timeline_late_block',
+            LINEAR_MS,
+            LINEAR_MS - 50,
+            timeline(true)
+        ),
+        scene(
+            'raf_timeline_late_block',
+            LINEAR_MS,
+            LINEAR_MS - 50,
+            timeline(false)
+        ),
+        scene('layout_waapi_late_block', 1600, restMs, layout('waapi')),
+        scene('layout_raf_late_block', 1600, restMs, layout('raf')),
     ]
 }
 
@@ -360,6 +436,9 @@ const SCENES: readonly Scene[] = [
     },
     {
         // Q1 + stall: a 120 ms main-thread block right after the first frame
+        // B1a control: a block inside the first-frame callback. It runs before
+        // WebKit commits the new animation, so it delays the first presented
+        // frame (start latency); the through-block criterion does not apply
         name: 'follow_release_block',
         signal: 'position',
         totalMs: 1600,
@@ -449,10 +528,12 @@ const SCENES: readonly Scene[] = [
         },
     },
     {
-        // Q6 (scripted): a release, a 120 ms block right after its first
-        // frame, then a catch handled by the first task after the block (a
-        // retarget from the scheduled state, as a finger catching the marker
-        // would): the presented path must not step at the catch
+        // Q6 (scripted): a release, a 120 ms block after four frames of
+        // presented motion (a block inside the first rAF callback runs before
+        // WebKit commits the new animation, so nothing would be moving), then
+        // a catch handled by the first task after the block (a retarget from
+        // the scheduled state, as a finger catching the marker would): the
+        // presented path must not hold or step at the catch
         name: 'follow_catch_block',
         signal: 'position',
         totalMs: 1600,
@@ -465,18 +546,19 @@ const SCENES: readonly Scene[] = [
                     { translateX: TRAVEL },
                     { velocity: { translateX: RELEASE_VELOCITY } }
                 )
-                await frame()
+                for (let i = 0; i < 4; i++) await frame()
                 block(BLOCK_MS)
                 const markMs = performance.now() - t0
+                mark()
                 void f.set({ translateX: TRAVEL / 4 })
                 // judged through the handoff: the retarget then slows toward
                 // its turn, below the probe's threshold by construction
-                return { fastMs: markMs + 60, blockMs: BLOCK_MS, markMs }
+                return { fastMs: markMs + 60, blockMs: BLOCK_MS }
             }
         },
     },
     {
-        // Q6 baseline: the same release and block with no catch
+        // Q6 baseline: the same release and late block with no catch
         name: 'follow_mark_block',
         signal: 'position',
         totalMs: 1600,
@@ -489,10 +571,11 @@ const SCENES: readonly Scene[] = [
                     { translateX: TRAVEL },
                     { velocity: { translateX: RELEASE_VELOCITY } }
                 )
-                await frame()
+                for (let i = 0; i < 4; i++) await frame()
                 block(BLOCK_MS)
                 const markMs = performance.now() - t0
-                return { fastMs: markMs + 400, blockMs: BLOCK_MS, markMs }
+                mark()
+                return { fastMs: markMs + 400, blockMs: BLOCK_MS }
             }
         },
     },
@@ -608,7 +691,7 @@ function freshMarker(stage: HTMLElement): HTMLElement {
     stage.replaceChildren()
     const marker = document.createElement('div')
     marker.style.cssText =
-        'position:absolute;left:20px;top:0;width:16px;height:80px;background:#000;will-change:transform'
+        'position:absolute;left:20px;top:0;width:16px;height:40px;background:#000;will-change:transform'
     stage.append(marker)
     return marker
 }
@@ -618,6 +701,7 @@ async function main(): Promise<void> {
     await call('/hello', {
         userAgent: navigator.userAgent,
         dpr: devicePixelRatio,
+        visibility: document.visibilityState,
     })
     for (;;) {
         const job = await call<{
@@ -639,7 +723,15 @@ async function main(): Promise<void> {
             totalMs: scene.totalMs,
         })
         await frame()
-        const report = await start()
+        instants.block = undefined
+        instants.mark = undefined
+        const visibility = document.visibilityState
+        // the synchronous part of start() is the call that starts the motion
+        const startEpoch = epoch()
+        const before = performance.now()
+        const started = start()
+        const setupMs = performance.now() - before
+        const report = await started
         await sleep(scene.totalMs + 300)
         await call('/result', {
             scene: scene.name,
@@ -647,6 +739,11 @@ async function main(): Promise<void> {
             signal: scene.signal,
             totalMs: scene.totalMs,
             fastMs: 0,
+            setupMs,
+            startEpoch,
+            visibility,
+            ...(instants.block ? { blockEpoch: instants.block } : {}),
+            ...(instants.mark ? { markEpoch: instants.mark } : {}),
             ...report,
         })
     }

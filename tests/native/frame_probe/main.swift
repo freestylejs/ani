@@ -6,12 +6,23 @@
 //       minimum frame interval and writes one JSON line per delivered frame:
 //       display time (ns, mach host clock), status, the dark marker's left edge
 //       (px from the strip's left, sub-pixel) and the strip's mean luminance.
-//   frame_probe calibrate --hz N --seconds S --out FILE
-//       Opens an AppKit window with a Core Animation layer moving at a requested
-//       N Hz (CAFrameRateRange) and captures it the same way: the instrument's
-//       own control. It must read about N presented updates per second.
+//   frame_probe calibrate --hz N --seconds S --out FILE --at X,Y
+//       Opens a quiet panel at X,Y (AppKit points, bottom-left origin) with a
+//       bar moving from a display link at a requested N Hz and captures it the
+//       same way: the instrument's own control.
+//   frame_probe spot --size W,H
+//       Prints a screen area no other app's window covers (JSON, AppKit and
+//       top-left coordinates); exits 4 when there is none. The tools order
+//       their windows behind every other window, so only such an area shows
+//       them: they are never raised to obtain a measurement.
+//   frame_probe display
+//       Prints the main display's refresh capabilities and power state (JSON).
+//   frame_probe focus-watch --owners A,B
+//       Prints the frontmost app, then one JSON line per app activation and per
+//       window of the named processes that sits above another app's window
+//       (z-order guard), until stdin closes.
 //
-// Prints "streaming" on stderr once the first frame arrives.
+// capture prints "clock <mach ns> <unix ms>" and then "streaming" on stderr.
 
 import AppKit
 import CoreMedia
@@ -119,7 +130,9 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
               let raw = info[.status] as? Int,
               let status = SCFrameStatus(rawValue: raw)
         else { return }
-        let display = (info[.displayTime] as? UInt64) ?? 0
+        guard let display = info[.displayTime] as? UInt64, display > 0 else {
+            fail("missing display timestamp")
+        }
         let ns = display * UInt64(timebase.numer) / UInt64(timebase.denom)
         var line = "{\"t\":\(ns),\"status\":\(status.rawValue)"
         if status == .complete, let buffer = sample.imageBuffer {
@@ -158,6 +171,12 @@ func capture(window: SCWindow, stripY: Double, stripH: Double, seconds: Double, 
     config.showsCursor = false
     config.scalesToFit = false
     let recorder = Recorder(path: path)
+    // one reading of both clocks, so page wall time maps onto display time
+    var timebase = mach_timebase_info_data_t()
+    mach_timebase_info(&timebase)
+    let machNs = mach_absolute_time() * UInt64(timebase.numer) / UInt64(timebase.denom)
+    let unixMs = Date().timeIntervalSince1970 * 1000
+    FileHandle.standardError.write("clock \(machNs) \(String(format: "%.3f", unixMs))\n".data(using: .utf8)!)
     let stream = SCStream(filter: filter, configuration: config, delegate: recorder)
     try stream.addStreamOutput(recorder, type: .screen, sampleHandlerQueue: DispatchQueue(label: "frames", qos: .userInteractive))
     try await stream.startCapture()
@@ -180,24 +199,21 @@ func findWindow(pid: pid_t, title: String) async throws -> SCWindow {
 
 // MARK: - calibration window
 
-/// A small panel that never activates, never becomes key, ignores the mouse
-/// and floats in the screen's bottom-left corner: visible to the compositor
-/// without popping up over the user's work.
+/// A non-activating, click-through panel at normal level, ordered behind
+/// every other window at `origin` (a spot no other app's window covers).
 @MainActor
 final class QuietPanel {
-    static let size = NSSize(width: 480, height: 80)
+    static let size = NSSize(width: 480, height: 40)
     let panel: NSPanel
     let content = NSView()
 
-    init(title: String) {
-        let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
-        let frame = NSRect(x: visible.minX + 8, y: visible.minY + 8,
-                           width: QuietPanel.size.width, height: QuietPanel.size.height)
+    init(title: String, origin: NSPoint) {
+        let frame = NSRect(origin: origin, size: QuietPanel.size)
         panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered, defer: false)
         panel.title = title
-        panel.level = .floating
-        panel.isFloatingPanel = true
+        panel.level = .normal
+        panel.isFloatingPanel = false
         panel.becomesKeyOnlyIfNeeded = true
         panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = true
@@ -206,8 +222,53 @@ final class QuietPanel {
         content.wantsLayer = true
         content.layer?.backgroundColor = NSColor.white.cgColor
         panel.contentView = content
-        panel.orderFrontRegardless()
+        panel.orderBack(nil)
     }
+}
+
+/// Windows as the window server lists them, front to back.
+struct ScreenWindow {
+    let pid: pid_t
+    let owner: String
+    let layer: Int
+    /// AppKit coordinates (bottom-left origin of the main screen).
+    let frame: NSRect
+
+    static func onScreen() -> [ScreenWindow] {
+        let height = NSScreen.screens.first?.frame.height ?? 0
+        let info = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]]) ?? []
+        return info.compactMap { w in
+            guard let b = w[kCGWindowBounds as String] as? [String: CGFloat],
+                  let pid = w[kCGWindowOwnerPID as String] as? Int,
+                  (w[kCGWindowAlpha as String] as? Double ?? 1) > 0
+            else { return nil }
+            let cg = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
+            return ScreenWindow(pid: pid_t(pid), owner: w[kCGWindowOwnerName as String] as? String ?? "?",
+                                layer: w[kCGWindowLayer as String] as? Int ?? 0,
+                                frame: NSRect(x: cg.minX, y: height - cg.maxY, width: cg.width, height: cg.height))
+        }
+    }
+}
+
+/// The first area of `size`, scanning from the bottom-left, that no other
+/// app's window below the system layers (Dock, menu bar: layer 20 and up)
+/// covers; the menu bar strip is excluded.
+func freeSpot(size: NSSize, excluding owners: Set<String>) -> NSRect? {
+    guard let screen = NSScreen.screens.first else { return nil }
+    let others = ScreenWindow.onScreen().filter { $0.layer < 20 && !owners.contains($0.owner) }
+    let top = screen.visibleFrame.maxY
+    var y: CGFloat = 4
+    while y + size.height <= top {
+        var x: CGFloat = 4
+        while x + size.width <= screen.frame.maxX - 4 {
+            let rect = NSRect(origin: NSPoint(x: x, y: y), size: size)
+            if !others.contains(where: { $0.frame.intersects(rect) }) { return rect }
+            x += 8
+        }
+        y += 4
+    }
+    return nil
 }
 
 /// The instrument's controls: a black bar crossing the panel, driven by a
@@ -216,14 +277,15 @@ final class QuietPanel {
 final class Calibration: NSObject {
     static let from: CGFloat = 20
     static let to: CGFloat = 420
-    let quiet = QuietPanel(title: "Ani Track B calibration")
+    let quiet: QuietPanel
     let bar = CALayer()
     private var started = CACurrentMediaTime()
     private var seconds = 2.0
     private var link: CADisplayLink?
     private var timer: Timer?
 
-    override init() {
+    init(origin: NSPoint) {
+        quiet = QuietPanel(title: "Ani Track B calibration", origin: origin)
         super.init()
         bar.backgroundColor = NSColor.black.cgColor
         bar.anchorPoint = .zero
@@ -282,7 +344,7 @@ func frontmost() -> String {
 // MARK: - main
 
 let argv = Array(CommandLine.arguments.dropFirst())
-guard let command = argv.first else { fail("usage: capture | calibrate") }
+guard let command = argv.first else { fail("usage: capture | calibrate | spot | display | focus-watch") }
 let args = Args(Array(argv.dropFirst()))
 
 switch command {
@@ -311,11 +373,13 @@ case "calibrate":
     let seconds = args.double("seconds")
     let path = args.string("out")
     let mode = args.values["mode"] ?? "link"
+    let at = args.string("at").split(separator: ",").compactMap { Double($0) }
+    guard at.count == 2 else { fail("--at X,Y") }
     let app = NSApplication.shared
     // background-only: no Dock icon, and the app can never become active
     app.setActivationPolicy(.prohibited)
     let before = frontmost()
-    let calibration = MainActor.assumeIsolated { Calibration() }
+    let calibration = MainActor.assumeIsolated { Calibration(origin: NSPoint(x: at[0], y: at[1])) }
     Task {
         do {
             try await Task.sleep(nanoseconds: 500_000_000)
@@ -333,21 +397,80 @@ case "calibrate":
     app.run()
 
 case "focus-watch":
-    // Prints the frontmost app, then one JSON line per app activation until
-    // stdin closes: a run's pop-up detector (any activation is a finding).
+    // Prints the frontmost app, then one JSON line per app activation and per
+    // z-order violation until stdin closes: the run's pop-up detector.
+    let owners = Set((args.values["owners"] ?? "").split(separator: ",").map(String.init))
     let center = NSWorkspace.shared.notificationCenter
-    print("{\"frontmost\":\"\(frontmost())\"}")
-    fflush(stdout)
-    center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
-        let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-        print("{\"activated\":\"\(app?.localizedName ?? "?")#\(app?.processIdentifier ?? 0)\",\"t\":\(Date().timeIntervalSince1970)}")
+    func emit(_ event: [String: Any]) {
+        let data = try! JSONSerialization.data(withJSONObject: event)
+        print(String(decoding: data, as: UTF8.self))
         fflush(stdout)
     }
+    center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
+        let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        emit(["activated": "\(app?.localizedName ?? "?")#\(app?.processIdentifier ?? 0)", "t": Date().timeIntervalSince1970])
+    }
+    // z-order guard, every 100 ms: one of our windows must never be above a
+    // window of another app that it overlaps, nor above the normal level
+    var reported = Set<String>()
+    var seen = Set<String>()
+    let guardTimer = Timer(timeInterval: 0.1, repeats: true) { _ in
+        let windows = ScreenWindow.onScreen()
+        for (i, ours) in windows.enumerated() where owners.contains(ours.owner) {
+            let id = "\(ours.owner)#\(ours.pid)"
+            if !seen.contains(id) {
+                seen.insert(id)
+                emit(["window": id, "layer": ours.layer,
+                      "frame": [ours.frame.minX, ours.frame.minY, ours.frame.width, ours.frame.height],
+                      "t": Date().timeIntervalSince1970])
+            }
+            if ours.layer != 0, reported.insert("\(id) layer").inserted {
+                emit(["violation": "level", "window": id, "layer": ours.layer, "t": Date().timeIntervalSince1970])
+            }
+            for below in windows[(i + 1)...] where !owners.contains(below.owner) && below.layer == 0
+                && below.frame.intersects(ours.frame) {
+                if reported.insert("\(id) over \(below.owner)#\(below.pid)").inserted {
+                    emit(["violation": "above", "window": id, "covers": "\(below.owner)#\(below.pid)",
+                          "t": Date().timeIntervalSince1970])
+                }
+            }
+        }
+    }
+    RunLoop.main.add(guardTimer, forMode: .common)
+    // Register before announcing readiness; the orchestrator waits for this.
+    emit(["frontmost": frontmost()])
     DispatchQueue.global().async {
         while readLine() != nil {}
         exit(0)
     }
     RunLoop.main.run()
+
+case "spot":
+    let size = args.string("size").split(separator: ",").compactMap { Double($0) }
+    guard size.count == 2 else { fail("--size W,H") }
+    let owners: Set<String> = ["frame_probe", "ani-track-b-host"]
+    guard let rect = freeSpot(size: NSSize(width: size[0], height: size[1]), excluding: owners),
+          let screen = NSScreen.screens.first
+    else {
+        FileHandle.standardError.write("frame_probe: no screen area free of other windows\n".data(using: .utf8)!)
+        exit(4)
+    }
+    print("{\"x\":\(rect.minX),\"y\":\(rect.minY),\"top\":\(screen.frame.height - rect.maxY),\"w\":\(rect.width),\"h\":\(rect.height)}")
+
+case "display":
+    guard let screen = NSScreen.screens.first else { fail("no screen") }
+    let mode = CGDisplayCopyDisplayMode(CGMainDisplayID())
+    let event: [String: Any] = [
+        "maximumFramesPerSecond": screen.maximumFramesPerSecond,
+        "minimumRefreshInterval": screen.minimumRefreshInterval,
+        "maximumRefreshInterval": screen.maximumRefreshInterval,
+        "displayUpdateGranularity": screen.displayUpdateGranularity,
+        "modeRefreshRate": mode?.refreshRate ?? 0,
+        "backingScaleFactor": screen.backingScaleFactor,
+        "lowPowerMode": ProcessInfo.processInfo.isLowPowerModeEnabled,
+        "thermalState": ProcessInfo.processInfo.thermalState.rawValue,
+    ]
+    print(String(decoding: try! JSONSerialization.data(withJSONObject: event, options: [.sortedKeys]), as: UTF8.self))
 
 default:
     fail("unknown command \(command)")

@@ -4,7 +4,16 @@
 //   node --test tests/native/analyze.test.ts
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { type Frame, FrameLog, stepAt } from './analyze.ts'
+import {
+    blockVerdict,
+    calibrationFor,
+    catchVerdict,
+    type Frame,
+    FrameLog,
+    median,
+    sceneVerdict,
+    stepAt,
+} from './analyze.ts'
 
 const MS = 1e6
 
@@ -58,6 +67,55 @@ test('the window keeps only updates inside it', () => {
     assert.equal(c.updates, 12)
 })
 
+test('qualification rejects insufficient runs, invalid controls and an ineligible session', () => {
+    const controls = calibrationFor(
+        { hz120: 104, hz60: 59 },
+        { hz120: 107, hz60: 60 }
+    )
+    const good = { hz: 108, share120: 0.72, share60: 0.03 }
+    assert.equal(controls.valid, true)
+    assert.equal(
+        sceneVerdict([good, good, good], controls, true)?.presents120,
+        true
+    )
+    assert.equal(sceneVerdict([good, good], controls, true), undefined)
+    assert.equal(sceneVerdict([good, good, good], controls, false), undefined)
+    for (const bad of [
+        { hz120: 63, hz60: 59 },
+        { hz120: 104, hz60: 64 },
+        { hz120: 104, hz60: 0 },
+        { hz120: Infinity, hz60: 59 },
+    ]) {
+        const invalid = calibrationFor(bad, { hz120: 107, hz60: 60 })
+        assert.equal(invalid.valid, false)
+        assert.equal(sceneVerdict([good, good, good], invalid, true), undefined)
+    }
+})
+
+test('the verdict uses the mathematical median, including an even run count', () => {
+    const controls = calibrationFor(
+        { hz120: 104, hz60: 59 },
+        { hz120: 107, hz60: 60 }
+    )
+    const slow = { hz: 70, share120: 0.3, share60: 0.4 }
+    const fast = { hz: 108, share120: 0.72, share60: 0.03 }
+    const v = sceneVerdict([slow, fast, slow, fast], controls, true)!
+    assert.equal(v.medianHz, 89)
+    assert.equal(v.presents120, false)
+})
+
+test('unordered or duplicate capture timestamps are not eligible for cadence', () => {
+    const input = frames(4, 1000 / 120, (ms) => ms)
+    assert.throws(
+        () => new FrameLog([input[0]!, input[2]!, input[1]!]),
+        /timestamp/
+    )
+    assert.throws(
+        () => new FrameLog([input[0]!, input[1]!, input[1]!]),
+        /timestamp/
+    )
+})
+
 const path = (ms: number) =>
     2 * (0.5 * 400 * (ms / 1000) ** 2 + 600 * (ms / 1000))
 
@@ -88,4 +146,47 @@ test('hold detector: a frame held at the mark reads its interval; none reads one
         stepAt(c.samples, 150)!.holdMs >= 24,
         `hold ${stepAt(c.samples, 150)!.holdMs}`
     )
+})
+
+test('block evidence: a path presented through a 120 ms block counts its updates; a held one reads the hole', () => {
+    const period = 1000 / 120
+    const through = new FrameLog(frames(60, period, (ms) => ms))
+    const kept = through.during('position', 100 * MS, 220 * MS)
+    assert.ok(kept.updatesDuring >= 12, `updates ${kept.updatesDuring}`)
+    assert.ok(Math.abs(kept.longestGapMs - period) < 1e-6)
+    // the marker stands still from 100 ms to 220 ms, then continues
+    const held = new FrameLog(
+        frames(60, period, (ms) => (ms < 100 ? ms : ms <= 220 ? 100 : ms - 120))
+    )
+    const hole = held.during('position', 100 * MS, 220 * MS)
+    assert.equal(hole.updatesDuring, 0)
+    assert.ok(hole.longestGapMs >= 120, `gap ${hole.longestGapMs}`)
+    assert.ok(Math.abs(hole.blockMs - 120) < 1e-9)
+})
+
+test('block and catch verdicts apply the prospective criteria to the median run', () => {
+    const run = (updatesDuring: number, longestGapMs: number) => ({
+        updatesDuring,
+        longestGapMs,
+        blockMs: 120,
+    })
+    assert.equal(
+        blockVerdict([run(13, 18), run(12, 20), run(14, 17)])!.outcome,
+        'through'
+    )
+    assert.equal(
+        blockVerdict([run(0, 141), run(0, 147), run(1, 140)])!.outcome,
+        'holds'
+    )
+    assert.equal(
+        blockVerdict([run(4, 40), run(5, 50), run(3, 60)])!.outcome,
+        'neither'
+    )
+    assert.equal(blockVerdict([run(13, 18), run(12, 20)]), undefined)
+    assert.deepEqual(catchVerdict([10.9, 12.3, 11.6]), {
+        maxHoldMs: 12.3,
+        heldFrame: false,
+    })
+    assert.equal(catchVerdict([10.9, 25.1, 11.6])!.heldFrame, true)
+    assert.equal(median([1, 2, 3, 4]), 2.5)
 })

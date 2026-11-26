@@ -4,16 +4,21 @@
  *
  *   node tests/native/run.ts [--runs N] [--scene name ...] [--out DIR]
  *
- * Needs Screen Recording permission for the terminal running it. Nothing pops
- * up: the host and the probe are background-only apps whose windows never take
- * focus; a focus watcher records every app activation during the session and
- * the run fails if one of ours was activated.
+ * Needs Screen Recording permission. The host and the probe never pop up:
+ * their windows are click-through, never focused, at normal level and ordered
+ * behind every other window, at a spot no other app's window covers (found
+ * with `frame_probe spot`; no free spot aborts the session, a window is never
+ * raised to obtain a measurement). A watcher records every app activation and
+ * every moment one of our windows sits above another app's window; either
+ * fails the session.
  */
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
     existsSync,
     mkdirSync,
     readdirSync,
+    readFileSync,
     statSync,
     writeFileSync,
 } from 'node:fs'
@@ -24,14 +29,21 @@ import {
 } from 'node:http'
 import { loadavg } from 'node:os'
 import { join } from 'node:path'
+import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { bundleForBrowser } from '../browser/bundle.ts'
 import {
+    type BlockEvidence,
+    blockVerdict,
     type Cadence,
+    calibrationFor,
+    catchVerdict,
     describe,
     FrameLog,
+    median,
     type Signal,
     type Step,
+    sceneVerdict,
     stepAt,
 } from './analyze.ts'
 
@@ -41,8 +53,13 @@ const PORT = 4785
 const PROBE = join(HERE, 'bin/frame_probe')
 const HOST = join(HERE, 'tauri_host/target/release/ani-track-b-host')
 const WINDOW_TITLE = 'Ani Track B'
-/** The host window is 80 pt tall and undecorated: a strip through its middle. */
-const STRIP = '30,20'
+/** The host window is 480 × 40 pt and undecorated: a strip through its middle. */
+const SIZE = { w: 480, h: 40 }
+const STRIP = '10,20'
+/** Processes whose windows the watcher guards. */
+const OWNERS = 'frame_probe,ani-track-b-host'
+/** A session with no request for this long has stalled (a hidden page runs no rAF). */
+const STALL_MS = 30_000
 
 const SCENES = [
     'raw_animate_120',
@@ -55,12 +72,17 @@ const SCENES = [
     'raf_follow_block',
     'follow_late_block',
     'raf_follow_late_block',
+    'waapi_timeline_late_block',
+    'raf_timeline_late_block',
+    'layout_waapi_late_block',
+    'layout_raf_late_block',
     'follow_catch_block',
     'follow_mark_block',
     'layout_waapi',
     'follow_opacity',
     'mixed_paint',
     'mixed_layout',
+    'vt_raw_default',
     'vt_raw_linear',
     'vt_raw_linearfn',
     'vt_ani',
@@ -89,14 +111,23 @@ function parse(argv: readonly string[]): Options {
         if (arg === '--runs' && value) options.runs = Number(argv[++i])
         else if (arg === '--scene' && value) options.scenes.push(argv[++i]!)
         else if (arg === '--out' && value) options.out = argv[++i]!
+        else throw new Error(`Unknown or incomplete argument: ${arg}`)
     }
+    if (!Number.isSafeInteger(options.runs) || options.runs < 1)
+        throw new Error('--runs must be a positive integer')
     if (options.scenes.length === 0) options.scenes = [...SCENES]
+    if (new Set(options.scenes).size !== options.scenes.length)
+        throw new Error('Duplicate scene names would overwrite run evidence')
     return options
 }
 
 /** Everything about the host a result depends on (proposal: host record). */
 class HostRecord {
-    static collect(userAgent: string, dpr: number): Record<string, unknown> {
+    static collect(
+        userAgent: string,
+        dpr: number,
+        extra: Record<string, unknown>
+    ): Record<string, unknown> {
         const run = (cmd: string, args: string[]) => {
             try {
                 return execFileSync(cmd, args, { encoding: 'utf8' }).trim()
@@ -104,10 +135,24 @@ class HostRecord {
                 return `unavailable: ${String(error).split('\n')[0]}`
             }
         }
-        const status = run('git', ['-C', REPO, 'status', '--short'])
+        const status = run('git', [
+            '--no-optional-locks',
+            '-C',
+            REPO,
+            'status',
+            '--short',
+        ])
         return {
             revision: run('git', ['-C', REPO, 'rev-parse', 'HEAD']),
             dirty: status.length > 0 ? status.split('\n') : [],
+            dirtyDiff: run('git', [
+                '--no-optional-locks',
+                '-C',
+                REPO,
+                'diff',
+                'HEAD',
+                '--',
+            ]),
             build: 'source, production bundle (esbuild)',
             os: run('sw_vers', []),
             model: run('sysctl', ['-n', 'hw.model']),
@@ -137,9 +182,32 @@ class HostRecord {
                 .filter(Boolean)
                 .slice(-3),
             loadAverage: loadavg(),
-            instrument:
-                'ScreenCaptureKit window stream, minimumFrameInterval 1/120 s, BGRA, 2x, strip 20 pt',
+            displayMode: JSON.parse(run(PROBE, ['display'])),
+            tauri: HostRecord.#lockVersions(['tauri', 'wry', 'tao']),
+            sha256: {
+                probe: HostRecord.#sha(PROBE),
+                host: HostRecord.#sha(HOST),
+            },
+            instrument: `ScreenCaptureKit desktop-independent window stream, minimumFrameInterval 1/120 s, BGRA, 2x, strip ${STRIP} pt of a ${SIZE.w} × ${SIZE.h} pt window`,
+            ...extra,
         }
+    }
+
+    static #sha(path: string): string {
+        return createHash('sha256').update(readFileSync(path)).digest('hex')
+    }
+
+    /** Versions of the named crates in the host's Cargo.lock. */
+    static #lockVersions(names: readonly string[]): Record<string, string> {
+        const lock = readFileSync(join(HERE, 'tauri_host/Cargo.lock'), 'utf8')
+        const out: Record<string, string> = {}
+        for (const name of names) {
+            const m = lock.match(
+                new RegExp(`name = "${name}"\\nversion = "([^"]+)"`)
+            )
+            out[name] = m?.[1] ?? 'absent'
+        }
+        return out
     }
 }
 
@@ -147,22 +215,78 @@ class HostRecord {
 class FocusWatch {
     readonly #child: ChildProcess
     readonly lines: string[] = []
+    readonly ready: Promise<void>
+    readonly #done: Promise<boolean>
+    #stopping = false
+    #closed = false
+    #valid = true
 
     constructor() {
-        this.#child = spawn(PROBE, ['focus-watch'], {
+        this.#child = spawn(PROBE, ['focus-watch', '--owners', OWNERS], {
             stdio: ['pipe', 'pipe', 'inherit'],
         })
-        this.#child.stdout!.setEncoding('utf8')
-        this.#child.stdout!.on('data', (chunk: string) => {
-            this.lines.push(...chunk.split('\n').filter(Boolean))
+        const reader = createInterface({ input: this.#child.stdout! })
+        this.ready = new Promise((resolve, reject) => {
+            reader.on('line', (line) => {
+                this.lines.push(line)
+                try {
+                    const event = JSON.parse(line)
+                    if (this.lines.length === 1) {
+                        if (typeof event.frontmost !== 'string')
+                            throw new Error(
+                                'missing focus watcher readiness record'
+                            )
+                        resolve()
+                    } else if (
+                        typeof event.activated !== 'string' &&
+                        typeof event.window !== 'string'
+                    ) {
+                        throw new Error('invalid focus watcher event')
+                    }
+                } catch (error) {
+                    this.#valid = false
+                    reject(error)
+                }
+            })
+            this.#child.once('error', reject)
+            this.#child.once('close', () =>
+                reject(new Error('focus watcher closed before readiness'))
+            )
+        })
+        this.#done = new Promise((resolve) => {
+            this.#child.once('close', (code) => {
+                this.#closed = true
+                resolve(this.#stopping && this.#valid && code === 0)
+            })
+            this.#child.once('error', () => resolve(false))
+        })
+        this.#child.stdin!.on('error', () => {
+            this.#valid = false
         })
     }
 
-    stop(): Promise<void> {
-        return new Promise((resolve) => {
-            this.#child.once('exit', () => resolve())
+    /** App activations, z-order violations and our windows' placements. */
+    events(
+        kind: 'activated' | 'violation' | 'window'
+    ): Record<string, unknown>[] {
+        return this.lines
+            .slice(1)
+            .map((l) => JSON.parse(l) as Record<string, unknown>)
+            .filter((e) =>
+                kind === 'activated'
+                    ? 'activated' in e
+                    : kind === 'violation'
+                      ? 'violation' in e
+                      : 'window' in e && !('violation' in e)
+            )
+    }
+
+    stop(): Promise<boolean> {
+        if (!this.#closed) {
+            this.#stopping = true
             this.#child.stdin!.end()
-        })
+        }
+        return this.#done
     }
 }
 
@@ -172,6 +296,8 @@ class Capture {
     readonly streaming: Promise<void>
     readonly done: Promise<void>
     readonly path: string
+    /** One reading of the mach clock (ns) and wall time (epoch ms). */
+    clock: { machNs: number; unixMs: number } | undefined
 
     constructor(pid: number, seconds: number, path: string) {
         this.path = path
@@ -197,6 +323,9 @@ class Capture {
             this.#child.stderr!.setEncoding('utf8')
             this.#child.stderr!.on('data', (chunk: string) => {
                 stderr += chunk
+                const m = stderr.match(/clock (\d+) ([\d.]+)/)
+                if (m && !this.clock)
+                    this.clock = { machNs: Number(m[1]), unixMs: Number(m[2]) }
                 if (stderr.includes('streaming')) resolve()
             })
             this.#child.once('exit', (code) =>
@@ -211,6 +340,13 @@ class Capture {
             )
         })
     }
+
+    /** An epoch-ms instant on the capture's display-time axis (ns). */
+    displayNs(epochMs: number): number | undefined {
+        return this.clock
+            ? this.clock.machNs + (epochMs - this.clock.unixMs) * 1e6
+            : undefined
+    }
 }
 
 interface SceneResult {
@@ -220,20 +356,29 @@ interface SceneResult {
     fastMs: number
     blockMs?: number
     cadence: Omit<Cadence, 'samples' | 'intervals'>
-    /** Presented updates inside the block window (first update + 16 ms … + block). */
-    blockUpdates?: number
+    /** The block on the display axis (page wall time mapped by the capture's clock pair). */
+    block?: BlockEvidence
+    /** Synchronous cost of the call that started the motion, ms. */
+    setupMs?: number
+    /** From the call that started the motion to its first presented update, ms (display axis). */
+    startLatencyMs?: number
+    loadAverage: number[]
     rafHz?: number
     rafMaxGapMs?: number
     /** What the scene reported about itself (e.g. the effect it created). */
     detail?: string
-    /** The presented path's step at the scene's reference instant (Q6). */
+    /** Held-frame check and step fit at the mark (Q6), on the display axis. */
     step?: Step
     log: string
 }
 
 /** The instrument's own controls, run in the same session as the scenes. */
 class Calibration {
-    static run(out: string, tag: string): { hz120: number; hz60: number } {
+    static run(
+        out: string,
+        tag: string,
+        at: { x: number; y: number }
+    ): { hz120: number; hz60: number } {
         const one = (hz: number) => {
             const path = join(out, `calibration_${tag}_${hz}.ndjson`)
             execFileSync(
@@ -248,6 +393,8 @@ class Calibration {
                     '2',
                     '--out',
                     path,
+                    '--at',
+                    `${at.x},${at.y}`,
                 ],
                 {
                     stdio: ['ignore', 'ignore', 'pipe'],
@@ -257,34 +404,6 @@ class Calibration {
         }
         return { hz120: one(120), hz60: one(60) }
     }
-}
-
-/**
- * B2 decision rule (PLAN_B.md, calibrated): a path presents at 120 Hz when its
- * median presented-update rate over the runs is at least 90 % of the same
- * session's 120 Hz control and at least 1.5 × its 60 Hz control, with at least
- * 65 % of update intervals at 8.33 ± 1 ms and at most 10 % at 16.67 ± 1 ms.
- */
-function verdict(
-    runs: readonly SceneResult[],
-    cal: { hz120: number; hz60: number }
-): {
-    medianHz: number
-    share120: number
-    share60: number
-    presents120: boolean
-} {
-    const median = (xs: number[]) =>
-        [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0
-    const medianHz = median(runs.map((r) => r.cadence.hz))
-    const share120 = median(runs.map((r) => r.cadence.share120))
-    const share60 = median(runs.map((r) => r.cadence.share60))
-    const presents120 =
-        medianHz >= 0.9 * cal.hz120 &&
-        medianHz >= 1.5 * cal.hz60 &&
-        share120 >= 0.65 &&
-        share60 <= 0.1
-    return { medianHz, share120, share60, presents120 }
 }
 
 function rafStats(stamps: readonly number[] | undefined): {
@@ -350,8 +469,24 @@ async function main(): Promise<void> {
     const script = await bundleForBrowser(join(HERE, 'scenes.ts'), {
         mode: 'production',
     })
-    const html =
-        '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#fff;overflow:hidden}#stage{position:relative;width:480px;height:80px;background:#fff}</style></head><body><div id="stage"></div><script type="module" src="/scenes.js"></script></body></html>'
+    const html = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#fff;overflow:hidden}#stage{position:relative;width:${SIZE.w}px;height:${SIZE.h}px;background:#fff}</style></head><body><div id="stage"></div><script type="module" src="/scenes.js"></script></body></html>`
+    // a spot no other app's window covers; without one, nothing is measured
+    let spot: { x: number; y: number; top: number; w: number; h: number }
+    try {
+        spot = JSON.parse(
+            execFileSync(PROBE, ['spot', '--size', `${SIZE.w},${SIZE.h}`], {
+                encoding: 'utf8',
+            })
+        )
+    } catch {
+        console.error(
+            'ABORTED: no screen area is free of other windows. Free one (the tools never raise a window over yours).'
+        )
+        process.exitCode = 1
+        return
+    }
+    console.log(`spot: ${JSON.stringify(spot)} (AppKit points)`)
+    const bundleSha256 = createHash('sha256').update(script).digest('hex')
 
     const jobs: { scene: string; run: number }[] = []
     for (let run = 1; run <= options.runs; run++)
@@ -359,7 +494,8 @@ async function main(): Promise<void> {
 
     const results: SceneResult[] = []
     const focus = new FocusWatch()
-    const calibrationBefore = Calibration.run(options.out, 'before')
+    await focus.ready
+    const calibrationBefore = Calibration.run(options.out, 'before', spot)
     console.log(
         `calibration before: 120 Hz control ${calibrationBefore.hz120.toFixed(1)} Hz, 60 Hz control ${calibrationBefore.hz60.toFixed(1)} Hz`
     )
@@ -369,6 +505,13 @@ async function main(): Promise<void> {
     let failure: string | null = null
     let finish!: () => void
     const finished = new Promise<void>((resolve) => (finish = resolve))
+    let progress = Date.now()
+    const stall = setInterval(() => {
+        if (Date.now() - progress > STALL_MS) {
+            failure ??= `stalled: no page request for ${STALL_MS / 1000} s (a covered window is hidden to WebKit and runs no rAF)`
+            finish()
+        }
+    }, 1000)
 
     const body = async (req: IncomingMessage) => {
         let text = ''
@@ -388,6 +531,7 @@ async function main(): Promise<void> {
     }
 
     const server = createServer(async (req, res) => {
+        progress = Date.now()
         if (process.env.ANI_TRACKB_DEBUG)
             console.error(`[http] ${req.method} ${req.url}`)
         try {
@@ -396,7 +540,12 @@ async function main(): Promise<void> {
                 return send(res, script, 'text/javascript')
             if (req.url === '/hello') {
                 const hello = await body(req)
-                hostRecord = HostRecord.collect(hello.userAgent, hello.dpr)
+                if (hello.visibility !== 'visible')
+                    failure ??= `the host page is ${hello.visibility}`
+                hostRecord = HostRecord.collect(hello.userAgent, hello.dpr, {
+                    spot,
+                    bundleSha256,
+                })
                 return send(res, {})
             }
             if (req.url === '/next') {
@@ -434,22 +583,39 @@ async function main(): Promise<void> {
                         ? { fromNs: origin, toNs: origin + report.fastMs * 1e6 }
                         : undefined
                 const cadence = log.cadence(report.signal, window)
-                let blockUpdates: number | undefined
-                if (report.blockMs && origin !== undefined) {
-                    blockUpdates = log.cadence(report.signal, {
-                        fromNs: origin + 16e6,
-                        toNs: origin + (16 + report.blockMs) * 1e6,
-                    }).updates
-                }
+                if (report.visibility !== 'visible')
+                    failure ??= `${report.scene} #${report.run}: the host page was ${report.visibility}`
+                const blockNs = report.blockEpoch?.map((e: number) =>
+                    capture!.displayNs(e)
+                )
+                const block =
+                    blockNs &&
+                    blockNs[0] !== undefined &&
+                    blockNs[1] !== undefined
+                        ? log.during(report.signal, blockNs[0], blockNs[1])
+                        : undefined
                 const raf = rafStats(report.raf)
+                const startNs =
+                    typeof report.startEpoch === 'number'
+                        ? capture!.displayNs(report.startEpoch)
+                        : undefined
+                const startLatencyMs =
+                    startNs !== undefined && origin !== undefined
+                        ? (origin - startNs) / 1e6
+                        : undefined
+                const markNs =
+                    typeof report.markEpoch === 'number'
+                        ? capture!.displayNs(report.markEpoch)
+                        : undefined
                 const step =
-                    typeof report.markMs === 'number'
-                        ? // the mark is page time from the start call; the samples
-                          // count from the first presented update, about one
-                          // to two frames later (the split is searched ±30 ms)
+                    markNs !== undefined && origin !== undefined
+                        ? // the mark on the display axis, ms from the first update;
+                          // the split is searched ±20 ms (presentation latency)
                           stepAt(
                               log.cadence(report.signal).samples,
-                              report.markMs - 15
+                              (markNs - origin) / 1e6,
+                              70,
+                              20
                           )
                         : undefined
                 const { samples: _s, intervals: _i, ...summary } = cadence
@@ -460,7 +626,12 @@ async function main(): Promise<void> {
                     fastMs: report.fastMs,
                     ...(report.blockMs ? { blockMs: report.blockMs } : {}),
                     cadence: summary,
-                    ...(blockUpdates === undefined ? {} : { blockUpdates }),
+                    ...(block ? { block } : {}),
+                    ...(typeof report.setupMs === 'number'
+                        ? { setupMs: report.setupMs }
+                        : {}),
+                    ...(startLatencyMs === undefined ? {} : { startLatencyMs }),
+                    loadAverage: loadavg(),
                     ...(raf.hz
                         ? { rafHz: raf.hz, rafMaxGapMs: raf.maxGap }
                         : {}),
@@ -471,9 +642,12 @@ async function main(): Promise<void> {
                 results.push(result)
                 console.log(
                     `${report.scene} #${report.run}: ${report.fastMs > 0 ? describe(cadence) : 'no motion window'}` +
-                        (blockUpdates === undefined
+                        (startLatencyMs === undefined
                             ? ''
-                            : `; ${blockUpdates} updates during the ${report.blockMs} ms block`) +
+                            : `; first update ${startLatencyMs.toFixed(1)} ms after the start call`) +
+                        (block
+                            ? `; block ${block.blockMs.toFixed(0)} ms: ${block.updatesDuring} updates during it, longest gap over it ${block.longestGapMs.toFixed(1)} ms`
+                            : '') +
                         (raf.hz
                             ? `; rAF ${raf.hz.toFixed(1)} Hz (max gap ${raf.maxGap!.toFixed(1)} ms)`
                             : '') +
@@ -500,61 +674,94 @@ async function main(): Promise<void> {
     )
 
     host = spawn(HOST, [], {
-        env: { ...process.env, ANI_TRACKB_URL: `http://127.0.0.1:${PORT}/` },
+        env: {
+            ...process.env,
+            ANI_TRACKB_URL: `http://127.0.0.1:${PORT}/`,
+            ANI_TRACKB_POSITION: `${spot.x},${spot.top}`,
+        },
         stdio: ['ignore', 'inherit', 'inherit'],
     })
     await finished
+    clearInterval(stall)
     host.kill()
     server.close()
-    const calibrationAfter = Calibration.run(options.out, 'after')
+    const calibrationAfter = Calibration.run(options.out, 'after', spot)
     console.log(
         `calibration after: 120 Hz control ${calibrationAfter.hz120.toFixed(1)} Hz, 60 Hz control ${calibrationAfter.hz60.toFixed(1)} Hz`
     )
-    await focus.stop()
-    const calibration = {
-        hz120: Math.min(calibrationBefore.hz120, calibrationAfter.hz120),
-        hz60: Math.max(calibrationBefore.hz60, calibrationAfter.hz60),
-    }
-    // the instrument reads a 120 Hz source at 99–112 Hz and a 60 Hz source at
-    // 57–60 Hz; a control outside its band means the display or the capture
-    // was not in its measured state, and the session judges nothing
-    const controls = [calibrationBefore, calibrationAfter]
-    const valid = controls.every((c) => c.hz120 >= 95 && c.hz60 <= 63)
-    const verdicts: Record<string, ReturnType<typeof verdict>> = {}
+    const focusValid = await focus.stop()
+    const calibration = calibrationFor(calibrationBefore, calibrationAfter)
+    const ours = new Set([String(host.pid)])
+    const activations = focus.lines.filter((l) => l.includes('"activated"'))
+    const popups = [
+        ...activations.filter(
+            (l) =>
+                [...ours].some((pid) => l.includes(`#${pid}"`)) ||
+                /frame_probe|ani-track-b-host|AniTrackB/.test(l)
+        ),
+        ...focus.events('violation').map((e) => JSON.stringify(e)),
+    ]
+    const sessionEligible =
+        failure === null &&
+        popups.length === 0 &&
+        focusValid &&
+        jobs.length === 0 &&
+        results.length === options.scenes.length * options.runs
+    const verdicts: Record<string, Record<string, unknown>> = {}
     console.log('')
-    if (!valid) {
+    if (!calibration.valid || !sessionEligible) {
         console.log(
-            'INVALID SESSION: a calibration control is outside its band (120 Hz ≥ 95, 60 Hz ≤ 63); no verdict'
+            'INVALID SESSION: calibration (120 Hz ≥ 95, 60 Hz 54–63), focus or completeness failed; no verdict'
         )
         process.exitCode = 1
     }
     for (const scene of options.scenes) {
         const runs = results.filter((r) => r.scene === scene && r.fastMs > 0)
-        if (runs.length === 0 || !valid) continue
-        verdicts[scene] = verdict(runs, calibration)
-        const v = verdicts[scene]!
+        const v = sceneVerdict(
+            runs.map((r) => r.cadence),
+            calibration,
+            sessionEligible
+        )
+        if (!v) continue
+        const blocks = runs.flatMap((r) => (r.block ? [r.block] : []))
+        const through =
+            blocks.length === runs.length ? blockVerdict(blocks) : undefined
+        const holds = runs.flatMap((r) => (r.step ? [r.step.holdMs] : []))
+        const caught =
+            holds.length === runs.length ? catchVerdict(holds) : undefined
+        const setup = runs.flatMap((r) =>
+            typeof r.setupMs === 'number' ? [r.setupMs] : []
+        )
+        const latency = runs.flatMap((r) =>
+            typeof r.startLatencyMs === 'number' ? [r.startLatencyMs] : []
+        )
+        verdicts[scene] = {
+            ...v,
+            ...(through ? { block: through } : {}),
+            ...(caught ? { catch: caught } : {}),
+            ...(setup.length ? { setupMsMedian: median(setup) } : {}),
+            ...(latency.length
+                ? { startLatencyMsMedian: median(latency) }
+                : {}),
+        }
         console.log(
-            `${scene.padEnd(22)} median ${v.medianHz.toFixed(1)} Hz, 8.33 ms ${(v.share120 * 100).toFixed(0)} %, 16.67 ms ${(v.share60 * 100).toFixed(0)} % → ${v.presents120 ? '120 Hz' : 'NOT 120 Hz'}`
+            `${scene.padEnd(26)} median ${v.medianHz.toFixed(1)} Hz, 8.33 ms ${(v.share120 * 100).toFixed(0)} %, 16.67 ms ${(v.share60 * 100).toFixed(0)} % → ${v.presents120 ? '120 Hz' : 'NOT 120 Hz'}` +
+                (through
+                    ? `; block: ${through.updatesDuring} updates, gap ${through.longestGapMs.toFixed(1)} ms → ${through.outcome}`
+                    : '') +
+                (caught
+                    ? `; catch: longest ${caught.maxHoldMs.toFixed(1)} ms → ${caught.heldFrame ? 'HELD FRAME' : 'no held frame'}`
+                    : '')
         )
     }
-
-    const ours = new Set([String(host.pid)])
-    const activations = focus.lines.filter((l) => l.includes('"activated"'))
-    const popups = activations.filter(
-        (l) =>
-            [...ours].some((pid) => l.includes(`#${pid}"`)) ||
-            /frame_probe|ani-track-b-host|AniTrackB/.test(l)
-    )
     const record = {
         host: hostRecord,
-        calibration: {
-            before: calibrationBefore,
-            after: calibrationAfter,
-            used: calibration,
-            valid,
-        },
+        calibration,
+        valid: calibration.valid && sessionEligible,
         verdicts,
         focus: focus.lines,
+        windows: focus.events('window'),
+        focusValid,
         popups,
         failure,
         results,
