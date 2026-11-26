@@ -62,7 +62,7 @@ presented update.
 
 ## Decision rule
 
-The instrument reads a known 120 Hz source at about 100–112 Hz (it drops a few
+The instrument reads a known 120 Hz source at about 100–115 Hz (it drops a few
 percent of frames) and a 60 Hz source at 57–60 Hz, so the rule is relative to
 the same session's controls (`PLAN_B.md` in the trace folder):
 

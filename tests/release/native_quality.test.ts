@@ -136,19 +136,53 @@ function hostSection(markdown: string): string {
     return markdown.slice(start, end < 0 ? undefined : end)
 }
 
-export function hostRows(markdown: string): HostRow[] {
+/** The rows of one table in the host record, keyed by `prefix-N` ids. */
+function tableRows(markdown: string, prefix: 'TQ' | 'TB'): HostRow[] {
+    const id = new RegExp(`^${prefix}-\\d+$`)
     const rows: HostRow[] = []
     for (const line of hostSection(markdown).split('\n')) {
         const cells = line.split('|').map((cell) => cell.trim())
-        if (cells.length < 8 || !/^TQ-\d+$/.test(cells[1] ?? '')) continue
+        if (cells.length < 8 || !id.test(cells[1] ?? '')) continue
         rows.push({
             row: cells[1] as string,
             scene: cells[3] as string,
-            status: cells[6] as string,
+            status: cells[cells.length - 2] as string,
         })
     }
     return rows
 }
+
+/** The cadence rows (TQ). */
+export function hostRows(markdown: string): HostRow[] {
+    return tableRows(markdown, 'TQ')
+}
+
+/** The through-a-block rows (TB). */
+export function blockRows(markdown: string): HostRow[] {
+    return tableRows(markdown, 'TB')
+}
+
+/** Each expected id exactly once, and no other. */
+function idProblems(rows: HostRow[], prefix: string, count: number): string[] {
+    const problems: string[] = []
+    const expected = Array.from(
+        { length: count },
+        (_, i) => `${prefix}-${i + 1}`
+    )
+    for (const id of expected) {
+        const n = rows.filter((row) => row.row === id).length
+        if (n === 0) problems.push(`missing ${id}`)
+        if (n > 1) problems.push(`duplicate ${id}`)
+    }
+    for (const row of rows) {
+        if (!expected.includes(row.row)) problems.push(`unknown ${row.row}`)
+    }
+    return problems
+}
+
+/** The record's rows: TQ-1..TQ-18 (cadence) and TB-1..TB-10 (through a block). */
+const HOST_ROWS = 18
+const BLOCK_ROWS = 10
 
 /** What the host record must satisfy; empty when it does. */
 export function hostProblems(markdown: string, readme: string): string[] {
@@ -172,19 +206,19 @@ export function hostProblems(markdown: string, readme: string): string[] {
             problems.push(`the record does not name its ${label}`)
     }
     const rows = hostRows(markdown)
-    const expected = Array.from({ length: 15 }, (_, i) => `TQ-${i + 1}`)
-    for (const id of expected) {
-        const count = rows.filter((row) => row.row === id).length
-        if (count === 0) problems.push(`missing ${id}`)
-        if (count > 1) problems.push(`duplicate ${id}`)
-    }
-    for (const row of rows) {
-        if (!expected.includes(row.row)) problems.push(`unknown ${row.row}`)
-    }
+    problems.push(...idProblems(rows, 'TQ', HOST_ROWS))
     for (const row of rows) {
         if (!/^(120 Hz|60 Hz|NOT MEASURED\b.*)$/.test(row.status))
             problems.push(`${row.row} reads "${row.status}"`)
         if (/^(120|60) Hz$/.test(row.status) && !/`[a-z0-9_]+`/.test(row.scene))
+            problems.push(`${row.row} names no scene`)
+    }
+    const blocks = blockRows(markdown)
+    problems.push(...idProblems(blocks, 'TB', BLOCK_ROWS))
+    for (const row of blocks) {
+        if (!/^(through|holds|start latency)$/.test(row.status))
+            problems.push(`${row.row} reads "${row.status}"`)
+        if (!/`[a-z0-9_]+`/.test(row.scene))
             problems.push(`${row.row} names no scene`)
     }
     if (/\|\s*PASS\s*\|/.test(section)) problems.push('a host row reads PASS')
@@ -196,7 +230,8 @@ export function hostProblems(markdown: string, readme: string): string[] {
 }
 
 test('the macOS Tauri host record names its host and instrument, and every row is measured or names what is not', () => {
-    assert.equal(hostRows(markdown).length, 15)
+    assert.equal(hostRows(markdown).length, 18)
+    assert.equal(blockRows(markdown).length, 10)
     assert.deepEqual(hostProblems(markdown, readme), [])
 })
 
@@ -210,15 +245,26 @@ test('negative control: missing and duplicated Tauri qualification rows fail', (
         hostProblems(markdown.replace(line, line + line), readme).join('\n'),
         /duplicate TQ-9/
     )
+    const block = markdown.match(/\| TB-7 \|[^\n]*\n/)![0]
+    assert.match(
+        hostProblems(markdown.replace(block, ''), readme).join('\n'),
+        /missing TB-7/
+    )
 })
 
 test('negative control: a host row without a measured status, a missing identity field, or a missing README link fails', () => {
     const vague = markdown.replace(
-        /\| 109\.7 Hz \| 73 % \| 120 Hz \|/,
-        '| 109.7 Hz | 73 % | smooth |'
+        /\| 114\.3 Hz \| 88 % \| 120 Hz \|/,
+        '| 114.3 Hz | 88 % | smooth |'
     )
     assert.notEqual(vague, markdown)
-    assert.match(hostProblems(vague, readme).join('\n'), /TQ-9 reads "smooth"/)
+    assert.match(hostProblems(vague, readme).join('\n'), /TQ-11 reads "smooth"/)
+    const unjudged = markdown.replace(
+        /\| 9\.9–11\.6 ms \| through \|/,
+        '| 9.9–11.6 ms | fine |'
+    )
+    assert.notEqual(unjudged, markdown)
+    assert.match(hostProblems(unjudged, readme).join('\n'), /TB-1 reads "fine"/)
     const anonymous = markdown.replace('Mac14,9', 'a MacBook')
     assert.match(hostProblems(anonymous, readme).join('\n'), /device model/)
     assert.match(

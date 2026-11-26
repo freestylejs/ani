@@ -550,10 +550,11 @@ record is BLOCK today: see the [device qualification record](NATIVE_QUALITY.md#d
 named. Production proxies (`pnpm qualification:proxies`) are wall-clock evidence of a lower tier
 and fill none of its rows. On macOS in a Tauri app (system WKWebView, 120 Hz ProMotion), the
 [Tauri host record](NATIVE_QUALITY.md#tauri-host-record-macos) measured at the window server that
-`engine: 'waapi'` reached the calibrated 120 Hz window-capture cadence class in the flat-layout
-scene; only core `waapiFollow` was measured through a 120 ms block. The tested RAF and View
-Transition scenes were below 120 Hz. These historical observations cover that host only;
-completion of B2 requires a compliant rerun. A mismatched source fingerprint, skipped required scene, missing metric or
+core `waapiTimeline`, `waapiFollow` and layout `engine: 'waapi'` reach the calibrated 120 Hz
+window-capture cadence class and keep presenting through a 120 ms main-thread block that holds
+their RAF counterparts; the RAF paths follow the web view's 60 Hz `requestAnimationFrame` and View
+Transitions present at about 60 Hz, the browser's own transition included. That record covers
+that host only. A mismatched source fingerprint, skipped required scene, missing metric or
 weakened tolerance cannot earn a PASS.
 
 Cost evidence is a wall-clock tier and advises: Chromium decides G9/G11/G12 on the pinned
