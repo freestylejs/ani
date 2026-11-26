@@ -7,4 +7,6 @@ function useAniStates<const S extends AnimationStateShape>(config: StateBaseProp
 function useFollow<G extends Record<string, number>>(initial: G, options?: UseFollowOptions | undefined): { action: Action<HTMLElement, undefined, Record<never, any>>; style: string | undefined; follower: Follower<G>; }
 interface UseFollowOptions extends FollowOptions { resolver?: StyleResolver; }
 function useTimeline<T extends { dispose(): void; }>(factory: () => T): T
+function useWaapiFollow<G extends Record<string, number>>(initial: G, options?: UseWaapiFollowOptions | undefined): { action: Action<HTMLElement, undefined, Record<never, any>>; style: string | undefined; follower: WaapiFollower<G>; }
+interface UseWaapiFollowOptions extends WaapiFollowOptions { resolver?: StyleResolver; }
 reached type StyleResolver = Resolver<Record<string, number>>;
