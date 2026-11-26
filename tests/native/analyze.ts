@@ -104,6 +104,8 @@ export function sceneVerdict(
 
 /** Presented updates and gaps during a main-thread block, on the display axis. */
 export interface BlockEvidence {
+    /** Updates presented before the block began: the motion it interrupts. */
+    readonly updatesBefore: number
     /** Updates presented from one 60 Hz frame after the block began to its end. */
     readonly updatesDuring: number
     /** Longest interval between presented updates that overlaps the block, ms. */
@@ -124,31 +126,39 @@ export const THROUGH_GAP_MS = 33.4
 export const THROUGH_UPDATES = 6
 /** One 60 Hz frame: the longest interval at a catch with no held frame, ms. */
 export const CATCH_HOLD_MS = 16.7
+/** Presented updates before a block for it to interrupt motion (median run). */
+export const MOTION_BEFORE = 4
 
 /**
- * The prospective block criterion (PLAN_B round 2): `through` when the median
- * run presents at least THROUGH_UPDATES updates during the block and pauses
- * at most THROUGH_GAP_MS over it; `holds` when its longest interval is at
- * least the block's length; `neither` otherwise. Fewer than 3 runs: undefined.
+ * The prospective block criterion (PLAN_B round 3): `early` when the median
+ * run presented fewer than MOTION_BEFORE updates before the block (it did not
+ * interrupt motion, so it judges nothing); otherwise `through` when the median
+ * run presents at least THROUGH_UPDATES updates during the block and pauses at
+ * most THROUGH_GAP_MS over it, `holds` when its longest interval is at least
+ * the block's length, `neither` otherwise. Fewer than 3 runs: undefined.
  */
 export function blockVerdict(blocks: readonly BlockEvidence[]):
     | {
+          updatesBefore: number
           updatesDuring: number
           longestGapMs: number
-          outcome: 'through' | 'holds' | 'neither'
+          outcome: 'early' | 'through' | 'holds' | 'neither'
       }
     | undefined {
     if (blocks.length < 3) return undefined
+    const updatesBefore = median(blocks.map((b) => b.updatesBefore))
     const updatesDuring = median(blocks.map((b) => b.updatesDuring))
     const longestGapMs = median(blocks.map((b) => b.longestGapMs))
     const blockMs = median(blocks.map((b) => b.blockMs))
     const outcome =
-        updatesDuring >= THROUGH_UPDATES && longestGapMs <= THROUGH_GAP_MS
-            ? 'through'
-            : longestGapMs >= blockMs
-              ? 'holds'
-              : 'neither'
-    return { updatesDuring, longestGapMs, outcome }
+        updatesBefore < MOTION_BEFORE
+            ? 'early'
+            : updatesDuring >= THROUGH_UPDATES && longestGapMs <= THROUGH_GAP_MS
+              ? 'through'
+              : longestGapMs >= blockMs
+                ? 'holds'
+                : 'neither'
+    return { updatesBefore, updatesDuring, longestGapMs, outcome }
 }
 
 /** Q6: no held frame at the catch when every run's longest interval near it is at most CATCH_HOLD_MS. */
@@ -193,6 +203,7 @@ export class FrameLog {
         const all = this.cadence(signal)
         const first = all.firstNs ?? 0
         const times = all.samples.map((s) => first + s.ms * 1e6)
+        const updatesBefore = times.filter((t) => t < fromNs).length
         const updatesDuring = times.filter(
             (t) => t >= fromNs + 1e9 / 60 && t <= toNs
         ).length
@@ -204,7 +215,53 @@ export class FrameLog {
                     (times[i]! - times[i - 1]!) / 1e6
                 )
         }
-        return { updatesDuring, longestGapMs, blockMs: (toNs - fromNs) / 1e6 }
+        return {
+            updatesBefore,
+            updatesDuring,
+            longestGapMs,
+            blockMs: (toNs - fromNs) / 1e6,
+        }
+    }
+
+    /**
+     * Q6's held-frame check: the longest interval between presented updates
+     * that overlaps [markNs − 40 ms, markNs + 60 ms], ms; undefined when fewer
+     * than two updates were presented at all. A handoff that holds the marker
+     * still for a frame reads at least 16 ms. Independent of the step fit.
+     */
+    holdNear(signal: Signal, markNs: number): number | undefined {
+        const all = this.cadence(signal)
+        if (all.firstNs === undefined || all.samples.length < 2)
+            return undefined
+        const times = all.samples.map((s) => all.firstNs! + s.ms * 1e6)
+        const from = markNs - 40e6
+        const to = markNs + 60e6
+        let longest = 0
+        for (let i = 1; i < times.length; i++) {
+            if (times[i]! >= from && times[i - 1]! <= to)
+                longest = Math.max(longest, (times[i]! - times[i - 1]!) / 1e6)
+        }
+        return longest
+    }
+
+    /**
+     * The first presented update of `signal`: its display time (ns) and how
+     * far it moved from the frame before it (device px, or luminance), so a
+     * path that starts with a jump is told from one that starts smoothly.
+     */
+    firstUpdate(signal: Signal): { ns: number; step: number } | undefined {
+        const complete = this.frames.filter(
+            (f) =>
+                f.status === 0 &&
+                typeof (signal === 'luma' ? f.luma : f.x) === 'number'
+        )
+        const value = (f: Frame) => (signal === 'luma' ? f.luma : f.x) as number
+        const epsilon = signal === 'luma' ? LUMA_EPSILON : MOVE_EPSILON_PX
+        for (let i = 1; i < complete.length; i++) {
+            const step = value(complete[i]!) - value(complete[i - 1]!)
+            if (Math.abs(step) > epsilon) return { ns: complete[i]!.t, step }
+        }
+        return undefined
     }
 
     /** Presented updates of `signal`, optionally only those inside [fromNs, toNs]. */
@@ -288,11 +345,6 @@ export interface Step {
     /** Root-mean-square residual of both fits, device px. */
     readonly rmsPx: number
     readonly samples: number
-    /**
-     * Longest presented interval from 40 ms before to 60 ms after the mark,
-     * ms: a handoff that holds the marker still for a frame reads ≥ 16 ms.
-     */
-    readonly holdMs: number
 }
 
 function cubicFit(
@@ -361,18 +413,10 @@ export function stepAt(
                 velocity: b.coef[1]!,
                 rmsPx: Math.sqrt(rss / (before.length + after.length)),
                 samples: before.length + after.length,
-                holdMs: 0,
             }
         }
     }
-    if (!best) return undefined
-    let holdMs = 0
-    for (let i = 1; i < samples.length; i++) {
-        const at = samples[i]!.ms
-        if (at >= markMs - 40 && samples[i - 1]!.ms <= markMs + 60)
-            holdMs = Math.max(holdMs, at - samples[i - 1]!.ms)
-    }
-    return { ...best, holdMs }
+    return best
 }
 
 export function describe(c: Cadence): string {

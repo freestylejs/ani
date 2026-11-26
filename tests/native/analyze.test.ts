@@ -134,18 +134,32 @@ test('step fit: a smooth path reads no step; a 6 px jump at the mark reads 6 px'
 })
 
 test('hold detector: a frame held at the mark reads its interval; none reads one frame', () => {
-    const steady = new FrameLog(frames(40, 1000 / 120, path)).cadence(
-        'position'
+    const steady = new FrameLog(frames(40, 1000 / 120, path))
+    assert.ok(
+        Math.abs(steady.holdNear('position', 150 * MS)! - 1000 / 120) < 1e-6
     )
-    assert.ok(Math.abs(stepAt(steady.samples, 150)!.holdMs - 1000 / 120) < 1e-6)
     // the marker stands still for two frames after 150 ms, then continues
     const held = (ms: number) =>
         ms > 150 && ms <= 170 ? path(150) : ms > 170 ? path(ms - 20) : path(ms)
-    const c = new FrameLog(frames(40, 1000 / 120, held)).cadence('position')
-    assert.ok(
-        stepAt(c.samples, 150)!.holdMs >= 24,
-        `hold ${stepAt(c.samples, 150)!.holdMs}`
+    const hold = new FrameLog(frames(40, 1000 / 120, held)).holdNear(
+        'position',
+        150 * MS
+    )!
+    assert.ok(hold >= 24, `hold ${hold}`)
+    // no fit is needed: two updates suffice, none reads undefined
+    const sparse = new FrameLog(frames(3, 1000 / 120, (ms) => ms))
+    assert.ok(sparse.holdNear('position', 10 * MS)! > 0)
+    const still = new FrameLog(frames(10, 1000 / 120, () => 5))
+    assert.equal(still.holdNear('position', 10 * MS), undefined)
+})
+
+test('first update: its display time and the step it took from rest', () => {
+    const log = new FrameLog(
+        frames(10, 1000 / 120, (ms) => (ms < 30 ? 0 : 12 + ms / 10))
     )
+    const first = log.firstUpdate('position')!
+    assert.equal(first.ns, log.firstUpdateNs('position'))
+    assert.ok(Math.abs(first.step - (12 + 33.333 / 10)) < 0.01, `${first.step}`)
 })
 
 test('block evidence: a path presented through a 120 ms block counts its updates; a held one reads the hole', () => {
@@ -153,6 +167,8 @@ test('block evidence: a path presented through a 120 ms block counts its updates
     const through = new FrameLog(frames(60, period, (ms) => ms))
     const kept = through.during('position', 100 * MS, 220 * MS)
     assert.ok(kept.updatesDuring >= 12, `updates ${kept.updatesDuring}`)
+    // updates at 8.33 … 91.7 ms move before the block (the first frame is rest)
+    assert.equal(kept.updatesBefore, 11)
     assert.ok(Math.abs(kept.longestGapMs - period) < 1e-6)
     // the marker stands still from 100 ms to 220 ms, then continues
     const held = new FrameLog(
@@ -165,7 +181,12 @@ test('block evidence: a path presented through a 120 ms block counts its updates
 })
 
 test('block and catch verdicts apply the prospective criteria to the median run', () => {
-    const run = (updatesDuring: number, longestGapMs: number) => ({
+    const run = (
+        updatesDuring: number,
+        longestGapMs: number,
+        updatesBefore = 6
+    ) => ({
+        updatesBefore,
         updatesDuring,
         longestGapMs,
         blockMs: 120,
@@ -183,6 +204,11 @@ test('block and catch verdicts apply the prospective criteria to the median run'
         'neither'
     )
     assert.equal(blockVerdict([run(13, 18), run(12, 20)]), undefined)
+    // a block before the motion has presented MOTION_BEFORE updates judges nothing
+    assert.equal(
+        blockVerdict([run(13, 18, 2), run(12, 20, 2), run(14, 17, 5)])!.outcome,
+        'early'
+    )
     assert.deepEqual(catchVerdict([10.9, 12.3, 11.6]), {
         maxHoldMs: 12.3,
         heldFrame: false,

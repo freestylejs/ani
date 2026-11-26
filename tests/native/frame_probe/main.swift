@@ -20,9 +20,13 @@
 //   frame_probe focus-watch --owners A,B
 //       Prints the frontmost app, then one JSON line per app activation and per
 //       window of the named processes that sits above another app's window
-//       (z-order guard), until stdin closes.
+//       (z-order guard), and a heartbeat every second with the number of
+//       window-list samples taken, until stdin closes.
 //
-// capture prints "clock <mach ns> <unix ms>" and then "streaming" on stderr.
+// capture prints "clock <mach ns> <unix ms> <± ns>" before the stream starts,
+// then "streaming", and "clock-end <mach ns> <unix ms> <± ns>" after it stops,
+// on stderr: each pairs one wall-time reading with the mach clock read just
+// before and just after it (their midpoint, and half their distance).
 
 import AppKit
 import CoreMedia
@@ -171,19 +175,27 @@ func capture(window: SCWindow, stripY: Double, stripH: Double, seconds: Double, 
     config.showsCursor = false
     config.scalesToFit = false
     let recorder = Recorder(path: path)
-    // one reading of both clocks, so page wall time maps onto display time
-    var timebase = mach_timebase_info_data_t()
-    mach_timebase_info(&timebase)
-    let machNs = mach_absolute_time() * UInt64(timebase.numer) / UInt64(timebase.denom)
-    let unixMs = Date().timeIntervalSince1970 * 1000
-    FileHandle.standardError.write("clock \(machNs) \(String(format: "%.3f", unixMs))\n".data(using: .utf8)!)
+    // both clocks, so page wall time maps onto display time
+    FileHandle.standardError.write("clock \(clockPair())\n".data(using: .utf8)!)
     let stream = SCStream(filter: filter, configuration: config, delegate: recorder)
     try stream.addStreamOutput(recorder, type: .screen, sampleHandlerQueue: DispatchQueue(label: "frames", qos: .userInteractive))
     try await stream.startCapture()
     try await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
     try await stream.stopCapture()
     recorder.close()
-    FileHandle.standardError.write("frames \(recorder.delivered)\n".data(using: .utf8)!)
+    FileHandle.standardError.write("clock-end \(clockPair())\nframes \(recorder.delivered)\n".data(using: .utf8)!)
+}
+
+/// One wall-time reading bracketed by two mach clock readings: "<mach ns at
+/// the midpoint> <unix ms> <half the bracket, ns>".
+func clockPair() -> String {
+    var timebase = mach_timebase_info_data_t()
+    mach_timebase_info(&timebase)
+    let ns = { mach_absolute_time() * UInt64(timebase.numer) / UInt64(timebase.denom) }
+    let before = ns()
+    let unixMs = Date().timeIntervalSince1970 * 1000
+    let after = ns()
+    return "\(before + (after - before) / 2) \(String(format: "%.3f", unixMs)) \((after - before) / 2 + 1)"
 }
 
 func findWindow(pid: pid_t, title: String) async throws -> SCWindow {
@@ -336,6 +348,37 @@ final class Calibration: NSObject {
     }
 }
 
+/// The calibration panel's own state, sampled every 50 ms while it runs: a
+/// prohibited app is never active and a non-activating panel never key, and
+/// the panel must stay visible to the window server's occlusion test.
+@MainActor
+final class SelfCheck {
+    private(set) var samples = 0, active = 0, key = 0, main = 0, occluded = 0
+    private var timer: Timer?
+
+    func start(_ panel: NSPanel) {
+        let t = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.samples += 1
+                if NSApp.isActive { self.active += 1 }
+                if panel.isKeyWindow { self.key += 1 }
+                if panel.isMainWindow { self.main += 1 }
+                if !panel.occlusionState.contains(.visible) { self.occluded += 1 }
+            }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    func stop() -> String {
+        timer?.invalidate()
+        return "self samples=\(samples) active=\(active) key=\(key) main=\(main) occluded=\(occluded)"
+    }
+
+    var clean: Bool { samples > 0 && active == 0 && key == 0 && main == 0 && occluded == 0 }
+}
+
 func frontmost() -> String {
     guard let app = NSWorkspace.shared.frontmostApplication else { return "none" }
     return "\(app.localizedName ?? "?")#\(app.processIdentifier)"
@@ -380,9 +423,11 @@ case "calibrate":
     app.setActivationPolicy(.prohibited)
     let before = frontmost()
     let calibration = MainActor.assumeIsolated { Calibration(origin: NSPoint(x: at[0], y: at[1])) }
+    let check = MainActor.assumeIsolated { SelfCheck() }
     Task {
         do {
             try await Task.sleep(nanoseconds: 500_000_000)
+            await MainActor.run { check.start(calibration.quiet.panel) }
             let window = try await findWindow(pid: ProcessInfo.processInfo.processIdentifier, title: "Ani Track B calibration")
             async let recording: Void = capture(window: window, stripY: QuietPanel.size.height / 2 - 10, stripH: 20,
                                                 seconds: seconds + 1, path: path, scale: 2)
@@ -391,8 +436,9 @@ case "calibrate":
             try await recording
         } catch { fail("\(error)") }
         let after = await MainActor.run { frontmost() }
-        FileHandle.standardError.write("frontmost before=\(before) after=\(after)\n".data(using: .utf8)!)
-        exit(after == before ? 0 : 3)
+        let (summary, clean) = await MainActor.run { (check.stop(), check.clean) }
+        FileHandle.standardError.write("frontmost before=\(before) after=\(after)\n\(summary)\n".data(using: .utf8)!)
+        exit(after != before ? 3 : clean ? 0 : 5)
     }
     app.run()
 
@@ -414,7 +460,9 @@ case "focus-watch":
     // window of another app that it overlaps, nor above the normal level
     var reported = Set<String>()
     var seen = Set<String>()
+    var samples = 0
     let guardTimer = Timer(timeInterval: 0.1, repeats: true) { _ in
+        samples += 1
         let windows = ScreenWindow.onScreen()
         for (i, ours) in windows.enumerated() where owners.contains(ours.owner) {
             let id = "\(ours.owner)#\(ours.pid)"
@@ -437,6 +485,13 @@ case "focus-watch":
         }
     }
     RunLoop.main.add(guardTimer, forMode: .common)
+    // a heartbeat: the guard is alive and how many samples it has taken
+    var beats = 0
+    let heartbeat = Timer(timeInterval: 1, repeats: true) { _ in
+        beats += 1
+        emit(["heartbeat": beats, "samples": samples, "frontmost": frontmost(), "t": Date().timeIntervalSince1970])
+    }
+    RunLoop.main.add(heartbeat, forMode: .common)
     // Register before announcing readiness; the orchestrator waits for this.
     emit(["frontmost": frontmost()])
     DispatchQueue.global().async {

@@ -22,6 +22,12 @@ const LINEAR_MS = 1500
 const FAST_SPEED = 60
 /** The main-thread block of the stall scenes, ms. */
 const BLOCK_MS = 120
+/**
+ * rAF callbacks awaited before a late block: enough for every path, the
+ * slowest-starting (layout) included, to have presented several updates; the
+ * orchestrator counts those it actually presented (`updatesBefore`).
+ */
+const LEAD_FRAMES = 8
 const SPRING = { duration: 0.8, bounce: 0 } as const
 const RELEASE_VELOCITY = 600
 
@@ -29,8 +35,23 @@ export interface SceneReport {
     readonly scene: string
     /** What the probe reads: the marker's edge, or the strip's luminance. */
     readonly signal: 'position' | 'luma'
-    /** Motion window to judge, ms from the first presented update. */
+    /**
+     * End of the motion window to judge, ms from the call that starts the
+     * motion (the window begins at the first presented update).
+     */
     readonly fastMs: number
+    /**
+     * When set, the window ends this long after the mark instead (Q6: the
+     * catch + 60 ms), on the display axis.
+     */
+    readonly fastAfterMarkMs?: number
+    /**
+     * `start` for a block inside the start call's first rAF callback (it runs
+     * before WebKit commits the animation, so it is judged by start latency,
+     * not as a block the motion runs through); otherwise the block follows
+     * presented motion.
+     */
+    readonly blockAt?: 'start'
     /** How long the scene runs, ms (the capture covers it). */
     readonly totalMs: number
     /** Block window, ms from the start of motion, if the scene blocks. */
@@ -51,8 +72,18 @@ export interface SceneReport {
     readonly setupMs?: number
     /** When the call that starts the motion began, epoch ms. */
     readonly startEpoch?: number
+    /**
+     * The page clock (`performance.timeOrigin + performance.now()`) minus the
+     * wall clock (`Date.now()`) read together just before the start, ms: the
+     * orchestrator maps page instants onto the capture's wall/mach pair with it.
+     */
+    readonly pageMinusWallMs?: number
     /** `document.visibilityState` when the motion started. */
     readonly visibility?: string
+    /** Every `visibilitychange` during the job: epoch ms and the new state. */
+    readonly visibilityChanges?: readonly (readonly [number, string])[]
+    /** `document.visibilityState` when the job reported. */
+    readonly visibilityEnd?: string
     readonly detail?: string
 }
 
@@ -117,22 +148,29 @@ function linearKeyframes(step: number): Keyframe[] {
 
 /** A `linear()` easing of an ease-out cubic with `stops` + 1 points. */
 function curveEasing(stops: number): string {
-    const values: string[] = []
-    for (let i = 0; i <= stops; i++)
-        values.push(String(Number((1 - (1 - i / stops) ** 3).toFixed(6))))
-    return `linear(${values.join(', ')})`
+    return `linear(${curveStops(stops).join(', ')})`
+}
+
+/** The ease-out cubic's progress at `stops` + 1 evenly spaced points. */
+function curveStops(stops: number): number[] {
+    return Array.from({ length: stops + 1 }, (_, i) =>
+        Number((1 - (1 - i / stops) ** 3).toFixed(6))
+    )
 }
 
 /**
- * One diagnostic scene: a two-keyframe move on `transform` or `translate`,
- * linear or `linear()`-eased, optionally carrying `overflow-anchor: none`,
- * optionally started paused and played from the next frame (as the layout
- * realizer does).
+ * One diagnostic scene, a move of TRAVEL px on `transform` or `translate`:
+ * `linear` (two keyframes, constant velocity), `curve` (two keyframes eased by
+ * the ease-out cubic as a CSS `linear()` of 40 segments) or `baked` (the same
+ * 41 stops as keyframes at offsets i/40 on a `linear` easing, as the layout
+ * realizer bakes its curve: the path of `curve`, represented the other way).
+ * Optionally carrying `overflow-anchor: none`, optionally started paused and
+ * played from the next frame (as the layout realizer does).
  */
 function diagnostic(
     name: string,
     property: 'transform' | 'translate',
-    easing: 'linear' | 'curve',
+    easing: 'linear' | 'curve' | 'baked',
     anchor: boolean,
     paused: boolean
 ): Scene[] {
@@ -149,9 +187,16 @@ function diagnostic(
             signal: 'position',
             totalMs: LINEAR_MS,
             arm: (_, marker) => async () => {
-                const animation = marker.animate([at(0), at(TRAVEL)], {
+                const keyframes =
+                    easing === 'baked'
+                        ? curveStops(40).map((p, i) => ({
+                              ...at(TRAVEL * p),
+                              offset: i / 40,
+                          }))
+                        : [at(0), at(TRAVEL)]
+                const animation = marker.animate(keyframes, {
                     duration: LINEAR_MS,
-                    easing: easing === 'linear' ? 'linear' : curveEasing(40),
+                    easing: easing === 'curve' ? curveEasing(40) : 'linear',
                     fill: paused ? 'backwards' : 'forwards',
                 })
                 if (paused) {
@@ -233,7 +278,7 @@ function viewTransitionScenes(): Scene[] {
 }
 
 /**
- * Stall pairs with the block after four frames of motion, so a frame-clock
+ * Stall pairs with the block after LEAD_FRAMES rAF callbacks of motion, so a frame-clock
  * path has presented frames before the block and a held frame shows as a gap
  * of the block's length, while a native path keeps presenting through it.
  * Each pair moves the same geometry with the same law on both engines.
@@ -253,7 +298,7 @@ function lateBlockScenes(): Scene[] {
             return async () => {
                 const loop = rafLoop()
                 launch()
-                for (let i = 0; i < 4; i++) await frame()
+                for (let i = 0; i < LEAD_FRAMES; i++) await frame()
                 block(BLOCK_MS)
                 await sleep(totalMs - 300)
                 return { fastMs, blockMs: BLOCK_MS, raf: loop.stop() }
@@ -455,6 +500,7 @@ const SCENES: readonly Scene[] = [
                 return {
                     fastMs: springFastMs(-TRAVEL, RELEASE_VELOCITY),
                     blockMs: BLOCK_MS,
+                    blockAt: 'start',
                 }
             }
         },
@@ -479,6 +525,7 @@ const SCENES: readonly Scene[] = [
                 return {
                     fastMs: springFastMs(-TRAVEL, RELEASE_VELOCITY),
                     blockMs: BLOCK_MS,
+                    blockAt: 'start',
                     raf: loop.stop(),
                 }
             }
@@ -528,8 +575,8 @@ const SCENES: readonly Scene[] = [
         },
     },
     {
-        // Q6 (scripted): a release, a 120 ms block after four frames of
-        // presented motion (a block inside the first rAF callback runs before
+        // Q6 (scripted): a release, a 120 ms block after LEAD_FRAMES rAF
+        // callbacks of presented motion (a block inside the first rAF callback runs before
         // WebKit commits the new animation, so nothing would be moving), then
         // a catch handled by the first task after the block (a retarget from
         // the scheduled state, as a finger catching the marker would): the
@@ -546,14 +593,18 @@ const SCENES: readonly Scene[] = [
                     { translateX: TRAVEL },
                     { velocity: { translateX: RELEASE_VELOCITY } }
                 )
-                for (let i = 0; i < 4; i++) await frame()
+                for (let i = 0; i < LEAD_FRAMES; i++) await frame()
                 block(BLOCK_MS)
                 const markMs = performance.now() - t0
                 mark()
                 void f.set({ translateX: TRAVEL / 4 })
-                // judged through the handoff: the retarget then slows toward
-                // its turn, below the probe's threshold by construction
-                return { fastMs: markMs + 60, blockMs: BLOCK_MS }
+                // judged through the handoff to the catch + 60 ms: the retarget
+                // then slows toward its turn, below the probe's threshold
+                return {
+                    fastMs: markMs + 60,
+                    fastAfterMarkMs: 60,
+                    blockMs: BLOCK_MS,
+                }
             }
         },
     },
@@ -571,11 +622,15 @@ const SCENES: readonly Scene[] = [
                     { translateX: TRAVEL },
                     { velocity: { translateX: RELEASE_VELOCITY } }
                 )
-                for (let i = 0; i < 4; i++) await frame()
+                for (let i = 0; i < LEAD_FRAMES; i++) await frame()
                 block(BLOCK_MS)
                 const markMs = performance.now() - t0
                 mark()
-                return { fastMs: markMs + 400, blockMs: BLOCK_MS }
+                return {
+                    fastMs: markMs + 400,
+                    fastAfterMarkMs: 400,
+                    blockMs: BLOCK_MS,
+                }
             }
         },
     },
@@ -634,6 +689,20 @@ const SCENES: readonly Scene[] = [
         false,
         false
     ),
+    ...diagnostic(
+        'diag_transform_baked_curve',
+        'transform',
+        'baked',
+        false,
+        false
+    ),
+    ...diagnostic(
+        'diag_translate_baked_curve',
+        'translate',
+        'baked',
+        false,
+        false
+    ),
     ...diagnostic('diag_transform_anchor', 'transform', 'linear', true, false),
     ...diagnostic('diag_transform_paused', 'transform', 'linear', false, true),
     {
@@ -655,7 +724,11 @@ const SCENES: readonly Scene[] = [
             )
             await frame()
             block(BLOCK_MS)
-            return { fastMs: 0.7 * LINEAR_MS, blockMs: BLOCK_MS }
+            return {
+                fastMs: 0.7 * LINEAR_MS,
+                blockMs: BLOCK_MS,
+                blockAt: 'start',
+            }
         },
     },
     {
@@ -698,6 +771,15 @@ function freshMarker(stage: HTMLElement): HTMLElement {
 
 async function main(): Promise<void> {
     const stage = document.getElementById('stage')!
+    // the host orders its window in shortly after launch: wait for it (10 s
+    // at most; a page still hidden then fails the session at /hello)
+    if (document.visibilityState !== 'visible')
+        await Promise.race([
+            new Promise((resolve) =>
+                document.addEventListener('visibilitychange', resolve)
+            ),
+            sleep(10_000),
+        ])
     await call('/hello', {
         userAgent: navigator.userAgent,
         dpr: devicePixelRatio,
@@ -725,7 +807,12 @@ async function main(): Promise<void> {
         await frame()
         instants.block = undefined
         instants.mark = undefined
+        const visibilityChanges: [number, string][] = []
+        const onVisibility = () =>
+            visibilityChanges.push([epoch(), document.visibilityState])
+        document.addEventListener('visibilitychange', onVisibility)
         const visibility = document.visibilityState
+        const pageMinusWallMs = epoch() - Date.now()
         // the synchronous part of start() is the call that starts the motion
         const startEpoch = epoch()
         const before = performance.now()
@@ -733,6 +820,7 @@ async function main(): Promise<void> {
         const setupMs = performance.now() - before
         const report = await started
         await sleep(scene.totalMs + 300)
+        document.removeEventListener('visibilitychange', onVisibility)
         await call('/result', {
             scene: scene.name,
             run: job.run,
@@ -741,7 +829,10 @@ async function main(): Promise<void> {
             fastMs: 0,
             setupMs,
             startEpoch,
+            pageMinusWallMs,
             visibility,
+            visibilityChanges,
+            visibilityEnd: document.visibilityState,
             ...(instants.block ? { blockEpoch: instants.block } : {}),
             ...(instants.mark ? { markEpoch: instants.mark } : {}),
             ...report,

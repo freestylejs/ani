@@ -9,8 +9,11 @@
  * behind every other window, at a spot no other app's window covers (found
  * with `frame_probe spot`; no free spot aborts the session, a window is never
  * raised to obtain a measurement). A watcher records every app activation and
- * every moment one of our windows sits above another app's window; either
- * fails the session.
+ * every moment one of our windows sits above another app's window, with a
+ * heartbeat; the host reports its own active/key/main/occlusion state every
+ * 50 ms; the calibration panel checks its own. Any activation, key, main or
+ * z-order violation, an occluded host window during a capture, a gap in either
+ * record, or a missing clock or page instant fails the session.
  */
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -46,6 +49,7 @@ import {
     sceneVerdict,
     stepAt,
 } from './analyze.ts'
+import type { SceneReport } from './scenes.ts'
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
 const REPO = fileURLToPath(new URL('../../', import.meta.url))
@@ -60,6 +64,10 @@ const STRIP = '10,20'
 const OWNERS = 'frame_probe,ani-track-b-host'
 /** A session with no request for this long has stalled (a hidden page runs no rAF). */
 const STALL_MS = 30_000
+/** The longest gap allowed in the host's 50 ms state samples, ms. */
+const HOST_GAP_MS = 500
+/** The longest gap allowed between the watcher's 1 s heartbeats, ms. */
+const HEARTBEAT_GAP_MS = 2500
 
 const SCENES = [
     'raw_animate_120',
@@ -239,7 +247,8 @@ class FocusWatch {
                         resolve()
                     } else if (
                         typeof event.activated !== 'string' &&
-                        typeof event.window !== 'string'
+                        typeof event.window !== 'string' &&
+                        typeof event.heartbeat !== 'number'
                     ) {
                         throw new Error('invalid focus watcher event')
                     }
@@ -281,6 +290,29 @@ class FocusWatch {
             )
     }
 
+    /**
+     * The heartbeat's problem, if any: missing, or a gap longer than
+     * HEARTBEAT_GAP_MS between `fromMs` and `toMs` (epoch ms).
+     */
+    heartbeatProblem(fromMs: number, toMs: number): string | null {
+        const beats = this.lines
+            .slice(1)
+            .map((l) => JSON.parse(l) as { heartbeat?: number; t?: number })
+            .filter((e) => typeof e.heartbeat === 'number')
+            .map((e) => (e.t as number) * 1000)
+        const points = [
+            fromMs,
+            ...beats.filter((t) => t > fromMs && t < toMs),
+            toMs,
+        ]
+        let gap = 0
+        for (let i = 1; i < points.length; i++)
+            gap = Math.max(gap, points[i]! - points[i - 1]!)
+        return gap > HEARTBEAT_GAP_MS
+            ? `the watcher's heartbeat paused ${gap.toFixed(0)} ms`
+            : null
+    }
+
     stop(): Promise<boolean> {
         if (!this.#closed) {
             this.#stopping = true
@@ -290,14 +322,84 @@ class FocusWatch {
     }
 }
 
+/** One 50 ms sample of the host's own state (its stdout). */
+interface HostSample {
+    host: number
+    t: number
+    active: boolean
+    key?: boolean
+    main?: boolean
+    visible?: boolean
+    onScreen?: boolean
+    window?: null
+}
+
+/**
+ * The host app's own record: never active, its window never key or main, and
+ * visible to macOS's occlusion test whenever a capture runs.
+ */
+class HostState {
+    readonly samples: HostSample[] = []
+    readonly #other: string[] = []
+
+    attach(child: ChildProcess): void {
+        createInterface({ input: child.stdout! }).on('line', (line) => {
+            try {
+                const sample = JSON.parse(line) as HostSample
+                if (typeof sample.host === 'number') {
+                    this.samples.push(sample)
+                    return
+                }
+            } catch {
+                // not JSON: kept below as other output
+            }
+            this.#other.push(line)
+        })
+    }
+
+    /** Samples where the app was active or its window key or main. */
+    focusViolations(): HostSample[] {
+        return this.samples.filter((s) => s.active || s.key || s.main)
+    }
+
+    /**
+     * What is wrong over [fromMs, toMs] (epoch ms): a sample gap longer than
+     * HOST_GAP_MS, or a sample with the window occluded or off screen.
+     */
+    problem(fromMs: number, toMs: number): string | null {
+        const inside = this.samples.filter((s) => s.t >= fromMs && s.t <= toMs)
+        const points = [fromMs, ...inside.map((s) => s.t), toMs]
+        let gap = 0
+        for (let i = 1; i < points.length; i++)
+            gap = Math.max(gap, points[i]! - points[i - 1]!)
+        if (gap > HOST_GAP_MS)
+            return `the host's state samples paused ${gap.toFixed(0)} ms`
+        const hidden = inside.filter(
+            (s) => s.visible !== true || s.onScreen !== true
+        )
+        return hidden.length > 0
+            ? `the host window was not visible in ${hidden.length} of ${inside.length} samples`
+            : null
+    }
+
+    /** Lines the host printed that are not state samples. */
+    get other(): readonly string[] {
+        return this.#other
+    }
+}
+
 /** One capture of the host window, started before a scene and awaited after. */
 class Capture {
     readonly #child: ChildProcess
     readonly streaming: Promise<void>
     readonly done: Promise<void>
     readonly path: string
-    /** One reading of the mach clock (ns) and wall time (epoch ms). */
-    clock: { machNs: number; unixMs: number } | undefined
+    /** Mach clock (ns) and wall time (epoch ms) paired before the stream starts. */
+    clock: ClockPair | undefined
+    /** The same pair read after the stream stops. */
+    clockEnd: ClockPair | undefined
+    /** When the capture process was started, epoch ms. */
+    readonly startedMs = Date.now()
 
     constructor(pid: number, seconds: number, path: string) {
         this.path = path
@@ -323,9 +425,8 @@ class Capture {
             this.#child.stderr!.setEncoding('utf8')
             this.#child.stderr!.on('data', (chunk: string) => {
                 stderr += chunk
-                const m = stderr.match(/clock (\d+) ([\d.]+)/)
-                if (m && !this.clock)
-                    this.clock = { machNs: Number(m[1]), unixMs: Number(m[2]) }
+                this.clock ??= Capture.#pair(stderr, 'clock')
+                this.clockEnd ??= Capture.#pair(stderr, 'clock-end')
                 if (stderr.includes('streaming')) resolve()
             })
             this.#child.once('exit', (code) =>
@@ -341,13 +442,52 @@ class Capture {
         })
     }
 
+    static #pair(text: string, name: string): ClockPair | undefined {
+        const m = text.match(
+            new RegExp(`^${name} (\\d+) ([\\d.]+) (\\d+)$`, 'm')
+        )
+        return m
+            ? {
+                  machNs: Number(m[1]),
+                  unixMs: Number(m[2]),
+                  bracketNs: Number(m[3]),
+              }
+            : undefined
+    }
+
     /** An epoch-ms instant on the capture's display-time axis (ns). */
     displayNs(epochMs: number): number | undefined {
         return this.clock
             ? this.clock.machNs + (epochMs - this.clock.unixMs) * 1e6
             : undefined
     }
+
+    /**
+     * How far the two clocks moved apart over the capture, ms: the mapping's
+     * drift, part of its uncertainty.
+     */
+    driftMs(): number | undefined {
+        if (!this.clock || !this.clockEnd) return undefined
+        return (
+            (this.clockEnd.machNs - this.clock.machNs) / 1e6 -
+            (this.clockEnd.unixMs - this.clock.unixMs)
+        )
+    }
 }
+
+/** What the page posts to `/result`: its report and the job it answers. */
+type PageResult = SceneReport & { run: number; totalMs: number }
+
+/** A wall-time reading bracketed by the mach clock (`frame_probe capture`). */
+interface ClockPair {
+    machNs: number
+    unixMs: number
+    /** Half the mach bracket around the wall-time reading, ns. */
+    bracketNs: number
+}
+
+/** WebKit's `performance.now()` resolution, ms (coarsened timers). */
+const PAGE_TIMER_MS = 1
 
 interface SceneResult {
     scene: string
@@ -358,6 +498,42 @@ interface SceneResult {
     cadence: Omit<Cadence, 'samples' | 'intervals'>
     /** The block on the display axis (page wall time mapped by the capture's clock pair). */
     block?: BlockEvidence
+    /** `start`: the block ran inside the start call's first frame (start latency only). */
+    blockAt?: 'start'
+    /** The first presented update's move from the frame before it (device px, or luminance). */
+    firstStep?: number
+    /** Q6: longest presented interval from 40 ms before to 60 ms after the mark, ms. */
+    holdMs?: number
+    /** The raw instants and their mapping, so every derived number can be recomputed. */
+    timing: {
+        clock: ClockPair
+        clockEnd: ClockPair
+        /** Clock bracket + drift over the capture + three page/wall timer readings (1 ms each), ms. */
+        uncertaintyMs: number
+        page: {
+            pageMinusWallMs?: number | undefined
+            startEpoch?: number | undefined
+            blockEpoch?: readonly [number, number] | undefined
+            markEpoch?: number | undefined
+            visibility?: string | undefined
+            visibilityChanges?:
+                | readonly (readonly [number, string])[]
+                | undefined
+            visibilityEnd?: string | undefined
+            /** rAF timestamps (`performance.now()`), RAF-driven scenes only. */
+            raf?: readonly number[] | undefined
+        }
+        /** Display-axis instants, ns. */
+        mapped: {
+            firstUpdateNs?: number | undefined
+            startNs?: number | undefined
+            blockNs?: readonly [number, number] | undefined
+            markNs?: number | undefined
+            window?: { fromNs: number; toNs: number } | undefined
+        }
+    }
+    /** Display mode, power and thermal state when the run reported. */
+    environment: Record<string, unknown>
     /** Synchronous cost of the call that started the motion, ms. */
     setupMs?: number
     /** From the call that started the motion to its first presented update, ms (display axis). */
@@ -367,7 +543,7 @@ interface SceneResult {
     rafMaxGapMs?: number
     /** What the scene reported about itself (e.g. the effect it created). */
     detail?: string
-    /** Held-frame check and step fit at the mark (Q6), on the display axis. */
+    /** Step fit at the mark (Q6), on the display axis; reported, not judged. */
     step?: Step
     log: string
 }
@@ -381,7 +557,7 @@ class Calibration {
     ): { hz120: number; hz60: number } {
         const one = (hz: number) => {
             const path = join(out, `calibration_${tag}_${hz}.ndjson`)
-            execFileSync(
+            const stderr = execFileSync(
                 PROBE,
                 [
                     'calibrate',
@@ -397,12 +573,32 @@ class Calibration {
                     `${at.x},${at.y}`,
                 ],
                 {
+                    encoding: 'utf8',
                     stdio: ['ignore', 'ignore', 'pipe'],
                 }
             )
             return FrameLog.read(path).cadence('position').hz
         }
+        // a non-zero exit (frontmost changed, the panel active, key, main or
+        // occluded) throws: the caller fails the session
         return { hz120: one(120), hz60: one(60) }
+    }
+}
+
+/** The display mode, power and thermal state now (per run). */
+function environmentNow(): Record<string, unknown> {
+    try {
+        return {
+            ...JSON.parse(
+                execFileSync(PROBE, ['display'], { encoding: 'utf8' })
+            ),
+            power: execFileSync('pmset', ['-g', 'batt'], {
+                encoding: 'utf8',
+            }).split('\n')[0],
+            loadAverage: loadavg(),
+        }
+    } catch (error) {
+        return { unavailable: String(error).split('\n')[0] }
     }
 }
 
@@ -416,6 +612,187 @@ function rafStats(stamps: readonly number[] | undefined): {
     for (let i = 1; i < stamps.length; i++)
         maxGap = Math.max(maxGap, stamps[i]! - stamps[i - 1]!)
     return { hz: ((stamps.length - 1) * 1000) / span, maxGap }
+}
+
+/**
+ * One run's evidence, built from the page's report and the capture: the raw
+ * instants, their mapping onto the display axis, and what is derived from
+ * them. A missing clock, instant or visibility record is a problem that fails
+ * the session (nothing is estimated in its place).
+ */
+class Result {
+    static build(
+        report: PageResult,
+        capture: Capture,
+        hostState: HostState
+    ): { value: SceneResult; problem: string | null; line: string } {
+        const id = `${report.scene} #${report.run}`
+        const problems: string[] = []
+        const log = FrameLog.read(capture.path)
+        const signal = report.signal as Signal
+        const motion = report.fastMs > 0
+        const first = log.firstUpdate(signal)
+        const { clock, clockEnd } = capture
+        if (!clock || !clockEnd) problems.push('no clock pair')
+        const offset = report.pageMinusWallMs
+        if (motion && typeof offset !== 'number')
+            problems.push('no page/wall clock offset')
+        // page clock → wall clock → the capture's mach (display) axis
+        const map = (epochMs: unknown) =>
+            typeof epochMs === 'number'
+                ? capture.displayNs(epochMs - (offset ?? 0))
+                : undefined
+        const startNs = map(report.startEpoch)
+        const blockNs =
+            Array.isArray(report.blockEpoch) && report.blockEpoch.length === 2
+                ? ([
+                      map(report.blockEpoch[0]),
+                      map(report.blockEpoch[1]),
+                  ] as const)
+                : undefined
+        const markNs = map(report.markEpoch)
+        if (motion && startNs === undefined) problems.push('no start instant')
+        if (motion && first === undefined) problems.push('no presented update')
+        if (
+            report.blockMs &&
+            (blockNs?.[0] === undefined || blockNs[1] === undefined)
+        )
+            problems.push('no block instants')
+        if (typeof report.fastAfterMarkMs === 'number' && markNs === undefined)
+            problems.push('no mark instant')
+        if (
+            report.visibility !== 'visible' ||
+            report.visibilityEnd !== 'visible' ||
+            !Array.isArray(report.visibilityChanges) ||
+            report.visibilityChanges.length > 0
+        )
+            problems.push(
+                `the page was not visible throughout (${report.visibility} → ${report.visibilityEnd}, ${report.visibilityChanges?.length ?? '?'} changes)`
+            )
+        const hostProblem = hostState.problem(
+            capture.startedMs,
+            clockEnd?.unixMs ?? Date.now()
+        )
+        if (hostProblem) problems.push(hostProblem)
+
+        // the judged window: first presented update to the end the scene names,
+        // from its start call (or, for Q6, from its mark)
+        const toNs =
+            typeof report.fastAfterMarkMs === 'number' && markNs !== undefined
+                ? markNs + report.fastAfterMarkMs * 1e6
+                : startNs === undefined
+                  ? undefined
+                  : startNs + report.fastMs * 1e6
+        const window =
+            motion && first && toNs !== undefined
+                ? { fromNs: first.ns, toNs }
+                : undefined
+        const cadence = log.cadence(signal, window ?? { fromNs: 0, toNs: 0 })
+        const block =
+            blockNs?.[0] !== undefined && blockNs[1] !== undefined
+                ? log.during(signal, blockNs[0], blockNs[1])
+                : undefined
+        const startLatencyMs =
+            startNs !== undefined && first
+                ? (first.ns - startNs) / 1e6
+                : undefined
+        const holdMs =
+            markNs === undefined ? undefined : log.holdNear(signal, markNs)
+        if (typeof report.fastAfterMarkMs === 'number' && holdMs === undefined)
+            problems.push('no hold at the mark')
+        const origin = log.firstUpdateNs(signal)
+        const step =
+            markNs !== undefined && origin !== undefined
+                ? // the mark on the display axis, ms from the first update; the
+                  // split is searched ±20 ms (presentation latency)
+                  stepAt(
+                      log.cadence(signal).samples,
+                      (markNs - origin) / 1e6,
+                      70,
+                      20
+                  )
+                : undefined
+        const raf = rafStats(report.raf)
+        const drift = capture.driftMs()
+        const { samples: _s, intervals: _i, ...summary } = cadence
+        const value: SceneResult = {
+            scene: report.scene,
+            run: report.run,
+            signal,
+            fastMs: report.fastMs,
+            ...(report.blockMs ? { blockMs: report.blockMs } : {}),
+            ...(report.blockAt === 'start'
+                ? { blockAt: 'start' as const }
+                : {}),
+            cadence: summary,
+            ...(block ? { block } : {}),
+            ...(first ? { firstStep: first.step } : {}),
+            ...(holdMs === undefined ? {} : { holdMs }),
+            ...(typeof report.setupMs === 'number'
+                ? { setupMs: report.setupMs }
+                : {}),
+            ...(startLatencyMs === undefined ? {} : { startLatencyMs }),
+            loadAverage: loadavg(),
+            ...(raf.hz ? { rafHz: raf.hz, rafMaxGapMs: raf.maxGap } : {}),
+            ...(report.detail ? { detail: report.detail } : {}),
+            ...(step ? { step } : {}),
+            timing: {
+                clock: clock ?? { machNs: 0, unixMs: 0, bracketNs: 0 },
+                clockEnd: clockEnd ?? { machNs: 0, unixMs: 0, bracketNs: 0 },
+                uncertaintyMs:
+                    Math.max(clock?.bracketNs ?? 0, clockEnd?.bracketNs ?? 0) /
+                        1e6 +
+                    Math.abs(drift ?? 0) +
+                    // the page instant and the offset's two readings
+                    3 * PAGE_TIMER_MS,
+                page: {
+                    pageMinusWallMs: report.pageMinusWallMs,
+                    startEpoch: report.startEpoch,
+                    blockEpoch: report.blockEpoch,
+                    markEpoch: report.markEpoch,
+                    visibility: report.visibility,
+                    visibilityChanges: report.visibilityChanges,
+                    visibilityEnd: report.visibilityEnd,
+                    raf: report.raf,
+                },
+                mapped: {
+                    firstUpdateNs: first?.ns,
+                    startNs,
+                    blockNs:
+                        blockNs?.[0] !== undefined && blockNs[1] !== undefined
+                            ? [blockNs[0], blockNs[1]]
+                            : undefined,
+                    markNs,
+                    window,
+                },
+            },
+            environment: environmentNow(),
+            log: capture.path,
+        }
+        const line =
+            `${id}: ${motion ? describe(cadence) : 'no motion window'}` +
+            (startLatencyMs === undefined
+                ? ''
+                : `; first update ${startLatencyMs.toFixed(1)} ms after the start call (step ${first!.step.toFixed(2)})`) +
+            (block
+                ? `; block ${block.blockMs.toFixed(0)} ms${report.blockAt === 'start' ? ' (in the start frame)' : ''}: ${block.updatesBefore} updates before it, ${block.updatesDuring} during it, longest gap over it ${block.longestGapMs.toFixed(1)} ms`
+                : '') +
+            (raf.hz
+                ? `; rAF ${raf.hz.toFixed(1)} Hz (max gap ${raf.maxGap!.toFixed(1)} ms)`
+                : '') +
+            (holdMs === undefined
+                ? ''
+                : `; longest interval near the mark ${holdMs.toFixed(1)} ms`) +
+            (step
+                ? `; step fit at ${step.atMs.toFixed(0)} ms: ${step.stepPx.toFixed(2)} px, Δv ${step.velocityStep.toFixed(0)} px/s of ${step.velocity.toFixed(0)} px/s (rms ${step.rmsPx.toFixed(2)} px)`
+                : '') +
+            (problems.length ? ` — PROBLEM: ${problems.join('; ')}` : '')
+        return {
+            value,
+            problem: problems.length ? `${id}: ${problems.join('; ')}` : null,
+            line,
+        }
+    }
 }
 
 /**
@@ -436,6 +813,7 @@ class Toolchain {
         const hostDir = join(HERE, 'tauri_host')
         const sources = [
             join(hostDir, 'Cargo.toml'),
+            join(hostDir, 'Cargo.lock'),
             join(hostDir, 'tauri.conf.json'),
             join(hostDir, 'build.rs'),
             ...readdirSync(join(hostDir, 'src')).map((f) =>
@@ -495,17 +873,30 @@ async function main(): Promise<void> {
     const results: SceneResult[] = []
     const focus = new FocusWatch()
     await focus.ready
-    const calibrationBefore = Calibration.run(options.out, 'before', spot)
+    const sessionStartMs = Date.now()
+    let failure: string | null = null
+    const calibrate = (tag: string) => {
+        try {
+            return Calibration.run(options.out, tag, spot)
+        } catch (error) {
+            failure ??= `calibration ${tag} failed: ${String(error).split('\n').slice(0, 3).join(' ')}`
+            return { hz120: 0, hz60: 0 }
+        }
+    }
+    const calibrationBefore = calibrate('before')
     console.log(
         `calibration before: 120 Hz control ${calibrationBefore.hz120.toFixed(1)} Hz, 60 Hz control ${calibrationBefore.hz60.toFixed(1)} Hz`
     )
     let host: ChildProcess | null = null
+    const hostState = new HostState()
     let hostRecord: Record<string, unknown> = {}
     let capture: Capture | null = null
-    let failure: string | null = null
+    /** The job the page was given last (its result must name it). */
+    let current: { scene: string; run: number } | undefined
     let finish!: () => void
     const finished = new Promise<void>((resolve) => (finish = resolve))
     let progress = Date.now()
+    let stopping = false
     const stall = setInterval(() => {
         if (Date.now() - progress > STALL_MS) {
             failure ??= `stalled: no page request for ${STALL_MS / 1000} s (a covered window is hidden to WebKit and runs no rAF)`
@@ -550,6 +941,7 @@ async function main(): Promise<void> {
             }
             if (req.url === '/next') {
                 const job = jobs.shift()
+                current = job
                 if (!job) {
                     send(res, { done: true })
                     finish()
@@ -576,85 +968,16 @@ async function main(): Promise<void> {
             if (req.url === '/result') {
                 const report = await body(req)
                 await capture!.done
-                const log = FrameLog.read(capture!.path)
-                const origin = log.firstUpdateNs(report.signal)
-                const window =
-                    origin !== undefined && report.fastMs > 0
-                        ? { fromNs: origin, toNs: origin + report.fastMs * 1e6 }
-                        : undefined
-                const cadence = log.cadence(report.signal, window)
-                if (report.visibility !== 'visible')
-                    failure ??= `${report.scene} #${report.run}: the host page was ${report.visibility}`
-                const blockNs = report.blockEpoch?.map((e: number) =>
-                    capture!.displayNs(e)
+                const result = Result.build(report, capture!, hostState)
+                if (
+                    current === undefined ||
+                    report.scene !== current.scene ||
+                    report.run !== current.run
                 )
-                const block =
-                    blockNs &&
-                    blockNs[0] !== undefined &&
-                    blockNs[1] !== undefined
-                        ? log.during(report.signal, blockNs[0], blockNs[1])
-                        : undefined
-                const raf = rafStats(report.raf)
-                const startNs =
-                    typeof report.startEpoch === 'number'
-                        ? capture!.displayNs(report.startEpoch)
-                        : undefined
-                const startLatencyMs =
-                    startNs !== undefined && origin !== undefined
-                        ? (origin - startNs) / 1e6
-                        : undefined
-                const markNs =
-                    typeof report.markEpoch === 'number'
-                        ? capture!.displayNs(report.markEpoch)
-                        : undefined
-                const step =
-                    markNs !== undefined && origin !== undefined
-                        ? // the mark on the display axis, ms from the first update;
-                          // the split is searched ±20 ms (presentation latency)
-                          stepAt(
-                              log.cadence(report.signal).samples,
-                              (markNs - origin) / 1e6,
-                              70,
-                              20
-                          )
-                        : undefined
-                const { samples: _s, intervals: _i, ...summary } = cadence
-                const result: SceneResult = {
-                    scene: report.scene,
-                    run: report.run,
-                    signal: report.signal,
-                    fastMs: report.fastMs,
-                    ...(report.blockMs ? { blockMs: report.blockMs } : {}),
-                    cadence: summary,
-                    ...(block ? { block } : {}),
-                    ...(typeof report.setupMs === 'number'
-                        ? { setupMs: report.setupMs }
-                        : {}),
-                    ...(startLatencyMs === undefined ? {} : { startLatencyMs }),
-                    loadAverage: loadavg(),
-                    ...(raf.hz
-                        ? { rafHz: raf.hz, rafMaxGapMs: raf.maxGap }
-                        : {}),
-                    ...(report.detail ? { detail: report.detail } : {}),
-                    ...(step ? { step } : {}),
-                    log: capture!.path,
-                }
-                results.push(result)
-                console.log(
-                    `${report.scene} #${report.run}: ${report.fastMs > 0 ? describe(cadence) : 'no motion window'}` +
-                        (startLatencyMs === undefined
-                            ? ''
-                            : `; first update ${startLatencyMs.toFixed(1)} ms after the start call`) +
-                        (block
-                            ? `; block ${block.blockMs.toFixed(0)} ms: ${block.updatesDuring} updates during it, longest gap over it ${block.longestGapMs.toFixed(1)} ms`
-                            : '') +
-                        (raf.hz
-                            ? `; rAF ${raf.hz.toFixed(1)} Hz (max gap ${raf.maxGap!.toFixed(1)} ms)`
-                            : '') +
-                        (step
-                            ? `; step at ${step.atMs.toFixed(0)} ms: ${step.stepPx.toFixed(2)} px, Δv ${step.velocityStep.toFixed(0)} px/s of ${step.velocity.toFixed(0)} px/s (rms ${step.rmsPx.toFixed(2)} px, device); longest interval near the mark ${step.holdMs.toFixed(1)} ms`
-                            : '')
-                )
+                    failure ??= `result ${report.scene} #${report.run} does not answer job ${JSON.stringify(current)}`
+                if (result.problem) failure ??= result.problem
+                results.push(result.value)
+                console.log(result.line)
                 return send(res, {})
             }
             if (req.url === '/error') {
@@ -679,18 +1002,42 @@ async function main(): Promise<void> {
             ANI_TRACKB_URL: `http://127.0.0.1:${PORT}/`,
             ANI_TRACKB_POSITION: `${spot.x},${spot.top}`,
         },
-        stdio: ['ignore', 'inherit', 'inherit'],
+        stdio: ['ignore', 'pipe', 'inherit'],
+    })
+    hostState.attach(host)
+    const hostExited = new Promise<void>((resolve) =>
+        host!.once('exit', () => resolve())
+    )
+    host.once('exit', (code, signal) => {
+        if (!stopping) failure ??= `the host exited early (${code ?? signal})`
+        finish()
     })
     await finished
+    stopping = true
     clearInterval(stall)
     host.kill()
+    await hostExited
     server.close()
-    const calibrationAfter = Calibration.run(options.out, 'after', spot)
+    const calibrationAfter = calibrate('after')
     console.log(
         `calibration after: 120 Hz control ${calibrationAfter.hz120.toFixed(1)} Hz, 60 Hz control ${calibrationAfter.hz60.toFixed(1)} Hz`
     )
+    const sessionEndMs = Date.now()
     const focusValid = await focus.stop()
+    failure ??= focus.heartbeatProblem(sessionStartMs, sessionEndMs)
     const calibration = calibrationFor(calibrationBefore, calibrationAfter)
+    const expected = new Set(
+        options.scenes.flatMap((scene) =>
+            Array.from({ length: options.runs }, (_, i) => `${scene}#${i + 1}`)
+        )
+    )
+    const answered = new Set(results.map((r) => `${r.scene}#${r.run}`))
+    if (
+        answered.size !== results.length ||
+        answered.size !== expected.size ||
+        [...expected].some((id) => !answered.has(id))
+    )
+        failure ??= 'the results do not answer every job exactly once'
     const ours = new Set([String(host.pid)])
     const activations = focus.lines.filter((l) => l.includes('"activated"'))
     const popups = [
@@ -700,6 +1047,7 @@ async function main(): Promise<void> {
                 /frame_probe|ani-track-b-host|AniTrackB/.test(l)
         ),
         ...focus.events('violation').map((e) => JSON.stringify(e)),
+        ...hostState.focusViolations().map((s) => JSON.stringify(s)),
     ]
     const sessionEligible =
         failure === null &&
@@ -723,10 +1071,17 @@ async function main(): Promise<void> {
             sessionEligible
         )
         if (!v) continue
-        const blocks = runs.flatMap((r) => (r.block ? [r.block] : []))
+        // a block in the start call's first frame is judged by start latency
+        const blocks = runs.flatMap((r) =>
+            r.block && r.blockAt !== 'start' ? [r.block] : []
+        )
         const through =
-            blocks.length === runs.length ? blockVerdict(blocks) : undefined
-        const holds = runs.flatMap((r) => (r.step ? [r.step.holdMs] : []))
+            blocks.length > 0 && blocks.length === runs.length
+                ? blockVerdict(blocks)
+                : undefined
+        const holds = runs.flatMap((r) =>
+            typeof r.holdMs === 'number' ? [r.holdMs] : []
+        )
         const caught =
             holds.length === runs.length ? catchVerdict(holds) : undefined
         const setup = runs.flatMap((r) =>
@@ -762,17 +1117,27 @@ async function main(): Promise<void> {
         focus: focus.lines,
         windows: focus.events('window'),
         focusValid,
+        hostState: {
+            samples: hostState.samples.length,
+            focusViolations: hostState.focusViolations().length,
+            log: 'host_state.ndjson',
+            other: hostState.other,
+        },
         popups,
         failure,
         results,
     }
+    writeFileSync(
+        join(options.out, 'host_state.ndjson'),
+        hostState.samples.map((s) => JSON.stringify(s)).join('\n') + '\n'
+    )
     writeFileSync(
         join(options.out, 'results.json'),
         `${JSON.stringify(record, null, 2)}\n`
     )
     console.log(`\nresults: ${join(options.out, 'results.json')}`)
     console.log(
-        `focus: ${focus.lines[0] ?? ''}; ${activations.length} activations during the session, ${popups.length} of ours`
+        `focus: ${focus.lines[0] ?? ''}; ${activations.length} activations during the session, ${popups.length} of ours; host state: ${hostState.samples.length} samples, ${hostState.focusViolations().length} active/key/main`
     )
     if (failure) {
         console.error(`FAILED: ${failure}`)
