@@ -2,9 +2,9 @@
  * The WAAPI realizer (§10): one `translate` animation per depth-0
  * `'position'` track, its curve sampled into keyframes, created in the flush
  * and played from the next animation frame at the time since its origin
- * (§4.5), at most one frame, so it runs on the compositor on the same time
- * origin as the RAF engine. The only module
- * that calls `Element.animate`.
+ * (§4.5), at most one frame, on the same time origin as the RAF engine; the
+ * browser, not the main thread, then advances it. The only module that calls
+ * `Element.animate`.
  */
 
 import { layoutFault } from '../fault'
@@ -30,8 +30,8 @@ export interface WaapiTrack {
     readonly delay: number
     readonly curve: Curve
     /**
-     * The node is never the scroll anchor (§6, §11.4 S2): both keyframes
-     * carry `overflow-anchor: none`, a discrete value held for the whole
+     * The node is never the scroll anchor (§6, §11.4 S2): every keyframe
+     * carries `overflow-anchor: none`, a discrete value held for the whole
      * animation, its delay included (`fill: 'backwards'`).
      */
     readonly noAnchor: boolean
@@ -92,8 +92,9 @@ export function play(
     }
     // the curve is baked into evenly spaced keyframes on a linear easing, the
     // same piecewise-linear path a `linear()` easing over these stops draws:
-    // WebKit does not run an effect eased by `linear()` on the compositor; it
-    // presents at the main thread's rendering cadence (60 Hz in WKWebView)
+    // in the measured WKWebView (macOS Tauri, tests/native) the path eased by
+    // `linear()` presented at about 60 Hz and the same path as keyframes at
+    // the display's 120 Hz; which thread renders either is not measured
     const progress = progressStops(
         track.curve,
         Math.max(Math.abs(fx - tx), Math.abs(fy - ty))

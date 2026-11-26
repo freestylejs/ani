@@ -2974,7 +2974,7 @@
             },
             {
                 "vitest": "packages/layout/src/__tests__/anchoring.test.ts",
-                "name": "the WAAPI engine carries overflow-anchor: none in both keyframes, with no inline style"
+                "name": "the WAAPI engine carries overflow-anchor: none in every keyframe, with no inline style"
             }
         ],
         "fit": "direct"

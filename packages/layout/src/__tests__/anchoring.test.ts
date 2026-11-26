@@ -297,7 +297,7 @@ describe('§11.4 S2 the fallback where a transform moves the anchor', () => {
         }
     })
 
-    it('the WAAPI engine carries overflow-anchor: none in both keyframes, with no inline style', async () => {
+    it('the WAAPI engine carries overflow-anchor: none in every keyframe, with no inline style', async () => {
         const animations = fakeAnimate()
         const authored = 'overflow-anchor: auto;'
         const { group, element } = await setup('firefox', authored, {

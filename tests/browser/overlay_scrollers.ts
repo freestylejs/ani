@@ -15,14 +15,17 @@ import type { BrowserContext } from 'playwright'
  * closed". This is a WebKit engine defect (Playwright 1.55, webkit-2203).
  *
  * Measured with `.trace/ani-native-execution/webkit_crash/repro.mjs`: closing
- * 0–600 ms after a real wheel crashes; 700 ms or later never does. Programmatic
+ * 200 or 400 ms after a real wheel crashed in the archived sweep, while 0 ms
+ * and 600 ms or later did not; the boundary is timing-dependent, not fixed. The
+ * stack shows a null dereference after teardown; the exact lifetime defect
+ * inside WebKit is a diagnosis, not traced. Programmatic
  * scroll, keyboard scroll, hovering the scrollbar and touch taps never arm the
  * timer. Real wheels enter the suite only through the runner's `aniWheel`
  * binding, so that binding reports them here and the runner waits out the
  * window before it closes the context. Cases without a wheel close at once.
  */
 export class OverlayScrollerTeardown {
-    /** More than twice the measured hide delay (between 600 and 700 ms). */
+    /** Over three times the longest delay that crashed, and as long as the longest delay tried. */
     static readonly HIDE_WINDOW_MS = 1500
 
     readonly #applies: boolean
