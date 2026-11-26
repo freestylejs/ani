@@ -313,7 +313,7 @@ Each `set` becomes a run: one closed-form spring channel per key, one native ani
 
 ### Example
 
-```typescript
+```typescript title="Native follower drag"
 import * as a from '@freestylejs/ani-core'
 import { Pan } from '@freestylejs/ani-gesture'
 
@@ -334,9 +334,20 @@ const pan = new Pan({
         const to = sheet.value.translateY > 200 ? 400 : 0
         void sheet.set({ translateY: to }, { velocity: { translateY: event.velocity.y } })
     },
-    onFail: () => void sheet.set({ translateY: sheet.value.translateY > 200 ? 400 : 0 }), // pressed, never dragged
+    onFail: (reason) => {
+        if (reason !== 'unmount') void sheet.set({ translateY: sheet.value.translateY > 200 ? 400 : 0 })
+    }, // pressed, never dragged
+    onCancel: (_event, reason) => {
+        if (reason !== 'unmount') void sheet.set({ translateY: sheet.value.translateY > 200 ? 400 : 0 })
+    },
 })
 pan.attach(element)
+
+// Call when the sheet is removed. Detaching must not launch a new release.
+function disposeSheet() {
+    pan.attach(null)
+    sheet.dispose()
+}
 ```
 
 ### Usage & Concepts

@@ -56,6 +56,7 @@ describe('P3B: every docs code example is a test', () => {
 
     describe('run core examples', () => {
         let frameTime = INITIAL_FRAME_TIME
+        let native: ReturnType<typeof installWaapiDomFake>
         const pendingCallbacks = new Map<number, (timestamp: number) => void>()
         let nextCallbackId = 1
 
@@ -115,7 +116,7 @@ describe('P3B: every docs code example is a test', () => {
 
             window.matchMedia = mediaMock
 
-            installWaapiDomFake(window, () => frameTime)
+            native = installWaapiDomFake(window, () => frameTime)
             const globalAny = globalThis as unknown as Record<string, unknown>
 
             document.body.innerHTML =
@@ -136,6 +137,7 @@ describe('P3B: every docs code example is a test', () => {
 
         afterEach(() => {
             testing.resetDefaultClock()
+            native.restore()
             vi.restoreAllMocks()
         })
 
@@ -179,6 +181,7 @@ describe('P3B: every docs code example is a test', () => {
                     const cbs = [...pendingCallbacks.values()]
                     pendingCallbacks.clear()
                     for (const cb of cbs) cb(frameTime)
+                    native.tick()
                     await new Promise<void>((r) => {
                         queueMicrotask(() => {
                             r()
@@ -217,6 +220,75 @@ describe('P3B: every docs code example is a test', () => {
             testing.resetDefaultClock()
             expect(core.defaultClock.size).toBe(0)
         })
+    })
+})
+
+describe('docs WAAPI fake lifecycle', () => {
+    it('holds pending play, resolves its origin, joins, finishes, cancels and replays', async () => {
+        let now = 1000
+        const native = installWaapiDomFake(window, () => now)
+        try {
+            const clock = new Animation(
+                new KeyframeEffect(null, null, { duration: 100 }),
+                document.timeline
+            )
+            clock.pause()
+            expect(clock.currentTime).toBe(0)
+            clock.currentTime = 12
+            clock.play()
+            const ready = clock.ready
+            const finished = clock.finished
+            let readyResolved = false
+            void ready.then(() => {
+                readyResolved = true
+            })
+            await Promise.resolve()
+            expect(readyResolved).toBe(false)
+            expect(clock.startTime).toBeNull()
+            expect(clock.pending).toBe(true)
+            now += 20
+            expect(clock.currentTime).toBe(12)
+            native.tick()
+            expect(await ready).toBe(clock)
+            expect(readyResolved).toBe(true)
+            expect(clock.startTime).toBe(now - 12)
+            const joined = new Animation(
+                new KeyframeEffect(document.body, [], { duration: 100 }),
+                document.timeline
+            )
+            joined.pause()
+            joined.startTime = clock.startTime
+            now += 25
+            expect(joined.currentTime).toBe(37)
+            expect(clock.currentTime).toBe(37)
+            joined.pause()
+            now += 10
+            expect(joined.currentTime).toBe(37)
+            const cancelled = joined.finished
+            joined.play()
+            const pending = joined.ready
+            joined.cancel()
+            await expect(cancelled).rejects.toMatchObject({
+                name: 'AbortError',
+            })
+            await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+            expect(joined.currentTime).toBeNull()
+            expect(joined.startTime).toBeNull()
+            expect(joined.finished).not.toBe(cancelled)
+            now += 100
+            native.tick()
+            expect(await finished).toBe(clock)
+            expect(clock.currentTime).toBe(100)
+            expect(clock.playState).toBe('finished')
+            clock.play()
+            expect(clock.currentTime).toBe(0)
+            expect(clock.finished).not.toBe(finished)
+            clock.finish()
+            expect(await clock.finished).toBe(clock)
+            expect(clock.currentTime).toBe(100)
+        } finally {
+            native.restore()
+        }
     })
 })
 
