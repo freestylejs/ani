@@ -2,7 +2,7 @@
 
 These React hooks integrate the `@freestylejs/ani-core` animation engine with React. Element styling goes through the core (`bind`, `bindAt`, `machine.bind`, `follower.bind`), so frames are written to the DOM without rendering the component. DOM events are React's job: use `onClick` and friends and call the timeline from there.
 
-**Ownership:** a primitive that receives a timeline, group or machine never disposes it. A creating primitive (`useTimeline`, `useAniStates`, `useFollow`) owns its **committed** object and disposes it when the component unmounts or a replacement commits. Speculative renders cannot replace the committed owner. Disposal on unmount is deferred by one microtask: StrictMode's synchronous effect disconnect and reconnect cancels it, so the committed object keeps its identity and is never disposed by the replay. A dependency change disposes the previous object synchronously when the replacement commits. A hide longer than one microtask (React 19 `<Activity>`, a Suspense re-hide) disposes the object, and the reveal re-creates it from its initial value: correct, but not identity-preserving. `dispose()` is final. The objects Ani creates (timeline, group, state machine, follower, layout group, presence handle) expose a read-only `disposed`, for continuations that cannot key on identity; a plain object that only has `dispose()` is owned and disposed in the same way but has no `disposed` to read.
+**Ownership:** a primitive that receives a timeline, group or machine never disposes it. A creating primitive (`useTimeline`, `useAniStates`, `useFollow`, `useWaapiFollow`) owns its **committed** object and disposes it when the component unmounts or a replacement commits. Speculative renders cannot replace the committed owner. Disposal on unmount is deferred by one microtask: StrictMode's synchronous effect disconnect and reconnect cancels it, so the committed object keeps its identity and is never disposed by the replay. A dependency change disposes the previous object synchronously when the replacement commits. A hide longer than one microtask (React 19 `<Activity>`, a Suspense re-hide) disposes the object, and the reveal re-creates it from its initial value: correct, but not identity-preserving. `dispose()` is final. The objects Ani creates (timeline, group, state machine, follower, layout group, presence handle) expose a read-only `disposed`, for continuations that cannot key on identity; a plain object that only has `dispose()` is owned and disposed in the same way but has no `disposed` to read.
 
 **External disposal (development).** `useTimeline` (and `useAniStates` and `useFollow`, which use it) observes its committed object where the commit is visible to it: in its layout effect after each commit, and at its next call, it reads `object.disposed`. When that is `true` and the hook did not dispose the object itself, it warns `ANI_DEV_DISPOSED_USE`, once per object, naming `useTimeline` and the cause "disposed outside the hook". The cases: (a) an object with a readable `disposed` that code outside the hook disposed: the warning comes at the next commit or call; (b) the hook's own disposal (unmount, a dependency change, a hide that outlasts a microtask) marks the object before it disposes it, so it never warns; (c) a plain `{ dispose() }` without `disposed`: nothing is observable, so there is no warning, and disposing it outside the hook is the caller's contract; (d) a `FrameEngine` woken after disposal warns from its own `wake()` (core `ARCHITECTURE.md` C-5.6) whether or not a hook owns it, and the two warnings are independent. Production builds read nothing.
 
@@ -18,6 +18,7 @@ These React hooks integrate the `@freestylejs/ani-core` animation engine with Re
 | `useAniGroup(group, options?)` | Animate many elements, one ref per index. |
 | `useAniStates(config)` | Own a state machine and animate an element. |
 | `useFollow(initial, options?)` | Own a spring follower and animate an element. |
+| `useWaapiFollow(initial, options?)` | Own a native follower: inline while held, released to the browser's animation engine. |
 
 ---
 
@@ -180,6 +181,33 @@ import { useFollow } from '@freestylejs/ani-react'
 
 const { ref, style, follower } = useFollow({ translateX: 0 })
 // onPointerMove={(e) => follower.set({ translateX: e.clientX })}
+```
+
+---
+
+## `useWaapiFollow`
+
+```ts
+import type { CSSProperties } from 'react'
+
+function useWaapiFollow<G extends Record<string, number>>(
+    initial: G,
+    options?: WaapiFollowOptions & { resolver?: Resolver<Record<string, number>> | undefined }
+): {
+    ref: (element: HTMLElement | null) => void
+    style: CSSProperties | undefined
+    follower: WaapiFollower<G>
+}
+```
+
+Owns a native follower (`waapiFollow`, core `ARCHITECTURE.md` §11) the way `useFollow` owns `follow`: `initial` and `options` are read on the first render only, `ref` binds the element, `style` is built from `initial`, and `follower` is one object for the component's lifetime, disposed one microtask after unmount. The follower is created inertly in render, so a server render only emits `style` and needs no Web Animations API; binding needs it. The value must resolve to `transform` and/or `opacity`.
+
+```tsx
+import { useWaapiFollow } from '@freestylejs/ani-react'
+
+const { ref, style, follower } = useWaapiFollow({ translateY: 0 })
+// held:     onPointerMove={(e) => follower.jump({ translateY: e.clientY })}
+// released: onPointerUp={() => void follower.set({ translateY: 0 }, { velocity: { translateY: 900 } })}
 ```
 
 ---

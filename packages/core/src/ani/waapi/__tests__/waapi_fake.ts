@@ -164,7 +164,16 @@ export class WaapiFake {
         }
         vi.stubGlobal('KeyframeEffect', KeyframeEffectFake)
         vi.stubGlobal('Animation', FakeAnimation)
-        vi.stubGlobal('document', { timeline: { currentTime: this.now } })
+        const timeline = { currentTime: this.now }
+        if (typeof document === 'undefined') {
+            vi.stubGlobal('document', { timeline })
+        } else {
+            // a DOM environment (jsdom): keep its document, add a timeline
+            Object.defineProperty(document, 'timeline', {
+                configurable: true,
+                value: timeline,
+            })
+        }
         vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
             const id = this.#nextFrame++
             this.#frames.set(id, cb)
