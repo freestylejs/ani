@@ -650,7 +650,11 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             const flying = f.set({ translateX: 400 })
             fake.frame()
             fake.resolvePending()
+            const live = fake.live()
             systemQuery.matches = true
+            fake.advance(20)
+            expect(f.status).toBe('PLAYING')
+            expect(fake.live()).toEqual(live)
             expect(await f.set({ translateX: 30 })).toBe('ended')
             expect(await flying).toBe('interrupted')
             expect(style.transform).toBe(translate(30))
@@ -764,8 +768,11 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             expect(style.transform).toBe(translate(0))
         })
 
-        it('unbind and dispose still stop and release when the resolver throws; the error is reported', () => {
+        it('unbind and dispose still stop and release when the resolver throws; the error is reported', async () => {
             const reported: unknown[] = []
+            const warn = vi
+                .spyOn(console, 'warn')
+                .mockImplementation(() => undefined)
             vi.stubGlobal('queueMicrotask', (task: () => void) => {
                 try {
                     task()
@@ -781,9 +788,11 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
                     return { key: 'transform', value: translate(v) }
                 },
             }
-            const unbind = f.bind(fakeElement().element, { resolver })
-            f.bind(fakeElement().element, { resolver })
-            void f.set({ translateX: 400 })
+            const a = fakeElement().element
+            const b = fakeElement().element
+            const unbind = f.bind(a, { resolver })
+            f.bind(b, { resolver })
+            const run = f.set({ translateX: 400 })
             fake.frame()
             fake.resolvePending()
             fail = true
@@ -792,6 +801,17 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             f.dispose()
             expect(fake.live()).toHaveLength(0)
             expect(reported).toHaveLength(2)
+            expect(await run).toBe('disposed')
+            expect(f.target).toEqual(f.value)
+            const other = follow({ translateX: 0 })
+            other.bind(a)
+            other.bind(b)
+            expect(
+                warn.mock.calls.filter((c) =>
+                    String(c[0]).includes('ANI_DEV_CONFLICTING_WRITERS')
+                )
+            ).toEqual([])
+            other.dispose()
         })
     })
     describe('trial 2: J-11…J-17 and the J-15 failure-path evidence', () => {
@@ -972,6 +992,28 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             for (const a of fake.live()) expect(a.playState).toBe('paused')
         })
 
+        it('J-15: rejected and already queued ready callbacks cannot restart a replaced run', async () => {
+            for (const resolveFirst of [false, true]) {
+                const f = waapiFollow({ translateX: 0 })
+                f.bind(fakeElement().element)
+                const first = f.set({ translateX: 400 })
+                fake.frame()
+                f.bind(fakeElement().element)
+                const old = fake.live()
+                const late = fake.elements()[1]!
+                if (resolveFirst) fake.resolvePending()
+                const second = f.set({ translateX: 50 })
+                await flush()
+                expect(await first).toBe('interrupted')
+                expect(late.startTime).toBeNull()
+                for (const a of old) expect(a.playState).toBe('idle')
+                expect(f.target).toEqual({ translateX: 50 })
+                for (const a of fake.live()) expect(a.playState).toBe('paused')
+                f.dispose()
+                expect(await second).toBe('disposed')
+            }
+        })
+
         it('J-15: state follows wall time while the sampled timeline is stale (a busy main thread)', () => {
             const f = waapiFollow({ translateX: 0 })
             f.bind(fakeElement().element)
@@ -984,6 +1026,7 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             const path = oracle(0, 0, 400)
             const tau = (fake.now - clock!.startTime!) / 1000
             expect(f.value.translateX).toBeCloseTo(path.x(tau), 9)
+            expect(f.velocity.translateX).toBeCloseTo(path.v(tau), 9)
             // the animation's own currentTime is the stale sample, 120 ms behind
             expect(clock!.currentTime).toBeCloseTo(tau * 1000 - 120, 9)
         })

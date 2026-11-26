@@ -20,8 +20,8 @@ function follower(spring = SPRING): Follower {
 }
 
 /** Independent displacement/velocity oracle, not a read of a Channel or follower. */
-function oracle(from: number, to: number, velocity = 0) {
-    const s = physics.spring(SPRING)
+function oracle(from: number, to: number, velocity = 0, spring = SPRING) {
+    const s = physics.spring(spring)
     return {
         x: (t: number) => to + s.at(t, from - to, velocity),
         v: (t: number) => s.velocity(t, from - to, velocity),
@@ -136,18 +136,39 @@ export async function F1(): Promise<string> {
         const path = oracle(0, 400, 1000)
         await nextFrame()
         const { run, clock, before, after } = launch(f, 400, 1000)
+        const visual = only(element)
         const horizon = duration(clock)
         expectEqual(f.value.translateX, path.x(0), 'Prepared value')
         expectEqual(f.velocity.translateX, path.v(0), 'Prepared velocity')
+        expectEqual(visual.playState, 'paused', 'Prepared visual paused')
+        expectEqual(visual.currentTime, 0, 'Prepared visual hold')
+        expectEqual(clock.currentTime, 0, 'Prepared clock hold')
         // Exercise a nonzero hold even when the normal first frame is stamped
         // before set. The next frame must advance after this measured stall.
         block(50)
         expectEqual(f.value.translateX, path.x(0), 'Prepared value after stall')
+        expectEqual(
+            f.velocity.translateX,
+            path.v(0),
+            'Prepared velocity after stall'
+        )
+        expectClose(
+            computedTranslateX(element),
+            path.x(0),
+            1e-3,
+            'Prepared visual after stall'
+        )
 
         const ts = await nextFrame()
         expectEqual(clock.pending, true, 'first frame play pending')
         expectEqual(clock.startTime, null, 'pending startTime')
         const hold = ms(clock.currentTime, 'pending hold')
+        expectClose(
+            ms(visual.currentTime, 'pending visual hold'),
+            hold,
+            1e-3,
+            'same pending hold'
+        )
         expectEqual(hold > 0, true, 'nonzero pending hold')
         // The origin is a performance.now() read inside set, bracketed here.
         const min = clampHold(ts - after)
@@ -175,6 +196,7 @@ export async function F1(): Promise<string> {
         await clock.ready
         const start = ms(clock.startTime, 'running startTime')
         assertStarted(clock, start, 'clock')
+        assertStarted(visual, start, 'visual')
         // Deliberately separate wall time from the frame-stamped timeline.
         // The bracket is only the actual time spent taking the value reading.
         block(25)
@@ -183,6 +205,7 @@ export async function F1(): Promise<string> {
         const actual = f.value.translateX
         const wallAfter = performance.now()
         const gap = wallBefore - timeline
+        expectEqual(gap >= 20, true, `wall and timeline separated by ${gap} ms`)
         const xBefore = path.x(Math.max(0, wallBefore - start) / 1000)
         const xAfter = path.x(Math.max(0, wallAfter - start) / 1000)
         expectClose(
@@ -190,6 +213,18 @@ export async function F1(): Promise<string> {
             xBefore,
             FLOAT_EPS + Math.abs(xAfter - xBefore),
             'Running value at performance.now()'
+        )
+        const velocityBefore = performance.now()
+        const actualVelocity = f.velocity.translateX
+        const velocityAfter = performance.now()
+        // The canonical critical spring's acceleration is bounded by
+        // 100,000 px/s². The read bracket accounts for clock quantization
+        // and preemption without assuming the velocity is monotone.
+        expectClose(
+            actualVelocity,
+            path.v(Math.max(0, velocityBefore - start) / 1000),
+            FLOAT_EPS + (100_000 * (velocityAfter - velocityBefore)) / 1000,
+            'Running velocity at performance.now()'
         )
 
         // Cross the horizon inside one JS task: the landing callback cannot
@@ -200,8 +235,27 @@ export async function F1(): Promise<string> {
         expectEqual(f.status, 'PLAYING', 'before landing callback')
         expectEqual(f.value.translateX, 400, 'Settled exact target')
         expectEqual(f.velocity.translateX, 0, 'Settled exact zero velocity')
-        expectEqual(await run, 'ended', 'landing result')
-        return `Prepared=0; Pending hold=${hold.toFixed(3)} ms; Running wall−timeline gap=${gap.toFixed(3)} ms (read bracket ${(wallAfter - wallBefore).toFixed(3)} ms); Settled=400 before landing`
+        // A binding can join even after wall time crosses the horizon but
+        // before the browser delivers the clock's finished callback.
+        const late = createContainer()
+        try {
+            f.bind(late)
+            expectEqual(
+                late.style.transform,
+                'translateX(400px)',
+                'Settled join inline target'
+            )
+            expectEqual(
+                only(late).startTime,
+                start,
+                'Settled join takes clock start'
+            )
+            expectEqual(await run, 'ended', 'landing result')
+            assertLanded(f, late, 400)
+        } finally {
+            late.remove()
+        }
+        return `Prepared=0; Pending hold=${hold.toFixed(3)} ms; Running value+velocity at wall−timeline gap=${gap.toFixed(3)} ms (read bracket ${(wallAfter - wallBefore).toFixed(3)} ms); Settled=400 before landing, late join lands too`
     } finally {
         f.dispose()
         element.remove()
@@ -218,7 +272,7 @@ export async function F2(): Promise<string> {
         try {
             f.bind(a)
             f.bind(b)
-            const { clock } = launch(f, 400)
+            const { clock, before, after } = launch(f, 400)
             const first = only(a)
             const second = only(b)
             // Registered after set: this runs in the follower's first frame,
@@ -239,11 +293,31 @@ export async function F2(): Promise<string> {
             expectEqual(first.startTime, start, 'first binding startTime')
             expectEqual(second.startTime, start, 'second binding startTime')
             const held = ms(hold, 'first-frame hold')
+            const minHold = clampHold(ts - after)
+            const maxHold = clampHold(ts - before)
+            expectClose(
+                held,
+                Math.max(minHold, Math.min(maxHold, held)),
+                1e-3,
+                'ordinary first-frame origin bracket'
+            )
             const advance = start + held - ts
             const readyTime = ms(clock.currentTime, 'clock time at ready')
             const readyTimeline = ms(
                 document.timeline.currentTime,
                 'timeline at ready'
+            )
+            expectClose(
+                readyTime,
+                readyTimeline - start,
+                1e-3,
+                'resolved startTime on document timeline axis'
+            )
+            expectEqual(
+                start + held >= ts - 1e-3 &&
+                    start + held <= readyTimeline + 1e-3,
+                true,
+                'resolved start plus hold lies between callback and ready timeline'
             )
             // Evidence only: a browser may choose either pending-play
             // convention (or change it). Equality, not policy, is the gate.
@@ -269,12 +343,18 @@ export async function F2(): Promise<string> {
 export async function F3(): Promise<string> {
     const f = follower({ duration: 1, bounce: 0 })
     const first = createContainer()
+    const prepared = createContainer()
     const pending = createContainer()
+    const detached = createContainer()
     const running = createContainer()
     try {
         f.bind(first)
         await nextFrame()
         const { clock } = launch(f, 400)
+        f.bind(prepared)
+        const joinedPrepared = only(prepared)
+        expectEqual(joinedPrepared.playState, 'paused', 'Prepared join paused')
+        expectEqual(joinedPrepared.currentTime, 0, 'Prepared join hold')
         block(50)
         await nextFrame()
         expectEqual(clock.pending, true, 'clock pending before join')
@@ -294,6 +374,21 @@ export async function F3(): Promise<string> {
             'paused',
             'pending join held paused'
         )
+        const unbind = f.bind(detached)
+        const detachedAnimation = only(detached)
+        const heldValue = f.value.translateX
+        unbind()
+        expectClose(
+            computedTranslateX(detached),
+            heldValue,
+            1e-3,
+            'Pending unbind scheduled value inline'
+        )
+        expectEqual(
+            detachedAnimation.playState,
+            'idle',
+            'Pending unbind cancels'
+        )
 
         await clock.ready
         const start = ms(clock.startTime, 'resolved clock startTime')
@@ -303,14 +398,64 @@ export async function F3(): Promise<string> {
             'pending join to adopt clock start'
         )
         assertStarted(only(first), start, 'original binding')
+        assertStarted(joinedPrepared, start, 'Prepared join')
         assertStarted(joinedPending, start, 'pending join')
+        expectEqual(
+            detachedAnimation.playState,
+            'idle',
+            'unbound pending join never restarts'
+        )
+        expectEqual(
+            detached.getAnimations().length,
+            0,
+            'unbound element has no native effect'
+        )
         f.bind(running)
         assertStarted(only(running), start, 'running join')
-        return `pending join held at ${hold.toFixed(3)} ms; original + both late bindings running at clock startTime=${start.toFixed(3)} ms`
+        // Replace a pending run with an outstanding join callback. Native
+        // cancellation rejects ready/finished; the old join must stay dead.
+        const replaced = launch(f, 100)
+        await nextFrame()
+        expectEqual(replaced.clock.pending, true, 'retarget pending')
+        f.bind(detached)
+        const oldJoin = only(detached)
+        const replacement = launch(f, 200)
+        expectEqual(
+            await replaced.run,
+            'interrupted',
+            'pending run interrupted'
+        )
+        await nextFrame()
+        await replacement.clock.ready
+        expectEqual(oldJoin.playState, 'idle', 'replaced join stays idle')
+        expectEqual(oldJoin.startTime, null, 'replaced join never restarted')
+        assertStarted(
+            only(detached),
+            ms(replacement.clock.startTime, 'replacement start'),
+            'replacement binding'
+        )
+        const caught = f.value.translateX
+        f.jump({ translateX: caught })
+        expectEqual(f.status, 'IDLE', 'catch returns to held state')
+        expectEqual(f.value.translateX, caught, 'catch keeps scheduled value')
+        expectEqual(f.velocity.translateX, 0, 'catch clears velocity')
+        for (const el of [first, prepared, pending, detached, running]) {
+            expectEqual(el.getAnimations().length, 0, 'catch clears effects')
+            expectClose(
+                computedTranslateX(el),
+                caught,
+                1e-3,
+                'catch writes the scheduled value inline'
+            )
+        }
+        expectEqual(await replacement.run, 'interrupted', 'catch interrupts')
+        return `pending join held at ${hold.toFixed(3)} ms; original + Prepared/Pending/Running joins share startTime=${start.toFixed(3)} ms; unbound and replaced pending joins stay idle; catch writes scheduled value on all five bindings`
     } finally {
         f.dispose()
         first.remove()
+        prepared.remove()
         pending.remove()
+        detached.remove()
         running.remove()
     }
 }
@@ -320,82 +465,154 @@ export async function F4(): Promise<string> {
     const f = follower()
     const element = createContainer()
     try {
-        f.bind(element)
-        const { run, clock } = launch(f, 400)
+        const unbind = f.bind(element)
+        // Target equals the last inline value. A deduplicated landing would
+        // expose the foreign inline replacement when the forward fill ends.
+        const { run, clock } = launch(f, 0, 800)
         const visual = only(element)
+        expectEqual(
+            visual.effect!.getTiming().fill,
+            'forwards',
+            'end held until landing'
+        )
+        await nextFrame()
+        await clock.ready
+        element.style.transform = 'translateX(99px)'
         expectEqual(await run, 'ended', 'run result')
-        assertLanded(f, element, 400)
+        assertLanded(f, element, 0)
         expectEqual(clock.playState, 'idle', 'clock cancelled')
         expectEqual(visual.playState, 'idle', 'binding animation cancelled')
-        expectClose(computedTranslateX(element), 400, 1e-3, 'landed drawn x')
-        return 'ended; inline translateX(400px); both native animations idle, no fill; follower IDLE'
+        expectClose(computedTranslateX(element), 0, 1e-3, 'landed drawn x')
+        unbind()
+        const alone = launch(f, 400)
+        expectEqual(
+            element.getAnimations().length,
+            0,
+            'clock-only run has no element effect'
+        )
+        expectEqual(await alone.run, 'ended', 'targetless clock alone finishes')
+        expectEqual(
+            alone.clock.playState,
+            'idle',
+            'clock-only run cancelled at landing'
+        )
+        expectEqual(f.value.translateX, 400, 'clock-only final value')
+        expectEqual(f.status, 'IDLE', 'clock-only final status')
+        return 'same-target landing overwrote foreign inline style; no fill; targetless clock alone finished at 400'
     } finally {
         f.dispose()
         element.remove()
     }
 }
 
-/** C-11.6: deterministic native interpolation of the canonical release. */
+/** C-11.6: native paused-seek geometry for all three canonical releases. */
 export async function F5(): Promise<string> {
-    const f = follower()
-    const element = createContainer()
-    try {
-        f.bind(element)
-        const { clock } = launch(f, 400)
-        const visual = only(element)
-        await nextFrame()
-        await Promise.all([clock.ready, visual.ready])
-        const animations = [clock, visual]
-        for (const animation of animations) animation.pause()
-        await Promise.all(animations.map((animation) => animation.ready))
-        for (const animation of animations)
-            expectEqual(animation.playState, 'paused', 'paused for seeks')
+    const evidence: string[] = []
+    for (const { to, spring, velocity } of [
+        { to: 400, spring: SPRING, velocity: 0 },
+        { to: 400, spring: { duration: 0.5, bounce: 0.2 }, velocity: 2000 },
+        { to: 120, spring: { duration: 0.35, bounce: 0.3 }, velocity: 0 },
+    ]) {
+        const f = follower(spring)
+        const element = createContainer()
+        const fade = createContainer()
+        try {
+            const origin = element.getBoundingClientRect().left
+            const opacityAt = (x: number) => 0.2 + (0.5 * x) / to
+            f.bind(element)
+            f.bind(fade, {
+                resolver: {
+                    translateX: (x) => ({
+                        key: 'opacity',
+                        value: opacityAt(x),
+                    }),
+                },
+            })
+            const { clock } = launch(f, to, velocity)
+            const visual = only(element)
+            const faded = only(fade)
+            await nextFrame()
+            const animations = [clock, visual, faded]
+            await Promise.all(animations.map((animation) => animation.ready))
+            for (const animation of animations) animation.pause()
+            await Promise.all(animations.map((animation) => animation.ready))
+            for (const animation of animations)
+                expectEqual(animation.playState, 'paused', 'paused for seeks')
 
-        const path = oracle(0, 400)
-        const horizon = duration(clock)
-        const step = 1000 / 120
-        const effect = visual.effect as KeyframeEffect
-        const offsets = effect
-            .getKeyframes()
-            .map((frame) => frame.computedOffset)
-        let keyError = 0
-        let chordError = 0
-        const indices = [0, 1, 2, 3, 6, 12, 24, 36, 48]
-        const seek = (time: number): number => {
-            for (const animation of animations) animation.currentTime = time
-            return computedTranslateX(element)
+            const path = oracle(0, to, velocity, spring)
+            const horizon = duration(clock)
+            const settle =
+                physics.spring(spring).settleTime(-to, velocity, {
+                    position: 1e-3,
+                    speed: 1e-3,
+                }) * 1000
+            expectClose(horizon, settle, 1e-3, 'exact physical horizon (ms)')
+            const step = 1000 / 120
+            const times: number[] = []
+            for (let k = 0; k * step < settle - 1e-6; k++) times.push(k * step)
+            times.push(horizon)
+            for (const animation of [visual, faded]) {
+                const offsets = (animation.effect as KeyframeEffect)
+                    .getKeyframes()
+                    .map((frame) => frame.computedOffset)
+                expectEqual(
+                    offsets.length,
+                    times.length,
+                    'full grid including terminal sample'
+                )
+                for (let i = 0; i < times.length; i++)
+                    expectClose(
+                        offsets[i]! * horizon,
+                        times[i]!,
+                        1e-3,
+                        `offset ${i}`
+                    )
+            }
+            let keyError = 0
+            let chordError = 0
+            const seek = (
+                time: number,
+                expected: number,
+                eps: number
+            ): number => {
+                for (const animation of animations) animation.currentTime = time
+                const drawn = element.getBoundingClientRect().left - origin
+                expectClose(drawn, expected, eps, `geometry at ${time} ms`)
+                expectClose(
+                    Number(getComputedStyle(fade).opacity),
+                    opacityAt(expected),
+                    (0.5 * eps) / to + 1e-5,
+                    `opacity at ${time} ms`
+                )
+                return Math.abs(drawn - expected)
+            }
+            // Keep the native readback tolerance distinct from the pure
+            // sampler's 1e-9 gate. Do not loosen either acceptance level.
+            for (let i = 0; i < times.length; i++) {
+                const t = times[i]!
+                const terminal = i === times.length - 1
+                keyError = Math.max(
+                    keyError,
+                    seek(t, terminal ? to : path.x(t / 1000), 1e-3)
+                )
+                if (!terminal) {
+                    const mid = (t + times[i + 1]!) / 2
+                    chordError = Math.max(
+                        chordError,
+                        seek(mid, path.x(mid / 1000), 0.5)
+                    )
+                }
+            }
+            evidence.push(
+                `${to}px/${spring.duration}s/bounce=${spring.bounce}/v=${velocity}: ${times.length} geometry+opacity keys (max ${keyError.toFixed(6)} px), ${times.length - 1} mid-chords (max ${chordError.toFixed(6)} px)`
+            )
+        } finally {
+            f.dispose()
+            element.remove()
+            fade.remove()
         }
-        for (const i of indices) {
-            const t = i * step
-            expectEqual(
-                t + step < horizon,
-                true,
-                'full grid chord before horizon'
-            )
-            const offsetError = Math.min(
-                ...offsets.map((offset) => Math.abs(offset * horizon - t))
-            )
-            expectClose(
-                offsetError,
-                0,
-                1e-3,
-                `keyframe at ${t} ms (horizon ${horizon} ms)`
-            )
-            const expectedKey = path.x(t / 1000)
-            const key = seek(t)
-            expectClose(key, expectedKey, 1e-3, `keyframe ${i}`)
-            keyError = Math.max(keyError, Math.abs(key - expectedKey))
-            const mid = t + step / 2
-            const expectedMid = path.x(mid / 1000)
-            const chord = seek(mid)
-            expectClose(chord, expectedMid, 0.5, `mid-chord ${i}`)
-            chordError = Math.max(chordError, Math.abs(chord - expectedMid))
-        }
-        return `${indices.length} paused keyframes: max error ${keyError.toFixed(6)} px; ${indices.length} mid-chords: max error ${chordError.toFixed(6)} px`
-    } finally {
-        f.dispose()
-        element.remove()
     }
+    return evidence.join('; ')
 }
 
 /** C-11.5: rAF, the document timeline, performance and pointer event share an origin. */
@@ -496,20 +713,20 @@ export async function F8(): Promise<string> {
     const observer = new MutationObserver(record)
     try {
         f.bind(element)
-        const { run, clock } = launch(f, 400)
-        await nextFrame()
-        expectEqual(clock.pending, true, 'first frame: flight began')
         observer.observe(element, {
             attributes: true,
             attributeFilter: ['style'],
         })
+        const { run, clock } = launch(f, 400)
+        await nextFrame()
+        expectEqual(clock.pending, true, 'first frame: flight began')
         await clock.ready
         expectEqual(await run, 'ended', 'natural landing')
         record(observer.takeRecords())
         expectEqual(
             flying,
             0,
-            'no style mutation between first frame and landing'
+            'no style mutation from preparation through flight'
         )
         expectEqual(landed, 1, 'only landing writes inline style')
         assertLanded(f, element, 400)

@@ -64,6 +64,10 @@ describe('useWaapiFollow', () => {
         function C() {
             const { ref, style, follower } = useWaapiFollow({ opacity: 0 })
             seen.add(follower)
+            // Both StrictMode render candidates must be inert, even if
+            // React 18 discards one without ever running its cleanup.
+            expect(fake.animations).toHaveLength(0)
+            expect(fake.pendingFrames).toBe(0)
             useEffect(() => {
                 void follower.set({ opacity: 1 })
             }, [follower])
