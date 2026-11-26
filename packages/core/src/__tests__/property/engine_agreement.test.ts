@@ -4,6 +4,7 @@ import { ManualClock } from '~/ani/core/__tests__/manual_clock'
 import { planLoops } from '~/ani/core/plan_state'
 import { type RafTimeline, rafTimeline } from '~/ani/raf/timeline'
 import { compileToKeyframes, type WebAniKeyframe } from '~/ani/waapi/compiler'
+import { SAMPLE_RATE } from '~/ani/waapi/sampling'
 import { ani, sequence } from '~/nodes'
 import {
     BezierTimingFunction,
@@ -79,8 +80,8 @@ const BEZIER_PROGRESS_ERROR = 1e-6
 /** Default settling tolerance of `timing.spring`. */
 const SPRING_SETTLE_SNAP = 1e-3
 const SLOPE_BASELINES = [1e-6, 1e-5, 1e-4]
-/** Spacing of the compiler's samples (FPS in `keyframe_compiler.ts`). */
-const SAMPLE_SPACING = 1 / 60
+/** Spacing of the compiler's samples (C-7.1). */
+const SAMPLE_SPACING = SAMPLE_RATE
 /**
  * The curvature behind the sampled-interval bound is read from RAF on a grid
  * this many times finer than `SAMPLE_SPACING`, so a spring wiggling inside one

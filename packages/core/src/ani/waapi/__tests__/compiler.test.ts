@@ -326,7 +326,7 @@ describe('WebAni Compiler', () => {
             translateX: 0,
         })
 
-        // Should be many keyframes due to sampling (60fps)
+        // Should be many keyframes due to sampling (every 1/120 s, C-7.1)
         expect(keyframes.length).toBeGreaterThan(10)
 
         // Verify start and end
