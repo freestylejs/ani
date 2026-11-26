@@ -12,6 +12,7 @@ import {
     useAniStates,
     useFollow,
     useTimeline,
+    useWaapiFollow,
 } from '../../index'
 
 const scope = vi.hoisted(() => ({ destroyers: [] as Array<() => void> }))
@@ -143,6 +144,15 @@ describe('FSVELTE: the public surface and server rendering', () => {
         expect(follower.status).toBe('IDLE')
         expect(m.clock.size).toBe(0)
         expect(m.pending).toBe(0)
+    })
+
+    it('useWaapiFollow provides initial style without the Web Animations API', () => {
+        expect(typeof Animation).toBe('undefined')
+        expect(typeof KeyframeEffect).toBe('undefined')
+        const { style, follower } = useWaapiFollow({ translateY: 12 })
+        expect(style).toBe('transform: translateY(12px)')
+        expect(follower.status).toBe('IDLE')
+        expect(scope.destroyers).toHaveLength(1)
     })
 
     it('P8: useTimeline creates the object and registers its disposal, nothing else', () => {

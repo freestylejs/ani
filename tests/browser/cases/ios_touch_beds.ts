@@ -2324,3 +2324,118 @@ export const PointerTouchHides = () =>
             return `a real tap hides the pointer at once (opacity ${shown.toFixed(2)} → 0, before any frame) and the Dark tile is chosen`
         }
     )
+
+// A3: both engines use SYNTHETIC pointer events; desktop timing evidence,
+// not evidence of a physical display or trusted touch delivery.
+const nativeMaps = (clock: Clock): ReactNode =>
+    h(IosMapsSheet, { clock, defaultDetent: 'medium', engine: 'waapi' })
+
+async function nativeMapsFlick(s: Sheet, driver: Driver) {
+    const at = centre(rect(q(s.sheet, '[data-sheet-grabber]')))
+    await driver.drag(
+        Array.from({ length: 7 }, (_, i) => ({ x: at.x, y: at.y - 18 * i })),
+        FRAME_MS
+    )
+}
+
+async function nativeMapsLand(s: Sheet) {
+    const deadline = performance.now() + 3000
+    while (s.sheet.getAnimations().length > 0) {
+        if (performance.now() > deadline)
+            throw new Error('native sheet did not land')
+        await nextFrame()
+    }
+    await microtasks()
+    if (s.sheet.dataset.detent !== 'large')
+        throw new Error(`detent ${s.sheet.dataset.detent}`)
+    near(s.top(), rect(s.sheet.parentElement!).y + 56, 0.5, 'large detent')
+}
+
+export const MapsWaapiFlick = () =>
+    withBed('maps', nativeMaps, async (bed) => {
+        const s = await openMaps(bed)
+        const driver = syntheticTouch(s.sheet)
+        const initial = s.top()
+        let held = initial
+        const writes: MutationRecord[] = []
+        const observer = new MutationObserver((records) =>
+            writes.push(...records)
+        )
+        // Capture at window before the gesture's document-capture lift, so
+        // held writes are excluded and the whole release is observed.
+        const onLift = () => {
+            held = s.top()
+            observer.observe(s.sheet, {
+                attributes: true,
+                attributeFilter: ['style'],
+            })
+        }
+        window.addEventListener('pointerup', onLift, {
+            capture: true,
+            once: true,
+        })
+        try {
+            await nativeMapsFlick(s, driver)
+            if (!(initial - held > 50))
+                throw new Error('sheet did not follow the drag')
+            const animations = s.sheet.getAnimations()
+            if (animations.length !== 1)
+                throw new Error(
+                    `expected one native element animation, got ${animations.length}`
+                )
+            const first = s.top()
+            // The release is primed before the animation's pending play
+            // resolves. Wait for observable motion, not a particular RAF.
+            for (let i = 0; i < 10 && Math.abs(s.top() - first) <= 0.5; i++)
+                await nextFrame()
+            if (
+                !(Math.abs(s.top() - first) > 0.5) ||
+                s.sheet.getAnimations().length !== 1
+            )
+                throw new Error('native sheet did not move in flight')
+            if (writes.length !== 0)
+                throw new Error('style was written during native flight')
+            await nativeMapsLand(s)
+            writes.push(...observer.takeRecords())
+            // The only allowed inline write is the final exact landing.
+            // (`as number`: TS keeps the `=== 0` narrowing across push.)
+            if ((writes.length as number) !== 1)
+                throw new Error(
+                    `${writes.length} style writes after release; expected only the landing`
+                )
+            return `${driver.label}: flick to large, one native animation, zero inline writes in flight and one landing write`
+        } finally {
+            window.removeEventListener('pointerup', onLift, true)
+            observer.disconnect()
+        }
+    })
+
+export const MapsWaapiCatch = () =>
+    withBed('maps', nativeMaps, async (bed) => {
+        const s = await openMaps(bed)
+        const driver = syntheticTouch(s.sheet)
+        await nativeMapsFlick(s, driver)
+        for (let i = 0; i < 4; i++) await nextFrame()
+        const previous = s.top()
+        await nextFrame()
+        const before = s.top()
+        const oneFrame = Math.abs(before - previous)
+        if (s.sheet.getAnimations().length !== 1 || oneFrame < 0.5)
+            throw new Error('the native landing was not in flight')
+        const at = centre(rect(q(s.sheet, '[data-sheet-grabber]')))
+        const pressed = step(driver, 'start', [{ id: 1, ...at }])
+        const caught = s.top()
+        await pressed
+        near(caught, before, oneFrame + 0.5, 'catch within one observed frame')
+        if (s.sheet.getAnimations().length !== 0)
+            throw new Error('catch left a native animation active')
+        near(s.top(), caught, 0.5, 'held after catch')
+        await step(driver, 'move', [{ id: 1, x: at.x, y: at.y + 8 }])
+        const recognised = s.top()
+        await step(driver, 'move', [{ id: 1, x: at.x, y: at.y + 28 }])
+        near(s.top(), recognised + 20, 0.5, 'drag from catch')
+        await nextFrame()
+        near(s.top(), recognised + 20, 0.5, 'held pose stays still')
+        await step(driver, 'end', [])
+        return `${driver.label}: moving sheet caught within ${Math.abs(caught - before).toFixed(2)} px (one observed frame ${oneFrame.toFixed(2)} px); continued 1:1`
+    })

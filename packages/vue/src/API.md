@@ -243,3 +243,26 @@ const { ref, style, follower } = useFollow({ translateX: 0 });
 -   Owns the follower and disposes it with the component scope. Outside a scope, call `follower.dispose()`.
 -   `style` is `createStyleSheet(initial, resolver)`. `follower.jump(value)` writes the element synchronously.
 -   An invalid initial value throws synchronously: a non-finite number (for example `NaN`) a `RangeError`, a value of the wrong type a `TypeError`.
+
+---
+
+## `useWaapiFollow`
+
+> **A native spring follower bound to an element, disposed with the component.**
+
+```ts
+import type { ComponentPublicInstance, ComputedRef, StyleValue } from 'vue'
+
+function useWaapiFollow<G extends Record<string, number>>(
+  initial: G,
+  options?: WaapiFollowOptions & { resolver?: Resolver<Record<string, number>> }
+): {
+  ref: (element: Element | ComponentPublicInstance | null) => void
+  style: ComputedRef<StyleValue | undefined>
+  follower: WaapiFollower<G>
+}
+```
+
+Owns `waapiFollow` (core `ARCHITECTURE.md` §11) like `useFollow`: `ref` binds, `style` is the initial style, and scope disposal unbinds and disposes. Outside a scope, call `follower.dispose()`. Construction is inert; server rendering needs no Web Animations API, but binding does.
+
+Use `follower.jump(value)` to hold the element inline, then `follower.set(target, { velocity })` to release to the document timeline. A binding must resolve to `transform` and/or `opacity`. There is no `clock` or `onUpdate`.

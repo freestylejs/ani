@@ -195,3 +195,29 @@ Returns `{ action, style, state, transitionTo, machine }`.
 | `options.resolver` | `Resolver<Record<string, number>>` | (Optional) Maps values to style declarations. |
 
 Returns `{ action, style, follower }`.
+
+---
+
+## `useWaapiFollow`
+
+> **A Svelte action for a native spring follower on the document timeline.**
+
+```ts
+import type { WaapiFollower } from '@freestylejs/ani-core'
+import type { UseWaapiFollowOptions } from '@freestylejs/ani-svelte'
+import type { Action } from 'svelte/action'
+
+function useWaapiFollow<G extends Record<string, number>>(
+    initial: G,
+    options?: UseWaapiFollowOptions,
+): { action: Action<HTMLElement>; style: string | undefined; follower: WaapiFollower<G> }
+```
+
+In a Svelte component, call `useWaapiFollow({ translateY: 0 })` in setup and attach `action` and `style` to the element (`<div use:action {style} />`). Hold with `follower.jump({ translateY: y })`; release with `follower.set({ translateY: 0 }, { velocity: { translateY: vy } })`.
+
+-   The follower (`waapiFollow`, core `ARCHITECTURE.md` §11) is owned and disposed in `onDestroy`. A pending `set` settles `'disposed'`.
+-   The action binds the follower, writing the current value at once. Destroy unbinds only.
+-   `style` is the CSS declaration string of `initial`. Construction is inert, so server rendering needs no Web Animations API; binding does.
+-   Options accept the core `WaapiFollowOptions` plus an optional resolver. The binding must resolve to `transform` and/or `opacity`. There is no `clock` or `onUpdate`.
+
+Returns `{ action, style, follower }`.

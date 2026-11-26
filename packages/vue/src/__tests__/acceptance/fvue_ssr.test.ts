@@ -13,6 +13,7 @@ import {
     useAniStates,
     useFollow,
     useTimeline,
+    useWaapiFollow,
 } from '../../index'
 
 const node = () =>
@@ -146,6 +147,23 @@ describe('vue SSR', () => {
         expect(html).toContain('opacity:0.25')
         expect(m.clock.size).toBe(0)
         expect(m.pending).toBe(0)
+    })
+
+    it('useWaapiFollow renders initial style without the Web Animations API', async () => {
+        expect(typeof Animation).toBe('undefined')
+        expect(typeof KeyframeEffect).toBe('undefined')
+        const html = await render(
+            defineComponent({
+                setup() {
+                    const { ref, style, follower } = useWaapiFollow({
+                        translateX: 8,
+                    })
+                    expect(follower.status).toBe('IDLE')
+                    return () => h('div', { ref, style: style.value })
+                },
+            })
+        )
+        expect(html).toContain('transform:translateX(8px)')
     })
 
     it('A7: useAni and useTimeline render without subscribing to a clock', async () => {

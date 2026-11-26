@@ -5,7 +5,7 @@ import type {
     LayoutDriveResult,
     LayoutMotion,
 } from '@freestylejs/ani-layout'
-import { useFollow } from '@freestylejs/ani-react'
+import { useFollow, useWaapiFollow } from '@freestylejs/ani-react'
 import {
     LayoutGroup,
     useLayout,
@@ -49,6 +49,8 @@ export interface IosMapsSheetProps extends IosMotionProps {
     readonly places?: readonly MapsPlace[] | undefined
     readonly defaultDetent?: MapsDetent | undefined
     readonly onDetentChange?: ((detent: MapsDetent) => void) | undefined
+    /** Search-sheet releases on the document timeline; place and shade still use the supplied clock. */
+    readonly engine?: 'raf' | 'waapi' | undefined
 }
 
 export const MAPS_PLACES: readonly MapsPlace[] = [
@@ -235,6 +237,7 @@ ${NATIVE_SCROLLER_CSS}
 .ani-ios-sheet[data-detent="medium"]{top:var(--top-medium)}
 .ani-ios-sheet[data-detent="collapsed"]{top:var(--top-collapsed)}
 .ani-ios-sheet[data-detent="hidden"]{top:100cqh}
+.ani-ios-sheet[data-native-ready]{top:var(--top-large)}
 .ani-ios-sheet-place{z-index:3;background:#fffffff7}
 .ani-ios-sheet-head{flex:none;padding:6px 16px 10px;cursor:grab;user-select:none}
 .ani-ios-sheet-head:active{cursor:grabbing}
@@ -421,6 +424,78 @@ const DISMISS_FLICK = 400
 /** A dismissible sheet dragged this far (px) below medium is dismissed. */
 const DISMISS_REACH = 80
 
+type NativeMotion = ReturnType<typeof useWaapiFollow<{ translateY: number }>>
+
+/** Native search sheet: the one transform owner is the follower, not layout. */
+function pressNativeSheet(
+    sheet: HTMLElement,
+    live: SheetLive,
+    follower: NativeMotion['follower'],
+    held: { current: boolean },
+    resting: { current: PlaceDetent | MapsDetent },
+    active: { current: boolean }
+): SheetPress | null {
+    const stage = sheet.parentElement
+    if (!stage) return null
+    const tops = detentTops(stage.clientHeight)
+    const names = DETENT_ORDER.filter((name) => live.detents.includes(name))
+    // The scheduled state is the handoff, not the last inline or RAF sample.
+    const start = follower.value.translateY
+    follower.jump({ translateY: start })
+    live.shade?.jump(tops.large + start)
+    held.current = true
+    const land = (name: PlaceDetent | MapsDetent, velocity: number) => {
+        held.current = false
+        const current = detentTops(stage.clientHeight)
+        const offset = current[name] - current.large
+        void follower.set(
+            { translateY: offset },
+            { velocity: { translateY: velocity } }
+        )
+        // Set the native target before publishing the detent: the commit
+        // effect must not replace the velocity-seeded flight.
+        live.onDetent(name, velocity)
+        return offset
+    }
+    return {
+        offset: start,
+        detents: names.map((name) => tops[name] - tops.large),
+        hold: {
+            move(offset) {
+                follower.jump({ translateY: offset })
+                live.shade?.jump(tops.large + offset)
+            },
+            land(index, velocity) {
+                return land(names[index]!, velocity)
+            },
+            cancel() {
+                held.current = false
+                if (active.current) land(resting.current, 0)
+            },
+        },
+    }
+}
+
+type SheetProps = Omit<SheetLive, 'drive'> & {
+    detent: PlaceDetent | MapsDetent
+    label: string
+    className?: string
+    children: ReactNode
+    head: ReactNode
+    sheetRef?: ((element: HTMLElement | null) => void) | undefined
+}
+
+function NativeSheet(props: SheetProps) {
+    const native = useWaapiFollow(
+        { translateY: 0 },
+        {
+            spring: SHADE_SPRING,
+            tolerance: SHADE_TOLERANCE,
+        }
+    )
+    return <Sheet {...props} native={native} />
+}
+
 /**
  * One detented sheet over a real native scroller (G-7.5). Its top is real
  * CSS (`data-detent`), so the sheet is a position-only layout participant: a
@@ -442,14 +517,8 @@ function Sheet({
     children,
     head,
     sheetRef,
-}: Omit<SheetLive, 'drive'> & {
-    detent: PlaceDetent | MapsDetent
-    label: string
-    className?: string
-    children: ReactNode
-    head: ReactNode
-    sheetRef?: ((element: HTMLElement | null) => void) | undefined
-}) {
+    native,
+}: SheetProps & { native?: NativeMotion }) {
     const drive = useLayoutDrive()
     const element = useRef<HTMLElement | null>(null)
     const scroller = useRef<HTMLDivElement | null>(null)
@@ -462,6 +531,56 @@ function Sheet({
         [sheetRef]
     )
     const ref = useLayout<HTMLElement>({ layout: 'position', ref: merged })
+    const nativeRef = native?.ref
+    const bindNative = useCallback(
+        (node: HTMLElement | null) => {
+            merged(node)
+            nativeRef?.(node)
+        },
+        [merged, nativeRef]
+    )
+    const follower = native?.follower
+    const held = useRef(false)
+    const active = useRef(false)
+    const resting = useRef(detent)
+    resting.current = detent
+    // Before mount (including SSR), the detent is ordinary CSS. Once
+    // measured, the native sheet has a fixed large-detent base and one
+    // translateY channel in pixels. No layout participant is bound to it.
+    useCommitEffect(() => {
+        const sheet = element.current
+        const stage = sheet?.parentElement
+        if (!follower || !sheet || !stage) return
+        let height = stage.clientHeight
+        const offset = () => {
+            const tops = detentTops(height)
+            return tops[resting.current] - tops.large
+        }
+        follower.jump({ translateY: offset() })
+        sheet.setAttribute('data-native-ready', '')
+        const observer = new ResizeObserver(() => {
+            const next = stage.clientHeight
+            if (next === height) return
+            height = next
+            if (held.current) return
+            if (follower.status === 'PLAYING')
+                void follower.set({ translateY: offset() })
+            else follower.jump({ translateY: offset() })
+        })
+        observer.observe(stage)
+        return () => {
+            observer.disconnect()
+            sheet.removeAttribute('data-native-ready')
+        }
+    }, [follower])
+    useCommitEffect(() => {
+        const stage = element.current?.parentElement
+        if (!follower || !stage || held.current) return
+        const tops = detentTops(stage.clientHeight)
+        const offset = tops[detent] - tops.large
+        if (follower.target.translateY !== offset)
+            void follower.set({ translateY: offset })
+    }, [detent, follower])
     // the binding outlives renders: a press reads the latest props
     const live = useRef<SheetLive>({
         drive,
@@ -475,6 +594,7 @@ function Sheet({
     useCommitEffect(() => {
         const sheet = element.current
         if (!sheet || !scroller.current || !content.current) return
+        active.current = true
         const binding = new SheetListBinding({
             sheet,
             scroller: scroller.current,
@@ -485,12 +605,25 @@ function Sheet({
                 new DetentSheetAxis({
                     size,
                     createModel,
-                    press: () => pressSheet(sheet, live.current),
+                    press: () =>
+                        follower
+                            ? pressNativeSheet(
+                                  sheet,
+                                  live.current,
+                                  follower,
+                                  held,
+                                  resting,
+                                  active
+                              )
+                            : pressSheet(sheet, live.current),
                 }),
         })
         binding.attach()
-        return () => binding.detach()
-    }, [])
+        return () => {
+            active.current = false
+            binding.detach()
+        }
+    }, [follower])
     const step = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
         const order = detents.filter((d) => d !== 'hidden')
         const at = order.indexOf(detent as MapsDetent)
@@ -504,7 +637,7 @@ function Sheet({
     }
     return (
         <section
-            ref={ref}
+            ref={native ? bindNative : ref}
             className={`ani-ios-sheet ${className}`}
             data-detent={detent}
             aria-label={label}
@@ -580,8 +713,9 @@ function shadeOf(top: number, medium: number, large: number): number {
  * Apple Maps: a detented search sheet over the map and a place card above it
  * that can be flicked away. Detents are real CSS tops; the drive holds the
  * sheet under the finger and the release velocity enters the layout spring.
- * The map shade is a core follower with the very same spring, so the two
- * engines move in lockstep without reading the DOM.
+ * The map shade is a core follower with the very same spring, so the RAF
+ * path moves in lockstep without reading the DOM. Opt-in native search-sheet
+ * motion uses the document timeline instead; the place card and shade stay RAF.
  */
 export function IosMapsSheet({
     clock,
@@ -589,6 +723,7 @@ export function IosMapsSheet({
     places = MAPS_PLACES,
     defaultDetent = 'medium',
     onDetentChange,
+    engine = 'raf',
 }: IosMapsSheetProps) {
     const instance = useId()
     const [detent, setDetent] = useState<MapsDetent>(defaultDetent)
@@ -625,6 +760,7 @@ export function IosMapsSheet({
                     places={places}
                     shade={shade}
                     geometry={geometry}
+                    engine={engine}
                     onDetent={(next) => {
                         setDetent(next)
                         // a landing on the detent it rests at is no change
@@ -649,6 +785,7 @@ function MapsScene({
     onDetent,
     onPlace,
     onPlaceDetent,
+    engine,
 }: {
     root: { current: HTMLDivElement | null }
     detent: MapsDetent
@@ -665,6 +802,7 @@ function MapsScene({
     onDetent: (detent: MapsDetent) => void
     onPlace: (place: MapsPlace | null) => void
     onPlaceDetent: (detent: PlaceDetent) => void
+    engine: 'raf' | 'waapi'
 }) {
     const group = useLayoutGroup()
     const opener = useRef<HTMLElement | null>(null)
@@ -747,6 +885,7 @@ function MapsScene({
             placeClose.current?.focus({ preventScroll: true })
         })
     }
+    const SearchSheet = engine === 'waapi' ? NativeSheet : Sheet
     return (
         <div
             ref={root}
@@ -791,7 +930,7 @@ function MapsScene({
                 style={shade.style}
                 className="ani-ios-maps-shade"
             />
-            <Sheet
+            <SearchSheet
                 detent={detent}
                 detents={['collapsed', 'medium', 'large']}
                 onDetent={mainDetent}
@@ -885,7 +1024,7 @@ function MapsScene({
                         </li>
                     ))}
                 </ul>
-            </Sheet>
+            </SearchSheet>
             {place && (
                 <Sheet
                     key={place.id}

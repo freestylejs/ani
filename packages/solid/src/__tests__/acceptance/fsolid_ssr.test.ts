@@ -133,6 +133,19 @@ describe('FSOLID: server rendering (no window, no document)', () => {
         })
     })
 
+    it('createWaapiFollow provides initial style without the Web Animations API', () => {
+        expect(typeof Animation).toBe('undefined')
+        expect(typeof KeyframeEffect).toBe('undefined')
+        createRoot((dispose) => {
+            const { style, follower } = solid.createWaapiFollow({
+                translateX: 8,
+            })
+            expect(style()).toEqual({ transform: 'translateX(8px)' })
+            expect(follower.status).toBe('IDLE')
+            dispose()
+        })
+    })
+
     it('A3: createTimeline creates and disposes with the owner, touching no clock', () => {
         const m = makeClock()
         createRoot((dispose) => {
