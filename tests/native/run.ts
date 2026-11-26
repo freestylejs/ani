@@ -873,6 +873,15 @@ async function main(): Promise<void> {
     const results: SceneResult[] = []
     const focus = new FocusWatch()
     await focus.ready
+    // a locked screen composites none of our windows: nothing can be measured
+    if (/"frontmost":"loginwindow#/.test(focus.lines[0] ?? '')) {
+        await focus.stop()
+        console.error(
+            'ABORTED: the screen is locked (loginwindow is frontmost)'
+        )
+        process.exitCode = 1
+        return
+    }
     const sessionStartMs = Date.now()
     let failure: string | null = null
     const calibrate = (tag: string) => {
