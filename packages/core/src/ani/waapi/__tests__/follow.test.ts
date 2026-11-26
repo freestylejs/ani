@@ -794,6 +794,279 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             expect(reported).toHaveLength(2)
         })
     })
+    describe('trial 2: J-11…J-17 and the J-15 failure-path evidence', () => {
+        it('J-11: the launch state and the first-frame origin share the command instant, however long prepare takes', () => {
+            const f = waapiFollow({ translateX: 0 })
+            let slow = false
+            f.bind(fakeElement().element, {
+                resolver: {
+                    translateX: (v) => {
+                        if (slow) fake.now += 0.1 // prepare takes ~17 ms of resolver calls
+                        return { key: 'transform', value: translate(v) }
+                    },
+                },
+            })
+            void f.set({ translateX: 400 }, { velocity: { translateX: 900 } })
+            fake.frame()
+            fake.resolvePending()
+            fake.advance(100)
+            const expected = f.value.translateX
+            const command = fake.now
+            // every clock read and every resolver call now costs wall time
+            fake.readCost = 5
+            slow = true
+            void f.set({ translateX: 0 })
+            slow = false
+            fake.readCost = 0
+            expect(fake.now - command).toBeGreaterThan(10)
+            const [next] = fake.elements()
+            // launched from the state at the command instant, not after preparing
+            expect(xOf(next!.keyframes[0]!.transform)).toBeCloseTo(expected, 9)
+            // the first frame 16 ms after the command holds 16 ms, not 16 − prepare
+            fake.frame(command + 16)
+            for (const a of fake.live())
+                expect(a.currentTime).toBeCloseTo(16, 9)
+        })
+
+        it('J-12: dispose leaves an idle follower whose target is its value', async () => {
+            const f = waapiFollow({ translateX: 0 })
+            f.bind(fakeElement().element)
+            const run = f.set({ translateX: 400 })
+            fake.frame()
+            fake.resolvePending()
+            fake.advance(60)
+            f.dispose()
+            expect(f.target).toEqual(f.value)
+            expect(Object.isFrozen(f.target)).toBe(true)
+            expect(f.velocity).toEqual({ translateX: 0 })
+            expect(f.status).toBe('IDLE')
+            expect(await run).toBe('disposed')
+            const snapshot = f.value
+            f.dispose()
+            expect(f.value).toBe(snapshot)
+        })
+
+        it('J-13: a resolver that merges declarations into one odd key is rejected in jump and in a set during flight', () => {
+            const f = waapiFollow({ a: 0, b: 0 })
+            const { element, style } = fakeElement()
+            let collide = false
+            f.bind(element, {
+                resolver: {
+                    // colliding, both keys write one odd declaration whose
+                    // name is the joined footprint
+                    a: (v) =>
+                        collide
+                            ? { key: 'opacity transform', value: v }
+                            : { key: 'opacity', value: v },
+                    b: (v) =>
+                        collide
+                            ? { key: 'opacity transform', value: v }
+                            : { key: 'transform', value: translate(v) },
+                },
+            })
+            void f.set({ a: 1, b: 100 })
+            fake.frame()
+            fake.resolvePending()
+            const live = fake.live()
+            const before = { ...style }
+            collide = true
+            expectAniError(
+                () => f.jump({ a: 0.5 }),
+                TypeError,
+                'ANI_INVALID_OPTIONS'
+            )
+            expectAniError(
+                () => f.set({ b: 0 }),
+                TypeError,
+                'ANI_INVALID_OPTIONS'
+            )
+            expect(fake.live()).toEqual(live)
+            for (const a of live) expect(a.playState).toBe('running')
+            expect(style).toEqual(before)
+            expect('opacity transform' in style).toBe(false)
+        })
+
+        it('J-17: one binding per element; it can be bound again after unbind', () => {
+            const f = waapiFollow({ translateX: 0 })
+            const { element, writes } = fakeElement()
+            const unbind = f.bind(element)
+            const count = writes.length
+            expectAniError(
+                () => f.bind(element),
+                TypeError,
+                'ANI_INVALID_OPTIONS'
+            )
+            expect(writes.length).toBe(count)
+            unbind()
+            f.bind(element)
+            void f.set({ translateX: 10 })
+            expect(fake.elements()).toHaveLength(1)
+        })
+
+        it('J-15: a construction fault on a later binding or on the clock leaves the old run playing to its end', async () => {
+            const f = waapiFollow({ translateX: 0 })
+            const a = fakeElement()
+            const b = fakeElement()
+            f.bind(a.element)
+            f.bind(b.element)
+            const first = f.set({ translateX: 400 })
+            fake.frame()
+            fake.resolvePending()
+            fake.advance(40)
+            const live = fake.live()
+            const Effect = (
+                globalThis as unknown as {
+                    KeyframeEffect: new (...args: never[]) => object
+                }
+            ).KeyframeEffect
+            for (const failAt of [2, 3]) {
+                let made = 0
+                vi.stubGlobal(
+                    'KeyframeEffect',
+                    class extends Effect {
+                        constructor(...args: never[]) {
+                            if (++made === failAt)
+                                throw new Error('construction')
+                            super(...args)
+                        }
+                    }
+                )
+                expect(() => f.set({ translateX: 0 })).toThrow('construction')
+                vi.stubGlobal('KeyframeEffect', Effect)
+                expect(fake.live()).toEqual(live)
+                expect(f.target).toEqual({ translateX: 400 })
+            }
+            fake.advance(10_000)
+            await flush()
+            expect(await first).toBe('ended')
+            expect(a.style.transform).toBe(translate(400))
+            expect(b.style.transform).toBe(translate(400))
+        })
+
+        it('J-15: a landing already queued when a set replaces the run is dropped', async () => {
+            const f = waapiFollow({ translateX: 0 })
+            const { element, style } = fakeElement()
+            f.bind(element)
+            const first = f.set({ translateX: 400 })
+            fake.frame()
+            fake.resolvePending()
+            fake.advance(10_000) // the old clock's finished is resolved, not yet delivered
+            const second = f.set({ translateX: 50 })
+            await flush()
+            expect(await first).toBe('interrupted')
+            expect(f.status).toBe('PLAYING')
+            expect(f.target).toEqual({ translateX: 50 })
+            expect(style.transform).not.toBe(translate(400))
+            void second
+        })
+
+        it('J-15: a stale frame callback of a replaced run starts nothing', () => {
+            const f = waapiFollow({ translateX: 0 })
+            f.bind(fakeElement().element)
+            void f.set({ translateX: 400 })
+            const old = fake.live()
+            const [staleFrame] = fake.requested
+            void f.set({ translateX: 100 })
+            staleFrame!(fake.now + 5)
+            for (const a of old) expect(a.playState).toBe('idle')
+            for (const a of fake.live()) expect(a.playState).toBe('paused')
+        })
+
+        it('J-15: state follows wall time while the sampled timeline is stale (a busy main thread)', () => {
+            const f = waapiFollow({ translateX: 0 })
+            f.bind(fakeElement().element)
+            void f.set({ translateX: 400 })
+            fake.frame()
+            fake.resolvePending()
+            fake.advance(50)
+            const [clock] = fake.clocks()
+            fake.stall(120)
+            const path = oracle(0, 0, 400)
+            const tau = (fake.now - clock!.startTime!) / 1000
+            expect(f.value.translateX).toBeCloseTo(path.x(tau), 9)
+            // the animation's own currentTime is the stale sample, 120 ms behind
+            expect(clock!.currentTime).toBeCloseTo(tau * 1000 - 120, 9)
+        })
+
+        it('J-15: landing runs no resolver; unbind releases the writer registration', async () => {
+            const warn = vi
+                .spyOn(console, 'warn')
+                .mockImplementation(() => undefined)
+            let calls = 0
+            const f = waapiFollow({ translateX: 0 })
+            const { element } = fakeElement()
+            const unbind = f.bind(element, {
+                resolver: {
+                    translateX: (v) => {
+                        calls++
+                        return { key: 'transform', value: translate(v) }
+                    },
+                },
+            })
+            const run = f.set({ translateX: 400 })
+            fake.frame()
+            fake.resolvePending()
+            const before = calls
+            fake.advance(10_000)
+            await flush()
+            expect(await run).toBe('ended')
+            expect(calls).toBe(before)
+            unbind()
+            // another Ani writer may now own the declaration: no conflict warning
+            const other = follow({ translateX: 0 })
+            other.bind(element)
+            other.jump({ translateX: 3 })
+            expect(
+                warn.mock.calls.filter((c) =>
+                    String(c[0]).includes('ANI_DEV_CONFLICTING_WRITERS')
+                )
+            ).toEqual([])
+            other.dispose()
+        })
+
+        it('J-15: partial set and partial velocity on several moving keys', () => {
+            const f = waapiFollow({ translateX: 0, opacity: 0 })
+            f.bind(fakeElement().element)
+            void f.set({ translateX: 400, opacity: 1 })
+            fake.frame()
+            fake.resolvePending()
+            fake.advance(80)
+            const state = {
+                x: f.value.translateX,
+                o: f.value.opacity,
+                vo: f.velocity.opacity,
+            }
+            void f.set({ translateX: 0 }, { velocity: { translateX: 5 } })
+            expect(f.target).toEqual({ translateX: 0, opacity: 1 })
+            expect(f.velocity.translateX).toBe(5)
+            expect(f.velocity.opacity).toBeCloseTo(state.vo, 9)
+            const [next] = fake.elements()
+            expect(Number(next!.keyframes[0]!.opacity)).toBeCloseTo(state.o, 9)
+            expect(xOf(next!.keyframes[0]!.transform)).toBeCloseTo(state.x, 9)
+        })
+
+        it('J-15: a set within tolerance of rest has a zero horizon: the target inline at once, no run', async () => {
+            const f = waapiFollow({ translateX: 0 })
+            const { element, style } = fakeElement()
+            f.bind(element)
+            expect(await f.set({ translateX: 0.0001 })).toBe('ended')
+            expect(style.transform).toBe(translate(0.0001))
+            expect(fake.animations).toHaveLength(0)
+        })
+
+        it('J-15: invalid input throws under reduced motion too (validation first, C-11.4)', () => {
+            vi.stubGlobal('matchMedia', () => systemQuery)
+            systemQuery.matches = true
+            const f = waapiFollow({ translateX: 0 })
+            f.bind(fakeElement().element)
+            expectAniError(
+                () => f.set({ nope: 1 } as never),
+                TypeError,
+                'ANI_INVALID_CONFIG'
+            )
+            expect(f.value).toEqual({ translateX: 0 })
+        })
+    })
 })
 
 function FakeAnimationOf(fake: WaapiFake): new (

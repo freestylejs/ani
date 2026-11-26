@@ -17,10 +17,6 @@ const FIRST_FRAME_MS = 1000 / 60
 
 type Sheet = Readonly<Record<string, string | number>>
 
-function now(): number {
-    return performance.now()
-}
-
 /** A timeline time in ms, or `null` while unresolved. */
 function msOf(time: CSSNumberish | null | undefined): number | null {
     return typeof time === 'number' ? time : null
@@ -151,8 +147,8 @@ export class FollowRun {
         )
     }
 
-    /** The run's local time τ now, in seconds (C-11.5). */
-    get tau(): number {
+    /** The run's local time τ at wall instant `at` (ms, `performance.now()`), in seconds (C-11.5). */
+    tauAt(at: number): number {
         if (this.#phase !== PLAYED) return 0
         const start = msOf(this.#clock.startTime)
         if (start === null) {
@@ -160,12 +156,12 @@ export class FollowRun {
             const held = msOf(this.#clock.currentTime)
             return held === null ? 0 : held / 1000
         }
-        return Math.max(0, (now() - start) / 1000)
+        return Math.max(0, (at - start) / 1000)
     }
 
-    /** The state the native timeline is scheduled to show now (C-11.5). */
-    state(): ChannelState[] {
-        const tau = this.tau
+    /** The state the native timeline is scheduled to show at wall instant `at` (C-11.5). */
+    stateAt(at: number): ChannelState[] {
+        const tau = this.tauAt(at)
         const settled = tau >= this.#plan.sampled.horizon
         return this.#plan.channels.map((c, i) =>
             settled

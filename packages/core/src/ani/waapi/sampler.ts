@@ -57,11 +57,15 @@ export function sampleRun(channels: readonly Channel[]): SampledRun {
     const horizon = horizonOf(channels)
     const times: number[] = []
     const frames: number[][] = []
-    for (let k = 0; ; k++) {
-        const t = k * SAMPLE_RATE
-        if (t >= horizon - GRID_EPSILON) break
-        times.push(t)
-        frames.push(channels.map((c) => c.valueAt(t)))
+    if (horizon > 0) {
+        // the launch sample is kept however short the run; later grid points
+        // that coincide with the horizon are the horizon
+        for (let k = 0; ; k++) {
+            const t = k * SAMPLE_RATE
+            if (k > 0 && t >= horizon - GRID_EPSILON) break
+            times.push(t)
+            frames.push(channels.map((c) => c.valueAt(t)))
+        }
     }
     times.push(horizon)
     frames.push(channels.map((c) => c.target))

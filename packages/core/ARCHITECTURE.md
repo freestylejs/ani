@@ -370,29 +370,35 @@ binding the run proceeds on its clock alone. The end of a run writes the target 
 (**LANDED**). `status` is `PLAYING` while a run is current and `IDLE` otherwise; `target` equals `value` when idle.
 
 ### 11.3 Footprint and ownership (C-11.3)
-Each binding has one `createStyleWriter` and a footprint: the keys of the style sheet of the bound value
+A follower binds an element at most once (a second `bind` of a bound element throws `TypeError`
+`ANI_INVALID_OPTIONS` and changes nothing; it can be bound again after its unbind), so a run plays exactly one
+animation per bound element. Each binding has one `createStyleWriter` and a footprint: the keys of the style sheet of the bound value
 (`createStyleSheet(value, resolver)`, so transform keys such as `translateX` compose `transform`), a non-empty subset
 of `{ transform, opacity }`, fixed at `bind`. A resolver must be pure, must not call back into the follower, and must
-return exactly that key set for every value; `bind`, `jump`, every prepare and every inline write check it and throw
+return exactly that set of declarations (the same names, no more, no fewer) for every value; `bind`, `jump`, every prepare and every inline write check it and throw
 `TypeError` `ANI_INVALID_OPTIONS` otherwise. Ownership runs from `bind` to unbind or `dispose`, and `bind` writes the
 current value inline at once, which registers the footprint with the development check. Every inline write of the
 follower is an ownership handoff (bind, jump, landing, unbind), so it writes every declaration of the footprint
 whatever the writer wrote before: a foreign inline write made while a run flew is overwritten at landing.
-Exclusivity is Ani's promise for Ani's own writers only: in development builds a second Ani writer of the same
-declaration is reported as `ANI_DEV_CONFLICTING_WRITERS` on its inline write; an application or stylesheet write is
+Exclusivity is Ani's promise for Ani's own writers only: in development builds a second registered Ani style
+writer (any `createStyleWriter` of `follow`, a timeline or another follower) of the same declaration on the same
+element is reported once per element and declaration as `ANI_DEV_CONFLICTING_WRITERS` on its inline write, naming
+the declaration; an application or stylesheet write is
 not detected, and nothing locks the footprint in production. While a run flies its animations sit above inline
 style in the cascade, except under declarations the cascade ranks higher (an `!important` declaration, a running
 CSS transition on the same property), which the caller must not combine with a binding.
 
 ### 11.4 Prepare, then commit (C-11.4)
 A `set` validates its whole input first (C-4.6): an invalid target or velocity throws and changes nothing, whatever
-the reduced-motion preference. It then builds the new run without touching the current one: for each key
+the reduced-motion preference. It then reads `performance.now()` once, the command instant: the launch state is the
+state at that instant (C-11.5) and it is the run's first-frame origin (C-11.7), however long preparing takes. It
+then builds the new run without touching the current one: for each key
 `channel(…).launch(to, 0, spring, state)` from the state at τ now (C-11.5), the given `velocity` replacing the
 carried one per key; then the keyframes, each binding's resolved values (its keyframes and its target declarations,
 kept for the landing) and every `KeyframeEffect` and `Animation`, the run clock included. A throw anywhere in prepare
 (a resolver, the horizon, construction) changes nothing. Commit runs no user code and constructs nothing: activate
 the new animations paused at 0, cancel the old run's animations, swap the run and settle the old run's promise as
-`'interrupted'`. Only activation can throw, and only on a platform fault: the follower then cancels the new
+`'interrupted'`, in that order. Only activation can throw, and only on a platform fault: the follower then cancels the new
 animations it had activated and rethrows, and the old run keeps playing. With no delay and no `velocity` given, a
 fresh launch from the current state is exactly the trajectory `retarget` would give (C-4.3); a given velocity
 replaces the carried one as `launch` does (C-4.4).
@@ -429,8 +435,8 @@ and it says nothing about a non-linear resolver or about what a display presents
 
 ### 11.7 First frame and joining (C-11.7)
 A run's animations and clock are created paused at 0 in the command's task. In one `requestAnimationFrame`
-callback the follower computes `h = min(max(0, ts − origin), 1000/60)` ms, where `origin` is `performance.now()` at
-the command (layout's §10 rule; layout's copy is not shared). When `h` reaches the run's duration the run lands in
+callback the follower computes `h = min(max(0, ts − origin), 1000/60)` ms, where `origin` is the command instant (C-11.4;
+layout's §10 rule; layout's copy is not shared). When `h` reaches the run's duration the run lands in
 that callback (C-11.8), since `play()` from the end would rewind it to 0; otherwise each animation gets
 `currentTime = h` and then `play()`. A binding added during a run gets the run's keyframes: before the first frame it
 is started with the run; when the clock's start time is resolved it takes that `startTime` and runs at once; while
@@ -458,7 +464,8 @@ normally. A change of the preference during a run applies from the next `set`.
 ### 11.11 Unbind and dispose (C-11.11)
 Unbind writes the scheduled state (C-11.5) inline, cancels that binding's animation and releases its writer; the run
 continues for the other bindings, and with none left on its clock alone. `dispose()` does this for every binding,
-cancels the clock and resolves `'disposed'`. A resolver that throws on that inline write is reported on a microtask,
+cancels the clock and resolves `'disposed'`; the follower is then idle with `target` equal to `value`, the state it
+wrote. A resolver that throws on that inline write is reported on a microtask,
 and the animation is cancelled and the writer released all the same. `dispose()` is idempotent; `set`, `jump` or
 `bind` after it warn `ANI_DEV_DISPOSED_USE` and do nothing (`set` resolves `'disposed'`, `bind` returns a no-op).
 

@@ -13,8 +13,16 @@ const WRITABLE = new Set(['transform', 'opacity'])
 
 type Sheet = Readonly<Record<string, string | number>>
 
-function footprintOf(sheet: Sheet): string {
-    return Object.keys(sheet).sort().join(' ')
+/** Whether `sheet` declares exactly the properties of `footprint`. */
+function declaresExactly(
+    sheet: Sheet,
+    footprint: ReadonlySet<string>
+): boolean {
+    const keys = Object.keys(sheet)
+    return (
+        keys.length === footprint.size &&
+        keys.every((key) => footprint.has(key))
+    )
 }
 
 /**
@@ -28,7 +36,7 @@ export class FollowBinding {
     readonly #keys: readonly string[]
     readonly #resolver: Resolver<Record<string, number>> | undefined
     readonly #writer: StyleWriter
-    readonly #footprint: string
+    readonly #footprint: ReadonlySet<string>
 
     /**
      * Resolves the footprint from `value` and creates the writer; writes
@@ -59,7 +67,7 @@ export class FollowBinding {
                     : ''
             )
         }
-        this.#footprint = footprintOf(sheet)
+        this.#footprint = new Set(declarations)
         this.#writer = createStyleWriter(element)
     }
 
@@ -69,13 +77,12 @@ export class FollowBinding {
             value as Record<string, number>,
             this.#resolver
         ) as Sheet
-        const footprint = footprintOf(sheet)
-        if (footprint !== this.#footprint) {
+        if (!declaresExactly(sheet, this.#footprint)) {
             throw createAniError(
                 TypeError,
                 'ANI_INVALID_OPTIONS',
                 __ANI_DEV__
-                    ? `[waapiFollow] a resolver must return the same declarations for every value (ARCHITECTURE C-11.3): bound as "${this.#footprint}", received "${footprint}".`
+                    ? `[waapiFollow] a resolver must return the same declarations for every value (ARCHITECTURE C-11.3): bound as ${JSON.stringify([...this.#footprint])}, received ${JSON.stringify(Object.keys(sheet))}.`
                     : ''
             )
         }

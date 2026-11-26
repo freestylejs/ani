@@ -309,7 +309,7 @@ window.addEventListener('keydown', () => void scroll.set({ y: scroll.target.y + 
 
 > **The native counterpart of `follow`: held motion is written inline, every release plays on the browser's animation engine.**
 
-Each `set` becomes a run: one closed-form spring channel per key, one native animation per bound element sampled from it every 1/120 s, and a targetless run clock that maps wall time to the run's time (core ARCHITECTURE §11). On eligible properties the browser keeps the release moving while the main thread is busy. It is an explicit choice: there is no fallback to the frame clock.
+Each `set` becomes a run: one closed-form spring channel per key, one native animation per bound element sampled from it every 1/120 s, and a targetless run clock that maps wall time to the run's time (core ARCHITECTURE §11). On properties the browser runs on its compositor, the release can keep moving while the main thread is busy; whether a given host does is measured, not promised. It is an explicit choice: there is no fallback to the frame clock.
 
 ### Example
 
@@ -324,7 +324,7 @@ let startY = 0
 let last = { y: 0, t: 0, v: 0 }
 element.addEventListener('pointerdown', (e) => {
     grabY = e.clientY
-    startY = sheet.value.translateY // where the release is drawn now
+    startY = sheet.value.translateY // where the release is scheduled to be now
     sheet.jump({ translateY: startY }) // held: inline, the run ends
     last = { y: e.clientY, t: e.timeStamp, v: 0 }
 })
@@ -344,7 +344,7 @@ element.addEventListener('pointerup', () => {
 ### Usage & Concepts
 
 -   Keys, validation and options are `follow`'s (`spring`, `tolerance`, `reducedMotion`); there is no `clock`, no `onUpdate` and no delay. Construction touches no DOM and no Web Animations API, so it is safe in a server render; the first `bind` or `set` throws a `TypeError` (code `ANI_INVALID_OPTIONS`) without `KeyframeEffect`, `Animation`, `document.timeline` or `requestAnimationFrame`.
--   `bind(element, [{ resolver }])` fixes the element's footprint: the declarations its value resolves to, `transform` and/or `opacity` only (anything else throws `ANI_INVALID_OPTIONS`). A resolver must be pure and return the same declarations for every value. The current value is written at once. A binding added during a run joins it at the run's start time.
+-   `bind(element, [{ resolver }])` binds an element once (binding it again before its unbind throws) and fixes its footprint: the declarations its value resolves to, `transform` and/or `opacity` only (anything else throws `ANI_INVALID_OPTIONS`). A resolver must be pure and return the same declarations for every value. The current value is written at once. A binding added during a run joins it at the run's start time.
 -   `jump(partial)` merges into the current value and writes it inline in the calling task; a running release ends (`'interrupted'`). Use it for the held phase.
 -   `set(partial, [{ velocity }])` merges into the target and starts a fresh run from the current state (value and velocity; `velocity` replaces it per key). The promise resolves `'ended'` when the run lands (the target is written inline and no animation is left), `'interrupted'` or `'disposed'`. A run's horizon is its spring's exact settle time; above 10 s it throws a `RangeError` (code `ANI_INVALID_CONFIG`).
 -   `value` and `velocity` are the state the native timeline is scheduled to show now, read from Ani's own springs at the run's time (the browser's start time, or its hold while the start is pending), never from computed style. `status` is `PLAYING` from a `set` until its run lands.

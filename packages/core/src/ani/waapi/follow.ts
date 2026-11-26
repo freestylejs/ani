@@ -179,14 +179,16 @@ class WaapiFollowerImpl<G extends Record<string, number>>
 
     get value(): Readonly<G> {
         const run = this.#run
-        return run === null ? this.#rest : this.#record(run.state(), 'value')
+        return run === null
+            ? this.#rest
+            : this.#record(run.stateAt(performance.now()), 'value')
     }
 
     get velocity(): Readonly<G> {
         const run = this.#run
         return run === null
             ? this.#zeros
-            : this.#record(run.state(), 'velocity')
+            : this.#record(run.stateAt(performance.now()), 'velocity')
     }
 
     get target(): Readonly<G> {
@@ -226,8 +228,11 @@ class WaapiFollowerImpl<G extends Record<string, number>>
         }
         assertWebAnimations()
 
-        // ---- prepare (C-11.4): may throw, changes nothing
-        const state = this.#state()
+        // ---- prepare (C-11.4): may throw, changes nothing. One command
+        // instant: the launch state is read at it and the first frame
+        // advances from it (C-11.7), however long preparing takes.
+        const at = performance.now()
+        const state = this.#state(at)
         if (velocity !== null) {
             for (let i = 0; i < this.#keys.length; i++) {
                 const key = this.#keys[i]!
@@ -266,23 +271,15 @@ class WaapiFollowerImpl<G extends Record<string, number>>
             this.#place(merged)
             return Promise.resolve('ended')
         }
-        const next = new FollowRun(
-            this.#keys,
-            plan,
-            merged,
-            this.#bindings,
-            performance.now()
-        )
+        const next = new FollowRun(this.#keys, plan, merged, this.#bindings, at)
 
         // ---- commit: no user code
         next.activate()
         const previous = this.#run
+        previous?.cancel()
         this.#run = next
         this.#target = merged
-        if (previous !== null) {
-            previous.cancel()
-            previous.settle('interrupted')
-        }
+        previous?.settle('interrupted')
         next.schedule(this)
         return next.promise
     }
@@ -312,6 +309,17 @@ class WaapiFollowerImpl<G extends Record<string, number>>
             return () => undefined
         }
         assertWebAnimations()
+        for (const bound of this.#bindings) {
+            if (bound.element === target) {
+                throw createAniError(
+                    TypeError,
+                    'ANI_INVALID_OPTIONS',
+                    __ANI_DEV__
+                        ? '[waapiFollow] the element is already bound to this follower: one binding per element (ARCHITECTURE C-11.3). Unbind it first.'
+                        : ''
+                )
+            }
+        }
         const value = this.value
         const binding = new FollowBinding(
             target,
@@ -339,6 +347,7 @@ class WaapiFollowerImpl<G extends Record<string, number>>
         this.#bindings.clear()
         this.#run = null
         this.#rest = value
+        this.#target = value
         if (run !== null) {
             run.cancel()
             run.settle('disposed')
@@ -388,10 +397,10 @@ class WaapiFollowerImpl<G extends Record<string, number>>
         binding.release()
     }
 
-    /** The state at τ now, per key (C-11.5). */
-    #state(): ChannelState[] {
+    /** The state at wall instant `at`, per key (C-11.5). */
+    #state(at: number): ChannelState[] {
         const run = this.#run
-        if (run !== null) return run.state()
+        if (run !== null) return run.stateAt(at)
         return this.#keys.map((key) => ({
             value: this.#rest[key]!,
             velocity: 0,

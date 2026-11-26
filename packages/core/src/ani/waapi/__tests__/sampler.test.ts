@@ -85,6 +85,15 @@ describe('C-11.6: the run sampler', () => {
         expect(run.frames).toEqual([[5]])
     })
 
+    it('keeps the launch sample of a positive run however short (trial J-14)', () => {
+        const c = launched(0, 0, 1, { duration: 1e-11, bounce: 0 })
+        const run = sampleRun([c])
+        expect(run.horizon).toBeGreaterThan(0)
+        expect(run.horizon).toBeLessThan(1e-9)
+        expect(run.times).toEqual([0, run.horizon])
+        expect(run.frames).toEqual([[0], [1]])
+    })
+
     it(`throws RangeError ANI_INVALID_CONFIG for a horizon above ${MAX_HORIZON} s`, () => {
         let caught: unknown
         try {
@@ -104,6 +113,7 @@ describe('C-1.1 / C-1.3: the native follower never reaches the frame-clock backe
             'follow_run.ts',
             'follow_binding.ts',
             'sampler.ts',
+            '../core/follow_input.ts',
         ]) {
             const source = readFileSync(
                 new URL(`../${file}`, import.meta.url),
@@ -111,6 +121,11 @@ describe('C-1.1 / C-1.3: the native follower never reaches the frame-clock backe
             )
             expect(source).not.toMatch(/from '~\/ani\/raf|from '\.\.\/raf/)
             expect(source).not.toMatch(/\.subscribe\(/)
+            // the only loop import is the reduced-motion preference
+            for (const m of source.matchAll(
+                /import \{([^}]*)\} from '~\/loop'/g
+            ))
+                expect(m[1]!.trim()).toBe('defaultClock')
         }
     })
 })

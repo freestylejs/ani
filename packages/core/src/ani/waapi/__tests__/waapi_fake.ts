@@ -5,8 +5,11 @@ import { vi } from 'vitest'
  * Animations Level 1): an idle animation paused gets a hold time of 0;
  * `play()` from a hold is pending (`startTime` null, `currentTime` the hold)
  * until the test resolves it at a timeline time; setting `startTime` runs the
- * animation at once; `cancel()` rejects `finished`. Time is the test's
- * `now` (ms), shared by `performance.now()`, rAF timestamps and the timeline.
+ * animation at once; `cancel()` rejects `finished` and a pending `ready`;
+ * `ready` is resolved except while a play is pending. Wall time is the test's
+ * `now` (ms, `performance.now()` and rAF timestamps); a running animation's
+ * `currentTime` reads the sampled `timeline` time, which `stall()` leaves
+ * behind wall time, as a busy main thread does.
  */
 export interface FakeEffect {
     readonly target: unknown
@@ -18,6 +21,12 @@ interface Deferred {
     promise: Promise<unknown>
     resolve(): void
     reject(reason: unknown): void
+}
+
+function settled(): Deferred {
+    const d = deferred()
+    d.resolve()
+    return d
 }
 
 function deferred(): Deferred {
@@ -43,7 +52,7 @@ export class FakeAnimation {
     failPause = false
     #start: number | null = null
     #hold: number | null = null
-    #ready = deferred()
+    #ready = settled()
     #finished = deferred()
 
     constructor(effect: FakeEffect, timeline: unknown) {
@@ -80,14 +89,17 @@ export class FakeAnimation {
 
     get currentTime(): number | null {
         if (this.#start !== null) {
-            return Math.min(this.duration, FakeAnimation.env.now - this.#start)
+            return Math.min(
+                this.duration,
+                FakeAnimation.env.timeline - this.#start
+            )
         }
         return this.#hold
     }
 
     set currentTime(value: number | null) {
         if (this.#start !== null && value !== null) {
-            this.#start = FakeAnimation.env.now - value
+            this.#start = FakeAnimation.env.timeline - value
         } else {
             this.#hold = value
         }
@@ -111,6 +123,7 @@ export class FakeAnimation {
         if (this.duration > 0 && this.#hold >= this.duration) this.#hold = 0
         if (this.duration === 0) this.#hold = 0
         this.#start = null
+        if (!this.pending) this.#ready = deferred()
         this.pending = true
         this.playState = 'running'
     }
@@ -118,6 +131,11 @@ export class FakeAnimation {
     cancel(): void {
         this.cancelled++
         if (this.playState === 'idle') return
+        if (this.pending) {
+            const ready = this.#ready
+            this.#ready = settled()
+            ready.reject(new Error('AbortError'))
+        }
         this.playState = 'idle'
         this.#start = null
         this.#hold = null
@@ -136,7 +154,7 @@ export class FakeAnimation {
     /** Finishes the animation if its time reached its duration. */
     tick(): void {
         if (this.playState !== 'running' || this.#start === null) return
-        if (FakeAnimation.env.now - this.#start >= this.duration) {
+        if (FakeAnimation.env.timeline - this.#start >= this.duration) {
             this.playState = 'finished'
             this.#finished.resolve()
         }
@@ -148,8 +166,15 @@ export class FakeAnimation {
 }
 
 export class WaapiFake {
+    /** Wall time, ms: `performance.now()` and rAF timestamps. */
     now = 1000
+    /** The sampled timeline time, ms: wall time except during a `stall()`. */
+    timeline = 1000
     readonly animations: FakeAnimation[] = []
+    /** Wall time each `performance.now()` read costs, ms (0: reads are free). */
+    readCost = 0
+    /** Every frame callback ever requested, cancelled ones included. */
+    readonly requested: FrameRequestCallback[] = []
     readonly #frames = new Map<number, FrameRequestCallback>()
     #nextFrame = 1
 
@@ -177,12 +202,17 @@ export class WaapiFake {
         vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
             const id = this.#nextFrame++
             this.#frames.set(id, cb)
+            this.requested.push(cb)
             return id
         })
         vi.stubGlobal('cancelAnimationFrame', (id: number) => {
             this.#frames.delete(id)
         })
-        vi.spyOn(performance, 'now').mockImplementation(() => this.now)
+        vi.spyOn(performance, 'now').mockImplementation(() => {
+            const time = this.now
+            this.now += this.readCost
+            return time
+        })
     }
 
     get pendingFrames(): number {
@@ -201,10 +231,16 @@ export class WaapiFake {
         for (const animation of this.animations) animation.resolve(at)
     }
 
-    /** Advances time; finishes every animation whose time is up. */
+    /** Advances wall and timeline time; finishes every animation whose time is up. */
     advance(ms: number): void {
         this.now += ms
+        this.timeline = this.now
         for (const animation of this.animations) animation.tick()
+    }
+
+    /** Advances wall time only: a busy main thread whose timeline sample is stale. */
+    stall(ms: number): void {
+        this.now += ms
     }
 
     live(): FakeAnimation[] {
