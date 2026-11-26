@@ -58,6 +58,7 @@ const MODULES = [
     'regressions',
     'waapi',
     'waapi_follow',
+    'final_gate',
     'ios_beds',
     'ios_touch_beds',
     'fp_corpus',
