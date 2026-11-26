@@ -267,12 +267,10 @@ export function validateMotion(value: unknown, label = 'motion'): void {
 
 /**
  * The merged motion of validated layers (§5.1): a spring needs a duration
- * > 0 once every layer is applied, and the `'waapi'` engine realizes timing
- * curves only.
+ * > 0 once every layer is applied. Both engines accept either motion kind.
  */
 export function validateMotionLayers(
-    layers: readonly (LayoutMotion | undefined)[],
-    engine?: 'raf' | 'waapi'
+    layers: readonly (LayoutMotion | undefined)[]
 ): void {
     const merged = mergeMotion(layers)
     if (merged.type === 'spring' && merged.duration === 0) {
@@ -280,14 +278,6 @@ export function validateMotionLayers(
             'range',
             DEV
                 ? 'a spring motion needs a duration > 0 seconds; a timing motion jumps with duration 0.'
-                : ''
-        )
-    }
-    if (engine === 'waapi' && merged.type === 'spring') {
-        throw invalidOptions(
-            'type',
-            DEV
-                ? "the 'waapi' engine realizes timing curves only; a spring motion needs the 'raf' engine."
                 : ''
         )
     }

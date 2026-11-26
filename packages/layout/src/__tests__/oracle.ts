@@ -239,7 +239,7 @@ export function settleOracle(
         const A = x0
         const B = (v0 + a * x0) / wd
         const C = v0
-        const S = B * wd - a * A
+        const S = -A * wd - a * B
         const C2 = S * wd - a * C
         const S2 = -C * wd - a * S
         const rd = Math.hypot(A, B)

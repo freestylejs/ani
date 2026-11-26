@@ -397,40 +397,59 @@ function code(fn: () => unknown): string | null {
     }
 }
 
-/** Merge, validation, WAAPI rejection and the settle cap at the scope, before any state change. */
+/** Merge, validation, WAAPI spring acceptance and the settle cap at the scope. */
 export async function L_SPRING_3(): Promise<string> {
     const lines: string[] = []
-    // the WAAPI engine rejects springs, on the group and on a participant
-    expectEqual(
-        code(() =>
-            createLayoutGroup({ engine: 'waapi', motion: { type: 'spring' } })
-        ),
-        'ANI_INVALID_OPTIONS',
-        'waapi group spring'
-    )
-    {
-        const group = createLayoutGroup({ engine: 'waapi' })
+    // A flat WAAPI position participant accepts either group or own spring.
+    for (const inherited of [true, false]) {
+        const motion = { type: 'spring', duration: 0.4, bounce: 0.2 } as const
+        const group = createLayoutGroup({
+            engine: 'waapi',
+            ...(inherited ? { motion } : {}),
+        })
         const el = node(
             document.body,
             'left: 0; top: 0; width: 10px; height: 10px;'
         )
-        expectEqual(
-            code(() =>
-                group.add(el, {
-                    layout: 'position',
-                    motion: { type: 'spring' },
-                })
-            ),
-            'ANI_INVALID_OPTIONS',
-            'waapi participant spring'
-        )
-        expectEqual(group.stats.tracks, 0, 'nothing registered')
-        // the add was refused: a later add of the same element is a first add
-        const remove = group.add(el, { layout: 'position' })
-        remove()
-        group.dispose()
-        el.remove()
-        lines.push('waapi rejects springs')
+        try {
+            group.add(el, {
+                layout: 'position',
+                ...(inherited ? {} : { motion }),
+            })
+            group.capture()
+            el.style.left = '120px'
+            const done = group.flush()
+            expectEqual(group.stats.tracks, 1, 'spring track registered')
+            const animations = el.getAnimations()
+            expectEqual(animations.length, 1, 'one native spring')
+            const animation = animations[0]!
+            animation.pause()
+            animation.currentTime = 160
+            const want = springBox(
+                { x: 0, y: 0, w: 10, h: 10 },
+                { x: 120, y: 0, w: 10, h: 10 },
+                null,
+                motion.duration,
+                motion.bounce,
+                0.16
+            ).box
+            expectAt(el, want, 'WAAPI spring from rest')
+            animation.finish()
+            expectEqual((await done).status, 'ended', 'spring completed')
+            expectEqual(
+                el.getAnimations().length,
+                0,
+                'animation cancelled at settle'
+            )
+            lines.push(
+                inherited
+                    ? 'waapi group spring accepted'
+                    : 'waapi participant spring accepted'
+            )
+        } finally {
+            group.dispose()
+            el.remove()
+        }
     }
     // the merged spring needs duration > 0: the group's spring and a child's 0
     {

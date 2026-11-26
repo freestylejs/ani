@@ -1,5 +1,5 @@
 import { knownTransformAnchoring } from '../../../feature'
-import { play } from '../../../realize/waapi'
+import { play, type WaapiTrack } from '../../../realize/waapi'
 import {
     drawnBoxes,
     type SolveNode,
@@ -40,6 +40,22 @@ function now(): number {
 
 /* ───────────────────────── WAAPI (§10) ───────────────────────── */
 
+/** A native track starts from rest; spring position follows physical time. */
+function nativeMotion(law: TrackLaw): Pick<WaapiTrack, 'duration' | 'curve'> {
+    if (law.kind === 'timing')
+        return { duration: law.duration, curve: law.curve }
+    const { spring, settle } = law
+    return {
+        duration: settle,
+        curve: {
+            value: (tau) => (tau >= 1 ? 1 : 1 - spring.at(tau * settle, 1, 0)),
+            slope: (tau) =>
+                tau >= 1 ? 0 : -settle * spring.velocity(tau * settle, 1, 0),
+            slope0: 0,
+        },
+    }
+}
+
 /**
  * One animation per track that does not have one: from the track's start
  * pose to the authored translate, keeping the running ones.
@@ -68,8 +84,6 @@ function playTracks(
             settled = true
             continue
         }
-        // the WAAPI engine rejects springs at validation (§10)
-        const law = track.law as Extract<TrackLaw, { kind: 'timing' }>
         const start = drawnBoxes(
             frame.solveNodes([{ ...node, parent: -1 }])
         )[0]!
@@ -80,9 +94,8 @@ function playTracks(
             {
                 from: [start.x - a.x + au.tx, start.y - a.y + au.ty],
                 to: [au.tx, au.ty],
-                duration: law.duration,
+                ...nativeMotion(track.law),
                 delay: track.delay,
-                curve: law.curve,
                 // §11.4 S2: where a transform moves the scroll anchor
                 noAnchor:
                     knownTransformAnchoring(p.element.ownerDocument) === true,

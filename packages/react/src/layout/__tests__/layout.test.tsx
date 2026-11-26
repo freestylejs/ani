@@ -972,23 +972,40 @@ describe('react layout adapter', () => {
                 expect(recorder.fakes).toHaveLength(0)
             }
 
-            // WAAPI engine with group-level spring is rejected at the group, even if child switches to timing
+            // Flat WAAPI position participants accept inherited and own springs,
+            // including a kind switch back to timing in the same group.
             recorder.fakes.length = 0
-            expect(
-                await codeOf(
-                    <LayoutGroup
-                        engine="waapi"
-                        motion={{ type: 'spring', duration: 0.4 }}
-                    >
-                        <Item
-                            id="a"
-                            layout="position"
-                            motion={{ type: 'timing', duration: 0.2 }}
-                        />
-                    </LayoutGroup>
-                )
-            ).toBe('ANI_INVALID_OPTIONS')
-            expect(recorder.fakes).toHaveLength(0)
+            const waapiView = await mount(
+                <LayoutGroup
+                    engine="waapi"
+                    motion={{ type: 'spring', duration: 0.4 }}
+                >
+                    <Item id="a" layout="position" />
+                    <Item
+                        id="b"
+                        layout="position"
+                        motion={{ type: 'spring', bounce: 0.3 }}
+                    />
+                    <Item
+                        id="c"
+                        layout="position"
+                        motion={{ type: 'timing', duration: 0.2 }}
+                    />
+                </LayoutGroup>
+            )
+            try {
+                const [fake] = live()
+                expect(fake!.members.size).toBe(3)
+                expect(
+                    [...fake!.members.values()].map((options) => options.motion)
+                ).toEqual([
+                    { type: 'spring', duration: 0.4 },
+                    { type: 'spring', duration: 0.4, bounce: 0.3 },
+                    { type: 'timing', duration: 0.2 },
+                ])
+            } finally {
+                await waapiView.unmount()
+            }
 
             // Nested LayoutGroup with its own invalid layer (and merged spring duration 0) masked by a later kind switch
             for (const inner of [

@@ -150,7 +150,7 @@ export function Row({ label }: { label: string }) {
 }
 ```
 
-The optional WAAPI engine is intentionally narrower, not an alternative native profile: it accepts flat `layout: 'position'` moves only, rejects physical spring motion and shared/nested layout features, and carries no analytic velocity across a retarget. Use it when compositor progress during a blocked main thread matters more than the RAF engine's full geometry contract.
+The optional WAAPI engine is intentionally narrower, not an alternative native profile: it accepts flat `layout: 'position'` moves only and rejects shared/nested layout features. It accepts the physical spring: the native translate runs from rest for the spring's physical settle time, so it carries no analytic velocity across a retarget. Use it when compositor progress during a blocked main thread matters more than the RAF engine's full geometry contract.
 
 ### Shared elements
 

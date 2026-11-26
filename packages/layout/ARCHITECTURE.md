@@ -127,7 +127,7 @@ is blocked) is not promised for layout; it exists only as the optional WAAPI eng
 | Geometry | 2D translate and scale poses; author translate and scale on participants; translate-only non-participant ancestors | Box-changing rotation, skew, 3D, CSS `zoom` on or between participants → `'unsupported'` | — |
 | Reuse | Keyed React lists; vanilla remove + add | `layoutKey` change → fresh baseline (§4.7) | Recycling a node without remove + add or `layoutKey` |
 | Capture timing | A capture read in the flush's rendering interval | An aged or missing capture → `'stale'` (§4.4) | A capture from a third-party rendering callback (§4.1) |
-| Engine option | `'raf'` (everything) | — | `'waapi'` with springs, drives, nesting, `layoutAnchor`, `layoutId`, radius (rejected at validation) |
+| Engine option | `'raf'` (everything) | `'waapi'` flat position tracks, timing or spring from rest | `'waapi'` with drives, nesting, `layoutAnchor`, `layoutId`, `radius: true` (rejected at validation) |
 
 ### 2.5 P8 revisions (2026-11-19, program authority `strategy_v1.md` §3.3–§3.5)
 
@@ -1787,25 +1787,37 @@ interface PresenceOptions {
 An explicit group option, for flat moves that must stay smooth while the main thread is blocked.
 Same plan, realized with `Element.animate()` (`realize/waapi.ts`):
 
-- **Shape.** Top-level `layout: 'position'` participants only, with a timing motion, without
-  `layoutAnchor`, `layoutId` or `radius: true`; an effective spring motion (on `add`/`set`, or the
-  group's own `motion`), a nested participant, or `take` throws `ANI_INVALID_OPTIONS`, never
-  degrades; the one exception is `take` under the runtime kill switch, which returns a handle that
-  is already `invalidated` before the engine is checked (§5.10). A nesting that appears later in
-  the DOM snaps `'unsupported'`. There is no velocity
-  term: a retarget starts from the presented box at rest.
+- **Shape.** Top-level `layout: 'position'` participants only, with a timing or spring motion,
+  without `layoutAnchor`, `layoutId` or `radius: true`; other shapes, a nested participant, or
+  `take` throw `ANI_INVALID_OPTIONS`, never degrade; the one exception is `take` under the runtime
+  kill switch, which returns a handle that is already `invalidated` before the engine is checked
+  (§5.10). A nesting that appears later in the DOM snaps `'unsupported'`. A spring is accepted
+  as the group's own motion or on `add`/`set`. The visible limit is unchanged: a retarget starts
+  from the presented box at rest, dropping incoming velocity.
 - **Realization.** Each track is one `translate` animation from its start pose to the authored
-  translate, with the track's curve sampled into a CSS `linear()` easing (stops chosen so a move is
-  drawn within 0.05 px), its delay and `fill: 'backwards'`. Without CSS `linear()` support the
+  translate, with the track's curve sampled into a CSS `linear()` easing, its delay and
+  `fill: 'backwards'`. Without CSS `linear()` support the
   element snaps `'unsupported'`. The animation is created in the flush and held at τ = 0. In the
   next animation frame (timestamp `ts`) it is started at `currentTime = min(max(0, ts − t₀),
   1000/60)` ms and played, where `t₀` is `performance.now()` read when the flush plays its tracks
   (`playTracks`, late in the flush). This is the §4.5 first-update rule on the document timeline,
   which has no measured ordinary frame, so the bound is one 60 Hz frame. Its first painted frame
   shows the time since `t₀`; a frame stamped at or before `t₀` (its vsync fell while the flush was
-  still running) starts at exactly 0. A block after the flush costs at most one frame of progress
-  in every browser (a pending `play()` would count the block as elapsed time in Gecko and WebKit). It writes no inline style; settle,
-  `finish`, `dispose`, removal, the kill switch, an abort and reduced motion cancel the animation.
+  still running) starts at exactly 0. A block after the flush but before the first-frame callback
+  costs at most one frame of progress (a pending `play()` would count the block as elapsed time in
+  Gecko and WebKit). A block after that callback can count as elapsed time in WebKit. It writes no
+  inline style; settle, `finish`, `dispose`, removal, the kill switch, an abort and reduced motion
+  cancel the animation.
+- **Physical spring.** A native spring's duration is `law.settle`, the physical settle time, never
+  `law.duration` (perceptual duration). Its curve is the unit-step progress
+  `p(τ) = 1 − S(τ·settle; 1, 0)` with `S = law.spring.at` (core C-3.2), and the last stop is
+  exactly 1. For a from-rest track each RAF position channel is `B + (A − B)·p` until settle;
+  both engines follow the same physical path. The perceptual timeline (`lawProgress`) is never
+  used for position. Crossfade, radius blending and their presence release holds stay excluded
+  by the shape rules; the run report completes at physical settle (§5.3).
+- **Sampling accuracy.** The 0.05 px error is a target estimated on the 1,024-interval probe grid
+  and capped at 1,000 subdivisions (1,001 stop values including both ends); long travel can bind
+  the cap, so it is not a strict bound.
 - **Measurement.** B is measured by the capture exactly as with `'raf'` (the rect includes the
   animation's current value). A track's elapsed time is its animation's `currentTime`.
 - **Time.** The animations run on the document timeline, not on the Ani clock: they do not follow
@@ -1814,8 +1826,11 @@ Same plan, realized with `Element.animate()` (`realize/waapi.ts`):
   the frames the main thread missed.
 - **Gates.** (1) RAF-vs-WAAPI differential ≤ 0.5 px per frame (`waapi:W1`); (2) the first painted
   frame after a 120 ms block ≤ 6 % (`waapi:W3`); (3) the first frame starts at the time since the
-  flush, at most one frame (`waapi:W_ORIGIN`); (4) a Chromium trace shows compositor frames drawing
-  during a 120 ms block, where the RAF engine draws none (`pnpm test:waapi-trace`).
+  flush, at most one frame (`waapi:W_ORIGIN`); all three cover timing and physical springs from
+  rest. (4) Physical spring solver trajectory against an independent closed form and paused-seek
+  native readback ≤ 0.5 px, including a from-rest retarget (`waapi:W_SPRING`). (5) A Chromium trace
+  shows compositor frames drawing during a 120 ms block, where the RAF engine draws none
+  (`pnpm test:waapi-trace`).
 
 ## 11. Acceptance
 
@@ -1875,7 +1890,7 @@ once, failing-first, when the row lands.
 | L-HAND-2 handoff while the source scroller is active (the document; a scroller inside an open root holding no participant, around a slot; a scroller in an outer root around the root holding the participant), with and without a presence on the new lead; a reparent into a viewport-fixed sheet while the document scrolls; after `scrollend` | Presence enter (or A without a presence) and diagnostic (from P3); then a normal flight |
 | L-SPRING-1 channels, b ∈ {−0.8, −0.3, 0, 0.2, 0.4, 0.9}, 60/120 Hz | `c(0) = B`, `c′(0) = v`, settle within ε, against the oracle |
 | L-SPRING-2 crossfade, radius and presence release on a spring lead | Coverage 1; fade, blend and release end at `t = D` |
-| L-SPRING-3 merge, validation, WAAPI rejection, settle cap | Union semantics; throws before any state change |
+| L-SPRING-3 merge, validation, WAAPI spring acceptance, settle cap | Union semantics; invalid motion throws before any state change; flat WAAPI position springs accepted at group and participant level |
 | L-SPRING-4 reduced motion `{ maxDuration }` | Grid search property over the domain; never exceeds `maxDuration` |
 | L-DRIVE-1 take, move, reorder, release; snap-back; cancel | Pointer offset constant under reorder (≤ 0.5 px); `c′(0) = v` exactly; the first release update advances by the time since its origin (the painted frame's `dt`); the release of a hold that is not painted (taken at rest, released before any frame drew it) advances by `startDelta` from the release instant; a hold taken from a node presented moving is painted at its take (§4.5) |
 | L-DRIVE-RELEASE-STEP a velocity-matched release (`v = (A − B)/D`, linear timing) at 60 and 120 Hz | The first frame after the release advances `v·dt` (± 0.1 px; `k = 0` makes the path linear, so `v·dt` is exact); a first update of 0 fails it |

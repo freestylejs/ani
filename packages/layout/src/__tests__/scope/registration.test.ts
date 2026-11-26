@@ -356,12 +356,25 @@ describe('Registration', () => {
         expect(() => f.registration[method](el, {})).toThrow(
             /the 'waapi' engine animates layout: 'position' participants only/
         )
-        expect(f.log).toEqual([
-            'groupMotion',
-            ['assertDocument', el],
-            'waapi',
-            'groupMotion',
-        ])
+        expect(f.log).toEqual(['groupMotion', ['assertDocument', el], 'waapi'])
+    })
+
+    it('accepts inherited and participant spring motions on flat WAAPI add and set', () => {
+        const f = fixture()
+        f.state.waapi = true
+        f.state.motion = { type: 'spring', duration: 0.4 }
+        const el = document.createElement('div')
+        f.registration.add(el, { layout: 'position' })
+        expect(f.registered.get(el)?.options).toEqual({ layout: 'position' })
+        f.registration.set(el, {
+            layout: 'position',
+            motion: { type: 'spring', bounce: 0.3 },
+        })
+        expect(f.registered.get(el)?.options.motion).toEqual({
+            type: 'spring',
+            bounce: 0.3,
+        })
+        expect(f.registered.get(el)?.changed).toBe(true)
     })
 
     it.each([
@@ -393,7 +406,6 @@ describe('Registration', () => {
             'groupMotion',
             ['assertDocument', next],
             'waapi',
-            'groupMotion',
             ['rootsWith', next],
             'keys',
         ]

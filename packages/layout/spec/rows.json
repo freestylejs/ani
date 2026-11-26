@@ -5286,7 +5286,7 @@
     {
         "id": "§10-02",
         "section": "10",
-        "quote": "**Shape.** Top-level `layout: 'position'` participants only, with a timing motion, without `layoutAnchor`,",
+        "quote": "**Shape.** Top-level `layout: 'position'` participants only, with a timing or spring motion, without `layoutAnchor`",
         "rows": [
             {
                 "vitest": "packages/layout/src/__tests__/drive.test.ts",
@@ -5302,6 +5302,20 @@
             },
             {
                 "browser": "layout_spring:L_SPRING_3"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/registration.test.ts",
+                "name": "accepts inherited and participant spring motions on flat WAAPI add and set"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/flush_plan_input.test.ts",
+                "name": "drops the incoming velocity of a moving WAAPI position spring before planning"
+            },
+            {
+                "browser": "waapi:W4"
+            },
+            {
+                "browser": "waapi:W_SPRING"
             }
         ],
         "fit": "direct"
@@ -5340,6 +5354,41 @@
     {
         "id": "§10-04",
         "section": "10",
+        "quote": "**Physical spring.** A native spring's duration is `law.settle`, the physical settle time, never `law.duration` (perceptual duration).",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/scope/flush_native.test.ts",
+                "name": "passes physical spring progress and settle duration to native play"
+            },
+            {
+                "browser": "waapi:W_SPRING"
+            },
+            {
+                "browser": "waapi:W4"
+            }
+        ],
+        "fit": "direct",
+        "oracle": "Independent springOracle and the from-rest numerical waapiSpringSettle fixture oracle; unit-step progress, derivative, exact last stop, delay and physical report end."
+    },
+    {
+        "id": "§10-05",
+        "section": "10",
+        "quote": "**Sampling accuracy.** The 0.05 px error is a target estimated on the 1,024-interval probe grid and capped at 1,000 subdivisions",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/waapi.test.ts",
+                "name": "estimates curvature on the 1024-interval grid and caps subdivisions at 1000, not a strict error bound"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/waapi.test.ts",
+                "name": "a 600 px move is drawn within 0.05 px"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
+        "id": "§10-06",
+        "section": "10",
         "quote": "**Measurement.** B is measured by the capture exactly as with `'raf'` (the rect includes the animation's",
         "rows": [
             {
@@ -5353,7 +5402,7 @@
         "note": "browser-only"
     },
     {
-        "id": "§10-05",
+        "id": "§10-07",
         "section": "10",
         "quote": "**Time.** The animations run on the document timeline, not on the Ani clock: they do not follow its time",
         "rows": [
@@ -5368,7 +5417,7 @@
         "note": "browser-only"
     },
     {
-        "id": "§10-06",
+        "id": "§10-08",
         "section": "10",
         "quote": "**Gates.** (1) RAF-vs-WAAPI differential ≤ 0.5 px per frame (`waapi:W1`); (2) the first painted frame after a",
         "rows": [
@@ -5380,9 +5429,12 @@
             },
             {
                 "browser": "waapi:W_ORIGIN"
+            },
+            {
+                "browser": "waapi:W_SPRING"
             }
         ],
         "fit": "direct",
-        "note": "gate (4) is pnpm test:waapi-trace (tests/browser/waapi_trace.ts), not a case module"
+        "note": "gate (5) is pnpm test:waapi-trace (tests/browser/waapi_trace.ts), not a case module"
     }
 ]

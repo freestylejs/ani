@@ -15,7 +15,7 @@ import type { Curve } from '../motion'
  */
 const FIRST_FRAME_MS = 1000 / 60
 
-/** Largest drawn error of the sampled easing, px. */
+/** Target drawn error of the sampled easing, px (not a strict bound). */
 const EASING_TOLERANCE = 0.05
 const PROBES = 1024
 const MAX_STOPS = 1000
@@ -46,9 +46,10 @@ function format(n: number): string {
 }
 
 /**
- * The curve as a CSS `linear()` easing, sampled evenly so that a move of
- * `distance` px is drawn within `EASING_TOLERANCE` (the chord error of a
- * piecewise-linear curve is `|e″|·h²/8`).
+ * The curve as a CSS `linear()` easing, sampled evenly targeting
+ * `EASING_TOLERANCE` for a move of `distance` px (the chord error is
+ * `|e″|·h²/8`). Curvature is estimated from PROBES intervals; MAX_STOPS
+ * caps the subdivisions, so long travel can exceed the target.
  */
 export function linearEasing(curve: Curve, distance: number): string {
     let bend = 0

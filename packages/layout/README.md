@@ -138,9 +138,12 @@ Each move becomes one `Element.animate()` on `translate`. It never falls back si
 | Requirement | If it is not met |
 | :--- | :--- |
 | Every participant sets `layout: 'position'` | `add` / `set` throws `ANI_INVALID_OPTIONS` |
-| No `layoutAnchor`, `layoutId`, `radius: true` or effective spring motion | `add` / `set` throws `ANI_INVALID_OPTIONS` |
+| No `layoutAnchor`, `layoutId` or `radius: true` | `add` / `set` throws `ANI_INVALID_OPTIONS` |
 | No participant inside another | `add` / `set` throws; a nesting that appears later in the DOM snaps as `'unsupported'` |
 | CSS `linear()` easing is supported | The element snaps as `'unsupported'` |
+
+A timing curve runs for its `duration`; a physical spring (`{ type: 'spring', duration, bounce }`)
+runs from rest for its physical settle time, its position on the spring at each instant.
 
 Differences from `'raf'`: a retarget starts from the drawn box at rest (no velocity); the
 animations run on the document timeline, so the Ani clock's time scale does not apply (reduced

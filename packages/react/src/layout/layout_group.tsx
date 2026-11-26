@@ -79,7 +79,7 @@ export function LayoutGroup(props: LayoutGroupProps): ReactNode {
     const engine = parent ? parent.engine : props.engine
     const presenceClock = parent ? parent.presenceClock : props.clock
     validateMotion(props.motion)
-    validateMotionLayers([parent?.motion, props.motion], engine)
+    validateMotionLayers([parent?.motion, props.motion])
     const onSnap = useRef(props.onSnap)
     onSnap.current = props.onSnap
     const owned = useRef<Owned | null>(null)

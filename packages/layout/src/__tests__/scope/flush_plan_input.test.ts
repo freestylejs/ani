@@ -603,6 +603,23 @@ describe('PlanInput', () => {
         expect(read()).toMatchObject({ skip: false, velocity: null })
     })
 
+    it('drops the incoming velocity of a moving WAAPI position spring before planning', () => {
+        const f = fixture()
+        const p = f.p
+        p.options = { layout: 'position' }
+        p.drive = drive()
+        f.view.velocity.set(p, box(400, -200, 0, 0))
+        const raf = f.input.nodes(f.verdict)[0]!
+        expect(raf.motion.kind).toBe('spring')
+        expect(raf.moving).toBe(true)
+        expect(raf.velocity).toEqual(box(400, -200, 0, 0))
+        f.config.waapi = true
+        const native = f.input.nodes(f.verdict)[0]!
+        expect(native.motion.kind).toBe('spring')
+        expect(native.moving).toBe(true)
+        expect(native.velocity).toBeNull()
+    })
+
     it('uses Object.is for dependencies and requires a previous dependency', () => {
         const f = fixture()
         f.roots.sharedCount = 1

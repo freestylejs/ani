@@ -75,15 +75,12 @@ describe('scope/options validateGroupOptions', () => {
             TypeError,
             'motion must be an object, received 1.'
         )
-        expectInvalid(
-            () =>
-                validateGroupOptions({
-                    engine: 'waapi',
-                    motion: { type: 'spring' },
-                }),
-            TypeError,
-            "the 'waapi' engine realizes timing curves only; a spring motion needs the 'raf' engine."
-        )
+        expect(
+            validateGroupOptions({
+                engine: 'waapi',
+                motion: { type: 'spring' },
+            })
+        ).toBeUndefined()
         expectInvalid(
             () => validateGroupOptions({ reducedMotion: 'skip' }),
             TypeError,
@@ -129,33 +126,47 @@ describe('scope/options validateGroupOptions', () => {
 })
 
 describe('scope/options validateWaapiOptions', () => {
-    it('accepts a position participant with a timing motion', () => {
+    it('accepts a position participant with a timing or spring motion', () => {
         expect(
-            validateWaapiOptions(
-                { layout: 'position', motion: { duration: 0.2 } },
-                undefined
-            )
+            validateWaapiOptions({
+                layout: 'position',
+                motion: { duration: 0.2 },
+            })
+        ).toBeUndefined()
+        expect(
+            validateWaapiOptions({
+                layout: 'position',
+                motion: { type: 'spring' },
+            })
         ).toBeUndefined()
     })
 
     it.each([
-        [undefined, undefined, 'layout: true'],
-        [{ layout: true }, undefined, 'layout: true'],
+        [undefined, 'layout: true'],
+        [{ layout: true }, 'layout: true'],
         [
-            { layout: 'position', layoutAnchor: { x: 0.5, y: 0.5 } },
-            undefined,
+            {
+                layout: 'position',
+                layoutAnchor: { x: 0.5, y: 0.5 },
+                motion: { type: 'spring' },
+            },
             'layoutAnchor',
         ],
-        [{ layout: 'position', layoutId: 'shared' }, undefined, 'layoutId'],
-        [{ layout: 'position', radius: true }, undefined, 'radius'],
         [
-            { layout: 'position', motion: { type: 'spring' } },
-            undefined,
-            'a spring motion',
+            {
+                layout: 'position',
+                layoutId: 'shared',
+                motion: { type: 'spring' },
+            },
+            'layoutId',
         ],
-    ] as const)('rejects %s with the exact WAAPI message', (options, group, what) => {
+        [
+            { layout: 'position', radius: true, motion: { type: 'spring' } },
+            'radius',
+        ],
+    ] as const)('rejects %s with the exact WAAPI message', (options, what) => {
         expectInvalid(
-            () => validateWaapiOptions(options, group),
+            () => validateWaapiOptions(options),
             TypeError,
             `the 'waapi' engine animates layout: 'position' participants only; ${what} needs the 'raf' engine.`
         )
