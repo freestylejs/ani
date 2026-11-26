@@ -23,6 +23,9 @@ function fakeWriter(name: string, order?: string[]): FakeWriter {
         release() {
             writer.releases++
         },
+        forget() {
+            // the fake keeps no cache
+        },
         write(sheet) {
             order?.push(name)
             writer.sheets.push({ ...sheet })

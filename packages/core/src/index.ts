@@ -42,6 +42,9 @@ export {
     rafTimeline,
 } from './ani/raf'
 export type {
+    WaapiFollower,
+    WaapiFollowOptions,
+    WaapiFollowTarget,
     WaapiPlayConfig,
     WaapiTimeline,
     WaapiTimelineOptions,
@@ -50,6 +53,7 @@ export type {
 export {
     compileToKeyframes,
     isWaapiTimeline,
+    waapiFollow,
     waapiTimeline,
 } from './ani/waapi'
 export type {

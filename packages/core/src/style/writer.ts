@@ -16,6 +16,12 @@ export interface StyleWriter {
     /** @private Drops this writer's development conflict-tracking entry. */
     release(): void
     /**
+     * @private Forgets what this writer wrote, so its next write writes every
+     * declaration: for an ownership handoff, where the inline value may no
+     * longer be the one this writer wrote last (a native follower's landing).
+     */
+    forget(): void
+    /**
      * @private Writes runtime values through a compiled plan: no style object,
      * no string conversion for unchanged declarations. `transform` is the
      * already formatted transform declaration, when the caller shares it.
@@ -78,6 +84,10 @@ export function createStyleWriter(
     const writer: StyleWriter = {
         release() {
             releaseWriter(target, writer)
+        },
+        forget() {
+            written = null
+            plan = null
         },
         write(style) {
             const cache = (written ??= new Map<string, string>())

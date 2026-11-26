@@ -189,6 +189,13 @@ describe('P3B: every docs code example is a test', () => {
             const winAny = window as unknown as Record<string, unknown>
             winAny.KeyframeEffect = FakeKeyframeEffect
             winAny.Animation = FakeAnimation
+            // jsdom has no document timeline; the fake animations ignore it
+            if (!('timeline' in document)) {
+                Object.defineProperty(document, 'timeline', {
+                    configurable: true,
+                    value: { currentTime: frameTime },
+                })
+            }
 
             document.body.innerHTML =
                 '<div class="card"></div><div class="card"></div><div class="hero"></div><div class="list"></div>'

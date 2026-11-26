@@ -1,0 +1,238 @@
+import { vi } from 'vitest'
+
+/**
+ * A Web Animations fake with the timing model `waapiFollow` relies on (Web
+ * Animations Level 1): an idle animation paused gets a hold time of 0;
+ * `play()` from a hold is pending (`startTime` null, `currentTime` the hold)
+ * until the test resolves it at a timeline time; setting `startTime` runs the
+ * animation at once; `cancel()` rejects `finished`. Time is the test's
+ * `now` (ms), shared by `performance.now()`, rAF timestamps and the timeline.
+ */
+export interface FakeEffect {
+    readonly target: unknown
+    readonly keyframes: Keyframe[] | null
+    readonly options: KeyframeEffectOptions
+}
+
+interface Deferred {
+    promise: Promise<unknown>
+    resolve(): void
+    reject(reason: unknown): void
+}
+
+function deferred(): Deferred {
+    let resolve!: () => void
+    let reject!: (reason: unknown) => void
+    const promise = new Promise<unknown>((res, rej) => {
+        resolve = () => res(undefined)
+        reject = rej
+    })
+    // a cancelled animation rejects `finished`; nothing may be unhandled
+    promise.catch(() => undefined)
+    return { promise, resolve, reject }
+}
+
+export class FakeAnimation {
+    static env: WaapiFake
+    readonly effect: FakeEffect
+    readonly timeline: unknown
+    playState: 'idle' | 'paused' | 'running' | 'finished' = 'idle'
+    pending = false
+    cancelled = 0
+    /** Set by a test to make the next `pause()` throw (a platform fault). */
+    failPause = false
+    #start: number | null = null
+    #hold: number | null = null
+    #ready = deferred()
+    #finished = deferred()
+
+    constructor(effect: FakeEffect, timeline: unknown) {
+        this.effect = effect
+        this.timeline = timeline
+        FakeAnimation.env.animations.push(this)
+    }
+
+    get ready(): Promise<unknown> {
+        return this.#ready.promise
+    }
+
+    get finished(): Promise<unknown> {
+        return this.#finished.promise
+    }
+
+    get duration(): number {
+        return Number(this.effect.options.duration ?? 0)
+    }
+
+    get startTime(): number | null {
+        return this.#start
+    }
+
+    set startTime(value: number | null) {
+        this.#start = value
+        if (value !== null) {
+            this.#hold = null
+            this.pending = false
+            this.playState = 'running'
+            this.#ready.resolve()
+        }
+    }
+
+    get currentTime(): number | null {
+        if (this.#start !== null) {
+            return Math.min(this.duration, FakeAnimation.env.now - this.#start)
+        }
+        return this.#hold
+    }
+
+    set currentTime(value: number | null) {
+        if (this.#start !== null && value !== null) {
+            this.#start = FakeAnimation.env.now - value
+        } else {
+            this.#hold = value
+        }
+    }
+
+    pause(): void {
+        if (this.failPause) throw new Error('platform fault')
+        if (this.#start !== null) {
+            this.#hold = FakeAnimation.env.now - this.#start
+            this.#start = null
+        } else if (this.#hold === null) {
+            this.#hold = 0
+        }
+        this.pending = false
+        this.playState = 'paused'
+    }
+
+    play(): void {
+        if (this.#hold === null) this.#hold = 0
+        // Web Animations auto-rewind: play() at or past the end seeks to 0
+        if (this.duration > 0 && this.#hold >= this.duration) this.#hold = 0
+        if (this.duration === 0) this.#hold = 0
+        this.#start = null
+        this.pending = true
+        this.playState = 'running'
+    }
+
+    cancel(): void {
+        this.cancelled++
+        if (this.playState === 'idle') return
+        this.playState = 'idle'
+        this.#start = null
+        this.#hold = null
+        this.pending = false
+        const finished = this.#finished
+        this.#finished = deferred()
+        finished.reject(new Error('AbortError'))
+    }
+
+    /** The browser resolves a pending play at timeline time `at`. */
+    resolve(at: number): void {
+        if (!this.pending) return
+        this.startTime = at - (this.#hold ?? 0)
+    }
+
+    /** Finishes the animation if its time reached its duration. */
+    tick(): void {
+        if (this.playState !== 'running' || this.#start === null) return
+        if (FakeAnimation.env.now - this.#start >= this.duration) {
+            this.playState = 'finished'
+            this.#finished.resolve()
+        }
+    }
+
+    get keyframes(): Keyframe[] {
+        return this.effect.keyframes ?? []
+    }
+}
+
+export class WaapiFake {
+    now = 1000
+    readonly animations: FakeAnimation[] = []
+    readonly #frames = new Map<number, FrameRequestCallback>()
+    #nextFrame = 1
+
+    install(): void {
+        FakeAnimation.env = this
+        class KeyframeEffectFake implements FakeEffect {
+            constructor(
+                readonly target: unknown,
+                readonly keyframes: Keyframe[] | null,
+                readonly options: KeyframeEffectOptions
+            ) {}
+        }
+        vi.stubGlobal('KeyframeEffect', KeyframeEffectFake)
+        vi.stubGlobal('Animation', FakeAnimation)
+        vi.stubGlobal('document', { timeline: { currentTime: this.now } })
+        vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+            const id = this.#nextFrame++
+            this.#frames.set(id, cb)
+            return id
+        })
+        vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+            this.#frames.delete(id)
+        })
+        vi.spyOn(performance, 'now').mockImplementation(() => this.now)
+    }
+
+    get pendingFrames(): number {
+        return this.#frames.size
+    }
+
+    /** Runs the queued animation-frame callbacks at timestamp `ts` (default: now). */
+    frame(ts = this.now): void {
+        const callbacks = [...this.#frames.values()]
+        this.#frames.clear()
+        for (const cb of callbacks) cb(ts)
+    }
+
+    /** The browser resolves every pending play at timeline time `at` (default: now). */
+    resolvePending(at = this.now): void {
+        for (const animation of this.animations) animation.resolve(at)
+    }
+
+    /** Advances time; finishes every animation whose time is up. */
+    advance(ms: number): void {
+        this.now += ms
+        for (const animation of this.animations) animation.tick()
+    }
+
+    live(): FakeAnimation[] {
+        return this.animations.filter((a) => a.playState !== 'idle')
+    }
+
+    /** The live element animations (targeted effects). */
+    elements(): FakeAnimation[] {
+        return this.live().filter((a) => a.effect.target !== null)
+    }
+
+    /** The live targetless run clocks. */
+    clocks(): FakeAnimation[] {
+        return this.live().filter((a) => a.effect.target === null)
+    }
+}
+
+/** Settles pending promise callbacks. */
+export async function flush(): Promise<void> {
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+}
+
+/** A bindable element whose inline writes are logged. */
+export function fakeElement(): {
+    element: HTMLElement
+    style: Record<string, unknown>
+    writes: [string, unknown][]
+} {
+    const writes: [string, unknown][] = []
+    const store: Record<string, unknown> = {}
+    const style = new Proxy(store, {
+        set(target, key, value) {
+            writes.push([String(key), value])
+            target[String(key)] = value
+            return true
+        },
+    })
+    const element = { style } as unknown as HTMLElement
+    return { element, style: store, writes }
+}

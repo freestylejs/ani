@@ -6,7 +6,7 @@ The core principle is the separation of an animation's **structure** from its **
 
 Timelines and state machines are **owned by whoever creates them**: call `dispose()` when the owner goes away. Per-frame cost depends on the number of animated properties, not on the number of segments. See the docs guides on large-scale usage, testing and SSR.
 
-**Imports.** The recommended import is the namespace, `import * as a from '@freestylejs/ani-core'`: every builder and engine is reachable as `a.<name>` (`a.ani`, `a.sequence`, `a.rafTimeline`, `a.waapiTimeline`, `a.timing`, `a.createClock`, ...). The same names are also named exports of the root entry: the node builders `ani`, `delay`, `loop`, `parallel`, `sequence`, `stagger` (with their public types), `waapiTimeline` and `timing`. Engines and nodes are used through their interfaces (`RafTimeline`, `WaapiTimeline`, `RafGroup`, `Follower`, `StateController`, `Clock`) and node types; the classes behind them are not exported.
+**Imports.** The recommended import is the namespace, `import * as a from '@freestylejs/ani-core'`: every builder and engine is reachable as `a.<name>` (`a.ani`, `a.sequence`, `a.rafTimeline`, `a.waapiTimeline`, `a.waapiFollow`, `a.timing`, `a.createClock`, ...). The same names are also named exports of the root entry: the node builders `ani`, `delay`, `loop`, `parallel`, `sequence`, `stagger` (with their public types), `waapiTimeline` and `timing`. Engines and nodes are used through their interfaces (`RafTimeline`, `WaapiTimeline`, `RafGroup`, `Follower`, `WaapiFollower`, `StateController`, `Clock`) and node types; the classes behind them are not exported.
 
 **Options objects.** Node modifiers take one options object: `sequence(children, { timing, id })`, `parallel(children, { timing, id })`, `loop(child, count, { timing, id })`, `stagger(children, { offset, timing, id })`, `delay(seconds, { id })` and `ani({ ..., id })`. A positional argument (or any extra argument) throws a `TypeError` that names the options form, as does a clock in place of the options of `rafTimeline(node, { clock })`.
 
@@ -301,6 +301,67 @@ window.addEventListener('keydown', () => void scroll.set({ y: scroll.target.y + 
 | `onUpdate(listener)` | Returns an unsubscribe function. |
 | `dispose()` | Stop for good. |
 | `value`, `velocity`, `target`, `status` | Frozen current value, units/s (zeros when idle), where it is heading, `'IDLE' \| 'PLAYING'`. |
+| `disposed` | `true` once `dispose()` ran. |
+
+---
+
+## `waapiFollow`
+
+> **The native counterpart of `follow`: held motion is written inline, every release plays on the browser's animation engine.**
+
+Each `set` becomes a run: one closed-form spring channel per key, one native animation per bound element sampled from it every 1/120 s, and a targetless run clock that maps wall time to the run's time (core ARCHITECTURE §11). On eligible properties the browser keeps the release moving while the main thread is busy. It is an explicit choice: there is no fallback to the frame clock.
+
+### Example
+
+```typescript
+import * as a from '@freestylejs/ani-core'
+
+const sheet = a.waapiFollow({ translateY: 0 }, { spring: { duration: 0.45, bounce: 0.1 } })
+sheet.bind(element) // transform: translateY(...)
+
+let grabY = 0
+let startY = 0
+let last = { y: 0, t: 0, v: 0 }
+element.addEventListener('pointerdown', (e) => {
+    grabY = e.clientY
+    startY = sheet.value.translateY // where the release is drawn now
+    sheet.jump({ translateY: startY }) // held: inline, the run ends
+    last = { y: e.clientY, t: e.timeStamp, v: 0 }
+})
+element.addEventListener('pointermove', (e) => {
+    if (e.buttons === 0) return
+    sheet.jump({ translateY: startY + e.clientY - grabY })
+    const dt = (e.timeStamp - last.t) / 1000
+    last = { y: e.clientY, t: e.timeStamp, v: dt > 0 ? (e.clientY - last.y) / dt : last.v }
+})
+element.addEventListener('pointerup', () => {
+    // released: the browser plays the spring, carrying the finger's velocity
+    const to = sheet.value.translateY > 200 ? 400 : 0
+    void sheet.set({ translateY: to }, { velocity: { translateY: last.v } })
+})
+```
+
+### Usage & Concepts
+
+-   Keys, validation and options are `follow`'s (`spring`, `tolerance`, `reducedMotion`); there is no `clock`, no `onUpdate` and no delay. Construction touches no DOM and no Web Animations API, so it is safe in a server render; the first `bind` or `set` throws a `TypeError` (code `ANI_INVALID_OPTIONS`) without `KeyframeEffect`, `Animation`, `document.timeline` or `requestAnimationFrame`.
+-   `bind(element, [{ resolver }])` fixes the element's footprint: the declarations its value resolves to, `transform` and/or `opacity` only (anything else throws `ANI_INVALID_OPTIONS`). A resolver must be pure and return the same declarations for every value. The current value is written at once. A binding added during a run joins it at the run's start time.
+-   `jump(partial)` merges into the current value and writes it inline in the calling task; a running release ends (`'interrupted'`). Use it for the held phase.
+-   `set(partial, [{ velocity }])` merges into the target and starts a fresh run from the current state (value and velocity; `velocity` replaces it per key). The promise resolves `'ended'` when the run lands (the target is written inline and no animation is left), `'interrupted'` or `'disposed'`. A run's horizon is its spring's exact settle time; above 10 s it throws a `RangeError` (code `ANI_INVALID_CONFIG`).
+-   `value` and `velocity` are the state the native timeline is scheduled to show now, read from Ani's own springs at the run's time (the browser's start time, or its hold while the start is pending), never from computed style. `status` is `PLAYING` from a `set` until its run lands.
+-   Calling `set` at input rate is outside the contract: each `set` prepares a run. Spring-smoothed tracking under a finger stays on `follow`.
+-   Reduced motion is read from `defaultClock.reducedMotion` at each `set`: under `'jump'` (default) the target is written at once and the promise resolves `'ended'`.
+-   Unbind and `dispose()` write the current state inline and stop the element's animation. Later `set` resolves `'disposed'`; `jump` and `bind` do nothing.
+
+### API Reference
+
+| Member | Description |
+| :--- | :--- |
+| `waapiFollow(initial, [{ spring, tolerance, reducedMotion }])` | Defaults as `follow`'s. |
+| `set(target, [{ velocity }])` | Returns `Promise<RunResult>`. |
+| `jump(value)` | Writes inline at once and ends any run. |
+| `bind(element, [{ resolver }])` | `HTMLElement` or `SVGElement`. Returns an unbind function. |
+| `dispose()` | Stop for good. |
+| `value`, `velocity`, `target`, `status` | Frozen scheduled state, units/s (zeros when idle), where it is heading, `'IDLE' \| 'PLAYING'`. |
 | `disposed` | `true` once `dispose()` ran. |
 
 ---
