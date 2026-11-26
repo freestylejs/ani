@@ -5355,7 +5355,7 @@
             }
         ],
         "fit": "direct",
-        "oracle": "waapi.test.ts linear() stop sampler error"
+        "oracle": "waapi.test.ts keyframe stop sampler error"
     },
     {
         "id": "§10-04",

@@ -1,8 +1,9 @@
 /**
  * The WAAPI realizer (§10): one `translate` animation per depth-0
- * `'position'` track, created in the flush and played from the next animation
- * frame at the time since its origin (§4.5), at most one frame, so it runs on
- * the compositor on the same time origin as the RAF engine. The only module
+ * `'position'` track, its curve sampled into keyframes, created in the flush
+ * and played from the next animation frame at the time since its origin
+ * (§4.5), at most one frame, so it runs on the compositor on the same time
+ * origin as the RAF engine. The only module
  * that calls `Element.animate`.
  */
 
@@ -15,7 +16,7 @@ import type { Curve } from '../motion'
  */
 const FIRST_FRAME_MS = 1000 / 60
 
-/** Target drawn error of the sampled easing, px (not a strict bound). */
+/** Target drawn error of the sampled curve, px (not a strict bound). */
 const EASING_TOLERANCE = 0.05
 const PROBES = 1024
 const MAX_STOPS = 1000
@@ -46,12 +47,12 @@ function format(n: number): string {
 }
 
 /**
- * The curve as a CSS `linear()` easing, sampled evenly targeting
- * `EASING_TOLERANCE` for a move of `distance` px (the chord error is
- * `|e″|·h²/8`). Curvature is estimated from PROBES intervals; MAX_STOPS
+ * The curve's progress at evenly spaced stops (both ends included), sampled
+ * targeting `EASING_TOLERANCE` for a move of `distance` px (the chord error
+ * is `|e″|·h²/8`). Curvature is estimated from PROBES intervals; MAX_STOPS
  * caps the subdivisions, so long travel can exceed the target.
  */
-export function linearEasing(curve: Curve, distance: number): string {
+export function progressStops(curve: Curve, distance: number): number[] {
     let bend = 0
     const h = 1 / PROBES
     for (let i = 1; i < PROBES; i++) {
@@ -69,9 +70,9 @@ export function linearEasing(curve: Curve, distance: number): string {
             Math.ceil(Math.sqrt((bend * distance) / (8 * EASING_TOLERANCE)))
         )
     )
-    const values: string[] = []
-    for (let i = 0; i <= stops; i++) values.push(format(curve.value(i / stops)))
-    return `linear(${values.join(', ')})`
+    const values: number[] = []
+    for (let i = 0; i <= stops; i++) values.push(curve.value(i / stops))
+    return values
 }
 
 /** Starts a track; `onEnd` runs once when it finishes (not when cancelled). */
@@ -83,19 +84,28 @@ export function play(
     layoutFault('animate')
     const [fx, fy] = track.from
     const [tx, ty] = track.to
-    const keyframe = (x: number, y: number): Keyframe => {
+    const keyframe = (x: number, y: number, offset: number): Keyframe => {
         const translate = `${format(x)}px ${format(y)}px`
         return track.noAnchor
-            ? { translate, overflowAnchor: 'none' }
-            : { translate }
+            ? { offset, translate, overflowAnchor: 'none' }
+            : { offset, translate }
     }
-    const animation = element.animate([keyframe(fx, fy), keyframe(tx, ty)], {
+    // the curve is baked into evenly spaced keyframes on a linear easing, the
+    // same piecewise-linear path a `linear()` easing over these stops draws:
+    // WebKit does not run an effect eased by `linear()` on the compositor; it
+    // presents at the main thread's rendering cadence (60 Hz in WKWebView)
+    const progress = progressStops(
+        track.curve,
+        Math.max(Math.abs(fx - tx), Math.abs(fy - ty))
+    )
+    const last = progress.length - 1
+    const keyframes = progress.map((p, i) =>
+        keyframe(fx + (tx - fx) * p, fy + (ty - fy) * p, i / last)
+    )
+    const animation = element.animate(keyframes, {
         duration: track.duration * 1000,
         delay: track.delay * 1000,
-        easing: linearEasing(
-            track.curve,
-            Math.max(Math.abs(fx - tx), Math.abs(fy - ty))
-        ),
+        easing: 'linear',
         // the delay holds the start; at the end the layout box is A
         fill: 'backwards',
     })

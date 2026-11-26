@@ -3504,10 +3504,7 @@ function expectAnchorFallback(
             .flatMap((a) => (a.effect as KeyframeEffect).getKeyframes())
         const carried = keyframes.map((k) => k.overflowAnchor ?? 'absent')
         const expected = keyframes.map(() => (fallback ? 'none' : 'absent'))
-        if (
-            keyframes.length !== 2 ||
-            carried.join(',') !== expected.join(',')
-        ) {
+        if (keyframes.length < 2 || carried.join(',') !== expected.join(',')) {
             throw new Error(
                 `${label} ${nameOf(names, card)}: its animation's keyframes carry overflow-anchor [${carried.join(', ')}], expected [${expected.join(', ')}] (${why}, §6, §11.4 S2)`
             )

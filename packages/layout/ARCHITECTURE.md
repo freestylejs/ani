@@ -1796,9 +1796,13 @@ Same plan, realized with `Element.animate()` (`realize/waapi.ts`):
   as the group's own motion or on `add`/`set`. The visible limit is unchanged: a retarget starts
   from the presented box at rest, dropping incoming velocity.
 - **Realization.** Each track is one `translate` animation from its start pose to the authored
-  translate, with the track's curve sampled into a CSS `linear()` easing, its delay and
-  `fill: 'backwards'`. Without CSS `linear()` support the
-  element snaps `'unsupported'`. The animation is created in the flush and held at τ = 0. In the
+  translate, with the track's curve sampled at evenly spaced stops into keyframes (offset `i/n`,
+  translate `from + (to − from)·p(i/n)`) on a `linear` easing, its delay and `fill: 'backwards'`.
+  This draws the same piecewise-linear path as a CSS `linear()` easing over those stops, but WebKit
+  does not run an effect eased by `linear()` on the compositor: measured in a Tauri WKWebView on a
+  120 Hz display, such an effect presents at 60 Hz while the same keyframed effect presents at
+  120 Hz (`tests/native`, Track B). Without CSS `linear()` support the element still snaps
+  `'unsupported'`. The animation is created in the flush and held at τ = 0. In the
   next animation frame (timestamp `ts`) it is started at `currentTime = min(max(0, ts − t₀),
   1000/60)` ms and played, where `t₀` is `performance.now()` read when the flush plays its tracks
   (`playTracks`, late in the flush). If the capped advance reaches the effect's end (delay plus
@@ -1819,7 +1823,7 @@ Same plan, realized with `Element.animate()` (`realize/waapi.ts`):
   used for position. Crossfade, radius blending and their presence release holds stay excluded
   by the shape rules; the run report completes at physical settle (§5.3).
 - **Sampling accuracy.** The 0.05 px error is a target estimated on the 1,024-interval probe grid
-  and capped at 1,000 subdivisions (1,001 stop values including both ends); long travel can bind
+  and capped at 1,000 subdivisions (1,001 keyframes including both ends); long travel can bind
   the cap, so it is not a strict bound.
 - **Measurement.** B is measured by the capture exactly as with `'raf'` (the rect includes the
   animation's current value). A track's elapsed time is its animation's `currentTime`.

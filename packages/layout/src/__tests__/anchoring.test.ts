@@ -366,7 +366,10 @@ describe('§11.4 S2 no fallback where a transform does not move the anchor', () 
         void group.flush()
         expect(animations).toHaveLength(1)
         for (const keyframe of animations[0]!.keyframes) {
-            expect(Object.keys(keyframe)).toEqual(['translate'])
+            // `offset` places the keyframe; translate is the only property
+            expect(
+                Object.keys(keyframe).filter((key) => key !== 'offset')
+            ).toEqual(['translate'])
         }
         group.dispose()
     })
