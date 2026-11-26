@@ -1798,10 +1798,11 @@ Same plan, realized with `Element.animate()` (`realize/waapi.ts`):
 - **Realization.** Each track is one `translate` animation from its start pose to the authored
   translate, with the track's curve sampled at evenly spaced stops into keyframes (offset `i/n`,
   translate `from + (to − from)·p(i/n)`) on a `linear` easing, its delay and `fill: 'backwards'`.
-  This draws the same piecewise-linear path as a CSS `linear()` easing over those stops, but WebKit
-  does not run an effect eased by `linear()` on the compositor: measured in a Tauri WKWebView on a
-  120 Hz display, such an effect presents at 60 Hz while the same keyframed effect presents at
-  120 Hz (`tests/native`, Track B). Without CSS `linear()` support the element still snaps
+  This draws the same ideal piecewise-linear path as a CSS `linear()` easing over those stops,
+  up to serialization rounding. In the measured Tauri WKWebView, the `linear()` diagnostic
+  reached about 60 Hz while the keyframed layout effect reached the calibrated 120 Hz cadence
+  class (`tests/native`, Track B); this does not identify the rendering thread. The existing
+  support contract remains: without CSS `linear()` support the element still snaps
   `'unsupported'`. The animation is created in the flush and held at τ = 0. In the
   next animation frame (timestamp `ts`) it is started at `currentTime = min(max(0, ts − t₀),
   1000/60)` ms and played, where `t₀` is `performance.now()` read when the flush plays its tracks

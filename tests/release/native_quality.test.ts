@@ -172,7 +172,15 @@ export function hostProblems(markdown: string, readme: string): string[] {
             problems.push(`the record does not name its ${label}`)
     }
     const rows = hostRows(markdown)
-    if (rows.length === 0) problems.push('the record has no rows')
+    const expected = Array.from({ length: 15 }, (_, i) => `TQ-${i + 1}`)
+    for (const id of expected) {
+        const count = rows.filter((row) => row.row === id).length
+        if (count === 0) problems.push(`missing ${id}`)
+        if (count > 1) problems.push(`duplicate ${id}`)
+    }
+    for (const row of rows) {
+        if (!expected.includes(row.row)) problems.push(`unknown ${row.row}`)
+    }
     for (const row of rows) {
         if (!/^(120 Hz|60 Hz|NOT MEASURED\b.*)$/.test(row.status))
             problems.push(`${row.row} reads "${row.status}"`)
@@ -188,8 +196,20 @@ export function hostProblems(markdown: string, readme: string): string[] {
 }
 
 test('the macOS Tauri host record names its host and instrument, and every row is measured or names what is not', () => {
-    assert.ok(hostRows(markdown).length >= 10)
+    assert.equal(hostRows(markdown).length, 15)
     assert.deepEqual(hostProblems(markdown, readme), [])
+})
+
+test('negative control: missing and duplicated Tauri qualification rows fail', () => {
+    const line = markdown.match(/\| TQ-9 \|[^\n]*\n/)![0]
+    assert.match(
+        hostProblems(markdown.replace(line, ''), readme).join('\n'),
+        /missing TQ-9/
+    )
+    assert.match(
+        hostProblems(markdown.replace(line, line + line), readme).join('\n'),
+        /duplicate TQ-9/
+    )
 })
 
 test('negative control: a host row without a measured status, a missing identity field, or a missing README link fails', () => {
