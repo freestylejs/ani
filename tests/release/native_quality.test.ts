@@ -2,6 +2,8 @@
 // every row of NATIVE_QUALITY.md's device table is BLOCK and names the missing
 // instrument, no row reads PASS, and the layout README's native-quality claims
 // link to it. A claim without evidence is a drift finding; this is its guard.
+// The macOS Tauri host record (Track B, B2) names its host and instrument and
+// every row reads a measured status or names what was not measured.
 //
 //   node --test tests/release/native_quality.test.ts
 import assert from 'node:assert/strict'
@@ -115,5 +117,98 @@ test('negative control: a missing device row fails', () => {
     assert.match(
         recordProblems(fewer, readme).join('\n'),
         /no device row for 240 fps camera/
+    )
+})
+
+// ---- the macOS Tauri host record (Track B, B2) ------------------------------
+
+export interface HostRow {
+    row: string
+    scene: string
+    status: string
+}
+
+/** The section under "Tauri host record (macOS)", up to the next heading. */
+function hostSection(markdown: string): string {
+    const start = markdown.indexOf('## Tauri host record (macOS)')
+    if (start < 0) return ''
+    const end = markdown.indexOf('\n## ', start + 1)
+    return markdown.slice(start, end < 0 ? undefined : end)
+}
+
+export function hostRows(markdown: string): HostRow[] {
+    const rows: HostRow[] = []
+    for (const line of hostSection(markdown).split('\n')) {
+        const cells = line.split('|').map((cell) => cell.trim())
+        if (cells.length < 8 || !/^TQ-\d+$/.test(cells[1] ?? '')) continue
+        rows.push({
+            row: cells[1] as string,
+            scene: cells[3] as string,
+            status: cells[6] as string,
+        })
+    }
+    return rows
+}
+
+/** What the host record must satisfy; empty when it does. */
+export function hostProblems(markdown: string, readme: string): string[] {
+    const section = hostSection(markdown)
+    if (!section) return ['no Tauri host record']
+    const problems: string[] = []
+    const identity: [string, RegExp][] = [
+        ['device model', /Mac\d+,\d+/],
+        ['macOS build', /macOS \d+(\.\d+)* \(\w+\)/],
+        ['WebKit build', /WebKit\s+\d+(\.\d+)+/],
+        ['refresh mode', /120 fps|ProMotion/],
+        ['DPR', /DPR \d/],
+        ['Low Power Mode', /Low\s+Power Mode (off|on)/],
+        ['thermal state', /thermal/],
+        ['revision', /`[0-9a-f]{8}`/],
+        ['instrument', /ScreenCaptureKit/],
+        ['calibration', /120 Hz\s+display-link control at [\d.]+/],
+    ]
+    for (const [label, pattern] of identity) {
+        if (!pattern.test(section))
+            problems.push(`the record does not name its ${label}`)
+    }
+    const rows = hostRows(markdown)
+    if (rows.length === 0) problems.push('the record has no rows')
+    for (const row of rows) {
+        if (!/^(120 Hz|60 Hz|NOT MEASURED\b.*)$/.test(row.status))
+            problems.push(`${row.row} reads "${row.status}"`)
+        if (/^(120|60) Hz$/.test(row.status) && !/`[a-z0-9_]+`/.test(row.scene))
+            problems.push(`${row.row} names no scene`)
+    }
+    if (/\|\s*PASS\s*\|/.test(section)) problems.push('a host row reads PASS')
+    if (!readme.includes('NATIVE_QUALITY.md#tauri-host-record-macos'))
+        problems.push(
+            'the layout README does not link to the Tauri host record'
+        )
+    return problems
+}
+
+test('the macOS Tauri host record names its host and instrument, and every row is measured or names what is not', () => {
+    assert.ok(hostRows(markdown).length >= 10)
+    assert.deepEqual(hostProblems(markdown, readme), [])
+})
+
+test('negative control: a host row without a measured status, a missing identity field, or a missing README link fails', () => {
+    const vague = markdown.replace(
+        /\| 109\.7 Hz \| 73 % \| 120 Hz \|/,
+        '| 109.7 Hz | 73 % | smooth |'
+    )
+    assert.notEqual(vague, markdown)
+    assert.match(hostProblems(vague, readme).join('\n'), /TQ-9 reads "smooth"/)
+    const anonymous = markdown.replace('Mac14,9', 'a MacBook')
+    assert.match(hostProblems(anonymous, readme).join('\n'), /device model/)
+    assert.match(
+        hostProblems(
+            markdown,
+            readme.replace(
+                'NATIVE_QUALITY.md#tauri-host-record-macos',
+                'NATIVE_QUALITY.md'
+            )
+        ).join('\n'),
+        /does not link to the Tauri host record/
     )
 })

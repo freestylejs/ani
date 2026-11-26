@@ -102,6 +102,71 @@ not measured. The report is `bench/qualification/results/latest.md`.
 These are wall-clock numbers: advisory (G4), never a gate, and the tentative two-interval input
 target is reported beside them only as information. They do not fill DQ-1 to DQ-3.
 
+## Tauri host record (macOS)
+
+Track B, platform checkpoint B2 for **macOS Tauri**. These rows are their own identity: a Tauri app
+on the system WKWebView, measured at the window server. They are not filled from Safari, Playwright
+WebKit or the browser proxies, and they say nothing about iOS, where the device record above stays
+BLOCK. Harness and method: `tests/native/README.md` (`pnpm test:native`).
+
+**Host.** MacBook Pro 14" (Mac14,9, M2 Pro), built-in Liquid Retina XDR ProMotion display
+(maximum 120 fps, minimum refresh interval 8.33 ms), DPR 2, macOS 27.2.1 (26B131), system WebKit
+22625.2.8.11.9, Tauri 2 with its default web view (no preference, no private API), AC power, Low
+Power Mode off, no thermal warning, load average 24 to 45 from other work on the machine. Source at
+`ebd0a90a` with the layout realizer change of `9e4200b5`, production esbuild bundle. Instrument: a
+ScreenCaptureKit window stream at a 1/120 s minimum frame interval, 2× scale, a 20 pt strip; a
+presented update is a complete frame whose marker edge moved more than 0.25 device px (luminance
+0.2 for opacity).
+
+**Rule.** Judged against the same session's controls: the instrument reads its own 120 Hz
+display-link control at 103.8 and 106.7 Hz (before and after the scenes) and its 60 Hz control at
+59.0 and 59.0 Hz. A row reads **120 Hz** when its median over five runs is at least 90 % of the
+lower 120 Hz reading and 1.5 × the higher 60 Hz reading, a median of at least 65 % of presented
+intervals lies at 8.33 ± 1 ms and at most 10 % at 16.67 ± 1 ms, and neither the host nor the
+probe was ever activated (0 activations in every session). **60 Hz** means the row presents at
+the 60 Hz control's rate. **NOT MEASURED** names what the harness cannot do.
+
+| Row | Path | Scene (5 runs) | Median rate | At 8.33 ms | Status |
+|---|---|---|---|---|---|
+| TQ-1 | Raw `element.animate` on `transform`, 1/120 s keyframes (control) | `raw_animate_120` | 110.1 Hz | 71 % | 120 Hz |
+| TQ-2 | Raw `element.animate`, 1/60 s keyframes (control) | `raw_animate_60` | 110.2 Hz | 72 % | 120 Hz |
+| TQ-3 | CSS transition on `transform` (control) | `css_transition` | 110.0 Hz | 71 % | 120 Hz |
+| TQ-4 | Core `waapiTimeline` | `waapi_timeline` | 110.6 Hz | 73 % | 120 Hz |
+| TQ-5 | Core `waapiFollow` release with velocity (Q1) | `follow_release` | 108.7 Hz | 73 % | 120 Hz |
+| TQ-6 | `waapiFollow`, 120 ms main-thread block after the first frame | `follow_release_block` | 107.9 Hz | 75 % | 120 Hz |
+| TQ-7 | `waapiFollow`, 120 ms block after four frames: longest presented gap 17.3 to 27.3 ms, where the RAF follower holds 140.8 to 147.2 ms | `follow_late_block` | 108.3 Hz | 65 % | 120 Hz |
+| TQ-8 | `waapiFollow` catch handled after a 120 ms block (Q6, scripted): longest presented interval within 40 ms before to 60 ms after the catch 10.9 to 12.3 ms, no held frame | `follow_catch_block` | 109.4 Hz | 71 % | 120 Hz |
+| TQ-9 | Layout `engine: 'waapi'`, physical spring (Q2) | `layout_waapi` | 109.7 Hz | 73 % | 120 Hz |
+| TQ-10 | `waapiFollow` on `opacity` (Q3) | `follow_opacity` | 110.2 Hz | 72 % | 120 Hz |
+| TQ-11 | `transform` mixed with a paint (`border-radius`) or a layout (`width`) property in one effect (Q4) | `mixed_paint`, `mixed_layout` | 109.9, 110.0 Hz | 73, 74 % | 120 Hz |
+| TQ-12 | Core `rafTimeline` and every Ani frame-clock path: the web view's `requestAnimationFrame` runs at 60.0 Hz | `raf_timeline`, `raf_probe` | 56.3 Hz | 10 % | 60 Hz |
+| TQ-13 | Core `follow` (RAF) release with a 120 ms block | `raf_follow_block`, `raf_follow_late_block` | 57.5, 46.0 Hz | 13, 9 % | 60 Hz |
+| TQ-14 | View Transitions: the browser's own (`linear` easing 59.7 Hz) and layout's `viewTransition` | `vt_raw_linear`, `vt_ani` | 54.4 Hz | 8 % | 60 Hz |
+| TQ-15 | Touch-to-photon latency and a finger's catch | — | — | — | NOT MEASURED: scenes are scripted; needs touch input and a camera |
+
+**Outcome.** On macOS Tauri, Ani's native paths (core `waapiTimeline` and `waapiFollow`, layout's
+`engine: 'waapi'`) present at the display's 120 Hz and keep presenting through a 120 ms main-thread
+block. Every frame-clock (RAF) path presents at 60 Hz because the web view delivers
+`requestAnimationFrame` at 60 Hz on this 120 Hz display, and View Transitions present at 60 Hz even
+when the browser runs them unretimed. These are WebKit's cadences for that work, not an Ani choice. So
+docs may claim above-60 Hz presentation and stall independence for the native paths on macOS Tauri,
+and only there; recommending native as a default path still needs the owner's acceptance of a bed.
+
+**Finding fixed by this checkpoint.** The first session (before `9e4200b5`) read layout's
+`engine: 'waapi'` at 60.2 Hz. Isolating scenes showed that WebKit does not run an effect eased by a
+CSS `linear()` function on the compositor (59 to 60 Hz, against 110 Hz for the same move on a `linear`
+easing); `translate`, `overflow-anchor` and the paused first-frame start were each innocent. The
+realizer now bakes the curve into keyframes (same stops, same drawn path) and reads 109.7 Hz.
+Layout's View Transitions still retime with `linear()`, but the browser's own transition already
+presents at 60 Hz there, so no Ani change can raise them.
+
+Sessions (records stay outside the repository): the five-run evidence at `2026-11-26T10-42-04`
+(TQ-1 to TQ-14) and `10-47-48` (TQ-7, the late-block pair); the pre-fix session `09-57-30`, the
+isolation session `10-01-28`, a three-run post-fix session `10-35-55` and an invalid session
+`10-40-12` (its 120 Hz control read 63.1 Hz before the scenes, so it judges nothing). In `10-35-55`,
+`follow_mark_block` (the motion of TQ-6, kept as the catch's baseline) read 108.1 Hz but 59 % of
+intervals at 8.33 ms, under the 65 % line; in the five-run session it reads 110.6 Hz and 75 %.
+
 ## Required interaction matrix
 
 Switch/tabs: rest start, repeated reversal and unequal distances. Create/folder/card: nested

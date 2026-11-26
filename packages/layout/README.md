@@ -548,7 +548,10 @@ inferred from desktop WebKit, unit counts or DOM/rAF measurements, and the devic
 record is BLOCK today: see the [device qualification record](NATIVE_QUALITY.md#device-qualification-record)
 (iPhone ProMotion, 60 Hz iPhone, 240 fps camera), every row BLOCK with the missing instrument
 named. Production proxies (`pnpm qualification:proxies`) are wall-clock evidence of a lower tier
-and fill none of its rows. A mismatched source fingerprint, skipped required scene, missing metric or
+and fill none of its rows. On macOS in a Tauri app (system WKWebView, 120 Hz ProMotion), the
+[Tauri host record](NATIVE_QUALITY.md#tauri-host-record-macos) measured at the window server that
+`engine: 'waapi'` presents at 120 Hz and keeps presenting through a 120 ms main-thread block, while
+the RAF engine and View Transitions present at 60 Hz there; that record covers that host only. A mismatched source fingerprint, skipped required scene, missing metric or
 weakened tolerance cannot earn a PASS.
 
 Cost evidence is a wall-clock tier and advises: Chromium decides G9/G11/G12 on the pinned
