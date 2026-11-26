@@ -33,8 +33,9 @@ correction is on, and `inert` on an exiting crossfade follower).
   depth limit. Scroll containers, sticky, fixed, the top layer, pinch zoom, dynamic toolbars and
   every browser-driven layout change are correct with no markers and no classification (§4).
 - **Two motion kinds.** A timing curve (default: ease-out, 0.35 s) or a physical, velocity-native
-  spring set by perceptual duration and bounce (§5.1–§5.3). Every retarget, handoff and release
-  is continuous in position and velocity.
+  spring set by perceptual duration and bounce (§5.1–§5.3). With 'raf', every retarget, handoff
+  and release is continuous in position and velocity. The flat WAAPI realization starts each
+  track from rest (§10).
 - **The drive seam.** A gesture (`@freestylejs/ani-gesture`, or the application's own pointer code)
   takes an element, moves it 1:1, and releases it with the finger's velocity; layout lands it in its
   slot (§5.10). The gesture side imports no layout type and declares no port: the caller hands its
@@ -77,7 +78,7 @@ is blocked) is not promised for layout; it exists only as the optional WAAPI eng
   `captureAdded` is a public typed lifecycle operation (§7.1), not a symbol-based SPI.
 - Out of scope: 3D, rotation and skew projection, arc paths, shadow correction, SVG and inline
   layout, cross-document scopes and handoffs, iframes as one scope, clip-aware crossfade (D4),
-  springs and drives on the WAAPI engine, a "quiet window" upgrade of aged captures, a
+  drives and velocity-carrying retargets on the WAAPI engine, a "quiet window" upgrade of aged captures, a
   perceptual-completion promise, a detectable presentation token for third-party rendering
   callbacks.
 
@@ -1800,7 +1801,9 @@ Same plan, realized with `Element.animate()` (`realize/waapi.ts`):
   element snaps `'unsupported'`. The animation is created in the flush and held at τ = 0. In the
   next animation frame (timestamp `ts`) it is started at `currentTime = min(max(0, ts − t₀),
   1000/60)` ms and played, where `t₀` is `performance.now()` read when the flush plays its tracks
-  (`playTracks`, late in the flush). This is the §4.5 first-update rule on the document timeline,
+  (`playTracks`, late in the flush). If the capped advance reaches the effect's end (delay plus
+  physical settle or timing duration), the track finishes in that callback instead of calling
+  `play()`, which would rewind it. This is the §4.5 first-update rule on the document timeline,
   which has no measured ordinary frame, so the bound is one 60 Hz frame. Its first painted frame
   shows the time since `t₀`; a frame stamped at or before `t₀` (its vsync fell while the flush was
   still running) starts at exactly 0. A block after the flush but before the first-frame callback

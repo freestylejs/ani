@@ -106,10 +106,17 @@ export function play(
     requestAnimationFrame((timestamp) => {
         if (animation.playState !== 'paused' || animation.currentTime !== 0)
             return
-        animation.currentTime = Math.min(
+        const advance = Math.min(
             Math.max(0, timestamp - track.origin),
             FIRST_FRAME_MS
         )
+        // play() at or beyond the effect's end auto-rewinds. A short track
+        // whose delay and motion already fit in this frame lands instead.
+        if (advance >= track.delay * 1000 + track.duration * 1000) {
+            animation.finish()
+            return
+        }
+        animation.currentTime = advance
         animation.play()
     })
     animation.finished.then(onEnd, () => undefined)

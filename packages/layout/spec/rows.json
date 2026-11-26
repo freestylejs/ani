@@ -5010,6 +5010,9 @@
                 "browser": "layout_spring:L_SPRING_4"
             },
             {
+                "browser": "waapi:W_REDUCED"
+            },
+            {
                 "vitest": "packages/layout/src/__tests__/solve.test.ts",
                 "name": "carries the anchor velocity when a grid factor fits with it, and the settle is within maxDuration"
             },
@@ -5346,6 +5349,9 @@
             },
             {
                 "browser": "waapi:W2"
+            },
+            {
+                "browser": "waapi:W_SHORT"
             }
         ],
         "fit": "direct",
@@ -5411,6 +5417,9 @@
             },
             {
                 "browser": "waapi:W5"
+            },
+            {
+                "browser": "waapi:W6"
             }
         ],
         "fit": "topic",

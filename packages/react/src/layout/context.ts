@@ -337,8 +337,6 @@ export interface LayoutContextValue {
     readonly namespace: string | undefined
     /** The enclosing groups' `motion`, merged outermost first. */
     readonly motion: LayoutMotion | undefined
-    /** The outermost group's `engine`, if set. */
-    readonly engine?: LayoutGroupOptions['engine'] | undefined
 }
 
 export { validateMotion, validateMotionLayers }

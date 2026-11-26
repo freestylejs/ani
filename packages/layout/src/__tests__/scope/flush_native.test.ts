@@ -315,6 +315,9 @@ describe('realize (A14)', () => {
             )
         }
         expect(native.curve.value(1)).toBe(1)
+        expect(native.curve.slope(1)).toBe(0)
+        expect(native.curve.value(1.01)).toBe(1)
+        expect(native.curve.slope(1.01)).toBe(0)
         expect(f.running.get(p)?.track).toBe(planned)
         f.callbacks[0]!()
         expect(d.elapsed).toBe(delay + planned.law.settle)

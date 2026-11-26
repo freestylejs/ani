@@ -1007,6 +1007,60 @@ describe('react layout adapter', () => {
                 await waapiView.unmount()
             }
 
+            // A timing root can supply a spring through a nested group or
+            // the participant itself. Nested groups share the one scope.
+            recorder.fakes.length = 0
+            const nestedNative = await mount(
+                <LayoutGroup engine="waapi" motion={{ duration: 0.35 }}>
+                    <LayoutGroup motion={{ type: 'spring', duration: 0.3 }}>
+                        <Item
+                            id="a"
+                            layout="position"
+                            motion={{ bounce: 0.2, type: 'spring' }}
+                        />
+                    </LayoutGroup>
+                    <Item
+                        id="b"
+                        layout="position"
+                        motion={{ type: 'spring', duration: 0.5 }}
+                    />
+                </LayoutGroup>
+            )
+            try {
+                expect(live()).toHaveLength(1)
+                const [fake] = live()
+                expect(
+                    [...fake!.members.values()].map((options) => options.motion)
+                ).toEqual([
+                    { type: 'spring', duration: 0.3, bounce: 0.2 },
+                    { type: 'spring', duration: 0.5 },
+                ])
+            } finally {
+                await nestedNative.unmount()
+            }
+            for (const kind of ['group', 'participant'] as const) {
+                expect(
+                    await codeOf(
+                        <LayoutGroup
+                            engine="waapi"
+                            motion={{ type: 'spring', duration: 0.4 }}
+                        >
+                            {kind === 'group' ? (
+                                <LayoutGroup motion={{ duration: 0 }}>
+                                    <Item id="bad" layout="position" />
+                                </LayoutGroup>
+                            ) : (
+                                <Item
+                                    id="bad"
+                                    layout="position"
+                                    motion={{ duration: 0 }}
+                                />
+                            )}
+                        </LayoutGroup>
+                    )
+                ).toBe('ANI_INVALID_OPTIONS')
+            }
+
             // Nested LayoutGroup with its own invalid layer (and merged spring duration 0) masked by a later kind switch
             for (const inner of [
                 { type: 'spring', duration: 0 },

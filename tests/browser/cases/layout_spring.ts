@@ -400,12 +400,13 @@ function code(fn: () => unknown): string | null {
 /** Merge, validation, WAAPI spring acceptance and the settle cap at the scope. */
 export async function L_SPRING_3(): Promise<string> {
     const lines: string[] = []
-    // A flat WAAPI position participant accepts either group or own spring.
-    for (const inherited of [true, false]) {
+    // A flat WAAPI position participant accepts a group spring, an add
+    // override, or a spring supplied later through set.
+    for (const source of ['group', 'add', 'set'] as const) {
         const motion = { type: 'spring', duration: 0.4, bounce: 0.2 } as const
         const group = createLayoutGroup({
             engine: 'waapi',
-            ...(inherited ? { motion } : {}),
+            ...(source === 'group' ? { motion } : {}),
         })
         const el = node(
             document.body,
@@ -414,8 +415,9 @@ export async function L_SPRING_3(): Promise<string> {
         try {
             group.add(el, {
                 layout: 'position',
-                ...(inherited ? {} : { motion }),
+                ...(source === 'add' ? { motion } : {}),
             })
+            if (source === 'set') group.set(el, { layout: 'position', motion })
             group.capture()
             el.style.left = '120px'
             const done = group.flush()
@@ -441,14 +443,92 @@ export async function L_SPRING_3(): Promise<string> {
                 0,
                 'animation cancelled at settle'
             )
+            lines.push(`waapi ${source} spring accepted`)
+        } finally {
+            group.dispose()
+            el.remove()
+        }
+    }
+    // WAAPI uses the same merged validation, including a duration-only
+    // override of a group spring. Rejected add/set must not change a live
+    // participant or its already playing native track.
+    {
+        const group = createLayoutGroup({
+            engine: 'waapi',
+            motion: { type: 'spring', duration: 0.4, bounce: 0.2 },
+        })
+        const el = node(
+            document.body,
+            'left: 0; top: 0; width: 10px; height: 10px;'
+        )
+        const rejected = node(
+            document.body,
+            'left: 0; top: 40px; width: 10px; height: 10px;'
+        )
+        try {
+            expectEqual(
+                code(() =>
+                    group.add(rejected, {
+                        layout: 'position',
+                        motion: { duration: 0 },
+                    })
+                ),
+                'ANI_INVALID_OPTIONS',
+                'invalid inherited spring add'
+            )
+            group.add(el, { layout: 'position', motion: { duration: 0.3 } })
+            group.capture()
+            el.style.left = '120px'
+            rejected.style.left = '120px'
+            const done = group.flush()
+            const animation = el.getAnimations()[0]!
+            expectEqual(
+                rejected.getAnimations().length,
+                0,
+                'rejected add left no participant'
+            )
+            expectEqual(
+                code(() =>
+                    group.set(el, {
+                        layout: 'position',
+                        motion: { duration: 0 },
+                    })
+                ),
+                'ANI_INVALID_OPTIONS',
+                'invalid inherited spring set'
+            )
+            expectEqual(
+                el.getAnimations()[0] === animation,
+                true,
+                'invalid set keeps the live animation'
+            )
+            animation.pause()
+            animation.currentTime = 160
+            expectAt(
+                el,
+                springBox(
+                    { x: 0, y: 0, w: 10, h: 10 },
+                    { x: 120, y: 0, w: 10, h: 10 },
+                    null,
+                    0.3,
+                    0.2,
+                    0.16
+                ).box,
+                'duration-only override stays a physical spring'
+            )
+            animation.finish()
+            expectEqual(
+                (await done).status,
+                'ended',
+                'original valid motion ends'
+            )
             lines.push(
-                inherited
-                    ? 'waapi group spring accepted'
-                    : 'waapi participant spring accepted'
+                'waapi invalid inherited motion leaves no registration change; duration-only override stays spring'
             )
         } finally {
             group.dispose()
             el.remove()
+            rejected.remove()
         }
     }
     // the merged spring needs duration > 0: the group's spring and a child's 0
