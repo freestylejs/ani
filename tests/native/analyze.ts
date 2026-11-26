@@ -1,0 +1,246 @@
+/**
+ * Track B analysis: turns a `frame_probe` log (one JSON line per frame macOS
+ * composited for the window) into presented-update cadence.
+ *
+ * A presented update is a complete frame whose marker moved by more than
+ * `MOVE_EPSILON_PX` device pixels (or whose luminance changed by more than
+ * `LUMA_EPSILON`, for opacity scenes) since the previous complete frame.
+ */
+import { readFileSync } from 'node:fs'
+
+export interface Frame {
+    /** Display time, ns (mach host clock). */
+    readonly t: number
+    /** SCFrameStatus: 0 complete, 1 idle, 2 blank, 3 suspended, 4 started, 5 stopped. */
+    readonly status: number
+    readonly x?: number | null
+    readonly luma?: number
+}
+
+export type Signal = 'position' | 'luma'
+
+const MOVE_EPSILON_PX = 0.25
+const LUMA_EPSILON = 0.2
+const FRAME_120_MS = 1000 / 120
+const FRAME_60_MS = 1000 / 60
+
+export interface Cadence {
+    /** Complete frames delivered by the stream. */
+    readonly frames: number
+    /** Presented updates (the signal changed). */
+    readonly updates: number
+    /** First to last update, ms. */
+    readonly spanMs: number
+    /** Updates per second over the moving window: (updates − 1) / span. */
+    readonly hz: number
+    /** Update-to-update intervals, ms. */
+    readonly intervals: readonly number[]
+    readonly medianIntervalMs: number
+    /** Share of intervals within 1 ms of one 120 Hz frame. */
+    readonly share120: number
+    /** Share of intervals within 1 ms of one 60 Hz frame. */
+    readonly share60: number
+    /** Longest gap between updates inside the moving window, ms. */
+    readonly maxGapMs: number
+    /** Display time of the first update, ns (mach host clock). */
+    readonly firstNs: number | undefined
+    /** Display time of each update, ms from the first one, with its value. */
+    readonly samples: readonly { readonly ms: number; readonly value: number }[]
+}
+
+export class FrameLog {
+    readonly frames: readonly Frame[]
+
+    constructor(frames: readonly Frame[]) {
+        this.frames = frames
+    }
+
+    static read(path: string): FrameLog {
+        const lines = readFileSync(path, 'utf8').split('\n').filter(Boolean)
+        return new FrameLog(lines.map((line) => JSON.parse(line) as Frame))
+    }
+
+    /** Display time of the first presented update of `signal`, ns. */
+    firstUpdateNs(signal: Signal): number | undefined {
+        return this.cadence(signal).firstNs
+    }
+
+    /** Presented updates of `signal`, optionally only those inside [fromNs, toNs]. */
+    cadence(
+        signal: Signal,
+        window?: { fromNs: number; toNs: number }
+    ): Cadence {
+        const complete = this.frames.filter(
+            (f) =>
+                f.status === 0 &&
+                (signal === 'luma'
+                    ? typeof f.luma === 'number'
+                    : typeof f.x === 'number')
+        )
+        const value = (f: Frame) =>
+            signal === 'luma' ? (f.luma as number) : (f.x as number)
+        const epsilon = signal === 'luma' ? LUMA_EPSILON : MOVE_EPSILON_PX
+        const updates: Frame[] = []
+        let previous: Frame | undefined
+        for (const frame of complete) {
+            if (
+                previous !== undefined &&
+                Math.abs(value(frame) - value(previous)) > epsilon
+            ) {
+                if (
+                    window === undefined ||
+                    (frame.t >= window.fromNs && frame.t <= window.toNs)
+                )
+                    updates.push(frame)
+            }
+            previous = frame
+        }
+        const intervals: number[] = []
+        for (let i = 1; i < updates.length; i++)
+            intervals.push((updates[i]!.t - updates[i - 1]!.t) / 1e6)
+        const spanMs =
+            updates.length > 1 ? (updates.at(-1)!.t - updates[0]!.t) / 1e6 : 0
+        const sorted = [...intervals].sort((a, b) => a - b)
+        const near = (target: number) =>
+            intervals.length === 0
+                ? 0
+                : intervals.filter((ms) => Math.abs(ms - target) <= 1).length /
+                  intervals.length
+        const origin = updates[0]?.t ?? 0
+        return {
+            frames: complete.length,
+            updates: updates.length,
+            spanMs,
+            hz: spanMs > 0 ? ((updates.length - 1) * 1000) / spanMs : 0,
+            intervals,
+            medianIntervalMs: sorted[Math.floor(sorted.length / 2)] ?? 0,
+            share120: near(FRAME_120_MS),
+            share60: near(FRAME_60_MS),
+            maxGapMs: sorted.at(-1) ?? 0,
+            firstNs: updates[0]?.t,
+            samples: updates.map((f) => ({
+                ms: (f.t - origin) / 1e6,
+                value: value(f),
+            })),
+        }
+    }
+}
+
+/**
+ * The presented path's discontinuity at a reference instant: a cubic is fitted
+ * by least squares to the samples on each side of a split near `markMs`
+ * (within `windowMs` of it), and the two cubics are compared at the split.
+ * The split is the sample boundary within `searchMs` of the mark whose fits
+ * leave the smallest residual. A continuous path reads a position and a
+ * velocity step near zero; a handoff jump reads as `stepPx`.
+ */
+export interface Step {
+    /** The split, ms from the first update. */
+    readonly atMs: number
+    /** Position step at the split, device px (after − before). */
+    readonly stepPx: number
+    /** Velocity step at the split, device px/s. */
+    readonly velocityStep: number
+    /** Velocity just before the split, device px/s (scale for the steps). */
+    readonly velocity: number
+    /** Root-mean-square residual of both fits, device px. */
+    readonly rmsPx: number
+    readonly samples: number
+    /**
+     * Longest presented interval from 40 ms before to 60 ms after the mark,
+     * ms: a handoff that holds the marker still for a frame reads ≥ 16 ms.
+     */
+    readonly holdMs: number
+}
+
+function cubicFit(
+    points: readonly { t: number; x: number }[]
+): { coef: number[]; rss: number } | undefined {
+    if (points.length < 5) return undefined
+    const n = 4
+    const a = Array.from({ length: n }, () => new Array<number>(n + 1).fill(0))
+    for (const { t, x } of points) {
+        const basis = [1, t, t * t, t * t * t]
+        for (let i = 0; i < n; i++) {
+            for (let j = 0; j < n; j++) a[i]![j]! += basis[i]! * basis[j]!
+            a[i]![n]! += basis[i]! * x
+        }
+    }
+    for (let c = 0; c < n; c++) {
+        let pivot = c
+        for (let r = c + 1; r < n; r++)
+            if (Math.abs(a[r]![c]!) > Math.abs(a[pivot]![c]!)) pivot = r
+        ;[a[c], a[pivot]] = [a[pivot]!, a[c]!]
+        if (Math.abs(a[c]![c]!) < 1e-18) return undefined
+        for (let r = 0; r < n; r++) {
+            if (r === c) continue
+            const f = a[r]![c]! / a[c]![c]!
+            for (let k = c; k <= n; k++) a[r]![k]! -= f * a[c]![k]!
+        }
+    }
+    const coef = a.map((row, i) => row[n]! / row[i]!)
+    let rss = 0
+    for (const { t, x } of points) {
+        const fit =
+            coef[0]! + coef[1]! * t + coef[2]! * t * t + coef[3]! * t * t * t
+        rss += (x - fit) ** 2
+    }
+    return { coef, rss }
+}
+
+export function stepAt(
+    samples: Cadence['samples'],
+    markMs: number,
+    windowMs = 70,
+    searchMs = 30
+): Step | undefined {
+    let best: Step | undefined
+    let bestRss = Number.POSITIVE_INFINITY
+    for (let i = 1; i < samples.length; i++) {
+        const split = (samples[i - 1]!.ms + samples[i]!.ms) / 2
+        if (Math.abs(split - markMs) > searchMs) continue
+        // seconds from the split, so the coefficients are px, px/s, ...
+        const side = (from: number, to: number) =>
+            samples
+                .filter((s) => s.ms >= from && s.ms < to)
+                .map((s) => ({ t: (s.ms - split) / 1000, x: s.value }))
+        const before = side(split - windowMs, split)
+        const after = side(split, split + windowMs)
+        const b = cubicFit(before)
+        const a = cubicFit(after)
+        if (!b || !a) continue
+        const rss = b.rss + a.rss
+        if (rss < bestRss) {
+            bestRss = rss
+            best = {
+                atMs: split,
+                stepPx: a.coef[0]! - b.coef[0]!,
+                velocityStep: a.coef[1]! - b.coef[1]!,
+                velocity: b.coef[1]!,
+                rmsPx: Math.sqrt(rss / (before.length + after.length)),
+                samples: before.length + after.length,
+                holdMs: 0,
+            }
+        }
+    }
+    if (!best) return undefined
+    let holdMs = 0
+    for (let i = 1; i < samples.length; i++) {
+        const at = samples[i]!.ms
+        if (at >= markMs - 40 && samples[i - 1]!.ms <= markMs + 60)
+            holdMs = Math.max(holdMs, at - samples[i - 1]!.ms)
+    }
+    return { ...best, holdMs }
+}
+
+export function describe(c: Cadence): string {
+    const pct = (x: number) => `${(x * 100).toFixed(1)} %`
+    return `${c.updates} updates in ${c.spanMs.toFixed(1)} ms → ${c.hz.toFixed(1)} Hz; median interval ${c.medianIntervalMs.toFixed(2)} ms; 8.33 ms ${pct(c.share120)}, 16.67 ms ${pct(c.share60)}; max gap ${c.maxGapMs.toFixed(2)} ms (${c.frames} complete frames)`
+}
+
+// CLI: node analyze.ts <log.ndjson> [position|luma]
+if (import.meta.url === `file://${process.argv[1]}`) {
+    const [path, signal = 'position'] = process.argv.slice(2)
+    if (!path) throw new Error('usage: analyze.ts <log.ndjson> [position|luma]')
+    console.log(describe(FrameLog.read(path).cadence(signal as Signal)))
+}

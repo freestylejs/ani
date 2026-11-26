@@ -1,0 +1,19 @@
+{
+    "$schema": "https://schema.tauri.app/config/2",
+    "productName": "AniTrackB",
+    "version": "0.1.0",
+    "identifier": "dev.freestylejs.ani.trackb",
+    "build": {
+        "frontendDist": "http://127.0.0.1:4785/"
+    },
+    "app": {
+        "windows": [],
+        "security": {
+            "csp": null
+        }
+    },
+    "bundle": {
+        "active": false,
+        "icon": ["icons/icon.png"]
+    }
+}
