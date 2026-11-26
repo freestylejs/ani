@@ -46,6 +46,7 @@ import {
     installFrameLoop,
     runFence,
 } from '../../../core/src/__tests__/docs/fence_runner'
+import { installWaapiDomFake } from '../../../core/src/__tests__/docs/waapi_dom_fake'
 import * as reactGesture from '../gesture/index'
 import * as reactAni from '../index'
 import * as reactLayout from '../layout/index'
@@ -94,6 +95,7 @@ beforeEach(() => {
             removeEventListener: () => undefined,
         }) as unknown as MediaQueryList) as typeof window.matchMedia
     installAmbient(window)
+    installWaapiDomFake(window, () => loop.now)
     vi.spyOn(console, 'log').mockImplementation(() => undefined)
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 })

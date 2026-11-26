@@ -15,75 +15,7 @@ import {
     extractFences,
     publicDocFiles,
 } from './extractor'
-
-interface FakeEffect {
-    target: Element
-    keyframes: readonly unknown[]
-    options: KeyframeEffectOptions
-}
-
-class FakeKeyframeEffect {
-    public readonly target: Element
-    public readonly keyframes: readonly unknown[]
-    public readonly options: KeyframeEffectOptions
-
-    public constructor(
-        target: Element,
-        keyframes: readonly unknown[],
-        options: KeyframeEffectOptions
-    ) {
-        this.target = target
-        this.keyframes = keyframes
-        this.options = options
-    }
-}
-
-class FakeAnimation {
-    public readonly effect: FakeEffect
-    public readonly timeline: unknown
-    public currentTime: number | null = null
-    public playState: AnimationPlayState = 'idle'
-    public playbackRate = 1
-    private readonly _finished: Promise<void>
-    private _resolveFinished!: () => void
-    private _rejectFinished!: (reason: unknown) => void
-
-    public constructor(effect: FakeEffect, timeline: unknown) {
-        this.effect = effect
-        this.timeline = timeline
-        this._finished = new Promise<void>((resolve, reject) => {
-            this._resolveFinished = resolve
-            this._rejectFinished = reject
-        })
-        this._finished.catch(() => undefined)
-    }
-
-    public get finished(): Promise<void> {
-        return this._finished
-    }
-
-    public commitStyles(): void {
-        /* noop */
-    }
-
-    public play(): void {
-        this.playState = 'running'
-    }
-
-    public pause(): void {
-        this.playState = 'paused'
-    }
-
-    public cancel(): void {
-        this.playState = 'idle'
-        this._rejectFinished(new Error('animation canceled'))
-    }
-
-    public finish(): void {
-        this.playState = 'finished'
-        this._resolveFinished()
-    }
-}
+import { installWaapiDomFake } from './waapi_dom_fake'
 
 const MAX_OPT_OUTS = 5
 const TYPECHECK_TIMEOUT_MS = 60_000
@@ -183,19 +115,8 @@ describe('P3B: every docs code example is a test', () => {
 
             window.matchMedia = mediaMock
 
+            installWaapiDomFake(window, () => frameTime)
             const globalAny = globalThis as unknown as Record<string, unknown>
-            globalAny.KeyframeEffect = FakeKeyframeEffect
-            globalAny.Animation = FakeAnimation
-            const winAny = window as unknown as Record<string, unknown>
-            winAny.KeyframeEffect = FakeKeyframeEffect
-            winAny.Animation = FakeAnimation
-            // jsdom has no document timeline; the fake animations ignore it
-            if (!('timeline' in document)) {
-                Object.defineProperty(document, 'timeline', {
-                    configurable: true,
-                    value: { currentTime: frameTime },
-                })
-            }
 
             document.body.innerHTML =
                 '<div class="card"></div><div class="card"></div><div class="hero"></div><div class="list"></div>'
