@@ -33,7 +33,9 @@
 //       ours, so the session's guard must stop at once.
 //   frame_probe calibrate ... --self FILE
 //       Also writes the calibration panel's own state every 50 ms (active, key,
-//       main, occluded) as JSON lines to FILE.
+//       main, occluded) as JSON lines to FILE; the first bad sample exits 5 at
+//       once. Before its panel goes it prints "closing" and waits for a line
+//       on stdin (or 5 s), so the orchestrator can release it from the guard.
 //
 // capture prints "clock <mach ns> <unix ms> <± ns>" before the stream starts,
 // then "streaming", and "clock-end <mach ns> <unix ms> <± ns>" after it stops,
@@ -431,6 +433,15 @@ final class SelfCheck {
                 self.log?.write(
                     "{\"self\":\(self.samples),\"t\":\(Date().timeIntervalSince1970 * 1000),\"active\":\(active),\"key\":\(key),\"main\":\(main),\"visible\":\(visible)}\n"
                         .data(using: .utf8)!)
+                // the first bad sample ends the control at once: the panel
+                // goes with the process, and the orchestrator stops the rest
+                if active || key || main || !visible {
+                    try? self.log?.close()
+                    FileHandle.standardError.write(
+                        "self violation at sample \(self.samples): active=\(active) key=\(key) main=\(main) visible=\(visible)\n"
+                            .data(using: .utf8)!)
+                    exit(5)
+                }
             }
         }
         RunLoop.main.add(t, forMode: .common)

@@ -64,7 +64,8 @@ be until a session's end. The sources:
   off screen during a capture; or no sample for 500 ms.
 - **The calibration panel's own state**, every 50 ms while it runs, archived
   per control (`calibration_<tag>_<hz>.self.ndjson`, with the probe's stderr in
-  `.stderr.txt`): active, key, main or occluded fails the calibration.
+  `.stderr.txt`): the first active, key, main or occluded sample ends the
+  control at once (exit 5), which stops the session.
 
 Nothing that runs while the guard does blocks the orchestrator: the host
 record is collected before the guard starts, and per-run commands are
