@@ -138,8 +138,8 @@ either tool, no active, key or main sample of the host (7,627 samples), and no z
 median of at least 65 % of intervals at 8.33 ± 1 ms and at most 10 % at 16.67 ± 1 ms, counted from
 the first presented update to the end of the scene's fast window. **BELOW RULE** labels a row
 that meets both rate conditions and the 16.67 ms limit but has fewer than 65 % of its intervals at
-8.33 ms. **60 Hz** labels the rows that fail both rate conditions at or below the 60 Hz control's
-cadence (a hold inside the window lowers the rate further), with the measured rate given.
+8.33 ms. **60 Hz** labels rows that fail both rate conditions and have cadence near or below the 60 Hz
+control (a hold inside the window lowers the rate further), with the measured rate given.
 **NOT MEASURED** names unavailable evidence. In this session the 120 Hz control itself had 66 and
 72 % of its intervals at 8.33 ms (round 2: 88–92 %), so the 65 % condition sits close to the
 instrument's own reading here; the rule is applied as fixed, not adjusted.
@@ -188,14 +188,17 @@ to first presented update) and the first update's step from rest instead.
 | TB-9 | `waapiFollow` started in the blocking frame: first update 146.4 ms (144.9–151.7) after the start call, first step 299.3–309.0 device px | `follow_release_block` | — | 0 (0–0) | — | start latency |
 | TB-10 | `follow` (RAF) started in the blocking frame: first update 147.4 ms (146.6–150.2) after the start call, first step 20.0–288.0 device px | `raf_follow_block` | — | 0 (0–0) | — | start latency |
 
-**The Q6 catch.** In four of five runs the catch adds about one 120 Hz frame: 16.7–19.0 ms around
-the catch against 10.3–11.3 ms around the same instant with no catch. That is consistent with the
-catch's mechanism (not traced in the compositor): the retarget pauses the new run at its first frame, cancels the old one, and plays
-the new one from the next animation frame. One run of each scene also shows the compositor
-stalling inside the block itself (1 and 7 updates during it, 151.2 and 48.4 ms), with or without a
-catch, so those two values describe the machine in that run, not the catch. The cubic step fit
-(reported in the session, not judged) is not used for this verdict, and the handoff's spatial
-error against the analytic trajectory is not measured: it stays unresolved.
+**The Q6 catch.** The predetermined held-frame criterion fails: in four of five runs the longest
+interval between detected updates is 16.7–19.0 ms, against 10.3–11.3 ms in four baseline runs.
+These four catch intervals start 45–50 ms after the catch and end 63–67 ms after it, near the
+marker’s turn; each contains a complete capture with motion below the update threshold.
+They therefore do not establish a presentation pause at the retarget. The retarget pauses the new
+run at its first frame, cancels the old one, and plays the new one from the next animation frame,
+but that mechanism is not identified as the cause by these captures. The 151.2 ms catch outlier and
+48.4 ms baseline outlier contain no intervening delivered sample, so capture loss and a real
+presentation stall cannot be distinguished. The cubic step fit (reported in the session, not
+judged) is not used for this verdict; the handoff's spatial error against the analytic trajectory
+is not measured and stays unresolved.
 
 **Start latency.** In the evidence session's fifteen scenes that start unblocked and are neither
 layout nor View Transitions (`raw_animate_120`, `raw_animate_60`, `css_transition`, `raf_timeline`,
@@ -213,12 +216,14 @@ own bookkeeping), at 1 ms resolution.
 core `waapiTimeline`, `waapiFollow` (release, position and opacity) and flat layout
 `engine: 'waapi'`, and all three keep presenting through a 120 ms main-thread block after their
 motion has started, where their RAF counterparts hold for the whole block. A `waapiFollow` catch
-right after the block holds about one 120 Hz frame (TB-7), and that row's interval share is below
-the rule (TQ-10); one raw control (TQ-2) is below the rule by 0.03 points. A block in the same
+right after the block fails the held-frame criterion (TB-7), but the typical gaps are near the
+turn rather than an identified pause at the catch. Its interval share is below the rule (TQ-10);
+one raw control (TQ-2) is below the rule by 0.03 points. A block in the same
 frame as the start call delays the first update of the native and the RAF path alike (TB-9,
 TB-10). The RAF paths present at the web view's own 60 Hz `requestAnimationFrame`, measured in the
 page (`raf_probe`); View Transitions, including the browser's own default transition, present at
-about 60 Hz, so neither limit is Ani's to lift on this host. Neither physical panel scan-out nor
+about 60 Hz, indicating host-level limits in these measured paths, not proving that no alternative
+could improve them. Neither physical panel scan-out nor
 the rendering thread is directly measured. Other hosts, properties, interaction beds and
 native-device input are not qualified. Recommending native as a default path still needs the
 owner's acceptance of a bed.
@@ -231,7 +236,9 @@ ease-out cubic at 41 evenly spaced stops) both ways: as keyframes at those stops
 (`transform`, 63 % at 8.33 ms) and 111.1 Hz (`translate`, 69 %), and as the same stops in a CSS
 `linear()` easing at 56.1 and 54.2 Hz (23–26 % at 16.67 ms). A two-keyframe linear motion reads
 110.1 Hz on both properties (62 and 64 %); `overflow-anchor: none` (110.6 Hz) and a paused start
-(110.2 Hz) make no difference. Its `diag_linearfn_block` blocks in the starting frame, so it reports
+(110.2 Hz) have comparable rates. The baked `translate` diagnostic passes the full cadence rule;
+baked `transform` and the raw linear, anchoring and paused controls fall below its interval-share
+requirement. Its `diag_linearfn_block` blocks in the starting frame, so it reports
 only a start latency (146.7 ms) and says nothing about the main thread. This is an association on
 this host: it supports the keyframe change but does not identify which thread renders either
 path. The realizer bakes its curve into keyframes (same stop grid and ideal piecewise-linear path,

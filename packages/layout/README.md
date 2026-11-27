@@ -552,8 +552,9 @@ and fill none of its rows. On macOS in a Tauri app (system WKWebView, 120 Hz Pro
 [Tauri host record](NATIVE_QUALITY.md#tauri-host-record-macos) measured at the window server that
 core `waapiTimeline`, `waapiFollow` and layout `engine: 'waapi'` reach the calibrated 120 Hz
 window-capture cadence class and keep presenting through a 120 ms main-thread block that holds
-their RAF counterparts; a `waapiFollow` retarget right after such a block holds about one 120 Hz
-frame; the RAF paths follow the web view's 60 Hz `requestAnimationFrame` and View
+their RAF counterparts; a `waapiFollow` retarget right after such a block fails the held-frame
+criterion, but the captures do not identify a pause at the catch itself; the RAF paths follow the
+web view's 60 Hz `requestAnimationFrame` and View
 Transitions present at about 60 Hz, the browser's own transition included. That record covers
 that host only. A mismatched source fingerprint, skipped required scene, missing metric or
 weakened tolerance cannot earn a PASS.
