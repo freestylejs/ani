@@ -228,6 +228,13 @@ class FocusWatch {
     #stopping = false
     #closed = false
     #valid = true
+    /**
+     * Called at once on a z-order violation (one of our windows above another
+     * app's), so the session can take the window down instead of leaving it
+     * over someone's window until the session ends.
+     */
+    onViolation: ((event: Record<string, unknown>) => void) | undefined =
+        undefined
 
     constructor() {
         this.#child = spawn(PROBE, ['focus-watch', '--owners', OWNERS], {
@@ -252,6 +259,8 @@ class FocusWatch {
                     ) {
                         throw new Error('invalid focus watcher event')
                     }
+                    if (typeof event.violation === 'string')
+                        this.onViolation?.(event)
                 } catch (error) {
                     this.#valid = false
                     reject(error)
@@ -440,6 +449,11 @@ class Capture {
                     : reject(new Error(`capture exited ${code}: ${stderr}`))
             )
         })
+        // a session stopped mid-capture (the host gone) never awaits these:
+        // the rejection must not end the orchestrator before it writes the
+        // session's results; whoever awaits them still sees it
+        this.streaming.catch(() => undefined)
+        this.done.catch(() => undefined)
     }
 
     static #pair(text: string, name: string): ClockPair | undefined {
@@ -888,7 +902,13 @@ async function main(): Promise<void> {
         try {
             return Calibration.run(options.out, tag, spot)
         } catch (error) {
-            failure ??= `calibration ${tag} failed: ${String(error).split('\n').slice(0, 3).join(' ')}`
+            // the exit status and signal say how the probe ended (a probe
+            // that dies without a word leaves only these)
+            const ended = error as {
+                status?: number | null
+                signal?: string | null
+            }
+            failure ??= `calibration ${tag} failed (exit ${ended.status ?? '-'}, signal ${ended.signal ?? '-'}): ${String(error).split('\n').slice(0, 3).join(' ')}`
             return { hz120: 0, hz60: 0 }
         }
     }
@@ -1014,6 +1034,12 @@ async function main(): Promise<void> {
         stdio: ['ignore', 'pipe', 'inherit'],
     })
     hostState.attach(host)
+    // our window above another app's: stop now, so the host (and its window)
+    // goes at once; the violation still fails the session below
+    focus.onViolation = (event) => {
+        failure ??= `stopped: ${String(event.window)} was above ${String(event.covers)}`
+        finish()
+    }
     const hostExited = new Promise<void>((resolve) =>
         host!.once('exit', () => resolve())
     )
