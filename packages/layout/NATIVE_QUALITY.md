@@ -239,8 +239,8 @@ those stops on `easing: 'linear'`, as the layout realizer bakes its curve, it pr
 `linear()` easing at 57.0 and 55.0 Hz (51 and 46 % at 16.67 ms). A two-keyframe linear motion reads
 112.5 and 112.6 Hz (85 and 84 %); `overflow-anchor: none` (112.9 Hz) and a paused start
 (112.9 Hz) have comparable rates. In this session the baked diagnostics and the linear, anchoring
-and paused controls all pass the full cadence rule (in round 3, at a 120 Hz control of 66–72 %,
-all but baked `translate` fell below its interval-share requirement). Its `diag_linearfn_block`
+and paused controls all pass the full cadence rule (in round 3's diagnostic session, at 120 Hz control shares of 70 and 65 %,
+all but baked `translate` fell below the interval-share requirement). Its `diag_linearfn_block`
 blocks in the starting frame, so it reports only a start latency (150.2 ms) and says nothing about
 the main thread. This is an association on this host: it supports the keyframe change but does
 not identify which thread renders either path. The realizer bakes its curve into keyframes (same

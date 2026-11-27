@@ -165,6 +165,34 @@ test('negative control: a skipped check, a late check, silence and an unreadable
     assert.deepEqual(kinds(guard, 'not a check'), ['malformed'])
 })
 
+test('negative control: silence and late or skipped checks at startup fail', () => {
+    const silent = new WindowGuard(OWNERS, SPOT)
+    silent.expect('frame_probe', clock)
+    assert.deepEqual(kinds(silent, check(1, [])), [])
+    const noFirst = new WindowGuard(OWNERS, SPOT)
+    noFirst.expect('frame_probe', clock)
+    assert.deepEqual(noFirst.idle(clock + 500), [])
+    assert.deepEqual(
+        noFirst.idle(clock + 501).map((p) => p.kind),
+        ['gap']
+    )
+    const lateFirst = new WindowGuard(OWNERS, SPOT)
+    lateFirst.expect('frame_probe', clock)
+    assert.deepEqual(kinds(lateFirst, check(1, [], { t: clock + 501 })), [
+        'gap',
+    ])
+    assert.deepEqual(kinds(new WindowGuard(OWNERS, SPOT), check(2, [])), [
+        'gap',
+    ])
+})
+
+test('negative control: a check with a regressing timestamp fails', () => {
+    const guard = new WindowGuard(OWNERS, SPOT)
+    const first = check(1, [])
+    guard.evaluate(first)
+    assert.deepEqual(kinds(guard, check(2, [], { t: first.t - 1 })), ['gap'])
+})
+
 test('negative control: an activation of ours is told from the person switching apps', () => {
     assert.equal(isOurActivation('ani-track-b-host#4242', OWNERS, []), true)
     assert.equal(isOurActivation('Ani Track B#4242', OWNERS, [4242]), true)

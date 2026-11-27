@@ -137,6 +137,8 @@ export class WindowGuard {
     /** Owners whose window must be present: since when expected, and whether seen. */
     readonly #expected = new Map<string, { since: number; seen: boolean }>()
     #last: { check: number; t: number } | undefined
+    /** First instant at which a window can appear, even before check 1. */
+    #watchSince: number | undefined
 
     /**
      * @param owners - process names whose windows are ours
@@ -158,6 +160,7 @@ export class WindowGuard {
 
     /** From now until `release`, a window of `owner` must be in every check once it has appeared. */
     expect(owner: string, nowMs: number): void {
+        this.#watchSince ??= nowMs
         this.#expected.set(owner, { since: nowMs, seen: false })
     }
 
@@ -182,10 +185,11 @@ export class WindowGuard {
     idle(nowMs: number, sinceTickMs = 0): GuardProblem[] {
         if (sinceTickMs > this.#gapMs) return []
         const problems: GuardProblem[] = []
-        if (this.#last && nowMs - this.#last.t > this.#gapMs)
+        const since = this.#last?.t ?? this.#watchSince
+        if (since !== undefined && nowMs - since > this.#gapMs)
             problems.push({
                 kind: 'gap',
-                detail: `no guard check for ${(nowMs - this.#last.t).toFixed(0)} ms`,
+                detail: `no guard check for ${(nowMs - since).toFixed(0)} ms`,
                 t: nowMs,
             })
         for (const [owner, e] of this.#expected)
@@ -219,11 +223,19 @@ export class WindowGuard {
                     'gap',
                     `check ${check.check} follows check ${last.check}`
                 )
-            if (check.t - last.t > this.#gapMs)
+            if (check.t <= last.t || check.t - last.t > this.#gapMs)
                 problem(
                     'gap',
                     `${(check.t - last.t).toFixed(0)} ms between checks`
                 )
+        } else {
+            if (check.check !== 1)
+                problem('gap', `first guard check is ${check.check}, not 1`)
+            if (
+                this.#watchSince !== undefined &&
+                check.t - this.#watchSince > this.#gapMs
+            )
+                problem('gap', 'first guard check arrived late')
         }
         this.#last = { check: check.check, t: check.t }
         if (check.locked) problem('locked', 'the screen is locked')
