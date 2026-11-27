@@ -27,7 +27,12 @@
  * sees "another app" cover ours, and the drill reports how fast the session
  * stopped and its windows went.
  */
-import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
+import {
+    type ChildProcess,
+    execFile,
+    execFileSync,
+    spawn,
+} from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
     chmodSync,
@@ -50,6 +55,7 @@ import { loadavg } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { bundleForBrowser } from '../browser/bundle.ts'
 import {
     type BlockEvidence,
@@ -99,6 +105,24 @@ const GUARD_GAP_MS = 500
 
 const SCENES = DEFAULT_SCENES
 
+const execFileAsync = promisify(execFile)
+/**
+ * A command's output without blocking the event loop: once the guard runs, a
+ * synchronous child process would hold back its checks (and its stop).
+ */
+async function output(cmd: string, args: readonly string[]): Promise<string> {
+    try {
+        return (
+            await execFileAsync(cmd, args, {
+                encoding: 'utf8',
+                maxBuffer: 64 << 20,
+            })
+        ).stdout.trim()
+    } catch (error) {
+        return `unavailable: ${String(error).split('\n')[0]}`
+    }
+}
+
 interface Options {
     runs: number
     scenes: string[]
@@ -140,29 +164,32 @@ function parse(argv: readonly string[]): Options {
 
 /** Everything about the host a result depends on (proposal: host record). */
 class HostRecord {
-    static collect(
-        userAgent: string,
-        dpr: number,
+    /** Collected before the session starts; the page adds its user agent and pixel ratio. */
+    static async collect(
         extra: Record<string, unknown>
-    ): Record<string, unknown> {
-        const run = (cmd: string, args: string[]) => {
-            try {
-                return execFileSync(cmd, args, { encoding: 'utf8' }).trim()
-            } catch (error) {
-                return `unavailable: ${String(error).split('\n')[0]}`
-            }
-        }
-        const status = run('git', [
-            '--no-optional-locks',
-            '-C',
-            REPO,
-            'status',
-            '--short',
-        ])
-        return {
-            revision: run('git', ['-C', REPO, 'rev-parse', 'HEAD']),
-            dirty: status.length > 0 ? status.split('\n') : [],
-            dirtyDiff: run('git', [
+    ): Promise<Record<string, unknown>> {
+        const [
+            status,
+            revision,
+            dirtyDiff,
+            os,
+            model,
+            webkit,
+            display,
+            power,
+            pm,
+            thermal,
+            displayMode,
+        ] = await Promise.all([
+            output('git', [
+                '--no-optional-locks',
+                '-C',
+                REPO,
+                'status',
+                '--short',
+            ]),
+            output('git', ['-C', REPO, 'rev-parse', 'HEAD']),
+            output('git', [
                 '--no-optional-locks',
                 '-C',
                 REPO,
@@ -170,17 +197,28 @@ class HostRecord {
                 'HEAD',
                 '--',
             ]),
-            build: 'source, production bundle (esbuild)',
-            os: run('sw_vers', []),
-            model: run('sysctl', ['-n', 'hw.model']),
-            webkit: run('defaults', [
+            output('sw_vers', []),
+            output('sysctl', ['-n', 'hw.model']),
+            output('defaults', [
                 'read',
                 '/System/Library/Frameworks/WebKit.framework/Resources/Info.plist',
                 'CFBundleVersion',
             ]),
-            userAgent,
-            dpr,
-            display: run('system_profiler', ['SPDisplaysDataType'])
+            output('system_profiler', ['SPDisplaysDataType']),
+            output('pmset', ['-g', 'batt']),
+            output('pmset', ['-g']),
+            output('pmset', ['-g', 'therm']),
+            output(PROBE, ['display']),
+        ])
+        return {
+            revision,
+            dirty: status.length > 0 ? status.split('\n') : [],
+            dirtyDiff,
+            build: 'source, production bundle (esbuild)',
+            os,
+            model,
+            webkit,
+            display: display
                 .split('\n')
                 .filter((l) =>
                     /Display Type|Resolution|Main Display|Refresh|ProMotion|UI Looks/.test(
@@ -188,18 +226,15 @@ class HostRecord {
                     )
                 )
                 .map((l) => l.trim()),
-            power: run('pmset', ['-g', 'batt']).split('\n')[0],
+            power: power.split('\n')[0],
             lowPowerMode:
-                run('pmset', ['-g'])
+                pm
                     .split('\n')
                     .find((l) => /lowpowermode/.test(l))
                     ?.trim() ?? 'n/a',
-            thermal: run('pmset', ['-g', 'therm'])
-                .split('\n')
-                .filter(Boolean)
-                .slice(-3),
+            thermal: thermal.split('\n').filter(Boolean).slice(-3),
             loadAverage: loadavg(),
-            displayMode: JSON.parse(run(PROBE, ['display'])),
+            displayMode: JSON.parse(displayMode),
             tauri: HostRecord.#lockVersions(['tauri', 'wry', 'tao']),
             sha256: {
                 probe: HostRecord.#sha(PROBE),
@@ -235,16 +270,61 @@ class HostRecord {
  */
 class Lifetime {
     readonly #children = new Set<ChildProcess>()
+    readonly #exits: Promise<void>[] = []
     readonly #listeners: (() => void)[] = []
+    /** The children running when the stop came, and when each one exited. */
+    readonly #ended: {
+        file: string
+        pid: number | undefined
+        exitMs?: number
+        signal: string | null | undefined
+    }[] = []
     #reason: string | null = null
     #atMs: number | undefined
 
     /** Tracks `child` until it exits; a child adopted after the stop is ended at once. */
     adopt<T extends ChildProcess>(child: T): T {
         this.#children.add(child)
-        child.once('exit', () => this.#children.delete(child))
+        this.#exits.push(
+            new Promise((resolve) => {
+                if (child.exitCode !== null || child.signalCode !== null)
+                    resolve()
+                else child.once('exit', () => resolve())
+            })
+        )
+        child.once('exit', (_code, signal) => {
+            this.#children.delete(child)
+            const ended = this.#ended.find((e) => e.pid === child.pid)
+            if (ended) {
+                ended.exitMs = Date.now()
+                ended.signal = signal
+            }
+        })
         if (this.#reason !== null) child.kill()
         return child
+    }
+
+    /** Resolves when every adopted process has exited. */
+    async settled(): Promise<void> {
+        await Promise.all(this.#exits)
+    }
+
+    /** Each process that was running at the stop, with how long after it its exit came (ms). */
+    ended(): {
+        file: string
+        pid: number | undefined
+        exitAfterMs: number | undefined
+        signal: string | null | undefined
+    }[] {
+        return this.#ended.map((e) => ({
+            file: e.file,
+            pid: e.pid,
+            exitAfterMs:
+                e.exitMs !== undefined && this.#atMs !== undefined
+                    ? e.exitMs - this.#atMs
+                    : undefined,
+            signal: e.signal,
+        }))
     }
 
     onStop(listener: () => void): void {
@@ -255,7 +335,14 @@ class Lifetime {
         if (this.#reason !== null) return
         this.#reason = reason
         this.#atMs = Date.now()
-        for (const child of this.#children) child.kill()
+        for (const child of this.#children) {
+            this.#ended.push({
+                file: child.spawnfile,
+                pid: child.pid,
+                signal: undefined,
+            })
+            child.kill()
+        }
         for (const listener of this.#listeners) listener()
     }
 
@@ -292,6 +379,8 @@ class FocusWatch {
     #lines = 0
     #checks = 0
     #firstMs: number | undefined
+    /** The longest time between two idle ticks: how long this process was held. */
+    #maxTickMs = 0
     onProblem: ((problem: GuardProblem) => void) | undefined = undefined
     /** Each parsed guard check, after the guard has decided on it. */
     onCheck: ((check: GuardCheck) => void) | undefined = undefined
@@ -372,8 +461,13 @@ class FocusWatch {
                 reject(new Error('focus watcher closed before readiness'))
             )
         })
+        let lastTick = Date.now()
         this.#idle = setInterval(() => {
-            for (const problem of this.guard.idle(Date.now()))
+            const now = Date.now()
+            const late = now - lastTick
+            lastTick = now
+            this.#maxTickMs = Math.max(this.#maxTickMs, late)
+            for (const problem of this.guard.idle(now, late))
                 this.#report(problem)
         }, 100)
         this.#done = new Promise((resolve) => {
@@ -408,6 +502,7 @@ class FocusWatch {
             lastCheckMs: this.guard.lastMs,
             activations: this.activations.length,
             problems: this.problems.length,
+            maxTickMs: this.#maxTickMs,
         }
     }
 
@@ -716,16 +811,22 @@ class Calibration {
                         '--self',
                         `${base}.self.ndjson`,
                     ],
-                    { stdio: ['ignore', 'ignore', 'pipe'] }
+                    { stdio: ['pipe', 'ignore', 'pipe'] }
                 )
             )
             let stderr = ''
+            let released = false
+            // a probe already gone cannot read the answer; its exit says the rest
+            child.stdin!.on('error', () => undefined)
             child.stderr!.setEncoding('utf8')
             child.stderr!.on('data', (chunk: string) => {
                 stderr += chunk
-                // printed just before the probe exits: its panel goes now
-                if (stderr.includes('frontmost before='))
+                // the probe asks before its panel goes: release, then answer
+                if (!released && /^closing$/m.test(stderr)) {
+                    released = true
                     guard.release('frame_probe')
+                    child.stdin!.end('released\n')
+                }
             })
             const [code, signal] = await new Promise<
                 [number | null, string | null]
@@ -763,7 +864,6 @@ class Drill {
     #firstSeenMs: number | undefined
     spawnedMs: number | undefined
     coverSeenMs: number | undefined
-    targetGoneMs: number | undefined
     over: number | undefined
 
     constructor(
@@ -781,12 +881,6 @@ class Drill {
 
     observe(check: GuardCheck): void {
         const target = check.windows.find((w) => w.owner === this.#target)
-        if (
-            this.spawnedMs !== undefined &&
-            !target &&
-            this.coverSeenMs !== undefined
-        )
-            this.targetGoneMs ??= check.t
         if (check.windows.some((w) => w.owner === DRILL_NAME))
             this.coverSeenMs ??= check.t
         if (!target || this.spawnedMs !== undefined) return
@@ -812,7 +906,14 @@ class Drill {
         )
     }
 
-    report(): Record<string, unknown> {
+    report(): {
+        target: string
+        over: number | undefined
+        spawnedMs: number | undefined
+        coverSeenAfterMs: number | undefined
+        stoppedAfterMs: number | undefined
+        stopReason: string | null
+    } {
         const after = (ms: number | undefined) =>
             ms !== undefined && this.spawnedMs !== undefined
                 ? ms - this.spawnedMs
@@ -824,21 +925,20 @@ class Drill {
             coverSeenAfterMs: after(this.coverSeenMs),
             stoppedAfterMs: after(this.#lifetime.atMs),
             stopReason: this.#lifetime.reason,
-            targetGoneAfterMs: after(this.targetGoneMs),
         }
     }
 }
 
 /** The display mode, power and thermal state now (per run). */
-function environmentNow(): Record<string, unknown> {
+async function environmentNow(): Promise<Record<string, unknown>> {
+    const [display, power] = await Promise.all([
+        output(PROBE, ['display']),
+        output('pmset', ['-g', 'batt']),
+    ])
     try {
         return {
-            ...JSON.parse(
-                execFileSync(PROBE, ['display'], { encoding: 'utf8' })
-            ),
-            power: execFileSync('pmset', ['-g', 'batt'], {
-                encoding: 'utf8',
-            }).split('\n')[0],
+            ...JSON.parse(display),
+            power: power.split('\n')[0],
             loadAverage: loadavg(),
         }
     } catch (error) {
@@ -868,7 +968,8 @@ class Result {
     static build(
         report: PageResult,
         capture: Capture,
-        hostState: HostState
+        hostState: HostState,
+        environment: Record<string, unknown>
     ): { value: SceneResult; problem: string | null; line: string } {
         const id = `${report.scene} #${report.run}`
         const problems: string[] = shapeProblems(report)
@@ -1010,7 +1111,7 @@ class Result {
                     window,
                 },
             },
-            environment: environmentNow(),
+            environment,
             log: capture.path,
         }
         const line =
@@ -1114,6 +1215,8 @@ async function main(): Promise<void> {
     for (let run = 1; run <= options.runs; run++)
         for (const scene of options.scenes) jobs.push({ scene, run })
 
+    // before the guard starts: these commands take seconds under load
+    const hostBase = await HostRecord.collect({ spot, bundleSha256 })
     const results: SceneResult[] = []
     const lifetime = new Lifetime()
     const reserved: Frame = [spot.x, spot.y, spot.w, spot.h]
@@ -1224,10 +1327,11 @@ async function main(): Promise<void> {
                 const hello = await body(req)
                 if (hello.visibility !== 'visible')
                     failure ??= `the host page is ${hello.visibility}`
-                hostRecord = HostRecord.collect(hello.userAgent, hello.dpr, {
-                    spot,
-                    bundleSha256,
-                })
+                hostRecord = {
+                    ...hostBase,
+                    userAgent: hello.userAgent,
+                    dpr: hello.dpr,
+                }
                 return send(res, {})
             }
             if (req.url === '/next') {
@@ -1262,7 +1366,12 @@ async function main(): Promise<void> {
                 const report = await body(req)
                 await capture!.done
                 hostState.capturing = false
-                const result = Result.build(report, capture!, hostState)
+                const result = Result.build(
+                    report,
+                    capture!,
+                    hostState,
+                    await environmentNow()
+                )
                 if (
                     current === undefined ||
                     report.scene !== current.scene ||
@@ -1331,6 +1440,12 @@ async function main(): Promise<void> {
     )
     const sessionEndMs = Date.now()
     const focusValid = await focus.stop()
+    // every child gone (a stopped one shows its exit in the record); one that
+    // outlives 5 s is recorded without an exit time
+    await Promise.race([
+        lifetime.settled(),
+        new Promise((resolve) => setTimeout(resolve, 5000)),
+    ])
     const calibration = calibrationFor(calibrationBefore, calibrationAfter)
     const expected = new Set(
         options.scenes.flatMap((scene) =>
@@ -1432,6 +1547,7 @@ async function main(): Promise<void> {
             endMs: sessionEndMs,
             stoppedMs: lifetime.atMs,
             stopReason: lifetime.reason,
+            processesEndedAfterStop: lifetime.ended(),
             reserved,
         },
         focus: {
@@ -1468,14 +1584,25 @@ async function main(): Promise<void> {
     if (drill) {
         const report = drill.report()
         console.log(`drill: ${JSON.stringify(report)}`)
+        const ended = lifetime.ended()
+        const lastExit = Math.max(
+            ...ended.map((e) => e.exitAfterMs ?? Number.NaN)
+        )
+        // the stop names the drill's window over ours, follows the check that
+        // first showed it, and every running process (so every window) ended
+        const seen = report.coverSeenAfterMs
+        const stopped = report.stoppedAfterMs
         const passed =
-            typeof report.stopReason === 'string' &&
-            report.stopReason.startsWith('covered') &&
-            typeof report.stoppedAfterMs === 'number'
+            seen !== undefined &&
+            stopped !== undefined &&
+            report.stopReason?.startsWith(`covered: ${DRILL_NAME}#`) === true &&
+            stopped - seen <= GUARD_GAP_MS &&
+            ended.length > 0 &&
+            Number.isFinite(lastExit)
         console.log(
             passed
-                ? `DRILL: the guard saw the cover ${report.coverSeenAfterMs} ms after it was ordered in and stopped the session ${report.stoppedAfterMs} ms after; the target window was gone by ${report.targetGoneAfterMs ?? '?'} ms`
-                : 'DRILL FAILED: the session did not stop on the cover'
+                ? `DRILL: the guard saw the cover ${seen.toFixed(0)} ms after the drill was spawned and stopped the session ${(stopped - seen).toFixed(0)} ms after that check; all ${ended.length} running processes had exited ${lastExit} ms after the stop`
+                : 'DRILL FAILED: the session did not stop on the cover, or a process outlived the stop'
         )
         process.exitCode = passed ? 0 : 1
         return

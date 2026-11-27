@@ -221,6 +221,23 @@ func findWindow(pid: pid_t, title: String) async throws -> SCWindow {
     fail("no on-screen window '\(title)' of pid \(pid)")
 }
 
+/// Waits for one line on stdin, or `seconds`, whichever comes first.
+func answerOrTimeout(seconds: Double) async {
+    final class Once: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        func run(_ body: () -> Void) {
+            lock.lock(); defer { lock.unlock() }
+            if !done { done = true; body() }
+        }
+    }
+    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        let once = Once()
+        DispatchQueue.global().async { _ = readLine(); once.run { continuation.resume() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { once.run { continuation.resume() } }
+    }
+}
+
 // MARK: - calibration window
 
 /// A non-activating, click-through panel at normal level, ordered behind
@@ -242,6 +259,8 @@ final class QuietPanel {
         panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = true
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        // no zoom-in on ordering: the guard requires the frame it was given from the first check on
+        panel.animationBehavior = .none
         content.frame = NSRect(origin: .zero, size: QuietPanel.size)
         content.wantsLayer = true
         content.layer?.backgroundColor = NSColor.white.cgColor
@@ -485,6 +504,11 @@ case "calibrate":
         } catch { fail("\(error)") }
         let after = await MainActor.run { frontmost() }
         let (summary, clean) = await MainActor.run { (check.stop(), check.clean) }
+        // The panel goes only once the orchestrator has released it from the
+        // guard (a line on stdin): its window must not vanish unannounced.
+        // Without an answer in 5 s it goes anyway, and the guard says so.
+        FileHandle.standardError.write("closing\n".data(using: .utf8)!)
+        await answerOrTimeout(seconds: 5)
         FileHandle.standardError.write("frontmost before=\(before) after=\(after)\n\(summary)\n".data(using: .utf8)!)
         exit(after != before ? 3 : clean ? 0 : 5)
     }
@@ -542,6 +566,7 @@ case "drill":
     panel.ignoresMouseEvents = true
     panel.hidesOnDeactivate = false
     panel.backgroundColor = .systemRed
+    panel.animationBehavior = .none
     // directly above window `over` only: it never covers anything above that window
     panel.order(.above, relativeTo: over)
     FileHandle.standardError.write("drill above \(over) at \(rect)\n".data(using: .utf8)!)

@@ -173,9 +173,14 @@ export class WindowGuard {
 
     /**
      * Problems between checks: no check for longer than the gap, or an
-     * expected window that never appeared. Call it on a timer.
+     * expected window that never appeared. Call it on a timer, with how long
+     * the timer itself was held since its previous tick: a held timer means
+     * the caller was held, not the probe, so the checks printed meanwhile are
+     * still unread and nothing is judged until they are (`evaluate` then
+     * judges their own counter and timestamps).
      */
-    idle(nowMs: number): GuardProblem[] {
+    idle(nowMs: number, sinceTickMs = 0): GuardProblem[] {
+        if (sinceTickMs > this.#gapMs) return []
         const problems: GuardProblem[] = []
         if (this.#last && nowMs - this.#last.t > this.#gapMs)
             problems.push({

@@ -31,7 +31,9 @@ the first spot, scanning from the bottom-left of the screen's **visible
 frame** (which leaves out the Dock and the menu bar), that no other app's
 window covers (`frame_probe spot`); with no free spot the session aborts: a
 window is never raised, and no one's window is moved, to obtain a
-measurement. The person keeps such a spot free while a session runs.
+measurement. The person keeps such a spot free while a session runs. Every
+window of ours is ordered in and out without AppKit's zoom animation, so it
+holds its spot from the first check on.
 
 **The session stops at once** on the first problem, whatever is running (a
 calibration, a capture, the host): every process it started is ended then
@@ -46,7 +48,12 @@ be until a session's end. The sources:
   it (covered), when one of ours is above an overlapping normal window of
   another app, when ours is off the normal level, not at its spot, outside the
   visible frame, or gone while its process runs, when the screen is locked, or
-  when a check is skipped or more than 500 ms late. The Dock's screen-wide
+  when a check is skipped or more than 500 ms late (by the probe's own
+  counter and clock; a timer of the orchestrator's that is itself held is not
+  taken for a silent probe, and the longest such hold is recorded as
+  `maxTickMs`). A window of ours goes only once released: the host's when the
+  session ends, the calibration panel's after it asks (`closing` on stderr)
+  and the orchestrator answers on stdin. The Dock's screen-wide
   layer-20 window is in every list; it draws only outside the visible frame,
   so it is ignored over a window of ours that lies inside it, and nowhere
   else. Every rule has a negative test (`guard.test.ts`).
@@ -58,6 +65,10 @@ be until a session's end. The sources:
 - **The calibration panel's own state**, every 50 ms while it runs, archived
   per control (`calibration_<tag>_<hz>.self.ndjson`, with the probe's stderr in
   `.stderr.txt`): active, key, main or occluded fails the calibration.
+
+Nothing that runs while the guard does blocks the orchestrator: the host
+record is collected before the guard starts, and per-run commands are
+asynchronous.
 
 The page also reports its visibility at the start and end of every job and any
 change in between; anything but `visible` throughout fails the session, as does
@@ -77,7 +88,10 @@ probe under another name (`ani-guard-drill`, so to the guard "another app")
 orders a 120 × 20 pt panel directly above our host window (or the calibration
 panel), relative to that window only, so it covers nothing but ours. The drill
 reports when the guard first saw the cover, when the session stopped and when
-our window was gone; it passes when the session stopped because of the cover.
+each process running at the stop exited (a window does not outlive its
+process); it passes when the stop names the drill's window over ours, comes
+within 500 ms of the check that first showed it, and every such process has
+exited.
 
 ## How a session runs
 

@@ -137,7 +137,7 @@ test('negative control: a locked screen, a moved window and a raised level fail'
     ])
 })
 
-test('negative control: a skipped check, a late check, silence and an unreadable check fail', () => {
+test('negative control: a skipped check, a late check, silence and an unreadable check fail; a held caller is not silence', () => {
     const guard = new WindowGuard(OWNERS, SPOT, 500)
     guard.evaluate(check(1, [dock, host(1)]))
     assert.deepEqual(kinds(guard, check(3, [dock, host(1)])), ['gap'])
@@ -145,6 +145,16 @@ test('negative control: a skipped check, a late check, silence and an unreadable
     assert.deepEqual(kinds(guard, check(4, [dock, host(1)])), ['gap'])
     assert.deepEqual(
         guard.idle(guard.lastMs! + 600).map((p) => p.kind),
+        ['gap']
+    )
+    // a timer held with its process is not the probe going silent; the
+    // checks read afterwards carry their own counter and timestamps
+    const held = new WindowGuard(OWNERS, SPOT, 500)
+    held.evaluate(check(1, [dock, host(1)]))
+    assert.deepEqual(held.idle(held.lastMs! + 2000, 2000), [])
+    assert.deepEqual(kinds(held, check(2, [dock, host(1)])), [])
+    assert.deepEqual(
+        held.idle(held.lastMs! + 600, 100).map((p) => p.kind),
         ['gap']
     )
     assert.deepEqual(kinds(guard, { check: 5, t: clock }), ['malformed'])

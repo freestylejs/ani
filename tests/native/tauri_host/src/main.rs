@@ -55,6 +55,8 @@ fn order_back_quietly(window: &WebviewWindow) {
             (*ns_window).setCollectionBehavior(
                 B::CanJoinAllSpaces | B::Stationary | B::IgnoresCycle | B::FullScreenAuxiliary | B::Auxiliary,
             );
+            // no zoom-in on ordering: the guard requires the frame it placed from the first check on
+            (*ns_window).setAnimationBehavior(objc2_app_kit::NSWindowAnimationBehavior::None);
             (*ns_window).orderBack(None);
         }
     }
