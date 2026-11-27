@@ -208,9 +208,12 @@ export function hostProblems(markdown: string, readme: string): string[] {
     const rows = hostRows(markdown)
     problems.push(...idProblems(rows, 'TQ', HOST_ROWS))
     for (const row of rows) {
-        if (!/^(120 Hz|60 Hz|NOT MEASURED\b.*)$/.test(row.status))
+        if (!/^(120 Hz|60 Hz|BELOW RULE|NOT MEASURED\b.*)$/.test(row.status))
             problems.push(`${row.row} reads "${row.status}"`)
-        if (/^(120|60) Hz$/.test(row.status) && !/`[a-z0-9_]+`/.test(row.scene))
+        if (
+            /^(120 Hz|60 Hz|BELOW RULE)$/.test(row.status) &&
+            !/`[a-z0-9_]+`/.test(row.scene)
+        )
             problems.push(`${row.row} names no scene`)
     }
     const blocks = blockRows(markdown)
@@ -254,14 +257,14 @@ test('negative control: missing and duplicated Tauri qualification rows fail', (
 
 test('negative control: a host row without a measured status, a missing identity field, or a missing README link fails', () => {
     const vague = markdown.replace(
-        /\| 114\.3 Hz \| 88 % \| 120 Hz \|/,
-        '| 114.3 Hz | 88 % | smooth |'
+        /\| 110\.5 Hz \| 72 % \| 120 Hz \|/,
+        '| 110.5 Hz | 72 % | smooth |'
     )
     assert.notEqual(vague, markdown)
     assert.match(hostProblems(vague, readme).join('\n'), /TQ-11 reads "smooth"/)
     const unjudged = markdown.replace(
-        /\| 9\.9–11\.6 ms \| through \|/,
-        '| 9.9–11.6 ms | fine |'
+        /\| 10\.2–12\.1 ms \| through \|/,
+        '| 10.2–12.1 ms | fine |'
     )
     assert.notEqual(unjudged, markdown)
     assert.match(hostProblems(unjudged, readme).join('\n'), /TB-1 reads "fine"/)
