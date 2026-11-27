@@ -236,10 +236,14 @@ export class FrameLog {
         const times = all.samples.map((s) => all.firstNs! + s.ms * 1e6)
         const from = markNs - 40e6
         const to = markNs + 60e6
-        let longest = 0
+        // no interval overlapping the window is no evidence, not a zero hold
+        let longest: number | undefined
         for (let i = 1; i < times.length; i++) {
             if (times[i]! >= from && times[i - 1]! <= to)
-                longest = Math.max(longest, (times[i]! - times[i - 1]!) / 1e6)
+                longest = Math.max(
+                    longest ?? 0,
+                    (times[i]! - times[i - 1]!) / 1e6
+                )
         }
         return longest
     }

@@ -13,6 +13,7 @@ import {
     shareElement,
     viewTransition,
 } from '@freestylejs/ani-layout'
+import { SCENE_SHAPES } from './scene_shapes.ts'
 
 /** Marker travel, CSS px. */
 const TRAVEL = 400
@@ -770,6 +771,16 @@ function freshMarker(stage: HTMLElement): HTMLElement {
 }
 
 async function main(): Promise<void> {
+    // the scenes and the orchestrator's canonical table must name the same set
+    const names = SCENES.map((s) => s.name).sort()
+    const table = Object.keys(SCENE_SHAPES).sort()
+    if (names.join() !== table.join())
+        throw new Error(
+            `scenes and scene_shapes.ts differ: ${names
+                .filter((n) => !table.includes(n))
+                .concat(table.filter((n) => !names.includes(n)))
+                .join(', ')}`
+        )
     const stage = document.getElementById('stage')!
     // the host orders its window in shortly after launch: wait for it (10 s
     // at most; a page still hidden then fails the session at /hello)

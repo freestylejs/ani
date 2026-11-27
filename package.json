@@ -18,7 +18,7 @@
         "test:coverage": "vitest run --coverage",
         "test:react18": "vitest run --config packages/react/vitest.react18.config.mts packages/react/",
         "test:browser": "node tests/browser/run.ts",
-        "test:browser-harness": "node --test tests/browser/bundle.test.ts tests/browser/qualification_report.test.ts tests/native/analyze.test.ts",
+        "test:browser-harness": "node --test tests/browser/bundle.test.ts tests/browser/qualification_report.test.ts tests/native/analyze.test.ts tests/native/guard.test.ts",
         "test:native": "node tests/native/run.ts",
         "test:release": "node --test tests/release/contract.test.ts tests/release/dev_sentinel.test.ts tests/release/native_quality.test.ts tests/release/retention_key.test.ts",
         "test:size": "node --test bench/size/size.test.ts bench/size/ratchet.test.ts",

@@ -6,23 +6,39 @@
  *
  * Needs Screen Recording permission. The host and the probe never pop up:
  * their windows are click-through, never focused, at normal level and ordered
- * behind every other window, at a spot no other app's window covers (found
- * with `frame_probe spot`; no free spot aborts the session, a window is never
- * raised to obtain a measurement). A watcher records every app activation and
- * every moment one of our windows sits above another app's window, with a
- * heartbeat; the host reports its own active/key/main/occlusion state every
- * 50 ms; the calibration panel checks its own. Any activation, key, main or
- * z-order violation, an occluded host window during a capture, a gap in either
- * record, or a missing clock or page instant fails the session.
+ * behind every other window, at a spot inside the screen's visible frame that
+ * no other app's window covers (found with `frame_probe spot`; no free spot
+ * aborts the session, a window is never raised to obtain a measurement).
+ *
+ * The session stops at once, whatever is running (a calibration, a capture,
+ * the host), on the first of: a guard check (every 100 ms, `guard.ts`) that
+ * shows one of our windows covered by another app's window, above one, moved,
+ * off the normal level, outside the visible frame or gone, or the screen
+ * locked, or no check for 500 ms; an activation of ours; a host sample (every
+ * 50 ms) with the app active or its window key or main, or not visible during
+ * a capture, or no sample for 500 ms. The calibration panel records its own
+ * state every 50 ms. Every check and sample is archived with the session. A
+ * missing clock or page instant, or a report that does not match its scene's
+ * canonical shape (`scene_shapes.ts`), fails the session too.
+ *
+ * `--drill host|calibration` runs the guard drill instead of a measurement: a
+ * copy of the probe under another name orders a small panel directly above
+ * our host window (or the calibration panel) and nowhere else, so the guard
+ * sees "another app" cover ours, and the drill reports how fast the session
+ * stopped and its windows went.
  */
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
+    chmodSync,
+    copyFileSync,
+    createWriteStream,
     existsSync,
     mkdirSync,
     readdirSync,
     readFileSync,
     statSync,
+    type WriteStream,
     writeFileSync,
 } from 'node:fs'
 import {
@@ -49,6 +65,15 @@ import {
     sceneVerdict,
     stepAt,
 } from './analyze.ts'
+import {
+    type Frame,
+    type GuardCheck,
+    type GuardProblem,
+    isOurActivation,
+    parseCheck,
+    WindowGuard,
+} from './guard.ts'
+import { DEFAULT_SCENES, shapeProblems } from './scene_shapes.ts'
 import type { SceneReport } from './scenes.ts'
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
@@ -61,46 +86,24 @@ const WINDOW_TITLE = 'Ani Track B'
 const SIZE = { w: 480, h: 40 }
 const STRIP = '10,20'
 /** Processes whose windows the watcher guards. */
-const OWNERS = 'frame_probe,ani-track-b-host'
+const OWNER_NAMES = ['frame_probe', 'ani-track-b-host'] as const
+const OWNERS = OWNER_NAMES.join(',')
+/** The drill's process name: to the guard, another app. */
+const DRILL_NAME = 'ani-guard-drill'
 /** A session with no request for this long has stalled (a hidden page runs no rAF). */
 const STALL_MS = 30_000
 /** The longest gap allowed in the host's 50 ms state samples, ms. */
 const HOST_GAP_MS = 500
-/** The longest gap allowed between the watcher's 1 s heartbeats, ms. */
-const HEARTBEAT_GAP_MS = 2500
+/** The longest gap allowed between two of the watcher's 100 ms guard checks, ms. */
+const GUARD_GAP_MS = 500
 
-const SCENES = [
-    'raw_animate_120',
-    'raw_animate_60',
-    'css_transition',
-    'raf_timeline',
-    'waapi_timeline',
-    'follow_release',
-    'follow_release_block',
-    'raf_follow_block',
-    'follow_late_block',
-    'raf_follow_late_block',
-    'waapi_timeline_late_block',
-    'raf_timeline_late_block',
-    'layout_waapi_late_block',
-    'layout_raf_late_block',
-    'follow_catch_block',
-    'follow_mark_block',
-    'layout_waapi',
-    'follow_opacity',
-    'mixed_paint',
-    'mixed_layout',
-    'vt_raw_default',
-    'vt_raw_linear',
-    'vt_raw_linearfn',
-    'vt_ani',
-    'raf_probe',
-] as const
+const SCENES = DEFAULT_SCENES
 
 interface Options {
     runs: number
     scenes: string[]
     out: string
+    drill?: 'host' | 'calibration' | undefined
 }
 
 function parse(argv: readonly string[]): Options {
@@ -119,7 +122,13 @@ function parse(argv: readonly string[]): Options {
         if (arg === '--runs' && value) options.runs = Number(argv[++i])
         else if (arg === '--scene' && value) options.scenes.push(argv[++i]!)
         else if (arg === '--out' && value) options.out = argv[++i]!
-        else throw new Error(`Unknown or incomplete argument: ${arg}`)
+        else if (
+            arg === '--drill' &&
+            (value === 'host' || value === 'calibration')
+        ) {
+            options.drill = value
+            i++
+        } else throw new Error(`Unknown or incomplete argument: ${arg}`)
     }
     if (!Number.isSafeInteger(options.runs) || options.runs < 1)
         throw new Error('--runs must be a positive integer')
@@ -219,58 +228,154 @@ class HostRecord {
     }
 }
 
-/** Records every app activation while the session runs (pop-up detector). */
+/**
+ * Every process the session starts, and one way to end them all at once: the
+ * first problem stops the session there, whatever is running (a calibration,
+ * a capture, the host, a drill), instead of letting it run to its end.
+ */
+class Lifetime {
+    readonly #children = new Set<ChildProcess>()
+    readonly #listeners: (() => void)[] = []
+    #reason: string | null = null
+    #atMs: number | undefined
+
+    /** Tracks `child` until it exits; a child adopted after the stop is ended at once. */
+    adopt<T extends ChildProcess>(child: T): T {
+        this.#children.add(child)
+        child.once('exit', () => this.#children.delete(child))
+        if (this.#reason !== null) child.kill()
+        return child
+    }
+
+    onStop(listener: () => void): void {
+        this.#listeners.push(listener)
+    }
+
+    stop(reason: string): void {
+        if (this.#reason !== null) return
+        this.#reason = reason
+        this.#atMs = Date.now()
+        for (const child of this.#children) child.kill()
+        for (const listener of this.#listeners) listener()
+    }
+
+    /** Why the session stopped early, or null. */
+    get reason(): string | null {
+        return this.#reason
+    }
+
+    /** When it stopped, epoch ms. */
+    get atMs(): number | undefined {
+        return this.#atMs
+    }
+}
+
+/**
+ * The watcher (`frame_probe focus-watch`): every app activation, and a raw
+ * guard check every 100 ms that `WindowGuard` decides on. Every line it prints
+ * is archived in `guard.ndjson`; each problem goes to `onProblem` at once.
+ */
 class FocusWatch {
     readonly #child: ChildProcess
-    readonly lines: string[] = []
-    readonly ready: Promise<void>
+    readonly #log: WriteStream
+    readonly #idle: ReturnType<typeof setInterval>
     readonly #done: Promise<boolean>
+    readonly #pids: number[] = []
+    readonly guard: WindowGuard
+    /** The frontmost app when the watcher started. */
+    readonly ready: Promise<string>
+    readonly activations: string[] = []
+    readonly problems: GuardProblem[] = []
     #stopping = false
     #closed = false
     #valid = true
-    /**
-     * Called at once on a z-order violation (one of our windows above another
-     * app's), so the session can take the window down instead of leaving it
-     * over someone's window until the session ends.
-     */
-    onViolation: ((event: Record<string, unknown>) => void) | undefined =
-        undefined
+    #lines = 0
+    #checks = 0
+    #firstMs: number | undefined
+    onProblem: ((problem: GuardProblem) => void) | undefined = undefined
+    /** Each parsed guard check, after the guard has decided on it. */
+    onCheck: ((check: GuardCheck) => void) | undefined = undefined
 
-    constructor() {
-        this.#child = spawn(PROBE, ['focus-watch', '--owners', OWNERS], {
-            stdio: ['pipe', 'pipe', 'inherit'],
-        })
+    constructor(logPath: string, guard: WindowGuard, lifetime: Lifetime) {
+        this.guard = guard
+        this.#log = createWriteStream(logPath)
+        this.#child = lifetime.adopt(
+            spawn(PROBE, ['focus-watch', '--owners', OWNERS], {
+                stdio: ['pipe', 'pipe', 'inherit'],
+            })
+        )
         const reader = createInterface({ input: this.#child.stdout! })
         this.ready = new Promise((resolve, reject) => {
             reader.on('line', (line) => {
-                this.lines.push(line)
+                this.#log.write(`${line}\n`)
+                this.#lines++
+                let event: Record<string, unknown>
                 try {
-                    const event = JSON.parse(line)
-                    if (this.lines.length === 1) {
-                        if (typeof event.frontmost !== 'string')
-                            throw new Error(
-                                'missing focus watcher readiness record'
-                            )
-                        resolve()
-                    } else if (
-                        typeof event.activated !== 'string' &&
-                        typeof event.window !== 'string' &&
-                        typeof event.heartbeat !== 'number'
-                    ) {
-                        throw new Error('invalid focus watcher event')
-                    }
-                    if (typeof event.violation === 'string')
-                        this.onViolation?.(event)
-                } catch (error) {
+                    event = JSON.parse(line)
+                } catch {
                     this.#valid = false
-                    reject(error)
+                    this.#report({
+                        kind: 'malformed',
+                        detail: `unreadable watcher line ${line.slice(0, 80)}`,
+                        t: Date.now(),
+                    })
+                    reject(new Error('unreadable watcher line'))
+                    return
                 }
+                if (this.#lines === 1) {
+                    if (typeof event.frontmost === 'string')
+                        resolve(event.frontmost)
+                    else {
+                        this.#valid = false
+                        reject(
+                            new Error('missing focus watcher readiness record')
+                        )
+                    }
+                    return
+                }
+                if (typeof event.activated === 'string') {
+                    this.activations.push(line)
+                    if (
+                        isOurActivation(
+                            event.activated,
+                            OWNER_NAMES,
+                            this.#pids
+                        )
+                    )
+                        this.#report({
+                            kind: 'activated',
+                            detail: `${event.activated} was activated`,
+                            t: Number(event.t) * 1000,
+                        })
+                    return
+                }
+                if ('check' in event) {
+                    this.#checks++
+                    for (const problem of this.guard.evaluate(event))
+                        this.#report(problem)
+                    const check = parseCheck(event)
+                    if (check) {
+                        this.#firstMs ??= check.t
+                        this.onCheck?.(check)
+                    }
+                    return
+                }
+                this.#valid = false
+                this.#report({
+                    kind: 'malformed',
+                    detail: `unknown watcher event ${line.slice(0, 80)}`,
+                    t: Date.now(),
+                })
             })
             this.#child.once('error', reject)
             this.#child.once('close', () =>
                 reject(new Error('focus watcher closed before readiness'))
             )
         })
+        this.#idle = setInterval(() => {
+            for (const problem of this.guard.idle(Date.now()))
+                this.#report(problem)
+        }, 100)
         this.#done = new Promise((resolve) => {
             this.#child.once('close', (code) => {
                 this.#closed = true
@@ -283,51 +388,38 @@ class FocusWatch {
         })
     }
 
-    /** App activations, z-order violations and our windows' placements. */
-    events(
-        kind: 'activated' | 'violation' | 'window'
-    ): Record<string, unknown>[] {
-        return this.lines
-            .slice(1)
-            .map((l) => JSON.parse(l) as Record<string, unknown>)
-            .filter((e) =>
-                kind === 'activated'
-                    ? 'activated' in e
-                    : kind === 'violation'
-                      ? 'violation' in e
-                      : 'window' in e && !('violation' in e)
-            )
+    /** A process of ours, by pid (an activation of it is a problem). */
+    ours(pid: number | undefined): void {
+        if (pid !== undefined) this.#pids.push(pid)
     }
 
-    /**
-     * The heartbeat's problem, if any: missing, or a gap longer than
-     * HEARTBEAT_GAP_MS between `fromMs` and `toMs` (epoch ms).
-     */
-    heartbeatProblem(fromMs: number, toMs: number): string | null {
-        const beats = this.lines
-            .slice(1)
-            .map((l) => JSON.parse(l) as { heartbeat?: number; t?: number })
-            .filter((e) => typeof e.heartbeat === 'number')
-            .map((e) => (e.t as number) * 1000)
-        const points = [
-            fromMs,
-            ...beats.filter((t) => t > fromMs && t < toMs),
-            toMs,
-        ]
-        let gap = 0
-        for (let i = 1; i < points.length; i++)
-            gap = Math.max(gap, points[i]! - points[i - 1]!)
-        return gap > HEARTBEAT_GAP_MS
-            ? `the watcher's heartbeat paused ${gap.toFixed(0)} ms`
-            : null
+    #report(problem: GuardProblem): void {
+        if (this.#stopping) return
+        this.problems.push(problem)
+        this.onProblem?.(problem)
     }
 
-    stop(): Promise<boolean> {
+    /** What the guard saw, for the session record. */
+    summary(): Record<string, unknown> {
+        return {
+            log: 'guard.ndjson',
+            checks: this.#checks,
+            firstCheckMs: this.#firstMs,
+            lastCheckMs: this.guard.lastMs,
+            activations: this.activations.length,
+            problems: this.problems.length,
+        }
+    }
+
+    async stop(): Promise<boolean> {
+        clearInterval(this.#idle)
         if (!this.#closed) {
             this.#stopping = true
             this.#child.stdin!.end()
         }
-        return this.#done
+        const valid = await this.#done
+        await new Promise<void>((resolve) => this.#log.end(resolve))
+        return valid
     }
 }
 
@@ -350,6 +442,10 @@ interface HostSample {
 class HostState {
     readonly samples: HostSample[] = []
     readonly #other: string[] = []
+    /** Set while a capture streams: the window must then be visible in every sample. */
+    capturing = false
+    /** Called at once on a sample that breaks the record's rules. */
+    onProblem: ((detail: string) => void) | undefined = undefined
 
     attach(child: ChildProcess): void {
         createInterface({ input: child.stdout! }).on('line', (line) => {
@@ -357,6 +453,17 @@ class HostState {
                 const sample = JSON.parse(line) as HostSample
                 if (typeof sample.host === 'number') {
                     this.samples.push(sample)
+                    if (sample.active || sample.key || sample.main)
+                        this.onProblem?.(
+                            `host sample ${sample.host}: active ${sample.active}, key ${sample.key}, main ${sample.main}`
+                        )
+                    else if (
+                        this.capturing &&
+                        (sample.visible !== true || sample.onScreen !== true)
+                    )
+                        this.onProblem?.(
+                            `host sample ${sample.host} during a capture: visible ${sample.visible}, on screen ${sample.onScreen}`
+                        )
                     return
                 }
             } catch {
@@ -364,6 +471,11 @@ class HostState {
             }
             this.#other.push(line)
         })
+    }
+
+    /** The time of the last sample, epoch ms. */
+    get lastMs(): number | undefined {
+        return this.samples.at(-1)?.t
     }
 
     /** Samples where the app was active or its window key or main. */
@@ -410,24 +522,31 @@ class Capture {
     /** When the capture process was started, epoch ms. */
     readonly startedMs = Date.now()
 
-    constructor(pid: number, seconds: number, path: string) {
+    constructor(
+        pid: number,
+        seconds: number,
+        path: string,
+        lifetime: Lifetime
+    ) {
         this.path = path
-        this.#child = spawn(
-            PROBE,
-            [
-                'capture',
-                '--pid',
-                String(pid),
-                '--title',
-                WINDOW_TITLE,
-                '--strip',
-                STRIP,
-                '--seconds',
-                String(seconds),
-                '--out',
-                path,
-            ],
-            { stdio: ['ignore', 'ignore', 'pipe'] }
+        this.#child = lifetime.adopt(
+            spawn(
+                PROBE,
+                [
+                    'capture',
+                    '--pid',
+                    String(pid),
+                    '--title',
+                    WINDOW_TITLE,
+                    '--strip',
+                    STRIP,
+                    '--seconds',
+                    String(seconds),
+                    '--out',
+                    path,
+                ],
+                { stdio: ['ignore', 'ignore', 'pipe'] }
+            )
         )
         let stderr = ''
         this.streaming = new Promise((resolve, reject) => {
@@ -562,40 +681,151 @@ interface SceneResult {
     log: string
 }
 
-/** The instrument's own controls, run in the same session as the scenes. */
+/**
+ * The instrument's own controls, run in the same session as the scenes: one
+ * probe process per rate, adopted by the session's lifetime so a guard problem
+ * ends it at once. Each keeps its frame log, its panel's own 50 ms state
+ * samples (`.self.ndjson`) and its stderr (clocks, the self-check summary).
+ */
 class Calibration {
-    static run(
+    static async run(
         out: string,
         tag: string,
-        at: { x: number; y: number }
-    ): { hz120: number; hz60: number } {
-        const one = (hz: number) => {
-            const path = join(out, `calibration_${tag}_${hz}.ndjson`)
-            const stderr = execFileSync(
-                PROBE,
-                [
-                    'calibrate',
-                    '--mode',
-                    'link',
-                    '--hz',
-                    String(hz),
-                    '--seconds',
-                    '2',
-                    '--out',
-                    path,
-                    '--at',
-                    `${at.x},${at.y}`,
-                ],
-                {
-                    encoding: 'utf8',
-                    stdio: ['ignore', 'ignore', 'pipe'],
-                }
+        at: { x: number; y: number },
+        lifetime: Lifetime,
+        guard: WindowGuard
+    ): Promise<{ hz120: number; hz60: number }> {
+        const one = async (hz: number) => {
+            const base = join(out, `calibration_${tag}_${hz}`)
+            guard.expect('frame_probe', Date.now())
+            const child = lifetime.adopt(
+                spawn(
+                    PROBE,
+                    [
+                        'calibrate',
+                        '--mode',
+                        'link',
+                        '--hz',
+                        String(hz),
+                        '--seconds',
+                        '2',
+                        '--out',
+                        `${base}.ndjson`,
+                        '--at',
+                        `${at.x},${at.y}`,
+                        '--self',
+                        `${base}.self.ndjson`,
+                    ],
+                    { stdio: ['ignore', 'ignore', 'pipe'] }
+                )
             )
-            return FrameLog.read(path).cadence('position').hz
+            let stderr = ''
+            child.stderr!.setEncoding('utf8')
+            child.stderr!.on('data', (chunk: string) => {
+                stderr += chunk
+                // printed just before the probe exits: its panel goes now
+                if (stderr.includes('frontmost before='))
+                    guard.release('frame_probe')
+            })
+            const [code, signal] = await new Promise<
+                [number | null, string | null]
+            >((resolve) => child.once('exit', (c, s) => resolve([c, s])))
+            guard.release('frame_probe')
+            writeFileSync(`${base}.stderr.txt`, stderr)
+            if (lifetime.reason !== null)
+                throw new Error(
+                    `stopped during the ${hz} Hz control: ${lifetime.reason}`
+                )
+            // a non-zero exit (frontmost changed, the panel active, key, main or
+            // occluded) fails the session; the exit status and signal say how
+            if (code !== 0)
+                throw new Error(
+                    `the ${hz} Hz control ended (exit ${code ?? '-'}, signal ${signal ?? '-'}): ${stderr.split('\n').slice(-3).join(' ')}`
+                )
+            return FrameLog.read(`${base}.ndjson`).cadence('position').hz
         }
-        // a non-zero exit (frontmost changed, the panel active, key, main or
-        // occluded) throws: the caller fails the session
-        return { hz120: one(120), hz60: one(60) }
+        return { hz120: await one(120), hz60: await one(60) }
+    }
+}
+
+/**
+ * The guard drill: once the target window has been on screen for a moment, a
+ * copy of the probe under another name puts a 120 × 20 pt panel directly above
+ * it (`frame_probe drill`, ordered relative to that window only, so it covers
+ * nothing of anyone else's). The guard must see "another app" over ours and
+ * stop the session; the drill records when each step happened.
+ */
+class Drill {
+    readonly #target: string
+    readonly #delayMs: number
+    readonly #binary: string
+    readonly #lifetime: Lifetime
+    #firstSeenMs: number | undefined
+    spawnedMs: number | undefined
+    coverSeenMs: number | undefined
+    targetGoneMs: number | undefined
+    over: number | undefined
+
+    constructor(
+        target: 'host' | 'calibration',
+        out: string,
+        lifetime: Lifetime
+    ) {
+        this.#target = target === 'host' ? 'ani-track-b-host' : 'frame_probe'
+        this.#delayMs = target === 'host' ? 2000 : 600
+        this.#binary = join(out, DRILL_NAME)
+        copyFileSync(PROBE, this.#binary)
+        chmodSync(this.#binary, 0o755)
+        this.#lifetime = lifetime
+    }
+
+    observe(check: GuardCheck): void {
+        const target = check.windows.find((w) => w.owner === this.#target)
+        if (
+            this.spawnedMs !== undefined &&
+            !target &&
+            this.coverSeenMs !== undefined
+        )
+            this.targetGoneMs ??= check.t
+        if (check.windows.some((w) => w.owner === DRILL_NAME))
+            this.coverSeenMs ??= check.t
+        if (!target || this.spawnedMs !== undefined) return
+        this.#firstSeenMs ??= check.t
+        if (check.t - this.#firstSeenMs < this.#delayMs) return
+        const [x, y] = target.frame
+        this.over = target.number
+        this.spawnedMs = Date.now()
+        this.#lifetime.adopt(
+            spawn(
+                this.#binary,
+                [
+                    'drill',
+                    '--over',
+                    String(target.number),
+                    '--rect',
+                    `${x + 180},${y + 10},120,20`,
+                    '--seconds',
+                    '5',
+                ],
+                { stdio: ['ignore', 'ignore', 'inherit'] }
+            )
+        )
+    }
+
+    report(): Record<string, unknown> {
+        const after = (ms: number | undefined) =>
+            ms !== undefined && this.spawnedMs !== undefined
+                ? ms - this.spawnedMs
+                : undefined
+        return {
+            target: this.#target,
+            over: this.over,
+            spawnedMs: this.spawnedMs,
+            coverSeenAfterMs: after(this.coverSeenMs),
+            stoppedAfterMs: after(this.#lifetime.atMs),
+            stopReason: this.#lifetime.reason,
+            targetGoneAfterMs: after(this.targetGoneMs),
+        }
     }
 }
 
@@ -641,7 +871,7 @@ class Result {
         hostState: HostState
     ): { value: SceneResult; problem: string | null; line: string } {
         const id = `${report.scene} #${report.run}`
-        const problems: string[] = []
+        const problems: string[] = shapeProblems(report)
         const log = FrameLog.read(capture.path)
         const signal = report.signal as Signal
         const motion = report.fastMs > 0
@@ -885,10 +1115,17 @@ async function main(): Promise<void> {
         for (const scene of options.scenes) jobs.push({ scene, run })
 
     const results: SceneResult[] = []
-    const focus = new FocusWatch()
-    await focus.ready
+    const lifetime = new Lifetime()
+    const reserved: Frame = [spot.x, spot.y, spot.w, spot.h]
+    const guard = new WindowGuard(OWNER_NAMES, reserved, GUARD_GAP_MS)
+    const focus = new FocusWatch(
+        join(options.out, 'guard.ndjson'),
+        guard,
+        lifetime
+    )
+    const frontmostAtStart = await focus.ready
     // a locked screen composites none of our windows: nothing can be measured
-    if (/"frontmost":"loginwindow#/.test(focus.lines[0] ?? '')) {
+    if (/^loginwindow#/.test(frontmostAtStart)) {
         await focus.stop()
         console.error(
             'ABORTED: the screen is locked (loginwindow is frontmost)'
@@ -898,40 +1135,65 @@ async function main(): Promise<void> {
     }
     const sessionStartMs = Date.now()
     let failure: string | null = null
-    const calibrate = (tag: string) => {
+    let finish!: () => void
+    const finished = new Promise<void>((resolve) => (finish = resolve))
+    // the first problem stops everything that runs, at once
+    const stop = (reason: string) => {
+        failure ??= `stopped: ${reason}`
+        lifetime.stop(reason)
+    }
+    lifetime.onStop(() => finish())
+    focus.onProblem = (problem) => stop(`${problem.kind}: ${problem.detail}`)
+    const drill = options.drill
+        ? new Drill(options.drill, options.out, lifetime)
+        : undefined
+    if (drill) focus.onCheck = (check) => drill.observe(check)
+
+    const calibrate = async (tag: string) => {
+        if (lifetime.reason !== null) return { hz120: 0, hz60: 0 }
         try {
-            return Calibration.run(options.out, tag, spot)
+            return await Calibration.run(
+                options.out,
+                tag,
+                spot,
+                lifetime,
+                guard
+            )
         } catch (error) {
-            // the exit status and signal say how the probe ended (a probe
-            // that dies without a word leaves only these)
-            const ended = error as {
-                status?: number | null
-                signal?: string | null
-            }
-            failure ??= `calibration ${tag} failed (exit ${ended.status ?? '-'}, signal ${ended.signal ?? '-'}): ${String(error).split('\n').slice(0, 3).join(' ')}`
+            failure ??= `calibration ${tag} failed: ${String(error).split('\n')[0]}`
+            stop(`calibration ${tag} failed`)
             return { hz120: 0, hz60: 0 }
         }
     }
-    const calibrationBefore = calibrate('before')
+    const calibrationBefore = await calibrate('before')
     console.log(
         `calibration before: 120 Hz control ${calibrationBefore.hz120.toFixed(1)} Hz, 60 Hz control ${calibrationBefore.hz60.toFixed(1)} Hz`
     )
     let host: ChildProcess | null = null
     const hostState = new HostState()
+    hostState.onProblem = (detail) => stop(detail)
     let hostRecord: Record<string, unknown> = {}
     let capture: Capture | null = null
     /** The job the page was given last (its result must name it). */
     let current: { scene: string; run: number } | undefined
-    let finish!: () => void
-    const finished = new Promise<void>((resolve) => (finish = resolve))
     let progress = Date.now()
     let stopping = false
     const stall = setInterval(() => {
-        if (Date.now() - progress > STALL_MS) {
-            failure ??= `stalled: no page request for ${STALL_MS / 1000} s (a covered window is hidden to WebKit and runs no rAF)`
-            finish()
-        }
-    }, 1000)
+        if (Date.now() - progress > STALL_MS)
+            stop(
+                `stalled: no page request for ${STALL_MS / 1000} s (a covered window is hidden to WebKit and runs no rAF)`
+            )
+        const last = hostState.lastMs
+        if (
+            host &&
+            !stopping &&
+            last !== undefined &&
+            Date.now() - last > HOST_GAP_MS
+        )
+            stop(
+                `the host's state samples paused ${(Date.now() - last).toFixed(0)} ms`
+            )
+    }, 100)
 
     const body = async (req: IncomingMessage) => {
         let text = ''
@@ -969,7 +1231,7 @@ async function main(): Promise<void> {
                 return send(res, {})
             }
             if (req.url === '/next') {
-                const job = jobs.shift()
+                const job = lifetime.reason === null ? jobs.shift() : undefined
                 current = job
                 if (!job) {
                     send(res, { done: true })
@@ -987,9 +1249,11 @@ async function main(): Promise<void> {
                 capture = new Capture(
                     host!.pid!,
                     (armed.totalMs + 900) / 1000,
-                    path
+                    path,
+                    lifetime
                 )
                 await capture.streaming
+                hostState.capturing = true
                 // a few frames of the scene at rest before the motion starts
                 await new Promise((resolve) => setTimeout(resolve, 150))
                 return send(res, {})
@@ -997,6 +1261,7 @@ async function main(): Promise<void> {
             if (req.url === '/result') {
                 const report = await body(req)
                 await capture!.done
+                hostState.capturing = false
                 const result = Result.build(report, capture!, hostState)
                 if (
                     current === undefined ||
@@ -1010,13 +1275,13 @@ async function main(): Promise<void> {
                 return send(res, {})
             }
             if (req.url === '/error') {
-                failure = (await body(req)).message
+                failure ??= (await body(req)).message
                 finish()
                 return send(res, {})
             }
             res.writeHead(404).end()
         } catch (error) {
-            failure = String(error)
+            failure ??= String(error)
             res.writeHead(500).end()
             finish()
         }
@@ -1025,41 +1290,47 @@ async function main(): Promise<void> {
         server.listen(PORT, '127.0.0.1', resolve)
     )
 
-    host = spawn(HOST, [], {
-        env: {
-            ...process.env,
-            ANI_TRACKB_URL: `http://127.0.0.1:${PORT}/`,
-            ANI_TRACKB_POSITION: `${spot.x},${spot.top}`,
-        },
-        stdio: ['ignore', 'pipe', 'inherit'],
-    })
-    hostState.attach(host)
-    // our window above another app's: stop now, so the host (and its window)
-    // goes at once; the violation still fails the session below
-    focus.onViolation = (event) => {
-        failure ??= `stopped: ${String(event.window)} was above ${String(event.covers)}`
-        finish()
+    if (lifetime.reason === null) {
+        guard.expect('ani-track-b-host', Date.now())
+        const started = spawn(HOST, [], {
+            env: {
+                ...process.env,
+                ANI_TRACKB_URL: `http://127.0.0.1:${PORT}/`,
+                ANI_TRACKB_POSITION: `${spot.x},${spot.top}`,
+            },
+            stdio: ['ignore', 'pipe', 'inherit'],
+        })
+        host = lifetime.adopt(started)
+        focus.ours(started.pid)
+        hostState.attach(started)
+        started.once('exit', (code, signal) => {
+            if (!stopping)
+                failure ??= `the host exited early (${code ?? signal})`
+            finish()
+        })
+        const hostExited = new Promise<void>((resolve) =>
+            started.exitCode !== null || started.signalCode !== null
+                ? resolve()
+                : started.once('exit', () => resolve())
+        )
+        await finished
+        stopping = true
+        // its window goes on purpose now
+        guard.release('ani-track-b-host')
+        started.kill()
+        await hostExited
     }
-    const hostExited = new Promise<void>((resolve) =>
-        host!.once('exit', () => resolve())
-    )
-    host.once('exit', (code, signal) => {
-        if (!stopping) failure ??= `the host exited early (${code ?? signal})`
-        finish()
-    })
-    await finished
     stopping = true
     clearInterval(stall)
-    host.kill()
-    await hostExited
     server.close()
-    const calibrationAfter = calibrate('after')
+    const calibrationAfter = await calibrate('after')
+    if (lifetime.reason !== null)
+        console.log(`stopped at once: ${lifetime.reason}`)
     console.log(
         `calibration after: 120 Hz control ${calibrationAfter.hz120.toFixed(1)} Hz, 60 Hz control ${calibrationAfter.hz60.toFixed(1)} Hz`
     )
     const sessionEndMs = Date.now()
     const focusValid = await focus.stop()
-    failure ??= focus.heartbeatProblem(sessionStartMs, sessionEndMs)
     const calibration = calibrationFor(calibrationBefore, calibrationAfter)
     const expected = new Set(
         options.scenes.flatMap((scene) =>
@@ -1073,19 +1344,26 @@ async function main(): Promise<void> {
         [...expected].some((id) => !answered.has(id))
     )
         failure ??= 'the results do not answer every job exactly once'
-    const ours = new Set([String(host.pid)])
-    const activations = focus.lines.filter((l) => l.includes('"activated"'))
+    // anything of ours activated, raised, covering, covered, moved or gone
+    const POPUP_KINDS = new Set([
+        'activated',
+        'covered',
+        'above',
+        'level',
+        'moved',
+        'outside',
+        'missing',
+    ])
     const popups = [
-        ...activations.filter(
-            (l) =>
-                [...ours].some((pid) => l.includes(`#${pid}"`)) ||
-                /frame_probe|ani-track-b-host|AniTrackB/.test(l)
-        ),
-        ...focus.events('violation').map((e) => JSON.stringify(e)),
+        ...focus.problems
+            .filter((p) => POPUP_KINDS.has(p.kind))
+            .map((p) => JSON.stringify(p)),
         ...hostState.focusViolations().map((s) => JSON.stringify(s)),
     ]
     const sessionEligible =
         failure === null &&
+        lifetime.reason === null &&
+        focus.problems.length === 0 &&
         popups.length === 0 &&
         focusValid &&
         jobs.length === 0 &&
@@ -1149,8 +1427,19 @@ async function main(): Promise<void> {
         calibration,
         valid: calibration.valid && sessionEligible,
         verdicts,
-        focus: focus.lines,
-        windows: focus.events('window'),
+        session: {
+            startMs: sessionStartMs,
+            endMs: sessionEndMs,
+            stoppedMs: lifetime.atMs,
+            stopReason: lifetime.reason,
+            reserved,
+        },
+        focus: {
+            frontmostAtStart,
+            activations: focus.activations,
+            guard: focus.summary(),
+            problems: focus.problems,
+        },
         focusValid,
         hostState: {
             samples: hostState.samples.length,
@@ -1158,6 +1447,7 @@ async function main(): Promise<void> {
             log: 'host_state.ndjson',
             other: hostState.other,
         },
+        ...(drill ? { drill: drill.report() } : {}),
         popups,
         failure,
         results,
@@ -1171,9 +1461,25 @@ async function main(): Promise<void> {
         `${JSON.stringify(record, null, 2)}\n`
     )
     console.log(`\nresults: ${join(options.out, 'results.json')}`)
+    const theirs = focus.activations.length
     console.log(
-        `focus: ${focus.lines[0] ?? ''}; ${activations.length} activations during the session, ${popups.length} of ours; host state: ${hostState.samples.length} samples, ${hostState.focusViolations().length} active/key/main`
+        `focus: frontmost ${frontmostAtStart} at the start; ${theirs} app activations during the session, ${focus.problems.filter((p) => p.kind === 'activated').length} of ours; guard: ${JSON.stringify(focus.summary())}; host state: ${hostState.samples.length} samples, ${hostState.focusViolations().length} active/key/main`
     )
+    if (drill) {
+        const report = drill.report()
+        console.log(`drill: ${JSON.stringify(report)}`)
+        const passed =
+            typeof report.stopReason === 'string' &&
+            report.stopReason.startsWith('covered') &&
+            typeof report.stoppedAfterMs === 'number'
+        console.log(
+            passed
+                ? `DRILL: the guard saw the cover ${report.coverSeenAfterMs} ms after it was ordered in and stopped the session ${report.stoppedAfterMs} ms after; the target window was gone by ${report.targetGoneAfterMs ?? '?'} ms`
+                : 'DRILL FAILED: the session did not stop on the cover'
+        )
+        process.exitCode = passed ? 0 : 1
+        return
+    }
     if (failure) {
         console.error(`FAILED: ${failure}`)
         process.exitCode = 1

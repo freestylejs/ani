@@ -27,28 +27,57 @@ is a `.prohibited` app, which can never become active. The host launches
 `.prohibited` too, so the activation request tao makes when an app finishes
 launching cannot activate it; it becomes an accessory app (no Dock icon) only
 once its event loop runs, and orders its window in 300 ms later. They open at
-the first spot, scanning from the bottom-left, that no other app's window
-covers (`frame_probe spot`); with no free spot the session aborts: a window is
-never raised to obtain a measurement.
+the first spot, scanning from the bottom-left of the screen's **visible
+frame** (which leaves out the Dock and the menu bar), that no other app's
+window covers (`frame_probe spot`); with no free spot the session aborts: a
+window is never raised, and no one's window is moved, to obtain a
+measurement. The person keeps such a spot free while a session runs.
 
-Three records guard it, and any fault in one fails the session:
+**The session stops at once** on the first problem, whatever is running (a
+calibration, a capture, the host): every process it started is ended then
+(`Lifetime` in `run.ts`), so a window of ours never stays where it should not
+be until a session's end. The sources:
 
+- **The guard** (`frame_probe focus-watch`, decided by `guard.ts`): every
+  100 ms a raw check of the window server's list, archived line by line in
+  `guard.ndjson`: the screen lock, the frontmost app, the visible frame and,
+  front to back, every window of ours and every window overlapping one. A
+  check fails when another app's window is **above** one of ours and overlaps
+  it (covered), when one of ours is above an overlapping normal window of
+  another app, when ours is off the normal level, not at its spot, outside the
+  visible frame, or gone while its process runs, when the screen is locked, or
+  when a check is skipped or more than 500 ms late. The Dock's screen-wide
+  layer-20 window is in every list; it draws only outside the visible frame,
+  so it is ignored over a window of ours that lies inside it, and nowhere
+  else. Every rule has a negative test (`guard.test.ts`).
+- **Activations**: the watcher reports every app activation; one of ours
+  fails the session. The person's own app switches are recorded, not ours.
 - **The host's own state**, every 50 ms (`host_state.ndjson`): the app active,
-  the window key or main, and whether macOS's occlusion test sees any part of
-  the window (what WebKit's page visibility follows) and it is on screen. Any
-  active, key or main sample fails; so does an occluded or off-screen sample,
-  or a gap over 500 ms, during a capture.
-- **The calibration panel's own state**, every 50 ms while it runs: active,
-  key, main or occluded fails the calibration, and with it the session.
-- **The watcher** (`frame_probe focus-watch`): every app activation, and the
-  window list every 100 ms (one of our windows above the normal level, or
-  above an overlapping window of another app, is a violation), with a 1 s
-  heartbeat; an activation of ours, a violation, or a heartbeat gap over 2.5 s
-  fails the session.
+  the window key or main, any time; not visible to macOS's occlusion test or
+  off screen during a capture; or no sample for 500 ms.
+- **The calibration panel's own state**, every 50 ms while it runs, archived
+  per control (`calibration_<tag>_<hz>.self.ndjson`, with the probe's stderr in
+  `.stderr.txt`): active, key, main or occluded fails the calibration.
 
 The page also reports its visibility at the start and end of every job and any
 change in between; anything but `visible` throughout fails the session, as does
 a 30 s stall.
+
+**What the guard can and cannot show.** It samples: a window that comes and
+goes between two checks 100 ms apart is not seen, and zero problems in a
+session are evidence that none was seen, not a proof that none could occur.
+It reads the window server's list, not pixels: a window the list reports with
+an alpha of 0 is ignored, and what a system overlay draws inside its frame is
+not inspected. It cannot prevent another app from moving a window over ours;
+it stops the session when one does.
+
+**The drill** (`node tests/native/run.ts --drill host` or `--drill
+calibration`) proves the stop path without disturbing anyone: a copy of the
+probe under another name (`ani-guard-drill`, so to the guard "another app")
+orders a 120 × 20 pt panel directly above our host window (or the calibration
+panel), relative to that window only, so it covers nothing but ours. The drill
+reports when the guard first saw the cover, when the session stopped and when
+our window was gone; it passes when the session stopped because of the cover.
 
 ## How a session runs
 
@@ -126,7 +155,9 @@ Two more criteria, fixed before the round-3 sessions (`PLAN_B.md`):
 | `run.ts` | Orchestrator: toolchain, host record, calibration, page server, capture, verdicts |
 | `scenes.ts` | The scenes, run in the web view (`--scene` also accepts the `diag_*` scenes) |
 | `analyze.ts` | Frame log reader, cadence, the Q6 step fit; `node analyze.ts <log> [position\|luma]` |
-| `frame_probe/main.swift` | `capture`, `calibrate`, `spot`, `display`, `focus-watch` |
+| `guard.ts` | The no-pop-up guard's decision on each raw check (`guard.test.ts`) |
+| `scene_shapes.ts` | What each scene must report (signal, motion, block, mark), shared by the page and the orchestrator |
+| `frame_probe/main.swift` | `capture`, `calibrate`, `spot`, `display`, `focus-watch`, `drill` |
 | `tauri_host/` | The host: one Tauri window, Tauri's default web view, no private API; reports its own state |
 
 ## What it does not prove

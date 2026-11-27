@@ -11,17 +11,29 @@
 //       bar moving from a display link at a requested N Hz and captures it the
 //       same way: the instrument's own control.
 //   frame_probe spot --size W,H
-//       Prints a screen area no other app's window covers (JSON, AppKit and
+//       Prints an area inside the screen's visible frame (clear of the Dock and
+//       the menu bar) that no other app's window covers (JSON, AppKit and
 //       top-left coordinates); exits 4 when there is none. The tools order
 //       their windows behind every other window, so only such an area shows
 //       them: they are never raised to obtain a measurement.
 //   frame_probe display
 //       Prints the main display's refresh capabilities and power state (JSON).
 //   frame_probe focus-watch --owners A,B
-//       Prints the frontmost app, then one JSON line per app activation and per
-//       window of the named processes that sits above another app's window
-//       (z-order guard), and a heartbeat every second with the number of
-//       window-list samples taken, until stdin closes.
+//       Prints the frontmost app, then one JSON line per app activation and,
+//       every 100 ms, one raw guard check: the time, whether the screen is
+//       locked, the frontmost app, the visible frame, and every on-screen
+//       window that is one of the named processes' or overlaps one of them
+//       (front-to-back index, window number, owner, pid, layer, frame). It
+//       judges nothing: the orchestrator decides on each check. Until stdin
+//       closes.
+//   frame_probe drill --over N --rect X,Y,W,H --seconds S
+//       The guard drill: a quiet panel ordered directly above window N (never
+//       above any other window) over the given rect, for S seconds. Run as a
+//       copy under another name, it is a window of "another app" covering
+//       ours, so the session's guard must stop at once.
+//   frame_probe calibrate ... --self FILE
+//       Also writes the calibration panel's own state every 50 ms (active, key,
+//       main, occluded) as JSON lines to FILE.
 //
 // capture prints "clock <mach ns> <unix ms> <± ns>" before the stream starts,
 // then "streaming", and "clock-end <mach ns> <unix ms> <± ns>" after it stops,
@@ -240,9 +252,13 @@ final class QuietPanel {
 
 /// Windows as the window server lists them, front to back.
 struct ScreenWindow {
+    /// Front-to-back position in the window server's on-screen list.
+    let index: Int
+    let number: Int
     let pid: pid_t
     let owner: String
     let layer: Int
+    let alpha: Double
     /// AppKit coordinates (bottom-left origin of the main screen).
     let frame: NSRect
 
@@ -250,30 +266,45 @@ struct ScreenWindow {
         let height = NSScreen.screens.first?.frame.height ?? 0
         let info = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
             as? [[String: Any]]) ?? []
-        return info.compactMap { w in
+        return info.enumerated().compactMap { (i, w) in
             guard let b = w[kCGWindowBounds as String] as? [String: CGFloat],
-                  let pid = w[kCGWindowOwnerPID as String] as? Int,
-                  (w[kCGWindowAlpha as String] as? Double ?? 1) > 0
+                  let pid = w[kCGWindowOwnerPID as String] as? Int
             else { return nil }
+            let alpha = w[kCGWindowAlpha as String] as? Double ?? 1
+            guard alpha > 0 else { return nil }
             let cg = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
-            return ScreenWindow(pid: pid_t(pid), owner: w[kCGWindowOwnerName as String] as? String ?? "?",
-                                layer: w[kCGWindowLayer as String] as? Int ?? 0,
+            return ScreenWindow(index: i, number: w[kCGWindowNumber as String] as? Int ?? 0, pid: pid_t(pid),
+                                owner: w[kCGWindowOwnerName as String] as? String ?? "?",
+                                layer: w[kCGWindowLayer as String] as? Int ?? 0, alpha: alpha,
                                 frame: NSRect(x: cg.minX, y: height - cg.maxY, width: cg.width, height: cg.height))
         }
     }
+
+    var json: [String: Any] {
+        ["index": index, "number": number, "owner": owner, "pid": Int(pid), "layer": layer, "alpha": alpha,
+         "frame": [frame.minX, frame.minY, frame.width, frame.height]]
+    }
 }
 
-/// The first area of `size`, scanning from the bottom-left, that no other
-/// app's window below the system layers (Dock, menu bar: layer 20 and up)
-/// covers; the menu bar strip is excluded.
+/// Whether the login window has the session locked (or the frontmost app is
+/// the login window): nothing of ours is composited then.
+func screenLocked() -> Bool {
+    let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+    if (session?["CGSSessionScreenIsLocked"] as? Bool) == true { return true }
+    return NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.loginwindow"
+}
+
+/// The first area of `size`, scanning from the bottom-left of the screen's
+/// visible frame (which leaves out the Dock and the menu bar), that no other
+/// app's window below the system layers (layer 20 and up) covers.
 func freeSpot(size: NSSize, excluding owners: Set<String>) -> NSRect? {
     guard let screen = NSScreen.screens.first else { return nil }
     let others = ScreenWindow.onScreen().filter { $0.layer < 20 && !owners.contains($0.owner) }
-    let top = screen.visibleFrame.maxY
-    var y: CGFloat = 4
-    while y + size.height <= top {
-        var x: CGFloat = 4
-        while x + size.width <= screen.frame.maxX - 4 {
+    let visible = screen.visibleFrame
+    var y = visible.minY + 4
+    while y + size.height <= visible.maxY - 4 {
+        var x = visible.minX + 4
+        while x + size.width <= visible.maxX - 4 {
             let rect = NSRect(origin: NSPoint(x: x, y: y), size: size)
             if !others.contains(where: { $0.frame.intersects(rect) }) { return rect }
             x += 8
@@ -355,16 +386,32 @@ final class Calibration: NSObject {
 final class SelfCheck {
     private(set) var samples = 0, active = 0, key = 0, main = 0, occluded = 0
     private var timer: Timer?
+    private let log: FileHandle?
+
+    /// `path`: where each sample goes as a JSON line (nil: counts only).
+    init(path: String?) {
+        if let path {
+            FileManager.default.createFile(atPath: path, contents: nil)
+            log = FileHandle(forWritingAtPath: path)
+        } else {
+            log = nil
+        }
+    }
 
     func start(_ panel: NSPanel) {
         let t = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.samples += 1
-                if NSApp.isActive { self.active += 1 }
-                if panel.isKeyWindow { self.key += 1 }
-                if panel.isMainWindow { self.main += 1 }
-                if !panel.occlusionState.contains(.visible) { self.occluded += 1 }
+                let active = NSApp.isActive, key = panel.isKeyWindow, main = panel.isMainWindow
+                let visible = panel.occlusionState.contains(.visible)
+                if active { self.active += 1 }
+                if key { self.key += 1 }
+                if main { self.main += 1 }
+                if !visible { self.occluded += 1 }
+                self.log?.write(
+                    "{\"self\":\(self.samples),\"t\":\(Date().timeIntervalSince1970 * 1000),\"active\":\(active),\"key\":\(key),\"main\":\(main),\"visible\":\(visible)}\n"
+                        .data(using: .utf8)!)
             }
         }
         RunLoop.main.add(t, forMode: .common)
@@ -373,6 +420,7 @@ final class SelfCheck {
 
     func stop() -> String {
         timer?.invalidate()
+        try? log?.close()
         return "self samples=\(samples) active=\(active) key=\(key) main=\(main) occluded=\(occluded)"
     }
 
@@ -423,7 +471,7 @@ case "calibrate":
     app.setActivationPolicy(.prohibited)
     let before = frontmost()
     let calibration = MainActor.assumeIsolated { Calibration(origin: NSPoint(x: at[0], y: at[1])) }
-    let check = MainActor.assumeIsolated { SelfCheck() }
+    let check = MainActor.assumeIsolated { SelfCheck(path: args.values["self"]) }
     Task {
         do {
             try await Task.sleep(nanoseconds: 500_000_000)
@@ -456,42 +504,22 @@ case "focus-watch":
         let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
         emit(["activated": "\(app?.localizedName ?? "?")#\(app?.processIdentifier ?? 0)", "t": Date().timeIntervalSince1970])
     }
-    // z-order guard, every 100 ms: one of our windows must never be above a
-    // window of another app that it overlaps, nor above the normal level
-    var reported = Set<String>()
-    var seen = Set<String>()
-    var samples = 0
+    // the raw guard check, every 100 ms: the orchestrator decides on each one
+    var checks = 0
     let guardTimer = Timer(timeInterval: 0.1, repeats: true) { _ in
-        samples += 1
+        checks += 1
         let windows = ScreenWindow.onScreen()
-        for (i, ours) in windows.enumerated() where owners.contains(ours.owner) {
-            let id = "\(ours.owner)#\(ours.pid)"
-            if !seen.contains(id) {
-                seen.insert(id)
-                emit(["window": id, "layer": ours.layer,
-                      "frame": [ours.frame.minX, ours.frame.minY, ours.frame.width, ours.frame.height],
-                      "t": Date().timeIntervalSince1970])
-            }
-            if ours.layer != 0, reported.insert("\(id) layer").inserted {
-                emit(["violation": "level", "window": id, "layer": ours.layer, "t": Date().timeIntervalSince1970])
-            }
-            for below in windows[(i + 1)...] where !owners.contains(below.owner) && below.layer == 0
-                && below.frame.intersects(ours.frame) {
-                if reported.insert("\(id) over \(below.owner)#\(below.pid)").inserted {
-                    emit(["violation": "above", "window": id, "covers": "\(below.owner)#\(below.pid)",
-                          "t": Date().timeIntervalSince1970])
-                }
-            }
+        let ours = windows.filter { owners.contains($0.owner) }
+        let relevant = windows.filter { w in
+            owners.contains(w.owner) || ours.contains { $0.frame.intersects(w.frame) }
         }
+        let visible = NSScreen.screens.first?.visibleFrame ?? .zero
+        emit(["check": checks, "t": Date().timeIntervalSince1970 * 1000, "locked": screenLocked(),
+              "frontmost": frontmost(),
+              "visibleFrame": [visible.minX, visible.minY, visible.width, visible.height],
+              "windows": relevant.map(\.json)])
     }
     RunLoop.main.add(guardTimer, forMode: .common)
-    // a heartbeat: the guard is alive and how many samples it has taken
-    var beats = 0
-    let heartbeat = Timer(timeInterval: 1, repeats: true) { _ in
-        beats += 1
-        emit(["heartbeat": beats, "samples": samples, "frontmost": frontmost(), "t": Date().timeIntervalSince1970])
-    }
-    RunLoop.main.add(heartbeat, forMode: .common)
     // Register before announcing readiness; the orchestrator waits for this.
     emit(["frontmost": frontmost()])
     DispatchQueue.global().async {
@@ -499,6 +527,26 @@ case "focus-watch":
         exit(0)
     }
     RunLoop.main.run()
+
+case "drill":
+    let over = Int(args.double("over"))
+    let rect = args.string("rect").split(separator: ",").compactMap { Double($0) }
+    guard rect.count == 4 else { fail("--rect X,Y,W,H") }
+    let seconds = args.double("seconds")
+    let app = NSApplication.shared
+    // background-only, never active; the panel never takes key
+    app.setActivationPolicy(.prohibited)
+    let panel = NSPanel(contentRect: NSRect(x: rect[0], y: rect[1], width: rect[2], height: rect[3]),
+                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    panel.level = .normal
+    panel.ignoresMouseEvents = true
+    panel.hidesOnDeactivate = false
+    panel.backgroundColor = .systemRed
+    // directly above window `over` only: it never covers anything above that window
+    panel.order(.above, relativeTo: over)
+    FileHandle.standardError.write("drill above \(over) at \(rect)\n".data(using: .utf8)!)
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { exit(0) }
+    app.run()
 
 case "spot":
     let size = args.string("size").split(separator: ",").compactMap { Double($0) }
