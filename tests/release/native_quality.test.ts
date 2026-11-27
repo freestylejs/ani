@@ -256,15 +256,16 @@ test('negative control: missing and duplicated Tauri qualification rows fail', (
 })
 
 test('negative control: a host row without a measured status, a missing identity field, or a missing README link fails', () => {
+    // anchored on the row id, not on a session's numbers
     const vague = markdown.replace(
-        /\| 110\.5 Hz \| 72 % \| 120 Hz \|/,
-        '| 110.5 Hz | 72 % | smooth |'
+        /(\| TQ-11 \|[^\n]*\| )120 Hz \|/,
+        '$1smooth |'
     )
     assert.notEqual(vague, markdown)
     assert.match(hostProblems(vague, readme).join('\n'), /TQ-11 reads "smooth"/)
     const unjudged = markdown.replace(
-        /\| 10\.2–12\.1 ms \| through \|/,
-        '| 10.2–12.1 ms | fine |'
+        /(\| TB-1 \|[^\n]*\| )through \|/,
+        '$1fine |'
     )
     assert.notEqual(unjudged, markdown)
     assert.match(hostProblems(unjudged, readme).join('\n'), /TB-1 reads "fine"/)

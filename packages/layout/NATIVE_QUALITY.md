@@ -108,66 +108,69 @@ Track B, platform checkpoint B2 for **macOS Tauri**. These rows are their own id
 on the system WKWebView, measured at the window server. They are not filled from Safari, Playwright
 WebKit or the browser proxies, and they say nothing about iOS, where the device record above stays
 BLOCK. Harness and method: `tests/native/README.md` (`pnpm test:native`). Every number below comes
-from the round-3 sessions: the evidence session `2026-11-27T09-13-41-216Z` (25 scenes × 5 runs) and,
-for the layout finding, the diagnostic session `2026-11-27T09-39-20-638Z` (9 scenes × 5 runs), both
-measured with the tool windows ordered behind every other window and judged by criteria fixed
-before either ran.
+from the round-4 sessions: the evidence session `2026-11-27T16-39-56-091Z` (25 scenes × 5 runs) and,
+for the layout finding, the diagnostic session `2026-11-27T16-49-10-805Z` (9 scenes × 5 runs), both
+measured with the tool windows ordered behind every other window inside a free spot of the screen's
+visible frame, under the two-way window guard, and judged by criteria fixed before either ran.
 
 **Host.** MacBook Pro 14" (Mac14,9, M2 Pro), built-in Liquid Retina XDR ProMotion display in its
 120 fps mode (`modeRefreshRate` 120, minimum refresh interval 8.33 ms), DPR 2,
 macOS 27.2.1 (26B131), system WebKit 22625.2.8.11.9, Tauri 2.12.7 (wry 0.57.4, tao 0.37.3) with its default
-web view (no preference, no private API), AC power, Low Power Mode off, thermal state 0 (nominal)
-or 1 (fair) per run with no thermal warning, 1-minute load average 17.8 to 35.3 during the
-evidence scenes (14.2 to 17.3 in the diagnostic session). Source revision `ca6a7ec0`, clean tree,
-production esbuild bundle; each session records the SHA-256 of the bundle and of both native
-tools. Instrument: a ScreenCaptureKit window stream at a 1/120 s minimum frame interval, 2× scale,
-a 20 pt strip of a 480 × 40 pt window at the screen's bottom-left free spot; a presented update is
-a complete frame whose marker edge moved more than 0.25 device px (luminance 0.2 for opacity).
-Page instants (start call, block, catch) are mapped onto the capture's display-time axis through
-a wall-clock reading bracketed by mach-clock readings before and after each capture; each run
-keeps its uncertainty bound (the brackets, the two clocks' drift over the capture and three 1 ms
-page-timer readings): 3.00–3.58 ms in 123 of the 125 evidence runs, 4.51 and 6.19 ms in the other two.
+web view (no preference, no private API), AC power, Low Power Mode off, thermal state 1 (fair) in
+every run with no thermal warning, 1-minute load average 10.3 to 20.2 during the evidence scenes
+(11.9 to 17.1 in the diagnostic session). Source revision `a418b5d8`, clean tree, production
+esbuild bundle; each session records the SHA-256 of the bundle and of both native tools.
+Instrument: a ScreenCaptureKit window stream at a 1/120 s minimum frame interval, 2× scale, a 20 pt
+strip of a 480 × 40 pt window at a free spot inside the screen's visible frame (AppKit 4,57); a
+presented update is a complete frame whose marker edge moved more than 0.25 device px (luminance
+0.2 for opacity). Page instants (start call, block, catch) are mapped onto the capture's
+display-time axis through a wall-clock reading bracketed by mach-clock readings before and after
+each capture; each run keeps its uncertainty bound (the brackets, the two clocks' drift over the
+capture and three 1 ms page-timer readings): 3.01–3.20 ms in all 125 evidence runs (3.02–3.03 ms in
+the 45 diagnostic runs).
 
 **Rule.** Judged against the same session's controls: the instrument reads its own 120 Hz
-display-link control at 99.8 and 106.5 Hz (before and after the scenes) and its 60 Hz control at
-59.7 and 54.8 Hz; a session is valid only with both 120 Hz readings at least 95 Hz and both 60 Hz
+display-link control at 111.2 and 111.6 Hz (before and after the scenes) and its 60 Hz control at
+59.4 and 60.0 Hz; a session is valid only with both 120 Hz readings at least 95 Hz and both 60 Hz
 readings within 54–63 Hz, a complete run, a page visible throughout every job, no activation of
-either tool, no active, key or main sample of the host (7,627 samples), and no z-order violation
-(this one: 0 of each). A row's **120 Hz** class requires its median over five runs to be at least
-90 % of the lower 120 Hz reading (89.8 Hz) and 1.5 × the higher 60 Hz reading (89.6 Hz), with a
-median of at least 65 % of intervals at 8.33 ± 1 ms and at most 10 % at 16.67 ± 1 ms, counted from
-the first presented update to the end of the scene's fast window. **BELOW RULE** labels a row
-that meets both rate conditions and the 16.67 ms limit but has fewer than 65 % of its intervals at
-8.33 ms. **60 Hz** labels rows that fail both rate conditions and have cadence near or below the 60 Hz
-control (a hold inside the window lowers the rate further), with the measured rate given.
-**NOT MEASURED** names unavailable evidence. In this session the 120 Hz control itself had 66 and
-72 % of its intervals at 8.33 ms (round 2: 88–92 %), so the 65 % condition sits close to the
-instrument's own reading here; the rule is applied as fixed, not adjusted.
+either tool, no active, key or main sample of the host (7,250 samples), and no window-guard problem
+(4,271 checks every 100 ms: no window of another app over ours and none of ours over another app's,
+ours in place, at the normal level, inside the visible frame and present, the screen unlocked, no
+check missing or late); this one had none of any. A row's **120 Hz** class requires its median over
+five runs to be at least 90 % of the lower 120 Hz reading (100.1 Hz) and 1.5 × the higher 60 Hz
+reading (90.0 Hz), with a median of at least 65 % of intervals at 8.33 ± 1 ms and at most 10 % at
+16.67 ± 1 ms, counted from the first presented update to the end of the scene's fast window.
+**BELOW RULE** labels a row that meets both rate conditions and the 16.67 ms limit but has fewer
+than 65 % of its intervals at 8.33 ms. **60 Hz** labels rows that fail both rate conditions and have
+cadence near or below the 60 Hz control (a hold inside the window lowers the rate further), with
+the measured rate given. **NOT MEASURED** names unavailable evidence. In this session the 120 Hz
+control itself had 86.0 and 86.5 % of its intervals at 8.33 ms (round 3, at load 18–35: 66 and
+72 %).
 
 | Row | Path | Scene (5 runs) | Median rate | At 8.33 ms | Status |
 |---|---|---|---|---|---|
-| TQ-1 | Raw `element.animate` on `transform`, 1/120 s keyframes (control) | `raw_animate_120` | 110.4 Hz | 67 % | 120 Hz |
-| TQ-2 | Raw `element.animate`, 1/60 s keyframes (control) | `raw_animate_60` | 110.0 Hz | 64.97 %, 0 % at 16.67 ms | BELOW RULE |
-| TQ-3 | CSS transition on `transform` (control) | `css_transition` | 110.3 Hz | 69 % | 120 Hz |
-| TQ-4 | Core `waapiTimeline` | `waapi_timeline` | 110.5 Hz | 71 % | 120 Hz |
-| TQ-5 | Core `waapiFollow` release with velocity (Q1) | `follow_release` | 107.7 Hz | 70 % | 120 Hz |
-| TQ-6 | `waapiFollow` started in a frame that then blocks 120 ms (first-frame control; see TB-9) | `follow_release_block` | 110.2 Hz | 73 % | 120 Hz |
-| TQ-7 | `waapiFollow`, 120 ms block after eight rAF callbacks (see TB-1) | `follow_late_block` | 108.4 Hz | 72 % | 120 Hz |
-| TQ-8 | `waapiTimeline`, 120 ms block after eight rAF callbacks (see TB-3) | `waapi_timeline_late_block` | 110.3 Hz | 66 % | 120 Hz |
-| TQ-9 | Layout `engine: 'waapi'`, 120 ms block after eight rAF callbacks (see TB-5) | `layout_waapi_late_block` | 110.7 Hz | 70 % | 120 Hz |
-| TQ-10 | `waapiFollow` catch handled right after a 120 ms block (Q6, scripted; see TB-7) | `follow_catch_block` | 105.4 Hz | 56 %, 0 % at 16.67 ms | BELOW RULE |
-| TQ-11 | Layout `engine: 'waapi'`, physical spring (Q2) | `layout_waapi` | 110.5 Hz | 72 % | 120 Hz |
-| TQ-12 | `waapiFollow` on `opacity` (Q3) | `follow_opacity` | 107.8 Hz | 71 % | 120 Hz |
-| TQ-13 | Marker left-edge cadence with `transform` mixed with `border-radius` or `width` in one effect (Q4) | `mixed_paint`, `mixed_layout` | 110.4, 110.8 Hz | 70, 70 % | 120 Hz |
-| TQ-14 | Core `rafTimeline`; the web view's own `requestAnimationFrame` runs at 60.0 Hz (`raf_probe`, five runs 60.0 Hz) | `raf_timeline`, `raf_timeline_late_block` | 57.2, 53.0 Hz | 9, 12 % | 60 Hz |
-| TQ-15 | Core `follow` (RAF) release with a 120 ms block | `raf_follow_block`, `raf_follow_late_block` | 53.1, 45.0 Hz | 15, 7 % | 60 Hz |
-| TQ-16 | Layout `engine: 'raf'`, 120 ms block after eight rAF callbacks | `layout_raf_late_block` | 44.4 Hz | 9 % | 60 Hz |
-| TQ-17 | View Transitions: the browser's default transition, the raw transition retimed to `linear` and to CSS `linear()`, and layout's `viewTransition` | `vt_raw_default`, `vt_raw_linear`, `vt_raw_linearfn`, `vt_ani` | 61.9, 60.0, 53.1, 57.3 Hz | 22, 17, 6, 11 % | 60 Hz |
+| TQ-1 | Raw `element.animate` on `transform`, 1/120 s keyframes (control) | `raw_animate_120` | 112.4 Hz | 82 % | 120 Hz |
+| TQ-2 | Raw `element.animate`, 1/60 s keyframes (control) | `raw_animate_60` | 112.9 Hz | 86 % | 120 Hz |
+| TQ-3 | CSS transition on `transform` (control) | `css_transition` | 113.2 Hz | 87 % | 120 Hz |
+| TQ-4 | Core `waapiTimeline` | `waapi_timeline` | 112.9 Hz | 87 % | 120 Hz |
+| TQ-5 | Core `waapiFollow` release with velocity (Q1) | `follow_release` | 110.1 Hz | 86 % | 120 Hz |
+| TQ-6 | `waapiFollow` started in a frame that then blocks 120 ms (first-frame control; see TB-9) | `follow_release_block` | 113.6 Hz | 86 % | 120 Hz |
+| TQ-7 | `waapiFollow`, 120 ms block after eight rAF callbacks (see TB-1) | `follow_late_block` | 112.3 Hz | 86 % | 120 Hz |
+| TQ-8 | `waapiTimeline`, 120 ms block after eight rAF callbacks (see TB-3) | `waapi_timeline_late_block` | 112.9 Hz | 85 % | 120 Hz |
+| TQ-9 | Layout `engine: 'waapi'`, 120 ms block after eight rAF callbacks (see TB-5) | `layout_waapi_late_block` | 112.8 Hz | 80 % | 120 Hz |
+| TQ-10 | `waapiFollow` catch handled right after a 120 ms block (Q6, scripted; see TB-7) | `follow_catch_block` | 109.2 Hz | 79 % | 120 Hz |
+| TQ-11 | Layout `engine: 'waapi'`, physical spring (Q2) | `layout_waapi` | 112.6 Hz | 87 % | 120 Hz |
+| TQ-12 | `waapiFollow` on `opacity` (Q3) | `follow_opacity` | 111.0 Hz | 86 % | 120 Hz |
+| TQ-13 | Marker left-edge cadence with `transform` mixed with `border-radius` or `width` in one effect (Q4) | `mixed_paint`, `mixed_layout` | 112.3, 113.3 Hz | 84, 87 % | 120 Hz |
+| TQ-14 | Core `rafTimeline`; the web view's own `requestAnimationFrame` runs at 60.0 Hz (`raf_probe`, five runs 60.0–60.1 Hz) | `raf_timeline`, `raf_timeline_late_block` | 55.1, 50.8 Hz | 9, 8 % | 60 Hz |
+| TQ-15 | Core `follow` (RAF) release with a 120 ms block | `raf_follow_block`, `raf_follow_late_block` | 55.1, 42.2 Hz | 10, 7 % | 60 Hz |
+| TQ-16 | Layout `engine: 'raf'`, 120 ms block after eight rAF callbacks | `layout_raf_late_block` | 44.2 Hz | 13 % | 60 Hz |
+| TQ-17 | View Transitions: the browser's default transition, the raw transition retimed to `linear` and to CSS `linear()`, and layout's `viewTransition` | `vt_raw_default`, `vt_raw_linear`, `vt_raw_linearfn`, `vt_ani` | 60.0, 59.6, 52.6, 56.2 Hz | 11, 17, 0, 17 % | 60 Hz |
 | TQ-18 | Touch-to-photon latency and a finger's catch | — | — | — | NOT MEASURED: scenes are scripted; needs touch input and a camera |
 
 **Through a block.** A 120 ms main-thread block begins after eight rAF callbacks of motion
 (TB-9 and TB-10: inside the start call's frame). The block judges nothing (`early`) unless the
-median run presented at least 4 updates before it; every late block here had at least 4 in every
+median run presented at least 4 updates before it; every late block here had at least 5 in every
 run. Updates during it are counted from one 60 Hz frame after the block begins; the longest
 interval is over intervals overlapping the block. A path keeps presenting **through** it when the
 median run presents at least 6 updates during the block with a longest interval of at most
@@ -177,86 +180,87 @@ to first presented update) and the first update's step from rest instead.
 
 | Row | Path | Scene (5 runs) | Updates before (median, range) | Updates during block (median, range) | Longest interval (range) | Outcome |
 |---|---|---|---|---|---|---|
-| TB-1 | `waapiFollow` | `follow_late_block` | 10 (9–10) | 11 (11–12) | 10.2–12.1 ms | through |
-| TB-2 | `follow` (RAF) | `raf_follow_late_block` | 7 (5–7) | 0 (0–0) | 140.4–145.7 ms | holds |
-| TB-3 | `waapiTimeline` | `waapi_timeline_late_block` | 12 (12–13) | 11 (11–12) | 11.1–11.6 ms | through |
-| TB-4 | `rafTimeline` | `raf_timeline_late_block` | 7 (6–7) | 0 (0–0) | 128.5–146.9 ms | holds |
-| TB-5 | Layout `engine: 'waapi'` | `layout_waapi_late_block` | 9 (9–10) | 11 (11–12) | 10.7–11.5 ms | through |
-| TB-6 | Layout `engine: 'raf'` | `layout_raf_late_block` | 5 (4–5) | 0 (0–0) | 136.3–145.6 ms | holds |
-| TB-7 | `waapiFollow`, catch right after the block (Q6): longest presented interval from 40 ms before to 60 ms after the catch 19.0, 18.0, 151.2, 16.7 and 18.0 ms, so a **held frame** (criterion: at most 16.7 ms in every run) | `follow_catch_block` | 10 (9–11) | 11 (1–12) | 10.5–151.2 ms | through |
-| TB-8 | `waapiFollow`, the same motion with no catch (Q6 baseline): 11.3, 11.0, 10.8, 10.3 and 48.4 ms around the mark | `follow_mark_block` | 10 (9–11) | 11 (7–12) | 10.4–48.4 ms | through |
-| TB-9 | `waapiFollow` started in the blocking frame: first update 146.4 ms (144.9–151.7) after the start call, first step 299.3–309.0 device px | `follow_release_block` | — | 0 (0–0) | — | start latency |
-| TB-10 | `follow` (RAF) started in the blocking frame: first update 147.4 ms (146.6–150.2) after the start call, first step 20.0–288.0 device px | `raf_follow_block` | — | 0 (0–0) | — | start latency |
+| TB-1 | `waapiFollow` | `follow_late_block` | 11 (10–12) | 11 (11–12) | 10.4–11.5 ms | through |
+| TB-2 | `follow` (RAF) | `raf_follow_late_block` | 6 (6–6) | 0 (0–0) | 133.3–149.8 ms | holds |
+| TB-3 | `waapiTimeline` | `waapi_timeline_late_block` | 13 (12–13) | 12 (11–12) | 9.5–11.1 ms | through |
+| TB-4 | `rafTimeline` | `raf_timeline_late_block` | 7 (5–7) | 0 (0–0) | 140.6–142.6 ms | holds |
+| TB-5 | Layout `engine: 'waapi'` | `layout_waapi_late_block` | 9 (9–10) | 12 (11–12) | 8.8–11.5 ms | through |
+| TB-6 | Layout `engine: 'raf'` | `layout_raf_late_block` | 6 (5–6) | 0 (0–0) | 140.3–145.4 ms | holds |
+| TB-7 | `waapiFollow`, catch right after the block (Q6): longest presented interval from 40 ms before to 60 ms after the catch 9.3, 17.5, 17.2, 17.9 and 17.4 ms, so a **held frame** by the criterion (at most 16.7 ms in every run) | `follow_catch_block` | 11 (10–11) | 11 (11–12) | 9.2–12.5 ms | through |
+| TB-8 | `waapiFollow`, the same motion with no catch (Q6 baseline): 11.3, 10.3, 10.7, 11.1 and 11.5 ms around the mark | `follow_mark_block` | 11 (11–11) | 12 (12–12) | 10.3–12.2 ms | through |
+| TB-9 | `waapiFollow` started in the blocking frame: first update 144.3 ms (139.6–155.9) after the start call, first step 298.1–319.4 device px | `follow_release_block` | — | 0 (0–0) | — | start latency |
+| TB-10 | `follow` (RAF) started in the blocking frame: first update 146.7 ms (143.4–148.9) after the start call, first step 265.0–294.2 device px | `raf_follow_block` | — | 0 (0–0) | — | start latency |
 
 **The Q6 catch.** The predetermined held-frame criterion fails: in four of five runs the longest
-interval between detected updates is 16.7–19.0 ms, against 10.3–11.3 ms in four baseline runs.
-These four catch intervals start 45–50 ms after the catch and end 63–67 ms after it, near the
-marker’s turn; each contains a complete capture with motion below the update threshold.
-They therefore do not establish a presentation pause at the retarget. The retarget pauses the new
-run at its first frame, cancels the old one, and plays the new one from the next animation frame,
-but that mechanism is not identified as the cause by these captures. The 151.2 ms catch outlier and
-48.4 ms baseline outlier contain no intervening delivered sample, so capture loss and a real
-presentation stall cannot be distinguished. The cubic step fit (reported in the session, not
-judged) is not used for this verdict; the handoff's spatial error against the analytic trajectory
-is not measured and stays unresolved.
+interval between detected updates is 17.2–17.9 ms, against 10.3–11.5 ms in all five baseline runs.
+These four catch intervals start 46–51 ms after the catch and end 64–68 ms after it, near the
+marker’s turn; each contains one complete capture with motion below the update threshold. The
+interval spanning the catch itself is 8.4–9.3 ms in every run (baseline 8.5–11.3 ms). They
+therefore do not establish a presentation pause at the retarget. The retarget pauses the new run
+at its first frame, cancels the old one, and plays the new one from the next animation frame, but
+that mechanism is not identified as the cause by these captures. The cubic step fit (reported in
+the session, not judged) is not used for this verdict; the handoff's spatial error against the
+analytic trajectory is not measured and stays unresolved.
 
 **Start latency.** In the evidence session's fifteen scenes that start unblocked and are neither
 layout nor View Transitions (`raw_animate_120`, `raw_animate_60`, `css_transition`, `raf_timeline`,
 `waapi_timeline`, `follow_release`, `follow_late_block`, `raf_follow_late_block`,
 `waapi_timeline_late_block`, `raf_timeline_late_block`, `follow_catch_block`, `follow_mark_block`,
 `follow_opacity`, `mixed_paint`, `mixed_layout`), the first presented update follows the start call
-by a median of 19.8–31.3 ms per scene (15.0–46.4 ms per run). Layout's scenes take longer:
-`layout_waapi` 57.4 ms (49.5–80.6), `layout_waapi_late_block` 62.3 ms (50.4–86.5) and
-`layout_raf_late_block` 42.3 ms (34.6–63.8); View Transitions 39.9–48.0 ms. Reported, not judged;
+by a median of 18.5–32.5 ms per scene (14.6–40.3 ms per run). Layout's scenes take longer:
+`layout_waapi` 53.0 ms (47.7–65.4), `layout_waapi_late_block` 51.0 ms (50.0–67.0) and
+`layout_raf_late_block` 40.5 ms (36.0–47.5); View Transitions 34.6–42.0 ms. Reported, not judged;
 the instrument does not see what the layout start spends that time on. `setupMs` in the records
 is the synchronous part of the scene's start function (for some scenes it includes the scene's
 own bookkeeping), at 1 ms resolution.
 
 **Outcome.** On this macOS Tauri host, window-capture cadence is in the calibrated 120 Hz class for
-core `waapiTimeline`, `waapiFollow` (release, position and opacity) and flat layout
-`engine: 'waapi'`, and all three keep presenting through a 120 ms main-thread block after their
-motion has started, where their RAF counterparts hold for the whole block. A `waapiFollow` catch
-right after the block fails the held-frame criterion (TB-7), but the typical gaps are near the
-turn rather than an identified pause at the catch. Its interval share is below the rule (TQ-10);
-one raw control (TQ-2) is below the rule by 0.03 points. A block in the same
-frame as the start call delays the first update of the native and the RAF path alike (TB-9,
-TB-10). The RAF paths present at the web view's own 60 Hz `requestAnimationFrame`, measured in the
-page (`raf_probe`); View Transitions, including the browser's own default transition, present at
-about 60 Hz, indicating host-level limits in these measured paths, not proving that no alternative
-could improve them. Neither physical panel scan-out nor
-the rendering thread is directly measured. Other hosts, properties, interaction beds and
-native-device input are not qualified. Recommending native as a default path still needs the
-owner's acceptance of a bed.
+core `waapiTimeline`, `waapiFollow` (release, position, opacity and the Q6 catch scene) and flat
+layout `engine: 'waapi'`, and all three keep presenting through a 120 ms main-thread block after
+their motion has started, where their RAF counterparts hold for the whole block. A `waapiFollow`
+catch right after the block fails the held-frame criterion (TB-7), but the longest gaps are near
+the turn rather than an identified pause at the catch. Every raw and CSS control is in the 120 Hz
+class; the two BELOW RULE rows of round 3 (TQ-2, TQ-10), measured at higher load with a 120 Hz
+control of 66–72 % at 8.33 ms, are not repeated here. A block in the same frame as the start call
+delays the first update of the native and the RAF path alike (TB-9, TB-10). The RAF paths present
+at the web view's own 60 Hz `requestAnimationFrame`, measured in the page (`raf_probe`); View
+Transitions, including the browser's own default transition, present at about 60 Hz, indicating
+host-level limits in these measured paths, not proving that no alternative could improve them.
+Neither physical panel scan-out nor the rendering thread is directly measured. Other hosts,
+properties, interaction beds and native-device input are not qualified. Recommending native as a
+default path still needs the owner's acceptance of a bed.
 
 **Layout finding.** Round 1 read layout's `engine: 'waapi'` at 60.1 Hz before `9e4200b5`. The
-round-3 diagnostic session (`2026-11-27T09-39-20-638Z`, five runs each, controls 108.6/107.0 and
-59.8/59.8 Hz, 0 activations, violations or active, key or main host samples) runs one curve (an
-ease-out cubic at 41 evenly spaced stops) both ways: as keyframes at those stops on
-`easing: 'linear'`, as the layout realizer bakes its curve, it presents at 110.4 Hz
-(`transform`, 63 % at 8.33 ms) and 111.1 Hz (`translate`, 69 %), and as the same stops in a CSS
-`linear()` easing at 56.1 and 54.2 Hz (23–26 % at 16.67 ms). A two-keyframe linear motion reads
-110.1 Hz on both properties (62 and 64 %); `overflow-anchor: none` (110.6 Hz) and a paused start
-(110.2 Hz) have comparable rates. The baked `translate` diagnostic passes the full cadence rule;
-baked `transform` and the raw linear, anchoring and paused controls fall below its interval-share
-requirement. Its `diag_linearfn_block` blocks in the starting frame, so it reports
-only a start latency (146.7 ms) and says nothing about the main thread. This is an association on
-this host: it supports the keyframe change but does not identify which thread renders either
-path. The realizer bakes its curve into keyframes (same stop grid and ideal piecewise-linear path,
-up to serialization rounding) and reads 110.5 Hz (TQ-11). The View Transition observations do not
-establish that no future Ani or host change could improve that path.
+round-4 diagnostic session (`2026-11-27T16-49-10-805Z`, five runs each, controls 109.9/109.5 and
+60.0/60.0 Hz, no activation, active, key or main host sample, or window-guard problem in 1,544
+checks) runs one curve (an ease-out cubic at 41 evenly spaced stops) both ways: as keyframes at
+those stops on `easing: 'linear'`, as the layout realizer bakes its curve, it presents at 112.2 Hz
+(`transform`, 83 % at 8.33 ms) and 112.7 Hz (`translate`, 85 %), and as the same stops in a CSS
+`linear()` easing at 57.0 and 55.0 Hz (51 and 46 % at 16.67 ms). A two-keyframe linear motion reads
+112.5 and 112.6 Hz (85 and 84 %); `overflow-anchor: none` (112.9 Hz) and a paused start
+(112.9 Hz) have comparable rates. In this session the baked diagnostics and the linear, anchoring
+and paused controls all pass the full cadence rule (in round 3, at a 120 Hz control of 66–72 %,
+all but baked `translate` fell below its interval-share requirement). Its `diag_linearfn_block`
+blocks in the starting frame, so it reports only a start latency (150.2 ms) and says nothing about
+the main thread. This is an association on this host: it supports the keyframe change but does
+not identify which thread renders either path. The realizer bakes its curve into keyframes (same
+stop grid and ideal piecewise-linear path, up to serialization rounding) and reads 112.6 Hz
+(TQ-11). The View Transition observations do not establish that no future Ani or host change could
+improve that path.
 
 **Sessions** (records stay outside the repository, under `.trace/ani-native-execution/track_b/runs/`,
-each with its console output). Round 3: the evidence session `2026-11-27T09-13-41-216Z` and the
-diagnostic session `09-39-20-638Z` above. Invalid round-3 attempts judge nothing: six with the
-screen locked (`2026-11-26T16-01-09-302Z` to `18-24-34-166Z`), five under load or with a
-calibration capture ended (`2026-11-27T03-49-29-185Z` to `05-47-57-505Z`, one of them also with a
-z-order violation), and `08-56-14-221Z` (Screen Recording access withdrawn by macOS during the
-session). Round 2 (`2026-11-26T14-20-29-958Z`, `14-27-37-874Z`, and the invalid `13-31-06-203Z`) is
-superseded: it lacked the focus, visibility and clock records round 3 keeps, and no row cites it.
+each with its console output and its raw window-guard checks, `guard.ndjson`). Round 4: the
+evidence session `2026-11-27T16-39-56-091Z` and the diagnostic session `16-49-10-805Z` above, each
+valid at its first attempt, after the guard's cover drills (`track_b/drill/`, every attempt kept)
+passed at the same revision. Round 3 (`2026-11-27T09-13-41-216Z`, `09-39-20-638Z`) and round 2
+(`2026-11-26T14-20-29-958Z`, `14-27-37-874Z`) are superseded: their window guard checked one overlap
+direction only (round 2 also lacked the focus, visibility and clock records), and no row cites
+them; their invalid attempts judge nothing.
 Round 1 (`09-51-17` to `10-47-48`) is historical and is not cited by any row: its windows were
 ordered to the front, which the no-pop-up rule forbids, and its block windows were estimated from
 the first presented update rather than a synchronized clock. The instrument samples window
-content, not physical scan-out or necessarily an unobscured screen region.
+content, not physical scan-out; the guard samples the window server's list every 100 ms, not
+pixels, so its zero problems mean none seen, not that none could occur.
 
 ## Required interaction matrix
 
