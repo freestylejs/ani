@@ -53,6 +53,23 @@ export class BezierTimingFunction extends TimingFunction {
                 this.opt.p3.x
             )
         }
+        const y2: unknown = this.opt.p2.y
+        const y3: unknown = this.opt.p3.y
+        if (
+            typeof y2 !== 'number' ||
+            !Number.isFinite(y2) ||
+            typeof y3 !== 'number' ||
+            !Number.isFinite(y3)
+        ) {
+            throw numericError(
+                'ANI_INVALID_NODE',
+                __ANI_DEV__
+                    ? '[BezierTimingFunction] control point y values must be finite numbers.'
+                    : '',
+                y2,
+                y3
+            )
+        }
         const { p2, p3 } = this.opt
         this.ax = 1 - 3 * p3.x + 3 * p2.x
         this.bx = 3 * p3.x - 6 * p2.x

@@ -29,11 +29,30 @@ export type CodecValue<C> = C extends Codec<infer T> ? T : never
 export const NUMBER_SOURCE =
     '[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?'
 
+function assertFiniteNumber(value: unknown): asserts value is number {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+        throw mismatch(
+            __ANI_DEV__
+                ? `A codec vector member must be a finite number, received ${String(value)}.`
+                : ''
+        )
+    }
+}
+
+/** Rejects non-finite members, including holes, in a decoded vector. */
+export function assertFiniteValues(values: readonly number[]): void {
+    for (let index = 0; index < values.length; index++) {
+        assertFiniteNumber(values[index])
+    }
+}
+
 /**
  * Formats a decoded number: at most 4 decimals, trailing zeros removed and
  * `-0` printed as `0`. Internal to the codecs.
  */
 export function formatNumber(value: number): string {
+    assertFiniteNumber(value)
+    if (Math.abs(value) > Number.MAX_VALUE / 1e4) return `${value}`
     const rounded = Math.round(value * 1e4) / 1e4
     return rounded === 0 ? '0' : `${rounded}`
 }

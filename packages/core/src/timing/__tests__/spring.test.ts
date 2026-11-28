@@ -105,6 +105,45 @@ describe('timing.spring: the physical spring as a timing (C-3.1, C-7)', () => {
         expect(timing.spring(spring).spring).toBe(spring)
     })
 
+    it('requires every method on a structural Spring synchronously', () => {
+        const reference = physics.spring(BOUNCY)
+        const complete = {
+            duration: reference.duration,
+            bounce: reference.bounce,
+            omega: reference.omega,
+            zeta: reference.zeta,
+            at: reference.at.bind(reference),
+            velocity: reference.velocity.bind(reference),
+            settleTime: reference.settleTime.bind(reference),
+        }
+
+        for (const missing of ['at', 'velocity', 'settleTime'] as const) {
+            const incomplete = { ...complete, [missing]: undefined }
+            let error: unknown
+            try {
+                timing.spring(incomplete as never)
+            } catch (caught) {
+                error = caught
+            }
+            expect(error, `missing ${missing}`).toBeInstanceOf(TypeError)
+            expect(
+                (error as { code?: string }).code,
+                `missing ${missing}`
+            ).toBe('ANI_INVALID_CONFIG')
+        }
+
+        const custom = {
+            duration: 1,
+            bounce: 0,
+            omega: 2 * Math.PI,
+            zeta: 1,
+            at: (_t: number, x0: number) => x0,
+            velocity: (_t: number, _x0: number, v0: number) => v0,
+            settleTime: (_x0: number, _v0: number) => 1,
+        }
+        expect(timing.spring(custom).spring).toBe(custom)
+    })
+
     it('rejects the removed { m, k, c } form with ANI_REMOVED_API', () => {
         let error: unknown
         try {

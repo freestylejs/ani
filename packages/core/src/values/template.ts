@@ -1,4 +1,5 @@
 import {
+    assertFiniteValues,
     type Codec,
     escapeRegExp,
     formatNumber,
@@ -64,7 +65,15 @@ export function template(
             }
             const values: number[] = []
             for (let index = 0; index < size; index++) {
-                values.push(Number(match[index + 1]))
+                const parsed = Number(match[index + 1])
+                if (!Number.isFinite(parsed)) {
+                    throw mismatch(
+                        __ANI_DEV__
+                            ? `Cannot encode "${value}" because a numeric value is not finite.`
+                            : ''
+                    )
+                }
+                values.push(parsed)
             }
             return values
         },
@@ -75,9 +84,10 @@ export function template(
                         `received ${values.length}.`
                 )
             }
+            assertFiniteValues(values)
             let text = strings[0] ?? ''
             for (let index = 0; index < size; index++) {
-                text += `${formatNumber(values[index] ?? 0)}${units[index] ?? ''}${
+                text += `${formatNumber(values[index]!)}${units[index] ?? ''}${
                     strings[index + 1] ?? ''
                 }`
             }

@@ -1,4 +1,10 @@
-import { type Codec, formatNumber, mismatch, NUMBER_SOURCE } from './codec'
+import {
+    assertFiniteValues,
+    type Codec,
+    formatNumber,
+    mismatch,
+    NUMBER_SOURCE,
+} from './codec'
 
 declare const __ANI_DEV__: boolean
 
@@ -49,7 +55,17 @@ export function length(unit: LengthUnit): Codec<string> {
             }
             const text = value.trim().toLowerCase()
             const match = withUnit.exec(text)
-            if (match !== null) return [normalizeZero(Number(match[1]))]
+            if (match !== null) {
+                const parsed = Number(match[1])
+                if (!Number.isFinite(parsed)) {
+                    throw mismatch(
+                        __ANI_DEV__
+                            ? `Cannot encode "${value}" because its numeric value is not finite.`
+                            : ''
+                    )
+                }
+                return [normalizeZero(parsed)]
+            }
             const zero = unitless.exec(text)
             if (zero !== null && Number(zero[1]) === 0) return [0]
             throw mismatch(
@@ -66,7 +82,8 @@ export function length(unit: LengthUnit): Codec<string> {
                         : ''
                 )
             }
-            return `${formatNumber(values[0] ?? 0)}${unit}`
+            assertFiniteValues(values)
+            return `${formatNumber(values[0]!)}${unit}`
         },
     }
 }

@@ -1086,7 +1086,7 @@ The default timing function. Creates an animation that proceeds at a constant sp
 
 Creates a cubic Bézier curve. This is a versatile function that can create a wide variety of easing effects, including "ease-in," "ease-out," and "ease-in-out."
 
--   `opt`: An object with `p2` and `p3` coordinates, e.g., `{ p2: {x: 0.42, y: 0}, p3: {x: 0.58, y: 1} }`.
+-   `opt`: An object with `p2` and `p3` coordinates, e.g., `{ p2: {x: 0.42, y: 0}, p3: {x: 0.58, y: 1} }`. All four coordinates must be finite numbers; x stays within `[0, 1]`, while y may overshoot that range. Invalid coordinates throw `ANI_INVALID_NODE` synchronously.
 
 #### `ease()`, `easeIn()`, `easeOut()`, `easeInOut()`
 
@@ -1094,7 +1094,7 @@ The standard CSS easing curves as `bezier` presets.
 
 #### `spring(spring, [{ tolerance }])`
 
-The physical spring of [`physics`](#physics) as a timing (core ARCHITECTURE C-7.1). `spring` is `{ duration, bounce? }` (perceptual duration in seconds, bounce in (−1, 1), default 0) or a `physics.spring(...)`.
+The physical spring of [`physics`](#physics) as a timing (core ARCHITECTURE C-7.1). `spring` is `{ duration, bounce? }` (perceptual duration in seconds, bounce in (−1, 1), default 0) or a structural `Spring` with callable `at`, `velocity` and `settleTime` methods (for example, `physics.spring(...)`).
 
 -   **Real time, closed form.** The segment moves on `physics.spring` from its start: the value at a time is exact, independent of the frame rate, and the same after any `seek`. The WAAPI compiler samples the same evaluation every 1/120 s and at every plan instant (each keyframe equals the RAF value at its time to 1e-9) and the browser interpolates linearly between samples.
 -   **Velocity.** In the RAF engine, playing over a running spring keeps its velocity and `play({ velocity })` seeds it. A WAAPI run starts from rest: it keeps the position only across an interruption.
@@ -1317,6 +1317,7 @@ By default timelines share one process-wide clock with a **single** `requestAnim
 -   A subscriber added during a tick (in any phase) first runs on the next tick; one unsubscribed before its `update` ran gets neither `update` nor `commit`. One that unsubscribes itself in `update` still commits in that tick (a timeline ending this frame writes its final value). The first update advances by the time since it subscribed, lag-smoothed like every `dt` (a follower's `set()` from idle without velocity starts so; one with a velocity starts at its value's time origin, see `follow`).
 -   `clock.read(fn)` queues `fn` for the read phase of the next frame and arms an idle loop; callbacks queued during a tick run in the next tick, and a queued callback does not keep the loop alive after it ran. Without a frame source it is a silent no-op.
 -   A callback that throws (in any phase) does not stop the others or the next frame. The error goes to `onError` or is rethrown asynchronously.
+-   Supplied `requestFrame`, `cancelFrame`, `now` and `onError` options must be functions. A non-function (other than `undefined`) throws `ANI_INVALID_OPTIONS` synchronously from `createClock`; omit a callback or pass `undefined` to use its default.
 -   Quarantine: a subscriber whose `read`, `update` or `commit` throws in **3 consecutive ticks** is unsubscribed. Each error is still reported, then one extra `AniError('ANI_SUBSCRIBER_QUARANTINED')` whose `cause` is the last error. A tick without a throw (or an `unsubscribe`) resets the count.
 -   `timeScale` (default 1, finite and >= 0) multiplies every delta handed to `update`, including a new subscriber's first one, after lag smoothing and `maxDeltaTime`. `0` freezes animation time: frames keep running and timelines stay `PLAYING` with `dt = 0`. A change applies from the next frame and never alters lag detection. An invalid number throws a `RangeError`, a value that is not a number a `TypeError` (also from `createClock`), and changes nothing.
 -   `pause()` cancels the pending frame and keeps every subscriber; while paused, `subscribe` and `read(fn)` retain their work but request no frame. `resume()` re-arms with a restarted time base, so the paused gap is never applied (the first frame advances by the time since `resume()`). Both are idempotent; `dispose()` also clears `paused`.
@@ -1445,9 +1446,9 @@ tint.play({ from: color.encode('rgb(51 85 255)') })
 | `color` / `colorIn(space)` | 4 | `[c1, c2, c3, alpha]` in `'oklab'` (default), `'srgb'` or `'srgb-linear'`. Accepts hex, `rgb()`, `hsl()`, `oklab()`, `oklch()`, `transparent` and the CSS named colors. |
 | `length(unit)` | 1 | `px`, `rem`, `em`, `%`, `vw`, `vh` or `deg`. No unit conversion; unitless `0` is accepted. |
 | `template` tagged template | one per slot | Each interpolation is the unit of its slot (`''` for unitless). |
-| `record({ bg: color, w: length('px') })` | sum of members | Members laid out in key order. |
+| `record({ bg: color, w: length('px') })` | sum of members | Members laid out in key order and decoded as own data properties, including a `__proto__` key. |
 
-Decoded numbers have at most 4 decimals. Invalid input (and a vector of the wrong length) throws `AniError` with code `ANI_CODEC_MISMATCH`.
+Decoded numbers have at most 4 decimals. `length` and `template` reject tokens whose numeric conversion is non-finite, and every decoded vector member must be finite. These failures, invalid input and a vector of the wrong length throw `AniError` with code `ANI_CODEC_MISMATCH`. Large finite decoded values whose fractional precision is no longer representable retain their finite numeric notation.
 
 ---
 

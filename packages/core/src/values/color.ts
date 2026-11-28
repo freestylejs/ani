@@ -1,4 +1,10 @@
-import { type Codec, clamp01, formatNumber, mismatch } from './codec'
+import {
+    assertFiniteValues,
+    type Codec,
+    clamp01,
+    formatNumber,
+    mismatch,
+} from './codec'
 
 declare const __ANI_DEV__: boolean
 
@@ -584,6 +590,7 @@ function toVector(
 }
 
 function formatColor(space: ColorSpace, values: readonly number[]): string {
+    assertFiniteValues(values)
     const first = values[0] ?? 0
     const second = values[1] ?? 0
     const third = values[2] ?? 0

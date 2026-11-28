@@ -149,4 +149,61 @@ describe('clock options', () => {
             assertCreateClockOptions({ visibility: false })
         ).not.toThrow()
     })
+
+    it.each([
+        ['requestFrame', 7],
+        ['requestFrame', {}],
+        ['requestFrame', 'invalid'],
+        ['requestFrame', null],
+        ['cancelFrame', 7],
+        ['cancelFrame', {}],
+        ['cancelFrame', 'invalid'],
+        ['cancelFrame', null],
+        ['now', 7],
+        ['now', {}],
+        ['now', 'invalid'],
+        ['now', null],
+        ['onError', 7],
+        ['onError', {}],
+        ['onError', 'invalid'],
+        ['onError', null],
+    ] as const)('rejects a non-function %s callback synchronously', (name, value) => {
+        expectAniError(
+            () => createClock({ [name]: value } as never),
+            TypeError,
+            `[ANI_INVALID_OPTIONS] [createClock] ${name} must be a function when provided.`
+        )
+    })
+
+    it('rejects an invalid frame source before subscribe can retain a subscriber', () => {
+        let subscribeReached = false
+        let size: number | undefined
+        let error: unknown
+        try {
+            const clock = createClock({
+                requestFrame: 7 as never,
+                onError: () => undefined,
+            })
+            subscribeReached = true
+            clock.subscribe({ update: () => undefined })
+            size = clock.size
+        } catch (caught) {
+            error = caught
+        }
+        expect(subscribeReached).toBe(false)
+        expect(size).toBeUndefined()
+        expect(error).toBeInstanceOf(TypeError)
+        expect((error as { code?: string }).code).toBe('ANI_INVALID_OPTIONS')
+    })
+
+    it('allows explicitly undefined callback options', () => {
+        const clock = createClock({
+            requestFrame: undefined,
+            cancelFrame: undefined,
+            now: undefined,
+            onError: undefined,
+        })
+        expect(clock.size).toBe(0)
+        clock.dispose()
+    })
 })

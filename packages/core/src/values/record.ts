@@ -1,4 +1,9 @@
-import { type Codec, type CodecValue, mismatch } from './codec'
+import {
+    assertFiniteValues,
+    type Codec,
+    type CodecValue,
+    mismatch,
+} from './codec'
 
 declare const __ANI_DEV__: boolean
 
@@ -54,13 +59,19 @@ export function record<R extends Record<string, Codec<unknown>>>(
                         `received ${values.length}.`
                 )
             }
+            assertFiniteValues(values)
             const decoded: Record<string, unknown> = {}
             let offset = 0
             keys.forEach((key, index) => {
                 const member = members[index] as Codec<unknown>
-                decoded[key] = member.decode(
-                    values.slice(offset, offset + member.size)
-                )
+                Object.defineProperty(decoded, key, {
+                    value: member.decode(
+                        values.slice(offset, offset + member.size)
+                    ),
+                    enumerable: true,
+                    writable: true,
+                    configurable: true,
+                })
                 offset += member.size
             })
             return decoded as Value

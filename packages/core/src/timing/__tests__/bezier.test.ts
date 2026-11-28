@@ -70,6 +70,46 @@ describe('BezierTimingFunction.ease', () => {
             timing.bezier({ p2: { x: 1.1, y: 0 }, p3: { x: 0.5, y: 1 } })
         ).toThrow(RangeError)
     })
+
+    it.each([
+        ['p2', Number.NaN],
+        ['p2', Number.POSITIVE_INFINITY],
+        ['p2', Number.NEGATIVE_INFINITY],
+        ['p2', '0.5'],
+        ['p3', Number.NaN],
+        ['p3', Number.POSITIVE_INFINITY],
+        ['p3', Number.NEGATIVE_INFINITY],
+        ['p3', '0.5'],
+    ] as const)('rejects non-finite or non-number %s.y', (control, y) => {
+        const p2 = { x: 0.2, y: 0.3 }
+        const p3 = { x: 0.8, y: 0.9 }
+        if (control === 'p2') p2.y = y as number
+        else p3.y = y as number
+
+        let error: unknown
+        try {
+            timing.bezier({ p2, p3 })
+        } catch (caught) {
+            error = caught
+        }
+        expect(error).toBeInstanceOf(
+            typeof y === 'number' ? RangeError : TypeError
+        )
+        expect((error as { code?: string }).code).toBe('ANI_INVALID_NODE')
+    })
+
+    it('allows finite y overshoot outside [0, 1]', () => {
+        const below = timing.bezier({
+            p2: { x: 0.2, y: -0.5 },
+            p3: { x: 0.8, y: 0.9 },
+        })
+        const above = timing.bezier({
+            p2: { x: 0.2, y: 0.1 },
+            p3: { x: 0.8, y: 1.5 },
+        })
+        expect(Number.isFinite(below.ease(0.5))).toBe(true)
+        expect(Number.isFinite(above.ease(0.5))).toBe(true)
+    })
 })
 
 describe('bezier: a coercible string is not a number', () => {

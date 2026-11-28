@@ -182,4 +182,21 @@ export function assertCreateClockOptions(
             )
         }
     }
+    for (const key of [
+        'requestFrame',
+        'cancelFrame',
+        'now',
+        'onError',
+    ] as const) {
+        const callback = options[key]
+        if (callback !== undefined && typeof callback !== 'function') {
+            throw createAniError(
+                TypeError,
+                'ANI_INVALID_OPTIONS',
+                __ANI_DEV__
+                    ? `[createClock] ${key} must be a function when provided.`
+                    : ''
+            )
+        }
+    }
 }

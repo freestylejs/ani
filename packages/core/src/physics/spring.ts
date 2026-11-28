@@ -427,7 +427,21 @@ export function springOf(
     owner: string
 ): Spring {
     if (typeof source === 'object' && source !== null) {
-        if (typeof (source as Spring).at === 'function') return source as Spring
+        const candidate = source as Partial<Spring>
+        if (typeof candidate.at === 'function') {
+            if (
+                typeof candidate.velocity !== 'function' ||
+                typeof candidate.settleTime !== 'function'
+            ) {
+                throw invalid(
+                    __ANI_DEV__
+                        ? `[${owner}] a Spring must provide callable "at", "velocity", and "settleTime" methods.`
+                        : '',
+                    source
+                )
+            }
+            return source as Spring
+        }
         if ('m' in source || 'k' in source || 'c' in source) {
             throw createAniError(
                 TypeError,
@@ -435,6 +449,20 @@ export function springOf(
                 __ANI_DEV__
                     ? `[${owner}] a spring is \`{ duration, bounce }\` (ARCHITECTURE C-3.1); the \`{ m, k, c }\` form was removed. SwiftUI \`response\` is \`duration\`, \`dampingFraction ζ\` is \`bounce = 1 − ζ\` (ζ ≤ 1) or \`1/ζ − 1\` (ζ > 1).`
                     : ''
+            )
+        }
+        if (
+            'at' in source ||
+            'velocity' in source ||
+            'settleTime' in source ||
+            'omega' in source ||
+            'zeta' in source
+        ) {
+            throw invalid(
+                __ANI_DEV__
+                    ? `[${owner}] a Spring must provide callable "at", "velocity", and "settleTime" methods.`
+                    : '',
+                source
             )
         }
     }

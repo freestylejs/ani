@@ -45,6 +45,21 @@ describe('values codecs', () => {
         )
     })
 
+    it('rejects non-finite color decode members before channel clamping', () => {
+        for (const value of [
+            Number.NaN,
+            Number.POSITIVE_INFINITY,
+            Number.NEGATIVE_INFINITY,
+        ]) {
+            expect(
+                mismatchCode(() => colorIn('srgb').decode([value, 0, 0, 1]))
+            ).toBe('ANI_CODEC_MISMATCH')
+            expect(
+                mismatchCode(() => colorIn('oklab').decode([0, value, 0, 1]))
+            ).toBe('ANI_CODEC_MISMATCH')
+        }
+    })
+
     it('supports unitless template slots and nested records', () => {
         const matrix = template`scale(${''}, ${''})`
         expect(matrix.encode('scale(1.5, 2)')).toEqual([1.5, 2])
