@@ -561,6 +561,60 @@ const ENGINE = (wake: string, duration: string): string =>
         'export { FrameEngine, type Motion, type SegmentNode }',
     ].join('\n')
 
+test('a member change in one of two classes sharing a signature is major and needs a major changeset', () => {
+    const declarations = (first: string, second: string): string =>
+        [
+            'interface Options { value: number }',
+            `declare class First { run(${first}): void; }`,
+            `declare class Second { run(${second}): void; }`,
+            'export { First, Second }',
+        ].join('\n')
+    const before = walkDts(
+        declarations('options?: Options', 'options?: Options')
+    )
+    const after = walkDts(declarations('options: Options', 'options?: Options'))
+    assert.notEqual(after, before)
+    assert.equal(classify(before, after), 'major')
+
+    const movedBefore = walkDts(
+        [
+            'interface Options { value: number }',
+            'declare class First { run(options?: Options): void; }',
+            'declare class Second { stop(options?: Options): void; }',
+            'export { First, Second }',
+        ].join('\n')
+    )
+    const movedAfter = walkDts(
+        [
+            'interface Options { value: number }',
+            'declare class First { stop(options?: Options): void; }',
+            'declare class Second { run(options?: Options): void; }',
+            'export { First, Second }',
+        ].join('\n')
+    )
+    assert.equal(classify(movedBefore, movedAfter), 'major')
+
+    assert.match(
+        gate(
+            locked({
+                changes: [change(core, before, after)],
+                changesets: [set({ '@freestylejs/ani-core': 'minor' })],
+            })
+        ).join('\n'),
+        /needs a major changeset/
+    )
+    assert.deepEqual(
+        gate(
+            locked({
+                changes: [change(core, before, after)],
+                changesets: [set({ '@freestylejs/ani-core': 'major' })],
+            })
+        ),
+        []
+    )
+    assert.equal(classify('A.x\nA.x\n', 'A.x\n'), 'major')
+})
+
 test('the snapshot carries class headers, protected members, reached types and alias identity; private stays out', () => {
     const text = walkDts(ENGINE('origin?: number', 'number | undefined'))
     assert.match(text, /^abstract class FrameEngine implements Animatable$/m)

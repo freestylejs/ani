@@ -102,30 +102,102 @@ function stringUnion(
     return { head: match[1], members: new Set(members) }
 }
 
+interface SurfaceRecord {
+    readonly key: string
+    readonly line: string
+}
+
+/**
+ * Class members are already grouped beneath their class header in the snapshot.
+ * Keep that ownership in the comparison key rather than flattening every member
+ * to its signature; otherwise a move between classes is invisible.
+ */
+function surfaceRecords(text: string): SurfaceRecord[] {
+    let owner: string | null = null
+    return text.split('\n').map((line) => {
+        if (/^(?:reached )?(?:abstract )?class\b/.test(line)) {
+            owner = line
+            return { key: 'class:' + line, line }
+        }
+        if (owner !== null && line.startsWith('  ')) {
+            const member = line.trim()
+            return { key: 'member:' + owner + '\u0000' + member, line: member }
+        }
+        owner = null
+        return { key: 'line:' + line, line }
+    })
+}
+
+interface RecordCount {
+    readonly line: string
+    readonly count: number
+}
+
+function recordCounts(
+    records: readonly SurfaceRecord[]
+): Map<string, RecordCount> {
+    const counts = new Map<string, RecordCount>()
+    for (const record of records) {
+        const current = counts.get(record.key)
+        counts.set(record.key, {
+            line: record.line,
+            count: (current?.count ?? 0) + 1,
+        })
+    }
+    return counts
+}
+
 /**
  * A changed line is only an addition when it is the same string-literal union with
  * every old member kept (a reason or a code that joins: minor); a union that loses
- * a member (a removed development or error code) is a removal.
+ * a member (a removed development or error code) is a removal. Each grown union
+ * record can replace only one removed record, preserving multiplicity.
  */
-function onlyGrew(was: string, is: Set<string>): boolean {
+function unionGrowthReplacement(
+    was: string,
+    additions: ReadonlyMap<string, RecordCount>
+): string | null {
     const old = stringUnion(was)
-    if (old === null) return false
-    for (const line of is) {
-        const now = stringUnion(line)
+    if (old === null) return null
+    for (const [key, record] of additions) {
+        if (record.count < 1) continue
+        const now = stringUnion(record.line)
         if (now === null || now.head !== old.head) continue
-        return [...old.members].every((member) => now.members.has(member))
+        if ([...old.members].every((member) => now.members.has(member))) {
+            return key
+        }
     }
-    return false
+    return null
 }
 
 /** The bump a snapshot change calls for, or null when nothing changed. */
 export function classify(before: string | null, after: string): Bump | null {
     if (before === after) return null
     if (before === null) return 'minor'
-    const was = new Set(before.split('\n'))
-    const is = new Set(after.split('\n'))
-    for (const line of was) {
-        if (!is.has(line) && !onlyGrew(line, is)) return 'major'
+    const was = recordCounts(surfaceRecords(before))
+    const is = recordCounts(surfaceRecords(after))
+    const additions = new Map<string, RecordCount>()
+    for (const [key, record] of is) {
+        const added = record.count - (was.get(key)?.count ?? 0)
+        if (added > 0) additions.set(key, { line: record.line, count: added })
+    }
+    for (const [key, record] of was) {
+        const removed = record.count - (is.get(key)?.count ?? 0)
+        for (let i = 0; i < removed; i++) {
+            const replacement = unionGrowthReplacement(record.line, additions)
+            if (replacement === null) return 'major'
+            const remaining = (additions.get(replacement)?.count ?? 0) - 1
+            if (remaining === 0) additions.delete(replacement)
+            else {
+                const addition = additions.get(replacement)
+                if (addition !== undefined) {
+                    additions.set(replacement, {
+                        ...addition,
+                        count: remaining,
+                    })
+                }
+            }
+        }
     }
     return 'minor'
 }
