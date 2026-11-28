@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import tsconfigPaths from 'vite-tsconfig-paths'
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 
 const packageFloor = {
     statements: 92,
@@ -14,6 +14,11 @@ export default defineConfig({
     plugins: [tsconfigPaths()],
     test: {
         root: 'packages',
+        // React 18 only: run by `pnpm test:react18` (vitest.react18.config.mts)
+        exclude: [
+            ...configDefaults.exclude,
+            'react/vitest.react18.resolution.test.mts',
+        ],
         // Hang detectors, never a performance judgment: a loaded machine makes
         // a test slower, not wrong. Compute-bound property tests size their work
         // with ANI_PROPERTY_RUNS instead of a per-test timeout, and nothing is
