@@ -84,7 +84,7 @@ jobs:
 
   browser:
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         name: Checkout
@@ -151,7 +151,7 @@ jobs:
   # authority). Contract: tests/release/contract.test.ts links to this job.
   artifacts:
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         name: Checkout
@@ -193,7 +193,7 @@ jobs:
   # is advisory and retried; load never fails it (G4). bench/perf/README.md.
   perf-ab:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
@@ -280,7 +280,7 @@ jobs:
   # every other Firefox result is reported, not gating.
   firefox-nightly:
     if: github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4

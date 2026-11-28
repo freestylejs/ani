@@ -246,7 +246,7 @@ interface WorkflowStep {
 
 function jobsOf(workflow: string) {
     const { jobs } = parse(workflow) as {
-        jobs: Record<string, { steps?: WorkflowStep[] }>
+        jobs: Record<string, { 'runs-on'?: string; steps?: WorkflowStep[] }>
     }
     return Object.entries(jobs)
 }
@@ -256,6 +256,38 @@ function runsGate(step: WorkflowStep): boolean {
         step.run ?? ''
     )
 }
+
+function installsPlaywright(step: WorkflowStep): boolean {
+    return /(?:^|[\n;&|])[ \t]*pnpm[ \t]+exec[ \t]+playwright[ \t]+install(?=$|[\s;&|])/.test(
+        step.run ?? ''
+    )
+}
+
+test('every Playwright-installing CI job uses the pinned ubuntu-24.04 runner', async () => {
+    const root = new URL('../../', import.meta.url)
+    const expected = [
+        'qualification.yml:proxies',
+        'test.yml:artifacts',
+        'test.yml:browser',
+        'test.yml:firefox-nightly',
+        'test.yml:perf-ab',
+    ]
+    const installing: string[] = []
+    for (const file of ['test.yml', 'qualification.yml']) {
+        const workflow = await readFile(
+            new URL('.github/workflows/' + file, root),
+            'utf8'
+        )
+        for (const [name, { 'runs-on': runner, steps = [] }] of jobsOf(
+            workflow
+        )) {
+            if (!steps.some(installsPlaywright)) continue
+            installing.push(file + ':' + name)
+            assert.equal(runner, 'ubuntu-24.04', file + ' job ' + name)
+        }
+    }
+    assert.deepEqual(installing.sort(), expected)
+})
 
 function nodeFloorProblems(steps: WorkflowStep[]): string[] {
     const gate = steps.findIndex(runsGate)
