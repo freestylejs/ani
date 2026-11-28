@@ -26,6 +26,15 @@ import { expectEqual, host } from './assert'
 import { kib, settleMicrotasks, stage } from './layout_kit'
 
 export const chromiumOnly = ['ENGINE', 'REACT', 'KEY_RESTORE']
+/**
+ * The soaks are fixed work (SOAK_WARM + SOAK_CYCLES cycles and heap
+ * snapshots), so their wall time is the host's: 6.1–6.5 s (ENGINE) and
+ * 8.0–10.3 s (REACT) on a CI runner, against the runner's 10 s hang guard.
+ */
+export const caseTimeouts: Record<string, number> = {
+    ENGINE: 30_000,
+    REACT: 30_000,
+}
 export const knownFailures: Record<string, string> = {}
 
 const COLUMNS = 20
