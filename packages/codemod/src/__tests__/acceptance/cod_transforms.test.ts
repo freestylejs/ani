@@ -45,6 +45,16 @@ describe('COD: imports and timeline names', () => {
         expect(code).toBe(source)
         expect(warnings).toEqual([])
     })
+
+    it('A23: namespace aliases do not rewrite shadowed local bindings', () => {
+        const source = `${NS}a.timeline(node)\na.sequence(children, timing)\nfunction configure(a: { timeline(n: unknown): unknown; sequence(children: unknown[], timing: number): unknown }) {\n    a.timeline(node)\n    a.sequence([], 7)\n}\n{\n    const a = { timeline: (n: unknown) => n, sequence: (_children: unknown[], timing: number) => timing }\n    a.timeline(node)\n    a.sequence([], 7)\n}\ntry {\n    throw null\n} catch (a) {\n    a.timeline(node)\n    a.sequence([], 7)\n}\nfor (const a of locals) {\n    a.timeline(node)\n    a.sequence([], 7)\n}\n`
+        const { code, warnings } = transform(source, 'f.ts')
+        expect(code).toBe(
+            `${NS}a.waapiTimeline(node)\na.sequence(children, { timing: timing })\nfunction configure(a: { timeline(n: unknown): unknown; sequence(children: unknown[], timing: number): unknown }) {\n    a.timeline(node)\n    a.sequence([], 7)\n}\n{\n    const a = { timeline: (n: unknown) => n, sequence: (_children: unknown[], timing: number) => timing }\n    a.timeline(node)\n    a.sequence([], 7)\n}\ntry {\n    throw null\n} catch (a) {\n    a.timeline(node)\n    a.sequence([], 7)\n}\nfor (const a of locals) {\n    a.timeline(node)\n    a.sequence([], 7)\n}\n`
+        )
+        expect(warnings).toEqual([])
+        expect(transform(code, 'f.ts').code).toBe(code)
+    })
 })
 
 describe('COD: node builders take an options object', () => {

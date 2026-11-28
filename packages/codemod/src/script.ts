@@ -468,7 +468,8 @@ function resolveAni(ctx: Context, callee: ts.Expression): string | undefined {
     if (
         ts.isPropertyAccessExpression(callee) &&
         ts.isIdentifier(callee.expression) &&
-        ctx.aliases.has(callee.expression.text)
+        ctx.aliases.has(callee.expression.text) &&
+        !isShadowed(callee.expression)
     ) {
         const name = callee.name.text
         return TIMELINE_RENAMES.get(name) ?? name
@@ -532,7 +533,12 @@ function handleAccess(ctx: Context, node: ts.PropertyAccessExpression): void {
     const target = node.expression
     const renamed = TIMELINE_RENAMES.get(name.text)
     let text: string | undefined
-    if (renamed && ts.isIdentifier(target) && ctx.aliases.has(target.text)) {
+    if (
+        renamed &&
+        ts.isIdentifier(target) &&
+        ctx.aliases.has(target.text) &&
+        !isShadowed(target)
+    ) {
         text = renamed
     } else if (name.text === 'currentConfig') {
         text = 'config'
@@ -547,7 +553,8 @@ function handleQualifiedName(ctx: Context, node: ts.QualifiedName): void {
     if (
         renamed &&
         ts.isIdentifier(node.left) &&
-        ctx.aliases.has(node.left.text)
+        ctx.aliases.has(node.left.text) &&
+        !isShadowed(node.left)
     )
         ctx.edits.replace(node.right.getStart(ctx.sf), node.right.end, renamed)
 }
