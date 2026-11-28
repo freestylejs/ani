@@ -1329,8 +1329,8 @@ export const StoreFlickDismiss = () =>
         // the finger's velocity carries on into the close: from rest, the
         // close heads for the card at once (the scale grows); with the
         // finger's downward speed it first goes on shrinking (by how much
-        // depends on the driver's speed: CDP steps 8 ms, a synthetic flick
-        // the engine's real frames)
+        // depends on the driver's speed: both drivers stamp a flick's steps
+        // 8 ms apart)
         if (!(next < lifted - 1e-4))
             throw new Error(`the close started from rest (${lifted} → ${next})`)
         await frames(bed.mc, 150)

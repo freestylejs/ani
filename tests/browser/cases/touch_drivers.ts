@@ -74,39 +74,60 @@ const pointerId = (finger: number) => 40 + finger
  * one gesture can be driven over several calls; a `start` and an `end` fire
  * at once, a `move` one frame after the step before it, so a lift comes right
  * after the last move, as a flick ends.
+ *
+ * Event times follow `stepMs`, as the DevTools driver's do: step `i` of a
+ * `gesture` call is stamped `stepMs · i` after the call began (its
+ * `timeStamp`, which the recognizers' velocity reads). With `stepMs` 0 (`drag`
+ * and one-step calls) every event carries the real time it fires at. Without
+ * this a flick's speed was the host's frame interval: 14 px per frame clears a
+ * card at 60 Hz and stays on it at 30 (a slow runner's headless WebKit). Times
+ * never go back across calls.
  */
 export function syntheticTouch(element: HTMLElement): Driver {
     /** The fingers down, across calls. */
     const down = new Map<number, Point>()
+    /** The last event time stamped (ms), so a later call never goes back. */
+    let lastStamp = Number.NEGATIVE_INFINITY
     const driver: Driver = {
         label: 'SYNTHETIC pointer events',
         drag(path, _stepMs, lift = true) {
             return driver.gesture(dragSteps(path, lift), 0)
         },
-        async gesture(steps) {
+        async gesture(steps, stepMs) {
             Object.assign(element, {
                 setPointerCapture: () => undefined,
                 releasePointerCapture: () => undefined,
                 hasPointerCapture: () => false,
             })
+            let begun = Number.NaN
+            let index = 0
+            const stampOf = () => {
+                const now = performance.now()
+                if (Number.isNaN(begun)) begun = Math.max(now, lastStamp)
+                const at = stepMs > 0 ? begun + index * stepMs : now
+                lastStamp = Math.max(lastStamp, at)
+                return lastStamp
+            }
             const fire = (type: string, p: TouchPoint) => {
                 const target = document.elementFromPoint(p.x, p.y) ?? element
-                target.dispatchEvent(
-                    new PointerEvent(type, {
-                        pointerId: pointerId(p.id),
-                        pointerType: 'touch',
-                        isPrimary: p.id === 1,
-                        clientX: p.x,
-                        clientY: p.y,
-                        buttons: type === 'pointerup' ? 0 : 1,
-                        bubbles: true,
-                        cancelable: true,
-                        composed: true,
-                    })
-                )
+                const event = new PointerEvent(type, {
+                    pointerId: pointerId(p.id),
+                    pointerType: 'touch',
+                    isPrimary: p.id === 1,
+                    clientX: p.x,
+                    clientY: p.y,
+                    buttons: type === 'pointerup' ? 0 : 1,
+                    bubbles: true,
+                    cancelable: true,
+                    composed: true,
+                })
+                // an own data property shadows Event.prototype's getter
+                Object.defineProperty(event, 'timeStamp', { value: stampOf() })
+                target.dispatchEvent(event)
             }
             try {
-                for (const step of steps) {
+                for (const [i, step] of steps.entries()) {
+                    index = i
                     if (step.type === 'move') await nextFrame()
                     if (step.type === 'start')
                         for (const p of step.points) {
