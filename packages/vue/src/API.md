@@ -152,7 +152,7 @@ function useAniGroup<G>(
 </template>
 ```
 
--   `ref(index)` returns the same function for the same index and binds the element with `group.bindAt(index, ...)`.
+-   `ref(index)` returns a new callback each time. Each callback owns the element it attaches; `null` unbinds it only while that callback still owns the index. Binding an element at one index releases it from any other index.
 -   A removed item unbinds itself; an item that mounts later is bound to its index.
 -   A `Ref` group is followed: on change every element is rebound. The group is never disposed.
 

@@ -3,7 +3,7 @@
 import * as a from '@freestylejs/ani-core'
 import { createClock, type RafGroup, rafGroup } from '@freestylejs/ani-core'
 import { createStyleSheet } from '@freestylejs/ani-core/adapter'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
     type ComponentPublicInstance,
     type ComputedRef,
@@ -79,6 +79,7 @@ function mountList(use: () => GroupBinding, items = ref([0, 1, 2])) {
 describe('vue useAniGroup', () => {
     afterEach(() => {
         document.body.innerHTML = ''
+        vi.restoreAllMocks()
     })
 
     it('A1: ref(index) binds each element to its own index through the group', async () => {
@@ -105,13 +106,13 @@ describe('vue useAniGroup', () => {
         await view.unmount()
     })
 
-    it('A2: ref(index) returns the same function for the same index', async () => {
+    it('A2: ref(index) returns a new attachment callback for every call', async () => {
         const m = clockOf()
         const group = rafGroup(node(), { clock: m.clock })
         const view = mountList(() => useAniGroup(group))
         const { ref: refAt } = view.binding
-        expect(refAt(0)).toBe(refAt(0))
-        expect(refAt(2)).toBe(refAt(2))
+        expect(refAt(0)).not.toBe(refAt(0))
+        expect(refAt(2)).not.toBe(refAt(2))
         expect(refAt(0)).not.toBe(refAt(1))
         await view.unmount()
     })
@@ -240,14 +241,15 @@ describe('vue useAniGroup', () => {
         const group = rafGroup(node(), { clock: m.clock })
         const view = mountList(() => useAniGroup(group))
         const el = view.els()[1] as HTMLElement
-        view.binding.ref(1)(el)
-        view.binding.ref(1)(el)
+        const ref = view.binding.ref(1)
+        ref(el)
+        ref(el)
 
         void group.play({ from: { opacity: 0 }, count: 3 })
         m.frames(3, 100)
         expect(opacity(el)).toBeCloseTo(0.3, 5)
 
-        view.binding.ref(1)(null)
+        ref(null)
         m.frames(2, 100)
         expect(opacity(el)).toBeCloseTo(0.3, 5)
         await view.unmount()
@@ -302,5 +304,78 @@ describe('vue useAniGroup', () => {
         expect(m.clock.size).toBe(0)
         await view.unmount()
         expect(m.clock.size).toBe(0)
+    })
+
+    it.each([
+        { removed: 'first', remaining: ['B', 'C'] },
+        { removed: 'middle', remaining: ['A', 'C'] },
+    ])('A12: keyed v-for survives $removed removal and a subsequent reorder', async ({
+        removed,
+        remaining,
+    }) => {
+        const m = clockOf()
+        const group = rafGroup(node(), {
+            clock: m.clock,
+            stagger: 0.5,
+        })
+        const items = ref(['A', 'B', 'C'])
+        const warnings = vi
+            .spyOn(console, 'warn')
+            .mockImplementation(() => undefined)
+        const view = mountApp(
+            defineComponent({
+                setup() {
+                    const binding = useAniGroup(group)
+                    return {
+                        items,
+                        itemRef: binding.ref,
+                        style: binding.style,
+                    }
+                },
+                template:
+                    '<ul><li v-for="(item, index) in items" :key="item" :ref="itemRef(index)" :style="style" :data-item="item">{{ item }}</li></ul>',
+            })
+        )
+        const original = new Map(
+            [...view.container.querySelectorAll('li')].map((el) => [
+                el.getAttribute('data-item') as string,
+                el as HTMLElement,
+            ])
+        )
+        const get = (item: string) =>
+            view.container.querySelector(`[data-item="${item}"]`) as HTMLElement
+
+        try {
+            void group.play({ from: { opacity: 0 }, count: 3 })
+            m.frames(2, 100)
+            const removedElement = original.get(
+                removed === 'first' ? 'A' : 'B'
+            ) as HTMLElement
+            const removedOpacity = opacity(removedElement)
+
+            items.value = remaining
+            await nextTick()
+            m.frames(6, 100)
+
+            expect(opacity(get(remaining[0]!))).toBeCloseTo(0.8, 5)
+            expect(opacity(get(remaining[1]!))).toBeCloseTo(0.3, 5)
+            expect(opacity(removedElement)).toBeCloseTo(removedOpacity, 5)
+
+            items.value = [...remaining].reverse()
+            await nextTick()
+            expect(opacity(get(remaining[1]!))).toBeCloseTo(0.8, 5)
+            expect(opacity(get(remaining[0]!))).toBeCloseTo(0.3, 5)
+            m.frames(1, 100)
+            expect(opacity(get(remaining[1]!))).toBeCloseTo(0.9, 5)
+            expect(opacity(get(remaining[0]!))).toBeCloseTo(0.4, 5)
+            expect(
+                warnings.mock.calls.some((call) =>
+                    String(call[0]).includes('ANI_DEV_CONFLICTING_WRITERS')
+                )
+            ).toBe(false)
+        } finally {
+            await view.unmount()
+            group.dispose()
+        }
     })
 })
