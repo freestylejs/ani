@@ -432,10 +432,15 @@ export interface PresenceContextValue {
 
 export const PresenceContext = createContext<PresenceContextValue | null>(null)
 
-export function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
+export function assignRef<T>(
+    ref: Ref<T> | undefined,
+    value: T | null
+): (() => void) | undefined {
     if (typeof ref === 'function') {
-        ;(ref as RefCallback<T>)(value)
+        const cleanup = (ref as RefCallback<T>)(value)
+        return typeof cleanup === 'function' ? cleanup : undefined
     } else if (ref) {
         ;(ref as { current: T | null }).current = value
     }
+    return undefined
 }

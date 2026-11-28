@@ -65,10 +65,12 @@ export function usePresence<
         handle: PresenceHandle
     } | null>(null)
     const registration = useRef<number | null>(null)
-    /** The phase started on `handle` (`token:present:willEnter`). */
+    const bindingGeneration = useRef(0)
+    /** The phase started on `handle` (`attachment:token:present:willEnter`). */
     const started = useRef<string | null>(null)
     /** A detach waiting for the end of the task. */
     const detaching = useRef(false)
+    const [applyInitial, setApplyInitial] = useState(true)
 
     const release = useMemo(
         () => () => {
@@ -101,6 +103,42 @@ export function usePresence<
         [release]
     )
 
+    const startPhase = useMemo(
+        () => () => {
+            const current = contextRef.current
+            const bound = binding.current
+            if (!current || !bound) return
+            const phase = `${bindingGeneration.current}:${current.token}:${current.present}:${current.willEnter}`
+            // A new attachment gets the current phase even when the context
+            // tuple did not change; the same handle/phase is still deduped.
+            if (started.current === phase) return
+            started.current = phase
+            if (bound.phaseClock)
+                bound.phaseClock.current = groupClockRef.current ?? defaultClock
+            const active = bound.handle
+            const live = () =>
+                binding.current?.handle === active && started.current === phase
+            if (!current.present) {
+                void active.exit().then((result) => {
+                    if (!live()) return
+                    if (result === 'exited' || result === 'timeout') {
+                        const id = registration.current
+                        if (id !== null) current.reportExit(id, current.token)
+                    }
+                })
+            } else if (current.willEnter) {
+                // Keep the initial style until the enter has finished: React
+                // would otherwise clear values the enter is writing.
+                void active.enter().then(() => {
+                    if (live() && contextRef.current?.present) {
+                        setApplyInitial(false)
+                    }
+                })
+            }
+        },
+        []
+    )
+
     const attach = useMemo(
         () => (element: E) => {
             const current = contextRef.current
@@ -125,8 +163,10 @@ export function usePresence<
                 }),
             }
             registration.current = current.register(element.ownerDocument)
+            bindingGeneration.current += 1
+            startPhase()
         },
-        [release]
+        [release, startPhase]
     )
 
     const ref = useMemo<RefCallback<E>>(
@@ -148,41 +188,9 @@ export function usePresence<
         return detach
     }, [attach, detach])
 
-    const [applyInitial, setApplyInitial] = useState(true)
     useIsoLayoutEffect(() => {
-        const current = contextRef.current
-        const bound = binding.current
-        if (!current || !bound) return
-        const phase = `${current.token}:${current.present}:${current.willEnter}`
-        // The same phase keeps its clock, including during a group change.
-        if (started.current === phase) return
-        started.current = phase
-        // Keep the handle so an interruption carries its drawn value and
-        // velocity across the clock change into the next phase.
-        if (bound.phaseClock)
-            bound.phaseClock.current = groupClockRef.current ?? defaultClock
-        const active = bound.handle
-        // a settled run of a replaced handle or of an earlier phase is stale
-        const live = () =>
-            binding.current?.handle === active && started.current === phase
-        if (!current.present) {
-            void active.exit().then((result) => {
-                if (!live()) return
-                if (result === 'exited' || result === 'timeout') {
-                    const id = registration.current
-                    if (id !== null) current.reportExit(id, current.token)
-                }
-            })
-        } else if (current.willEnter) {
-            // the initial style stays a prop until the enter is done: React
-            // would otherwise clear the values the enter is writing
-            void active.enter().then(() => {
-                if (live() && contextRef.current?.present) {
-                    setApplyInitial(false)
-                }
-            })
-        }
-    }, [context?.present, context?.willEnter, context?.token])
+        startPhase()
+    }, [startPhase, context?.present, context?.willEnter, context?.token])
 
     // the same resolver the enter writes with, so the first painted frame
     // (and SSR markup) carries the declarations the enter animates from

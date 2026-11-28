@@ -12,6 +12,8 @@ import {
     createRef,
     memo,
     type ReactNode,
+    type Ref,
+    type RefCallback,
     type RefObject,
     StrictMode,
     useState,
@@ -930,6 +932,47 @@ describe('react layout adapter', () => {
             await view.unmount()
         }
         expect(second.current).toBeNull()
+    })
+
+    it('composes callback-ref cleanup once on replacement and unmount', async () => {
+        const firstCleanup = vi.fn()
+        const secondCleanup = vi.fn()
+        const first: RefCallback<HTMLDivElement> = vi.fn((element) =>
+            element ? firstCleanup : undefined
+        )
+        const second: RefCallback<HTMLDivElement> = vi.fn((element) =>
+            element ? secondCleanup : undefined
+        )
+        function Child({ target }: { target: Ref<HTMLDivElement> }) {
+            const ref = useLayout<HTMLDivElement>({ ref: target })
+            return <div ref={ref} data-test="inside" />
+        }
+
+        const view = await mount(<Child target={first} />)
+        expect(first).toHaveBeenCalledTimes(1)
+
+        await view.rerender(<Child target={second} />)
+        expect(firstCleanup).toHaveBeenCalledTimes(1)
+        expect(first).toHaveBeenCalledTimes(1)
+        expect(second).toHaveBeenCalledTimes(1)
+
+        await view.unmount()
+        expect(secondCleanup).toHaveBeenCalledTimes(1)
+        expect(second).toHaveBeenCalledTimes(1)
+    })
+
+    it('falls back to callback ref(null) when the callback returned no cleanup', async () => {
+        const legacy: RefCallback<HTMLDivElement> = vi.fn(() => undefined)
+        function Child() {
+            const ref = useLayout<HTMLDivElement>({ ref: legacy })
+            return <div ref={ref} />
+        }
+
+        const view = await mount(<Child />)
+        expect(legacy).toHaveBeenCalledTimes(1)
+        await view.unmount()
+        expect(legacy).toHaveBeenCalledTimes(2)
+        expect(legacy).toHaveBeenLastCalledWith(null)
     })
 
     it('P1-001: validates each LayoutGroup motion layer before merging or touching state', async () => {

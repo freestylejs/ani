@@ -1,5 +1,12 @@
 import type { LayoutOptions, LayoutReport } from '@freestylejs/ani-layout'
-import { type Ref, type RefCallback, useContext, useMemo, useRef } from 'react'
+import {
+    type Ref,
+    type RefCallback,
+    version as reactVersion,
+    useContext,
+    useMemo,
+    useRef,
+} from 'react'
 
 import { useIsoLayoutEffect } from '../ani/owned'
 import {
@@ -59,6 +66,8 @@ interface Registration {
     options: LayoutOptions
 }
 
+const supportsRefCleanup = Number.parseInt(reactVersion, 10) >= 19
+
 /**
  * Makes the element a participant of the nearest `LayoutGroup`'s scope, or of
  * the implicit root scope of its document. Every render captures the
@@ -77,6 +86,7 @@ export function useLayout<E extends HTMLElement = HTMLElement>(
     latestResolved.current = resolved
     const registration = useRef<Registration | null>(null)
     const previousRef = useRef(options.ref)
+    const forwardedCleanup = useRef<(() => void) | undefined>(undefined)
 
     // render: the before-boxes of the whole scope (§4.1); a first render
     // knows no document yet and touches every implicit root
@@ -104,8 +114,16 @@ export function useLayout<E extends HTMLElement = HTMLElement>(
     useIsoLayoutEffect(() => {
         const previous = previousRef.current
         if (previous === latest.current.ref) return
-        assignRef(previous, null)
-        if (element.current) assignRef(latest.current.ref, element.current)
+        if (element.current) {
+            const cleanup = forwardedCleanup.current
+            forwardedCleanup.current = undefined
+            if (cleanup) cleanup()
+            else assignRef(previous, null)
+            forwardedCleanup.current = assignRef(
+                latest.current.ref,
+                element.current
+            )
+        }
         previousRef.current = latest.current.ref
     }, [options.ref])
 
@@ -114,11 +132,23 @@ export function useLayout<E extends HTMLElement = HTMLElement>(
     contextRef.current = context
     return useMemo<RefCallback<E>>(
         () => (next) => {
-            registration.current?.remove()
-            registration.current = null
+            const detach = () => {
+                if (!element.current) return
+                registration.current?.remove()
+                registration.current = null
+                element.current = null
+                const cleanup = forwardedCleanup.current
+                forwardedCleanup.current = undefined
+                if (cleanup) cleanup()
+                else assignRef(previousRef.current, null)
+            }
+
+            detach()
             element.current = next
-            assignRef(latest.current.ref, next)
             if (!next) return
+            const forwarded = latest.current.ref
+            previousRef.current = forwarded
+            forwardedCleanup.current = assignRef(forwarded, next)
             // the namespace and motion reach a registration through `set`
             const target = scopeOf(contextRef.current, next)
             const participant = latestResolved.current
@@ -126,6 +156,11 @@ export function useLayout<E extends HTMLElement = HTMLElement>(
                 scope: target,
                 remove: target.add(next, participant),
                 options: participant,
+            }
+            if (supportsRefCleanup) {
+                return () => {
+                    if (element.current === next) detach()
+                }
             }
         },
         [scope]

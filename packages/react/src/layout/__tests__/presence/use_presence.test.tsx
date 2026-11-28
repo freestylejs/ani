@@ -7,6 +7,7 @@ import type {
     PresenceHandle,
 } from '@freestylejs/ani-layout'
 import * as layout from '@freestylejs/ani-layout'
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, mount } from '../../../__tests__/helpers'
 import {
@@ -189,8 +190,9 @@ describe('usePresence seam', () => {
     })
     it('ignores a stale exit completion after the handle is replaced', async () => {
         const stale = deferred<PresenceExitResult>()
+        const current = deferred<PresenceExitResult>()
         const firstHandle = fakeHandle(() => stale.promise)
-        const secondHandle = fakeHandle()
+        const secondHandle = fakeHandle(() => current.promise)
         vi.spyOn(layout, 'createPresence')
             .mockReturnValueOnce(firstHandle)
             .mockReturnValueOnce(secondHandle)
@@ -215,6 +217,58 @@ describe('usePresence seam', () => {
         await act(async () => stale.promise)
         expect(reports).toEqual([])
 
+        current.resolve('interrupted')
+        await view.unmount()
+    })
+
+    it('starts the current phase on a newly attached handle without a context change', async () => {
+        const stale = deferred<PresenceExitResult>()
+        const replacement = deferred<PresenceExitResult>()
+        const firstHandle = fakeHandle(() => stale.promise)
+        const secondHandle = fakeHandle(() => replacement.promise)
+        vi.spyOn(layout, 'createPresence')
+            .mockReturnValueOnce(firstHandle)
+            .mockReturnValueOnce(secondHandle)
+        const reports: Array<readonly [number, number]> = []
+        let nextId = 0
+        const context = fakePresenceContext({
+            present: false,
+            token: 9,
+            register: () => ++nextId,
+            reportExit: (id, token) => reports.push([id, token]),
+        })
+        let replace!: () => void
+        function BoundProbe() {
+            const [replacement, setReplacement] = useState(false)
+            replace = () => setReplacement(true)
+            const presence = usePresence(motion)
+            return replacement ? (
+                <span ref={presence.ref} />
+            ) : (
+                <div ref={presence.ref} />
+            )
+        }
+        function BoundApp() {
+            return (
+                <PresenceContext.Provider value={context}>
+                    <BoundProbe />
+                </PresenceContext.Provider>
+            )
+        }
+        const view = await mount(<BoundApp />)
+        expect(firstHandle.exit).toHaveBeenCalledTimes(1)
+
+        await act(async () => replace())
+        expect(firstHandle.dispose).toHaveBeenCalledTimes(1)
+        expect(secondHandle.exit).toHaveBeenCalledTimes(1)
+
+        stale.resolve('exited')
+        await act(async () => stale.promise)
+        expect(reports).toEqual([])
+
+        replacement.resolve('exited')
+        await act(async () => replacement.promise)
+        expect(reports).toEqual([[2, 9]])
         await view.unmount()
     })
 
