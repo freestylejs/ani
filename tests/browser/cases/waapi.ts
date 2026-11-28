@@ -2,18 +2,23 @@
 // the RAF engine per frame, a retarget against the oracle without velocity,
 // the 120 ms block, validation and lifecycle. Its compositor trace is
 // `tests/browser/waapi_trace.mjs` (Chromium).
-import { isAniError, type TimingFunction, timing } from '@freestylejs/ani-core'
+import { isAniError, timing } from '@freestylejs/ani-core'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import {
     createLayoutGroup,
     type LayoutGroup,
+    type LayoutMotion,
     type LayoutReport,
 } from '@freestylejs/ani-layout'
 import {
     expectedBox,
     maxDiff,
     type OBox,
+    reducedSpringOracle,
+    springOracle,
 } from '../../../packages/layout/src/__tests__/oracle'
+import { waapiSpringSettle } from '../../../packages/layout/src/__tests__/waapi_spring_oracle'
+import { createTrack, trackOrigin } from '../../../packages/layout/src/solve'
 import { expectEqual } from './assert'
 import { DT, FRAME_MS, pageBox, sleep, spec } from './layout_frames'
 import { springCurve } from './spring_curve'
@@ -62,20 +67,23 @@ function report(promise: Promise<LayoutReport>): {
     return out
 }
 
-const TIMINGS: [string, TimingFunction][] = [
-    ['linear', timing.linear()],
-    ['ease-out', timing.easeOut()],
-    ['spring', springCurve(0.156)],
+const MOTIONS: [string, LayoutMotion][] = [
+    ['linear', { duration: 0.5, timing: timing.linear() }],
+    ['ease-out', { duration: 0.5, timing: timing.easeOut() }],
+    ['spring timing', { duration: 0.5, timing: springCurve(0.156) }],
+    ['physical spring (-0.3)', { type: 'spring', duration: 0.5, bounce: -0.3 }],
+    ['physical spring (0)', { type: 'spring', duration: 0.5, bounce: 0 }],
+    ['physical spring (0.3)', { type: 'spring', duration: 0.5, bounce: 0.3 }],
 ]
 
 /** Same move on both engines; the WAAPI animation is paused and seeked to each frame's time. */
 export async function W1(): Promise<string> {
     const lines: string[] = []
     let worst = 0
-    for (const [name, fn] of TIMINGS) {
+    for (const [name, motionLayer] of MOTIONS) {
         for (const delay of [0, 0.1]) {
             const mc = createManualClock()
-            const motion = { duration: 0.5, delay, timing: fn }
+            const motion = { ...motionLayer, delay }
             const rafRoot = stage()
             const waapiRoot = stage()
             const raf = createLayoutGroup({ clock: mc.clock, motion })
@@ -102,7 +110,9 @@ export async function W1(): Promise<string> {
                 animation.pause()
                 let error = 0
                 // RAF frame k after the flush shows (k + 1)·DT (§4.5)
-                for (let k = 0; k * DT <= delay + 0.5 + DT; k++) {
+                const end =
+                    Number(animation.effect!.getComputedTiming().endTime) / 1000
+                for (let k = 0; k * DT <= end + DT; k++) {
                     mc.frame(FRAME_MS)
                     animation.currentTime = (k + 1) * DT * 1000
                     error = Math.max(
@@ -129,6 +139,169 @@ export async function W1(): Promise<string> {
         }
     }
     return `RAF vs WAAPI every frame: max ${worst.toFixed(4)} px (${lines.join(', ')}); no inline style written`
+}
+
+/** Physical spring: independent closed form, solver, and native paused seeks.
+ * A mid-flight retarget uses its presented box with zero incoming velocity.
+ */
+export async function W_SPRING(): Promise<string> {
+    const lines: string[] = []
+    for (const bounce of [-0.3, 0, 0.3]) {
+        const duration = 0.5
+        const delay = 0.1
+        const motion = { type: 'spring', duration, bounce, delay } as const
+        const root = stage()
+        const group = createLayoutGroup({ engine: 'waapi', motion })
+        const element = box(root, 'left: 0; top: 80px; transform-origin: 0 0;')
+        group.add(element, { layout: 'position' })
+        let worst = 0
+        try {
+            const start = within(root, element)
+            group.capture()
+            element.style.left = '400px'
+            element.style.top = '20px'
+            const target = { x: 400, y: 20, w: 40, h: 40 }
+            const first = report(group.flush())
+            const old = only(element)
+            old.pause()
+            const checkPath = (animation: Animation, b: OBox, a: OBox) => {
+                const settle = Math.max(
+                    waapiSpringSettle(duration, bounce, b.x - a.x),
+                    waapiSpringSettle(duration, bounce, b.y - a.y)
+                )
+                const actualDuration =
+                    Number(animation.effect!.getTiming().duration) / 1000
+                if (Math.abs(actualDuration - settle) > 1e-6)
+                    throw new Error(
+                        `bounce ${bounce}: duration ${actualDuration} != physical settle ${settle}; B=${JSON.stringify(b)}, A=${JSON.stringify(a)}, keyframes=${JSON.stringify((animation.effect as KeyframeEffect).getKeyframes().map(({ translate }) => translate))}`
+                    )
+                expectEqual(
+                    animation.effect!.getTiming().delay,
+                    delay * 1000,
+                    'delay'
+                )
+                const track = createTrack(
+                    b,
+                    a,
+                    null,
+                    0,
+                    0,
+                    'position',
+                    {
+                        kind: 'spring',
+                        duration,
+                        bounce,
+                        delay,
+                        maxDuration: null,
+                    },
+                    null
+                )
+                if (typeof track === 'string' || track.law.kind !== 'spring')
+                    throw new Error('expected spring track')
+                for (let i = 0; i <= 1000; i++) {
+                    const elapsed = ((delay + settle) * i) / 1000
+                    const t = elapsed - delay
+                    const p =
+                        t <= 0
+                            ? 0
+                            : i === 1000
+                              ? 1
+                              : 1 - springOracle(duration, bounce, 1, 0, t).d
+                    const want = {
+                        ...a,
+                        x: b.x + (a.x - b.x) * p,
+                        y: b.y + (a.y - b.y) * p,
+                    }
+                    const solved = trackOrigin(
+                        track,
+                        i === 1000 ? delay + track.law.settle + 1e-9 : elapsed
+                    )
+                    if (
+                        Math.max(
+                            Math.abs(solved.x - want.x),
+                            Math.abs(solved.y - want.y)
+                        ) > 1e-9
+                    )
+                        throw new Error(
+                            `solver differs from closed form at ${elapsed}`
+                        )
+                    animation.currentTime =
+                        i === 1000
+                            ? Number(
+                                  animation.effect!.getComputedTiming().endTime
+                              )
+                            : elapsed * 1000
+                    const error = maxDiff(within(root, element), want)
+                    if (!(error <= 0.5))
+                        throw new Error(
+                            `bounce ${bounce}, t=${elapsed}: native differs by ${error} px`
+                        )
+                    worst = Math.max(worst, error)
+                }
+                return settle
+            }
+            checkPath(old, start, target)
+            // Seek back before the finish reaction runs, then interrupt a
+            // moving spring. Its new physical curve has no velocity term.
+            old.currentTime = (delay + 0.13) * 1000
+            const presented = within(root, element)
+            group.capture()
+            element.style.left = '100px'
+            element.style.top = '110px'
+            // The flush measures A by removing the current CSS translate
+            // from the post-commit rect. CSSOM serializes that translate at
+            // finite precision, so the measured A can differ slightly from
+            // the authored integer position. Use these independent public
+            // DOM reads for the microsecond-scale settle comparison.
+            const moved = within(root, element)
+            const [tx, ty] = getComputedStyle(element)
+                .translate.split(' ')
+                .map(Number.parseFloat)
+            const measuredTarget = {
+                ...moved,
+                x: moved.x - tx!,
+                y: moved.y - ty!,
+            }
+            const authoredTarget = { x: 100, y: 110, w: 40, h: 40 }
+            if (!(maxDiff(measuredTarget, authoredTarget) <= 0.5))
+                throw new Error('measured target differs from authored layout')
+            const second = report(group.flush())
+            await Promise.resolve()
+            expectEqual(
+                first.value?.status,
+                'interrupted',
+                'first spring interrupted'
+            )
+            expectEqual(old.playState, 'idle', 'old native spring cancelled')
+            const next = only(element)
+            next.pause()
+            next.currentTime = (delay + duration) * 1000
+            await Promise.resolve()
+            expectEqual(
+                second.value,
+                null,
+                'report still pending at perceptual end'
+            )
+            const settle = checkPath(next, presented, measuredTarget)
+            next.finish()
+            await sleep(0)
+            expectEqual(
+                second.value?.status,
+                'ended',
+                'report ends at physical settle'
+            )
+            expectEqual(element.getAnimations().length, 0, 'no animation left')
+            if (!(maxDiff(within(root, element), authoredTarget) <= 0.5))
+                throw new Error('retarget did not land on authored layout')
+            lines.push(
+                `bounce ${bounce}: ${worst.toFixed(4)} px, retarget settle ${settle.toFixed(4)} s`
+            )
+        } finally {
+            group.dispose()
+            root.remove()
+        }
+    }
+    return `1001 paused seeks per path, including retarget from rest: ${lines.join('; ')}`
 }
 
 /** A retarget starts from the drawn box, without a velocity term (§10), on the oracle. */
@@ -193,11 +366,77 @@ export async function W2(): Promise<string> {
 
 /** Created in the flush, no startTime: the first painted frame after a 120 ms block is ≤ 6 %. */
 export async function W3(): Promise<string> {
-    const root = stage()
-    const group = createLayoutGroup({
-        engine: 'waapi',
-        motion: { duration: 0.4, timing: timing.linear() },
+    const timingResult = await firstAfterBlock({
+        duration: 0.4,
+        timing: timing.linear(),
     })
+    const springResult = await firstAfterBlock({
+        type: 'spring',
+        duration: 0.55,
+        bounce: 0,
+    })
+    return `timing: ${timingResult}; physical spring: ${springResult}`
+}
+
+/** A first-frame advance beyond a short track must land, not auto-rewind. */
+export async function W_SHORT(): Promise<string> {
+    const evidence: string[] = []
+    for (const motion of [
+        { type: 'spring', duration: 0.002, bounce: 0, delay: 0.002 },
+        { duration: 0.004, delay: 0.002, timing: timing.linear() },
+    ] as const) {
+        const root = stage()
+        const group = createLayoutGroup({ engine: 'waapi', motion })
+        const element = box(root, 'left: 0; top: 20px;')
+        group.add(element, { layout: 'position' })
+        try {
+            await new Promise((resolve) => requestAnimationFrame(resolve))
+            group.capture()
+            element.style.left = '300px'
+            const done = report(group.flush())
+            const animation = only(element)
+            const endTime = Number(
+                animation.effect!.getComputedTiming().endTime
+            )
+            if (!(endTime > 0 && endTime < 1000 / 60))
+                throw new Error(`expected short track, got ${endTime} ms`)
+            const afterFlush = performance.now()
+            while (performance.now() - afterFlush < 50) {
+                // Force the first frame past the track's delay plus duration.
+            }
+            const timestamp = await new Promise<number>((resolve) =>
+                requestAnimationFrame(resolve)
+            )
+            if (timestamp - afterFlush < endTime)
+                throw new Error('first frame did not reach the track end')
+            const state = animation.playState
+            if (state !== 'finished' && state !== 'idle')
+                throw new Error(
+                    `short track rewound: ${state}, currentTime=${animation.currentTime}, endTime=${endTime}`
+                )
+            await Promise.resolve()
+            await Promise.resolve()
+            expectEqual(done.value?.status, 'ended', 'landed in first frame')
+            expectEqual(
+                element.getAnimations().length,
+                0,
+                'no native effect left'
+            )
+            expectEqual(within(root, element).x, 300, 'exact final position')
+            evidence.push(
+                `${'type' in motion ? motion.type : 'timing'} ${endTime.toFixed(3)} ms: landed in first frame`
+            )
+        } finally {
+            group.dispose()
+            root.remove()
+        }
+    }
+    return evidence.join('; ')
+}
+
+async function firstAfterBlock(motion: LayoutMotion): Promise<string> {
+    const root = stage()
+    const group = createLayoutGroup({ engine: 'waapi', motion })
     const element = box(root, 'left: 0; top: 20px;')
     group.add(element, { layout: 'position' })
     try {
@@ -205,19 +444,43 @@ export async function W3(): Promise<string> {
         group.capture()
         element.style.left = '300px'
         const done = report(group.flush())
+        const animation = only(element)
+        const duration = Number(animation.effect!.getComputedTiming().endTime)
+        const afterFlush = performance.now()
         const end = performance.now() + 120
         while (performance.now() < end) {
             // the main thread is blocked
         }
-        await new Promise((resolve) => requestAnimationFrame(resolve))
+        const timestamp = await new Promise<number>((resolve) =>
+            requestAnimationFrame(resolve)
+        )
+        if (!(timestamp - afterFlush >= 1000 / 60))
+            throw new Error('block did not separate command from first frame')
+        const elapsed = Number(animation.currentTime) / 1000
+        if (Math.abs(elapsed - 1 / 60) > 1e-6)
+            throw new Error(
+                `first-frame hold ${elapsed} s is not the capped advance`
+            )
         const first = within(root, element).x / 300
-        if (!(first <= 0.06)) {
+        const want =
+            motion.type === 'spring'
+                ? 1 -
+                  springOracle(motion.duration!, motion.bounce!, 1, 0, elapsed)
+                      .d
+                : elapsed / motion.duration!
+        if (
+            !(
+                first >= 0 &&
+                first <= 0.06 &&
+                Math.abs(first - want) * 300 <= 0.5
+            )
+        ) {
             throw new Error(`first frame at ${(first * 100).toFixed(2)} %`)
         }
-        await sleep(600)
+        await sleep(Math.max(600, duration + 200))
         expectEqual(done.value?.status, 'ended', 'run')
         expectEqual(element.getAnimations().length, 0, 'no animation left')
-        return `first painted frame after a 120 ms block at ${(first * 100).toFixed(2)} %`
+        return `first callback after a 120 ms block: hold ${(elapsed * 1000).toFixed(3)} ms, drawn geometry at ${(first * 100).toFixed(2)} %`
     } finally {
         group.dispose()
         root.remove()
@@ -230,11 +493,21 @@ export async function W3(): Promise<string> {
  * τ = 0: the engines share one time origin.
  */
 export async function W_ORIGIN(): Promise<string> {
-    const root = stage()
-    const group = createLayoutGroup({
-        engine: 'waapi',
-        motion: { duration: 0.4, timing: timing.linear() },
+    const timingResult = await firstOrigin({
+        duration: 0.4,
+        timing: timing.linear(),
     })
+    const springResult = await firstOrigin({
+        type: 'spring',
+        duration: 0.55,
+        bounce: 0,
+    })
+    return `timing: ${timingResult}; physical spring: ${springResult}`
+}
+
+async function firstOrigin(motion: LayoutMotion): Promise<string> {
+    const root = stage()
+    const group = createLayoutGroup({ engine: 'waapi', motion })
     const element = box(root, 'left: 0; top: 20px;')
     group.add(element, { layout: 'position' })
     try {
@@ -246,10 +519,17 @@ export async function W_ORIGIN(): Promise<string> {
         }
         group.capture()
         element.style.left = '300px'
-        // t₀ is a `performance.now()` read of the flush (§10): record every
-        // read the flush makes, so the first frame is judged against t₀
-        // itself, not against a bracket around the flush
+        // Record the flush's actual origin read, not a bracket or any of
+        // its unrelated performance reads. playTracks reads once immediately
+        // before preparing the native tracks. Observe the last read before
+        // the first actual Element.animate call.
         const reads: number[] = []
+        let origin: number | undefined
+        const nativeAnimate = element.animate
+        element.animate = function (...args) {
+            origin = reads.at(-1)
+            return nativeAnimate.apply(this, args)
+        }
         const platformNow = performance.now.bind(performance)
         performance.now = () => {
             const value = platformNow()
@@ -261,6 +541,7 @@ export async function W_ORIGIN(): Promise<string> {
             done = report(group.flush())
         } finally {
             Reflect.deleteProperty(performance, 'now')
+            Reflect.deleteProperty(element, 'animate')
         }
         const animation = only(element)
         // registered after the realizer's callback: same frame, runs later
@@ -273,20 +554,37 @@ export async function W_ORIGIN(): Promise<string> {
         // or before t₀ (its vsync came while the flush still ran, which a
         // loaded main thread makes common) starts at exactly 0; a later one
         // at the time since t₀, at most one frame
-        const expected = reads.map((t0) =>
-            Math.min(Math.max(0, timestamp - t0), oneFrame)
-        )
-        const match = expected.findIndex(
-            (value) => Math.abs(value - started) <= 0.01
-        )
-        if (match < 0) {
+        if (origin === undefined)
+            throw new Error('no origin read before native play')
+        const expected = Math.min(Math.max(0, timestamp - origin), oneFrame)
+        if (Math.abs(expected - started) > 0.01) {
             throw new Error(
-                `first frame started at ${started.toFixed(3)} ms; D8 from any performance.now() read of the flush gives ${expected.map((v) => v.toFixed(3)).join(', ') || 'nothing (no read)'} (ts ${timestamp.toFixed(3)}, reads ${reads.map((v) => v.toFixed(3)).join(', ')})`
+                `first frame started at ${started.toFixed(3)} ms; expected ${expected.toFixed(3)} ms from origin ${origin} (ts ${timestamp.toFixed(3)})`
             )
         }
-        await sleep(600)
+        if (motion.type === 'spring') {
+            const want =
+                300 *
+                (1 -
+                    springOracle(
+                        motion.duration!,
+                        motion.bounce!,
+                        1,
+                        0,
+                        started / 1000
+                    ).d)
+            const error = Math.abs(within(root, element).x - want)
+            if (!(error <= 0.5))
+                throw new Error(`first spring frame differs by ${error} px`)
+        }
+        await sleep(
+            Math.max(
+                600,
+                Number(animation.effect!.getComputedTiming().endTime) + 200
+            )
+        )
         expectEqual(done.value?.status, 'ended', 'run')
-        const t0 = reads[match]!
+        const t0 = origin
         return timestamp > t0
             ? `first frame started ${started.toFixed(2)} ms into the track = ts − t₀ (${(timestamp - t0).toFixed(2)} ms, ≤ one frame)`
             : `first frame stamped ${(t0 - timestamp).toFixed(2)} ms before t₀: started at 0 (max(0, ts − t₀))`
@@ -307,8 +605,14 @@ function code(fn: () => void): string {
 
 /** Anything but a top-level 'position' participant throws at add/set. */
 export async function W4(): Promise<string> {
+    const timingResult = await validateShapes({ duration: 0.35 })
+    const springResult = await validateShapes({ type: 'spring', duration: 0.5 })
+    return `timing: ${timingResult}; physical spring: ${springResult}`
+}
+
+async function validateShapes(motion: LayoutMotion): Promise<string> {
     const root = stage()
-    const group = createLayoutGroup({ engine: 'waapi' })
+    const group = createLayoutGroup({ engine: 'waapi', motion })
     const parent = box(root, 'left: 0; top: 0;')
     const child = box(parent, 'left: 0; top: 0;')
     try {
@@ -344,6 +648,11 @@ export async function W4(): Promise<string> {
             expectEqual(code(fn), 'ANI_INVALID_OPTIONS', name)
         }
         group.add(parent, { layout: 'position' })
+        expectEqual(
+            code(() => group.take(parent)),
+            'ANI_INVALID_OPTIONS',
+            'take'
+        )
         expectEqual(
             code(() => group.add(child, { layout: 'position' })),
             'ANI_INVALID_OPTIONS',
@@ -465,12 +774,25 @@ export async function W4(): Promise<string> {
 
 /** The document timeline advances even when the Ani clock's time scale is zero. */
 export async function W6(): Promise<string> {
+    const timingResult = await independentClock({
+        duration: 0.4,
+        timing: timing.linear(),
+    })
+    const springResult = await independentClock({
+        type: 'spring',
+        duration: 0.5,
+        bounce: 0.3,
+    })
+    return `timing: ${timingResult}; physical spring: ${springResult}`
+}
+
+async function independentClock(motion: LayoutMotion): Promise<string> {
     const mc = createManualClock({ timeScale: 0 })
     const root = stage()
     const group = createLayoutGroup({
         clock: mc.clock,
         engine: 'waapi',
-        motion: { duration: 0.4, timing: timing.linear() },
+        motion,
     })
     const element = box(root, 'left: 0; top: 20px;')
     group.add(element, { layout: 'position' })
@@ -479,6 +801,11 @@ export async function W6(): Promise<string> {
         group.capture()
         element.style.left = '300px'
         void group.flush()
+        expectEqual(
+            mc.clock.size,
+            0,
+            'no RAF subscription during native motion'
+        )
         await new Promise((resolve) => requestAnimationFrame(resolve))
         await sleep(120)
         const x = within(root, element).x
@@ -498,12 +825,22 @@ export async function W6(): Promise<string> {
 
 /** finish(), removal, reduced motion and dispose: animations cancelled, reports exact, inline style untouched. */
 export async function W5(): Promise<string> {
+    const timingResult = await nativeLifecycle({ duration: 0.5 })
+    const springResult = await nativeLifecycle({
+        type: 'spring',
+        duration: 0.5,
+        bounce: 0.3,
+    })
+    return `timing: ${timingResult}; physical spring: ${springResult}`
+}
+
+async function nativeLifecycle(motion: LayoutMotion): Promise<string> {
     const mc = createManualClock()
     const root = stage()
     const group = createLayoutGroup({
         clock: mc.clock,
         engine: 'waapi',
-        motion: { duration: 0.5 },
+        motion,
     })
     const a = box(root, 'left: 0; top: 0;')
     const b = box(root, 'left: 0; top: 60px;')
@@ -557,4 +894,105 @@ export async function W5(): Promise<string> {
         group.dispose()
         root.remove()
     }
+}
+
+/** Reduced spring selection uses physical settle (with delay), never a timing substitute. */
+export async function W_REDUCED(): Promise<string> {
+    const lines: string[] = []
+    const motion = {
+        type: 'spring',
+        duration: 1,
+        bounce: 0.5,
+        delay: 0.1,
+    } as const
+    for (const maxDuration of [0.4, 0.02]) {
+        const mc = createManualClock()
+        mc.setReducedMotion(true)
+        const root = stage()
+        const group = createLayoutGroup({
+            engine: 'waapi',
+            clock: mc.clock,
+            motion,
+            reducedMotion: { maxDuration },
+        })
+        const el = box(root, 'left: 0; top: 20px; transform-origin: 0 0;')
+        group.add(el, { layout: 'position' })
+        try {
+            const expected = reducedSpringOracle(
+                motion.duration,
+                motion.bounce,
+                motion.delay,
+                maxDuration,
+                [{ x0: -300, v0: 0 }]
+            )
+            group.capture()
+            el.style.left = '300px'
+            const done = group.flush()
+            expectEqual(mc.clock.size, 0, 'no RAF motion')
+            if (typeof expected === 'string') {
+                expectEqual(expected, 'reduced', 'fixture is a no-fit')
+                expectEqual(
+                    (await done).status,
+                    'reduced',
+                    'no-fit snaps reduced'
+                )
+                expectEqual(
+                    el.getAnimations().length,
+                    0,
+                    'no-fit creates no animation'
+                )
+                expectEqual(within(root, el).x, 300, 'no-fit exact position')
+                lines.push(`cap ${maxDuration} s: no fit, reduced`)
+                continue
+            }
+            const animation = only(el)
+            animation.pause()
+            const effect = animation.effect!
+            const actual = effect.getComputedTiming()
+            if (
+                Math.abs(Number(actual.duration) / 1000 - expected.settle) >
+                    1e-6 ||
+                Math.abs(Number(actual.delay) / 1000 - expected.delay) > 1e-6 ||
+                Number(actual.endTime) / 1000 > maxDuration
+            )
+                throw new Error(
+                    'reduced native duration/delay differ from physical oracle'
+                )
+            for (let i = 0; i <= 200; i++) {
+                const t = (i * Number(actual.endTime)) / 200
+                animation.currentTime = t
+                const local = Math.max(0, t / 1000 - expected.delay)
+                const want =
+                    i === 200
+                        ? 300
+                        : 300 +
+                          springOracle(
+                              expected.duration,
+                              expected.bounce,
+                              -300,
+                              0,
+                              local
+                          ).d
+                const x = within(root, el).x
+                if (Math.abs(x - want) > 0.5 || x > 300.01)
+                    throw new Error(
+                        `reduced spring at ${t} ms: ${x} vs ${want}`
+                    )
+            }
+            animation.finish()
+            expectEqual(
+                (await done).status,
+                'ended',
+                'reduced physical track ended'
+            )
+            expectEqual(el.getAnimations().length, 0, 'no native effect left')
+            lines.push(
+                `cap ${maxDuration} s: factor ${expected.factor}, physical end ${(Number(actual.endTime) / 1000).toFixed(4)} s`
+            )
+        } finally {
+            group.dispose()
+            root.remove()
+        }
+    }
+    return lines.join('; ')
 }

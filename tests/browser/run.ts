@@ -21,6 +21,7 @@ import {
 } from './bundle.ts'
 import { EngineCoverage } from './coverage.ts'
 import { MemoryProbe } from './memory_probe.ts'
+import { OverlayScrollerTeardown } from './overlay_scrollers.ts'
 import { renderToMarkup } from './ssr.ts'
 
 declare global {
@@ -57,6 +58,8 @@ const MODULES = [
     'ios_quality',
     'regressions',
     'waapi',
+    'waapi_follow',
+    'final_gate',
     'ios_beds',
     'ios_touch_beds',
     'fp_corpus',
@@ -375,8 +378,13 @@ async function openPage(
     module: CaseModule,
     markup: string,
     problems: string[]
-): Promise<{ page: Page; session: () => Promise<CDPSession> }> {
+): Promise<{
+    page: Page
+    session: () => Promise<CDPSession>
+    scrollers: OverlayScrollerTeardown
+}> {
     const page = await context.newPage()
+    const scrollers = new OverlayScrollerTeardown(context)
     if (simulatedHz !== null)
         await page.addInitScript(simulateFrameRate, simulatedHz)
     page.on('console', (message) => {
@@ -469,6 +477,7 @@ async function openPage(
         async (x: number, y: number, deltaX: number, deltaY: number) => {
             await page.mouse.move(x, y)
             await page.mouse.wheel(deltaX, deltaY)
+            scrollers.wheeled()
         }
     )
     await page.exposeFunction('aniKey', async (key: string) => {
@@ -568,7 +577,7 @@ async function openPage(
             })
         }
     })
-    return { page, session }
+    return { page, session, scrollers }
 }
 
 async function load(page: Page, module: CaseModule): Promise<void> {
@@ -750,6 +759,7 @@ async function runCase(
     const options = module.pageOptions[name] ?? {}
     let own: Awaited<ReturnType<typeof classicFirefox>> | null = null
     let context: BrowserContext | null = null
+    let scrollers: OverlayScrollerTeardown | null = null
     try {
         if (options.classicScrollbars && browserName === 'firefox') {
             own = await classicFirefox()
@@ -774,12 +784,9 @@ async function runCase(
         const markup = options.ssr
             ? await renderToMarkup(module.name as 'react' | 'vue')
             : ''
-        const { page, session } = await openPage(
-            context,
-            module,
-            markup,
-            problems
-        )
+        const opened = await openPage(context, module, markup, problems)
+        const { page, session } = opened
+        scrollers = opened.scrollers
         if (coverage) await coverage.start(await session())
         if (options.reducedMotion) {
             await page.emulateMedia({ reducedMotion: options.reducedMotion })
@@ -823,6 +830,8 @@ async function runCase(
     } catch (error) {
         failures.push(describeError(error))
     } finally {
+        // a real wheel's overlay scrollbar must hide before the page closes
+        await scrollers?.beforeClose()
         await context?.close().catch(() => undefined)
         await own?.close()
     }

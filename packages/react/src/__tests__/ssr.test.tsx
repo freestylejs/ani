@@ -11,6 +11,7 @@ import {
     useAniStates,
     useFollow,
     useTimeline,
+    useWaapiFollow,
 } from '../ani'
 import { createManualClock } from './clock'
 
@@ -40,6 +41,8 @@ describe('react SSR', () => {
                 clock: m.clock,
             })
             const chaser = useFollow({ translateX: 5 }, { clock: m.clock })
+            // C-11.14: inert construction, no Web Animations API on the server
+            const native = useWaapiFollow({ translateY: 7, opacity: 0.6 })
             return (
                 <main>
                     <p>{v.opacity}</p>
@@ -49,6 +52,7 @@ describe('react SSR', () => {
                         {state}
                     </u>
                     <s ref={chaser.ref} style={chaser.style} />
+                    <em ref={native.ref} style={native.style} />
                 </main>
             )
         }
@@ -57,6 +61,12 @@ describe('react SSR', () => {
         expect(html).toContain('<b style="opacity:0.3">')
         expect(html).toContain('<u style="opacity:0.4">idle</u>')
         expect(html).toContain('<s style="transform:translateX(5px)">')
+        expect(html).toContain(
+            '<em style="opacity:0.6;transform:translateY(7px)">'
+        )
+        expect(typeof (globalThis as { Animation?: unknown }).Animation).toBe(
+            'undefined'
+        )
         expect(m.clock.size).toBe(0)
     })
 })

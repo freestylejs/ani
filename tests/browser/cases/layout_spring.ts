@@ -397,40 +397,139 @@ function code(fn: () => unknown): string | null {
     }
 }
 
-/** Merge, validation, WAAPI rejection and the settle cap at the scope, before any state change. */
+/** Merge, validation, WAAPI spring acceptance and the settle cap at the scope. */
 export async function L_SPRING_3(): Promise<string> {
     const lines: string[] = []
-    // the WAAPI engine rejects springs, on the group and on a participant
-    expectEqual(
-        code(() =>
-            createLayoutGroup({ engine: 'waapi', motion: { type: 'spring' } })
-        ),
-        'ANI_INVALID_OPTIONS',
-        'waapi group spring'
-    )
-    {
-        const group = createLayoutGroup({ engine: 'waapi' })
+    // A flat WAAPI position participant accepts a group spring, an add
+    // override, or a spring supplied later through set.
+    for (const source of ['group', 'add', 'set'] as const) {
+        const motion = { type: 'spring', duration: 0.4, bounce: 0.2 } as const
+        const group = createLayoutGroup({
+            engine: 'waapi',
+            ...(source === 'group' ? { motion } : {}),
+        })
         const el = node(
             document.body,
             'left: 0; top: 0; width: 10px; height: 10px;'
         )
-        expectEqual(
-            code(() =>
-                group.add(el, {
-                    layout: 'position',
-                    motion: { type: 'spring' },
-                })
-            ),
-            'ANI_INVALID_OPTIONS',
-            'waapi participant spring'
+        try {
+            group.add(el, {
+                layout: 'position',
+                ...(source === 'add' ? { motion } : {}),
+            })
+            if (source === 'set') group.set(el, { layout: 'position', motion })
+            group.capture()
+            el.style.left = '120px'
+            const done = group.flush()
+            expectEqual(group.stats.tracks, 1, 'spring track registered')
+            const animations = el.getAnimations()
+            expectEqual(animations.length, 1, 'one native spring')
+            const animation = animations[0]!
+            animation.pause()
+            animation.currentTime = 160
+            const want = springBox(
+                { x: 0, y: 0, w: 10, h: 10 },
+                { x: 120, y: 0, w: 10, h: 10 },
+                null,
+                motion.duration,
+                motion.bounce,
+                0.16
+            ).box
+            expectAt(el, want, 'WAAPI spring from rest')
+            animation.finish()
+            expectEqual((await done).status, 'ended', 'spring completed')
+            expectEqual(
+                el.getAnimations().length,
+                0,
+                'animation cancelled at settle'
+            )
+            lines.push(`waapi ${source} spring accepted`)
+        } finally {
+            group.dispose()
+            el.remove()
+        }
+    }
+    // WAAPI uses the same merged validation, including a duration-only
+    // override of a group spring. Rejected add/set must not change a live
+    // participant or its already playing native track.
+    {
+        const group = createLayoutGroup({
+            engine: 'waapi',
+            motion: { type: 'spring', duration: 0.4, bounce: 0.2 },
+        })
+        const el = node(
+            document.body,
+            'left: 0; top: 0; width: 10px; height: 10px;'
         )
-        expectEqual(group.stats.tracks, 0, 'nothing registered')
-        // the add was refused: a later add of the same element is a first add
-        const remove = group.add(el, { layout: 'position' })
-        remove()
-        group.dispose()
-        el.remove()
-        lines.push('waapi rejects springs')
+        const rejected = node(
+            document.body,
+            'left: 0; top: 40px; width: 10px; height: 10px;'
+        )
+        try {
+            expectEqual(
+                code(() =>
+                    group.add(rejected, {
+                        layout: 'position',
+                        motion: { duration: 0 },
+                    })
+                ),
+                'ANI_INVALID_OPTIONS',
+                'invalid inherited spring add'
+            )
+            group.add(el, { layout: 'position', motion: { duration: 0.3 } })
+            group.capture()
+            el.style.left = '120px'
+            rejected.style.left = '120px'
+            const done = group.flush()
+            const animation = el.getAnimations()[0]!
+            expectEqual(
+                rejected.getAnimations().length,
+                0,
+                'rejected add left no participant'
+            )
+            expectEqual(
+                code(() =>
+                    group.set(el, {
+                        layout: 'position',
+                        motion: { duration: 0 },
+                    })
+                ),
+                'ANI_INVALID_OPTIONS',
+                'invalid inherited spring set'
+            )
+            expectEqual(
+                el.getAnimations()[0] === animation,
+                true,
+                'invalid set keeps the live animation'
+            )
+            animation.pause()
+            animation.currentTime = 160
+            expectAt(
+                el,
+                springBox(
+                    { x: 0, y: 0, w: 10, h: 10 },
+                    { x: 120, y: 0, w: 10, h: 10 },
+                    null,
+                    0.3,
+                    0.2,
+                    0.16
+                ).box,
+                'duration-only override stays a physical spring'
+            )
+            animation.finish()
+            expectEqual(
+                (await done).status,
+                'ended',
+                'original valid motion ends'
+            )
+            lines.push(
+                'waapi invalid inherited motion leaves no registration change; duration-only override stays spring'
+            )
+        } finally {
+            group.dispose()
+            el.remove()
+            rejected.remove()
+        }
     }
     // the merged spring needs duration > 0: the group's spring and a child's 0
     {

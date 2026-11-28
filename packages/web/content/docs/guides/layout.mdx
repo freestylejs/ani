@@ -150,7 +150,7 @@ export function Row({ label }: { label: string }) {
 }
 ```
 
-The optional WAAPI engine is intentionally narrower, not an alternative native profile: it accepts flat `layout: 'position'` moves only, rejects physical spring motion and shared/nested layout features, and carries no analytic velocity across a retarget. Use it when compositor progress during a blocked main thread matters more than the RAF engine's full geometry contract.
+The optional WAAPI engine is intentionally narrower, not an alternative native profile: it accepts flat `layout: 'position'` moves only and rejects shared/nested layout features. It accepts the physical spring: the native translate runs from rest for the spring's physical settle time, so it carries no analytic velocity across a retarget. Use it when compositor progress during a blocked main thread matters more than the RAF engine's full geometry contract.
 
 ### Shared elements
 
@@ -272,12 +272,13 @@ A change of `clock`, `reducedMotion`, `threshold`, `maxNodes`, `maxParticipants`
 | Requirement | If it is not met |
 | :--- | :--- |
 | Every participant sets `layout: 'position'` | `add` / `set` throws `ANI_INVALID_OPTIONS` |
-| No participant sets `layoutAnchor`, `layoutId`, `radius: true` or a spring motion | `add` / `set` throws `ANI_INVALID_OPTIONS` |
+| No participant sets `layoutAnchor`, `layoutId` or `radius: true` | `add` / `set` throws `ANI_INVALID_OPTIONS` |
 | No participant is inside another participant | `add` / `set` throws `ANI_INVALID_OPTIONS`; a nesting that appears later in the DOM makes that element jump (`'unsupported'`) |
 | The browser supports the CSS `linear()` easing | The element jumps (`'unsupported'`) |
 
 It also behaves differently from the default `'raf'` engine:
 
+-   A timing curve runs for its duration; a physical spring runs from rest for its physical settle time, not its perceptual duration.
 -   A move interrupted by a new change starts again from where it is drawn, at rest: it does not keep its speed.
 -   The animations run on the document timeline, not on the Ani clock, so they ignore the clock's time scale. Reduced motion is still read from the clock at each change.
 -   A change made while the main thread is blocked reads the drawn position on the main thread. The compositor may have drawn further, so the element can step back by the frames the main thread missed.

@@ -33,8 +33,9 @@ correction is on, and `inert` on an exiting crossfade follower).
   depth limit. Scroll containers, sticky, fixed, the top layer, pinch zoom, dynamic toolbars and
   every browser-driven layout change are correct with no markers and no classification (§4).
 - **Two motion kinds.** A timing curve (default: ease-out, 0.35 s) or a physical, velocity-native
-  spring set by perceptual duration and bounce (§5.1–§5.3). Every retarget, handoff and release
-  is continuous in position and velocity.
+  spring set by perceptual duration and bounce (§5.1–§5.3). With 'raf', every retarget, handoff
+  and release is continuous in position and velocity. The flat WAAPI realization starts each
+  track from rest (§10).
 - **The drive seam.** A gesture (`@freestylejs/ani-gesture`, or the application's own pointer code)
   takes an element, moves it 1:1, and releases it with the finger's velocity; layout lands it in its
   slot (§5.10). The gesture side imports no layout type and declares no port: the caller hands its
@@ -77,7 +78,7 @@ is blocked) is not promised for layout; it exists only as the optional WAAPI eng
   `captureAdded` is a public typed lifecycle operation (§7.1), not a symbol-based SPI.
 - Out of scope: 3D, rotation and skew projection, arc paths, shadow correction, SVG and inline
   layout, cross-document scopes and handoffs, iframes as one scope, clip-aware crossfade (D4),
-  springs and drives on the WAAPI engine, a "quiet window" upgrade of aged captures, a
+  drives and velocity-carrying retargets on the WAAPI engine, a "quiet window" upgrade of aged captures, a
   perceptual-completion promise, a detectable presentation token for third-party rendering
   callbacks.
 
@@ -127,7 +128,7 @@ is blocked) is not promised for layout; it exists only as the optional WAAPI eng
 | Geometry | 2D translate and scale poses; author translate and scale on participants; translate-only non-participant ancestors | Box-changing rotation, skew, 3D, CSS `zoom` on or between participants → `'unsupported'` | — |
 | Reuse | Keyed React lists; vanilla remove + add | `layoutKey` change → fresh baseline (§4.7) | Recycling a node without remove + add or `layoutKey` |
 | Capture timing | A capture read in the flush's rendering interval | An aged or missing capture → `'stale'` (§4.4) | A capture from a third-party rendering callback (§4.1) |
-| Engine option | `'raf'` (everything) | — | `'waapi'` with springs, drives, nesting, `layoutAnchor`, `layoutId`, radius (rejected at validation) |
+| Engine option | `'raf'` (everything) | `'waapi'` flat position tracks, timing or spring from rest | `'waapi'` with drives, nesting, `layoutAnchor`, `layoutId`, `radius: true` (rejected at validation) |
 
 ### 2.5 P8 revisions (2026-11-19, program authority `strategy_v1.md` §3.3–§3.5)
 
@@ -1071,7 +1072,7 @@ position-only track is an `Element.animate()` effect on `translate` (§10).
 
 | Property | Owner | Rule |
 |---|---|---|
-| `overflow-anchor` | Layout, only under the S2 fallback (§11.4) | Written `none !important` on every driven participant, scroll containers included, with its first pose write; the authored declaration is restored byte for byte at settle. The WAAPI engine writes no inline style: it carries `overflow-anchor: none` in both keyframes of the node's animation instead. |
+| `overflow-anchor` | Layout, only under the S2 fallback (§11.4) | Written `none !important` on every driven participant, scroll containers included, with its first pose write; the authored declaration is restored byte for byte at settle. The WAAPI engine writes no inline style: it carries `overflow-anchor: none` in every keyframe of the node's animation instead. |
 | `translate`, `scale` | Layout | Authored values (inline or stylesheet, e.g. Tailwind `translate-*`, `hover:scale-105`) are composed (§3.2), frozen for the run and restored byte for byte. Layout writes them `!important`; an author's inline write during the run (React re-rendering a `style` prop) replaces that declaration, so it is recognised by its priority and taken in at the next flush or settle: the run keeps its frozen composition and the author's value is what the settle restores. A CSS transition configured on them (`translate`, `scale` or `all`) or a running CSS animation of them snaps the node `'unsupported'` with a development warning naming the fix (e.g. Tailwind `transition-colors` instead of `transition`). |
 | `transform` | Presence and Core | Part of the inner map (§3.2); never written by layout. |
 | `transform-origin` | Author | Read once per flush for active nodes (with its Typed OM value where the browser snaps the reference box, §5.5). |
@@ -1787,25 +1788,44 @@ interface PresenceOptions {
 An explicit group option, for flat moves that must stay smooth while the main thread is blocked.
 Same plan, realized with `Element.animate()` (`realize/waapi.ts`):
 
-- **Shape.** Top-level `layout: 'position'` participants only, with a timing motion, without
-  `layoutAnchor`, `layoutId` or `radius: true`; an effective spring motion (on `add`/`set`, or the
-  group's own `motion`), a nested participant, or `take` throws `ANI_INVALID_OPTIONS`, never
-  degrades; the one exception is `take` under the runtime kill switch, which returns a handle that
-  is already `invalidated` before the engine is checked (§5.10). A nesting that appears later in
-  the DOM snaps `'unsupported'`. There is no velocity
-  term: a retarget starts from the presented box at rest.
+- **Shape.** Top-level `layout: 'position'` participants only, with a timing or spring motion,
+  without `layoutAnchor`, `layoutId` or `radius: true`; other shapes, a nested participant, or
+  `take` throw `ANI_INVALID_OPTIONS`, never degrade; the one exception is `take` under the runtime
+  kill switch, which returns a handle that is already `invalidated` before the engine is checked
+  (§5.10). A nesting that appears later in the DOM snaps `'unsupported'`. A spring is accepted
+  as the group's own motion or on `add`/`set`. The visible limit is unchanged: a retarget starts
+  from the presented box at rest, dropping incoming velocity.
 - **Realization.** Each track is one `translate` animation from its start pose to the authored
-  translate, with the track's curve sampled into a CSS `linear()` easing (stops chosen so a move is
-  drawn within 0.05 px), its delay and `fill: 'backwards'`. Without CSS `linear()` support the
-  element snaps `'unsupported'`. The animation is created in the flush and held at τ = 0. In the
+  translate, with the track's curve sampled at evenly spaced stops into keyframes (offset `i/n`,
+  translate `from + (to − from)·p(i/n)`) on a `linear` easing, its delay and `fill: 'backwards'`.
+  This draws the same ideal piecewise-linear path as a CSS `linear()` easing over those stops,
+  up to serialization rounding. In the measured Tauri WKWebView, the `linear()` diagnostic
+  reached about 60 Hz while the keyframed layout effect reached the calibrated 120 Hz cadence
+  class (`tests/native`, Track B); this does not identify the rendering thread. The existing
+  support contract remains: without CSS `linear()` support the element still snaps
+  `'unsupported'`. The animation is created in the flush and held at τ = 0. In the
   next animation frame (timestamp `ts`) it is started at `currentTime = min(max(0, ts − t₀),
   1000/60)` ms and played, where `t₀` is `performance.now()` read when the flush plays its tracks
-  (`playTracks`, late in the flush). This is the §4.5 first-update rule on the document timeline,
+  (`playTracks`, late in the flush). If the capped advance reaches the effect's end (delay plus
+  physical settle or timing duration), the track finishes in that callback instead of calling
+  `play()`, which would rewind it. This is the §4.5 first-update rule on the document timeline,
   which has no measured ordinary frame, so the bound is one 60 Hz frame. Its first painted frame
   shows the time since `t₀`; a frame stamped at or before `t₀` (its vsync fell while the flush was
-  still running) starts at exactly 0. A block after the flush costs at most one frame of progress
-  in every browser (a pending `play()` would count the block as elapsed time in Gecko and WebKit). It writes no inline style; settle,
-  `finish`, `dispose`, removal, the kill switch, an abort and reduced motion cancel the animation.
+  still running) starts at exactly 0. A block after the flush but before the first-frame callback
+  costs at most one frame of progress (a pending `play()` would count the block as elapsed time in
+  Gecko and WebKit). A block after that callback can count as elapsed time in WebKit. It writes no
+  inline style; settle, `finish`, `dispose`, removal, the kill switch, an abort and reduced motion
+  cancel the animation.
+- **Physical spring.** A native spring's duration is `law.settle`, the physical settle time, never
+  `law.duration` (perceptual duration). Its curve is the unit-step progress
+  `p(τ) = 1 − S(τ·settle; 1, 0)` with `S = law.spring.at` (core C-3.2), and the last stop is
+  exactly 1. For a from-rest track each RAF position channel is `B + (A − B)·p` until settle;
+  both engines follow the same physical path. The perceptual timeline (`lawProgress`) is never
+  used for position. Crossfade, radius blending and their presence release holds stay excluded
+  by the shape rules; the run report completes at physical settle (§5.3).
+- **Sampling accuracy.** The 0.05 px error is a target estimated on the 1,024-interval probe grid
+  and capped at 1,000 subdivisions (1,001 keyframes including both ends); long travel can bind
+  the cap, so it is not a strict bound.
 - **Measurement.** B is measured by the capture exactly as with `'raf'` (the rect includes the
   animation's current value). A track's elapsed time is its animation's `currentTime`.
 - **Time.** The animations run on the document timeline, not on the Ani clock: they do not follow
@@ -1814,8 +1834,11 @@ Same plan, realized with `Element.animate()` (`realize/waapi.ts`):
   the frames the main thread missed.
 - **Gates.** (1) RAF-vs-WAAPI differential ≤ 0.5 px per frame (`waapi:W1`); (2) the first painted
   frame after a 120 ms block ≤ 6 % (`waapi:W3`); (3) the first frame starts at the time since the
-  flush, at most one frame (`waapi:W_ORIGIN`); (4) a Chromium trace shows compositor frames drawing
-  during a 120 ms block, where the RAF engine draws none (`pnpm test:waapi-trace`).
+  flush, at most one frame (`waapi:W_ORIGIN`); all three cover timing and physical springs from
+  rest. (4) Physical spring solver trajectory against an independent closed form and paused-seek
+  native readback ≤ 0.5 px, including a from-rest retarget (`waapi:W_SPRING`). (5) A Chromium trace
+  shows compositor frames drawing during a 120 ms block, where the RAF engine draws none
+  (`pnpm test:waapi-trace`).
 
 ## 11. Acceptance
 
@@ -1875,7 +1898,7 @@ once, failing-first, when the row lands.
 | L-HAND-2 handoff while the source scroller is active (the document; a scroller inside an open root holding no participant, around a slot; a scroller in an outer root around the root holding the participant), with and without a presence on the new lead; a reparent into a viewport-fixed sheet while the document scrolls; after `scrollend` | Presence enter (or A without a presence) and diagnostic (from P3); then a normal flight |
 | L-SPRING-1 channels, b ∈ {−0.8, −0.3, 0, 0.2, 0.4, 0.9}, 60/120 Hz | `c(0) = B`, `c′(0) = v`, settle within ε, against the oracle |
 | L-SPRING-2 crossfade, radius and presence release on a spring lead | Coverage 1; fade, blend and release end at `t = D` |
-| L-SPRING-3 merge, validation, WAAPI rejection, settle cap | Union semantics; throws before any state change |
+| L-SPRING-3 merge, validation, WAAPI spring acceptance, settle cap | Union semantics; invalid motion throws before any state change; flat WAAPI position springs accepted at group and participant level |
 | L-SPRING-4 reduced motion `{ maxDuration }` | Grid search property over the domain; never exceeds `maxDuration` |
 | L-DRIVE-1 take, move, reorder, release; snap-back; cancel | Pointer offset constant under reorder (≤ 0.5 px); `c′(0) = v` exactly; the first release update advances by the time since its origin (the painted frame's `dt`); the release of a hold that is not painted (taken at rest, released before any frame drew it) advances by `startDelta` from the release instant; a hold taken from a node presented moving is painted at its take (§4.5) |
 | L-DRIVE-RELEASE-STEP a velocity-matched release (`v = (A − B)/D`, linear timing) at 60 and 120 Hz | The first frame after the release advances `v·dt` (± 0.1 px; `k = 0` makes the path linear, so `v·dt` is exact); a first update of 0 fails it |
@@ -2033,7 +2056,7 @@ and table: `.trace/ani_production_grade/p2a_mutation_gate.py`, `mutants/`, `p2a_
 | Spike | Must show (three engines) | Fallback that ships if it fails |
 |---|---|---|
 | S1 measurement | (a) A capture of a driven node equals its presented box (0.01 px), WAAPI-driven boxes included. (b) The support check (§4.2) has no false positive at DPR 1, 2 and 3, fractional parent and child sizes (50.49 px parent, 1000 px child), total scales 0.1, 1 and 10, and pinch zoom; a degenerate-axis leaf (a 1 px rule, a 0.5 px hairline) under an unowned `zoom: 2` wrapper is detected through its exact computed size; a chain of participants each with a sub-resolution skew (201 px squares, `skewX` of 0.0048 per level, 3 and 1,999 levels) is detected at the first participant whose box the composed skew changes by its measurement interval, never inherited. (c) The aging frequency in the showcase rows, React 18.3 and 19 | (a) On that engine a driven participant's measurement is invalid: its subtree degrades as §4.4 (`'stale'`, `measurement-unsupported`) and a shared handoff involving it becomes a presence enter; an analytic box never substitutes for B. (b) Widen `|W − O|` to the measured rounding bound. (c) Change the adapter docs and the row |
-| S2 anchoring | The correction is applied before the flush's first rect read. Layout's writes never move a scroll offset, and a driven node is never the anchor. Measured: Chromium never re-anchors on a transform (it treats a pose change of the anchor as a suppression trigger); WebKit has no CSS anchoring; **Firefox counts the anchor node's transform**, so a pose write re-anchors (120 px at t = 0, drifting on every frame) | **Normative fallback, Firefox:** on an engine where the probe below shows that a transform moves the anchor, each driven participant, scroll containers included, gets `overflow-anchor: none` as an owned declaration, in the same mutation as its first pose write, restored byte for byte at settle (§6); the WAAPI engine carries it in both keyframes of the node's animation. **Probe:** once per document, at the start of the first flush that will write a pose (either engine) and before its first rect read, on a fixed, hidden 10 × 10 scroll container with no scrollbar (`scrollbar-width: none`, so classic scrollbars cannot empty its scrollport), `scrollTop` 10 and one child: one `translate` write, a 1 px reflow of the container, one `scrollTop` read. It is removed in the same task and counted in `stats.probes` |
+| S2 anchoring | The correction is applied before the flush's first rect read. Layout's writes never move a scroll offset, and a driven node is never the anchor. Measured: Chromium never re-anchors on a transform (it treats a pose change of the anchor as a suppression trigger); WebKit has no CSS anchoring; **Firefox counts the anchor node's transform**, so a pose write re-anchors (120 px at t = 0, drifting on every frame) | **Normative fallback, Firefox:** on an engine where the probe below shows that a transform moves the anchor, each driven participant, scroll containers included, gets `overflow-anchor: none` as an owned declaration, in the same mutation as its first pose write, restored byte for byte at settle (§6); the WAAPI engine carries it in every keyframe of the node's animation. **Probe:** once per document, at the start of the first flush that will write a pose (either engine) and before its first rect read, on a fixed, hidden 10 × 10 scroll container with no scrollbar (`scrollbar-width: none`, so classic scrollbars cannot empty its scrollport), `scrollTop` 10 and one child: one `translate` write, a 1 px reflow of the container, one `scrollTop` read. It is removed in the same task and counted in `stats.probes` |
 | S3 React | Every L-MEAS-5 sequence in 18.3 and 19 gives a fresh capture or a reported aged one | None needed: aging is the conservative path |
 | S4 held read | A per-frame rect read before writes is exact and costs ≤ 0.1 ms per held element | None needed for the rect. The re-layout test's integer offsets add the named `HOLD_OFFSET_QUANTUM` bound of §5.10 |
 | S5 `scrollend` | Fires after momentum and smooth scroll | §5.8's conservative rule |

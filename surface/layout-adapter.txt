@@ -11,7 +11,7 @@ function resolveMaxExit(value: unknown, owner: string): number | undefined
 function sameLayoutMotion(a: LayoutMotion | undefined, b: LayoutMotion | undefined): boolean
 function settlePresence<T>(entries: readonly PresenceEntry<T>[], key: PresenceKey, token: number): readonly PresenceEntry<T>[]
 function validateMotion(value: unknown, label?: string | undefined): void
-function validateMotionLayers(layers: readonly (LayoutMotion | undefined)[], engine?: "raf" | "waapi" | undefined): void
+function validateMotionLayers(layers: readonly (LayoutMotion | undefined)[]): void
 reached type LayoutMotion = LayoutTimingMotion | LayoutSpringMotion;
 reached interface LayoutSpringMotion { readonly type: 'spring'; readonly duration?: number | undefined; readonly delay?: number | undefined; readonly bounce?: number | undefined; readonly timing?: never; }
 reached interface LayoutTimingMotion { readonly type?: 'timing' | undefined; readonly duration?: number | undefined; readonly delay?: number | undefined; readonly timing?: TimingFunction | undefined; readonly bounce?: never; }

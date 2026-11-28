@@ -13,6 +13,7 @@ import {
     TimingFunction,
 } from '~/timing'
 import { END_TOLERANCE } from '~/utils/time/is_end'
+import { SAMPLE_RATE } from '../sampling'
 import { compileTiming } from './timing_compiler'
 
 declare const __ANI_DEV__: boolean
@@ -25,8 +26,6 @@ export interface WebAniKeyframe
     easing?: string
 }
 
-const FPS = 60
-const SAMPLE_RATE = 1 / FPS
 // inside the runtime's end tolerance: segments ending here count as finished
 const LIMIT_OFFSET = END_TOLERANCE / 2
 // outside the runtime's end tolerance: a segment ending here still runs, so a

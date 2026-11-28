@@ -103,3 +103,22 @@ function createFollow<G extends Record<string, number>>(
 ```
 
 Creates a spring follower (disposed with the owner). `ref` calls `follower.bind`. An invalid `initial` throws synchronously.
+
+---
+
+## `createWaapiFollow`
+
+```ts
+import type { Accessor, JSX } from 'solid-js'
+
+function createWaapiFollow<G extends Record<string, number>>(
+  initial: G,
+  options?: WaapiFollowOptions & { resolver?: Resolver<Record<string, number>> }
+): {
+  ref: (element: HTMLElement) => void
+  style: Accessor<JSX.CSSProperties | undefined>
+  follower: WaapiFollower<G>
+}
+```
+
+Creates a native spring follower (`waapiFollow`, core `ARCHITECTURE.md` §11), disposed with the owner. `ref` binds the element and `style()` returns the initial style. Construction is inert; server rendering needs no Web Animations API, but binding does. Use `follower.jump(value)` while holding, then `follower.set(target, { velocity })` to release to the document timeline. The binding must resolve to `transform` and/or `opacity`; there is no `clock` or `onUpdate`.

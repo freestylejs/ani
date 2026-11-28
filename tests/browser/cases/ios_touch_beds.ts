@@ -105,12 +105,17 @@
 //                    step per 2 px of travel.
 // - FolderTouchTap   a tap opens the modal folder, a tap outside closes it.
 // - PointerTouchHides  a touch hides the pointer at once; the control acts.
-import type { Clock } from '@freestylejs/ani-core'
+import { type Clock, physics } from '@freestylejs/ani-core'
 import {
     createManualClock,
     type ManualClock,
 } from '@freestylejs/ani-core/testing'
-import { rubberBand } from '@freestylejs/ani-gesture'
+import {
+    type PointerSample,
+    recordSample,
+    rubberBand,
+    sampleVelocity,
+} from '@freestylejs/ani-gesture'
 import { createElement as h, type ReactNode, StrictMode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
@@ -2324,3 +2329,280 @@ export const PointerTouchHides = () =>
             return `a real tap hides the pointer at once (opacity ${shown.toFixed(2)} → 0, before any frame) and the Dark tile is chosen`
         }
     )
+
+// A3: both engines use SYNTHETIC pointer events; desktop timing evidence,
+// not evidence of a physical display or trusted touch delivery.
+const nativeMaps = (clock: Clock): ReactNode =>
+    h(IosMapsSheet, { clock, defaultDetent: 'medium', engine: 'waapi' })
+
+async function nativeMapsFlick(s: Sheet, driver: Driver) {
+    const stage = s.sheet.parentElement!
+    near(
+        s.top(),
+        rect(stage).y + stage.clientHeight / 2,
+        0.5,
+        'initial medium detent'
+    )
+    near(s.sheet.offsetTop, 56, 0, 'native fixed large-detent layout base')
+    if (!s.sheet.hasAttribute('data-native-ready'))
+        throw new Error('missing native sheet ownership')
+    const at = centre(rect(q(s.sheet, '[data-sheet-grabber]')))
+    const samples: PointerSample[] = []
+    const moves: { y: number; top: number; effects: number }[] = []
+    const sample = (event: PointerEvent) => {
+        recordSample(samples, {
+            x: event.clientX,
+            y: event.clientY,
+            time: event.timeStamp,
+        })
+    }
+    const held = (event: PointerEvent) => {
+        moves.push({
+            y: event.clientY,
+            top: s.top(),
+            effects: s.sheet.getAnimations().length,
+        })
+    }
+    let from = 0
+    const lift = (event: PointerEvent) => {
+        sample(event)
+        from = new DOMMatrixReadOnly(s.sheet.style.transform).m42
+    }
+    window.addEventListener('pointerdown', sample, true)
+    window.addEventListener('pointermove', sample, true)
+    window.addEventListener('pointermove', held)
+    window.addEventListener('pointerup', lift, true)
+    try {
+        await driver.drag(
+            Array.from({ length: 7 }, (_, i) => ({
+                x: at.x,
+                y: at.y - 18 * i,
+            })),
+            FRAME_MS
+        )
+    } finally {
+        window.removeEventListener('pointerdown', sample, true)
+        window.removeEventListener('pointermove', sample, true)
+        window.removeEventListener('pointermove', held)
+        window.removeEventListener('pointerup', lift, true)
+    }
+    if (moves.length !== 6 || moves.some((m) => m.effects !== 0))
+        throw new Error('held moves must all be inline without native runs')
+    for (let i = 1; i < moves.length; i++)
+        near(
+            moves[i]!.top - moves[i - 1]!.top,
+            moves[i]!.y - moves[i - 1]!.y,
+            0.5,
+            'held 1:1 motion'
+        )
+    const velocity = sampleVelocity(samples).y
+    if (!(velocity < -200))
+        throw new Error(`expected an upward release seed, got ${velocity} px/s`)
+    const [animation] = s.sheet.getAnimations()
+    if (!animation || s.sheet.getAnimations().length !== 1)
+        throw new Error('expected one native sheet effect after lift')
+    const effect = animation.effect as KeyframeEffect
+    const duration = effect.getComputedTiming().duration
+    if (typeof duration !== 'number') throw new Error('missing numeric horizon')
+    const spring = physics.spring({ duration: 0.5, bounce: 0 })
+    const horizon = spring.settleTime(from, velocity, {
+        position: 0.05,
+        speed: 0.05,
+    })
+    near(duration, horizon * 1000, 1e-3, 'seeded physical horizon')
+    const valueAt = (seconds: number) =>
+        seconds >= horizon ? 0 : spring.at(Math.max(0, seconds), from, velocity)
+    const keys = effect.getKeyframes()
+    for (let i = 0; i < 4; i++) {
+        const key = keys[i]!
+        const time = (key.computedOffset * duration) / 1000
+        near(time, i / 120, 1e-6, 'native keyframe grid')
+        near(
+            new DOMMatrixReadOnly(String(key.transform)).m42,
+            valueAt(time),
+            1e-3,
+            'gesture-seeded native keyframe'
+        )
+    }
+    const style = getComputedStyle(s.sheet)
+    if (style.translate !== 'none' || style.scale !== 'none')
+        throw new Error('native search sheet must not carry a layout pose')
+    return { animation, velocity, valueAt }
+}
+
+async function nativeMapsLand(s: Sheet) {
+    const deadline = performance.now() + 3000
+    while (s.sheet.getAnimations().length > 0) {
+        if (performance.now() > deadline)
+            throw new Error('native sheet did not land')
+        await nextFrame()
+    }
+    await microtasks()
+    if (s.sheet.dataset.detent !== 'large')
+        throw new Error(`detent ${s.sheet.dataset.detent}`)
+    near(s.top(), rect(s.sheet.parentElement!).y + 56, 0.5, 'large detent')
+}
+
+export const MapsWaapiFlick = () =>
+    withBed('maps', nativeMaps, async (bed) => {
+        const s = await openMaps(bed)
+        const driver = syntheticTouch(s.sheet)
+        const initial = s.top()
+        let held = initial
+        const writes: MutationRecord[] = []
+        const observer = new MutationObserver((records) =>
+            writes.push(...records)
+        )
+        // Capture at window before the gesture's document-capture lift, so
+        // held writes are excluded and the whole release is observed.
+        const onLift = () => {
+            held = s.top()
+            observer.observe(s.sheet, {
+                attributes: true,
+                attributeFilter: ['style'],
+            })
+        }
+        window.addEventListener('pointerup', onLift, {
+            capture: true,
+            once: true,
+        })
+        try {
+            const { velocity } = await nativeMapsFlick(s, driver)
+            const shade = q<HTMLElement>(bed.scene, '.ani-ios-maps-shade')
+            const shadeAtLift = shade.style.opacity
+            if (!(initial - held > 50))
+                throw new Error('sheet did not follow the drag')
+            const animations = s.sheet.getAnimations()
+            if (animations.length !== 1)
+                throw new Error(
+                    `expected one native element animation, got ${animations.length}`
+                )
+            const first = s.top()
+            // The release is primed before the animation's pending play
+            // resolves. Wait for observable motion, not a particular RAF.
+            for (let i = 0; i < 10 && Math.abs(s.top() - first) <= 0.5; i++)
+                await nextFrame()
+            if (
+                !(Math.abs(s.top() - first) > 0.5) ||
+                s.sheet.getAnimations().length !== 1
+            )
+                throw new Error('native sheet did not move in flight')
+            if (writes.length !== 0)
+                throw new Error('style was written during native flight')
+            await nativeMapsLand(s)
+            writes.push(...observer.takeRecords())
+            // The only allowed inline write is the final exact landing.
+            // (`as number`: TS keeps the `=== 0` narrowing across push.)
+            if ((writes.length as number) !== 1)
+                throw new Error(
+                    `${writes.length} style writes after release; expected only the landing`
+                )
+            // The bed's manual RAF clock has not advanced since mounting.
+            // The shade is intentionally not part of the native run.
+            if (
+                shade.style.opacity !== shadeAtLift ||
+                shade.getAnimations().length !== 0
+            )
+                throw new Error('shade must stay on its independent RAF clock')
+            bed.mc.frames(120, FRAME_MS)
+            near(
+                Number(shade.style.opacity),
+                0.28,
+                1e-3,
+                'shade eventually settles on RAF'
+            )
+            return `${driver.label}: 1:1 inline hold, seeded at ${velocity.toFixed(1)} px/s (native keys and physical horizon checked), flick to large, one native animation, zero inline writes in flight and one landing write; shade settles on its separate RAF clock`
+        } finally {
+            window.removeEventListener('pointerup', onLift, true)
+            observer.disconnect()
+        }
+    })
+
+export const MapsWaapiCatch = async () => {
+    const evidence: string[] = []
+    for (const stall of [0, 30])
+        evidence.push(
+            await withBed('maps', nativeMaps, async (bed) => {
+                const s = await openMaps(bed)
+                const driver = syntheticTouch(s.sheet)
+                const { animation, valueAt } = await nativeMapsFlick(s, driver)
+                await animation.ready
+                for (let i = 0; i < 4; i++) await nextFrame()
+                const previous = s.top()
+                await nextFrame()
+                const before = s.top()
+                const oneFrame = Math.abs(before - previous)
+                if (s.sheet.getAnimations().length !== 1 || oneFrame < 0.5)
+                    throw new Error('the native landing was not in flight')
+                // The stalled catch must not hit the search input as the sheet
+                // moves under the old grabber coordinate. Use a point in its margin.
+                const at =
+                    stall === 0
+                        ? centre(rect(q(s.sheet, '[data-sheet-grabber]')))
+                        : { x: rect(s.sheet).x + 10, y: before + 70 }
+                const start = animation.startTime
+                if (typeof start !== 'number')
+                    throw new Error('unresolved native start')
+                const stageTop = rect(s.sheet.parentElement!).y + 56
+                const stalledAt = performance.now()
+                while (performance.now() - stalledAt < stall) {
+                    // No frame callback or input handler executes inside this block.
+                }
+                const timelineTime = document.timeline.currentTime
+                const beforePress = performance.now()
+                const pressed = step(driver, 'start', [{ id: 1, ...at }])
+                const afterPress = performance.now()
+                const caught = s.top()
+                const inline = new DOMMatrixReadOnly(s.sheet.style.transform)
+                    .m42
+                await pressed
+                const expected = valueAt((beforePress - start) / 1000)
+                const expectedAfter = valueAt((afterPress - start) / 1000)
+                near(
+                    inline,
+                    expected,
+                    Math.abs(expectedAfter - expected) + 0.01,
+                    'inline catch at scheduled wall-time state'
+                )
+                near(caught, stageTop + inline, 0.5, 'geometry of inline catch')
+                if (stall > 0) {
+                    if (
+                        typeof timelineTime !== 'number' ||
+                        beforePress - timelineTime < 20
+                    )
+                        throw new Error(
+                            'catch probe did not separate wall and sampled timeline'
+                        )
+                    const sampled = valueAt((timelineTime - start) / 1000)
+                    if (
+                        Math.abs(sampled - expected) <=
+                        Math.abs(expectedAfter - expected) + 0.5
+                    )
+                        throw new Error(
+                            'catch probe cannot discriminate sampled time from wall time'
+                        )
+                }
+                if (stall === 0)
+                    near(
+                        caught,
+                        before,
+                        oneFrame + 0.5,
+                        'catch within one observed frame'
+                    )
+                if (s.sheet.getAnimations().length !== 0)
+                    throw new Error('catch left a native animation active')
+                near(s.top(), caught, 0.5, 'held after catch')
+                await step(driver, 'move', [{ id: 1, x: at.x, y: at.y + 8 }])
+                const recognised = s.top()
+                await step(driver, 'move', [{ id: 1, x: at.x, y: at.y + 28 }])
+                near(s.top(), recognised + 20, 0.5, 'drag from catch')
+                await nextFrame()
+                near(s.top(), recognised + 20, 0.5, 'held pose stays still')
+                await step(driver, 'end', [])
+                return stall === 0
+                    ? `${driver.label}: moving sheet caught within ${Math.abs(caught - before).toFixed(2)} px (one observed frame ${oneFrame.toFixed(2)} px); continued 1:1`
+                    : `catch after ${stall} ms block: scheduled wall-time state (not a measured presented pixel); continued 1:1`
+            })
+        )
+    return evidence.join('; ')
+}

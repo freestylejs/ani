@@ -15,75 +15,7 @@ import {
     extractFences,
     publicDocFiles,
 } from './extractor'
-
-interface FakeEffect {
-    target: Element
-    keyframes: readonly unknown[]
-    options: KeyframeEffectOptions
-}
-
-class FakeKeyframeEffect {
-    public readonly target: Element
-    public readonly keyframes: readonly unknown[]
-    public readonly options: KeyframeEffectOptions
-
-    public constructor(
-        target: Element,
-        keyframes: readonly unknown[],
-        options: KeyframeEffectOptions
-    ) {
-        this.target = target
-        this.keyframes = keyframes
-        this.options = options
-    }
-}
-
-class FakeAnimation {
-    public readonly effect: FakeEffect
-    public readonly timeline: unknown
-    public currentTime: number | null = null
-    public playState: AnimationPlayState = 'idle'
-    public playbackRate = 1
-    private readonly _finished: Promise<void>
-    private _resolveFinished!: () => void
-    private _rejectFinished!: (reason: unknown) => void
-
-    public constructor(effect: FakeEffect, timeline: unknown) {
-        this.effect = effect
-        this.timeline = timeline
-        this._finished = new Promise<void>((resolve, reject) => {
-            this._resolveFinished = resolve
-            this._rejectFinished = reject
-        })
-        this._finished.catch(() => undefined)
-    }
-
-    public get finished(): Promise<void> {
-        return this._finished
-    }
-
-    public commitStyles(): void {
-        /* noop */
-    }
-
-    public play(): void {
-        this.playState = 'running'
-    }
-
-    public pause(): void {
-        this.playState = 'paused'
-    }
-
-    public cancel(): void {
-        this.playState = 'idle'
-        this._rejectFinished(new Error('animation canceled'))
-    }
-
-    public finish(): void {
-        this.playState = 'finished'
-        this._resolveFinished()
-    }
-}
+import { installWaapiDomFake } from './waapi_dom_fake'
 
 const MAX_OPT_OUTS = 5
 const TYPECHECK_TIMEOUT_MS = 60_000
@@ -124,6 +56,7 @@ describe('P3B: every docs code example is a test', () => {
 
     describe('run core examples', () => {
         let frameTime = INITIAL_FRAME_TIME
+        let native: ReturnType<typeof installWaapiDomFake>
         const pendingCallbacks = new Map<number, (timestamp: number) => void>()
         let nextCallbackId = 1
 
@@ -183,12 +116,8 @@ describe('P3B: every docs code example is a test', () => {
 
             window.matchMedia = mediaMock
 
+            native = installWaapiDomFake(window, () => frameTime)
             const globalAny = globalThis as unknown as Record<string, unknown>
-            globalAny.KeyframeEffect = FakeKeyframeEffect
-            globalAny.Animation = FakeAnimation
-            const winAny = window as unknown as Record<string, unknown>
-            winAny.KeyframeEffect = FakeKeyframeEffect
-            winAny.Animation = FakeAnimation
 
             document.body.innerHTML =
                 '<div class="card"></div><div class="card"></div><div class="hero"></div><div class="list"></div>'
@@ -208,6 +137,7 @@ describe('P3B: every docs code example is a test', () => {
 
         afterEach(() => {
             testing.resetDefaultClock()
+            native.restore()
             vi.restoreAllMocks()
         })
 
@@ -251,6 +181,7 @@ describe('P3B: every docs code example is a test', () => {
                     const cbs = [...pendingCallbacks.values()]
                     pendingCallbacks.clear()
                     for (const cb of cbs) cb(frameTime)
+                    native.tick()
                     await new Promise<void>((r) => {
                         queueMicrotask(() => {
                             r()
@@ -289,6 +220,75 @@ describe('P3B: every docs code example is a test', () => {
             testing.resetDefaultClock()
             expect(core.defaultClock.size).toBe(0)
         })
+    })
+})
+
+describe('docs WAAPI fake lifecycle', () => {
+    it('holds pending play, resolves its origin, joins, finishes, cancels and replays', async () => {
+        let now = 1000
+        const native = installWaapiDomFake(window, () => now)
+        try {
+            const clock = new Animation(
+                new KeyframeEffect(null, null, { duration: 100 }),
+                document.timeline
+            )
+            clock.pause()
+            expect(clock.currentTime).toBe(0)
+            clock.currentTime = 12
+            clock.play()
+            const ready = clock.ready
+            const finished = clock.finished
+            let readyResolved = false
+            void ready.then(() => {
+                readyResolved = true
+            })
+            await Promise.resolve()
+            expect(readyResolved).toBe(false)
+            expect(clock.startTime).toBeNull()
+            expect(clock.pending).toBe(true)
+            now += 20
+            expect(clock.currentTime).toBe(12)
+            native.tick()
+            expect(await ready).toBe(clock)
+            expect(readyResolved).toBe(true)
+            expect(clock.startTime).toBe(now - 12)
+            const joined = new Animation(
+                new KeyframeEffect(document.body, [], { duration: 100 }),
+                document.timeline
+            )
+            joined.pause()
+            joined.startTime = clock.startTime
+            now += 25
+            expect(joined.currentTime).toBe(37)
+            expect(clock.currentTime).toBe(37)
+            joined.pause()
+            now += 10
+            expect(joined.currentTime).toBe(37)
+            const cancelled = joined.finished
+            joined.play()
+            const pending = joined.ready
+            joined.cancel()
+            await expect(cancelled).rejects.toMatchObject({
+                name: 'AbortError',
+            })
+            await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+            expect(joined.currentTime).toBeNull()
+            expect(joined.startTime).toBeNull()
+            expect(joined.finished).not.toBe(cancelled)
+            now += 100
+            native.tick()
+            expect(await finished).toBe(clock)
+            expect(clock.currentTime).toBe(100)
+            expect(clock.playState).toBe('finished')
+            clock.play()
+            expect(clock.currentTime).toBe(0)
+            expect(clock.finished).not.toBe(finished)
+            clock.finish()
+            expect(await clock.finished).toBe(clock)
+            expect(clock.currentTime).toBe(100)
+        } finally {
+            native.restore()
+        }
     })
 })
 

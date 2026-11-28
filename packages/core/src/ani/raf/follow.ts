@@ -1,8 +1,18 @@
 import { prefersReducedMotion, type RunResult } from '~/ani/core'
+import {
+    equalFollowRecords,
+    type FollowSetOptions,
+    type FollowStatus,
+    type FollowTolerance,
+    mergeFollowRecord,
+    parseFollowInitial,
+    resolveFollowReducedMotion,
+    resolveFollowSpring,
+    resolveFollowTolerance,
+    validateFollowRecord,
+} from '~/ani/core/follow_input'
 import { devKey, devWarn } from '~/dev'
 import { type Channel, type ChannelMotion, channel } from '~/engine/channel'
-import { createAniError } from '~/error'
-import { numericError } from '~/error/numeric'
 import {
     type Animatable,
     type AnimationClockInterface,
@@ -10,19 +20,17 @@ import {
     isTimedClock,
     type TimedClock,
 } from '~/loop'
-import { type Spring, type SpringOptions, springOf } from '~/physics/spring'
+import type { Spring, SpringOptions } from '~/physics/spring'
 import { createStyleSheet, type Resolver } from '~/style/create_sheet'
 import { createStyleWriter, type StyleWriter } from '~/style/writer'
 
 declare const __ANI_DEV__: boolean
 
-/** When a follower counts as settled, in its keys' units (ARCHITECTURE C-6.1). */
-export interface FollowTolerance {
-    /** @default 1e-3 */
-    readonly position?: number
-    /** Units per second. @default 1e-3 */
-    readonly speed?: number
-}
+export type {
+    FollowSetOptions,
+    FollowStatus,
+    FollowTolerance,
+} from '~/ani/core/follow_input'
 
 export interface FollowOptions {
     /**
@@ -44,21 +52,11 @@ export interface FollowOptions {
     reducedMotion?: 'jump' | 'ignore' | undefined
 }
 
-export interface FollowSetOptions<G extends Record<string, number>> {
-    /**
-     * Velocity per key in units per second, replacing the carried velocity of
-     * the given keys (the other keys keep theirs).
-     */
-    velocity?: Partial<G>
-}
-
 export interface FollowFrame<G extends Record<string, number>> {
     /** Current value. Shared by every listener of one notification: read-only. */
     state: Readonly<G>
     status: FollowStatus
 }
-
-export type FollowStatus = 'IDLE' | 'PLAYING'
 
 export interface Follower<G extends Record<string, number>> {
     /** Frozen current value; the initial value before any motion. */
@@ -101,87 +99,6 @@ export interface Follower<G extends Record<string, number>> {
     dispose(): void
     /** `true` once `dispose()` ran. */
     readonly disposed: boolean
-}
-
-const DEFAULT_SPRING: SpringOptions = Object.freeze({
-    duration: 0.5,
-    bounce: 0,
-})
-const DEFAULT_TOLERANCE = 1e-3
-
-function describe(value: unknown): string {
-    return Array.isArray(value)
-        ? 'array'
-        : value === null
-          ? 'null'
-          : typeof value
-}
-
-function resolveFollowReducedMotion(policy: unknown): 'jump' | 'ignore' {
-    if (policy === undefined || policy === 'jump') return 'jump'
-    if (policy === 'ignore') return 'ignore'
-    if (
-        typeof policy === 'object' &&
-        policy !== null &&
-        'maxDuration' in policy
-    ) {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_OPTIONS',
-            __ANI_DEV__
-                ? `[follow] \`reducedMotion\` must be 'jump' or 'ignore'; a spring has no duration, received ${JSON.stringify(policy)}.`
-                : ''
-        )
-    }
-    throw createAniError(
-        TypeError,
-        'ANI_INVALID_OPTIONS',
-        __ANI_DEV__
-            ? `[follow] \`reducedMotion\` must be 'jump' or 'ignore', received ${String(policy)}.`
-            : ''
-    )
-}
-
-function resolveSpring(source: unknown): Spring {
-    return springOf(source as SpringOptions | Spring, 'follow')
-}
-
-function resolveTolerance(source: unknown): {
-    position: number
-    speed: number
-} {
-    if (source === undefined)
-        return { position: DEFAULT_TOLERANCE, speed: DEFAULT_TOLERANCE }
-    if (typeof source !== 'object' || source === null) {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_OPTIONS',
-            __ANI_DEV__
-                ? `[follow] \`tolerance\` must be { position?, speed? }, received ${describe(source)}.`
-                : ''
-        )
-    }
-    const { position = DEFAULT_TOLERANCE, speed = DEFAULT_TOLERANCE } =
-        source as FollowTolerance
-    for (const [name, value] of [
-        ['position', position],
-        ['speed', speed],
-    ] as const) {
-        if (
-            typeof value !== 'number' ||
-            !Number.isFinite(value) ||
-            value <= 0
-        ) {
-            throw numericError(
-                'ANI_INVALID_OPTIONS',
-                __ANI_DEV__
-                    ? `[follow] \`tolerance.${name}\` must be a finite number > 0, received ${String(value)}.`
-                    : '',
-                value
-            )
-        }
-    }
-    return { position, speed }
 }
 
 /**
@@ -245,57 +162,24 @@ class FollowerImpl<G extends Record<string, number>>
     private _valueAt: number | null
 
     constructor(initial: G, options: FollowOptions) {
-        if (
-            typeof initial !== 'object' ||
-            initial === null ||
-            Array.isArray(initial)
-        ) {
-            throw createAniError(
-                TypeError,
-                'ANI_INVALID_OPTIONS',
-                __ANI_DEV__
-                    ? `[follow] \`initial\` must be a record of numbers, received ${describe(initial)}.`
-                    : ''
-            )
-        }
-        const keys = Object.keys(initial)
-        const start: Record<string, number> = {}
-        const zeros: Record<string, number> = {}
-        for (const key of keys) {
-            if (key === '__proto__') {
-                throw createAniError(
-                    TypeError,
-                    'ANI_INVALID_OPTIONS',
-                    __ANI_DEV__
-                        ? '[follow] `__proto__` can not be used as a property name.'
-                        : ''
-                )
-            }
-            const value = (initial as Record<string, unknown>)[key]
-            if (typeof value !== 'number' || !Number.isFinite(value)) {
-                throw numericError(
-                    'ANI_INVALID_OPTIONS',
-                    __ANI_DEV__
-                        ? `[follow] \`initial\` "${key}" must be a finite number, received ${String(value)}.`
-                        : '',
-                    value
-                )
-            }
-            start[key] = value
-            zeros[key] = 0
-        }
-        const spring = resolveSpring(options.spring ?? DEFAULT_SPRING)
-        const tolerance = resolveTolerance(options.tolerance)
-        this._reducedMotion = resolveFollowReducedMotion(options.reducedMotion)
+        const parsed = parseFollowInitial<G>(initial, 'follow')
+        const spring = resolveFollowSpring(options.spring, 'follow')
+        const tolerance = resolveFollowTolerance(options.tolerance, 'follow')
+        this._reducedMotion = resolveFollowReducedMotion(
+            options.reducedMotion,
+            'follow'
+        )
         this._clock = options.clock ?? defaultClock
         this._timed = isTimedClock(this._clock) ? this._clock : null
         this._valueAt = this._timed ? this._timed.now() : null
-        this._keys = keys
+        this._keys = parsed.keys
         this._motion = { kind: 'spring', spring }
-        this._channels = keys.map((key) => channel(start[key]!, tolerance))
-        this._value = Object.freeze(start) as Readonly<G>
+        this._channels = parsed.keys.map((key) =>
+            channel(parsed.value[key]!, tolerance)
+        )
+        this._value = parsed.value
         this._target = this._value
-        this._zeros = Object.freeze(zeros) as Readonly<G>
+        this._zeros = parsed.zeros
     }
 
     get value(): Readonly<G> {
@@ -578,18 +462,26 @@ class FollowerImpl<G extends Record<string, number>>
         partial: unknown,
         method: string
     ): Readonly<G> {
-        const changes = this._validate(partial, method, 'value')
-        const merged: Record<string, number> = {}
-        for (const key of this._keys) {
-            merged[key] = key in changes ? changes[key]! : base[key]!
-        }
-        return Object.freeze(merged) as Readonly<G>
+        return mergeFollowRecord(
+            base,
+            partial,
+            this._keys,
+            method,
+            'value',
+            'follow'
+        )
     }
 
     /** Velocity of a `set` with `velocity` laid over the carried one, or `null`. */
     private _overrideVelocity(velocity: unknown): Readonly<G> | null {
         if (velocity === undefined) return null
-        const changes = this._validate(velocity, 'set', 'velocity')
+        const changes = validateFollowRecord(
+            velocity,
+            this._keys,
+            'set',
+            'velocity',
+            'follow'
+        )
         const carried = this.velocity
         const merged: Record<string, number> = {}
         for (const key of this._keys) {
@@ -598,55 +490,7 @@ class FollowerImpl<G extends Record<string, number>>
         return Object.freeze(merged) as Readonly<G>
     }
 
-    private _validate(
-        input: unknown,
-        method: string,
-        what: string
-    ): Record<string, number> {
-        if (
-            typeof input !== 'object' ||
-            input === null ||
-            Array.isArray(input)
-        ) {
-            throw createAniError(
-                TypeError,
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? `[follow] \`${method}()\` ${what} must be a record of numbers, received ${describe(input)}.`
-                    : ''
-            )
-        }
-        const changes = Object.create(null) as Record<string, number>
-        const record = input as Record<string, unknown>
-        for (const key of Object.keys(record)) {
-            if (!this._keys.includes(key)) {
-                throw createAniError(
-                    TypeError,
-                    'ANI_INVALID_CONFIG',
-                    __ANI_DEV__
-                        ? `[follow] \`${method}()\` received unknown key "${key}"; keys are fixed by \`initial\` (${this._keys.join(', ')}).`
-                        : ''
-                )
-            }
-            const entry = record[key]
-            if (typeof entry !== 'number' || !Number.isFinite(entry)) {
-                throw numericError(
-                    'ANI_INVALID_CONFIG',
-                    __ANI_DEV__
-                        ? `[follow] \`${method}()\` ${what} "${key}" must be a finite number, received ${String(entry)}.`
-                        : '',
-                    entry
-                )
-            }
-            changes[key] = entry
-        }
-        return changes
-    }
-
     private _equal(a: Readonly<G>, b: Readonly<G>): boolean {
-        for (const key of this._keys) {
-            if (a[key] !== b[key]) return false
-        }
-        return true
+        return equalFollowRecords(a, b, this._keys)
     }
 }

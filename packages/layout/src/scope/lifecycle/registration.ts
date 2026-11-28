@@ -66,7 +66,7 @@ export class Registration {
         ])
         this.#ports.participants.assertDocument(element)
         if (this.#ports.config.waapi) {
-            validateWaapiOptions(layoutOptions, this.#ports.config.groupMotion)
+            validateWaapiOptions(layoutOptions)
             this.#validateWaapiNesting(element)
         }
         if (this.#ports.participants.closed) return noop
@@ -94,7 +94,7 @@ export class Registration {
         ])
         this.#ports.participants.assertDocument(element)
         if (this.#ports.config.waapi) {
-            validateWaapiOptions(layoutOptions, this.#ports.config.groupMotion)
+            validateWaapiOptions(layoutOptions)
             this.#validateWaapiNesting(element)
         }
         const p = this.#ports.participants.get(element)

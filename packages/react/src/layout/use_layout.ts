@@ -27,7 +27,7 @@ function resolve(
     context: LayoutContextValue | null
 ): LayoutOptions {
     validateMotion(options.motion)
-    validateMotionLayers([context?.motion, options.motion], context?.engine)
+    validateMotionLayers([context?.motion, options.motion])
     const motion = mergeMotion(context?.motion, options.motion)
     const layoutId =
         options.layoutId !== undefined && context?.namespace !== undefined

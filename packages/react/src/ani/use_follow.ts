@@ -19,7 +19,9 @@ import { useOwned } from './owned'
  * Spring follower hook: the element chases `follower.set(target)` without
  * rendering per frame.
  *
- * `initial` and `options` are read on the first render only. The hook owns
+ * `initial` and the follower's options are read on the first render only;
+ * the `resolver` is read when an element attaches and is fixed for that
+ * binding. The hook owns
  * the follower and disposes it on unmount; `follower` is stable.
  *
  * @param initial - Initial value; its keys are fixed for the follower's life.

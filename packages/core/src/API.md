@@ -6,7 +6,7 @@ The core principle is the separation of an animation's **structure** from its **
 
 Timelines and state machines are **owned by whoever creates them**: call `dispose()` when the owner goes away. Per-frame cost depends on the number of animated properties, not on the number of segments. See the docs guides on large-scale usage, testing and SSR.
 
-**Imports.** The recommended import is the namespace, `import * as a from '@freestylejs/ani-core'`: every builder and engine is reachable as `a.<name>` (`a.ani`, `a.sequence`, `a.rafTimeline`, `a.waapiTimeline`, `a.timing`, `a.createClock`, ...). The same names are also named exports of the root entry: the node builders `ani`, `delay`, `loop`, `parallel`, `sequence`, `stagger` (with their public types), `waapiTimeline` and `timing`. Engines and nodes are used through their interfaces (`RafTimeline`, `WaapiTimeline`, `RafGroup`, `Follower`, `StateController`, `Clock`) and node types; the classes behind them are not exported.
+**Imports.** The recommended import is the namespace, `import * as a from '@freestylejs/ani-core'`: every builder and engine is reachable as `a.<name>` (`a.ani`, `a.sequence`, `a.rafTimeline`, `a.waapiTimeline`, `a.waapiFollow`, `a.timing`, `a.createClock`, ...). The same names are also named exports of the root entry: the node builders `ani`, `delay`, `loop`, `parallel`, `sequence`, `stagger` (with their public types), `waapiTimeline` and `timing`. Engines and nodes are used through their interfaces (`RafTimeline`, `WaapiTimeline`, `RafGroup`, `Follower`, `WaapiFollower`, `StateController`, `Clock`) and node types; the classes behind them are not exported.
 
 **Options objects.** Node modifiers take one options object: `sequence(children, { timing, id })`, `parallel(children, { timing, id })`, `loop(child, count, { timing, id })`, `stagger(children, { offset, timing, id })`, `delay(seconds, { id })` and `ani({ ..., id })`. A positional argument (or any extra argument) throws a `TypeError` that names the options form, as does a clock in place of the options of `rafTimeline(node, { clock })`.
 
@@ -301,6 +301,76 @@ window.addEventListener('keydown', () => void scroll.set({ y: scroll.target.y + 
 | `onUpdate(listener)` | Returns an unsubscribe function. |
 | `dispose()` | Stop for good. |
 | `value`, `velocity`, `target`, `status` | Frozen current value, units/s (zeros when idle), where it is heading, `'IDLE' \| 'PLAYING'`. |
+| `disposed` | `true` once `dispose()` ran. |
+
+---
+
+## `waapiFollow`
+
+> **The native counterpart of `follow`: held motion is written inline, every release plays on the browser's animation engine.**
+
+Each `set` becomes a run: one closed-form spring channel per key, one native animation per bound element sampled from it every 1/120 s, and a targetless run clock that maps wall time to the run's time (core ARCHITECTURE §11). On properties the browser runs on its compositor, the release can keep moving while the main thread is busy; whether a given host does is measured, not promised. It is an explicit choice: there is no fallback to the frame clock.
+
+### Example
+
+```typescript title="Native follower drag"
+import * as a from '@freestylejs/ani-core'
+import { Pan } from '@freestylejs/ani-gesture'
+
+const sheet = a.waapiFollow({ translateY: 0 }, { spring: { duration: 0.45, bounce: 0.1 } })
+sheet.bind(element) // transform: translateY(...)
+
+let start = 0
+const pan = new Pan({
+    axis: 'y',
+    onPress() {
+        // caught: hold the sheet where its release is scheduled to be now (inline; the run ends)
+        sheet.jump({ translateY: sheet.value.translateY })
+    },
+    onBegin: () => (start = sheet.value.translateY),
+    onChange: (event) => sheet.jump({ translateY: start + event.travel.y }), // held: inline, 1:1
+    onEnd(event) {
+        // released: the browser plays the spring, carrying the finger's velocity (px/s)
+        const to = sheet.value.translateY > 200 ? 400 : 0
+        void sheet.set({ translateY: to }, { velocity: { translateY: event.velocity.y } })
+    },
+    onFail: (reason) => {
+        if (reason !== 'unmount') void sheet.set({ translateY: sheet.value.translateY > 200 ? 400 : 0 })
+    }, // pressed, never dragged
+    onCancel: (_event, reason) => {
+        if (reason !== 'unmount') void sheet.set({ translateY: sheet.value.translateY > 200 ? 400 : 0 })
+    },
+})
+pan.attach(element)
+
+// Call when the sheet is removed. Detaching must not launch a new release.
+function disposeSheet() {
+    pan.attach(null)
+    sheet.dispose()
+}
+```
+
+### Usage & Concepts
+
+-   Keys, validation and options are `follow`'s (`spring`, `tolerance`, `reducedMotion`); there is no `clock`, no `onUpdate` and no delay. Construction touches no DOM and no Web Animations API, so it is safe in a server render; the first `bind` or `set` throws a `TypeError` (code `ANI_INVALID_OPTIONS`) without `KeyframeEffect`, `Animation`, `document.timeline` or `requestAnimationFrame`.
+-   `bind(element, [{ resolver }])` binds an element once (binding it again before its unbind throws) and fixes its footprint: the declarations its value resolves to, `transform` and/or `opacity` only (anything else throws `ANI_INVALID_OPTIONS`). A resolver must be pure and return the same declarations for every value. The current value is written at once. A binding added during a run joins it at the run's start time.
+-   `jump(partial)` merges into the current value and writes it inline in the calling task; a running release ends (`'interrupted'`). Use it for the held phase.
+-   `set(partial, [{ velocity }])` merges into the target and starts a fresh run from the current state (value and velocity; `velocity` replaces it per key). The promise resolves `'ended'` when the run lands (the target is written inline and no animation is left), `'interrupted'` or `'disposed'`. A run's horizon is its spring's exact settle time; above 10 s it throws a `RangeError` (code `ANI_INVALID_CONFIG`).
+-   `value` and `velocity` are the state the native timeline is scheduled to show now, read from Ani's own springs at the run's time (the browser's start time, or its hold while the start is pending), never from computed style. `status` is `PLAYING` from a `set` until its run lands.
+-   Calling `set` at input rate is outside the contract: each `set` prepares a run. Spring-smoothed tracking under a finger stays on `follow`.
+-   Reduced motion is read from `defaultClock.reducedMotion` at each `set`: under `'jump'` (default) the target is written at once and the promise resolves `'ended'`.
+-   Unbind and `dispose()` write the current state inline and stop the element's animation. Later `set` resolves `'disposed'`; `jump` and `bind` do nothing.
+
+### API Reference
+
+| Member | Description |
+| :--- | :--- |
+| `waapiFollow(initial, [{ spring, tolerance, reducedMotion }])` | Defaults as `follow`'s. |
+| `set(target, [{ velocity }])` | Returns `Promise<RunResult>`. |
+| `jump(value)` | Writes inline at once and ends any run. |
+| `bind(element, [{ resolver }])` | `HTMLElement` or `SVGElement`. Returns an unbind function. |
+| `dispose()` | Stop for good. |
+| `value`, `velocity`, `target`, `status` | Frozen scheduled state, units/s (zeros when idle), where it is heading, `'IDLE' \| 'PLAYING'`. |
 | `disposed` | `true` once `dispose()` ran. |
 
 ---
@@ -1026,7 +1096,7 @@ The standard CSS easing curves as `bezier` presets.
 
 The physical spring of [`physics`](#physics) as a timing (core ARCHITECTURE C-7.1). `spring` is `{ duration, bounce? }` (perceptual duration in seconds, bounce in (−1, 1), default 0) or a `physics.spring(...)`.
 
--   **Real time, closed form.** The segment moves on `physics.spring` from its start: the value at a time is exact, independent of the frame rate, and the same after any `seek`. The WAAPI compiler samples the same evaluation every 1/60 s and at every plan instant (each keyframe equals the RAF value at its time to 1e-9) and the browser interpolates linearly between samples.
+-   **Real time, closed form.** The segment moves on `physics.spring` from its start: the value at a time is exact, independent of the frame rate, and the same after any `seek`. The WAAPI compiler samples the same evaluation every 1/120 s and at every plan instant (each keyframe equals the RAF value at its time to 1e-9) and the browser interpolates linearly between samples.
 -   **Velocity.** In the RAF engine, playing over a running spring keeps its velocity and `play({ velocity })` seeds it. A WAAPI run starts from rest: it keeps the position only across an interruption.
 -   **Ends at the first of two times and lands on `to` there.** The exact settle time `spring.settleTime(from − to, v₀, tolerance)` (the displacement within `tolerance.position` and the speed within `tolerance.speed`, `1e-3` each by default, in the values' units): the landing is a step of at most the tolerance. Or the segment `duration`, a hard cap: the landing is a jump of whatever the spring had left, in both engines. Choose a `duration` at or above the settle time for a landing within the tolerance. The segment's `duration` is a cap, not a stretch; a timeline made only of springs may end before its nominal duration.
 -   **State lives in the timeline** (per segment and property), so one instance can be shared.

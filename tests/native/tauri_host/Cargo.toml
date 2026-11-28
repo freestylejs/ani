@@ -1,0 +1,19 @@
+[package]
+name = "ani-track-b-host"
+version = "0.1.0"
+edition = "2021"
+description = "Track B host: a minimal Tauri window (system WKWebView on macOS) that loads the Ani measurement scenes"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSWindow", "NSResponder"] }
+
+[profile.release]
+opt-level = 3

@@ -393,16 +393,9 @@ describe('motion: the discriminated union (§5.1, L-SPRING-3)', () => {
             )
         ).toBeNull()
         expect(code(() => validateMotionLayers([{ duration: 0 }]))).toBeNull()
+        // engine-independent: a spring is valid for either engine (§10)
         expect(
-            code(() => validateMotionLayers([{ type: 'spring' }], 'waapi'))
-        ).toBe('ANI_INVALID_OPTIONS')
-        expect(
-            code(() =>
-                validateMotionLayers(
-                    [{ type: 'spring' }, { timing: timing.linear() }],
-                    'waapi'
-                )
-            )
+            code(() => validateMotionLayers([{ type: 'spring' }]))
         ).toBeNull()
     })
 

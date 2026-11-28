@@ -5,7 +5,14 @@ import * as feature from '../../feature'
 import * as waapi from '../../realize/waapi'
 import { realize } from '../../scope/flush/apply/native'
 import type { FrameNode, Participant } from '../../scope/model'
-import { INSTANT_LAW, type SolveNode, type Track } from '../../solve'
+import {
+    createTrack,
+    INSTANT_LAW,
+    type SolveNode,
+    type Track,
+} from '../../solve'
+import { springOracle } from '../oracle'
+import { waapiSpringSettle } from '../waapi_spring_oracle'
 import {
     box,
     drive,
@@ -258,6 +265,64 @@ describe('realize (A14)', () => {
         ])
         expect(f.now).toHaveBeenCalledTimes(2)
         expect(f.play).toHaveBeenCalledTimes(2)
+    })
+
+    it.each([
+        -0.3, 0, 0.3,
+    ])('passes physical spring progress and settle duration to native play (bounce %s)', (bounce) => {
+        const f = fixture()
+        const p = f.add(29)
+        const d = p.drive!
+        const duration = 0.5
+        const delay = 0.125
+        const planned = createTrack(
+            box(0, 40),
+            box(300, 0),
+            null,
+            0.5,
+            0.5,
+            'position',
+            { kind: 'spring', duration, delay, bounce, maxDuration: null },
+            null
+        )
+        if (typeof planned === 'string' || planned.law.kind !== 'spring')
+            throw new Error('expected a spring track')
+        d.track = planned
+        d.elapsed = 0
+        f.run()
+        const native = f.play.mock.calls[0]![1]
+        expect(native.duration).toBe(planned.law.settle)
+        expect(native.duration).toBeCloseTo(
+            waapiSpringSettle(duration, bounce, -300),
+            8
+        )
+        expect(native.duration).not.toBe(duration)
+        expect(native.delay).toBe(delay)
+        expect(native.curve.slope0).toBe(0)
+        for (let i = 0; i < 1024; i++) {
+            const tau = i / 1024
+            const oracle = springOracle(
+                duration,
+                bounce,
+                1,
+                0,
+                tau * native.duration
+            )
+            expect(native.curve.value(tau)).toBeCloseTo(1 - oracle.d, 12)
+            expect(native.curve.slope(tau)).toBeCloseTo(
+                -native.duration * oracle.v,
+                12
+            )
+        }
+        expect(native.curve.value(1)).toBe(1)
+        expect(native.curve.slope(1)).toBe(0)
+        expect(native.curve.value(1.01)).toBe(1)
+        expect(native.curve.slope(1.01)).toBe(0)
+        expect(f.running.get(p)?.track).toBe(planned)
+        f.callbacks[0]!()
+        expect(d.elapsed).toBe(delay + planned.law.settle)
+        expect(p.drive).toBeNull()
+        expect(f.stats.tracks).toBe(0)
     })
 
     it('stops then settles ended tracks, commits and prunes once after the loop, counts after pruning', () => {

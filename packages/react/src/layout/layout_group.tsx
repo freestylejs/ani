@@ -76,10 +76,9 @@ interface Owned {
  */
 export function LayoutGroup(props: LayoutGroupProps): ReactNode {
     const parent = useContext(LayoutContext)
-    const engine = parent ? parent.engine : props.engine
     const presenceClock = parent ? parent.presenceClock : props.clock
     validateMotion(props.motion)
-    validateMotionLayers([parent?.motion, props.motion], engine)
+    validateMotionLayers([parent?.motion, props.motion])
     const onSnap = useRef(props.onSnap)
     onSnap.current = props.onSnap
     const owned = useRef<Owned | null>(null)
@@ -165,12 +164,11 @@ export function LayoutGroup(props: LayoutGroupProps): ReactNode {
               : `${parent.namespace}/${props.id}`
     const motion = mergeMotion(parent?.motion, props.motion)
     const value = useMemo<LayoutContextValue>(
-        () => ({ scope, namespace, motion, engine, presenceClock }),
+        () => ({ scope, namespace, motion, presenceClock }),
         // `motion` by value: an inline object is new every render
         [
             scope,
             namespace,
-            engine,
             presenceClock,
             motion?.type,
             motion?.duration,

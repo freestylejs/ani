@@ -17,10 +17,6 @@
     },
     {
         "package": "layout",
-        "fragment": "the 'waapi' engine realizes timing curves only; a spring motion needs the 'raf' engine."
-    },
-    {
-        "package": "layout",
         "fragment": "the 'waapi' engine cannot take a drive hold; use engine: 'raf'."
     },
     {

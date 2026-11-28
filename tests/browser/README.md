@@ -109,6 +109,14 @@ prints `PASS` with a note to remove the entry.
    what catches hydration warnings and ANI development warnings).
 5. Takes the measurements only Node can take through CDP and hands them to the
    page (`window.aniHeapUsed()`, `window.aniLayoutCount()`).
+6. Closes the context. In WebKit on macOS it first waits until 1.5 s after the
+   page's last real wheel (`aniWheel`): a real wheel shows the overflow area's
+   native overlay scrollbar, and if the page closes before AppKit's hide timer
+   fires (measured between 600 and 700 ms), the timer dereferences the destroyed
+   scrolling-tree node and kills the whole browser (SIGSEGV in
+   `ScrollingTreeScrollingNode::scrollbarVisibilityDidChange`, a WebKit defect),
+   failing every later case with "browser has been closed". Only real wheels arm
+   the timer; other cases close at once (`overlay_scrollers.ts`).
 
 **Page side** (`cases/*.ts`): each exported function is one case. It runs in the
 page, uses the real clock, and throws to fail. A string it returns is printed
@@ -212,6 +220,7 @@ Two overlapping fingers (CP4-D06; the bed's policy: the first finger owns the pr
 | File | Purpose |
 | :--- | :--- |
 | `run.ts` | CLI, pages, CDP, reporting |
+| `overlay_scrollers.ts` | WebKit teardown rule: no page closes inside a real wheel's overlay-scrollbar hide window |
 | `bundle.ts` | esbuild configuration (browser and Node) |
 | `ssr.ts`, `ssr/*.ts` | Server-side rendering of the B1 component in Node (B7) |
 | `cases/assert.ts` | In-page helpers |

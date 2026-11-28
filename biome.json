@@ -15,7 +15,9 @@
             "!bench/layout/results/**",
             "!bench/qualification/results/**",
             "!bench/layout/iteration-*/**",
-            "!bench/perf/results/**"
+            "!bench/perf/results/**",
+            "!tests/native/tauri_host/target/**",
+            "!tests/native/tauri_host/gen/**"
         ]
     }
 }
