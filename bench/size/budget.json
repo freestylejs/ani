@@ -43,14 +43,14 @@
     },
     "everything": {
         "measured": {
-            "gzip": 84731,
-            "brotli": 73663
+            "gzip": 87726,
+            "brotli": 76118
         },
         "budget": {
-            "gzip": 87273,
-            "brotli": 75873
+            "gzip": 90358,
+            "brotli": 78402
         },
-        "approvedBy": ".changeset/scope-refactor-size.md"
+        "approvedBy": ".changeset/bug-hunt-size.md"
     },
     "gesture-pan": {
         "measured": {
@@ -65,14 +65,14 @@
     },
     "gesture": {
         "measured": {
-            "gzip": 10791,
-            "brotli": 9739
+            "gzip": 11216,
+            "brotli": 10099
         },
         "budget": {
-            "gzip": 11115,
-            "brotli": 10032
+            "gzip": 11553,
+            "brotli": 10402
         },
-        "approvedBy": ".changeset/gesture-package.md"
+        "approvedBy": ".changeset/bug-hunt-size.md"
     },
     "gesture-scroll": {
         "measured": {
@@ -87,13 +87,13 @@
     },
     "react-gesture": {
         "measured": {
-            "gzip": 10360,
-            "brotli": 9334
+            "gzip": 10696,
+            "brotli": 9625
         },
         "budget": {
-            "gzip": 10671,
-            "brotli": 9615
+            "gzip": 11017,
+            "brotli": 9914
         },
-        "approvedBy": ".changeset/gesture-package.md"
+        "approvedBy": ".changeset/bug-hunt-size.md"
     }
 }
