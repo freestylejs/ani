@@ -161,13 +161,13 @@ export class Departures {
                 })
         }
         const d = self.drive
-        if (d) {
+        if (d || self.hold) {
             // unmount cancels its track (§9): the run reports
             // 'disposed' if nothing else of it is left
             this.#writeLifecycle(() => {
                 this.#ports.writes.discardFor(element)
-                this.#ports.settling.settle(self, true)
-                this.#ports.frame.release(self)
+                this.#ports.settling.invalidateHold(self)
+                if (d) this.#ports.settling.settle(self, true)
                 this.#ports.writes.commit()
                 this.#ports.frame.rebuild()
                 this.#ports.stats.tracks = this.#ports.frame.tracks

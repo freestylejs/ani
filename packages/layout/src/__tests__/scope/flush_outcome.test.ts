@@ -253,6 +253,11 @@ function fixture(actions: readonly Action[], parents = actions.map(() => -1)) {
         runs: ledger,
         settling: {
             invalidateHold: vi.fn((p: Participant) => {
+                const hold = p.hold
+                if (hold) {
+                    hold.state = 'invalidated'
+                    hold.outcome.settle('invalidated')
+                }
                 log.push(`invalidate:${p.order}`)
                 p.hold = null
             }),

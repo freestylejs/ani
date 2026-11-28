@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DriveOutcome } from '../../drive_outcome'
+import { FrameList } from '../../scope/execution/frame_list'
 import { markInvalidated, Settling } from '../../scope/execution/settling'
 import type {
     Drive,
@@ -53,7 +54,7 @@ function run(...nodes: Participant[]): Run {
     return value
 }
 
-function fixture() {
+function fixture(frame = { release: vi.fn() }) {
     const events: string[] = []
     const writes = {
         rememberResting: vi.fn(() => {
@@ -79,11 +80,37 @@ function fixture() {
             events.push('stop')
         }),
     }
-    const settling = new Settling(writes, runs, native)
-    return { settling, events, writes, runs, native }
+    const settling = new Settling(writes, runs, native, frame)
+    return { settling, events, writes, runs, native, frame }
 }
 
 describe('scope/settling', () => {
+    it('releases the strong frame index before clearing the hold and releases its riders', () => {
+        const p = participant()
+        const rider = participant()
+        const h = hold(p, [rider])
+        const frame = new FrameList({ syncElapsed: vi.fn() }, { waapi: false })
+        frame.hold(p)
+        const framePort = {
+            release: vi.fn((owner: Participant) => {
+                expect(owner.hold).toBe(h)
+                frame.release(owner)
+            }),
+        }
+        const f = fixture(framePort)
+
+        expect(frame.holding.has(p)).toBe(true)
+        f.settling.invalidateHold(p)
+
+        expect(framePort.release).toHaveBeenCalledExactlyOnceWith(p)
+        expect(frame.holding.has(p)).toBe(false)
+        expect(p.hold).toBeNull()
+        expect(h.releaseTrack).toBeNull()
+        expect(h.rides.size).toBe(0)
+        expect(rider.ride).toBeNull()
+        expect(rider.drive).toBeNull()
+    })
+
     it('invalidates the hold and detaches its rider before settling both drives in restore order', async () => {
         const f = fixture()
         const p = participant()

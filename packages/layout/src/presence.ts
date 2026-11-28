@@ -154,10 +154,11 @@ export function createPresence<G extends GroupableRecord>(
             return run.then((result) => {
                 if (
                     !disposed &&
-                    phase !== 'exiting' &&
+                    phase === 'entering' &&
                     generation === enterGeneration
                 ) {
-                    phase = 'present'
+                    // a machine the watchdog disposed ran no enter (§9.6)
+                    phase = result === 'disposed' ? 'exited' : 'present'
                 }
                 return result
             })

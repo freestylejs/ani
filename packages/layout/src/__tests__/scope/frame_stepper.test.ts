@@ -184,6 +184,11 @@ function fixture(initial: FrameNode[] = []) {
         }),
         invalidateHold: vi.fn((p: Participant) => {
             events.push('invalidate')
+            if (p.hold) {
+                p.hold.state = 'invalidated'
+                p.hold.outcome.settle('invalidated')
+            }
+            frame.release(p)
             p.hold = null
         }),
     }
@@ -390,8 +395,8 @@ describe('scope/frame_stepper', () => {
             'warn',
             'diagnose',
             'invalidate',
-            'settle',
             'release hold',
+            'settle',
         ])
         expect(f.warn).toHaveBeenCalledExactlyOnceWith(
             'ANI_DEV_DRIVE_HOLD_UNSUPPORTED',

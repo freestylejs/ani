@@ -3,6 +3,7 @@ import {
     type Len,
     type Measured,
     measure,
+    normalizeUsedRadii,
     readComputedStyle,
     readTransform,
     resolveLen,
@@ -115,8 +116,12 @@ export function resolveGeometry(
           : compose(parentRest, inner)
     let radius: number[] | null = null
     if (m.radius) {
-        radius = m.radius.map((len: Len, i) =>
-            resolveLen(len, i % 2 === 0 ? css.w : css.h)
+        radius = normalizeUsedRadii(
+            m.radius.map((len: Len, i) =>
+                resolveLen(len, i % 2 === 0 ? css.w : css.h)
+            ),
+            css.w,
+            css.h
         )
     }
     return {

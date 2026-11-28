@@ -220,7 +220,8 @@ it('removal settles the actual moving participant synchronously', async () => {
     expect(release).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ element: a, removed: true })
     )
-    expect(release.mock.invocationCallOrder[0]).toBeGreaterThan(
+    // Hold invalidation releases the strong frame index before drive settlement.
+    expect(release.mock.invocationCallOrder[0]).toBeLessThan(
         settle.mock.invocationCallOrder[0]!
     )
     expect(rebuild).toHaveBeenCalledTimes(1)

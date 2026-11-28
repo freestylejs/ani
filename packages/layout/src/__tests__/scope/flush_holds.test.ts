@@ -2,8 +2,12 @@
 
 import { timing } from '@freestylejs/ani-core'
 import { describe, expect, it, vi } from 'vitest'
+import { createManualClock } from '../../../../core/src/testing/index'
 import type { Box } from '../../geometry'
 import { type Motion, resolveMotion } from '../../motion'
+import { FrameList } from '../../scope/execution/frame_list'
+import { FrameStepper } from '../../scope/execution/frame_stepper'
+import { Settling } from '../../scope/execution/settling'
 import { refreshHolds } from '../../scope/flush/apply/holds'
 import type { FlushDecision } from '../../scope/flush/pass'
 import type { DriveHold, Geometry, Participant } from '../../scope/model'
@@ -14,9 +18,11 @@ import {
     trackOrigin,
     trackSize,
 } from '../../solve'
+import { createRectModel } from '../rect_model'
 import {
     box,
     capture,
+    frameNode,
     geometry,
     heldParticipant,
     participant,
@@ -703,7 +709,7 @@ describe('refreshHolds (A7)', () => {
         expect(f.config.motionOf).not.toHaveBeenCalled()
     })
 
-    it('keeps a refused landing track and drive unchanged, with the previous outcome interrupted', async () => {
+    it('snaps a refused landing through the real stepper finalizer at the new A', async () => {
         const f = one()
         const old = release(f)
         f.state.motion = {
@@ -713,22 +719,141 @@ describe('refreshHolds (A7)', () => {
             delay: 0,
             maxDuration: null,
         }
-        f.entry.scratch.geometry[0] = geometry(box(300, 50))
+        const target = box(300, 50)
+        const g = geometry(target)
+        f.p.geometry = g
+        f.entry.scratch.geometry[0] = g
         f.entry.fresh!.rects.set(f.p, box(-60, -20))
         f.read.velocity.set(f.p, { x: 60, y: 0, w: 0, h: 0 })
-        f.apply()
-        expect(f.hold).toMatchObject({
-            releaseTrack: old,
-            releaseElapsed: 0.7,
-            releaseOrigin: 71,
-            releaseTarget: box(),
+
+        // The old release path is still live and the current CSS layout has
+        // moved to target. Its saved inline values restore that new A.
+        f.p.drive!.kind = 'track'
+        f.hold.releaseOrigin = null
+        f.p.drive!.origin = null
+        f.p.drive!.saved.set('translate', ['', ''] as const)
+        f.p.drive!.saved.set('scale', ['', ''] as const)
+        f.p.element.style.transformOrigin = '50px 20px'
+        f.p.element.style.translate = '-300px -50px'
+        const model = createRectModel()
+        model.place(f.p.element, target)
+        expect(model.rect(f.p.element)).toEqual(box())
+
+        const rider = participant(18)
+        rider.geometry = geometry(box(400, 50))
+        rider.drive = {
+            ...f.p.drive!,
+            kind: 'static',
+            track: null,
+            target: rider.geometry.a,
+            saved: new Map(),
+        }
+        rider.ride = f.hold
+        f.hold.rides.add(rider)
+
+        const native = { syncElapsed: vi.fn(), stop: vi.fn() }
+        const frame = new FrameList(native, { waapi: false })
+        frame.replace([
+            frameNode(f.p, -1, g),
+            frameNode(rider, 0, rider.geometry!),
+        ])
+        frame.hold(f.p)
+
+        const clock = createManualClock()
+        const pending = new Map<
+            HTMLElement,
+            ReadonlyMap<string, readonly [string, string]>
+        >()
+        const writes = {
+            writeValue: vi.fn(
+                (
+                    element: HTMLElement,
+                    _drive: NonNullable<Participant['drive']>,
+                    property: string,
+                    value: string
+                ) => element.style.setProperty(property, value)
+            ),
+            rememberResting: vi.fn(),
+            queueRestore: vi.fn(
+                (
+                    element: HTMLElement,
+                    drive: NonNullable<Participant['drive']>
+                ) => {
+                    pending.set(element, drive.saved)
+                }
+            ),
+            releaseInert: vi.fn(),
+            commit: vi.fn(() => {
+                for (const [element, saved] of pending) {
+                    for (const [property, [value, priority]] of saved) {
+                        if (value)
+                            element.style.setProperty(property, value, priority)
+                        else element.style.removeProperty(property)
+                    }
+                }
+                pending.clear()
+            }),
+        }
+        const runs = {
+            deferring: false,
+            touch: vi.fn(),
+            resolveRun: vi.fn(),
+        }
+        const settling = new Settling(writes, runs, native, frame)
+        let stepper!: FrameStepper
+        const subscriber = {
+            update(dt: number) {
+                stepper.step(dt)
+            },
+        }
+        const realizer = {
+            stop: vi.fn(() => clock.clock.unsubscribe(subscriber)),
+        }
+        stepper = new FrameStepper({
+            frame,
+            settling,
+            fades: { endFade: vi.fn() },
+            writes,
+            diagnostics: { diagnose: vi.fn() },
+            stats: { tracks: 0 },
+            clock: clock.clock,
+            runs,
+            realizer,
+            warn: vi.fn(),
         })
-        expect(f.p.drive).toMatchObject({
-            track: old,
-            elapsed: 0.7,
-            origin: 71,
+        clock.clock.subscribe(subscriber)
+        expect(clock.clock.size).toBe(1)
+
+        refreshHolds(f.entry, f.read, f.decision, {
+            runtime: f.runtime,
+            heldReads: f.heldReads,
+            config: f.config,
+            settling,
+            stepper,
+            diagnostics: f.diagnostics,
         })
+        // Drive the actual frame stepper beyond the old landing duration.
+        clock.frames(220, 16)
+
+        expect(model.rect(f.p.element)).toEqual(target)
+        expect(frame.holding.has(f.p)).toBe(false)
+        expect(f.p.hold).toBeNull()
+        expect(f.p.drive).toBeNull()
+        expect(f.hold.releaseTrack).toBeNull()
+        expect(f.hold.rides.size).toBe(0)
+        expect(rider.ride).toBeNull()
+        expect(rider.drive).toBeNull()
         expect(await f.hold.outcome.completion()).toBe('interrupted')
-        expect(f.diagnostics.diagnose).not.toHaveBeenCalled()
+        expect(realizer.stop).toHaveBeenCalledOnce()
+        expect(clock.clock.size).toBe(0)
+        expect(f.diagnostics.diagnose).toHaveBeenCalledWith(
+            'spring-timeout',
+            'snap',
+            expect.objectContaining({
+                element: f.p.element,
+                reason: 'unsupported',
+            })
+        )
+        expect(old).not.toBe(f.hold.releaseTrack)
     })
 })

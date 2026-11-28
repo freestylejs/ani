@@ -241,7 +241,6 @@ export class FrameStepper {
             }
             this.#ports.settling.invalidateHold(p)
             if (p.drive) this.#ports.settling.settle(p)
-            this.#ports.frame.release(p)
         }
         if (dt !== null) {
             for (const node of this.#ports.frame.nodes) {

@@ -61,6 +61,27 @@ function fixture() {
         onUndefer: (): void => undefined,
     }
     const stats = { tracks: 0 }
+    const frame = {
+        get nodes() {
+            return state.nodes
+        },
+        get holding() {
+            return holding
+        },
+        release(p: Participant) {
+            log.push(['release', p])
+            holding.delete(p)
+        },
+        rebuild() {
+            log.push('rebuild')
+        },
+        get tracks() {
+            return state.tracks
+        },
+        markKeyRestored(p: Participant) {
+            log.push(['markKeyRestored', p])
+        },
+    }
     const departures = new Departures({
         participants: {
             get(element) {
@@ -145,6 +166,7 @@ function fixture() {
             invalidateHold(p) {
                 log.push(['invalidateHold', p])
                 state.onInvalidate(p)
+                frame.release(p)
                 p.hold = null
             },
             settle(p, cancelled) {
@@ -153,27 +175,7 @@ function fixture() {
                 p.drive = null
             },
         },
-        frame: {
-            get nodes() {
-                return state.nodes
-            },
-            get holding() {
-                return holding
-            },
-            release(p) {
-                log.push(['release', p])
-                holding.delete(p)
-            },
-            rebuild() {
-                log.push('rebuild')
-            },
-            get tracks() {
-                return state.tracks
-            },
-            markKeyRestored(p) {
-                log.push(['markKeyRestored', p])
-            },
-        },
+        frame,
         writes: {
             discardFor(element) {
                 log.push(['discardFor', element])
@@ -274,6 +276,7 @@ function stopLog(p: Participant): unknown[] {
 function resetLog(p: Participant): unknown[] {
     return [
         ['invalidateHold', p],
+        ['release', p],
         ['markKeyRestored', p],
         ['forgetCaptured', p],
     ]
@@ -288,6 +291,7 @@ function mismatchPrefix(p: Participant): unknown[] {
         ['share', p.options, -1],
         'sync',
         ['invalidateHold', p],
+        ['release', p],
     ]
 }
 
@@ -341,7 +345,7 @@ describe('scope/lifecycle/departures', () => {
         f.departures.remove(p, p.element)
         expect(f.log).toEqual([
             ['get', p.element],
-            ...mismatchPrefix(p).slice(0, -1),
+            ...mismatchPrefix(p).slice(0, -2),
             ['lead', 'lead'],
             'current',
             'current',
@@ -362,8 +366,9 @@ describe('scope/lifecycle/departures', () => {
             ],
             'defer',
             ['discardFor', p.element],
-            ['settle', p, true],
+            ['invalidateHold', p],
             ['release', p],
+            ['settle', p, true],
             'commit',
             'rebuild',
             'flushDeferred',

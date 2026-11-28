@@ -6,7 +6,6 @@ import type {
     LayoutReport,
     LayoutRuntime,
 } from '../../types'
-import { markInvalidated } from '../execution/settling'
 import { warn } from '../ledger/diagnostics'
 import type { Participant, Run } from '../model'
 import { isLiveHold } from '../track_math'
@@ -118,7 +117,6 @@ export class FlushOutcome {
             for (const p of list) {
                 const hold = p.hold
                 if (!isLiveHold(hold)) continue
-                markInvalidated(hold)
                 this.#ports.settling.invalidateHold(p)
                 if (p.drive) this.#ports.settling.settle(p)
             }

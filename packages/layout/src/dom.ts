@@ -254,14 +254,36 @@ function radiiFromStyle(style: CSSStyleDeclaration): Len[] {
     return radii
 }
 
+/** Apply CSS's common overlap factor to resolved border-box corner radii. */
+export function normalizeUsedRadii(
+    radii: readonly number[],
+    width: number,
+    height: number
+): number[] {
+    const ratio = (size: number, sum: number): number =>
+        sum > 0 ? size / sum : 1
+    const factor = Math.min(
+        1,
+        ratio(width, radii[0]! + radii[2]!),
+        ratio(width, radii[6]! + radii[4]!),
+        ratio(height, radii[1]! + radii[7]!),
+        ratio(height, radii[3]! + radii[5]!)
+    )
+    return radii.map((radius) => radius * factor)
+}
+
 /** Corner radii from an element's computed style, resolved against its CSS border box. */
 export function readRadius(
     style: CSSStyleDeclaration
 ): readonly number[] | null {
     const size = borderSize(style)
     if (!size) return null
-    return radiiFromStyle(style).map((len, i) =>
-        resolveLen(len, i % 2 === 0 ? size[0] : size[1])
+    return normalizeUsedRadii(
+        radiiFromStyle(style).map((len, i) =>
+            resolveLen(len, i % 2 === 0 ? size[0] : size[1])
+        ),
+        size[0],
+        size[1]
     )
 }
 

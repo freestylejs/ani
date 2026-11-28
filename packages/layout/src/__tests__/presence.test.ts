@@ -112,6 +112,24 @@ describe('createPresence', () => {
         presence.dispose()
     })
 
+    it('does not publish present after the watchdog disposed the transition machine', async () => {
+        const clock = createManualClock()
+        const node = element()
+        const presence = createPresence(node, motion, {
+            clock: clock.clock,
+            maxExit: 0.05,
+        })
+
+        const exit = presence.exit()
+        clock.frames(4, 16)
+        await expect(exit).resolves.toBe('timeout')
+        expect(presence.phase).toBe('exited')
+
+        expect(await presence.enter()).toBe('disposed')
+        expect(presence.phase).toBe('exited')
+        presence.dispose()
+    })
+
     it('no frames, no expiry: wall time alone never times an exit out', async () => {
         vi.useFakeTimers()
         const clock = createManualClock()

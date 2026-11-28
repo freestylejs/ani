@@ -23,11 +23,11 @@ interface HoldConfig {
 
 interface HoldDiagnostics {
     diagnose(
-        code: 'runtime-disabled' | 'spring-timeout',
+        code: 'runtime-disabled' | 'spring-timeout' | 'reduced-no-fit',
         action: 'snap',
         detail: {
             readonly element: HTMLElement
-            readonly reason: 'disabled' | 'unsupported'
+            readonly reason: 'disabled' | 'unsupported' | 'reduced'
             readonly springSettleMs?: number | null
         }
     ): void
@@ -100,6 +100,7 @@ export function refreshHolds(
             )
             hold.layoutLeft = layoutLeft
             hold.layoutTop = layoutTop
+            const riders = [...hold.rides]
             hold.rides.clear()
             const g = geometry[index.get(p)!]
             if (!g || read.unowned[index.get(p)!] || g.unsupported) {
@@ -115,6 +116,7 @@ export function refreshHolds(
                         reason: 'unsupported',
                     })
                 }
+                for (const rider of riders) hold.rides.add(rider)
                 settling.invalidateHold(p)
                 settling.settle(p)
                 continue
@@ -125,6 +127,7 @@ export function refreshHolds(
             // a held phase never does (§5.10, §9.4)
             // a cancelled landing is a release with zero velocity (§5.10)
             if (hold.state !== 'held' && reducedNow === 'jump') {
+                for (const rider of riders) hold.rides.add(rider)
                 stepper.finishHold(hold, 'ended')
                 continue
             }
@@ -153,7 +156,10 @@ export function refreshHolds(
                 entry,
                 read,
                 reducedNow,
-                config
+                config,
+                riders,
+                stepper,
+                diagnostics
             )
         }
 }
@@ -267,7 +273,10 @@ function retargetLanding(
     entry: Pick<FlushEntry, 'fresh'>,
     read: Pick<FlushReadState, 'velocity'>,
     reducedNow: HoldConfig['reducedMode'],
-    config: Pick<HoldConfig, 'motionOf'>
+    config: Pick<HoldConfig, 'motionOf'>,
+    riders: readonly Participant[],
+    stepper: RefreshHoldsPorts['stepper'],
+    diagnostics: HoldDiagnostics
 ): void {
     if (hold.state !== 'held') {
         const target = hold.releaseTarget
@@ -324,6 +333,7 @@ function retargetLanding(
             if (b && v) {
                 const motion = config.motionOf(p, reducedNow)
                 const speed = Math.hypot(v.x, v.y)
+                const refusal: { settle: number | null } = { settle: null }
                 const track = createTrack(
                     b,
                     g.a,
@@ -332,22 +342,45 @@ function retargetLanding(
                     g.fy,
                     true,
                     speed > 1e-9 ? { ...motion, delay: 0 } : motion,
-                    null
+                    null,
+                    refusal
                 )
-                if (typeof track !== 'string') {
-                    hold.releaseTrack = track
-                    hold.releaseElapsed = 0
-                    hold.releaseOrigin = origin
-                    hold.releaseTarget = g.a
-                    hold.releaseMode = reducedNow
-                    const d = p.drive
-                    if (d) {
-                        d.track = track
-                        d.target = g.a
-                        d.elapsed = 0
-                        d.origin = origin
-                        d.mode = reducedNow
+                if (typeof track === 'string') {
+                    if (track === 'spring-timeout') {
+                        diagnostics.diagnose('spring-timeout', 'snap', {
+                            element: p.element,
+                            reason: 'unsupported',
+                            springSettleMs:
+                                refusal.settle === null
+                                    ? null
+                                    : refusal.settle * 1000,
+                        })
+                    } else {
+                        diagnostics.diagnose('reduced-no-fit', 'snap', {
+                            element: p.element,
+                            reason: 'reduced',
+                        })
                     }
+                    // A refusal is terminal: use the same finalizer as a
+                    // completed landing so the old track, owner and riders
+                    // are released together. The earlier interrupted result
+                    // remains the hold's one-shot outcome.
+                    for (const rider of riders) hold.rides.add(rider)
+                    stepper.finishHold(hold, 'ended')
+                    return
+                }
+                hold.releaseTrack = track
+                hold.releaseElapsed = 0
+                hold.releaseOrigin = origin
+                hold.releaseTarget = g.a
+                hold.releaseMode = reducedNow
+                const d = p.drive
+                if (d) {
+                    d.track = track
+                    d.target = g.a
+                    d.elapsed = 0
+                    d.origin = origin
+                    d.mode = reducedNow
                 }
             } else {
                 hold.releaseTrack = translated(

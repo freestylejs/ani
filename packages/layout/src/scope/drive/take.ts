@@ -665,6 +665,8 @@ export class DriveTake {
     #settleLanding(p: Participant, existingHold: DriveHold): boolean {
         // §5.10: a landing caught by a new take ends 'interrupted'
         existingHold.outcome.settle('interrupted')
+        // Keep the captured hold snapshot invalidated even if a tree callback
+        // has already replaced p.hold; the live pointer is released below.
         markInvalidated(existingHold)
         existingHold.releaseTrack = null
         this.#ports.settling.invalidateHold(p)

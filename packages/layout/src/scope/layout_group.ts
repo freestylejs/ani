@@ -110,7 +110,12 @@ export function createLayoutGroup(
         runLedger,
         warn
     )
-    const settling = new Settling(writes, runLedger, nativeAnimations)
+    const settling = new Settling(
+        writes,
+        runLedger,
+        nativeAnimations,
+        frameList
+    )
     const fades = new Fades(writes)
 
     const runtimeScope = {

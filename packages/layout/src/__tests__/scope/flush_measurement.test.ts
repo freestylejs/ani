@@ -226,9 +226,19 @@ describe('scope/flush/FlushMeasurement', () => {
         expect(g.radiusSource).toEqual(expected)
         expect(d.radius).toBe(g.radiusSource)
         expect(d.radius).not.toBe(original)
-        expect(g.radius).toEqual(
-            expected.map((r, i) => r.px + r.pct * (i % 2 === 0 ? 40 : 20))
+        const raw = expected.map(
+            (r, i) => r.px + r.pct * (i % 2 === 0 ? 40 : 20)
         )
+        const overlap = Math.min(
+            1,
+            40 / (raw[0]! + raw[2]!),
+            40 / (raw[6]! + raw[4]!),
+            20 / (raw[1]! + raw[7]!),
+            20 / (raw[3]! + raw[5]!)
+        )
+        // The drive and radiusSource above retain raw author lengths; only the
+        // painted geometry used by the solver receives CSS overlap scaling.
+        expect(g.radius).toEqual(raw.map((radius) => radius * overlap))
         expect(original).toEqual([11, 12, 21, 22, 31, 32, 41, 42].map(len))
     })
 

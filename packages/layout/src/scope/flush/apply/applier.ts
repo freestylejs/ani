@@ -187,7 +187,6 @@ export class ActionApplier {
             const p = list[i]!
             if (!isLiveHold(p.hold)) continue
             this.#ports.settling.invalidateHold(p)
-            this.#ports.frame.release(p)
         }
     }
 

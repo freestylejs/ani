@@ -124,6 +124,12 @@ function fixture(
     }
     const started = run()
     const touches: { p: Participant; member: boolean; all: boolean }[] = []
+    const frame = {
+        release: vi.fn((p: Participant) => {
+            log.push('frame-release:' + p.order)
+            expect(p.hold).not.toBeNull()
+        }),
+    }
     const ports = {
         config: {
             get threshold() {
@@ -162,6 +168,7 @@ function fixture(
             invalidateHold: vi.fn((p: Participant) => {
                 log.push('invalidate:' + p.order)
                 p.hold!.state = 'invalidated'
+                frame.release(p)
                 p.hold = null
             }),
             settle: vi.fn((p: Participant) => {
@@ -174,12 +181,7 @@ function fixture(
                 p.drive?.run?.nodes.delete(p)
             }),
         },
-        frame: {
-            release: vi.fn((p: Participant) => {
-                log.push('frame-release:' + p.order)
-                expect(p.hold).toBeNull()
-            }),
-        },
+        frame,
         fades: {
             endFade: vi.fn((p: Participant) => {
                 log.push('end-fade:' + p.order)

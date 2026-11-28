@@ -21,6 +21,10 @@ interface SettleAnimations {
     stop(p: Participant): void
 }
 
+interface SettleFrame {
+    release(p: Participant): void
+}
+
 /**
  * Makes a hold terminal `invalidated` and settles its completion (§5.10):
  * `'invalidated'`, unless an earlier site already decided how it ended (a
@@ -36,15 +40,18 @@ export class Settling {
     readonly #writes: SettleWrites
     readonly #runs: SettleRuns
     readonly #native: SettleAnimations
+    readonly #frame: SettleFrame
 
     constructor(
         writes: SettleWrites,
         runs: SettleRuns,
-        native: SettleAnimations
+        native: SettleAnimations,
+        frame: SettleFrame
     ) {
         this.#writes = writes
         this.#runs = runs
         this.#native = native
+        this.#frame = frame
     }
 
     finishRunNode(p: Participant): void {
@@ -100,8 +107,16 @@ export class Settling {
      */
     invalidateHold(p: Participant): void {
         const hold = p.hold
-        if (!hold) return
+        if (!hold) {
+            // Removal/abort can still find a stale strong-index entry even
+            // when the participant's hold pointer has already been cleared.
+            this.#frame.release(p)
+            return
+        }
+        // The FrameList owns a strong index for the whole live hold. Release
+        // it in the same operation, while p.hold still identifies the hold.
         markInvalidated(hold)
+        this.#frame.release(p)
         p.hold = null
         hold.releaseTrack = null
         for (const rider of hold.rides) {
