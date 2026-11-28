@@ -1,5 +1,7 @@
-// The parts of the built core that the soak runner touches, typed loosely:
-// the runner imports the built bundle, so it carries its own small contract.
+import type { SpringOptions } from '@freestylejs/ani-core'
+
+// The parts of the built core that the soak runner touches. Runtime handles are
+// intentionally narrow; spring inputs reuse the public core API contract.
 
 export type Values = Record<string, number>
 
@@ -97,7 +99,7 @@ export interface CoreApi {
             p2: { x: number; y: number }
             p3: { x: number; y: number }
         }): unknown
-        spring(options: { m: number; k: number; c: number }): unknown
+        spring(options: SpringOptions): unknown
     }
     rafTimeline(node: unknown, options: { clock: Clock }): TimelineHandle
     rafGroup(
@@ -106,7 +108,7 @@ export interface CoreApi {
     ): GroupHandle
     follow(
         initial: Values,
-        options: { clock: Clock; spring?: { m: number; k: number; c: number } }
+        options: { clock: Clock; spring?: SpringOptions }
     ): FollowHandle
     createStates(config: {
         initial: string

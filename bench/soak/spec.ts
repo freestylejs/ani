@@ -1,3 +1,4 @@
+import type { SpringOptions } from '@freestylejs/ani-core'
 import type { CoreApi, Values } from './core_api.ts'
 import type { Rng } from './rng.ts'
 
@@ -11,7 +12,7 @@ export type TimingSpec =
           p2: { x: number; y: number }
           p3: { x: number; y: number }
       }
-    | { t: 'spring'; m: number; k: number; c: number }
+    | { t: 'spring'; options: SpringOptions }
 
 export type NodeSpec =
     | { t: 'ani'; to: Values; duration: number; timing: TimingSpec }
@@ -34,7 +35,7 @@ export type SubjectSpec =
     | {
           type: 'follow'
           initial: Values
-          spring: { m: number; k: number; c: number } | null
+          spring: SpringOptions | null
       }
     | {
           type: 'states'
@@ -62,6 +63,8 @@ const RANGES: Record<string, readonly [number, number]> = {
     rotate: [-180, 180],
 }
 const DEFAULT_RANGE = [-300, 300] as const
+const SPRING_DURATION_RANGE = [0.1, 1.5] as const
+const SPRING_BOUNCE_RANGE = [-0.9, 0.9] as const
 
 export function genProps(rng: Rng): string[] {
     const count = rng.int(1, 3)
@@ -94,9 +97,10 @@ function genTiming(rng: Rng): TimingSpec {
     }
     return {
         t: 'spring',
-        m: rng.float(0.5, 2),
-        k: rng.float(50, 300),
-        c: rng.float(8, 30),
+        options: {
+            duration: rng.float(...SPRING_DURATION_RANGE),
+            bounce: rng.float(...SPRING_BOUNCE_RANGE),
+        },
     }
 }
 
@@ -177,7 +181,7 @@ function buildTiming(a: CoreApi, timing: TimingSpec): unknown {
         case 'bezier':
             return a.timing.bezier({ p2: timing.p2, p3: timing.p3 })
         default:
-            return a.timing.spring({ m: timing.m, k: timing.k, c: timing.c })
+            return a.timing.spring(timing.options)
     }
 }
 
@@ -216,9 +220,8 @@ export function genSubject(rng: Rng): SubjectSpec {
             initial: genValues(rng, props),
             spring: rng.chance(0.3)
                 ? {
-                      m: rng.float(0.5, 2),
-                      k: rng.float(50, 300),
-                      c: rng.float(8, 30),
+                      duration: rng.float(...SPRING_DURATION_RANGE),
+                      bounce: rng.float(...SPRING_BOUNCE_RANGE),
                   }
                 : null,
         }
