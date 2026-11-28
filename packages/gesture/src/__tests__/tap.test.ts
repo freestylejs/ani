@@ -32,6 +32,27 @@ function tapOn(options: ConstructorParameters<typeof Tap>[0] = {}) {
     return { clock, el, log, tap }
 }
 
+class QueuedTimers implements Timers {
+    readonly callbacks: Array<() => void> = []
+
+    now(): number {
+        return 0
+    }
+
+    setTimeout(callback: () => void, _ms: number): unknown {
+        this.callbacks.push(callback)
+        return this.callbacks.length - 1
+    }
+
+    clearTimeout(_handle: unknown): void {
+        // Simulate a callback that was already queued when cancellation ran.
+    }
+
+    fire(index: number): void {
+        this.callbacks[index]?.()
+    }
+}
+
 const invalid = (call: () => unknown): GestureRangeError => {
     try {
         call()
@@ -414,6 +435,104 @@ describe('several taps (G-3.2, G-4.2)', () => {
         press(f, el, 0)
         press(f, el, 100)
         expect(log).toEqual(['press', 'tap', 'press', 'tap'])
+    })
+})
+
+describe('timer ownership across updates (L4-B2)', () => {
+    it('clears a duration timer through its creating source', () => {
+        const sourceA = new ManualClock()
+        const sourceB = new ManualClock()
+        const el = mount()
+        const log: string[] = []
+        const tap = use(
+            new Tap({
+                ...handlers(log),
+                timers: sourceA,
+                onRecognize: () => log.push('tap'),
+            })
+        )
+        tap.attach(el)
+        const finger = new Finger('touch')
+
+        finger.down(el, 0, 0, 0)
+        sourceA.advance(100)
+        tap.update({ timers: sourceB })
+        finger.up(el, 0, 0, 100)
+        expect(sourceA.pending).toBe(0)
+
+        finger.down(el, 0, 0, 101)
+        expect(sourceB.pending).toBe(1)
+        sourceA.advance(400)
+        expect(log).toEqual(['press', 'tap', 'press'])
+        expect(sourceB.pending).toBe(1)
+
+        finger.up(el, 0, 0, 200)
+        expect(log).toEqual(['press', 'tap', 'press', 'tap'])
+        expect(sourceB.pending).toBe(0)
+    })
+
+    it('clears an inter-tap interval through its creating source', () => {
+        const sourceA = new ManualClock()
+        const sourceB = new ManualClock()
+        const el = mount()
+        const log: string[] = []
+        const tap = use(
+            new Tap({
+                ...handlers(log),
+                timers: sourceA,
+                taps: 2,
+                onRecognize: () => log.push('tap'),
+            })
+        )
+        tap.attach(el)
+        const finger = new Finger('touch')
+
+        finger.down(el, 0, 0, 0)
+        finger.up(el, 0, 0, 30)
+        expect(sourceA.pending).toBe(1)
+        tap.update({ timers: sourceB })
+
+        finger.down(el, 0, 0, 130)
+        expect(sourceA.pending).toBe(0)
+        expect(sourceB.pending).toBe(1)
+        sourceA.advance(300)
+        expect(log).toEqual(['press'])
+        expect(sourceB.pending).toBe(1)
+
+        finger.up(el, 0, 0, 160)
+        expect(log).toEqual(['press', 'tap'])
+        expect(sourceB.pending).toBe(0)
+    })
+
+    it('ignores queued duration and interval callbacks from the previous tap series', () => {
+        const sourceA = new QueuedTimers()
+        const sourceB = new ManualClock()
+        const el = mount()
+        const log: string[] = []
+        const tap = use(
+            new Tap({
+                ...handlers(log),
+                timers: sourceA,
+                taps: 2,
+                onRecognize: () => log.push('tap'),
+            })
+        )
+        tap.attach(el)
+        const finger = new Finger('touch')
+
+        finger.down(el, 0, 0, 0)
+        finger.up(el, 0, 0, 30)
+        tap.update({ timers: sourceB })
+        finger.down(el, 0, 0, 130)
+
+        sourceA.fire(0) // the first press's duration callback
+        sourceA.fire(1) // the first tap's interval callback
+        expect(log).toEqual(['press'])
+        expect(sourceB.pending).toBe(1)
+
+        finger.up(el, 0, 0, 160)
+        expect(log).toEqual(['press', 'tap'])
+        expect(sourceB.pending).toBe(0)
     })
 })
 

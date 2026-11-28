@@ -22,11 +22,18 @@ export const TAP_DEFAULTS = Object.freeze({
     interval: 0.3,
 })
 
+interface TimerLease {
+    readonly handle: unknown
+    readonly source: Timers
+}
+
 class TapCore extends RecognizerCore<GestureEvent, TapOptions> {
     protected readonly continuous = false
     private count = 0
-    private durationTimer: unknown = null
-    private intervalTimer: unknown = null
+    private durationTimer: TimerLease | null = null
+    private intervalTimer: TimerLease | null = null
+    private pressGeneration = 0
+    private seriesGeneration = 0
 
     protected validate(options: TapOptions): TapOptions {
         validateCommon(options)
@@ -61,16 +68,21 @@ class TapCore extends RecognizerCore<GestureEvent, TapOptions> {
 
     protected override joined(_pointer: TrackedPointer): void {
         this.clearTimer('interval')
+        this.clearTimer('duration')
         if (this.options.maxDuration === Number.POSITIVE_INFINITY) return
-        this.durationTimer = this.timers.setTimeout(
+        const source = this.timers
+        const generation = ++this.pressGeneration
+        const handle = source.setTimeout(
             () =>
                 Dispatch.run(() => {
+                    if (generation !== this.pressGeneration) return
                     this.durationTimer = null
                     this.fail('timeout')
                     this.clearIfDone()
                 }),
             (this.options.maxDuration as number) * 1000
         )
+        this.durationTimer = { handle, source }
     }
 
     protected evaluate(pointer: TrackedPointer): void {
@@ -86,15 +98,19 @@ class TapCore extends RecognizerCore<GestureEvent, TapOptions> {
             this.meet()
             return
         }
-        this.intervalTimer = this.timers.setTimeout(
+        const source = this.timers
+        const generation = this.seriesGeneration
+        const handle = source.setTimeout(
             () =>
                 Dispatch.run(() => {
+                    if (generation !== this.seriesGeneration) return
                     this.intervalTimer = null
                     this.fail('timeout')
                     this.clearIfDone()
                 }),
             (this.options.interval as number) * 1000
         )
+        this.intervalTimer = { handle, source }
     }
 
     protected override seriesOpen(): boolean {
@@ -108,6 +124,7 @@ class TapCore extends RecognizerCore<GestureEvent, TapOptions> {
 
     protected override cleared(): void {
         this.count = 0
+        this.seriesGeneration += 1
     }
 
     protected override emitRecognize(event: GestureEvent): void {
@@ -119,10 +136,17 @@ class TapCore extends RecognizerCore<GestureEvent, TapOptions> {
     }
 
     private clearTimer(which: 'duration' | 'interval'): void {
-        const key = which === 'duration' ? 'durationTimer' : 'intervalTimer'
-        if (this[key] === null) return
-        this.timers.clearTimeout(this[key])
-        this[key] = null
+        if (which === 'duration') {
+            this.pressGeneration += 1
+            const timer = this.durationTimer
+            this.durationTimer = null
+            timer?.source.clearTimeout(timer.handle)
+            return
+        }
+        this.seriesGeneration += 1
+        const timer = this.intervalTimer
+        this.intervalTimer = null
+        timer?.source.clearTimeout(timer.handle)
     }
 
     isDragging(): boolean {

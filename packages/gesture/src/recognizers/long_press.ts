@@ -21,9 +21,15 @@ export const LONG_PRESS_DEFAULTS = Object.freeze({
     allowableMovement: 10,
 })
 
+interface TimerLease {
+    readonly handle: unknown
+    readonly source: Timers
+}
+
 class LongPressCore extends RecognizerCore<GestureEvent, LongPressOptions> {
     protected readonly continuous = true
-    private holdTimer: unknown = null
+    private holdTimer: TimerLease | null = null
+    private holdGeneration = 0
     private guarded: Element | null = null
 
     protected validate(options: LongPressOptions): LongPressOptions {
@@ -52,16 +58,20 @@ class LongPressCore extends RecognizerCore<GestureEvent, LongPressOptions> {
     }
 
     protected override joined(pointer: TrackedPointer): void {
-        this.holdTimer = this.timers.setTimeout(
+        const source = this.timers
+        const generation = ++this.holdGeneration
+        const handle = source.setTimeout(
             () =>
                 Dispatch.run(() => {
+                    if (generation !== this.holdGeneration) return
                     this.holdTimer = null
                     if (this.settled || this.state !== 'possible') return
-                    this.lastTime = this.timers.now()
+                    this.lastTime = source.now()
                     this.meet()
                 }),
             (this.options.duration as number) * 1000
         )
+        this.holdTimer = { handle, source }
         const element = this.element
         if (
             element &&
@@ -88,10 +98,10 @@ class LongPressCore extends RecognizerCore<GestureEvent, LongPressOptions> {
     }
 
     protected override stopped(): void {
-        if (this.holdTimer !== null) {
-            this.timers.clearTimeout(this.holdTimer)
-            this.holdTimer = null
-        }
+        this.holdGeneration += 1
+        const timer = this.holdTimer
+        this.holdTimer = null
+        timer?.source.clearTimeout(timer.handle)
         if (this.guarded && this.arena)
             this.arena.tracker.nativeUi.release(this.guarded)
         this.guarded = null

@@ -30,6 +30,27 @@ function pressOn(
     return { clock, el, log, lp }
 }
 
+class QueuedTimers implements Timers {
+    readonly callbacks: Array<() => void> = []
+
+    now(): number {
+        return 0
+    }
+
+    setTimeout(callback: () => void, _ms: number): unknown {
+        this.callbacks.push(callback)
+        return this.callbacks.length - 1
+    }
+
+    clearTimeout(_handle: unknown): void {
+        // Simulate a callback that was already queued when cancellation ran.
+    }
+
+    fire(index: number): void {
+        this.callbacks[index]?.()
+    }
+}
+
 const menu = (type: 'contextmenu' | 'selectstart', at: Element) => {
     const event = new Event(type, { bubbles: true, cancelable: true })
     at.dispatchEvent(event)
@@ -263,6 +284,67 @@ describe('hold, slop and lift (G-4.3)', () => {
         f.down(el, 0, 0, 1000)
         clock.advance(50)
         expect(log.filter((l) => l.startsWith('begin'))).toHaveLength(2)
+    })
+
+    it('B2: clears a hold timer through its creating source and reads that source time', () => {
+        const sourceA = new ManualClock()
+        const sourceB = new ManualClock()
+        const el = mount()
+        const begins: number[] = []
+        const lp = use(
+            new LongPress({
+                timers: sourceA,
+                duration: 0.5,
+                onBegin: (event) => begins.push(event.time),
+            })
+        )
+        lp.attach(el)
+        const finger = new Finger('touch')
+
+        finger.down(el, 0, 0, 0)
+        sourceA.advance(100)
+        lp.update({ timers: sourceB })
+        finger.up(el, 0, 0, 100)
+        expect(sourceA.pending).toBe(0)
+
+        finger.down(el, 0, 0, 101)
+        expect(sourceB.pending).toBe(1)
+        sourceA.advance(400)
+        expect(begins).toEqual([])
+        expect(sourceB.pending).toBe(1)
+
+        sourceB.advance(500)
+        expect(begins).toEqual([500])
+        finger.up(el, 0, 0, 600)
+        expect(sourceB.pending).toBe(0)
+    })
+
+    it('B2: ignores a hold callback already queued when its press ended', () => {
+        const sourceA = new QueuedTimers()
+        const sourceB = new ManualClock()
+        const el = mount()
+        const begin = vi.fn()
+        const lp = use(
+            new LongPress({
+                timers: sourceA,
+                duration: 0.5,
+                onBegin: begin,
+            })
+        )
+        lp.attach(el)
+        const finger = new Finger('touch')
+
+        finger.down(el, 0, 0, 0)
+        lp.update({ timers: sourceB })
+        finger.up(el, 0, 0, 100)
+        finger.down(el, 0, 0, 101)
+
+        sourceA.fire(0)
+        expect(begin).not.toHaveBeenCalled()
+        expect(sourceB.pending).toBe(1)
+
+        finger.up(el, 0, 0, 200)
+        expect(sourceB.pending).toBe(0)
     })
 
     it('a Pan that begins first (a drag past its slop inside the hold) excludes the LongPress', () => {
