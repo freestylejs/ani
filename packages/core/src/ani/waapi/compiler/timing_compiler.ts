@@ -20,12 +20,13 @@ export function compileTiming(
         return 'linear'
     }
 
-    if (timing instanceof LinearTimingFunction) {
+    const timingConstructor = timing.constructor
+    if (timingConstructor === LinearTimingFunction) {
         return 'linear'
     }
 
-    if (timing instanceof BezierTimingFunction) {
-        const { p2, p3 } = timing.opt
+    if (timingConstructor === BezierTimingFunction) {
+        const { p2, p3 } = (timing as BezierTimingFunction).opt
         if (!(p2.x >= 0 && p2.x <= 1) || !(p3.x >= 0 && p3.x <= 1)) {
             throw createAniError(
                 RangeError,

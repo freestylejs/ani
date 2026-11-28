@@ -3,6 +3,7 @@ import type {
     ExecutionSegment,
     Groupable,
 } from '~/ani/core/interface/core_types'
+import { expandPlanLoops } from '~/ani/core/plan_builder'
 import { compilePlan, PlanRuntime } from '~/ani/core/plan_runtime'
 import { createAniError } from '~/error'
 import { createStyleSheet, type Resolver } from '~/style'
@@ -31,9 +32,6 @@ const LIMIT_OFFSET = END_TOLERANCE / 2
 // outside the runtime's end tolerance: a segment ending here still runs, so a
 // stateful timing's state just before its cap is read (C-7.1)
 const CAP_LIMIT_OFFSET = 2 * END_TOLERANCE
-// smaller differences are the limit offset's doing, not a jump (lanes that
-// are not a stateful timing's cap: zero-length jumps)
-const JUMP_EPSILON = 1e-6
 // Rounding allowance for custom stateful timings, which have no spring cap read.
 const CAP_NOISE = 5e-14
 
@@ -46,6 +44,18 @@ function sameBezier(a: BezierTimingFunction, b: BezierTimingFunction): boolean {
             a.opt.p2.y === b.opt.p2.y &&
             a.opt.p3.x === b.opt.p3.x &&
             a.opt.p3.y === b.opt.p3.y)
+    )
+}
+
+function sameDeclarations(
+    left: Record<string, unknown>,
+    right: Record<string, unknown>
+): boolean {
+    const leftKeys = Object.keys(left)
+    const rightKeys = Object.keys(right)
+    if (leftKeys.length !== rightKeys.length) return false
+    return leftKeys.every(
+        (key) => Object.hasOwn(right, key) && Object.is(left[key], right[key])
     )
 }
 
@@ -73,13 +83,20 @@ function easingForInterval(
         relevant++
 
         const timing = segment.node.props.timing as unknown
-        if (timing === undefined || timing instanceof LinearTimingFunction) {
+        const timingConstructor = (timing as TimingFunction | null)?.constructor
+        if (
+            timing === undefined ||
+            timingConstructor === LinearTimingFunction
+        ) {
             linear++
             continue
         }
-        if (timing instanceof BezierTimingFunction) {
-            if (bezier !== null && !sameBezier(bezier, timing)) return null
-            bezier = timing
+        if (timingConstructor === BezierTimingFunction) {
+            const bezierTiming = timing as BezierTimingFunction
+            if (bezier !== null && !sameBezier(bezier, bezierTiming)) {
+                return null
+            }
+            bezier = bezierTiming
             bezierCount++
             // A bezier curve can only be delegated when a single keyframe
             // interval exactly tiles the segment; otherwise the curve would
@@ -126,6 +143,8 @@ export function compileToKeyframes<G extends Groupable>(
         )
     }
 
+    plan = expandPlanLoops(plan)
+
     if (plan.length === 0) {
         return []
     }
@@ -146,7 +165,17 @@ export function compileToKeyframes<G extends Groupable>(
         for (let i = 0; i < keys.length; i++) {
             state[keys[i]!] = values[i]!
         }
-        return createStyleSheet(state, resolver)
+        const style = createStyleSheet(state, resolver)
+        if (Object.hasOwn(style, 'offset')) {
+            throw createAniError(
+                TypeError,
+                'ANI_INVALID_OPTIONS',
+                __ANI_DEV__
+                    ? '[compileToKeyframes] resolver cannot emit CSS property "offset"; WAAPI reserves it for keyframe progress.'
+                    : ''
+            )
+        }
+        return style
     }
 
     const styleAt = (time: number): Record<string, any> => {
@@ -291,21 +320,26 @@ export function compileToKeyframes<G extends Groupable>(
         const offset = currT / duration
         // left-hand limit first, then the post-jump value at the same offset
         const before = leftLimit(currT)
-        const keyframe: WebAniKeyframe = { offset, ...styleAt(currT) }
+        const style = styleAt(currT)
+        const keyframe: WebAniKeyframe = { offset, ...style }
 
         if (before !== null) {
-            // properties that do not jump keep their exact value; a capped
-            // lane found landing jumps whatever its size
             let jumps = false
-            for (let k = 0; k < before.length; k++) {
-                if (
-                    landed.has(k) ||
-                    Math.abs(before[k]! - runtime.values[k]!) > JUMP_EPSILON
-                ) {
-                    jumps = true
-                } else {
-                    before[k] = runtime.values[k]!
+            if (resolver === undefined) {
+                // Without a resolver, exact raw equality is the fast path.
+                // A cap-lane landing still forces its left-limit frame.
+                for (let k = 0; k < before.length; k++) {
+                    if (landed.has(k) || before[k] !== runtime.values[k]) {
+                        jumps = true
+                    } else {
+                        before[k] = runtime.values[k]!
+                    }
                 }
+            } else {
+                // A resolver may amplify a sub-epsilon raw change into a
+                // visible CSS declaration. Compare the actual output domain.
+                jumps =
+                    landed.size > 0 || !sameDeclarations(styleOf(before), style)
             }
             if (jumps) keyframes.push({ offset, ...styleOf(before) })
         }

@@ -601,7 +601,7 @@ Invalid input (array `from`, negative or non-finite `delay` / stagger offsets, n
 
 #### Keyframe compilation
 
-`compileToKeyframes` turns an `ExecutionPlan` into the `WebAniKeyframe[]` that a native `Animation` plays. Build the plan by calling `construct(plan, startTime)` on the root `AnimationNode`; the plan is a flat array of `ExecutionSegment`s. `initialFrom` is the starting value (record shapes only) and `resolver` maps keys to CSS properties exactly as in `play()`.
+`compileToKeyframes` turns an `ExecutionPlan` into the `WebAniKeyframe[]` that a native `Animation` plays. Build the plan by calling `construct(plan, startTime)` on the root `AnimationNode`; the plan is a flat array of `ExecutionSegment`s. `initialFrom` is the starting value (record shapes only) and `resolver` maps keys to CSS properties exactly as in `play()`. A resolver must not emit the CSS property `offset`, which WAAPI reserves for normalized keyframe progress; doing so throws `ANI_INVALID_OPTIONS` synchronously. Folded finite loops, including nested finite loops, are expanded before compilation; endless loops keep their existing three-iteration preview.
 
 ```typescript
 import * as a from "@freestylejs/ani-core";

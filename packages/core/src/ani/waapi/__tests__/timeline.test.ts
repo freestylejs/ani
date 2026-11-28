@@ -32,23 +32,59 @@ describe('WebAniTimeline', () => {
 
         class KeyframeEffectMock {
             public constructor(
-                target: Element,
-                keyframes: Keyframe[],
-                options: KeyframeEffectOptions
+                public target: Element,
+                public keyframes: Keyframe[],
+                public options: KeyframeEffectOptions
             ) {
-                createdEffects.push({ target, keyframes, options })
+                createdEffects.push(this)
             }
         }
 
         class AnimationMock {
-            public play = vi.fn()
-            public pause = vi.fn()
-            public cancel = vi.fn()
+            public play = vi.fn(() => {
+                this.playState = 'running'
+            })
+            public pause = vi.fn(() => {
+                this.playState = 'paused'
+            })
+            public cancel = vi.fn(() => {
+                this.playState = 'idle'
+            })
             public commitStyles = vi.fn()
             public finished = new Promise<void>(() => undefined)
-            public finish = vi.fn()
+            public finish = vi.fn(() => {
+                this._currentTime = this.effectEnd
+                this.playState = 'finished'
+            })
             public playState = 'running'
-            public currentTime: number | null = null
+            private _currentTime: number | null = null
+
+            public get currentTime(): number | null {
+                return this._currentTime
+            }
+
+            public set currentTime(value: number | null) {
+                this._currentTime = value
+                // WAAPI reactivates a finished animation when its playhead is
+                // moved back into the active interval.
+                if (
+                    this.playState === 'finished' &&
+                    value !== null &&
+                    value < this.effectEnd
+                ) {
+                    this.playState = 'running'
+                }
+            }
+
+            private get effectEnd(): number {
+                const {
+                    delay = 0,
+                    duration = 0,
+                    iterations = 1,
+                } = this.effect.options
+                return Number(delay) + Number(duration) * Number(iterations)
+            }
+
             public constructor(
                 public effect: MockEffect,
                 public timeline: unknown
@@ -176,6 +212,34 @@ describe('WebAniTimeline', () => {
         expect(createdAnimations[0]!.play).toHaveBeenCalledTimes(2)
         timeline.resume()
         expect(createdAnimations[0]!.play).toHaveBeenCalledTimes(2)
+    })
+
+    it('keeps a finished target paused when seeking back while paused', () => {
+        const timeline = waapiTimeline(ani({ to: { opacity: 1 }, duration: 1 }))
+        timeline.play([{}, {}] as Element[], {
+            from: { opacity: 0 },
+            stagger: 0.5,
+        })
+        const [first, second] = createdAnimations
+        first!.currentTime = 1000
+        first!.playState = 'finished'
+        second!.currentTime = 1000
+
+        timeline.pause()
+        expect([first!.playState, second!.playState]).toEqual([
+            'finished',
+            'paused',
+        ])
+
+        timeline.seek(0.25)
+
+        expect([first!.currentTime, second!.currentTime]).toEqual([250, 750])
+        expect([first!.playState, second!.playState]).toEqual([
+            'paused',
+            'paused',
+        ])
+        expect(first!.pause).toHaveBeenCalledTimes(1)
+        expect(second!.pause).toHaveBeenCalledTimes(1)
     })
 
     it('should leave finished targets alone on pause and resume', () => {

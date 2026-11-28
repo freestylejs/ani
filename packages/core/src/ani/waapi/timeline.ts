@@ -786,8 +786,12 @@ export class WebAniTimeline<G extends Groupable>
             0,
             endless ? targetTime : Math.min(targetTime, run.duration)
         )
+        const paused = this._status === 'PAUSED'
         run.animations.forEach((animation, i) => {
             animation.currentTime = seekTime * 1000 + run.delaysMs[i]!
+            // Moving a finished animation back into its active interval makes
+            // it running again. A paused timeline must keep that target paused.
+            if (paused && animation.playState === 'running') animation.pause()
         })
     }
 

@@ -237,6 +237,101 @@ export function buildPlan<G extends Groupable>(
 }
 
 /**
+ * Materializes the logical iterations represented by a plan's loop folds.
+ * Each outermost loop is rebuilt through `buildPlan(..., { expandAll: true })`,
+ * the same expansion used by `TimelineBase`'s `expandLoops` option. Rebuilding
+ * an outer loop also expands its finite descendants; an endless loop itself
+ * remains folded to its existing three-iteration representation.
+ */
+export function expandPlanLoops<G extends Groupable>(
+    plan: ExecutionPlan<G>
+): ExecutionPlan<G> {
+    const loops = planStateOf(plan).loops
+    if (loops.length === 0) return plan
+
+    const segmentsOf = new Map<PlanLoop, Set<object>>()
+    for (const loop of loops) {
+        const segments = new Set<object>()
+        for (const iteration of loop.iterations) {
+            for (const segment of iteration) segments.add(segment)
+        }
+        segmentsOf.set(loop, segments)
+    }
+
+    // A loop's first segment is also in every enclosing loop's iteration
+    // arrays. Rebuild only outermost folds so nested loops are interpreted by
+    // the existing tree walker exactly once.
+    const roots = loops.filter((loop) => {
+        const own = segmentsOf.get(loop)!
+        return !loops.some((parent) => {
+            if (parent === loop) return false
+            const enclosing = segmentsOf.get(parent)!
+            if (enclosing.size <= own.size) return false
+            for (const segment of own) {
+                if (!enclosing.has(segment)) return false
+            }
+            return true
+        })
+    })
+
+    const replaced = new Set<object>()
+    const insertions = new Map<object, ExecutionSegment<G>[]>()
+    const expandedLoops: PlanLoop[] = []
+
+    for (const loop of roots) {
+        const built = buildPlan(loop.node as AnimationNode<G>, {
+            expandAll: true,
+        })
+        const first = loop.iterations[0][0]
+        const slotOffset = first?.slot ?? 0
+        const expandedBySource = new Map<object, ExecutionSegment<G>>()
+        const expandedSegments = built.plan.map((segment) => {
+            const expanded: ExecutionSegment<G> = {
+                node: segment.node,
+                startTime: segment.startTime + loop.startTime,
+                endTime: segment.endTime + loop.startTime,
+                ...(segment.slot !== undefined && {
+                    slot: segment.slot + slotOffset,
+                }),
+            }
+            expandedBySource.set(segment, expanded)
+            return expanded
+        })
+
+        if (first !== undefined) insertions.set(first, expandedSegments)
+        for (const iteration of loop.iterations) {
+            for (const segment of iteration) replaced.add(segment)
+        }
+
+        for (const nested of built.loops) {
+            const iterations = nested.iterations.map((iteration) =>
+                iteration.map((segment) => expandedBySource.get(segment)!)
+            )
+            expandedLoops.push({
+                ...nested,
+                startTime: nested.startTime + loop.startTime,
+                iterations: iterations as unknown as PlanLoop['iterations'],
+            })
+        }
+    }
+
+    const expanded: ExecutionPlan<G> = []
+    for (const segment of plan) {
+        const additions = insertions.get(segment)
+        if (additions) expanded.push(...additions)
+        if (!replaced.has(segment)) expanded.push(segment)
+    }
+
+    const sourceState = planStateOf(plan)
+    const expandedState = planStateOf(expanded)
+    expandedState.slot = sourceState.slot
+    expandedState.slotStart = sourceState.slotStart.slice()
+    expandedState.loops = expandedLoops
+    expandedState.expand = sourceState.expand
+    return expanded
+}
+
+/**
  * One instant, one number (API.md, "Same-property overlap"). Sums taken in
  * different orders (`loop` adds `i * period`, `sequence` adds durations one by
  * one) leave the same instant a few ulps apart, which would order two

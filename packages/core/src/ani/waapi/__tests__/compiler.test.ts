@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { ExecutionPlan, Groupable } from '~/ani/core/interface/core_types'
+import { evaluatePlanAt } from '~/ani/core/plan_runtime'
 import type { AnimationNode } from '~/nodes'
+import {
+    BezierTimingFunction,
+    LinearTimingFunction,
+    type TimingFunctionContext,
+} from '~/timing'
 import * as a from '../../../index'
 import {
     compileToKeyframes,
@@ -68,6 +74,97 @@ describe('WebAni Compiler', () => {
             offset: 1,
             transform: 'translateX(200px)',
         })
+    })
+
+    it('samples timing subclasses whose step method overrides a built-in', () => {
+        const quadraticStep = (
+            time: number,
+            context: TimingFunctionContext
+        ) => {
+            const progress = Math.max(0, Math.min(time / context.duration, 1))
+            return {
+                value:
+                    context.from + (context.to - context.from) * progress ** 2,
+                endOfAnimation: time >= context.duration,
+            }
+        }
+
+        class QuadraticLinear extends LinearTimingFunction {
+            public override step(time: number, context: TimingFunctionContext) {
+                return quadraticStep(time, context)
+            }
+        }
+
+        class QuadraticBezier extends BezierTimingFunction {
+            public constructor() {
+                super({
+                    p2: { x: 0.25, y: 0.1 },
+                    p3: { x: 0.25, y: 1 },
+                })
+            }
+
+            public override step(time: number, context: TimingFunctionContext) {
+                return quadraticStep(time, context)
+            }
+        }
+
+        for (const timing of [new QuadraticLinear(), new QuadraticBezier()]) {
+            const plan = constructExecutionPlan(
+                a.ani({ to: { opacity: 1 }, duration: 1, timing })
+            )
+            const frames = compileToKeyframes(plan, { opacity: 0 })
+            const midpoint = frames.find((frame) => frame.offset === 0.5)
+
+            expect(frames.length).toBeGreaterThan(2)
+            expect(midpoint!.opacity).toBeCloseTo(
+                evaluatePlanAt(plan, [0], ['opacity'], 0.5)[0]!
+            )
+            expect(midpoint!.opacity).toBeCloseTo(0.25)
+        }
+
+        const builtIn = compileToKeyframes(
+            constructExecutionPlan(
+                a.ani({
+                    to: { opacity: 1 },
+                    duration: 1,
+                    timing: new LinearTimingFunction(),
+                })
+            ),
+            { opacity: 0 }
+        )
+        expect(builtIn).toHaveLength(2)
+        expect(builtIn[0]!.easing).toBe('linear')
+    })
+
+    it('rejects a resolver declaration that collides with keyframe offset', () => {
+        const plan = constructExecutionPlan(
+            a.ani({ to: { x: 10 }, duration: 1 })
+        )
+
+        expect(() =>
+            compileToKeyframes(
+                plan,
+                { x: 0 },
+                {
+                    x: (value) => ({ key: 'offset', value }),
+                }
+            )
+        ).toThrowError(
+            expect.objectContaining({
+                code: 'ANI_INVALID_OPTIONS',
+                message: expect.stringContaining('offset'),
+            })
+        )
+
+        const ordinary = compileToKeyframes(
+            plan,
+            { x: 0 },
+            {
+                x: (value) => ({ key: 'left', value: `${value}px` }),
+            }
+        )
+        expect(ordinary.map((frame) => frame.offset)).toEqual([0, 1])
+        expect(ordinary.map((frame) => frame.left)).toEqual(['0px', '10px'])
     })
 
     it('should compile a parallel block', () => {
@@ -284,6 +381,94 @@ describe('WebAni Compiler', () => {
         expect(pingPongKeyframes[4]!['transform']).toBe('translateX(0px)')
     })
 
+    it('compiles every iteration of a folded finite loop', () => {
+        const node = a.loop(
+            a.sequence([
+                a.ani({ to: { translateX: 100 }, duration: 0.5 }),
+                a.ani({ to: { translateX: 0 }, duration: 0.5 }),
+            ]),
+            4
+        )
+        const keyframes = compileToKeyframes(constructExecutionPlan(node), {
+            translateX: 0,
+        })
+
+        expect(node.duration).toBe(4)
+        expect(
+            keyframes
+                .filter((frame) => frame.transform === 'translateX(100px)')
+                .map((frame) => frame.offset)
+        ).toEqual([0.125, 0.375, 0.625, 0.875])
+        expect(keyframes.at(-1)!.offset).toBe(1)
+    })
+
+    it('expands nested finite loops like an explicit sequence and PlanRuntime', () => {
+        const cycle = () =>
+            a.sequence([
+                a.ani({ to: { translateX: 100 }, duration: 0.5 }),
+                a.ani({ to: { translateX: 0 }, duration: 0.5 }),
+            ])
+        const prefix = () => a.ani({ to: { opacity: 1 }, duration: 0.25 })
+        const suffix = () => a.ani({ to: { opacity: 0 }, duration: 0.5 })
+        const folded = a.sequence([
+            prefix(),
+            a.loop(a.loop(cycle(), 4), 4),
+            suffix(),
+        ])
+        const expanded = a.sequence([
+            prefix(),
+            ...Array.from({ length: 16 }, cycle),
+            suffix(),
+        ])
+        const foldedPlan = constructExecutionPlan(folded)
+        const expandedPlan = constructExecutionPlan(expanded)
+
+        expect(
+            compileToKeyframes(foldedPlan, { translateX: 0, opacity: 0 })
+        ).toEqual(
+            compileToKeyframes(expandedPlan, { translateX: 0, opacity: 0 })
+        )
+
+        for (let time = 0; time <= folded.duration; time += 0.25) {
+            expect(
+                evaluatePlanAt(
+                    foldedPlan,
+                    [0, 0],
+                    ['translateX', 'opacity'],
+                    time
+                )[0]
+            ).toBeCloseTo(
+                evaluatePlanAt(
+                    expandedPlan,
+                    [0, 0],
+                    ['translateX', 'opacity'],
+                    time
+                )[0]!,
+                8
+            )
+        }
+    })
+
+    it('keeps an endless loop at its existing three-iteration preview', () => {
+        const node = a.loop(
+            a.sequence([
+                a.ani({ to: { translateX: 100 }, duration: 0.5 }),
+                a.ani({ to: { translateX: 0 }, duration: 0.5 }),
+            ]),
+            Infinity
+        )
+        const keyframes = compileToKeyframes(constructExecutionPlan(node), {
+            translateX: 0,
+        })
+
+        expect(
+            keyframes
+                .filter((frame) => frame.transform === 'translateX(100px)')
+                .map((frame) => frame.offset)
+        ).toEqual([1 / 6, 0.5, 5 / 6])
+        expect(keyframes.at(-1)!.offset).toBe(1)
+    })
+
     it('should compile a delay node', () => {
         const node = a.sequence([
             a.ani({ to: { translateX: 100 }, duration: 1 }),
@@ -422,6 +607,49 @@ describe('WebAni Compiler', () => {
             )
 
             expect(keyframes.map((k) => k.offset)).toEqual([0, 1])
+        })
+
+        it('detects small jumps in the raw or resolver-produced declaration domain', () => {
+            const plan = constructExecutionPlan(
+                a.sequence([
+                    a.delay(1),
+                    a.ani({ to: { x: 5e-7 }, duration: 0 }),
+                    a.delay(1),
+                ])
+            )
+
+            const raw = compileToKeyframes(plan, { x: 0 })
+            expect(raw.filter((frame) => frame.offset === 0.5)).toHaveLength(2)
+
+            const resolved = compileToKeyframes(
+                plan,
+                { x: 0 },
+                {
+                    x: (value) => ({
+                        key: 'transform',
+                        value: `translateX(${value * 1e8}px)`,
+                    }),
+                }
+            )
+            expect(
+                resolved
+                    .filter((frame) => frame.offset === 0.5)
+                    .map((frame) => frame.transform)
+            ).toEqual(['translateX(0px)', 'translateX(50px)'])
+
+            const unchanged = compileToKeyframes(
+                plan,
+                { x: 0 },
+                {
+                    x: (value) => ({
+                        key: 'left',
+                        value: `${Math.round(value * 1e5)}px`,
+                    }),
+                }
+            )
+            expect(
+                unchanged.filter((frame) => frame.offset === 0.5)
+            ).toHaveLength(1)
         })
     })
 })
