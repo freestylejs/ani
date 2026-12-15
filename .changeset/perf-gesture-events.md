@@ -1,0 +1,6 @@
+---
+"@freestylejs/ani-gesture": patch
+---
+
+- `Pinch` and `Rotation` build each event object once: their `onChange`, `onBegin` and `onEnd` events no longer copy a base event first (fewer allocations per pointer event). Fields and their order are unchanged.
+- An `update()` whose options are all handlers (any function or `undefined`) or values equal to those last given (the same value, or a fresh array of the same recognizers) swaps the handlers without revalidating the options or recomputing `touch-action`. The React hooks call `update()` after every render, so a render that only passes new closures costs a key walk. Any other change is validated and applied as before.
