@@ -316,7 +316,8 @@ Under `'jump'` with the clock's preference on, `set` lands at the next commit, v
 writes changed declarations in the commit phase and the current value at once, through the frame-clock write path
 (C-12). `onUpdate` listeners get one frame per clock frame while moving and the synchronous notification of `jump`; a
 throwing listener is reported on a microtask and does not stop the others. Listeners share the timelines' notifier: a
-listener added during a notification first hears the next one, and one removed during it is not called.
+notification walks the live set, so a listener added during it is called in it and one removed before its turn is not,
+and a listener that re-enters through `jump` nests at most two deep.
 
 ## 7. Timelines
 `rafTimeline`, `rafGroup`, `createStates` and `waapiTimeline` are specified in `src/API.md`.

@@ -350,4 +350,31 @@ describe('records are built on read', () => {
         expect(states[1]).toBe(f.value)
         expect(states[0]).not.toBe(states[1])
     })
+
+    it('listeners follow the timelines notifier: live set, bounded re-entry (C-6.4)', () => {
+        const m = createManualClock()
+        const f = follow({ x: 0 }, { clock: m.clock })
+        const calls: string[] = []
+        const late = () => calls.push('late')
+        let removeB: () => void = () => undefined
+        f.onUpdate(() => {
+            calls.push('a')
+            removeB()
+            f.onUpdate(late)
+        })
+        removeB = f.onUpdate(() => calls.push('b'))
+        f.jump({ x: 1 })
+        // b was removed before its turn; late, added during it, is called
+        expect(calls).toEqual(['a', 'late'])
+
+        // a listener that jumps from its own notification nests at most twice
+        const g = follow({ x: 0 }, { clock: m.clock })
+        let depth = 0
+        g.onUpdate(() => {
+            depth += 1
+            g.jump({ x: depth })
+        })
+        g.jump({ x: -1 })
+        expect(depth).toBe(2)
+    })
 })
