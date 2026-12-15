@@ -136,18 +136,19 @@ export function createValueStylePlan(keys: readonly string[]): ValueStylePlan {
                 lane,
                 open: kind.open,
                 close: kind.close,
-                steps: kind.steps,
+                steps: stepsOf(key),
             })
             continue
         }
+        const steps = stepsOf(key)
         const declaration: MutableDeclaration =
             kind === PX
-                ? { key, lane, kind: VALUE_PX, steps: STEPS_PX }
+                ? { key, lane, kind: VALUE_PX, steps }
                 : key.includes('-')
-                  ? { key, lane, kind: VALUE_PROPERTY, steps: STEPS_NUMBER }
+                  ? { key, lane, kind: VALUE_PROPERTY, steps }
                   : key === 'opacity'
-                    ? { key, lane, kind: VALUE_OPACITY, steps: STEPS_OPACITY }
-                    : { key, lane, kind: VALUE_NUMBER, steps: STEPS_NUMBER }
+                    ? { key, lane, kind: VALUE_OPACITY, steps }
+                    : { key, lane, kind: VALUE_NUMBER, steps }
         if (key === 'transform') transform = declaration
         declarations.push(declaration)
     }
@@ -241,6 +242,19 @@ function classifyKeys(): Record<string, TransformKind | typeof PX> {
 // Built by a call a bundler may drop (C-1.4): a consumer that never formats a
 // style carries neither the table nor the code that fills it.
 const KEY_KIND = /*@__PURE__*/ classifyKeys()
+
+/**
+ * The frame-clock writer's grid for `key`, in steps per unit (ARCHITECTURE
+ * C-12.2): the one place a key's rounding is decided. Value plans read it at
+ * compile time; `@freestylejs/ani-core/testing` reads it to predict a write.
+ */
+export function stepsOf(key: string): number {
+    const kind = KEY_KIND[key]
+    if (kind === PX) return STEPS_PX
+    if (kind !== undefined) return kind.steps
+    if (key.includes('-')) return STEPS_NUMBER
+    return key === 'opacity' ? STEPS_OPACITY : STEPS_NUMBER
+}
 
 export function createStyleSheet(
     animeStyleValue: StylesheetValueTarget,

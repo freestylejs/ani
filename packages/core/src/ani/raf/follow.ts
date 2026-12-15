@@ -243,9 +243,9 @@ class FollowerImpl<G extends Record<string, number>>
         const velocity: Record<string, number> = {}
         for (let i = 0; i < this._keys.length; i++)
             velocity[this._keys[i]!] =
-                this._given[i] !== 0
-                    ? this._velocities[i]!
-                    : this._channels[i]!.velocityAt(this._time)
+                this._given[i] === 0
+                    ? this._channels[i]!.velocityAt(this._time)
+                    : this._velocities[i]!
         return Object.freeze(velocity) as Readonly<G>
     }
 

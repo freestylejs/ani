@@ -794,12 +794,15 @@ export async function GP1(): Promise<string> {
         'position:fixed;left:100px;top:100px;width:200px;height:120px;color:red'
     )
     const style = element.style.cssText
-    let atPress = ''
+    // the computed value at each onPress, in press order
+    const atPress: string[] = []
     const pan = new Pan({
         promote: 'transform',
         touchAction: false,
         onPress: () => {
-            atPress = getComputedStyle(element).willChange
+            atPress.push(
+                getComputedStyle(element).willChange.replace(/\s/g, '')
+            )
         },
     })
     pan.attach(element)
@@ -829,8 +832,9 @@ export async function GP1(): Promise<string> {
         await drag()
         const kept = getComputedStyle(element).willChange
         await window.aniPointerInput('up')
-        if (atPress !== 'transform')
-            throw new Error(`will-change ${atPress} at onPress`)
+        const pressed = atPress.join(' | ')
+        if (pressed !== 'transform | transform | transform,opacity | opacity')
+            throw new Error(`will-change at each onPress: ${pressed}`)
         if (moving !== 'transform')
             throw new Error(`will-change ${moving} while dragging`)
         if (lifted !== style) throw new Error(`after the lift: ${lifted}`)
