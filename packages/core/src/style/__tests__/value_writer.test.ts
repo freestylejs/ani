@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createStyleSheet, createValueStylePlan } from '../create_sheet'
-import { createStyleWriter, formatTransform, quantize } from '../writer'
+import { createStyleWriter, quantize, TransformText } from '../writer'
 
 function fakeStyle() {
     const calls: [string, unknown][] = []
@@ -65,7 +65,7 @@ describe('createStyleWriter.writeValues', () => {
     it('uses the shared transform string without rebuilding it', () => {
         const plan = createValueStylePlan(['translateX', 'rotate', 'opacity'])
         const values = [10, 45, 0.5]
-        const text = formatTransform(plan, values)
+        const text = new TransformText(plan).of(values)
         expect(text).toBe('translateX(10px) rotate(45deg)')
         const { style, calls } = fakeStyle()
         createStyleWriter({ style }).writeValues(plan, values, text)
@@ -210,9 +210,19 @@ describe('per-kind rounding before the same-value compare (ARCHITECTURE C-12.2)'
     it('formats the shared transform on the same grid as the writer', () => {
         const plan = createValueStylePlan(['translateX', 'rotate'])
         const values = [1.00049, 2.000004]
-        expect(formatTransform(plan, values)).toBe(
+        expect(new TransformText(plan).of(values)).toBe(
             'translateX(1px) rotate(2deg)'
         )
+    })
+
+    it('builds the shared transform again only when a rounded part moved', () => {
+        const plan = createValueStylePlan(['translateX', 'scale'])
+        const shared = new TransformText(plan)
+        expect(shared.text).toBeUndefined()
+        const first = shared.of([10, 1])
+        expect(shared.of([10.0001, 1.0000001])).toBe(first)
+        expect(shared.text).toBe(first)
+        expect(shared.of([10.002, 1])).toBe('translateX(10.002px) scale(1)')
     })
 
     it('passes NaN, infinities and values beyond 2^52 steps through unrounded', () => {

@@ -25,8 +25,8 @@ export interface StyleWriter {
      * @private The frame-clock write path (ARCHITECTURE C-12): writes runtime
      * values through a compiled plan, each lane rounded to its kind's grid
      * first, so an unchanged rounded value writes nothing and allocates no
-     * string. `transform` is the declaration `formatTransform` built from the
-     * same values, when the caller shares it between writers.
+     * string. `transform` is the declaration a `TransformText` built from
+     * the same values, when the caller shares it between writers.
      */
     writeValues(
         plan: ValueStylePlan,
@@ -49,20 +49,57 @@ export function quantize(value: number, steps: number): number {
     return Math.abs(scaled) < EXACT ? Math.round(scaled) / steps : value
 }
 
-/** Formats the transform declaration of `plan` from `values`, each part on its grid. */
-export function formatTransform(
-    plan: ValueStylePlan,
-    values: ArrayLike<number>
+/** The transform declaration of `parts` from lane-indexed values already on their grids. */
+function joinParts(
+    parts: ValueStylePlan['parts'],
+    rounded: ArrayLike<number>
 ): string {
-    const parts = plan.parts
     let text = ''
     for (let p = 0; p < parts.length; p++) {
         const part = parts[p]!
-        const piece =
-            part.open + quantize(values[part.lane]!, part.steps) + part.close
+        const piece = part.open + rounded[part.lane]! + part.close
         text = p === 0 ? piece : `${text} ${piece}`
     }
     return text
+}
+
+/**
+ * The transform declaration of one source of values (a group runtime),
+ * shared by the writers of every target it drives. The text is built again
+ * only when a part's rounded value changed, so a source that holds builds
+ * no text (ARCHITECTURE C-12.4).
+ */
+export class TransformText {
+    readonly #plan: ValueStylePlan
+    readonly #rounded: Float64Array
+    #text: string | null = null
+
+    public constructor(plan: ValueStylePlan) {
+        this.#plan = plan
+        this.#rounded = new Float64Array(plan.laneCount)
+    }
+
+    /** The declaration of `values`, each part rounded to its grid. */
+    public of(values: ArrayLike<number>): string {
+        const parts = this.#plan.parts
+        const rounded = this.#rounded
+        let changed = this.#text === null
+        for (let p = 0; p < parts.length; p++) {
+            const part = parts[p]!
+            const value = quantize(values[part.lane]!, part.steps)
+            if (!sameNumber(value, rounded[part.lane]!)) {
+                rounded[part.lane] = value
+                changed = true
+            }
+        }
+        if (changed) this.#text = joinParts(parts, rounded)
+        return this.#text!
+    }
+
+    /** The declaration last built by `of`, if any. */
+    public get text(): string | undefined {
+        return this.#text ?? undefined
+    }
 }
 
 function sameNumber(a: number, b: number): boolean {
@@ -167,21 +204,6 @@ export function createStyleWriter(
                         }
                     }
                     if (!changed) continue
-                    let text = sharedTransform
-                    if (text === undefined) {
-                        text = ''
-                        for (let p = 0; p < parts.length; p++) {
-                            const part = parts[p]!
-                            const piece =
-                                part.open +
-                                quantize(values[part.lane]!, part.steps) +
-                                part.close
-                            text = p === 0 ? piece : `${text} ${piece}`
-                        }
-                    }
-                    if (__ANI_DEV__) noteWriter(target, writer, key)
-                    css.transform = text
-                    if (__ANI_DEV__) noteOwnedWrite(target, key)
                     for (let p = 0; p < parts.length; p++) {
                         const part = parts[p]!
                         last[part.lane] = quantize(
@@ -190,6 +212,9 @@ export function createStyleWriter(
                         )
                         seen[part.lane] = 1
                     }
+                    if (__ANI_DEV__) noteWriter(target, writer, key)
+                    css.transform = sharedTransform ?? joinParts(parts, last)
+                    if (__ANI_DEV__) noteOwnedWrite(target, key)
                     continue
                 }
 

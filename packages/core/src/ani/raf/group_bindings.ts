@@ -5,7 +5,7 @@ import {
     type Resolver,
     type ValueStylePlan,
 } from '~/style/create_sheet'
-import { formatTransform, type StyleWriter } from '~/style/writer'
+import type { StyleWriter } from '~/style/writer'
 import type { Run } from './group_prepare'
 import { reportAsync } from './shared'
 
@@ -107,10 +107,11 @@ export class GroupBindings {
 
         const { changed, members, memberStart, transforms } = run
         const plan = run.valuePlan!
-        if (plan.parts.length > 0) {
+        // A runtime whose rounded parts held keeps its text: nothing is built.
+        if (transforms.length > 0) {
             for (let c = 0; c < changed.length; c++) {
                 const r = changed[c]!
-                transforms[r] = formatTransform(plan, run.runtimes[r]!.values)
+                transforms[r]!.of(run.runtimes[r]!.values)
             }
         }
 
@@ -119,7 +120,7 @@ export class GroupBindings {
         const at = this.atBindings
         if (run.runtimes.length === 1 && run.dirty[0] !== 0) {
             const values = run.runtimes[0]!.values
-            const transform = transforms[0]
+            const transform = transforms[0]?.text
             if (this.#atResolved === 0) {
                 if (this.#atDense) {
                     const writers = this.atWriters
@@ -176,7 +177,7 @@ export class GroupBindings {
                         binding.writer!,
                         plan,
                         run.runtimes[r]!.values,
-                        transforms[r]
+                        transforms[r]?.text
                     )
                 } else {
                     const sheet = this.#sheet(run, binding.resolver, r)
@@ -195,7 +196,7 @@ export class GroupBindings {
                 if (members[start]! >= writers.length) continue
                 if (resolver === undefined) {
                     const values = run.runtimes[r]!.values
-                    const transform = transforms[r]
+                    const transform = transforms[r]?.text
                     for (let m = start; m < memberStart[r + 1]!; m++) {
                         const target = members[m]!
                         if (target >= writers.length) break
@@ -334,10 +335,7 @@ export class GroupBindings {
             const r = run.runtimeOf[index]!
             if (binding.resolver === undefined) {
                 const values = run.runtimes[r]!.values
-                const transform =
-                    plan.parts.length === 0
-                        ? undefined
-                        : formatTransform(plan, values)
+                const transform = run.transforms[r]?.of(values)
                 this.#writeValues(binding.writer, plan, values, transform)
                 return
             }
@@ -350,10 +348,7 @@ export class GroupBindings {
             const r = run.runtimeOf[i]!
             if (binding.resolver === undefined) {
                 const values = run.runtimes[r]!.values
-                const transform =
-                    plan.parts.length === 0
-                        ? undefined
-                        : formatTransform(plan, values)
+                const transform = run.transforms[r]?.of(values)
                 this.#writeValues(binding.writers[i]!, plan, values, transform)
                 continue
             }
