@@ -3,7 +3,7 @@
 // AnimatePresence keeps each child's PresenceContext value while what it
 // carries holds (presence_values.ts): a render that changes nothing for a
 // child re-renders none of its consumers, so a memoized child stays skipped.
-import { memo, useContext } from 'react'
+import { memo, StrictMode, useContext } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { mount } from '../../../__tests__/helpers'
 import { AnimatePresence } from '../..'
@@ -105,6 +105,33 @@ describe('AnimatePresence context values', () => {
         expect(back?.present).toBe(true)
         expect(back).not.toBe(exiting)
         if (id !== undefined) back?.unregister(id)
+        await view.unmount()
+    })
+
+    it('keeps its values across StrictMode double renders, and a kept exit still acts', async () => {
+        const { App, total, values } = harness()
+        const strict = (list: readonly string[]) => (
+            <StrictMode>
+                <App ids={list} />
+            </StrictMode>
+        )
+        const view = await mount(strict(ids))
+        const mounted = total()
+        const before = new Map(values)
+        await view.rerender(strict(ids))
+        await view.rerender(strict(ids))
+        // the second render of each double render takes the values the first took
+        expect(total()).toBe(mounted)
+        for (const id of ids) expect(values.get(id)).toBe(before.get(id))
+        const leaving = ids[5] as string
+        const rest = ids.filter((id) => id !== leaving)
+        await view.rerender(strict(rest))
+        expect(values.get(leaving)?.present).toBe(false)
+        await view.rerender(strict(rest))
+        values.get(leaving)?.settle()
+        await view.rerender(strict(rest))
+        expect(document.querySelector(`[data-id="${leaving}"]`)).toBeNull()
+        expect(document.querySelectorAll('[data-id]')).toHaveLength(COUNT - 1)
         await view.unmount()
     })
 })
