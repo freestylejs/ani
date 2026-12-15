@@ -12,23 +12,23 @@
     },
     "layout": {
         "measured": {
-            "gzip": 71429,
-            "brotli": 62322
+            "gzip": 71503,
+            "brotli": 62367
         },
         "budget": {
-            "gzip": 73572,
-            "brotli": 64192
+            "gzip": 73649,
+            "brotli": 64239
         },
         "approvedBy": ".changeset/perf-native-grade-size.md"
     },
     "react-layout": {
         "measured": {
-            "gzip": 64421,
-            "brotli": 56410
+            "gzip": 64548,
+            "brotli": 56411
         },
         "budget": {
-            "gzip": 66354,
-            "brotli": 58103
+            "gzip": 66485,
+            "brotli": 58104
         },
         "approvedBy": ".changeset/perf-native-grade-size.md"
     },
@@ -44,12 +44,12 @@
     },
     "everything": {
         "measured": {
-            "gzip": 93749,
-            "brotli": 81230
+            "gzip": 93828,
+            "brotli": 81367
         },
         "budget": {
-            "gzip": 96562,
-            "brotli": 83667
+            "gzip": 96643,
+            "brotli": 83809
         },
         "approvedBy": ".changeset/perf-native-grade-size.md"
     },

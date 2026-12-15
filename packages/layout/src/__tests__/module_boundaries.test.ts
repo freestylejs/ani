@@ -41,6 +41,7 @@ const CORE_ALLOWED = new Set([
     'physics',
     'Spring',
     'sharedSpring',
+    'dampingGap',
     'MAX_SETTLE',
     'SETTLE_POSITION',
     'SETTLE_SPEED',

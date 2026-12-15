@@ -1,4 +1,4 @@
-import { sharedSpring } from '@freestylejs/ani-core/adapter'
+import { dampingGap, sharedSpring } from '@freestylejs/ani-core/adapter'
 import { describe, expect, it, vi } from 'vitest'
 import { resolveMotion } from '../motion'
 import { envelopeBound, SettleQueries, settleBound } from '../settle'
@@ -21,8 +21,9 @@ function lcg(seed: number) {
 // doubles (a phase the closed form cannot carry) and at −1 to within 1e−8
 // (modes 1e16 apart in scale)
 const BOUNCES = [
-    -0.99999999, -0.999999, -0.95, -0.6, -0.3, -1e-3, -1e-9, -1e-15, 0, 5e-324,
-    1e-300, 1e-200, 1e-60, 1e-30, 1e-20, 1e-15, 1e-9, 1e-3, 0.2, 0.5, 0.9,
+    -0.99999999, -0.999999, -0.99997, -0.9997, -0.95, -0.6, -0.3, -1e-3, -1e-9,
+    -1e-15, 0, 5e-324, 1e-300, 1e-200, 1e-60, 1e-30, 1e-20, 1e-15, 1e-9, 1e-3,
+    0.2, 0.5, 0.9,
 ]
 
 describe('settle bound', () => {
@@ -116,6 +117,29 @@ describe('settle bound', () => {
                 expect(settleBound(s, x0, v0)).toBeLessThanOrEqual(
                     exact * (1 + 1e-5)
                 )
+            }
+        }
+    })
+
+    it('holds on a stiff overdamped spring for states riding its fast mode', () => {
+        // bounce at −1 to within 1e−3.5 to 1e−5: the fast mode decays up to
+        // 1e10 times faster than the slow one, and a state near it (v0 close
+        // to −λ2·x0) leaves only a sliver of slow mode, the bound's hardest case
+        const next = lcg(0x5f1)
+        for (let i = 0; i < 60; i++) {
+            const bounce = -(1 - 10 ** -(3.5 + next() * 1.5))
+            const duration = 0.05 + next() * 3
+            const s = sharedSpring(duration, bounce)
+            const omega2 = s.omega * s.omega
+            const fast =
+                s.zeta * s.omega + Math.sqrt(dampingGap(bounce, omega2))
+            for (let j = 0; j < 400; j++) {
+                const x0 = (next() - 0.5) * 10 ** (next() * 6 - 3)
+                const v0 =
+                    -fast * x0 * (1 + (next() - 0.5) * 10 ** -(next() * 9))
+                const exact = s.settleTime(x0, v0)
+                expect(settleBound(s, x0, v0)).toBeGreaterThanOrEqual(exact)
+                expect(envelopeBound(s, x0, v0)).toBeGreaterThanOrEqual(exact)
             }
         }
     })

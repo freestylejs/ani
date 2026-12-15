@@ -11,4 +11,4 @@ Behavior changes to know about:
 - `physics.spring` now requires a duration in [2⁻⁶⁴, 2⁶⁴] seconds and throws a `RangeError` outside it, where the readings used to overflow or come out as `NaN`.
 - A spring named by `{ duration, bounce }` is now one shared instance per numeric pair across the process, layout included (C-3.4). Every place that accepts a `spring` option accepts and rejects the same inputs.
 
-New on the adapter entry: `sharedSpring(duration, bounce)`, the one bounded store of springs by `{ duration, bounce }` that core and the sibling packages share, and the settle defaults `SETTLE_POSITION` (0.1 px), `SETTLE_SPEED` (1 px/s) and the cap `MAX_SETTLE` (10⁴ s), so layout's settle bounds read core's values rather than copies.
+New on the adapter entry: `sharedSpring(duration, bounce)`, the one bounded store of springs by `{ duration, bounce }` that core and the sibling packages share, the settle defaults `SETTLE_POSITION` (0.1 px), `SETTLE_SPEED` (1 px/s) and the cap `MAX_SETTLE` (10⁴ s), and `dampingGap(bounce, ω²)`, the one formula for a spring's damping regime, so layout's settle bounds read core's values and regime rather than copies.

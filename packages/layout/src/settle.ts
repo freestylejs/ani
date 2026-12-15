@@ -16,6 +16,7 @@
  */
 import type { Spring } from '@freestylejs/ani-core'
 import {
+    dampingGap,
     MAX_SETTLE,
     SETTLE_POSITION,
     SETTLE_SPEED,
@@ -51,16 +52,23 @@ const CLOSE = 1e-13
 const NEAR_CRITICAL = 1e-4
 /**
  * Above this ratio of the fast decay rate to the slow one an overdamped
- * spring (bounce at −1 to within about 1e−5) is not bounded: its modes stand
- * too far apart in scale for the bound's arithmetic, and every one of its
- * settle times is asked exactly.
+ * spring (bounce at −1 to within about 2e−4) is not bounded: its modes stand
+ * too far apart in scale for the bound's arithmetic (the bound fails from
+ * about 1e9), and every one of its settle times is asked exactly.
  */
-const STIFF = 1e10
+const STIFF = 1e8
+/**
+ * A state whose readings could overflow (`ω²·x0` or `α·v0` past this) is
+ * not bounded: its settle is asked exactly.
+ */
+const HUGE = 1e280
 
 /**
  * Rigorous upper bounds of a spring's exact settle time (core C-3.2), one
- * damping regime each, chosen by the sign of `ζ² − 1` computed as core
- * computes it, so a spring's bounds and its exact settle read one regime. A
+ * damping regime each, chosen by core's own `dampingGap`, so a spring's
+ * bounds and its exact settle read one regime. Two kinds: a cheap envelope
+ * (`envelope`) to rank a plan's states, and a tight bound (`settle`) to skip
+ * one. A
  * bound is the later of the bounds of the displacement's exit from the
  * position tolerance and of the velocity's from the speed tolerance. Each
  * response `f = a·u + c·w` (value `a`, slope `a′`, `c = a′ + α·a`, the basis
@@ -85,14 +93,9 @@ export abstract class SettleBounds {
 
     /** The bounds of `spring`'s damping regime. */
     public static of(spring: Spring): SettleBounds {
-        const b = spring.bounce
         const omega2 = spring.omega * spring.omega
         const alpha = spring.zeta * spring.omega
-        // ζ² − 1 times ω², factored as core factors it (C-3.1)
-        const g2 =
-            b >= 0
-                ? -omega2 * b * (2 - b)
-                : (-omega2 * b * (2 + b)) / ((1 + b) * (1 + b))
+        const g2 = dampingGap(spring.bounce, omega2)
         if (g2 < 0) {
             const beta = Math.sqrt(-g2)
             return beta < NEAR_CRITICAL * alpha
@@ -117,11 +120,68 @@ export abstract class SettleBounds {
      */
     public settle(x0: number, v0: number): number {
         if (x0 === 0 && v0 === 0) return 0
+        if (!this.bounded(x0, v0)) return Number.POSITIVE_INFINITY
         const position = this.position(x0, v0, SETTLE_POSITION * SHRINK)
         const speed = this.speed(x0, v0, SETTLE_SPEED * SHRINK)
         const t = (position > speed ? position : speed) * PAD
         // NaN (an overflowing state) bounds nothing either
         return t < MAX_SETTLE ? t : Number.POSITIVE_INFINITY
+    }
+
+    /**
+     * A cheap upper bound of `spring.settleTime(x0, v0)` from the decay
+     * envelope, to rank a plan's states: within a few percent of the exact
+     * settle, so the dominant state is asked first, but too loose to separate
+     * states whose settles are close (`settle` does that). It is where the
+     * envelopes of the displacement and the velocity are at half their
+     * tolerances: from there on the evaluated readings, a few ulps off the
+     * exact ones, stay inside, so the exact last exit is before it.
+     */
+    public envelope(x0: number, v0: number): number {
+        if (x0 === 0 && v0 === 0) return 0
+        if (!this.bounded(x0, v0)) return Number.POSITIVE_INFINITY
+        return this.decay(x0, v0)
+    }
+
+    /**
+     * Whether `(x0, v0)` can be bounded: its readings' arithmetic cannot
+     * overflow. Any other state's settle is asked exactly.
+     */
+    private bounded(x0: number, v0: number): boolean {
+        const m = Math.abs(x0) + Math.abs(v0)
+        return m * (this.omega2 + 2 * this.alpha + 1) < HUGE
+    }
+
+    /** The envelope bound of a state in range, in this regime. */
+    protected abstract decay(x0: number, v0: number): number
+
+    /**
+     * The time at which envelopes `mx·e^(−rate·t)` (displacement) and
+     * `mv·e^(−rate·t)` (velocity) are at half their tolerances; `Infinity`
+     * past core's cap or when not finite, 0 when they start inside.
+     */
+    protected static half(mx: number, mv: number, rate: number): number {
+        const lx = Math.log(mx / (SETTLE_POSITION / 2))
+        const lv = Math.log(mv / (SETTLE_SPEED / 2))
+        const t = (lx > lv ? lx : lv) / rate
+        // NaN (an infinite amplitude over an infinite rate) skips nothing
+        return t < 0 ? 0 : t < MAX_SETTLE ? t : Number.POSITIVE_INFINITY
+    }
+
+    /**
+     * The envelope in core's basis with slower decay `r`:
+     * `|f| ≤ (|a| + |c|·t)·e^(−rt)` and `t·e^(−rt/8) ≤ 8/(re)`, so
+     * `|f| ≤ (|a| + 8|c|/(re))·e^(−7rt/8)` (an eighth keeps the rate near `r`).
+     */
+    protected basisDecay(x0: number, v0: number, r: number): number {
+        const k = 8 / (r * Math.E)
+        const cx = v0 + this.alpha * x0
+        const cv = -this.omega2 * x0 - this.alpha * v0
+        return SettleBounds.half(
+            Math.abs(x0) + k * Math.abs(cx),
+            Math.abs(v0) + k * Math.abs(cv),
+            (7 / 8) * r
+        )
     }
 
     /** The bound of the displacement `(x0, v0)`'s exit from `eps`. */
@@ -187,6 +247,18 @@ class UnderdampedBounds extends SettleBounds {
         this.beta = beta
         this.delta = Math.atan2(this.alpha, this.beta)
         this.logPeakRatio = Math.log(this.beta) - 0.5 * Math.log(this.omega2)
+    }
+
+    /** `|u|, β|w| ≤ e^(−αt)`: `|f| ≤ (|a| + |c|/β)·e^(−αt)`. */
+    protected override decay(x0: number, v0: number): number {
+        const alpha = this.alpha
+        const beta = this.beta
+        const cv = -this.omega2 * x0 - alpha * v0
+        return SettleBounds.half(
+            Math.abs(x0) + Math.abs(v0 + alpha * x0) / beta,
+            Math.abs(v0) + Math.abs(cv) / beta,
+            alpha
+        )
     }
 
     protected override exit(a: number, da: number, eps: number): number {
@@ -267,6 +339,10 @@ class CriticalBounds extends SettleBounds {
         super(spring)
     }
 
+    protected override decay(x0: number, v0: number): number {
+        return this.basisDecay(x0, v0, this.alpha)
+    }
+
     protected override exit(a: number, da: number, eps: number): number {
         if (a === 0 && da === 0) return 0
         const alpha = this.alpha
@@ -328,6 +404,10 @@ class BasisBounds extends SettleBounds {
         this.rate = rate
     }
 
+    protected override decay(x0: number, v0: number): number {
+        return this.basisDecay(x0, v0, this.rate)
+    }
+
     protected override exit(a: number, da: number, eps: number): number {
         if (a === 0 && da === 0) return 0
         const rate = this.rate
@@ -360,6 +440,10 @@ class BasisBounds extends SettleBounds {
 class UnboundedSettle extends SettleBounds {
     public constructor(spring: Spring) {
         super(spring)
+    }
+
+    protected override decay(): number {
+        return Number.POSITIVE_INFINITY
     }
 
     protected override exit(): number {
@@ -405,6 +489,20 @@ class OverdampedBounds extends SettleBounds {
         this.gamma = gamma
         this.fast = this.alpha + gamma
         this.slow = slow
+    }
+
+    /**
+     * Modes `A·e^(−λ1·t) + B·e^(−λ2·t)`, `A = (λ2·x0 + v0)/(2γ)`, `B = x0 − A`:
+     * `|f| ≤ (|A| + |B|)·e^(−λ1·t)`, `|f′| ≤ (λ1|A| + λ2|B|)·e^(−λ1·t)`.
+     */
+    protected override decay(x0: number, v0: number): number {
+        const a = (this.fast * x0 + v0) / (2 * this.gamma)
+        const rest = Math.abs(x0 - a)
+        return SettleBounds.half(
+            Math.abs(a) + rest,
+            this.slow * Math.abs(a) + this.fast * rest,
+            this.slow
+        )
     }
 
     // the slow amplitudes in the forms that keep their bits (λ1·λ2 = ω²)
@@ -517,66 +615,9 @@ class OverdampedBounds extends SettleBounds {
     }
 }
 
-/**
- * A cheap upper bound of `spring.settleTime(x0, v0)` from the decay envelope,
- * to rank a plan's states: within a few percent of the exact settle, so the
- * dominant state is asked first, but too loose to separate states whose
- * settles are close (`SettleBounds` does that). In the basis of core's regimes (`α = ζω`, displacement response
- * `(x0, v0)`, velocity response `(v0, −ω²x0 − 2αv0)`, each `f = a·u + c·w`
- * with `c = a′ + αa`):
- *
- * - underdamped, `|u|, β|w| ≤ e^(−αt)`: `|f| ≤ (|a| + |c|/β)·e^(−αt)`;
- * - critical, `u = e^(−αt)`, `w = t·e^(−αt) ≤ 8/(αe)·e^(−7αt/8)` (the
- *   largest `t·e^(−αt/8)` is `8/(αe)`; an eighth keeps the rate near `α`):
- *   `|f| ≤ (|a| + 8|c|/(αe))·e^(−7αt/8)`;
- * - overdamped, modes `A·e^(−λ₁t) + B·e^(−λ₂t)`, `A = (λ₂x0 + v0)/(2γ)`,
- *   `B = x0 − A`: `|f| ≤ (|A| + |B|)·e^(−λ₁t)`, `|f′| ≤ (λ₁|A| + λ₂|B|)·e^(−λ₁t)`.
- *
- * The bound is where both envelopes are at half their tolerance (0.1 px and
- * 1 px/s): from there on the evaluated readings, a few ulps off the exact
- * ones, stay inside, so the exact last exit (C-3.2) is before it. The regime
- * follows the sign of `bounce`; a bound that is not finite, or past core's
- * cap, is `Infinity`, which skips nothing.
- */
-export function envelopeBound(s: Spring, x0: number, v0: number): number {
-    if (x0 === 0 && v0 === 0) return 0
-    const omega = s.omega
-    const omega2 = omega * omega
-    const alpha = s.zeta * omega
-    const b = s.bounce
-    // the velocity response's coefficient c of its own basis
-    const cv = -omega2 * x0 - alpha * v0
-    let mx: number
-    let mv: number
-    let rate: number
-    if (b > 0) {
-        const beta = Math.sqrt(omega2 * b * (2 - b))
-        mx = Math.abs(x0) + Math.abs(v0 + alpha * x0) / beta
-        mv = Math.abs(v0) + Math.abs(cv) / beta
-        rate = alpha
-    } else if (b === 0) {
-        const k = 8 / (alpha * Math.E)
-        mx = Math.abs(x0) + k * Math.abs(v0 + alpha * x0)
-        mv = Math.abs(v0) + k * Math.abs(cv)
-        rate = (7 / 8) * alpha
-    } else {
-        const gamma = Math.sqrt((omega2 * -b * (2 + b)) / ((1 + b) * (1 + b)))
-        const fast = alpha + gamma
-        const slow = omega2 / fast
-        const a = (fast * x0 + v0) / (2 * gamma)
-        const rest = Math.abs(x0 - a)
-        mx = Math.abs(a) + rest
-        mv = slow * Math.abs(a) + fast * rest
-        rate = slow
-    }
-    const t =
-        Math.max(
-            Math.log(mx / (SETTLE_POSITION / 2)),
-            Math.log(mv / (SETTLE_SPEED / 2))
-        ) / rate
-    // past core's cap the exact settle is `Infinity`; NaN (an infinite
-    // amplitude over an infinite rate) skips nothing either
-    return t < 0 ? 0 : t < MAX_SETTLE ? t : Number.POSITIVE_INFINITY
+/** The envelope bound of `spring.settleTime(x0, v0)` that ranks a plan's states (`SettleBounds.envelope`). */
+export function envelopeBound(spring: Spring, x0: number, v0: number): number {
+    return SpringSettles.of(spring).bounds.envelope(x0, v0)
 }
 
 /**
@@ -675,11 +716,11 @@ export class SettleQueries {
     public latest(spring: Spring): number {
         const n = this.count
         const { x, v, bound, tight } = this
+        const settles = SpringSettles.of(spring)
         for (let i = 0; i < n; i++) {
-            bound[i] = envelopeBound(spring, x[i]!, v[i]!)
+            bound[i] = settles.bounds.envelope(x[i]!, v[i]!)
             tight[i] = 0
         }
-        const settles = SpringSettles.of(spring)
         let t = 0
         for (;;) {
             let k = -1

@@ -1,6 +1,7 @@
 function createAniError<E extends Error>(Kind: new (message?: string | undefined, options?: ErrorOptions | undefined) => E, code: AniErrorCode, message: string, options?: ErrorOptions | undefined): E & { code: AniErrorCode; docs: string; }
 function createStyleSheet(animeStyleValue: StylesheetValueTarget, resolver?: Resolver<StylesheetValueTarget> | undefined): Record<string, any>
 function createTimelineController<G extends Groupable>(getTimeline: () => RafTimeline<G>, hooks?: TimelineControllerHooks<G> | undefined): RafTimeline<G>
+function dampingGap(bounce: number, omega2: number): number
 function devKey(owner: object, aspect: string): object
 function devWarn(code: AniDevWarningCode, message: string, key: object): void
 const MAX_SETTLE: 10000

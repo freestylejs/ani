@@ -30,6 +30,19 @@ export const SETTLE_POSITION = 0.1
 export const SETTLE_SPEED = 1
 
 /**
+ * `ω²·(ζ² − 1)` of a spring of `bounce` and `ω²` (C-3.1): its sign is the
+ * damping regime (negative underdamped, 0 critical, positive overdamped), and
+ * its square root is `β` or `γ`. Factored so it keeps its bits as `ζ → 1`.
+ * The one formula for the regime: a spring reads it, and so does every bound
+ * of its settle time.
+ */
+export function dampingGap(bounce: number, omega2: number): number {
+    return bounce >= 0
+        ? -omega2 * bounce * (2 - bounce)
+        : (-omega2 * bounce * (2 + bounce)) / ((1 + bounce) * (1 + bounce))
+}
+
+/**
  * The inputs of one settle query, written by its caller right before
  * `DampingRegime.settleTime()`: displacement, velocity, position tolerance and
  * speed tolerance. A double read from an object's field and passed to a call

@@ -36,6 +36,7 @@ describe('public api surface', () => {
             'createAniError',
             'createStyleSheet',
             'createTimelineController',
+            'dampingGap',
             'devKey',
             'devWarn',
             'normalizeRepeatCount',
