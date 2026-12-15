@@ -32,7 +32,7 @@ export const MAX_SETTLE = 1e4
  * is boxed; one written here is not, so a query costs no number but its
  * result.
  */
-export const QUERY = new Float64Array(4)
+export const QUERY = /*@__PURE__*/ new Float64Array(4)
 export const QUERY_X0 = 0
 export const QUERY_V0 = 1
 export const QUERY_POSITION = 2
@@ -131,15 +131,31 @@ const RATE = 20
 const E1 = 21
 const E2 = 22
 
-const S = new Float64Array(27)
+const S = /*@__PURE__*/ new Float64Array(27)
 
 // The bits of one double, read as signed 32-bit words (optimized code keeps
 // those unboxed; an unsigned word above 2³¹ would not be). The high word, the
-// one holding the exponent, is found by the platform's byte order.
-const BITS = new Float64Array(1)
-const WORDS = new Int32Array(BITS.buffer)
-const LOW = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1 ? 0 : 1
-const HIGH = 1 - LOW
+// one holding the exponent, is found by the platform's byte order. Each is
+// made by a call a bundler may drop (C-1.4): a property read in a module-level
+// expression would keep the whole scratch in a bundle that never settles a
+// spring.
+const BITS = /*@__PURE__*/ new Float64Array(1)
+const WORDS = /*@__PURE__*/ wordsOf(BITS)
+const LOW = /*@__PURE__*/ lowWord()
+const HIGH = /*@__PURE__*/ highWord()
+
+function wordsOf(bits: Float64Array): Int32Array {
+    return new Int32Array(bits.buffer)
+}
+
+/** The index of the low 32-bit word of a double: 0 on a little-endian platform. */
+function lowWord(): 0 | 1 {
+    return new Uint8Array(new Uint16Array([1]).buffer)[0] === 1 ? 0 : 1
+}
+
+function highWord(): 0 | 1 {
+    return lowWord() === 0 ? 1 : 0
+}
 
 /** `⌊log₂|x|⌋` of `x = BITS[0]`, finite normal and `≠ 0` (−1023 for 0 and subnormals). */
 function exponent(): number {

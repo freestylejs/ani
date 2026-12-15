@@ -39,6 +39,13 @@ export interface TimingFunctionContext {
 
 export type TimingState = Record<string, any>
 
+/**
+ * The end tolerance of a timing whose context names none. A module constant,
+ * not a static field: a static initializer runs at import, so a bundler would
+ * keep the class in a bundle that never animates (C-1.4).
+ */
+const DEFAULT_TOLERANCE = 0.01
+
 export abstract class TimingFunction {
     /**
      * Declare `true` for timings that integrate over time (physics).
@@ -62,7 +69,6 @@ export abstract class TimingFunction {
         endOfAnimation: boolean
     }
 
-    private static DEFAULT_TOLERANCE = 0.01 as const
     /**
      * Checks whether the animation has ended.
      *
@@ -79,7 +85,7 @@ export abstract class TimingFunction {
     ): boolean {
         const tol =
             context.tolerance === undefined
-                ? TimingFunction.DEFAULT_TOLERANCE
+                ? DEFAULT_TOLERANCE
                 : context.tolerance
         const timeCondition = time >= context.duration
         const end = checkTimeOnly

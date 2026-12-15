@@ -29,7 +29,7 @@ export type ChannelMotion =
     | { readonly kind: 'jump' }
 
 /** Lands at once (C-4.2). */
-export const JUMP: ChannelMotion = Object.freeze({ kind: 'jump' })
+export const JUMP: ChannelMotion = /*@__PURE__*/ Object.freeze({ kind: 'jump' })
 
 /** When a spring leg counts as settled, in the channel's units. */
 export interface ChannelTolerance {
@@ -74,7 +74,7 @@ export interface Channel {
     jump(value: number): void
 }
 
-const DEFAULT_TOLERANCE: ChannelTolerance = Object.freeze({
+const DEFAULT_TOLERANCE: ChannelTolerance = /*@__PURE__*/ Object.freeze({
     position: 0.01,
     speed: 0.5,
 })

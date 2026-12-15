@@ -35,10 +35,12 @@ export type FollowReducedMotion = 'jump' | 'ignore'
 /** A follower's name in its messages: `[follow]`, `[waapiFollow]`. */
 export type FollowOwner = 'follow' | 'waapiFollow'
 
-export const DEFAULT_FOLLOW_SPRING: SpringOptions = Object.freeze({
-    duration: 0.5,
-    bounce: 0,
-})
+export const DEFAULT_FOLLOW_SPRING: SpringOptions = /*@__PURE__*/ Object.freeze(
+    {
+        duration: 0.5,
+        bounce: 0,
+    }
+)
 const DEFAULT_TOLERANCE = 1e-3
 
 export function describe(value: unknown): string {

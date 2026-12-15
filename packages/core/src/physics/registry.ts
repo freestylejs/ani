@@ -69,8 +69,8 @@ export class SpringRegistry {
     }
 }
 
-/** The process-wide registry (C-3.4). */
-const registry = new SpringRegistry(256)
+/** The process-wide registry (C-3.4); a bundler may drop it unused (C-1.4). */
+const registry = /*@__PURE__*/ new SpringRegistry(256)
 
 /**
  * The shared physical spring of `{ duration, bounce }` (C-3.4). Throws as

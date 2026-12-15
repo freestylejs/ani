@@ -210,31 +210,37 @@ interface TransformKind {
 }
 
 /** Sentinel: value is written as `<n>px`. */
-const PX = Symbol('px')
+const PX = /*@__PURE__*/ Symbol('px')
 
 /**
  * One lookup classifies a key: transform function, px length, or (absent)
  * unitless / pass-through. Null prototype: keys like `constructor` must not
  * hit `Object.prototype`.
  */
-const KEY_KIND: Record<string, TransformKind | typeof PX> = Object.create(null)
-
-for (const [key, def] of Object.entries(TransformFunctionMap)) {
-    const unit = 'unit' in def ? def.unit : ''
-    KEY_KIND[key] = {
-        open: `${def.fn}(`,
-        close: `${unit})`,
-        steps:
-            unit === 'px'
-                ? STEPS_PX
-                : unit === 'deg'
-                  ? STEPS_ANGLE
-                  : STEPS_SCALE,
+function classifyKeys(): Record<string, TransformKind | typeof PX> {
+    const kinds: Record<string, TransformKind | typeof PX> = Object.create(null)
+    for (const [key, def] of Object.entries(TransformFunctionMap)) {
+        const unit = 'unit' in def ? def.unit : ''
+        kinds[key] = {
+            open: `${def.fn}(`,
+            close: `${unit})`,
+            steps:
+                unit === 'px'
+                    ? STEPS_PX
+                    : unit === 'deg'
+                      ? STEPS_ANGLE
+                      : STEPS_SCALE,
+        }
     }
+    for (const key of PX_KEYS) {
+        kinds[key] = PX
+    }
+    return kinds
 }
-for (const key of PX_KEYS) {
-    KEY_KIND[key] = PX
-}
+
+// Built by a call a bundler may drop (C-1.4): a consumer that never formats a
+// style carries neither the table nor the code that fills it.
+const KEY_KIND = /*@__PURE__*/ classifyKeys()
 
 export function createStyleSheet(
     animeStyleValue: StylesheetValueTarget,

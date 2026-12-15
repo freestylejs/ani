@@ -55,7 +55,7 @@ export function isTimedClock(
  */
 const QUARANTINE_AFTER = 3
 // Marks "did not throw this tick" in the per-tick failure slots.
-const NO_ERROR = Symbol('no-error')
+const NO_ERROR = /*@__PURE__*/ Symbol('no-error')
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
 
 function rethrowAsync(error: unknown): void {
@@ -562,8 +562,10 @@ export function createClock(options?: CreateClockOptions): Clock {
  * The process-wide shared clock, used by `rafTimeline` and `createStates`
  * when no clock is given. Creating it touches neither the DOM nor
  * `requestAnimationFrame`; the frame source resolves when the loop starts.
+ * So the construction is pure, and a bundle that never reaches the shared
+ * clock drops it (C-1.4).
  */
-export const defaultClock: Clock = new AnimationClock()
+export const defaultClock: Clock = /*@__PURE__*/ new AnimationClock()
 const sharedClock = defaultClock as AnimationClock
 
 /**
