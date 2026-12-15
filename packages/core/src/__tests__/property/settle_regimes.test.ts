@@ -922,6 +922,44 @@ describe('settle time per damping regime (C-3.2)', () => {
         expect(finite).toBeGreaterThan(10 * RUNS)
     })
 
+    it('R14: a reading decayed past e^(−745) keeps its bits wherever its value is a normal double', () => {
+        // the reference reaches t in two steps, each with a decay that is a
+        // normal double: the state at t/2, then the response from it to t
+        let compared = 0
+        for (const bounce of [0.9, 0.3, 0, -0.4, -0.9]) {
+            const duration = 1
+            const s = spring({ duration, bounce })
+            const r = new ReferenceSpring(duration, bounce)
+            const slow =
+                bounce >= 0 ? r.alpha : (r.omega * r.omega) / (r.alpha + r.rate)
+            for (const [x0, v0] of [
+                [1e300, 0],
+                [-1e300, 1e300],
+                [0, 1e295],
+            ] as const) {
+                // decays of e^(−720) (a subnormal double), e^(−800) and
+                // e^(−1300) (0 as one double), where the value is still normal
+                for (const exponent of [720, 800, 1300]) {
+                    const t = exponent / slow
+                    const half = t / 2
+                    const x1 = r.at(half, x0, v0)
+                    const v1 = r.velocity(half, x0, v0)
+                    for (const quantity of ['at', 'velocity'] as const) {
+                        const expected = r[quantity](t - half, x1, v1)
+                        const scale = r.envelope
+                        if (!(scale > 1e-290)) continue
+                        expect(
+                            Math.abs(s[quantity](t, x0, v0) - expected),
+                            `${quantity} b ${bounce} (${x0}, ${v0}) at e^(−${exponent})`
+                        ).toBeLessThanOrEqual(1e-9 * scale)
+                        compared += 1
+                    }
+                }
+            }
+        }
+        expect(compared).toBeGreaterThan(60)
+    })
+
     it('R7: a heavily overdamped displacement never grows after its slow-mode peak', () => {
         for (let k = 3; k <= 12; k++) {
             const s = spring({
