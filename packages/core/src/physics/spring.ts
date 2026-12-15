@@ -109,8 +109,10 @@ function assertEvalArgs(t: number, x0: number, v0: number): void {
  * it, every power of `ω = 2π/duration` a reading or a settle query forms is a
  * normal double, so a reading is finite and a settle query is exact.
  */
-export const MIN_DURATION = 2 ** -64
-export const MAX_DURATION = 2 ** 64
+// 2^-64 and 2^64, as literals: a consumer's bundler keeps an unused
+// module-scope expression but drops an unused literal (C-1.4).
+export const MIN_DURATION = 5.421010862427522e-20
+export const MAX_DURATION = 1.8446744073709552e19
 
 /** A settle tolerance: a finite number > 0. */
 function isTolerance(value: unknown): boolean {
@@ -305,5 +307,9 @@ export function perceptual(t: number, duration: number): number {
     return Math.min(1, s / PERCEPTUAL_END)
 }
 
-/** `s(D) = 1 − (1 + 2π)e^(−2π) ≈ 0.986399`. */
-const PERCEPTUAL_END = 1 - (1 + 2 * Math.PI) * Math.exp(-2 * Math.PI)
+/**
+ * `s(D) = 1 − (1 + 2π)e^(−2π)`, as the double nearest it: a literal is the
+ * same on every engine (`Math.exp` may differ in the last bit) and a
+ * consumer's bundler drops it when unused (C-1.4).
+ */
+const PERCEPTUAL_END = 0.986399068534425

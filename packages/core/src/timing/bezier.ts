@@ -20,7 +20,9 @@ const T_PRECISION = 1e-14
 const BISECTION_MAX_ITERATIONS = 60
 
 const SAMPLE_TABLE_SIZE = 11
-const SAMPLE_STEP_SIZE = 1.0 / (SAMPLE_TABLE_SIZE - 1.0)
+// 1 / (SAMPLE_TABLE_SIZE - 1), written as a literal: a consumer's bundler
+// keeps an unused module-scope expression but drops an unused literal (C-1.4).
+const SAMPLE_STEP_SIZE = 0.1
 
 export class BezierTimingFunction extends TimingFunction {
     private sampleValues: Float64Array | null = null

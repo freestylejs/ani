@@ -651,6 +651,9 @@ describe('settle time per damping regime (C-3.2)', () => {
     })
 
     it('R9: a duration is in [2^-64, 2^64] s, and at both ends readings are finite and settle times exact', () => {
+        // the literals are exactly the powers of two they stand for
+        expect(MIN_DURATION).toBe(2 ** -64)
+        expect(MAX_DURATION).toBe(2 ** 64)
         for (const duration of [
             MIN_DURATION / 2,
             MAX_DURATION * 2,

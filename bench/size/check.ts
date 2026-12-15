@@ -32,23 +32,34 @@ export function payload(bytes: number): string {
     return `\nglobalThis.__size_payload__ = "${raw.toString('base64')}"\n`
 }
 
-/** Bisects the payload until the gzip size is `percent` above `base` (within 0.3 %). */
+/**
+ * Bisects the payload until the bundle is `percent` above `base` (within
+ * 0.3 %). By default that is the gzip size; with `both`, it is the larger of
+ * the gzip and brotli growths, so a payload meant to stay under a budget stays
+ * under both (base64 of random bytes compresses less under brotli than under
+ * gzip, relative to a small minified bundle).
+ */
 export async function injected(
     scenario: (typeof SCENARIOS)[number],
     base: Size,
-    percent: number
+    percent: number,
+    measureBy: 'gzip' | 'both' = 'gzip'
 ): Promise<Size> {
-    const target = base.gzip * (1 + percent / 100)
-    const tolerance = base.gzip * 0.003
+    const growth = (size: Size): number =>
+        measureBy === 'gzip'
+            ? size.gzip / base.gzip - 1
+            : Math.max(size.gzip / base.gzip, size.brotli / base.brotli) - 1
+    const target = percent / 100
+    const tolerance = 0.003
     let low = 0
-    let high = Math.ceil(((target - base.gzip) * 4) / 3) * 2 + 64
+    let high = Math.ceil((base.gzip * target * 4) / 3) * 2 + 64
     let best = await measure(scenario, { extra: payload(high) })
     for (let i = 0; i < 14; i++) {
         const middle = Math.floor((low + high) / 2)
         const size = await measure(scenario, { extra: payload(middle) })
         best = size
-        if (Math.abs(size.gzip - target) <= tolerance) return size
-        if (size.gzip < target) low = middle
+        if (Math.abs(growth(size) - target) <= tolerance) return size
+        if (growth(size) < target) low = middle
         else high = middle
     }
     return best

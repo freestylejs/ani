@@ -180,7 +180,7 @@ test('mutant: a +4 % injected payload fails its budget; +2 % stays inside it, on
         false,
         'the +4 % bundle is rejected'
     )
-    const within = await injected(scenario, base, 2)
+    const within = await injected(scenario, base, 2, 'both')
     assert.ok(within.gzip <= applicable[scenario.name].budget.gzip)
     assert.equal(
         evaluate({ [scenario.name]: within }, applicable)[0]?.ok,
