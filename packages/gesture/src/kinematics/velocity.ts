@@ -44,7 +44,7 @@ export const VELOCITY_FALLBACK_MS = 100
 /** The most samples a history keeps (a memory bound under coalesced input). */
 export const VELOCITY_MAX_SAMPLES = 32
 
-const ZERO: Velocity = Object.freeze({ x: 0, y: 0 })
+const ZERO: Velocity = /*@__PURE__*/ Object.freeze({ x: 0, y: 0 })
 
 /** Something stamped with a time: a position sample or a scalar sample. */
 export interface Timed {

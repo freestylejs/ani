@@ -76,7 +76,7 @@ interface SampleSlot {
     time: number
 }
 
-const NO_COALESCED: readonly PointerEvent[] = Object.freeze([])
+const NO_COALESCED: readonly PointerEvent[] = /*@__PURE__*/ Object.freeze([])
 
 /** The coalesced events of `event`, feature-detected; a throwing capability reads as none. */
 function coalescedOf(event: PointerEvent): readonly PointerEvent[] {

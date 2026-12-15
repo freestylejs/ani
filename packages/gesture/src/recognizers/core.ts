@@ -33,7 +33,7 @@ export type RecognizerState =
     | 'failed'
     | 'recognized'
 
-const ZERO: Point = Object.freeze({ x: 0, y: 0 })
+const ZERO: Point = /*@__PURE__*/ Object.freeze({ x: 0, y: 0 })
 
 /** The live handlers {@link RecognizerCore} emits through. */
 type LiveHandler = 'onPress' | 'onBegin' | 'onChange'

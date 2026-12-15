@@ -16,7 +16,7 @@ import { Recognizer } from './recognizer'
 import { validateCommon, validateTimers } from './validate'
 
 /** LongPress's defaults: UIKit's documented 0.5 s and 10 pt (G-4.3). */
-export const LONG_PRESS_DEFAULTS = Object.freeze({
+export const LONG_PRESS_DEFAULTS = /*@__PURE__*/ Object.freeze({
     duration: 0.5,
     allowableMovement: 10,
 })

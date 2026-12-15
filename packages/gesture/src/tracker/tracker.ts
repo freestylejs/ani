@@ -44,9 +44,9 @@ export interface ArenaSink {
     ): readonly Element[]
 }
 
-const SLOT = Symbol.for('@freestylejs/ani-gesture.tracker')
+const SLOT = /*@__PURE__*/ Symbol.for('@freestylejs/ani-gesture.tracker')
 /** This copy of the package, as seen in the document slot. */
-const COPY = Object.freeze({ version: PACKAGE_VERSION })
+const COPY = /*@__PURE__*/ Object.freeze({ version: PACKAGE_VERSION })
 
 export class TrackerCore {
     private sink: ArenaSink | null = null
@@ -316,7 +316,7 @@ export function trackerCore(document: Document): TrackerCore {
     return core
 }
 
-const CONSTRUCT = Symbol('PointerTracker.construct')
+const CONSTRUCT = /*@__PURE__*/ Symbol('PointerTracker.construct')
 
 /**
  * The document's pointer tracker. Opaque: {@link PointerTracker.for} and

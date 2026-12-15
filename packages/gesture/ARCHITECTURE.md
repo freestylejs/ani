@@ -52,6 +52,9 @@ arbitrates them.
 - Its only side effects are: document listeners, pointer capture, the lease's inline styles (`touch-action`, and
   a LongPress's native-UI properties), the opt-in press promotion (`will-change`, G-5.9), the one-shot click canceller, the `contextmenu` and `selectstart` cancel
   during a LongPress press, and timers.
+- Importing a module runs nothing a bundler must keep (as core C-1.4): every frozen default, symbol and empty value
+  at module level is annotated `/*@__PURE__*/`, so a consumer of the kinematics or of `ScrollModel` alone bundles no
+  recognizer default or tracker slot. The size gate holds it (§11, `gesture-kinematics`, `gesture-scroll`).
 - Adapters (§10) bind it to a framework and add no gesture logic.
 
 ### 1.3 Object model (G-1.3)

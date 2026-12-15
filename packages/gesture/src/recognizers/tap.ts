@@ -15,7 +15,7 @@ import { Recognizer } from './recognizer'
 import { validateCommon, validateTimers } from './validate'
 
 /** Tap's defaults (G-4.2). */
-export const TAP_DEFAULTS = Object.freeze({
+export const TAP_DEFAULTS = /*@__PURE__*/ Object.freeze({
     taps: 1,
     slop: 10,
     maxDuration: 0.5,
