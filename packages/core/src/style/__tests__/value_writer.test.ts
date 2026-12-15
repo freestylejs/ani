@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { createStyleSheet, createValueStylePlan } from '../create_sheet'
-import { createStyleWriter, quantize, TransformText } from '../writer'
+import {
+    createStyleSheet,
+    createValueStylePlan,
+    quantize,
+} from '../create_sheet'
+import { createStyleWriter, TransformText } from '../writer'
 
 function fakeStyle() {
     const calls: [string, unknown][] = []

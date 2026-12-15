@@ -1,6 +1,7 @@
 import { noteOwnedWrite, noteWriter, releaseWriter } from '~/dev'
 import { createAniError } from '~/error'
 import {
+    quantize,
     VALUE_NUMBER,
     VALUE_OPACITY,
     VALUE_PX,
@@ -33,20 +34,6 @@ export interface StyleWriter {
         values: ArrayLike<number>,
         transform?: TransformText
     ): void
-}
-
-/** 2^52: from there on every double is an integer, already on any grid. */
-const EXACT = 4503599627370496
-
-/**
- * `value` on the grid of `steps` per unit (ARCHITECTURE C-12.2). The step is
- * a power of ten, so the result is the double nearest a short decimal and
- * formats as one. NaN and values too large to carry a fraction pass as they
- * are.
- */
-export function quantize(value: number, steps: number): number {
-    const scaled = value * steps
-    return Math.abs(scaled) < EXACT ? Math.round(scaled) / steps : value
 }
 
 /** The transform declaration of `parts` from lane-indexed values already on their grids. */

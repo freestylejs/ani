@@ -256,6 +256,20 @@ export function stepsOf(key: string): number {
     return key === 'opacity' ? STEPS_OPACITY : STEPS_NUMBER
 }
 
+/** 2^52: from there on every double is an integer, already on any grid. */
+const EXACT = 4503599627370496
+
+/**
+ * `value` on the grid of `steps` per unit (ARCHITECTURE C-12.2). The step is
+ * a power of ten, so the result is the double nearest a short decimal and
+ * formats as one. NaN and values too large to carry a fraction pass as they
+ * are.
+ */
+export function quantize(value: number, steps: number): number {
+    const scaled = value * steps
+    return Math.abs(scaled) < EXACT ? Math.round(scaled) / steps : value
+}
+
 export function createStyleSheet(
     animeStyleValue: StylesheetValueTarget,
     resolver?: Resolver<StylesheetValueTarget>

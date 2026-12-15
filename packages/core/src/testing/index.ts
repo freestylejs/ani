@@ -6,8 +6,7 @@ import {
     resetDefaultClock,
     type VisibilitySource,
 } from '../loop/clock'
-import { stepsOf } from '../style/create_sheet'
-import { quantize } from '../style/writer'
+import { quantize, stepsOf } from '../style/create_sheet'
 
 declare const __ANI_DEV__: boolean
 

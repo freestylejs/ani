@@ -615,6 +615,9 @@ export async function F5(): Promise<string> {
     return evidence.join('; ')
 }
 
+/** Rounding between two engine clock readings of one instant, in ms. */
+const CLOCK_ROUNDING_MS = 1e-6
+
 /** C-11.5: rAF, the document timeline, performance and pointer event share an origin. */
 export async function F6(): Promise<string> {
     const element = createContainer()
@@ -653,8 +656,11 @@ export async function F6(): Promise<string> {
                 `frame ${i}: rAF equals document timeline`
             )
             gap = frame.now - timeline
+            // The engine derives the timeline sample and performance.now()
+            // through different double arithmetic, so the same instant can
+            // read a few 1e-11 ms apart; allow that much below zero.
             expectEqual(
-                gap >= 0 && gap <= 50,
+                gap >= -CLOCK_ROUNDING_MS && gap <= 50,
                 true,
                 `frame ${i}: wall−timeline gap ${gap} ms`
             )
