@@ -105,6 +105,35 @@ describe('settle bound', () => {
         expect(jumps).toBeGreaterThan(200)
     })
 
+    it('holds for states whose readings would overflow (a short spring, a huge state)', () => {
+        // ω²·x0 past the double range: the closed form's arithmetic cannot
+        // bound such a state, so it is not bounded and always asked
+        for (const duration of [2 ** -40, 1e-6, 1e-4]) {
+            for (const bounce of [0.2, 0, -0.3, 1e-6, -1e-6]) {
+                const s = sharedSpring(duration, bounce)
+                for (const x0 of [1e271, 5e275, 1e290, -1e300]) {
+                    for (const v0 of [0, 1, -1e300, 1e250]) {
+                        const exact = s.settleTime(x0, v0)
+                        expect(settleBound(s, x0, v0)).toBeGreaterThanOrEqual(
+                            exact
+                        )
+                        expect(envelopeBound(s, x0, v0)).toBeGreaterThanOrEqual(
+                            exact
+                        )
+                        const queries = new SettleQueries()
+                        queries.add(x0, v0)
+                        queries.add(x0 * 0.999, v0)
+                        const latest = Math.max(
+                            exact,
+                            s.settleTime(x0 * 0.999, v0)
+                        )
+                        expect(Object.is(queries.latest(s), latest)).toBe(true)
+                    }
+                }
+            }
+        }
+    })
+
     it('is within a hundred-thousandth of the exact settle on a moderate spring', () => {
         const next = lcg(0x7e57)
         for (const bounce of [-0.6, -0.3, 0, 0.2, 0.5]) {
