@@ -106,8 +106,14 @@ An event carries `point` (the centroid of the recognizer's pointers), `press`, `
 you build in `onChange` is as fresh as the event of `onEnd`; still, decide a release from `onEnd`'s
 event (its `travel` and `velocity`) rather than from state your own code cached.
 
-Common options: `enabled`, `simultaneousWith`, `requireFailureOf`, `shouldReceive(target)` and
-`touchAction: false`.
+Common options: `enabled`, `simultaneousWith`, `requireFailureOf`, `shouldReceive(target)`,
+`touchAction: false` and `promote`. `promote` names a `will-change` value (for example
+`'transform'`) that is set at the `pointerdown` starting a press, before `onPress`, and removed at
+the press's end, cancel or failure, so what your handlers move has its compositor layer before the
+first moving frame. It is off by default, shared by the recognizers pressing one element, never
+written over an inline `will-change`, and removed only while it is still the value written. An
+animation you start at the end (a fling) promotes itself if it needs to, for example a layout
+drive with layout's `promote`.
 
 ### Defaults and where they come from
 

@@ -12,6 +12,8 @@
 //   and the Tap that never captures.
 // - GL1–GL2: the `touch-action` lease and the LongPress native-UI properties,
 //   written and read back from the engine's computed style (G-5.4, G-5.8).
+// - GP1: the opt-in press promotion (G-5.9): `will-change` from `onPress` to
+//   the terminal, restored byte-identically.
 // - GM1: mouse default prevention (G-5.5): no text selection, no `dragstart`.
 // - GW1: a real touch tap (every engine): Tap recognizes, a Pan fails.
 // - GW2: a real touch tap (every engine) on a Pinch, a Rotation and a Tap:
@@ -776,6 +778,60 @@ async function gl2(): Promise<string> {
             throw new Error(`the author's user-select all became ${author}`)
         return `suppress → user-select none${callout ? ', -webkit-touch-callout none' : ' (this engine has no -webkit-touch-callout)'}; detach restores ${before}; keep and author values untouched`
     } finally {
+        element.remove()
+    }
+}
+
+/**
+ * GP1 (G-5.9): a Pan's `promote` is in the engine's computed `will-change`
+ * at `onPress`, before any move, and gone with the inline style
+ * byte-identical after the lift and after a `cancel()` mid-drag; an inline
+ * `will-change` already there is never written over.
+ */
+export async function GP1(): Promise<string> {
+    const element = surface(
+        'position:fixed;left:100px;top:100px;width:200px;height:120px;color:red'
+    )
+    const style = element.style.cssText
+    let atPress = ''
+    const pan = new Pan({
+        promote: 'transform',
+        touchAction: false,
+        onPress: () => {
+            atPress = getComputedStyle(element).willChange
+        },
+    })
+    pan.attach(element)
+    const drag = async () => {
+        await window.aniPointerInput('move', 150, 150)
+        await window.aniPointerInput('down')
+        await window.aniPointerInput('move', 200, 150)
+    }
+    try {
+        await drag()
+        const moving = getComputedStyle(element).willChange
+        await window.aniPointerInput('up')
+        const lifted = element.style.cssText
+        await drag()
+        pan.cancel()
+        const cancelled = element.style.cssText
+        await window.aniPointerInput('up')
+        element.style.setProperty('will-change', 'opacity')
+        const authored = element.style.cssText
+        await drag()
+        const kept = getComputedStyle(element).willChange
+        await window.aniPointerInput('up')
+        if (atPress !== 'transform')
+            throw new Error(`will-change ${atPress} at onPress`)
+        if (moving !== 'transform')
+            throw new Error(`will-change ${moving} while dragging`)
+        if (lifted !== style) throw new Error(`after the lift: ${lifted}`)
+        if (cancelled !== style) throw new Error(`after cancel(): ${cancelled}`)
+        if (kept !== 'opacity' || element.style.cssText !== authored)
+            throw new Error(`an inline will-change became ${kept}`)
+        return 'transform from onPress to the terminal; restored byte-identically at the lift and at cancel(); an inline value untouched'
+    } finally {
+        pan.attach(null)
         element.remove()
     }
 }

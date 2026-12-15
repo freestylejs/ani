@@ -50,7 +50,7 @@ arbitrates them.
   core frame engine's `timers` satisfy it, and neither package imports the other. The package has no type named
   `Clock`.
 - Its only side effects are: document listeners, pointer capture, the lease's inline styles (`touch-action`, and
-  a LongPress's native-UI properties), the one-shot click canceller, the `contextmenu` and `selectstart` cancel
+  a LongPress's native-UI properties), the opt-in press promotion (`will-change`, G-5.9), the one-shot click canceller, the `contextmenu` and `selectstart` cancel
   during a LongPress press, and timers.
 - Adapters (§10) bind it to a framework and add no gesture logic.
 
@@ -120,6 +120,7 @@ export interface RecognizerOptions<E> {
   requireFailureOf?: readonly Recognizer<any>[]
   shouldReceive?(target: Element): boolean        // at pointerdown; default: accept
   touchAction?: false                             // never write touch-action for this recognizer
+  promote?: string                                // will-change held from pointerdown to the press's terminal (G-5.9); default none
   onPress?(e: E): void
   onBegin?(e: E): void
   onChange?(e: E): void
@@ -742,6 +743,25 @@ UIKit's reference is `cancelsTouchesInView`.
 - Evidence: no recording exercises it. The Messages bed masks selection and callout in its own CSS, and its three
   touch holds of 793 to 950 ms ended in `pointerup` with no cancel (`09-55-11`). Until the device proof exists
   the rule is unverified on device.
+
+### 5.9 Press promotion (G-5.9)
+- `promote` (any recognizer, default none) names a `will-change` value, e.g. `'transform'`. Gesture moves
+  nothing (§1.2); the option only lets what the handlers move have its compositor layer before the first moving
+  frame, because layer creation in that frame is a visible hitch.
+- **When.** Written at the `pointerdown` that starts a press, before `onPress`; given back at the press's
+  terminal (`ended`, `cancelled`, `failed`, `recognized`), before the terminal handler runs, at a detach, and at
+  an `update` that removes the option. A fling or landing animation after the end owns its own promotion (for a
+  layout drive, layout's `promote`, layout §6).
+- **Ownership.** One promotion per element, ref-counted over the recognizers pressing it: the first pressing
+  member writes, the last one to end gives it back; a later member joins the value in force, whatever it names.
+- **Exact restore.** It writes only where the element has no inline `will-change` (an author's value or another
+  library's motion hint, such as layout's `!important` one, stays untouched), so its restore removes the
+  declaration it wrote, and only while the declaration is still exactly that value with no priority. A value
+  someone else wrote during the press is theirs. No writer therefore gives back a hint another writer already
+  gave back, and no layer outlives the press.
+- It reads no computed style: a stylesheet `will-change` is overridden inline for the press and back after it.
+- Browser test, on both engines: the declaration is present at `onPress` and removed after `pointerup` and
+  `pointercancel`, and the inline style serializes as before the press.
 
 ## 6. Kinematics (pure functions)
 

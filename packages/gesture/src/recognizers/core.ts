@@ -10,6 +10,7 @@ import { Dispatch } from '../dispatch'
 import { relationCycle } from '../errors'
 import { type PointerSample, SampleRing } from '../kinematics/velocity'
 import { type LeaseMember, TouchActionLease } from '../lease/lease'
+import { PressPromotion } from '../lease/promotion'
 import type { TouchActionNeed } from '../lease/touch_action'
 import type { PointerEnd, TrackedPointer } from '../tracker/pointer'
 import type {
@@ -81,6 +82,8 @@ export abstract class RecognizerCore<
     protected arena: GestureArena | null = null
     private lease: TouchActionLease | null = null
     private detachScheduled = false
+    /** The element this press promoted (G-5.9), until the press's terminal. */
+    private promoted: Element | null = null
 
     protected readonly pointers = new Map<number, PointerState>()
     protected kind: PointerKind = 'mouse'
@@ -189,6 +192,7 @@ export abstract class RecognizerCore<
             this.assertNoCycle(next)
             this.options = next
             this.lease?.refresh()
+            if (next.promote === undefined) this.unpromote()
             if (next.enabled === false) this.endByOwner()
         })
     }
@@ -425,6 +429,8 @@ export abstract class RecognizerCore<
         this.state = state
         this.settled = true
         this.holding = false
+        // the press moves nothing more: its layer goes before the handlers run
+        this.unpromote()
         this.stopped()
         this.arena?.settle(this, succeeded)
     }
@@ -484,7 +490,16 @@ export abstract class RecognizerCore<
         this.lastY = 0
         // the pressed element is not kept past its sequence (G-2.7)
         this.target = null
+        this.unpromote()
         this.cleared()
+    }
+
+    /** Ends this recognizer's share of the press promotion, if it holds one. */
+    private unpromote(): void {
+        const element = this.promoted
+        if (element === null) return
+        this.promoted = null
+        PressPromotion.release(element, this)
     }
 
     // Pointers, centroid and samples ------------------------------------------------
@@ -503,6 +518,12 @@ export abstract class RecognizerCore<
         this.history.clear()
         this.history.record(pointer.down.x, pointer.down.y, pointer.down.time)
         this.lastTime = pointer.down.time
+        // at pointerdown, so layer creation is not part of the first moving frame
+        const promote = this.options.promote
+        if (promote !== undefined && this.element && this.promoted === null) {
+            this.promoted = this.element
+            PressPromotion.press(this.element, this, promote)
+        }
         if (this.pressed) return
         this.pressed = true
         this.emit('onPress', 'fail')

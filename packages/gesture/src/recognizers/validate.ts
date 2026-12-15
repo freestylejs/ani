@@ -18,6 +18,11 @@ export function validateCommon<E>(options: RecognizerOptions<E>): void {
         throw invalidOptions('enabled must be a boolean.')
     if (options.touchAction !== undefined && options.touchAction !== false)
         throw invalidOptions('touchAction accepts only false.')
+    if (
+        options.promote !== undefined &&
+        (typeof options.promote !== 'string' || options.promote.trim() === '')
+    )
+        throw invalidOptions('promote must be a non-empty will-change value.')
     for (const key of ['simultaneousWith', 'requireFailureOf'] as const) {
         const list = options[key]
         if (list !== undefined && !Array.isArray(list))

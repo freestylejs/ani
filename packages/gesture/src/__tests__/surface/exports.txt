@@ -30,7 +30,7 @@ class Recognizer
   get state(): RecognizerState
   update(options: Partial<O>): void
   cancel(): void
-export interface RecognizerOptions<E> { enabled?: boolean simultaneousWith?: readonly AnyRecognizer[] requireFailureOf?: readonly AnyRecognizer[] shouldReceive?(target: Element): boolean touchAction?: false onPress?(event: E): void onBegin?(event: E): void onChange?(event: E): void onEnd?(event: E): void onCancel?(event: E, reason: CancelReason): void onFail?(reason: FailReason): void }
+export interface RecognizerOptions<E> { enabled?: boolean simultaneousWith?: readonly AnyRecognizer[] requireFailureOf?: readonly AnyRecognizer[] shouldReceive?(target: Element): boolean touchAction?: false promote?: string onPress?(event: E): void onBegin?(event: E): void onChange?(event: E): void onEnd?(event: E): void onCancel?(event: E, reason: CancelReason): void onFail?(reason: FailReason): void }
 export type RecognizerState = | 'possible' | 'began' | 'changed' | 'ended' | 'cancelled' | 'failed' | 'recognized'
 function recordSample(samples: PointerSample[], sample: PointerSample): void
 class Rotation
