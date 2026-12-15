@@ -466,7 +466,7 @@ describe.each(ENGINES)('%s lifecycle contract', (kind) => {
         void h.play({ velocity: { x: 100 } })
         h.clock.tick(0.016)
 
-        expect(h.value()!.x).toBe(1.6001525052585492)
+        expect(h.value()!.x).toBe(1.6001525052585635)
         h.reset()
     })
 

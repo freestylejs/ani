@@ -57,7 +57,7 @@ describe('rafGroup sharing characterization', () => {
 
         clock.tick(0.016)
 
-        expect(group.valueAt(0)).toEqual({ x: 8.719952906303561 })
+        expect(group.valueAt(0)).toEqual({ x: 8.719952906303575 })
         expect(group.valueAt(1)).toEqual({ x: 0 })
         expect(group.valueAt(0)).not.toBe(group.valueAt(1))
     })
@@ -81,8 +81,8 @@ describe('rafGroup sharing characterization', () => {
         expect(group.valueAt(0)).not.toBe(group.valueAt(1))
 
         clock.tick(0.016)
-        expect(group.valueAt(0)).toEqual({ x: 8.719952906303561 })
-        expect(group.valueAt(1)).toEqual({ x: 4.965884766234382 })
+        expect(group.valueAt(0)).toEqual({ x: 8.719952906303575 })
+        expect(group.valueAt(1)).toEqual({ x: 4.965884766234396 })
         expect(group.valueAt(0)).not.toBe(group.valueAt(1))
     })
 

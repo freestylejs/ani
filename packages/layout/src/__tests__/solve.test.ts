@@ -1,4 +1,5 @@
 import { type TimingFunction, timing } from '@freestylejs/ani-core'
+import { sharedSpring } from '@freestylejs/ani-core/adapter'
 import { describe, expect, it } from 'vitest'
 import {
     aboutOrigin,
@@ -1356,6 +1357,28 @@ describe('solve: spring tracks (§5.3)', () => {
         expect(track.law.settle).toBeGreaterThanOrEqual(
             Math.max(...edges) - 1e-9
         )
+    })
+
+    it('core C-3.4: a spring track holds the shared spring of its pair, reduced or not', () => {
+        const b: Box = { x: 0, y: 0, w: 100, h: 50 }
+        const a: Box = { x: 30, y: 10, w: 200, h: 100 }
+        const base = resolveMotion([
+            { type: 'spring', duration: 0.45, bounce: 0.25 },
+        ])
+        const track = planTrack(b, a, null, 0.5, 0.5, true, base, null)
+        if (typeof track === 'string' || track.law.kind !== 'spring') {
+            throw new Error(String(track))
+        }
+        expect(track.law.spring).toBe(sharedSpring(0.45, 0.25))
+        // reduced motion drops the overshoot and may shorten the duration:
+        // the spring it lands on is still the shared one of that pair
+        const reduced = { ...base, maxDuration: 0.2 } as typeof base
+        const short = planTrack(b, a, null, 0.5, 0.5, true, reduced, null)
+        if (typeof short === 'string' || short.law.kind !== 'spring') {
+            throw new Error(String(short))
+        }
+        expect(short.law.spring.bounce).toBe(0)
+        expect(short.law.spring).toBe(sharedSpring(short.law.duration, 0))
     })
 
     it('L-SPRING-1: analytic velocities of spring trees equal finite differences', () => {

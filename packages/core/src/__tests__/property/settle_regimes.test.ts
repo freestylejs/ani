@@ -1,18 +1,18 @@
 /**
  * The settle time is solved per damping regime in closed form (C-3.2): the
  * last peak above a tolerance is located exactly, then one monotone crossing
- * is solved by safeguarded Newton and a walk of single ulps. These tests pin
- * the answer against an independent reference (dense sampling + bisection,
- * sharing no code with the solver); its one-ulp exactness on the settled side
- * over the whole valid domain, heavy overdamping and near-undamped ringing
- * included; that it stays settled afterwards; the exact 10⁴ s cap at its
- * boundary; continuity across regimes; bounded work on any input; the
- * shared spring registry and its validation parity (C-3.4, C-4.6); and that
+ * is solved by safeguarded Newton, a walk of single ulps and bisection. These
+ * tests pin: the readings against a reference spring written here apart from
+ * the solver (its own closed forms, series and modes); the settle time against
+ * a dense-sampling search on that reference; its one-ulp exactness on the
+ * settled side over the whole valid domain (heavy overdamping and
+ * near-undamped ringing included), and that it stays settled; the exact 10⁴ s
+ * cap at its boundary in every regime; continuity across regimes; bounded
+ * work and exact answers at extreme magnitudes; the duration range; the
+ * shared spring authority and its validation parity (C-3.4, C-4.6); and that
  * a query allocates no object (C-4.5).
  */
-import { getHeapSpaceStatistics, setFlagsFromString } from 'node:v8'
-import { runInNewContext } from 'node:vm'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { channel } from '~/engine/channel'
 import {
     CriticalRegime,
@@ -21,19 +21,33 @@ import {
     UnderdampedRegime,
 } from '~/physics/regime'
 import { SpringRegistry, sharedSpring, springOf } from '~/physics/registry'
-import { type Spring, spring } from '~/physics/spring'
+import {
+    MAX_DURATION,
+    MIN_DURATION,
+    type Spring,
+    spring,
+} from '~/physics/spring'
+import { AllocationProbe } from '../support/allocation_probe'
 
 const RUNS = Number(process.env.ANI_PROPERTY_RUNS ?? 100)
 
 /**
  * The most evaluations one settle query may make, from the solver's own
- * bounds: per exit, two peaks either way or two piece checks, the outward
- * widening (≤ 64 doublings), 64 Newton steps, 8 ulp steps and 128
- * bisections; two exits. Typical queries make 10 to 40.
+ * bounds, per exit: the underdamped exit's three peaks about the closed form,
+ * 96 strides back and 96 halvings to the last peak that exceeds, and the zero
+ * after it with 96 strides on (more than a nonoscillating exit's two piece
+ * checks and 79 doublings of the outward widening); then one first guess, 64
+ * Newton steps, 64 strides and 128 bisections. Two exits; then, where the
+ * curve is noise and the later exit is outside the other tolerance again, a
+ * check of both at it, 96 strides on and 128 halvings, each of both.
  */
-const WORK_BOUND = 2 * (4 + 64 + 1 + 64 + 8 + 128)
+const WORK_BOUND =
+    2 * (3 + 96 + 96 + 1 + 96 + 1 + 64 + 64 + 128) + 2 * (1 + 96 + 128)
 
-/** A deterministic generator (mulberry32). */
+/** The work of a query on an interface's springs and tolerances: at most, and on average. */
+const UI_WORK_MOST = 48
+const UI_WORK_MEAN = 24
+
 function generator(seed: number): () => number {
     let state = seed >>> 0
     return () => {
@@ -150,58 +164,182 @@ function step(x: number, k: number): number {
     return view[0]!
 }
 
-/** The decay rate of a spring's slowest mode, computed apart from the solver. */
-function slowestDecay(c: Case): number {
-    const omega = (2 * Math.PI) / c.duration
-    const zeta = c.bounce >= 0 ? 1 - c.bounce : 1 / (1 + c.bounce)
-    if (zeta <= 1) return zeta * omega
-    return omega / (zeta + Math.sqrt((zeta - 1) * (zeta + 1)))
+/**
+ * A spring written apart from the solver, from the textbook solutions of
+ * `x″ + 2ζω x′ + ω² x = 0`: underdamped `e^(−αt)(P cos βt + Q sin βt / β)`,
+ * critical `e^(−αt)(P + Q·t)`, overdamped near critical as the same with
+ * `cosh`/`sinh` series, and past `γt = 1e-4` as two modes
+ * `A·e^(−λ1·t) + B·e^(−λ2·t)`. Each reading comes with its envelope (the sum
+ * of its terms' magnitudes), the scale its rounding is judged against.
+ */
+class ReferenceSpring {
+    readonly omega: number
+    readonly alpha: number
+    /** `β` underdamped, `γ` overdamped, 0 critical. */
+    readonly rate: number
+    readonly period: number
+    private readonly bounce: number
+    /** The envelope of the last reading. */
+    envelope = 0
+
+    constructor(duration: number, bounce: number) {
+        this.bounce = bounce
+        this.omega = (2 * Math.PI) / duration
+        this.period = duration
+        const zeta = bounce >= 0 ? 1 - bounce : 1 / (1 + bounce)
+        this.alpha = zeta * this.omega
+        this.rate =
+            bounce > 0
+                ? this.omega * Math.sqrt(bounce * (2 - bounce))
+                : bounce < 0
+                  ? (this.omega * Math.sqrt(-bounce * (2 + bounce))) /
+                    (1 + bounce)
+                  : 0
+    }
+
+    /** The displacement at `t > 0`. */
+    at(t: number, x0: number, v0: number): number {
+        return this.response(t, x0, v0 + this.alpha * x0, v0, 1)
+    }
+
+    /** The velocity at `t > 0`. */
+    velocity(t: number, x0: number, v0: number): number {
+        const w2 = this.omega * this.omega
+        return this.response(t, v0, -(w2 * x0 + this.alpha * v0), x0, 0)
+    }
+
+    /**
+     * `e^(−αt)(p·cos + q·sin/β)` and its kin. `x0`, `position` select the
+     * mode amplitudes of the displacement (1) or of the velocity (0).
+     */
+    private response(
+        t: number,
+        p: number,
+        q: number,
+        other: number,
+        position: 0 | 1
+    ): number {
+        const e = Math.exp(-this.alpha * t)
+        const r = this.rate
+        if (this.bounce > 0) {
+            const c = Math.cos(r * t)
+            const sn = Math.sin(r * t) / r
+            this.envelope = e * (Math.abs(p * c) + Math.abs(q * sn))
+            return e * (p * c + q * sn)
+        }
+        if (this.bounce === 0 || r * t < 1e-4) {
+            const g = r * t
+            const ch = 1 + (g * g) / 2 + (g * g * g * g) / 24
+            const sh = t * (1 + (g * g) / 6 + (g * g * g * g) / 120)
+            this.envelope = e * (Math.abs(p * ch) + Math.abs(q * sh))
+            return e * (p * ch + q * sh)
+        }
+        // two modes: λ1 = ω/(ζ + s) free of the cancellation of α − γ
+        const lambda1 = (this.omega * this.omega) / (this.alpha + r)
+        const lambda2 = this.alpha + r
+        // the displacement x0, v0 has A = (v0 + λ2·x0)/(2γ); the velocity's
+        // slow amplitude is −λ1 times it
+        const x0 = position === 1 ? p : other
+        const v0 = position === 1 ? q - this.alpha * p : p
+        let a = (v0 + lambda2 * x0) / (2 * r)
+        if (position === 0) a = -lambda1 * a
+        const b = p - a
+        const slow = a * Math.exp(-lambda1 * t)
+        const fast = b * Math.exp(-lambda2 * t)
+        this.envelope = Math.abs(slow) + Math.abs(fast)
+        return slow + fast
+    }
+
+    /**
+     * The times after `from` (the next `count`) of the peaks of the
+     * displacement and of the velocity of an underdamped spring: where a late
+     * exit can be.
+     */
+    peaks(x0: number, v0: number, from: number, count: number): number[] {
+        const beta = this.rate
+        const delta = Math.atan2(this.alpha, beta)
+        const out: number[] = []
+        const w2 = this.omega * this.omega
+        for (const [p, q] of [
+            [x0, (v0 + this.alpha * x0) / beta],
+            [v0, -(w2 * x0 + this.alpha * v0) / beta],
+        ] as const) {
+            const phi = Math.atan2(q, p)
+            const first = Math.ceil((beta * from - phi + delta) / Math.PI)
+            for (let n = first; n < first + count; n++) {
+                const t = (phi - delta + n * Math.PI) / beta
+                if (t > from) out.push(t)
+            }
+        }
+        return out
+    }
+}
+
+function referenceOutside(r: ReferenceSpring, c: Case, t: number): boolean {
+    return (
+        Math.abs(r.at(t, c.x0, c.v0)) > c.position ||
+        Math.abs(r.velocity(t, c.x0, c.v0)) > c.speed
+    )
 }
 
 /**
  * After a settle time `t`, the motion stays inside: sampled on a log grid to
- * 10⁴ s and, for a ringing spring, at every closed-form peak of the next
- * hundred periods (where a late exit would be).
+ * 10⁴ s and, ringing, at every closed-form peak of the next hundred periods
+ * (where a late exit would be).
  */
 function staysInside(s: Spring, c: Case, t: number): boolean {
-    const horizon = MAX_SETTLE
     for (let k = 1; k <= 120; k++) {
-        const at = t * (horizon / t) ** (k / 120)
+        const at = t * (MAX_SETTLE / t) ** (k / 120)
         if (outside(s, c, at)) return false
     }
     if (c.bounce > 0) {
-        const omega = (2 * Math.PI) / c.duration
-        const zeta = 1 - c.bounce
-        const beta = omega * Math.sqrt(c.bounce * (2 - c.bounce))
-        const delta = Math.atan2(zeta * omega, beta)
-        const b = c.v0 + zeta * omega * c.x0
-        const phi = Math.atan2(b / beta, c.x0)
-        const first = Math.ceil((beta * t - phi + delta) / Math.PI)
-        for (let n = first; n < first + 200; n++) {
-            const peak = (phi - delta + n * Math.PI) / beta
-            if (peak > t && outside(s, c, peak)) return false
-        }
+        const r = new ReferenceSpring(c.duration, c.bounce)
+        for (const peak of r.peaks(c.x0, c.v0, t, 100))
+            if (outside(s, c, peak)) return false
     }
     return true
 }
 
 /**
- * An independent reference: the last sample outside the tolerances on a grid
- * fine against both the decay and the oscillation, then bisection between it
- * and the next sample. It shares no code with the solver.
+ * A settle time beyond the cap shows past it: outside at 10⁴ s, or, ringing,
+ * outside at a peak of the displacement or the velocity within two periods
+ * after it (a last exit past 10⁴ s ends a stretch outside, whose highest
+ * point is at 10⁴ s or at such a peak).
  */
-function reference(s: Spring, c: Case, horizon: number): number {
+function outsidePastCap(s: Spring, c: Case): boolean {
+    if (outside(s, c, MAX_SETTLE)) return true
+    if (!(c.bounce > 0)) return false
+    const r = new ReferenceSpring(c.duration, c.bounce)
+    const end = MAX_SETTLE + (4 * Math.PI) / r.rate
+    return r
+        .peaks(c.x0, c.v0, MAX_SETTLE, 3)
+        .some((t) => t <= end && outside(s, c, t))
+}
+
+/**
+ * The settle time of the reference spring, found apart from the solver: the
+ * last sample outside the tolerances on a grid fine against both the decay
+ * and the oscillation, then bisection between it and the next sample.
+ */
+function referenceSettle(c: Case, horizon: number): number {
+    const r = new ReferenceSpring(c.duration, c.bounce)
     const steps = 40_000
     const h = horizon / steps
     let last = -1
-    for (let i = 0; i <= steps; i++) if (outside(s, c, i * h)) last = i
+    for (let i = 0; i <= steps; i++)
+        if (
+            i === 0
+                ? Math.abs(c.x0) > c.position || Math.abs(c.v0) > c.speed
+                : referenceOutside(r, c, i * h)
+        )
+            last = i
     if (last < 0) return 0
     if (last === steps) return Number.POSITIVE_INFINITY
     let lo = last * h
     let hi = lo + h
     for (let i = 0; i < 200 && hi - lo > 1e-15 * hi; i++) {
         const mid = (lo + hi) / 2
-        if (outside(s, c, mid)) lo = mid
+        if (referenceOutside(r, c, mid)) lo = mid
         else hi = mid
     }
     return hi
@@ -237,7 +375,7 @@ afterEach(() => {
 })
 
 describe('settle time per damping regime (C-3.2)', () => {
-    it('R1: agrees with an independent dense-sampling reference within 1e-9 s relative', () => {
+    it('R1: agrees with a dense-sampling search on the reference spring within 1e-9 s relative', () => {
         let compared = 0
         for (const c of cases(0x5e7701, 4 * RUNS, 'ui')) {
             const s = spring(c)
@@ -245,7 +383,7 @@ describe('settle time per damping regime (C-3.2)', () => {
             if (!(t <= 60)) continue
             // a grid that resolves both the settle time and the oscillation
             const horizon = Math.max(t * 1.5, c.duration) + c.duration
-            const expected = reference(s, c, horizon)
+            const expected = referenceSettle(c, horizon)
             expect(Math.abs(t - expected)).toBeLessThanOrEqual(
                 1e-9 * Math.max(1, expected)
             )
@@ -266,18 +404,8 @@ describe('settle time per damping regime (C-3.2)', () => {
                 const s = spring(c)
                 const t = s.settleTime(c.x0, c.v0, c)
                 if (t === Number.POSITIVE_INFINITY) {
-                    // never settles within the cap: still outside at 10⁴ s
-                    // or, ringing, at a peak just before it
-                    expect(
-                        outside(s, c, MAX_SETTLE) ||
-                            c.bounce > 0 ||
-                            Math.log(
-                                Math.max(Math.abs(c.x0), Math.abs(c.v0)) /
-                                    Math.min(c.position, c.speed)
-                            ) /
-                                slowestDecay(c) >
-                                MAX_SETTLE / 2
-                    ).toBe(true)
+                    // never settles within the cap: it shows past 10⁴ s
+                    expect(outsidePastCap(s, c)).toBe(true)
                     continue
                 }
                 expect(t).toBeGreaterThanOrEqual(0)
@@ -353,9 +481,36 @@ describe('settle time per damping regime (C-3.2)', () => {
             }
             expect(outside(s, c, MAX_SETTLE)).toBe(true)
         }
-        // underdamped: decay α = ζω tiny when bounce → 1
-        const ringing = spring({ duration: 10, bounce: 0.99999 })
-        expect(ringing.settleTime(1e9, 0)).toBe(Number.POSITIVE_INFINITY)
+        // underdamped: the last peak above the tolerance is the boundary.
+        // From x0 below, the evaluated peak at 10000.00125 s is within 0.1
+        // and the exit is before the cap; one x0 ulp on, that peak is
+        // 0.10000000000000002 and the exit is past it.
+        const ringing = spring({ duration: 5, bounce: 0.9995 })
+        const below = 53.549207609880085
+        expect(ringing.settleTime(below, 0)).toBe(9997.545841533816)
+        expect(ringing.settleTime(step(below, 1), 0)).toBe(
+            Number.POSITIVE_INFINITY
+        )
+        const past = {
+            duration: 5,
+            bounce: 0.9995,
+            x0: step(below, 1),
+            v0: 0,
+            position: 0.1,
+            speed: 1,
+        }
+        expect(outsidePastCap(ringing, past)).toBe(true)
+        expect(outsidePastCap(ringing, { ...past, x0: below })).toBe(false)
+        // a peak known in closed form to lie past the cap decides the query
+        // before any evaluation of the curve
+        for (const x0 of [below * 1.1, below * 2, 1e6, 1e100, 1e300]) {
+            let t = 0
+            const work = evaluations(() => {
+                t = ringing.settleTime(x0, 0)
+            })
+            expect(t).toBe(Number.POSITIVE_INFINITY)
+            expect(work).toBe(0)
+        }
     })
 
     it('R6: makes bounded work on any finite input, and a channel retarget returns', () => {
@@ -396,8 +551,42 @@ describe('settle time per damping regime (C-3.2)', () => {
             })
             most = Math.max(most, count)
             expect(t >= 0).toBe(true)
+            if (t > 0 && t < Number.POSITIVE_INFINITY) {
+                // exact wherever the readings themselves are finite
+                const at = s.at(t, c.x0, c.v0)
+                const before = step(t, -1)
+                if (
+                    Number.isFinite(at) &&
+                    Number.isFinite(s.at(before, c.x0, c.v0)) &&
+                    Number.isFinite(s.velocity(t, c.x0, c.v0)) &&
+                    Number.isFinite(s.velocity(before, c.x0, c.v0))
+                ) {
+                    expect(outside(s, c, t), JSON.stringify({ ...c, t })).toBe(
+                        false
+                    )
+                    expect(
+                        outside(s, c, before),
+                        JSON.stringify({ ...c, t })
+                    ).toBe(true)
+                }
+            }
         }
         expect(most).toBeLessThanOrEqual(WORK_BOUND)
+        // magnitudes whose intermediates would overflow: rescaled exactly.
+        // Each value is the settled end of the one-ulp bracket on the readings.
+        // Against a 60-digit evaluation of the exact response, the first is
+        // that bracket too (speed ratio 0.99999999999977 there, 1.0000000000002
+        // one ulp before); the second is within 3e-13 of its tolerance, the
+        // rounding an e^(−713) decay carries from its exponent.
+        expect(
+            spring({ duration: 0.001, bounce: 0.5 }).settleTime(1e306, 0)
+        ).toBe(0.22682165051217212)
+        expect(
+            spring({ duration: 1, bounce: 0.3 }).settleTime(1e300, 0, {
+                position: 1e-10,
+                speed: 1,
+            })
+        ).toBe(162.1627884078197)
         // the regression: a near-undamped spring launched from a channel
         const c = channel(0)
         c.retarget(100, 0, {
@@ -405,6 +594,220 @@ describe('settle time per damping regime (C-3.2)', () => {
             spring: { duration: 0.5, bounce: 0.9999999999999999 },
         })
         expect(c.settlesAt).toBe(Number.POSITIVE_INFINITY)
+    })
+
+    it('R8: readings agree with the reference spring within 1e-10 of their envelope, in every regime', () => {
+        const bounces = [
+            0.3,
+            0.9,
+            0,
+            ...[4, 6, 8, 10, 12, 14].flatMap((k) => [10 ** -k, -(10 ** -k)]),
+            ...[3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((k) => -(1 - 10 ** -k)),
+        ]
+        const states = [
+            [1, 0],
+            [0, 1],
+            [1, -50],
+            [-3, 40],
+            [250, 9000],
+        ] as const
+        let compared = 0
+        for (const D of [0.6113562608040071, 0.05, 3]) {
+            for (const bounce of bounces) {
+                const s = spring({ duration: D, bounce })
+                const r = new ReferenceSpring(D, bounce)
+                const times: number[] = []
+                for (let k = 0; k <= 60; k++)
+                    times.push(1e-4 * D * 5e5 ** (k / 60))
+                if (bounce < 0) {
+                    // either side of where the overdamped evaluation changes form
+                    const switchAt = 1 / (2 * r.rate)
+                    times.push(switchAt * (1 - 1e-3), switchAt * (1 + 1e-3))
+                }
+                for (const t of times) {
+                    for (const [x0, v0] of states) {
+                        const tolerance = 1e-10 * (1 + r.alpha * t)
+                        const x = r.at(t, x0, v0)
+                        expect(
+                            Math.abs(s.at(t, x0, v0) - x),
+                            `at D ${D} b ${bounce} t ${t} (${x0}, ${v0})`
+                        ).toBeLessThanOrEqual(tolerance * r.envelope)
+                        const v = r.velocity(t, x0, v0)
+                        expect(
+                            Math.abs(s.velocity(t, x0, v0) - v),
+                            `velocity D ${D} b ${bounce} t ${t} (${x0}, ${v0})`
+                        ).toBeLessThanOrEqual(tolerance * r.envelope)
+                        compared += 2
+                    }
+                }
+            }
+        }
+        expect(compared).toBeGreaterThan(10_000)
+    })
+
+    it('R9: a duration is in [2^-64, 2^64] s, and at both ends readings are finite and settle times exact', () => {
+        for (const duration of [
+            MIN_DURATION / 2,
+            MAX_DURATION * 2,
+            0,
+            -1,
+            Number.POSITIVE_INFINITY,
+            Number.NaN,
+        ]) {
+            expect(() => spring({ duration })).toThrow(RangeError)
+        }
+        for (const duration of [MIN_DURATION, MAX_DURATION]) {
+            for (const bounce of [0.3, 0, -0.4]) {
+                const s = spring({ duration, bounce })
+                for (const [x0, v0] of [
+                    [1, 0],
+                    [1e100, -1e100],
+                    [0, 1e-300],
+                ] as const) {
+                    for (const t of [
+                        duration * 1e-3,
+                        duration,
+                        duration * 30,
+                    ]) {
+                        expect(Number.isFinite(s.at(t, x0, v0))).toBe(true)
+                        expect(Number.isFinite(s.velocity(t, x0, v0))).toBe(
+                            true
+                        )
+                    }
+                    const t = s.settleTime(x0, v0)
+                    expect(Number.isNaN(t)).toBe(false)
+                    if (t > 0 && t < Number.POSITIVE_INFINITY) {
+                        const c = {
+                            duration,
+                            bounce,
+                            x0,
+                            v0,
+                            position: 0.1,
+                            speed: 1,
+                        }
+                        expect(outside(s, c, t)).toBe(false)
+                        expect(outside(s, c, step(t, -1))).toBe(true)
+                    }
+                }
+            }
+        }
+    })
+
+    it('R10: where one more peak exceeds the tolerance, the exit is after it, to the ulp of the displacement', () => {
+        const position = 1e-3
+        let boundaries = 0
+        for (const bounce of [0.15, 0.3, 0.6, 0.9]) {
+            const duration = 0.5
+            const s = spring({ duration, bounce })
+            const quarter =
+                Math.PI / (2 * new ReferenceSpring(duration, bounce).rate)
+            const settle = (x0: number) =>
+                s.settleTime(x0, 0, { position, speed: 1e300 })
+            const grid = Array.from(
+                { length: 121 },
+                (_, k) => 10 ** (-2 + k / 30)
+            )
+            for (let k = 0; k + 1 < grid.length; k++) {
+                let lo = grid[k]!
+                let hi = grid[k + 1]!
+                if (!(settle(hi) - settle(lo) > quarter)) continue
+                // the displacements on either side of the boundary, adjacent
+                while (step(lo, 1) < hi) {
+                    const mid = lo + (hi - lo) / 2
+                    if (settle(mid) - settle(lo) > quarter) hi = mid
+                    else lo = mid
+                }
+                boundaries += 1
+                for (let j = -24; j <= 24; j++) {
+                    const c: Case = {
+                        duration,
+                        bounce,
+                        x0: step(lo, j),
+                        v0: 0,
+                        position,
+                        speed: 1e300,
+                    }
+                    const t = settle(c.x0)
+                    expect(outside(s, c, t), JSON.stringify({ ...c, t })).toBe(
+                        false
+                    )
+                    expect(outside(s, c, step(t, -1))).toBe(true)
+                    expect(
+                        staysInside(s, c, t),
+                        JSON.stringify({ ...c, t })
+                    ).toBe(true)
+                }
+            }
+        }
+        expect(boundaries).toBeGreaterThan(8)
+    })
+
+    it('R11: a critical or overdamped exit is on the right one of its three pieces', () => {
+        let compared = 0
+        let undershoots = 0
+        for (const bounce of [0, -0.5, -0.9]) {
+            const duration = 1
+            const r = new ReferenceSpring(duration, bounce)
+            for (const [x0, v0] of [
+                [1, -40],
+                [1, -12],
+                [-2, 30],
+                [1, 3],
+                [1, -400],
+                [-1, 300],
+            ] as const) {
+                // the undershoot after the displacement's zero, on the reference
+                let bump = 0
+                let crossed = false
+                for (let i = 1; i <= 20_000; i++) {
+                    const f = r.at((i * duration) / 1000, x0, v0)
+                    if (Math.sign(f) !== Math.sign(x0)) crossed = true
+                    if (crossed) bump = Math.max(bump, Math.abs(f))
+                }
+                if (bump > 0) undershoots += 1
+                const positions =
+                    bump > 0
+                        ? [2 * bump, 1.01 * bump, 0.99 * bump, 0.5 * bump]
+                        : [0.5, 1e-3]
+                for (const position of positions) {
+                    const c: Case = {
+                        duration,
+                        bounce,
+                        x0,
+                        v0,
+                        position,
+                        speed: 1e300,
+                    }
+                    const s = spring(c)
+                    const t = s.settleTime(x0, v0, c)
+                    const expected = referenceSettle(c, 200)
+                    expect(
+                        Math.abs(t - expected),
+                        JSON.stringify({ ...c, t, expected })
+                    ).toBeLessThanOrEqual(1e-9 * Math.max(1, expected))
+                    expect(outside(s, c, t)).toBe(false)
+                    if (t > 0) expect(outside(s, c, step(t, -1))).toBe(true)
+                    compared += 1
+                }
+            }
+        }
+        // each response with an undershoot is tried on all three pieces
+        expect(undershoots).toBe(10)
+        expect(compared).toBe(36 + 2 * undershoots)
+    })
+
+    it('R12: a query on an interface spring makes at most 48 evaluations, 24 on average', () => {
+        let total = 0
+        let most = 0
+        const all = cases(0x5e770c, 40 * RUNS, 'ui')
+        for (const c of all) {
+            const s = spring(c)
+            const work = evaluations(() => s.settleTime(c.x0, c.v0, c))
+            total += work
+            most = Math.max(most, work)
+        }
+        expect(most).toBeLessThanOrEqual(UI_WORK_MOST)
+        expect(total / all.length).toBeLessThanOrEqual(UI_WORK_MEAN)
     })
 
     it('R7: a heavily overdamped displacement never grows after its slow-mode peak', () => {
@@ -431,90 +834,63 @@ describe('settle time per damping regime (C-3.2)', () => {
 })
 
 describe('settle queries allocate no object (C-4.5)', () => {
-    setFlagsFromString('--expose_gc')
-    const gc = runInNewContext('gc') as () => void
-    const WINDOW = 2000
     /**
-     * Bytes per query below which it allocates no object. What remains is the
-     * numbers V8 boxes at call boundaries it does not inline (about 20 to 65
-     * per query once optimized); an object kept per query (as the former
-     * solver's arrays, closures and sort, 150 to 900 bytes) fails it, and so
-     * does the control below.
+     * Bytes per query below which it allocates no object. A query boxes one
+     * number, its result, when the call is not inlined: 15.5 B per query
+     * measured, in each regime, alone or after all three ran (Node 24). The
+     * smallest object kept per query adds at least 16 B; the control below
+     * measures 63.5 B and more. A tolerance merged with its default before it
+     * reaches the query (the former code) measured 47.5 B, and fails too.
      */
-    const NO_OBJECT = 80
-
-    const young = () => {
-        let bytes = 0
-        for (const space of getHeapSpaceStatistics())
-            if (
-                space.space_name === 'new_space' ||
-                space.space_name === 'new_large_object_space'
-            )
-                bytes += space.space_used_size
-        return bytes
-    }
-
-    /** Young-generation bytes per query, least of several warm-then-measure cycles. */
-    async function bytesPerQuery(
-        query: (i: number) => number
-    ): Promise<number> {
-        const sink = new Float64Array(1)
-        const run = (n: number) => {
-            for (let i = 0; i < n; i++) sink[0] = sink[0]! + query(i)
-        }
-        const measure = (n: number) => {
-            let least = Number.POSITIVE_INFINITY
-            for (let r = 0; r < 6; r++) {
-                gc()
-                const before = young()
-                run(n)
-                least = Math.min(least, young() - before)
-            }
-            return least
-        }
-        let least = Number.POSITIVE_INFINITY
-        for (let cycle = 0; cycle < 6 && least >= NO_OBJECT; cycle++) {
-            for (let round = 0; round < 5; round++) {
-                run(20_000)
-                await new Promise((resolve) => setTimeout(resolve, 20))
-            }
-            const empty = measure(0)
-            least = Math.min(least, (measure(WINDOW) - empty) / WINDOW)
-        }
-        return least
-    }
-
+    const NO_OBJECT = 28
+    const probe = new AllocationProbe()
     const tolerance = { position: 1e-3, speed: 1e-3 }
     const x0Of = (i: number) => (i % 7) * 30 - 90
     const v0Of = (i: number) => (i % 5) * 400 - 800
+    const springs = [0, 0.3, -0.4].map((bounce) =>
+        spring({ duration: 0.5, bounce })
+    )
 
-    for (const bounce of [0, 0.3, -0.4]) {
+    beforeAll(() => {
+        // the state an app is in: every regime, every query and reading has
+        // run, with and without tolerances, whatever this file ran before
+        for (const s of springs) {
+            for (let i = 0; i < 30_000; i++) {
+                s.settleTime(
+                    x0Of(i),
+                    v0Of(i),
+                    i % 2 === 0 ? tolerance : undefined
+                )
+                s.at(i * 1e-4, x0Of(i), v0Of(i))
+                s.velocity(i * 1e-4, x0Of(i), v0Of(i))
+            }
+        }
+    })
+
+    for (const [k, bounce] of [0, 0.3, -0.4].entries()) {
         it(`R5: bounce ${bounce}`, async () => {
-            const s = spring({ duration: 0.5, bounce })
+            const s = springs[k]!
             expect(
-                await bytesPerQuery((i) =>
+                await probe.bytesPerCall((i) =>
                     s.settleTime(x0Of(i), v0Of(i), tolerance)
                 )
             ).toBeLessThan(NO_OBJECT)
         })
-    }
 
-    it('R5 control: a result object kept per query fails the bound', async () => {
-        const s = spring({ duration: 0.5, bounce: 0.3 })
-        const kept: { last: { at: number; from: number } | null } = {
-            last: null,
-        }
-        expect(
-            await bytesPerQuery((i) => {
-                const result = {
-                    at: s.settleTime(x0Of(i), v0Of(i), tolerance),
-                    from: i,
-                }
-                kept.last = result
-                return result.at
-            })
-        ).toBeGreaterThan(NO_OBJECT)
-    })
+        it(`R5 control: bounce ${bounce}, the smallest object kept per query fails the bound`, async () => {
+            const s = springs[k]!
+            const kept: { last: { at: number } | null } = { last: null }
+            expect(
+                await probe.bytesPerCall((i) => {
+                    const result = {
+                        at: s.settleTime(x0Of(i), v0Of(i), tolerance),
+                    }
+                    kept.last = result
+                    return result.at
+                })
+            ).toBeGreaterThan(NO_OBJECT)
+        })
+    }
 })
 
 describe('damping regimes', () => {
@@ -522,9 +898,14 @@ describe('damping regimes', () => {
         const omega = (2 * Math.PI) / 0.5
         const omega2 = omega * omega
         const regimes = [
-            new UnderdampedRegime(0.7 * omega, omega2, omega2 * (0.49 - 1)),
-            new CriticalRegime(omega),
-            new OverdampedRegime(1.6 * omega, omega2, omega2 * (2.56 - 1)),
+            new UnderdampedRegime(
+                0.7 * omega,
+                omega2,
+                omega2 * (0.49 - 1),
+                0.5
+            ),
+            new CriticalRegime(omega, 0.5),
+            new OverdampedRegime(1.6 * omega, omega2, omega2 * (2.56 - 1), 0.5),
         ]
         for (const regime of regimes) {
             for (const [x0, v0] of [
@@ -563,10 +944,11 @@ describe('damping regimes', () => {
         const regime = new OverdampedRegime(
             zeta * omega,
             omega2,
-            omega2 * (zeta * zeta - 1)
+            omega2 * (zeta * zeta - 1),
+            10
         )
         // α − γ → ω/(2ζ) for large ζ
-        expect(regime.decay / (omega / (2 * zeta))).toBeCloseTo(1, 9)
+        expect(regime.slowRate / (omega / (2 * zeta))).toBeCloseTo(1, 9)
     })
 })
 

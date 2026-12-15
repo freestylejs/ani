@@ -8,6 +8,11 @@ import {
     CriticalRegime,
     type DampingRegime,
     OverdampedRegime,
+    QUERY,
+    QUERY_POSITION,
+    QUERY_SPEED,
+    QUERY_V0,
+    QUERY_X0,
     UnderdampedRegime,
 } from './regime'
 
@@ -48,9 +53,10 @@ export interface Spring {
     velocity(t: number, x0: number, v0: number): number
     /**
      * First time after which the displacement stays within
-     * `tolerance.position` and the speed within `tolerance.speed`, exact from
-     * the closed form (the last exit from each tolerance). `Infinity` beyond
-     * 1e4 seconds.
+     * `tolerance.position` and the speed within `tolerance.speed` (defaults
+     * 0.1 and 1): the last exit from both, exact to the ulp on the readings
+     * `at` and `velocity` (C-3.2), in bounded work. `Infinity` beyond 1e4
+     * seconds.
      */
     settleTime(x0: number, v0: number, tolerance?: SettleTolerance): number
 }
@@ -98,6 +104,27 @@ function assertEvalArgs(t: number, x0: number, v0: number): void {
     assertInitialState(x0, v0)
 }
 
+/**
+ * The range of a spring's duration (C-3.1): about 5e-20 s to 6e11 years. In
+ * it, every power of `ω = 2π/duration` a reading or a settle query forms is a
+ * normal double, so a reading is finite and a settle query is exact.
+ */
+export const MIN_DURATION = 2 ** -64
+export const MAX_DURATION = 2 ** 64
+
+/** A settle tolerance: a finite number > 0. */
+function isTolerance(value: unknown): boolean {
+    return typeof value === 'number' && Number.isFinite(value) && value > 0
+}
+
+function invalidTolerance(tolerance: SettleTolerance): Error {
+    return invalid(
+        __ANI_DEV__ ? 'settle tolerances must be finite numbers > 0.' : '',
+        tolerance.position ?? 0.1,
+        tolerance.speed ?? 1
+    )
+}
+
 class PhysicalSpring implements Spring {
     public readonly duration: number
     public readonly bounce: number
@@ -120,10 +147,10 @@ class PhysicalSpring implements Spring {
                   ((1 + bounce) * (1 + bounce))
         this.regime =
             g2 < 0
-                ? new UnderdampedRegime(alpha, omega2, g2)
+                ? new UnderdampedRegime(alpha, omega2, g2, duration)
                 : g2 === 0
-                  ? new CriticalRegime(alpha)
-                  : new OverdampedRegime(alpha, omega2, g2)
+                  ? new CriticalRegime(alpha, duration)
+                  : new OverdampedRegime(alpha, omega2, g2, duration)
     }
 
     public at(t: number, x0: number, v0: number): number {
@@ -155,25 +182,25 @@ class PhysicalSpring implements Spring {
                     : ''
             )
         }
-        const ex = tolerance?.position ?? 0.1
-        const ev = tolerance?.speed ?? 1
-        if (
-            typeof ex !== 'number' ||
-            !Number.isFinite(ex) ||
-            !(ex > 0) ||
-            typeof ev !== 'number' ||
-            !Number.isFinite(ev) ||
-            !(ev > 0)
-        ) {
-            throw invalid(
-                __ANI_DEV__
-                    ? 'settle tolerances must be finite numbers > 0.'
-                    : '',
-                ex,
-                ev
-            )
+        // the tolerances go straight from their fields to the query: a
+        // default merged into a read would make the compiler box both
+        QUERY[QUERY_X0] = x0
+        QUERY[QUERY_V0] = v0
+        QUERY[QUERY_POSITION] = 0.1
+        QUERY[QUERY_SPEED] = 1
+        if (tolerance !== undefined) {
+            const position = tolerance.position
+            if (position !== undefined && position !== null) {
+                if (!isTolerance(position)) throw invalidTolerance(tolerance)
+                QUERY[QUERY_POSITION] = position
+            }
+            const speed = tolerance.speed
+            if (speed !== undefined && speed !== null) {
+                if (!isTolerance(speed)) throw invalidTolerance(tolerance)
+                QUERY[QUERY_SPEED] = speed
+            }
         }
-        return this.regime.settleTime(x0, v0, ex, ev, this.duration)
+        return this.regime.settleTime()
     }
 }
 
@@ -196,12 +223,12 @@ export function spring(options: SpringOptions): Spring {
     const bounce = options.bounce ?? 0
     if (
         typeof duration !== 'number' ||
-        !Number.isFinite(duration) ||
-        duration <= 0
+        !(duration >= MIN_DURATION) ||
+        !(duration <= MAX_DURATION)
     ) {
         throw invalid(
             __ANI_DEV__
-                ? `spring duration must be a finite number of seconds > 0, received ${String(duration)}.`
+                ? `spring duration must be a number of seconds in [2^-64, 2^64], received ${String(duration)}.`
                 : '',
             duration
         )

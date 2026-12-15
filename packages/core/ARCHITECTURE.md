@@ -90,7 +90,8 @@ clock, with no global timer faking.
 
 ### 3.1 One spring vocabulary (C-3.1)
 `physics.spring({ duration, bounce })` is the only spring input of the public API (Apple's `.spring(duration:bounce:)`):
-`duration` is the perceptual duration in seconds (> 0; the undamped period, `ω₀ = 2π/duration`, mass 1), `bounce` is
+`duration` is the perceptual duration in seconds (in [2⁻⁶⁴, 2⁶⁴]; the undamped period, `ω₀ = 2π/duration`, mass 1; a
+duration outside that range throws a `RangeError`, since its rates would overflow or underflow a reading), `bounce` is
 in (−1, 1): 0 is critically damped, positive overshoots, negative is overdamped; `ζ = 1 − b` for `b ≥ 0` and
 `ζ = 1/(1 + b)` for `b < 0`. `follow`, `Channel` and timelines take `SpringOptions` or a `Spring`. There is no
 `{ m, k, c }` input and no conversion helper.
@@ -114,21 +115,33 @@ slow rate as `ω²/(α + γ)`, so a heavily overdamped spring (bounce → −1) 
 The exit is found in bounded work, not by scanning the response:
 
 - underdamped: every peak of `|f|` is `R·(β/ω)·e^(−αt)` high, so the last peak above the tolerance has a closed form in
-  the log domain (confirmed on the evaluated curve within two peaks either way), and the exit is the one crossing
-  between it and the next zero of `f`;
+  the log domain. It is confirmed on the evaluated curve: up to two peaks later, then back in doubling strides and
+  halving to the last peak that exceeds (where `e^(−αt)` underflows to 0 before the closed form's peak, the evaluated
+  curve is 0 from there on). The exit is the one crossing between it and the next zero of `f`, or the next zero, one,
+  two, four, … half periods on, that is inside on the evaluated curve;
 - critical and overdamped: `f` and `f′` each have at most one zero after 0 (closed forms, `log1p` for the overdamped
   modes), so `|f|` is monotone on at most three pieces, walked from the last;
 - on that one decreasing crossing: safeguarded Newton on `ln|f| − ln eps` from a first guess on the slowest decay,
-  then single-ulp steps, and bisection to one ulp where either is spent.
+  then strides of 1, 2, 4, … ulps from its root past the step (a curve may stay level for some ulps of time where it
+  meets its tolerance), and bisection to one ulp. Each end of the bracket keeps its side on the evaluated curve.
 
-Every loop is bounded (at most about 540 evaluations, typically 10 to 40); an input whose magnitude would overflow an
-evaluation is rescaled by an exact power of two first. The result is the settled end of a one-ulp bracket of the last
-exit: within the tolerance there and at every later time, outside it one ulp before. Near the exit, the evaluated curve
-may cross the tolerance more than once within rounding; the bracket is on the last crossing. `Infinity` is returned when
-that exit is beyond 10⁴ s (a peak or a piece already there needs no search), or when a tolerance is below what a double
-can resolve against the magnitude (2⁻¹⁰⁷⁴ of it). Past `βt > 2⁵³` an underdamped phase is no longer resolved; such a
-spring has settled long before. A query allocates no object (C-4.5): its intermediate numbers live in one module-wide
-typed scratch, used by one query at a time.
+A reading multiplies the decay `e^(−αt)` in last, as `e^(−αt/2)` twice past `αt > 700`, so a reading whose value is a
+normal double is exact to a few ulps however far the response has decayed, and carries no subnormal factor's
+rounding. Each exit is searched on the readings as given, evaluated exactly as `at` and `velocity` are; only an exit
+whose coefficients would pass 2¹⁰⁰⁶ (its readings overflow as given) is searched scaled down by an exact power of two,
+as far as keeps every intermediate finite and no further.
+
+The result is the settled end of a one-ulp bracket on the readings: within both tolerances there, outside one of them
+one ulp before. It is the later of the two exits, each settled on its own tolerance; on a smooth curve that is the last
+exit. Where one ulp of time moves an underdamped phase by a sizeable angle (`β·ulp(t)` not small: tiny durations, long
+times), the readings are noise near the crossing and may cross a tolerance again within a few ulps or peaks after it;
+the later exit is then checked on both tolerances, and where the earlier quantity is outside again, the search strides
+on from it to a time inside both and bisects that bracket to one ulp. Every loop is bounded: at most about 1,450
+evaluations in all, typically 10 to 40 and at most 48 for an interface's springs and tolerances. `Infinity` is
+returned when the exit is beyond 10⁴ s (a peak or a piece already there needs no search), or when a scaled exit's
+tolerance underflows to 0. A query allocates no object (C-4.5): it reads its inputs from a module-wide `Float64Array`
+written by `Spring.settleTime`, its intermediate numbers live in one module-wide typed scratch used by one query at a
+time, and no internal call takes or returns a computed number, so the engine boxes at most the one result.
 
 ### 3.3 Projection is gesture's (C-3.3)
 Core has no release projection. The one formula is `@freestylejs/ani-gesture`'s `project(velocity, rate)`.
@@ -206,8 +219,8 @@ starts from the carry leg's state as `retarget` does.
 ### 4.5 Jump and reading (C-4.5)
 `jump(value)` lands at once and drops every planned leg. `valueAt(t)` and `velocityAt(t)` evaluate the leg running at
 `t` (before the first leg: its start value, velocity 0; after a leg settles: its target, velocity 0); they allocate no
-object (neither do `Spring.at`/`velocity`): what an engine reads every frame for every channel is garbage-free apart
-from the numbers the compiler may box. `target` is the last planned leg's target; `settlesAt` its settle time (`-Infinity` with nothing planned);
+object (neither do `Spring.at`/`velocity`/`settleTime`): what an engine reads every frame for every channel is
+garbage-free apart from the one result number the compiler may box. `target` is the last planned leg's target; `settlesAt` its settle time (`-Infinity` with nothing planned);
 `settledAt(t)` is `t ≥ settlesAt`.
 
 ### 4.6 Validation (C-4.6)

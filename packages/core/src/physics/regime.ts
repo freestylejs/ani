@@ -13,27 +13,80 @@
  * its velocity is the response `(v0, −ω²·x0 − 2α·v0)`.
  *
  * Readings and queries work in one module scratch of doubles: a number
- * written to a typed array is never boxed, where one passed to or returned
- * from a call that is not inlined may be (C-4.5). Neither is re-entrant: no
- * callback runs inside one.
+ * written to a typed array is never boxed, where one computed and then passed
+ * to or returned from a call that is not inlined may be (C-4.5). So no method
+ * or helper here takes or returns a computed double (small integers, such as
+ * slots and exponents, are never boxed): inputs pass through as the caller
+ * gave them, intermediates through the scratch, and a reading or a query
+ * boxes at most its one result. Neither is re-entrant: no callback runs inside
+ * one.
  */
 
 /** Settle times beyond this many seconds are `Infinity` (C-3.2). */
 export const MAX_SETTLE = 1e4
+
+/**
+ * The inputs of one settle query, written by its caller right before
+ * `DampingRegime.settleTime()`: displacement, velocity, position tolerance and
+ * speed tolerance. A double read from an object's field and passed to a call
+ * is boxed; one written here is not, so a query costs no number but its
+ * result.
+ */
+export const QUERY = new Float64Array(4)
+export const QUERY_X0 = 0
+export const QUERY_V0 = 1
+export const QUERY_POSITION = 2
+export const QUERY_SPEED = 3
 
 /** Below this `|βt|` the underdamped `sin(βt)/β` is its two-term series (exact to 1e-13). */
 const SERIES = 1e-3
 
 /** Newton steps on the crossing; it closes in a few (the ulp walk and bisection finish it). */
 const NEWTON_STEPS = 64
-/** Single-ulp steps from the Newton root before bisection takes over. */
-const ULP_STEPS = 8
+/**
+ * Strides from the Newton root toward the crossing, of 1, 2, 4, … ulps: near
+ * its tolerance a curve may stay level for some ulps of time (the value moves
+ * by less than its own ulp), so the root can stand a few to some dozens of
+ * ulps off the step; the strides reach it in a handful and bisection closes it.
+ */
+const GALLOP_STEPS = 64
 /** Bisection halvings: enough to close any bracket of doubles. */
 const BISECTION_STEPS = 128
-/** How far the evaluated last peak may stand from its closed form (rounding moves it by one). */
+/** How far the evaluated last peak may stand after its closed form (rounding moves it by one). */
 const PEAK_STEPS = 2
-/** Magnitudes past `2^±SCALE_LIMIT` are rescaled by an exact power of two. */
-const SCALE_LIMIT = 256
+/**
+ * Bounds the two walks of the evaluated curve that may leave the closed form
+ * behind: back over peaks to one that exceeds (n, n − 1, n − 2, n − 4, … then
+ * halving back to the last of them), and on over zeros to one that is inside
+ * (one, two, four, … half periods). Rounding alone never needs them past the
+ * first try. They run on where `e^(−αt)` underflows before the closed form's
+ * peak (the evaluated curve is 0 from there on), or where one ulp of time
+ * moves the phase by a sizeable angle (it is noise near the crossing). There
+ * are fewer than 2⁸⁰ peaks before the cap, so each doubling ends within 96.
+ */
+const WALK_STEPS = 96
+/**
+ * How fast the strides of the walk on from a noisy settle time grow: from one
+ * ulp to the cap within WALK_STEPS, whatever the time (2¹² · 96 > 2¹¹⁰⁰).
+ */
+const STRIDE_GROWTH = 4096
+/**
+ * The highest order (`⌊log₂⌋`) a loaded response's coefficients may have: an
+ * evaluation multiplies them by a time below 2¹⁵ (searches end near the 10⁴ s
+ * cap) and adds two terms, so below 2¹⁰⁰⁷ every intermediate stays finite. A
+ * response past it is scaled down to it by an exact power of two; any other
+ * is searched as given.
+ */
+const TOP_ORDER = 1006
+/** The order `exponent` reads for a finite double at most; above it, a non-finite one. */
+const MAX_ORDER = 1023
+/**
+ * Past this exponent `e^(−r)` is taken as `e^(−r/2)` twice, which stays a
+ * normal double where `e^(−r)` would be subnormal (losing bits) or 0: a reading
+ * whose value is a normal double is then exact to a few ulps whatever its
+ * decay, instead of carrying a subnormal factor's rounding.
+ */
+const EXP_SPLIT = 700
 
 // Slots of the module scratch.
 /** The response: value, slope and basis coefficients (see the module comment). */
@@ -56,10 +109,29 @@ const HI = 11
 /** Non-oscillating: the zeros after 0 of `f` and of `f′` (`NaN` when absent). */
 const Z1 = 12
 const Z2 = 13
-/** A time of the spring's own order, where an outward search starts. */
-const SCALE = 14
+/** The response being loaded: displacement and velocity at 0, as searched (scaled). */
+const X = 14
+const V = 15
+/** A settle query as given: displacement, velocity, position and speed tolerances. */
+const QX = 23
+const QV = 24
+const POSITION = 16
+const SPEED = 17
+/**
+ * The power of two each exit is searched at: 1 unless its coefficients would
+ * pass TOP_ORDER as given.
+ */
+const POSITION_SCALE = 25
+const SPEED_SCALE = 26
+/** The phase `φ` of an underdamped response, and a peak index. */
+const PHI = 18
+const PEAK = 19
+/** The exponent `r` of a decay `e^(−r)`, and the two factors it is written as. */
+const RATE = 20
+const E1 = 21
+const E2 = 22
 
-const S = new Float64Array(15)
+const S = new Float64Array(27)
 
 // The bits of one double, read as signed 32-bit words (optimized code keeps
 // those unboxed; an unsigned word above 2³¹ would not be). The high word, the
@@ -69,9 +141,8 @@ const WORDS = new Int32Array(BITS.buffer)
 const LOW = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1 ? 0 : 1
 const HIGH = 1 - LOW
 
-/** `⌊log₂|x|⌋` for a finite normal `x ≠ 0` (−1023 for 0 and subnormals). */
-function exponentOf(x: number): number {
-    BITS[0] = x
+/** `⌊log₂|x|⌋` of `x = BITS[0]`, finite normal and `≠ 0` (−1023 for 0 and subnormals). */
+function exponent(): number {
     return ((WORDS[HIGH]! >>> 20) & 0x7ff) - 1023
 }
 
@@ -82,11 +153,10 @@ function powerOfTwo(e: number): void {
 }
 
 /**
- * Writes to `BITS[0]` the next double above (`step` 1) or below (`step` −1) a
- * finite `x > 0`.
+ * Steps `BITS[0]`, a finite double `> 0`, to the next double above (`step` 1)
+ * or below (`step` −1).
  */
-function adjacent(x: number, step: 1 | -1): void {
-    BITS[0] = x
+function adjacent(step: 1 | -1): void {
     const low = WORDS[LOW]!
     // the low word counts 0 … 2³¹−1, −2³¹ … −1 as an unsigned 0 … 2³²−1
     if (step === 1) {
@@ -100,19 +170,6 @@ function adjacent(x: number, step: 1 | -1): void {
     } else WORDS[LOW] = low - 1
 }
 
-/**
- * `ln √(x² + y²)` without overflow or underflow, for `(x, y) ≠ (0, 0)`.
- * (`Math.hypot` is variadic and allocates its argument list in V8.)
- */
-function logHypot(x: number, y: number): number {
-    const ax = Math.abs(x)
-    const ay = Math.abs(y)
-    const big = ax > ay ? ax : ay
-    const p = ax / big
-    const q = ay / big
-    return Math.log(big) + 0.5 * Math.log(p * p + q * q)
-}
-
 /** One damping regime: the evaluation of a response and its exact last exit. */
 export abstract class DampingRegime {
     /** Decay rate `ζω`. */
@@ -120,20 +177,31 @@ export abstract class DampingRegime {
     /** `ω²`. */
     public readonly omega2: number
     /** The slowest decay rate of a response: `α`, or `λ1 = α − γ` overdamped. */
-    public readonly decay: number
+    public readonly slowRate: number
+    /** A time of the spring's own order (its duration): the first width a search tries. */
+    public readonly scale: number
     /** `⌊log₂ ω⌋`: the order of a velocity against a displacement. */
     private readonly omegaExponent: number
 
-    protected constructor(alpha: number, omega2: number, decay: number) {
+    protected constructor(
+        alpha: number,
+        omega2: number,
+        slowRate: number,
+        scale: number
+    ) {
         this.alpha = alpha
         this.omega2 = omega2
-        this.decay = decay
-        this.omegaExponent = exponentOf(Math.sqrt(omega2))
+        this.slowRate = slowRate
+        this.scale = scale
+        BITS[0] = Math.sqrt(omega2)
+        this.omegaExponent = exponent()
     }
 
     /** The displacement at `t > 0` from displacement `x0` and velocity `v0`. */
     public position(t: number, x0: number, v0: number): number {
-        this.loadPosition(x0, v0)
+        S[X] = x0
+        S[V] = v0
+        this.loadPosition()
         S[T] = t
         this.evaluate()
         return S[F]!
@@ -141,90 +209,222 @@ export abstract class DampingRegime {
 
     /** The velocity at `t > 0` from displacement `x0` and velocity `v0`. */
     public velocity(t: number, x0: number, v0: number): number {
-        this.loadVelocity(x0, v0)
+        S[X] = x0
+        S[V] = v0
+        this.loadVelocity()
         S[T] = t
         this.evaluate()
         return S[F]!
     }
 
     /**
-     * The settle time of displacement `x0` and velocity `v0`: the later of the
-     * exact last exits of the displacement from `position` and of the velocity
-     * from `speed` (C-3.2). Each exit is the settled end of a one-ulp bracket
-     * of the crossing on the decreasing piece that holds it: within its
-     * tolerance there, outside it one ulp before. 0 when neither ever exceeds
-     * its tolerance; `Infinity` when the settle time is beyond `MAX_SETTLE`, or
-     * when a tolerance is below 2⁻¹⁰⁷⁴ of the motion's own magnitude (the
-     * smallest ratio doubles hold). `scale` is a time of the spring's own
-     * order (its duration). Bounded work, whatever the input.
+     * The settle time of the query in `QUERY` (displacement `x0`, velocity
+     * `v0`): the later of the exact last exits of the displacement from the
+     * position tolerance and of the velocity from the speed tolerance
+     * (C-3.2): the settled end of a one-ulp bracket on the evaluated curve,
+     * within both tolerances there and outside one of them one ulp before. 0
+     * when neither ever exceeds its tolerance; `Infinity` when the settle time
+     * is beyond `MAX_SETTLE`, or when an exit searched scaled down (its
+     * readings overflow as given) has its tolerance underflow to 0. Bounded
+     * work, whatever the input.
      */
-    public settleTime(
-        x0: number,
-        v0: number,
-        position: number,
-        speed: number,
-        scale: number
-    ): number {
-        if (x0 === 0 && v0 === 0) return 0
-        let x = +x0
-        let v = +v0
-        let px = +position
-        let sp = +speed
-        // The exits are homogeneous in (response, tolerance): far from 1 the
-        // whole problem is rescaled by an exact power of two, so no
-        // intermediate overflows or loses bits to underflow.
-        const e = Math.max(exponentOf(x), exponentOf(v) - this.omegaExponent)
-        if (e > SCALE_LIMIT || e < -SCALE_LIMIT) {
-            const half = (e / 2) | 0
-            powerOfTwo(-half)
-            const first = BITS[0]!
-            powerOfTwo(half - e)
-            const second = BITS[0]!
-            x = x * first * second
-            v = v * first * second
-            px = px * first * second
-            sp = sp * first * second
-        }
-        S[SCALE] = scale
-        this.loadPosition(x, v)
-        this.exitOf(px)
+    public settleTime(): number {
+        S[QX] = QUERY[QUERY_X0]!
+        S[QV] = QUERY[QUERY_V0]!
+        if (S[QX] === 0 && S[QV] === 0) return 0
+        S[POSITION] = QUERY[QUERY_POSITION]!
+        S[SPEED] = QUERY[QUERY_SPEED]!
+        this.scales()
+        this.loadExit(POSITION_SCALE)
+        this.exitOf()
         const settled = S[OUT]!
         if (settled === Number.POSITIVE_INFINITY) return settled
-        this.loadVelocity(x, v)
-        this.exitOf(sp)
-        const moving = S[OUT]!
-        return moving > settled ? moving : settled
+        this.loadExit(SPEED_SCALE)
+        this.exitOf()
+        if (settled > S[OUT]!) S[OUT] = settled
+        if (S[OUT]! > 0 && S[OUT]! < MAX_SETTLE) this.settleBoth()
+        return S[OUT]!
     }
 
-    /** Loads the displacement response `(x0, v0)`. */
-    protected loadPosition(x0: number, v0: number): void {
-        this.load(x0, v0)
+    /**
+     * Each exit is homogeneous in (response, tolerance), so one whose
+     * coefficients would pass TOP_ORDER as given (its readings overflow) is
+     * searched scaled down by an exact power of two, to TOP_ORDER and no
+     * further, losing no more of the tolerance's bits than it must. Every
+     * other exit is searched as given: it is evaluated exactly as the readings
+     * `at` and `velocity` are, down to their rounding and underflow, so its
+     * bracket is a bracket on them.
+     */
+    private scales(): void {
+        this.scaleExit(POSITION_SCALE)
+        this.scaleExit(SPEED_SCALE)
     }
 
-    /** Loads the velocity response `(v0, −ω²·x0 − 2α·v0)`. */
-    protected loadVelocity(x0: number, v0: number): void {
-        this.load(v0, -this.omega2 * x0 - 2 * this.alpha * v0)
+    /** Finds the scale of the exit whose scale is at `slot`. */
+    private scaleExit(slot: number): void {
+        S[slot] = 1
+        this.loadExit(slot)
+        let order = this.order()
+        if (order <= TOP_ORDER) return
+        // an overflowed coefficient has no order: the largest of its terms
+        // (and one for their sum) stands in for it
+        if (order > MAX_ORDER) order = this.termOrder(slot) + 1
+        let shift = 0
+        // the slow amplitude of an overdamped response is a quotient, beyond
+        // the terms: a second pass scales it if the first did not reach
+        for (let pass = 0; pass < 2 && order > TOP_ORDER; pass++) {
+            shift += TOP_ORDER - order
+            powerOfTwo(shift)
+            S[slot] = BITS[0]!
+            this.loadExit(slot)
+            order = this.order()
+            if (order > MAX_ORDER) order = TOP_ORDER + 64
+        }
     }
 
-    /** Loads the response of value `a` and slope `da` at 0. */
-    private load(a: number, da: number): void {
-        S[A] = a
-        S[DA] = da
-        S[C] = da + this.alpha * a
-        S[DC] = -this.omega2 * a - this.alpha * da
+    /**
+     * The order of the largest term of the coefficients at `slot`'s exit, as
+     * given: `ω²·x0` or `ω·v0` for the displacement, `ω³·x0` or `ω²·v0` for the
+     * velocity.
+     */
+    private termOrder(slot: number): number {
+        BITS[0] = S[QX]!
+        const ex = exponent()
+        BITS[0] = S[QV]!
+        const ev = exponent()
+        const w = this.omegaExponent
+        // the velocity's terms are the displacement's, one factor ω higher
+        const lift = slot === POSITION_SCALE ? 0 : w
+        return (ex + 2 * w > ev + w ? ex + 2 * w : ev + w) + lift
+    }
+
+    /**
+     * Loads the response of the exit whose scale is at `slot` (`POSITION_SCALE`
+     * or `SPEED_SCALE`), and its tolerance, as searched.
+     */
+    private loadExit(slot: number): void {
+        S[X] = S[QX]! * S[slot]!
+        S[V] = S[QV]! * S[slot]!
+        if (slot === POSITION_SCALE) {
+            S[EPS] = S[POSITION]! * S[slot]!
+            this.loadPosition()
+        } else {
+            S[EPS] = S[SPEED]! * S[slot]!
+            this.loadVelocity()
+        }
+    }
+
+    /** The largest order of the loaded coefficients (`MAX_ORDER + 1` for a non-finite one). */
+    protected order(): number {
+        BITS[0] = S[A]!
+        let order = exponent()
+        BITS[0] = S[DA]!
+        let next = exponent()
+        if (next > order) order = next
+        BITS[0] = S[C]!
+        next = exponent()
+        if (next > order) order = next
+        BITS[0] = S[DC]!
+        next = exponent()
+        return next > order ? next : order
+    }
+
+    /**
+     * Makes the settle time in `S[OUT]` settled on both tolerances. It is the
+     * later of the two exits, each settled on its own tolerance; on a smooth
+     * curve the earlier one's quantity stays inside after it. Where the
+     * evaluated curve is noise (a phase that moves a sizeable angle in one ulp
+     * of time) it may be outside again there: the search then steps on from
+     * it, in strides growing from one ulp, to a time inside both, and halves
+     * that bracket (geometrically while it spans more than a doubling) to one
+     * ulp on either tolerance being exceeded.
+     */
+    private settleBoth(): void {
+        let lo = S[OUT]!
+        S[T] = lo
+        if (!this.eitherExceeds()) return
+        BITS[0] = lo
+        adjacent(1)
+        let width = BITS[0]! - lo
+        let hi = lo
+        let inside = false
+        for (let i = 0; i < WALK_STEPS && !inside; i++) {
+            hi = lo + width
+            if (!(hi < MAX_SETTLE)) break
+            S[T] = hi
+            inside = !this.eitherExceeds()
+            if (!inside) lo = hi
+            width *= STRIDE_GROWTH
+        }
+        if (!inside) {
+            S[OUT] = Number.POSITIVE_INFINITY
+            return
+        }
+        for (let i = 0; i < BISECTION_STEPS; i++) {
+            const mid =
+                hi > 2 * lo ? Math.sqrt(lo) * Math.sqrt(hi) : lo + (hi - lo) / 2
+            if (!(mid > lo && mid < hi)) break
+            S[T] = mid
+            if (this.eitherExceeds()) lo = mid
+            else hi = mid
+        }
+        S[OUT] = hi
+    }
+
+    /** Whether the displacement or the velocity exceeds its tolerance at `S[T]`. */
+    private eitherExceeds(): boolean {
+        this.loadExit(POSITION_SCALE)
+        if (this.exceeds()) return true
+        this.loadExit(SPEED_SCALE)
+        return this.exceeds()
+    }
+
+    /** Loads the displacement response `(x0, v0)` of `S[X]`, `S[V]`. */
+    protected loadPosition(): void {
+        S[A] = S[X]!
+        S[DA] = S[V]!
+        this.load()
+    }
+
+    /** Loads the velocity response `(v0, −ω²·x0 − 2α·v0)` of `S[X]`, `S[V]`. */
+    protected loadVelocity(): void {
+        S[A] = S[V]!
+        S[DA] = -this.omega2 * S[X]! - 2 * this.alpha * S[V]!
+        this.load()
+    }
+
+    /** Completes the response of value `S[A]` and slope `S[DA]` at 0. */
+    private load(): void {
+        S[C] = S[DA]! + this.alpha * S[A]!
+        S[DC] = -this.omega2 * S[A]! - this.alpha * S[DA]!
     }
 
     /** Writes the loaded response's value and slope at `S[T]` to `S[F]`, `S[SLOPE]`. */
     protected abstract evaluate(): void
 
-    /** Finds the exact last exit of the loaded response from `eps`, into `S[OUT]`. */
-    private exitOf(eps: number): void {
+    /**
+     * Writes `e^(−S[RATE])` as the product `S[E1]·S[E2]` of two factors, each
+     * a normal double as far as the product can be one (EXP_SPLIT).
+     */
+    protected decay(): void {
+        const r = S[RATE]!
+        if (r <= EXP_SPLIT) {
+            S[E1] = Math.exp(-r)
+            S[E2] = 1
+        } else {
+            S[E1] = Math.exp(-0.5 * r)
+            S[E2] = S[E1]!
+        }
+    }
+
+    /** Finds the exact last exit of the loaded response from `S[EPS]`, into `S[OUT]`. */
+    private exitOf(): void {
+        const eps = S[EPS]!
         if (S[A] === 0 && S[DA] === 0) {
             S[OUT] = 0
         } else if (eps === Number.POSITIVE_INFINITY) {
             S[OUT] = 0
         } else if (eps > 0) {
-            S[EPS] = eps
             this.exit()
         } else {
             // the tolerance underflowed against the motion's magnitude
@@ -247,10 +447,11 @@ export abstract class DampingRegime {
      * `eps` to within it; `Infinity` beyond `MAX_SETTLE`. Safeguarded Newton
      * on `ln|f| − ln eps` (concave or convex on such a piece, so it closes in a
      * few steps from either side; a step that leaves the bracket bisects
-     * instead) from a first guess on the slowest decay, then a walk of single
-     * ulps from the Newton root finds the step, and bisection closes the
-     * bracket when the walk is long: the answer is the upper end of a bracket
-     * one ulp wide.
+     * instead) from a first guess on the slowest decay, then strides of 1,
+     * 2, 4, … ulps from the Newton root pass the step, and bisection closes
+     * the bracket: the answer is the upper end of a bracket one ulp wide. Each
+     * end keeps its side on the evaluated curve throughout (`lo` outside, `hi`
+     * inside), so the bracket is one on it however level the curve is there.
      */
     protected settle(): void {
         let lo = +S[LO]!
@@ -262,7 +463,7 @@ export abstract class DampingRegime {
         const eps = S[EPS]!
         S[T] = lo
         this.evaluate()
-        let t = lo + Math.log(Math.abs(S[F]!) / eps) / this.decay
+        let t = lo + Math.log(Math.abs(S[F]!) / eps) / this.slowRate
         if (!(t > lo && t < hi)) t = lo + (hi - lo) / 2
         for (let i = 0; i < NEWTON_STEPS; i++) {
             S[T] = t
@@ -277,39 +478,59 @@ export abstract class DampingRegime {
                     : Number.NaN
             // a Newton step of a few ulps is the root
             if (Math.abs(next - t) <= 4 * Number.EPSILON * Math.abs(t)) break
-            if (!(next > lo && next < hi)) next = lo + (hi - lo) / 2
+            if (!(next > lo && next < hi)) {
+                next = lo + (hi - lo) / 2
+                // the bracket is two adjacent doubles: nothing is left to try
+                if (!(next > lo && next < hi)) break
+            }
             t = next
         }
-        let found = Number.NaN
+        // the Newton root is one end of the bracket: stride from it toward
+        // the other until the step is passed
         if (hi === t) {
-            for (let i = 0; i < ULP_STEPS && Number.isNaN(found); i++) {
-                adjacent(hi, -1)
-                const below = BITS[0]!
+            BITS[0] = hi
+            adjacent(-1)
+            let stride = hi - BITS[0]!
+            for (let i = 0; i < GALLOP_STEPS; i++) {
+                const below = hi - stride
+                if (!(below > lo)) break
                 S[T] = below
-                if (!(below > lo) || this.exceeds()) found = hi
-                else hi = below
+                if (this.exceeds()) {
+                    lo = below
+                    break
+                }
+                hi = below
+                stride *= 2
             }
         } else {
-            for (let i = 0; i < ULP_STEPS && Number.isNaN(found); i++) {
-                adjacent(lo, 1)
-                const above = BITS[0]!
+            BITS[0] = lo
+            adjacent(1)
+            let stride = BITS[0]! - lo
+            for (let i = 0; i < GALLOP_STEPS; i++) {
+                const above = lo + stride
+                if (!(above < hi)) break
                 S[T] = above
-                if (!(above < hi)) found = hi
-                else if (this.exceeds()) lo = above
-                else found = above
+                if (!this.exceeds()) {
+                    hi = above
+                    break
+                }
+                lo = above
+                stride *= 2
             }
         }
-        if (Number.isNaN(found)) {
-            for (let i = 0; i < BISECTION_STEPS; i++) {
-                const mid = lo + (hi - lo) / 2
-                if (!(mid > lo && mid < hi)) break
-                S[T] = mid
-                if (this.exceeds()) lo = mid
-                else hi = mid
-            }
-            found = hi
+        // halve the bracket to adjacent doubles (geometrically while it spans
+        // more than a doubling)
+        for (let i = 0; i < BISECTION_STEPS; i++) {
+            const mid =
+                lo > 0 && hi > 2 * lo
+                    ? Math.sqrt(lo) * Math.sqrt(hi)
+                    : lo + (hi - lo) / 2
+            if (!(mid > lo && mid < hi)) break
+            S[T] = mid
+            if (this.exceeds()) lo = mid
+            else hi = mid
         }
-        S[OUT] = found > MAX_SETTLE ? Number.POSITIVE_INFINITY : found
+        S[OUT] = hi > MAX_SETTLE ? Number.POSITIVE_INFINITY : hi
     }
 }
 
@@ -329,8 +550,13 @@ export class UnderdampedRegime extends DampingRegime {
     private readonly logPeakRatio: number
 
     /** `g2 = ω²(ζ² − 1) < 0`. */
-    public constructor(alpha: number, omega2: number, g2: number) {
-        super(alpha, omega2, alpha)
+    public constructor(
+        alpha: number,
+        omega2: number,
+        g2: number,
+        scale: number
+    ) {
+        super(alpha, omega2, alpha, scale)
         this.beta = Math.sqrt(-g2)
         this.delta = Math.atan2(alpha, this.beta)
         this.logPeakRatio = Math.log(this.beta) - 0.5 * Math.log(omega2)
@@ -339,16 +565,16 @@ export class UnderdampedRegime extends DampingRegime {
     protected override evaluate(): void {
         const t = S[T]!
         const beta = this.beta
-        const e = Math.exp(-this.alpha * t)
         const bt = beta * t
-        const u = e * Math.cos(bt)
+        const u = Math.cos(bt)
         const w =
-            e *
-            (Math.abs(bt) < SERIES
+            Math.abs(bt) < SERIES
                 ? t * (1 - (bt * bt) / 6)
-                : Math.sin(bt) / beta)
-        S[F] = S[A]! * u + S[C]! * w
-        S[SLOPE] = S[DA]! * u + S[DC]! * w
+                : Math.sin(bt) / beta
+        S[RATE] = this.alpha * t
+        this.decay()
+        S[F] = (S[A]! * u + S[C]! * w) * S[E1]! * S[E2]!
+        S[SLOPE] = (S[DA]! * u + S[DC]! * w) * S[E1]! * S[E2]!
     }
 
     protected override exit(): void {
@@ -357,9 +583,18 @@ export class UnderdampedRegime extends DampingRegime {
         const eps = S[EPS]!
         const phi = Math.atan2(cb, a)
         // n is the index of a peak: t(n) = (φ − δ + nπ)/β; the first after 0
+        S[PHI] = phi
         const first = Math.floor((this.delta - phi) / Math.PI) + 1
         let n = first - 1
-        const above = logHypot(a, cb) + this.logPeakRatio - Math.log(eps)
+        // ln √(a² + (c/β)²), the envelope at 0, free of overflow and underflow
+        // (`Math.hypot` is variadic and allocates its argument list in V8)
+        const ax = Math.abs(a)
+        const ay = Math.abs(cb)
+        const big = ax > ay ? ax : ay
+        const p = ax / big
+        const q = ay / big
+        const envelope = Math.log(big) + 0.5 * Math.log(p * p + q * q)
+        const above = envelope + this.logPeakRatio - Math.log(eps)
         if (above > 0) {
             // the last peak strictly above eps, from its height in closed form
             const last = above / this.alpha
@@ -368,26 +603,25 @@ export class UnderdampedRegime extends DampingRegime {
                 Math.ceil((this.beta * last - phi + this.delta) / Math.PI) - 1
             )
             // the true last peak is n − 1, n or n + 1, and the exit follows it
-            this.atPeak(phi, n - 1)
+            S[PEAK] = n - 1
+            this.atPeak()
             if (S[T]! >= MAX_SETTLE) {
                 S[OUT] = Number.POSITIVE_INFINITY
                 return
             }
             // rounding of the evaluated curve moves it by at most one
             for (let i = 0; i < PEAK_STEPS; i++) {
-                this.atPeak(phi, n + 1)
+                S[PEAK] = n + 1
+                this.atPeak()
                 if (!this.exceeds()) break
                 n += 1
             }
-            for (let i = 0; i < PEAK_STEPS && n >= first; i++) {
-                this.atPeak(phi, n)
-                if (this.exceeds()) break
-                n -= 1
-            }
+            n = this.lastExceeding(first, n)
         }
         let start: number
         if (n >= first) {
-            this.atPeak(phi, n)
+            S[PEAK] = n
+            this.atPeak()
             start = S[T]!
         } else {
             // no peak above eps: only the stretch from 0 can exit, and it
@@ -405,12 +639,68 @@ export class UnderdampedRegime extends DampingRegime {
             zero = (phi + Math.PI / 2 + (n + 1) * Math.PI) / this.beta
         S[LO] = start
         S[HI] = zero
+        // the end of the bracket must be inside on the evaluated curve: where
+        // the phase is noise it may not be, and the search moves on to the
+        // first zero, one, two, four, … half periods later, that is
+        S[T] = zero
+        if (this.exceeds()) {
+            let k = 1
+            let inside = false
+            for (let i = 0; i < WALK_STEPS && !inside; i++) {
+                S[LO] = S[T]!
+                S[T] = (phi + Math.PI / 2 + (n + k) * Math.PI) / this.beta
+                if (!(S[T]! < MAX_SETTLE)) break
+                inside = !this.exceeds()
+                k *= 2
+            }
+            if (!inside) {
+                S[OUT] = Number.POSITIVE_INFINITY
+                return
+            }
+            S[HI] = S[T]!
+        }
         this.settle()
     }
 
-    /** Writes the time of peak `n` to `S[T]`. */
-    private atPeak(phi: number, n: number): void {
-        S[T] = (phi - this.delta + n * Math.PI) / this.beta
+    /**
+     * The last peak from `first` to `n` that exceeds on the evaluated curve, or
+     * `first − 1` when none of those tried does: back from `n` in doubling
+     * strides to one that exceeds, then halving between it and the stride
+     * after it to the last that does before one that does not.
+     */
+    private lastExceeding(first: number, n: number): number {
+        let below = n + 1
+        let stride = 1
+        let at = n
+        let found = first - 1
+        for (let i = 0; i < WALK_STEPS && at >= first; i++) {
+            S[PEAK] = at
+            this.atPeak()
+            if (this.exceeds()) {
+                found = at
+                break
+            }
+            below = at
+            if (at === first) break
+            at = at - stride > first ? at - stride : first
+            stride *= 2
+        }
+        if (found < first) return found
+        // found exceeds and below does not: halve the gap to adjacent peaks
+        for (let i = 0; i < WALK_STEPS && below - found > 1; i++) {
+            const mid = found + Math.floor((below - found) / 2)
+            if (!(mid > found && mid < below)) break
+            S[PEAK] = mid
+            this.atPeak()
+            if (this.exceeds()) found = mid
+            else below = mid
+        }
+        return found
+    }
+
+    /** Writes the time of peak `S[PEAK]` of phase `S[PHI]` to `S[T]`. */
+    private atPeak(): void {
+        S[T] = (S[PHI]! - this.delta + S[PEAK]! * Math.PI) / this.beta
     }
 }
 
@@ -456,7 +746,7 @@ abstract class NonOscillatingRegime extends DampingRegime {
         }
         if (end === Number.POSITIVE_INFINITY) {
             // the last piece decays to 0: widen until it is inside eps
-            let width = S[SCALE]!
+            let width = this.scale
             end = start + width
             S[T] = end
             while (this.exceeds()) {
@@ -477,15 +767,16 @@ abstract class NonOscillatingRegime extends DampingRegime {
 
 /** Critically damped (`ζ = 1`): `f = (a + c·t)·e^(−αt)`, zero at `−a/c`, peak `1/α` later. */
 export class CriticalRegime extends NonOscillatingRegime {
-    public constructor(alpha: number) {
-        super(alpha, alpha * alpha, alpha)
+    public constructor(alpha: number, scale: number) {
+        super(alpha, alpha * alpha, alpha, scale)
     }
 
     protected override evaluate(): void {
         const t = S[T]!
-        const e = Math.exp(-this.alpha * t)
-        S[F] = e * (S[A]! + S[C]! * t)
-        S[SLOPE] = e * (S[DA]! + S[DC]! * t)
+        S[RATE] = this.alpha * t
+        this.decay()
+        S[F] = (S[A]! + S[C]! * t) * S[E1]! * S[E2]!
+        S[SLOPE] = (S[DA]! + S[DC]! * t) * S[E1]! * S[E2]!
     }
 
     protected override zeros(): void {
@@ -518,39 +809,60 @@ export class OverdampedRegime extends NonOscillatingRegime {
     private readonly fast: number
 
     /** `g2 = ω²(ζ² − 1) > 0`; `ω²` apart from it (`α² − g2` would cancel). */
-    public constructor(alpha: number, omega2: number, g2: number) {
+    public constructor(
+        alpha: number,
+        omega2: number,
+        g2: number,
+        scale: number
+    ) {
         const gamma = Math.sqrt(g2)
-        super(alpha, omega2, omega2 / (alpha + gamma))
+        super(alpha, omega2, omega2 / (alpha + gamma), scale)
         this.gamma = gamma
         this.fast = alpha + gamma
     }
 
-    protected override loadPosition(x0: number, v0: number): void {
-        super.loadPosition(x0, v0)
-        S[SLOW] = (this.fast * x0 + v0) / (2 * this.gamma)
+    protected override loadPosition(): void {
+        super.loadPosition()
+        S[SLOW] = (this.fast * S[X]! + S[V]!) / (2 * this.gamma)
     }
 
-    protected override loadVelocity(x0: number, v0: number): void {
-        super.loadVelocity(x0, v0)
-        S[SLOW] = (-this.decay * (this.fast * x0 + v0)) / (2 * this.gamma)
+    protected override loadVelocity(): void {
+        super.loadVelocity()
+        S[SLOW] =
+            (-this.slowRate * (this.fast * S[X]! + S[V]!)) / (2 * this.gamma)
+    }
+
+    /** The modes' amplitudes are coefficients too (a quotient by `2γ`). */
+    protected override order(): number {
+        const order = super.order()
+        BITS[0] = S[SLOW]!
+        let next = exponent()
+        BITS[0] = S[A]! - S[SLOW]!
+        const fast = exponent()
+        if (fast > next) next = fast
+        return next > order ? next : order
     }
 
     protected override evaluate(): void {
         const t = S[T]!
         const gamma = this.gamma
-        const p = Math.exp(-this.decay * t)
-        const q = Math.exp(-this.fast * t)
+        S[RATE] = this.slowRate * t
+        this.decay()
         if (2 * gamma * t < 1) {
-            const u = (p + q) / 2
-            const w = (-p * Math.expm1(-2 * gamma * t)) / (2 * gamma)
-            S[F] = S[A]! * u + S[C]! * w
-            S[SLOPE] = S[DA]! * u + S[DC]! * w
+            // e^(−λ1·t) times the basis: (1 + e^(−2γt))/2 and (1 − e^(−2γt))/(2γ)
+            const m = Math.expm1(-2 * gamma * t)
+            const u = 1 + m / 2
+            const w = -m / (2 * gamma)
+            S[F] = (S[A]! * u + S[C]! * w) * S[E1]! * S[E2]!
+            S[SLOPE] = (S[DA]! * u + S[DC]! * w) * S[E1]! * S[E2]!
             return
         }
-        const slow = S[SLOW]! * p
-        const fast = (S[A]! - S[SLOW]!) * q
+        const slow = S[SLOW]! * S[E1]! * S[E2]!
+        S[RATE] = this.fast * t
+        this.decay()
+        const fast = (S[A]! - S[SLOW]!) * S[E1]! * S[E2]!
         S[F] = slow + fast
-        S[SLOPE] = -this.decay * slow - this.fast * fast
+        S[SLOPE] = -this.slowRate * slow - this.fast * fast
     }
 
     protected override zeros(): void {
@@ -567,7 +879,7 @@ export class OverdampedRegime extends NonOscillatingRegime {
         const twoGamma = 2 * this.gamma
         const zero = -S[A]! / slow
         S[Z1] = zero > 0 ? Math.log1p(zero) / twoGamma : Number.NaN
-        const peak = S[DA]! / (this.decay * slow)
+        const peak = S[DA]! / (this.slowRate * slow)
         S[Z2] = peak > 0 ? Math.log1p(peak) / twoGamma : Number.NaN
     }
 }
