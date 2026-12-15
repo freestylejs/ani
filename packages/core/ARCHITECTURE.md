@@ -28,7 +28,7 @@ knows nothing about layout boxes or pointers. The only DOM it touches is the sty
 | `@freestylejs/ani-core` | the product API: clock, physics, `Channel`, `FrameEngine`, `follow`, `waapiFollow`, timelines, nodes, timing, style sheet values, errors | semver; exact declaration snapshot |
 | `@freestylejs/ani-core/values` | value codecs | semver; snapshot |
 | `@freestylejs/ani-core/testing` | `createManualClock`, `resetDefaultClock` | semver; snapshot |
-| `@freestylejs/ani-core/adapter` | what sibling `@freestylejs/*` packages need (`devWarn`, `devKey`, `noteOwnedWrite`, `ownedWritesOf`, `createAniError`, `createTimelineController`, `createStyleSheet`, `normalizeRepeatCount`, `toIterationCount`) | stable within one release of the lockstep group only; not an application API |
+| `@freestylejs/ani-core/adapter` | what sibling `@freestylejs/*` packages need (`devWarn`, `devKey`, `noteOwnedWrite`, `ownedWritesOf`, `createAniError`, `createTimelineController`, `createStyleSheet`, `normalizeRepeatCount`, `toIterationCount`, and for layout's settle bounds `sharedSpring`, `dampingGap`, `SETTLE_POSITION`, `SETTLE_SPEED`, `MAX_SETTLE`) | stable within one release of the lockstep group only; not an application API |
 
 `package.json` lists every entry explicitly; there is no wildcard subpath. Every other module is private.
 
@@ -103,7 +103,9 @@ clock, with no global timer faking.
 `duration` is the perceptual duration in seconds (in [2⁻⁶⁴, 2⁶⁴]; the undamped period, `ω₀ = 2π/duration`, mass 1; a
 duration outside that range throws a `RangeError`, since its rates would overflow or underflow a reading), `bounce` is
 in (−1, 1): 0 is critically damped, positive overshoots, negative is overdamped; `ζ = 1 − b` for `b ≥ 0` and
-`ζ = 1/(1 + b)` for `b < 0`. `follow`, `Channel` and timelines take `SpringOptions` or a `Spring`. There is no
+`ζ = 1/(1 + b)` for `b < 0`. The damping regime is the sign of `dampingGap(bounce, ω²)` (`ω²·(ζ² − 1)`, factored
+so it keeps its bits as `ζ → 1`), the one formula for it: a spring reads it, and so do layout's settle bounds (adapter
+entry). `follow`, `Channel` and timelines take `SpringOptions` or a `Spring`. There is no
 `{ m, k, c }` input and no conversion helper.
 
 | SwiftUI `.spring(response:dampingFraction:)` | Ani |
