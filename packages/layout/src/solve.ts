@@ -1185,26 +1185,67 @@ export function solve(
     if (simple) {
         // H18-G: a held frame is usually one node with an override and no
         // layers/rides: draw its exact box without the general epoch algebra.
-        const drawn = nodes.map((node) =>
-            node.override
+        // The maps are inlined with the operations of `cssOf`, `onto`,
+        // `invert`, `mapBox` and `poseFor` in their order, so every value is
+        // bit-identical to theirs; per node, only its drawn box (from its
+        // track), its full map and its pose are allocated.
+        const out: MutableSolved[] = new Array(nodes.length)
+        for (let i = 0; i < nodes.length; i++) {
+            const node = nodes[i]!
+            const box = node.override
                 ? node.override.box
                 : node.track
                   ? ownBox(node.track, node.elapsed)
                   : node.a
-        )
-        const fulls = nodes.map((node, i) => onto(cssOf(node), drawn[i]!))
-        return nodes.map((node, i) => {
-            const box = drawn[i]!
-            const parent = node.parent >= 0 ? fulls[node.parent]! : IDENTITY_MAP
-            const local = mapBox(invert(parent), box)
-            const out = target(i)
-            out.drawn = box
-            out.pose = poseFor(local, node.box, node.ox, node.oy)
-            out.map = fulls[i]!
-            out.opacity = null
-            out.radius = null
-            return out
-        })
+            // the CSS box Q⁻¹(box) and the map carrying it onto `box`
+            const q = node.inner
+            const qkx = 1 / q.x.k
+            const qky = 1 / q.y.k
+            const cssX = qkx * node.box.x + -q.x.b / q.x.k
+            const cssY = qky * node.box.y + -q.y.b / q.y.k
+            const cssW = qkx * node.box.w
+            const cssH = qky * node.box.h
+            const kx = cssW > 0 ? box.w / cssW : 1
+            const ky = cssH > 0 ? box.h / cssH : 1
+            const o = target(i)
+            o.drawn = box
+            o.map = {
+                x: { k: kx, b: box.x - kx * cssX },
+                y: { k: ky, b: box.y - ky * cssY },
+            }
+            out[i] = o
+        }
+        for (let i = 0; i < nodes.length; i++) {
+            const node = nodes[i]!
+            const o = out[i]!
+            const box = o.drawn
+            // the drawn box in its parent's frame: parent⁻¹(box); a root's
+            // parent is the identity, whose inverse adds −0 and scales by 1
+            let lx = box.x
+            let ly = box.y
+            let lw = box.w
+            let lh = box.h
+            if (node.parent >= 0) {
+                const pm = out[node.parent]!.map
+                const pkx = 1 / pm.x.k
+                const pky = 1 / pm.y.k
+                lx = pkx * box.x + -pm.x.b / pm.x.k
+                ly = pky * box.y + -pm.y.b / pm.y.k
+                lw = pkx * box.w
+                lh = pky * box.h
+            }
+            const sx = lw / node.box.w
+            const sy = lh / node.box.h
+            o.pose = {
+                tx: lx - node.ox - sx * (node.box.x - node.ox),
+                ty: ly - node.oy - sy * (node.box.y - node.oy),
+                sx,
+                sy,
+            }
+            o.opacity = null
+            o.radius = null
+        }
+        return out
     }
     const drawn = drawnBoxes(nodes)
     const fulls = nodes.map((node, i) => onto(cssOf(node), drawn[i]!))
