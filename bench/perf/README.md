@@ -161,17 +161,20 @@ budget on a desktop proxy, not a device claim. The default stays a budget
 ## Tier-1 A/B gate (3.B)
 
 ```sh
-# CI (.github/workflows/test.yml, job perf-ab): the merge-base checked out beside the head
-git worktree add --detach bench/perf/.trees/base "$(git merge-base origin/main HEAD)"
-node bench/perf/ab.ts --base bench/perf/.trees/base            # exit 1 iff a Chromium scenario fails
+# CI (.github/workflows/test.yml, job perf-ab): the merge base, checked out beside the head
+node bench/perf/ab.ts --base "$(git merge-base origin/main HEAD)"   # exit 1 iff a Chromium scenario fails
 
-node bench/perf/ab.ts --base <dir> --engine chromium --scenario 'reverse-*' --processes 5
+node bench/perf/ab.ts --base <revision|dir> --engine chromium --scenario 'reverse-*' --processes 5
 node --test bench/perf/decide.test.ts                          # the decision rule
 node bench/perf/inject.ts --factor 1.3                         # the negative control's head (.trees/slow)
 node bench/perf/inject.ts --factor 1 --out bench/perf/.trees/copy   # an unchanged copy (a merge-base stand-in)
 ```
 
-**Sides.** A is the merge-base. B is the head. The page module (`ab_page.ts`)
+**Sides.** A is the merge-base. B is the head. A revision given to `--base` is
+checked out once, detached, at `bench/perf/.trees/<commit>` by
+`tests/browser/base_tree.ts` (the one place that makes such a tree; the native
+harness's `--base` uses it too) and reused while it holds that commit; a
+directory is used as it is. The page module (`ab_page.ts`)
 is the head's for both sides; it is bundled against each side's
 `packages/*/src` with production defines through `bundleForBrowser`. That build
 includes React, so the adapter is the code path an app ships.
