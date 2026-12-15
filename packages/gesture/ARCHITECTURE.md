@@ -432,6 +432,10 @@ export function stubPointerCapture(options?: { throwOnSet?: () => boolean | stri
   grouping would break synchrony, so there is none; the Photos Pan plus Pinch bed asserts that no painted frame
   differs from the final state, which tests the assumption.
 - **Freshness.** Handlers and options are read at call time, so `update()` takes effect on the next event.
+  An `update()` whose options are all handlers (any function or `undefined`) or values equal to those last
+  given (the same value, or a fresh array of the same members) swaps the handlers in place
+  and skips validation, the cycle check and the touch-action lease refresh: an adapter passes fresh closures
+  after every render (§10), and nothing those steps read has changed. Any other update takes all of them.
 
 ### 3.3 Enabled (G-3.3)
 `enabled: false` fails a `possible` recognizer (`onFail('owner')`) and cancels a live one
@@ -1104,7 +1108,7 @@ scroller helper.
 - `@freestylejs/ani-react/gesture` has one hook per recognizer: `usePan`, `useTap`, `useLongPress`, `usePinch`,
   `useRotation`.
 - Each hook creates one stable instance lazily, calls `instance.update(options)` on every render, and returns the
-  instance. `instance.attach` is a bound property, so `ref={pan.attach}` is a stable callback ref.
+  instance. A render that changes only handlers costs a key walk (G-3.2 Freshness). `instance.attach` is a bound property, so `ref={pan.attach}` is a stable callback ref.
 - Relations are instance references:
   `const double = useTap({ taps: 2 }); const single = useTap({ requireFailureOf: [double] })`.
 - Several recognizers on one element share one ref: `ref={(el) => { pan.attach(el); tap.attach(el) }}`. This is

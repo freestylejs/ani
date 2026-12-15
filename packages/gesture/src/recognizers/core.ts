@@ -22,6 +22,7 @@ import type {
     Velocity,
 } from '../types'
 import type { RecognizerOptions } from './options'
+import { HANDLERS } from './validate'
 
 /** A recognizer's state (G-3.1). */
 export type RecognizerState =
@@ -63,6 +64,20 @@ function coreOf(
     return cores.get(shell)
 }
 
+/**
+ * Whether two option values validate alike: the same value, or a fresh array
+ * of the same members (a relation list a binding rebuilds on every render).
+ */
+function sameOption(a: unknown, b: unknown): boolean {
+    return (
+        Object.is(a, b) ||
+        (Array.isArray(a) &&
+            Array.isArray(b) &&
+            a.length === b.length &&
+            a.every((member, i) => member === b[i]))
+    )
+}
+
 function failReasonOf(end: PointerEnd): FailReason {
     return end === 'lost-capture' || end === 'up' ? 'browser' : end
 }
@@ -79,6 +94,12 @@ export abstract class RecognizerCore<
     state: RecognizerState = 'possible'
     element: Element | null = null
     protected options: O
+    /**
+     * The options as given, before `validate` filled defaults: `update()`
+     * merges into these and compares against them (an omitted `axis` stays
+     * omitted, where the validated value reads `null`).
+     */
+    private given: O
     protected arena: GestureArena | null = null
     private lease: TouchActionLease | null = null
     private detachScheduled = false
@@ -123,6 +144,7 @@ export abstract class RecognizerCore<
 
     constructor(options: O) {
         this.options = this.validate(options)
+        this.given = { ...options }
     }
 
     // Subclass contract ------------------------------------------------------
@@ -187,9 +209,12 @@ export abstract class RecognizerCore<
     }
 
     update(options: Partial<O>): void {
+        if (this.swapHandlers(options)) return
         Dispatch.run(() => {
-            const next = this.validate({ ...this.options, ...options })
+            const given = { ...this.given, ...options }
+            const next = this.validate(given)
             this.assertNoCycle(next)
+            this.given = given
             this.options = next
             this.lease?.refresh()
             if (next.promote === undefined) this.unpromote()
@@ -719,6 +744,38 @@ export abstract class RecognizerCore<
         this.arena = null
         this.lease = null
         this.clear()
+    }
+
+    /** Whether `key` names a handler, which any function (or `undefined`) passes. */
+    protected isHandler(key: string): boolean {
+        return (HANDLERS as readonly string[]).includes(key)
+    }
+
+    /**
+     * The update that changes only handlers: a binding calls `update()` after
+     * every render with fresh closures (G-10.1), while its other options keep
+     * their values. When every given option is a handler or equals the option
+     * as given, nothing that validation, the cycle check or the touch-action
+     * lease reads has changed, so the handlers are swapped in place (they are
+     * read at call time, G-3.2) and that work is skipped. Returns false, with
+     * nothing changed, when anything else differs.
+     */
+    private swapHandlers(options: Partial<O>): boolean {
+        const given = this.given as Record<string, unknown>
+        const next = options as Record<string, unknown>
+        for (const key in next) {
+            const value = next[key]
+            if (
+                this.isHandler(key)
+                    ? value !== undefined && typeof value !== 'function'
+                    : !sameOption(value, given[key])
+            )
+                return false
+        }
+        const current = this.options as Record<string, unknown>
+        for (const key in next)
+            if (this.isHandler(key)) given[key] = current[key] = next[key]
+        return true
     }
 
     private assertNoCycle(next: O): void {

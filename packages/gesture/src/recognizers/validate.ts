@@ -2,7 +2,8 @@ import { invalidOptions } from '../errors'
 import type { Timers } from '../types'
 import type { RecognizerOptions } from './options'
 
-const HANDLERS = [
+/** The handler options of every recognizer: each accepts any function. */
+export const HANDLERS = [
     'onPress',
     'onBegin',
     'onChange',

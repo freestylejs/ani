@@ -58,6 +58,10 @@ class TapCore extends RecognizerCore<GestureEvent, TapOptions> {
         return { ...options, taps, slop, maxDuration, interval }
     }
 
+    protected override isHandler(key: string): boolean {
+        return key === 'onRecognize' || super.isHandler(key)
+    }
+
     private get timers(): Timers {
         return this.options.timers ?? PLATFORM_TIMERS
     }
