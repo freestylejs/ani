@@ -1,0 +1,144 @@
+import { sharedSpring } from '@freestylejs/ani-core/adapter'
+import { describe, expect, it, vi } from 'vitest'
+import { resolveMotion } from '../motion'
+import { channelsOf, createTrack, settleBound, type Track } from '../solve'
+
+/**
+ * A spring plan skips a settle query whose envelope bound cannot raise the
+ * latest settle it already has. The bound must hold for every regime, and a
+ * plan's settle must be exactly the latest of all its queries, as before.
+ */
+function lcg(seed: number) {
+    let s = seed >>> 0
+    return () => {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0
+        return s / 2 ** 32
+    }
+}
+
+const BOUNCES = [
+    -0.95, -0.6, -0.3, -1e-3, -1e-9, -1e-15, 0, 1e-15, 1e-9, 1e-3, 0.2, 0.5,
+    0.9,
+]
+
+describe('settle bound', () => {
+    it('is never below the exact settle time, in every regime', () => {
+        const next = lcg(0xb0d)
+        for (const bounce of BOUNCES) {
+            for (const duration of [0.05, 0.35, 0.55, 2]) {
+                const s = sharedSpring(duration, bounce)
+                for (let i = 0; i < 1500; i++) {
+                    const scale = 10 ** (next() * 8 - 3)
+                    const x0 = (next() - 0.5) * scale
+                    const v0 = next() < 0.3 ? 0 : (next() - 0.5) * scale * 20
+                    const exact = s.settleTime(x0, v0)
+                    expect(settleBound(s, x0, v0)).toBeGreaterThanOrEqual(exact)
+                }
+                expect(settleBound(s, 0, 0)).toBe(0)
+                // extreme states: an overflowing envelope bounds nothing
+                for (const [x0, v0] of [
+                    [1e300, -1e300],
+                    [-1e200, 0],
+                    [5e-324, 0],
+                    [0, 1e-300],
+                    [1e-3, 1e6],
+                ] as const) {
+                    expect(settleBound(s, x0, v0)).toBeGreaterThanOrEqual(
+                        s.settleTime(x0, v0)
+                    )
+                }
+            }
+        }
+    })
+
+    it('is tight enough to skip a dominated query of a moderate spring', () => {
+        const s = sharedSpring(0.4, 0.2)
+        const t = s.settleTime(300, 0)
+        expect(settleBound(s, 12, 0)).toBeLessThanOrEqual(t)
+    })
+})
+
+/** A plan's settle as the latest of every query, with none skipped. */
+function referenceSettle(track: Track): number {
+    if (track.law.kind !== 'spring') throw new Error('spring track expected')
+    const s = track.law.spring
+    const fx = track.fx
+    const fy = track.fy
+    const b = track.b
+    const a = track.a
+    const v = track.seed
+    let t = 0
+    for (let i = 0; i < 4; i++)
+        t = Math.max(t, s.settleTime(b[i]! - a[i]!, v[i]!))
+    const sb = { x: b[0] - fx * b[2], y: b[1] - fy * b[3], w: b[2], h: b[3] }
+    const eb = { x: a[0] - fx * a[2], y: a[1] - fy * a[3], w: a[2], h: a[3] }
+    const edges = [
+        [sb.x - eb.x, v[0] - fx * v[2]],
+        [sb.x + sb.w - (eb.x + eb.w), v[0] + (1 - fx) * v[2]],
+        [sb.y - eb.y, v[1] - fy * v[3]],
+        [sb.y + sb.h - (eb.y + eb.h), v[1] + (1 - fy) * v[3]],
+    ] as const
+    for (const [x0, v0] of edges) {
+        if (x0 === 0 && v0 === 0) continue
+        t = Math.max(t, s.settleTime(x0, v0))
+    }
+    return t
+}
+
+describe('spring plan settle with skipped queries', () => {
+    it('is bit-identical to the latest of every query, across regimes, sizes and velocities', () => {
+        const next = lcg(0x5e771e)
+        let skipped = 0
+        for (const bounce of BOUNCES) {
+            const motion = resolveMotion([
+                { type: 'spring', duration: 0.45, bounce },
+            ])
+            for (let i = 0; i < 300; i++) {
+                const w = 10 + next() * 300
+                const h = 10 + next() * 300
+                const b = { x: next() * 1000, y: next() * 1000, w, h }
+                const resize = next() < 0.6
+                const a = {
+                    x: next() * 1000,
+                    y: next() * 1000,
+                    w: resize ? 10 + next() * 300 : w,
+                    h: resize ? 10 + next() * 300 : h,
+                }
+                const fx = next() < 0.5 ? 0.5 : next()
+                const fy = next() < 0.5 ? 0.5 : next()
+                const velocity =
+                    next() < 0.5
+                        ? null
+                        : {
+                              x: (next() - 0.5) * 4000,
+                              y: (next() - 0.5) * 4000,
+                              w: (next() - 0.5) * 800,
+                              h: (next() - 0.5) * 800,
+                          }
+                const spring = sharedSpring(motion.duration, bounce)
+                const calls = vi.spyOn(spring, 'settleTime')
+                const track = createTrack(
+                    b,
+                    a,
+                    velocity,
+                    fx,
+                    fy,
+                    true,
+                    motion,
+                    null
+                )
+                calls.mockRestore()
+                if (typeof track === 'string') continue
+                expect(track.law.kind).toBe('spring')
+                if (track.law.kind !== 'spring') continue
+                expect(
+                    Object.is(track.law.settle, referenceSettle(track))
+                ).toBe(true)
+                skipped += 8 - calls.mock.calls.length
+                expect(channelsOf(b, fx, fy)).toEqual(track.b)
+            }
+        }
+        // the skip is exercised, not vacuous
+        expect(skipped).toBeGreaterThan(1000)
+    })
+})
