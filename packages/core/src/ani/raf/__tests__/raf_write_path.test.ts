@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 import { ani } from '~/nodes'
 import { createManualClock } from '~/testing'
 import { timing } from '~/timing'
+import { follow } from '../follow'
 import { rafGroup } from '../group'
 import { rafTimeline } from '../timeline'
 
@@ -156,5 +157,50 @@ describe('rafGroup writes on the same grid (C-12.1)', () => {
         const text = `translateX(${Math.round(t * 100 * 1e3) / 1e3}px) rotate(${Math.round(t * 90 * 1e5) / 1e5}deg)`
         expect(a.calls).toEqual([['transform', text]])
         expect(b.calls).toEqual([['transform', text]])
+    })
+})
+
+describe('follow writes through the value path (C-12.1)', () => {
+    it('a settling tail stops writing before the follower settles', () => {
+        const m = createManualClock()
+        const f = follow({ translateX: 0, opacity: 0 }, { clock: m.clock })
+        const { target, calls } = recorder()
+        f.bind(target)
+        expect(calls).toEqual([
+            ['opacity', 0],
+            ['transform', 'translateX(0px)'],
+        ])
+        void f.set({ translateX: 300, opacity: 1 })
+        let frames = 0
+        let quiet = 0
+        while (f.status === 'PLAYING' && frames < 2000) {
+            const before = calls.length
+            m.frame(1000 / 120)
+            frames++
+            if (calls.length === before) quiet++
+        }
+        expect(f.status).toBe('IDLE')
+        expect(calls.filter(([key]) => key === 'transform').at(-1)).toEqual([
+            'transform',
+            'translateX(300px)',
+        ])
+        expect(calls.filter(([key]) => key === 'opacity').at(-1)).toEqual([
+            'opacity',
+            1,
+        ])
+        // the follower runs to its tolerance (1e-3); the last frames move
+        // both values less than their grid step and write nothing
+        expect(quiet).toBeGreaterThan(5)
+    })
+
+    it('a binding with a resolver keeps the exact sheet path', () => {
+        const m = createManualClock()
+        const f = follow({ x: 0 }, { clock: m.clock })
+        const { target, calls } = recorder()
+        f.bind(target, { resolver: { x: (x) => ({ key: '--x', value: x }) } })
+        void f.set({ x: 1 })
+        m.frame(8)
+        expect(calls.at(-1)![1]).toBe(String(f.value.x))
+        expect(String(f.value.x).length).toBeGreaterThan(10)
     })
 })
