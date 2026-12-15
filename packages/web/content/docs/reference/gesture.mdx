@@ -206,7 +206,7 @@ abstract class Recognizer<E, O extends RecognizerOptions<E> = RecognizerOptions<
 *interface* · `import type { RecognizerOptions } from '@freestylejs/ani-gesture'`
 
 ```text
-interface RecognizerOptions<E> { enabled?: boolean; simultaneousWith?: readonly AnyRecognizer[]; requireFailureOf?: readonly AnyRecognizer[]; shouldReceive?(target: Element): boolean; touchAction?: false; promote?: string; onPress?(event: E): void; onBegin?(event: E): void; onChange?(event: E): void; onEnd?(event: E): void; onCancel?(event: E, reason: CancelReason): void; onFail?(reason: FailReason): void; }
+interface RecognizerOptions<E> { enabled?: boolean; simultaneousWith?: readonly AnyRecognizer[]; requireFailureOf?: readonly AnyRecognizer[]; shouldReceive?(target: Element): boolean; touchAction?: false; promote?: string | undefined; onPress?(event: E): void; onBegin?(event: E): void; onChange?(event: E): void; onEnd?(event: E): void; onCancel?(event: E, reason: CancelReason): void; onFail?(reason: FailReason): void; }
 ```
 
 ## `RecognizerState`

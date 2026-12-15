@@ -31,7 +31,7 @@ abstract class Recognizer<E, O extends RecognizerOptions<E> = RecognizerOptions<
   get state(): RecognizerState;
   update(options: Partial<O>): void;
   cancel(): void;
-interface RecognizerOptions<E> { enabled?: boolean; simultaneousWith?: readonly AnyRecognizer[]; requireFailureOf?: readonly AnyRecognizer[]; shouldReceive?(target: Element): boolean; touchAction?: false; promote?: string; onPress?(event: E): void; onBegin?(event: E): void; onChange?(event: E): void; onEnd?(event: E): void; onCancel?(event: E, reason: CancelReason): void; onFail?(reason: FailReason): void; }
+interface RecognizerOptions<E> { enabled?: boolean; simultaneousWith?: readonly AnyRecognizer[]; requireFailureOf?: readonly AnyRecognizer[]; shouldReceive?(target: Element): boolean; touchAction?: false; promote?: string | undefined; onPress?(event: E): void; onBegin?(event: E): void; onChange?(event: E): void; onEnd?(event: E): void; onCancel?(event: E, reason: CancelReason): void; onFail?(reason: FailReason): void; }
 type RecognizerState = 'possible' | 'began' | 'changed' | 'ended' | 'cancelled' | 'failed' | 'recognized';
 function recordSample(samples: PointerSample[], sample: PointerSample): void
 class Rotation extends Recognizer<RotationEvent, RotationOptions>

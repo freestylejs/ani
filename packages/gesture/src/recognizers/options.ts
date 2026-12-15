@@ -33,7 +33,7 @@ export interface RecognizerOptions<E> {
      * what the handlers move has its layer before the first moving frame.
      * Never written over an inline `will-change`. Default: none.
      */
-    promote?: string
+    promote?: string | undefined
     onPress?(event: E): void
     onBegin?(event: E): void
     onChange?(event: E): void

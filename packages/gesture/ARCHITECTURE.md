@@ -120,7 +120,7 @@ export interface RecognizerOptions<E> {
   requireFailureOf?: readonly Recognizer<any>[]
   shouldReceive?(target: Element): boolean        // at pointerdown; default: accept
   touchAction?: false                             // never write touch-action for this recognizer
-  promote?: string                                // will-change held from pointerdown to the press's terminal (G-5.9); default none
+  promote?: string | undefined                    // will-change held from pointerdown to the press's terminal (G-5.9); default none
   onPress?(e: E): void
   onBegin?(e: E): void
   onChange?(e: E): void
