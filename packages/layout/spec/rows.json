@@ -1031,6 +1031,30 @@
         "fit": "topic"
     },
     {
+        "id": "§4.5-08",
+        "section": "4.5",
+        "quote": "**Settled nodes leave the frame.** A frame in which a node settled ends by pruning the frame list",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/scope/frame_prune.test.ts",
+                "name": "drops the nodes that settled in a step, once, and solves only the live ones after it"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/frame_prune.test.ts",
+                "name": "keeps a settled ancestor of a live node and re-links the survivors"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/frame_prune.test.ts",
+                "name": "keeps the settled lead of a follower that is still drawn at it"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/frame_prune.test.ts",
+                "name": "H13-08R: an anchored residual of a live hold keeps its ended track and its frame node while others are pruned"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
         "id": "§4.6-01",
         "section": "4.6",
         "quote": "**Flat-tree ancestry.** One primitive is used for every ancestor walk: the nearest participant, the",
@@ -1462,6 +1486,10 @@
             },
             {
                 "browser": "layout_spring:L_SPRING_1"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/settle_bound.test.ts",
+                "name": "is bit-identical to the latest of every query, across regimes, sizes and velocities"
             }
         ],
         "fit": "direct",

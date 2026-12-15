@@ -528,6 +528,13 @@ This subsection is the default `'raf'` frame contract; WAAPI timing is §10.
 - A node settles when its own track ended, no hold is live on it, and no ancestor still animates:
   its saved inline declarations are restored byte for byte (with the author's latest inline values,
   §6). The scope unsubscribes after the commit of the frame in which no track and no hold is left.
+- **Settled nodes leave the frame.** A frame in which a node settled ends by pruning the frame list
+  once, in that step's batch: a node stays only while it has a drive, is the lead a kept follower
+  draws at, or is the ancestor of a kept node (its map composes the child's pose). A node at rest
+  therefore costs no solve, no pose write and no flag work in later frames. Pruning runs only on
+  steps where something settled, never every frame, because it renews the frame's layer epoch.
+  An anchored residual of a held node keeps its drive while the hold is live (H13-08R), so it is
+  never pruned from under the hold.
 
 ### 4.6 Ancestry, documents, and fixed descendants
 
@@ -658,7 +665,11 @@ displacement:
   within 0.1 px of its target and its speed within 1 px/s, computed once at plan and exactly from
   the closed form: the closed-form envelopes bound it, and the last exit from each tolerance is
   found between the response's zeros and extremes, where its magnitude is monotone (an envelope
-  alone ends an underdamped run up to several frames late). At `T_s` the channels are set to A exactly (a final step under 0.1 px). Example: 300 px,
+  alone ends an underdamped run up to several frames late). The track's `T_s` is the latest over
+  its channels, edge offsets and anchor offsets; a query whose closed-form decay envelope (at half
+  the tolerances) already ends no later than the running latest is skipped, as is an edge equal to
+  its channel's origin, because neither can change the latest. The result is bit-identical to
+  asking every query. At `T_s` the channels are set to A exactly (a final step under 0.1 px). Example: 300 px,
   `D = 0.55`, bounce 0, `v₀ = 0` settles at **0.918 s (1.67 D)**; the documentation example is an
   executable test.
 - **Settle cap.** If `T_s > 10 s` at plan (bounce near 1 with a long `D`), the node snaps
