@@ -78,8 +78,9 @@ export interface LegHost {
  * How a leg starts (C-11.7, C-11.17): `'frame'` holds its first frame at the
  * time since the command (at most one 60 Hz frame) in a rAF callback;
  * `'rest'` plays at τ = 0, with no hold, in the first rAF callback whose frame
- * time is after the command, so the browser stamps it with a frame that began
- * after the command and after any block in the command's task.
+ * time is after the command and not more than one 60 Hz frame old when the
+ * callback runs (one stale frame is let pass per leg), so the browser stamps
+ * it with a frame time that a main-thread block after the command is not in.
  */
 export type LegStart = 'frame' | 'rest'
 
@@ -100,8 +101,13 @@ export class FollowLeg<S extends Slot = Slot> implements StatefulLeg {
     readonly #plan: LegPlan
     readonly #start: LegStart
     readonly #format: (binding: FollowBinding) => SlotFormat
-    /** `performance.now()` at the command: the first frame's origin (C-11.7). */
-    readonly #origin: number
+    /**
+     * `performance.now()` at the command: the first frame's origin (C-11.7);
+     * a `'rest'` leg moves it once past a stale frame (C-11.17).
+     */
+    #origin: number
+    /** Whether a `'rest'` leg already let one stale frame pass (C-11.17). */
+    #passedStale = false
     readonly #clock: Animation
     readonly #animations = new Map<FollowBinding, Animation>()
     #phase = PREPARED
@@ -270,6 +276,16 @@ export class FollowLeg<S extends Slot = Slot> implements StatefulLeg {
                 // the command ran inside this frame: the browser would stamp
                 // the step with this frame's time, from before the command,
                 // and a block after the command would count in τ (C-11.17)
+                this.#request()
+                return
+            }
+            const now = performance.now()
+            if (!this.#passedStale && now - timestamp > FIRST_FRAME_MS) {
+                // a frame delayed by a block keeps the time of a vsync from
+                // inside it: the block would count in τ (C-11.17); once per
+                // leg, so a main thread that is always late still starts it
+                this.#passedStale = true
+                this.#origin = now
                 this.#request()
                 return
             }

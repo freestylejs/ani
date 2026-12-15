@@ -313,6 +313,37 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             )
         })
 
+        it('a command between frames followed by a block lets the delayed frame, stamped inside the block, pass once (C-11.17)', () => {
+            const { f } = flying()
+            void f.set({ translateY: 0 })
+            const command = fake.now
+            // the main thread is busy for 50 ms in the command's task; the
+            // next frame runs after it with the time of a vsync inside it
+            fake.stall(50)
+            const [step] = onSlot('translate')
+            fake.frame(command + 10)
+            expect(step!.playState).toBe('paused')
+            expect(fake.pendingFrames).toBe(1)
+            // the next frame began after the block: the step plays there
+            fake.now += 6
+            fake.frame(fake.now - 2)
+            expect(step!.pending).toBe(true)
+            expect(step!.currentTime).toBe(0)
+        })
+
+        it('lets only one stale frame pass per step, so an always-late main thread still starts it (C-11.17)', () => {
+            const { f } = flying()
+            void f.set({ translateY: 0 })
+            const [step] = onSlot('translate')
+            fake.stall(50)
+            fake.frame(fake.now - 40)
+            expect(step!.playState).toBe('paused')
+            fake.stall(50)
+            fake.frame(fake.now - 40)
+            expect(step!.pending).toBe(true)
+            expect(fake.pendingFrames).toBe(0)
+        })
+
         it('reads the velocity-carrying retarget once the step runs (C-11.15)', () => {
             const { f } = flying()
             const command = fake.now
@@ -771,9 +802,9 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             expect(fake.live()).toEqual([])
         })
 
-        it('a binding joined to a pending step that a fallback cancels is never started (C-11.7)', async () => {
+        it('a binding joined to a step waiting for its first frame that a fallback cancels is never started (C-11.7, C-11.17)', async () => {
             const { f } = flying()
-            void f.set({ translateY: 0 }) // the step's start is pending
+            void f.set({ translateY: 0 }) // the step waits for its first frame
             const late = fakeElement()
             f.bind(late.element)
             const joined = fake

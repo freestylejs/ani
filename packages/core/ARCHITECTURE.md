@@ -632,20 +632,27 @@ keyframes are the follower's keys mapped per axis: on `transform`, the declarati
 ### 11.17 A step starts in the first frame after its command (C-11.17)
 A step leg is created paused at τ = 0 in the command task. It is `play()`ed at τ = 0, with no first-frame hold and no
 `startTime` written, in the first `requestAnimationFrame` callback whose timestamp is later than the command instant
-(`origin`, C-11.7); a callback whose timestamp is at or before it asks for the next frame and plays nothing. The
-browser then gives the leg's animations and clock one start time when it commits them, and the model reads that
-start (C-11.5: τ = 0 until it is reported). Until then the step holds its slot's value `c` at velocity 0, what that
-slot already showed, so the drawn value moves by the flying leg alone: a main-thread block after the command, in the
-command's task or in the rest of the frame it ran in, delays the step and moves nothing back.
+(`origin`, C-11.7) and, once per leg, no more than 1/60 s older than `performance.now()` when the callback runs. A
+callback whose timestamp is at or before `origin` asks for the next frame and plays nothing; the first callback whose
+timestamp is more than 1/60 s old does the same and moves `origin` to that callback's `performance.now()`; a second
+stale callback plays the leg, so a main thread late in every frame still starts it. The browser then gives the leg's
+animations and clock one start time when it commits them, and the model reads that start (C-11.5: τ = 0 until it is
+reported). Until then the step holds its slot's value `c` at velocity 0, what that slot already showed, so the drawn
+value moves by the flying leg alone: a main-thread block after the command, in the command's task or in the rest of
+the frame it ran in, delays the step and moves nothing back.
 
 The frame rule is what keeps the block out of τ. A browser stamps every animation played during a frame with that
 frame's time. A command made inside a frame (a `requestAnimationFrame` callback, or an input event Chromium
 dispatches at the start of a frame) runs after that time, so a step played in the command task would start before
 its command, and a block later in that frame would count in its τ: the first frame after a 50 ms block would draw
-the step 50 ms along, a jump of `Δ·(1 − S(0.05 s; 1, 0))`. Under the rule the step starts with the first frame that
-began after the command; a command made between frames costs nothing, since its leg would start with that frame
-either way, and a command made inside a frame starts its step one frame later. A frame whose begin time precedes
-the end of a block (a delayed frame keeps its vsync's time) leaves at most that lag in τ.
+the step 50 ms along, a jump of `Δ·(1 − S(0.05 s; 1, 0))`. A command made between frames (a click, a timer) and
+followed by a block meets the same jump another way: Chromium runs the frame the block delayed with the time of a
+vsync inside the block, so that frame's timestamp is later than the command and earlier than the block's end; its
+age when the callback runs gives it away. Under the rule the step starts with a frame that began after the command
+and is at most a frame old, so τ holds at most the frame clock's lag (a frame's time can precede the end of a block
+by up to a frame), never the block. The cost is latency: a command made inside a frame, or a frame delayed by a
+block, starts its step one frame later; a command between frames with no block costs nothing, since its leg would
+start with that frame either way.
 
 A hold would add `Δ·(1 − S(h; 1, 0))` at the first frame (about 23 px for a 600 px reversal of a 0.35 s, bounce 0.3
 spring at h = 1/60 s). A launch leg keeps C-11.7's hold and its bound: it replaces the motion on `transform`, so it

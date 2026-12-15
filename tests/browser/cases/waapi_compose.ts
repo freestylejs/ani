@@ -35,7 +35,10 @@ const ACCEL = 100_000
  * landing about 1.2 s after its last start: about 9 s of real time, against
  * the runner's 10 s hang guard.
  */
-export const caseTimeouts: Record<string, number> = { FC1: 30_000 }
+export const caseTimeouts: Record<string, number> = {
+    FC1: 30_000,
+    FC1b: 30_000,
+}
 
 type Slot = 'transform' | 'translate'
 type Follower = WaapiFollower<{ translateX: number }>
@@ -255,20 +258,36 @@ async function followToLanding(
 /**
  * C-11.16/17: a reversal made inside a frame and followed by a 0, 50 or
  * 120 ms main-thread block keeps the flying leg (same animation, same
- * startTime, still running) and starts the step at τ = 0 in the first frame
- * after the block, so that frame draws the old path at its full elapsed time
- * and no step, and the step's start is no earlier than the block's end less
- * the frame clock's lag.
- * `'replace'`'s distance from the old path at that frame is reported as
- * evidence (it relaunches from the state at `set`, its hold capped at a frame).
+ * startTime, still running) and starts the step at τ = 0 in a frame after
+ * the block: until then every frame draws the old path at its full elapsed
+ * time and no step, and the step's start is no earlier than the block's end
+ * less the frame clock's lag. `'replace'`'s distance from the old path in
+ * the first frame after the block is reported as evidence (it relaunches
+ * from the state at `set`, its hold capped at a frame).
  */
 export async function FC1(): Promise<string> {
+    return reversals('inFrame')
+}
+
+/**
+ * C-11.17: the same reversals made between frames (a task of their own, as
+ * a click's or a timer's), where a frame delayed by the block keeps the time
+ * of a vsync inside it: the step lets that frame pass and starts after the
+ * block all the same.
+ */
+export async function FC1b(): Promise<string> {
+    return reversals('betweenFrames')
+}
+
+type Command = 'inFrame' | 'betweenFrames'
+
+async function reversals(command: Command): Promise<string> {
     const evidence: string[] = []
     for (const stall of BLOCKS) {
-        const compose = await reversal(composer(), stall, true)
-        const replace = await reversal(replacer(), stall, false)
+        const compose = await reversal(composer(), stall, true, command)
+        const replace = await reversal(replacer(), stall, false, command)
         evidence.push(
-            `block ${compose.blocked.toFixed(1)} ms: compose step τ=${compose.tau.toFixed(3)} ms at its first frame, off old path ${compose.off.toFixed(3)} px after the block, ${compose.frames} frames Σ-checked; replace off old path ${replace.off.toFixed(3)} px`
+            `block ${compose.blocked.toFixed(1)} ms: compose step τ=${compose.tau.toFixed(3)} ms at its first frame (${compose.waited} frame(s) after the block), start ${compose.lag.toFixed(3)} ms from the block's end, ${compose.frames} frames Σ-checked; replace off old path ${replace.off.toFixed(3)} px`
         )
     }
     return evidence.join('; ')
@@ -277,11 +296,14 @@ export async function FC1(): Promise<string> {
 async function reversal(
     f: Follower,
     stall: number,
-    compose: boolean
+    compose: boolean,
+    command: Command
 ): Promise<{
     blocked: number
     tau: number
     off: number
+    lag: number
+    waited: number
     frames: number
 }> {
     const element = createContainer()
@@ -322,9 +344,14 @@ async function reversal(
                 )
             )
 
+        // in frame: this continuation runs in a microtask after the frame's
+        // rAF callbacks; between frames: in a task of its own
+        if (command === 'betweenFrames')
+            await new Promise((resolve) => setTimeout(resolve, 0))
         const second = f.set({ translateX: 0 })
         let tau = 0
-        let off = 0
+        let lag = 0
+        let waited = 0
         let frames = 0
         if (compose) {
             const after = legsOf(element)
@@ -342,57 +369,67 @@ async function reversal(
                 launchStart,
                 'flying leg startTime untouched'
             )
-            // the command ran inside a frame (this microtask follows its rAF
-            // callbacks), whose time is from before the command: the step
-            // waits, paused at τ = 0, for the next frame (C-11.17)
+            // the step waits, paused at τ = 0, for its first frame (C-11.17)
             expectEqual(step.animation.playState, 'paused', 'step waits')
             step.assertKeys(stepPath(0, -400), -400, 'step')
             expectClose(step.start, 0, 1e-9, 'step from its held value')
         }
         const blocked = block(stall)
         const blockEnd = performance.now()
-        const read = await onFrame((ts) => {
-            const drawn = drawnX(element, origin)
-            // what the first leg draws at this frame, kept or not
-            const old = launch.chordAt(ts - launchStart)
-            if (!compose) return { drawn, old, ts }
-            const step = leg(element, 'translate')
-            const kept = leg(element, 'transform')
-            expectClose(
-                kept.drawn(),
-                old,
-                DRAWN_EPS,
-                'kept leg on its own clock'
-            )
-            expectClose(
-                drawn,
-                kept.drawn() + step.drawn(),
-                DRAWN_EPS,
-                'first frame after the block: drawn = Σ leg chords'
-            )
-            return { drawn, old, ts }
-        })
-        off = Math.abs(read.drawn - read.old)
+        /** One frame: what it draws, Σ-checked against the legs (compose). */
+        const sample = () =>
+            onFrame((ts) => {
+                const drawn = drawnX(element, origin)
+                // what the first leg draws at this frame, kept or not
+                const old = launch.chordAt(ts - launchStart)
+                if (!compose) return { drawn, old, ts, played: false }
+                const step = leg(element, 'translate')
+                const kept = leg(element, 'transform')
+                expectClose(
+                    kept.drawn(),
+                    old,
+                    DRAWN_EPS,
+                    'kept leg on its own clock'
+                )
+                expectClose(
+                    drawn,
+                    kept.drawn() + step.drawn(),
+                    DRAWN_EPS,
+                    'after the block: drawn = Σ leg chords'
+                )
+                // until it plays, and in the frame it plays at τ = 0, the
+                // step draws nothing: the old path alone
+                expectClose(drawn, old, DRAWN_EPS, 'no step drawn yet')
+                const played = step.animation.playState === 'running'
+                if (played)
+                    expectEqual(
+                        ms(step.animation.currentTime, 'step time'),
+                        0,
+                        'step played at τ = 0'
+                    )
+                return { drawn, old, ts, played }
+            })
+        let read = await sample()
+        const off = Math.abs(read.drawn - read.old)
         if (compose) {
-            const step = leg(element, 'translate')
-            // the step played in the first frame after the block, at τ = 0
-            expectEqual(
-                step.animation.playState === 'running' &&
-                    ms(step.animation.currentTime, 'step time') === 0,
-                true,
-                'step played at τ = 0 in the first frame after the block'
-            )
-            expectClose(off, 0, DRAWN_EPS, 'no step drawn before it starts')
+            // a frame stamped before the command or inside the block is let
+            // pass (C-11.17): at most two, then the step plays
+            while (!read.played) {
+                waited++
+                expectEqual(waited <= 2, true, 'step plays within two frames')
+                read = await sample()
+            }
             // the start the browser gives the step: the block is not in its
-            // τ (C-11.17), only the frame clock's own lag (a delayed frame
-            // keeps the time of a vsync that may precede the block's end)
+            // τ (C-11.17), only the frame clock's own lag
+            const step = leg(element, 'translate')
             await step.animation.ready
             const start = ms(step.animation.startTime, 'step start')
             tau = read.ts - start
+            lag = start - blockEnd
             expectEqual(
-                tau <= 1 && blockEnd - start <= 2 * FRAME_MS + 1,
+                tau <= 1 && -lag <= 2 * FRAME_MS + 1,
                 true,
-                `step τ ${tau} ms at its first frame, start ${(start - blockEnd).toFixed(3)} ms from the end of a ${blocked.toFixed(1)} ms block`
+                `step τ ${tau} ms at its first frame, start ${lag.toFixed(3)} ms from the end of a ${blocked.toFixed(1)} ms block`
             )
             frames = await followToLanding(f, [{ element, origin }])
         }
@@ -408,7 +445,7 @@ async function reversal(
                 'one write at landing, none when it rewrites the bound text'
             )
         }
-        return { blocked, tau, off, frames }
+        return { blocked, tau, off, lag, waited, frames }
     } finally {
         observer.disconnect()
         f.dispose()
