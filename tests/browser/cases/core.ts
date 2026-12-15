@@ -1,6 +1,13 @@
 import * as a from '@freestylejs/ani-core'
 import { defaultClock } from '@freestylejs/ani-core'
-import { expectEqual, frames, host, nextFrame } from './assert.ts'
+import {
+    expectEqual,
+    frames,
+    host,
+    nextFrame,
+    styleLog,
+    waitFor,
+} from './assert.ts'
 
 export const pageOptions = {}
 
@@ -149,5 +156,165 @@ export async function C2(): Promise<string> {
         unbind()
         group.dispose()
         stage.remove()
+    }
+}
+
+/** The frame-clock writer's grid for translations: steps per px (C-12.2). */
+const PX_STEPS = 1e3
+
+/**
+ * The frames a binding must write: those whose rounded value differs from the
+ * one it last wrote (`written`, if it wrote before the first). The values are
+ * what the listeners of each frame saw.
+ */
+function expectedWrites(
+    values: readonly number[],
+    written = Number.NaN
+): number {
+    let writes = 0
+    let last = written
+    for (const value of values) {
+        const rounded = Math.round(value * PX_STEPS) / PX_STEPS
+        if (rounded !== last) writes += 1
+        last = rounded
+    }
+    return writes
+}
+
+/**
+ * Binds one element and records, per notification, the value the listeners
+ * saw and every `style` mutation; resolves once `done()` and two quiet frames
+ * have passed.
+ */
+async function tailWrites(
+    element: HTMLElement,
+    start: (seen: number[]) => () => boolean
+): Promise<{ seen: number[]; mutations: number }> {
+    const log = styleLog([element])
+    const seen: number[] = []
+    try {
+        const done = start(seen)
+        await waitFor(done, 4000, 'the motion settled')
+        await frames(2)
+        return { seen, mutations: log.entries.length }
+    } finally {
+        log.stop()
+    }
+}
+
+/**
+ * C3: a bound `follow` writes a frame only when the rounded value moved
+ * (ARCHITECTURE C-12.2, C-12.4): over a long spring tail the style mutations
+ * equal the frames whose value moved by a grid step, plus the bind's own
+ * write, and the rest state is the target's exact text.
+ */
+export async function C3(): Promise<string> {
+    const element = document.createElement('div')
+    document.body.append(element)
+    const follower = a.follow(
+        { translateX: 0 },
+        {
+            spring: { duration: 0.4, bounce: 0.2 },
+            tolerance: { position: 1e-7, speed: 1e-7 },
+        }
+    )
+    try {
+        const { seen, mutations } = await tailWrites(element, (seen) => {
+            follower.bind(element)
+            follower.onUpdate(({ state }) => seen.push(state.translateX))
+            let ended = false
+            void follower.set({ translateX: 300 }).then(() => {
+                ended = true
+            })
+            return () => ended
+        })
+        // the bind wrote the initial value at once
+        const writes = 1 + expectedWrites(seen, 0)
+        const report = `${seen.length} frames, ${mutations} style writes (expected ${writes})`
+        expectEqual(mutations, writes, report)
+        if (writes >= seen.length) {
+            throw new Error(`no frame of the tail held still: ${report}`)
+        }
+        expectEqual(element.style.transform, 'translateX(300px)')
+        return report
+    } finally {
+        follower.dispose()
+        element.remove()
+    }
+}
+
+/**
+ * C4: the same for a bound `rafTimeline` on the spring timing (C-12.1): its
+ * binding takes the frame-clock value path and writes only grid steps.
+ */
+export async function C4(): Promise<string> {
+    const element = document.createElement('div')
+    document.body.append(element)
+    const timeline = a.rafTimeline(
+        a.ani({
+            to: { translateX: 300 },
+            // a cap above the settle time: the spring ends by its tolerance
+            duration: 3,
+            timing: a.timing.spring(
+                { duration: 0.4, bounce: 0.2 },
+                { tolerance: { position: 1e-7, speed: 1e-7 } }
+            ),
+        })
+    )
+    try {
+        const { seen, mutations } = await tailWrites(element, (seen) => {
+            timeline.onUpdate(({ state }) => seen.push(state.translateX))
+            let ended = false
+            void timeline.play({ from: { translateX: 0 } }).then(() => {
+                ended = true
+            })
+            // bound after play wrote its first value: the bind writes it
+            timeline.bind(element)
+            return () => ended
+        })
+        const writes = expectedWrites(seen)
+        const report = `${seen.length} frames, ${mutations} style writes (expected ${writes})`
+        expectEqual(mutations, writes, report)
+        expectEqual(element.style.transform, 'translateX(300px)')
+        return report
+    } finally {
+        timeline.dispose()
+        element.remove()
+    }
+}
+
+/**
+ * C5: the `set` calls of one frame make one launch (C-6.2): three targets
+ * given between two real frames notify once on that frame, resolve the
+ * replaced promises `'interrupted'` in order, and end at the last target.
+ */
+export async function C5(): Promise<string> {
+    const follower = a.follow({ x: 0 }, { spring: { duration: 0.2 } })
+    const order: string[] = []
+    let notified = 0
+    follower.onUpdate(() => {
+        notified += 1
+    })
+    try {
+        await nextFrame()
+        const runs = [10, 20, 30].map((x, i) =>
+            follower.set({ x }).then((result) => {
+                order.push(`${i}:${result}`)
+            })
+        )
+        expectEqual(notified, 0, 'no notification before the frame')
+        await nextFrame()
+        await nextFrame()
+        expectEqual(
+            notified <= 2,
+            true,
+            `notifications over two frames: ${notified}`
+        )
+        await Promise.all(runs)
+        expectEqual(order, ['0:interrupted', '1:interrupted', '2:ended'])
+        expectEqual(follower.value.x, 30)
+        return `${notified} notifications over the first two frames; ${order.join(', ')}`
+    } finally {
+        follower.dispose()
     }
 }
