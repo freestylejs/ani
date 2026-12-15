@@ -143,6 +143,26 @@ describe('update() with any other change (G-6.5)', () => {
         )
     })
 
+    it('compares a later update with the options as last applied', () => {
+        const { el, pan, seen } = bound()
+        expect(el.style.touchAction).toBe('pan-y')
+        pan.update({ axis: 'y' })
+        expect(el.style.touchAction).toBe('pan-x')
+        // back to the constructor's value: a change from the applied 'y'
+        pan.update({ axis: 'x' })
+        expect(el.style.touchAction).toBe('pan-y')
+        pan.update({ slop: 40 })
+        pan.update({ axis: 'y' })
+        // the slop of the update before stays: a 12 px move along y begins nothing
+        const f = new Finger('touch')
+        f.down(el, 0, 0, 0)
+        f.move(el, 0, 12, 8)
+        expect(seen).toEqual([])
+        f.move(el, 0, 41, 16)
+        f.move(el, 0, 44, 24)
+        expect(seen).toEqual(['first'])
+    })
+
     it('is checked for a requireFailureOf cycle', () => {
         const a = use(new Tap({ timers: new ManualClock() }))
         const b = use(
