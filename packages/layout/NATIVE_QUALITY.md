@@ -102,6 +102,44 @@ not measured. The report is `bench/qualification/results/latest.md`.
 These are wall-clock numbers: advisory (G4), never a gate, and the tentative two-interval input
 target is reported beside them only as information. They do not fill DQ-1 to DQ-3.
 
+### Optimization device gate (session C)
+
+The native-grade optimization (`perf/native-grade-animation`, plan item 6) is re-measured on a
+device by the native harness's `optimization` session, the head interleaved with its merge base:
+
+```
+node tests/native/run.ts --session optimization --base <merge-base> --profile promotion
+node tests/native/run.ts --session optimization --base <merge-base> --profile low-end
+```
+
+`--base` checks the merge base out beside the head (`tests/browser/base_tree.ts`, the same
+authority as `bench/perf/ab.ts --base`) and builds the same scenes against it; a scene that
+needs an export the base lacks reports it as unavailable on that side. Each scene runs cold
+first (a freshly loaded page that has never parsed the library) and then warm, and reports
+p95 and maximum frame time, dropped frames at 60 Hz, 120 Hz and the page's own rate
+(`raf_probe`), the command to the end of its first frame, and, on the macOS Tauri host, the
+presented intervals and the command to the first presented update.
+
+| Scene | What it drives | Desktop Node figure it should confirm on a device (before → after) |
+|---|---|---|
+| `opt_follow_drag_n1_b0`, `…_n50_…`, `…_n300_…` (bounce 0 and 0.2) | `follow` × N with translateX, translateY and scale, a new target every frame from a scripted finger | retarget at N=300: 7.8 → 1.8 ms (bounce 0), 6.1 → 2.7 ms (bounce 0.2) per frame |
+| `opt_layout_shuffle_n300` | a layout group of 300, a shuffle with a size change in one flush | 39 to 56 → 12 to 20 ms per flush (cold) |
+| `opt_raf_timeline_n300` | `rafTimeline` bound to 300 elements | 254 → 131 µs per frame |
+| `opt_layout_settled_n2000` | 1800 settled and 200 live layout nodes | 811 → 138 µs per frame |
+| `opt_parse_layout`, `opt_parse_core_raf_minimal` | the bundle's parse and first call (R4) | not measured yet |
+
+Targets (derived from the goal, to be confirmed on hardware; **not results**):
+
+- **promotion** (recent ProMotion iPhone, DQ-1): warm p95 main-thread frame time within one
+  120 Hz frame (8.3 ms), no dropped frame in the steady window at the page's own rate, and the
+  command to the end of its first frame within two refresh intervals.
+- **low-end** (60 Hz iPhone, DQ-2): the same at 16.7 ms per frame.
+- **parse**: the cold parse plus first call of each bundle within one frame of the profile.
+
+Status: **BLOCK** for every scene, for the reasons of DQ-1 and DQ-2 above: no device has run
+the session. The figures in the table are desktop Node measurements of the PR's own review, a
+guide to what the device should show, never device evidence.
+
 ## Tauri host record (macOS)
 
 Track B, platform checkpoint B2 for **macOS Tauri**. These rows are their own identity: a Tauri app

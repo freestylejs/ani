@@ -10,6 +10,7 @@ import {
     type Resolver,
     type ValueStylePlan,
 } from '~/style/create_sheet'
+import { TransformText } from '~/style/writer'
 import { scaleVelocitySeed } from './motion_policy'
 import { isFiniteNumber } from './shared'
 import { readVelocitySeed } from './velocity_seed'
@@ -58,8 +59,11 @@ export interface Run {
     readonly caches: Map<StyleResolver | undefined, SheetCache>
     /** Declarations of a record run; no style object is built for plain binds. */
     readonly valuePlan: ValueStylePlan | null
-    /** Formatted transform declaration per runtime, shared by its targets. */
-    readonly transforms: string[]
+    /**
+     * Transform declaration per runtime, shared by its targets (empty when
+     * the plan has no transform part).
+     */
+    readonly transforms: readonly TransformText[]
     readonly scratch: Record<string, number>
     /** Runtimes that changed since the last notification. */
     readonly changed: number[]
@@ -383,7 +387,7 @@ export function finishGroupPreparation<G extends Groupable>(
         snapshots: new Array<Readonly<Groupable> | null>(total).fill(null),
         caches: new Map(),
         valuePlan,
-        transforms: new Array<string>(total),
+        transforms: transformTexts(valuePlan, total),
         scratch: {},
         changed: [],
         dirty: new Uint8Array(total),
@@ -395,4 +399,13 @@ export function finishGroupPreparation<G extends Groupable>(
         repeat: normalizeRepeatCount(repeat),
         speed,
     }
+}
+
+/** One `TransformText` per runtime, or none when `plan` writes no transform. */
+export function transformTexts(
+    plan: ValueStylePlan | null,
+    count: number
+): TransformText[] {
+    if (plan === null || plan.parts.length === 0) return []
+    return Array.from({ length: count }, () => new TransformText(plan))
 }

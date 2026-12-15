@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createValueStylePlan, type Resolver } from '~/style/create_sheet'
 import type { StyleWriter } from '~/style/writer'
 import { GroupBindings } from '../group_bindings'
-import type { Run } from '../group_prepare'
+import { type Run, transformTexts } from '../group_prepare'
 
 type StyleResolver = Resolver<Record<string, number>>
 
@@ -72,6 +72,7 @@ function makeRun({
         memberStart.push(members.length)
     }
     const runtimeCount = runtimes.length
+    const valuePlan = keys === null ? null : createValueStylePlan(keys)
     return {
         count: runtimeOf.length,
         keys,
@@ -88,8 +89,8 @@ function makeRun({
         rev: Int32Array.from(rev ?? new Array(runtimeCount).fill(0)),
         snapshots: new Array(runtimeOf.length).fill(null),
         caches: new Map(),
-        valuePlan: keys === null ? null : createValueStylePlan(keys),
-        transforms: new Array<string>(runtimeCount),
+        valuePlan,
+        transforms: transformTexts(valuePlan, runtimeCount),
         scratch: {},
         changed: changed ?? Array.from({ length: runtimeCount }, (_, i) => i),
         dirty: Uint8Array.from(dirty ?? new Array(runtimeCount).fill(1)),

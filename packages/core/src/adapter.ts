@@ -9,6 +9,12 @@ export { normalizeRepeatCount, toIterationCount } from './ani/core'
 export type { TimelineControllerHooks } from './binding'
 export { createTimelineController } from './binding'
 export { devKey, devWarn, noteOwnedWrite, ownedWritesOf } from './dev'
-export { DEV } from './env'
 export { createAniError } from './error'
+export {
+    dampingGap,
+    MAX_SETTLE,
+    SETTLE_POSITION,
+    SETTLE_SPEED,
+} from './physics/regime'
+export { sharedSpring } from './physics/registry'
 export { createStyleSheet } from './style'

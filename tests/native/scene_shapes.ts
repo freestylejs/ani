@@ -13,12 +13,36 @@ export interface SceneShape {
     readonly block?: 'late' | 'start'
     /** A mark instant (Q6: the catch, or the same instant with no catch). */
     readonly mark?: boolean
+    /**
+     * The page's frame probe: per frame its `requestAnimationFrame` stamp, the
+     * script time before the probe (the frame's last callback) and the
+     * main-thread time to the task after the frame's rendering update, with
+     * the command's instant and the start of the steady window.
+     */
+    readonly probe?: boolean
+    /**
+     * Each round starts in a freshly loaded page whose script text it has
+     * never parsed; its first run is the cold (pre-JIT) run, reported apart
+     * from the warm runs that follow it in the same page.
+     */
+    readonly cold?: boolean
+    /** A bundle's parse and first-run times (R4), no motion. */
+    readonly parse?: boolean
 }
 
 const position: SceneShape = { signal: 'position', motion: true }
 const late: SceneShape = { ...position, block: 'late' }
 const atStart: SceneShape = { ...position, block: 'start' }
 const marked: SceneShape = { ...late, mark: true }
+/** The optimization gate's motion scenes: probed, cold then warm. */
+const gated: SceneShape = { ...position, probe: true, cold: true }
+/** The optimization gate's bundle parse scenes (R4). */
+const parsed: SceneShape = {
+    signal: 'position',
+    motion: false,
+    cold: true,
+    parse: true,
+}
 
 /** The default session (A), in its run order. */
 export const DEFAULT_SCENES = [
@@ -47,6 +71,36 @@ export const DEFAULT_SCENES = [
     'vt_raw_linearfn',
     'vt_ani',
     'raf_probe',
+] as const
+
+/**
+ * The bundles whose parse and first run the gate measures (R4), by their
+ * `bench/size` scenario names, with the scene that measures each.
+ */
+export const PARSE_BUNDLES = {
+    opt_parse_layout: 'layout',
+    opt_parse_core_raf_minimal: 'core-raf-minimal',
+} as const
+
+/**
+ * The optimization device gate (session C, plan item 6): the scenes that
+ * re-measure the optimization on a device, head against its merge base.
+ * `raf_probe` reads the page's own frame rate, the period dropped frames are
+ * counted at.
+ */
+export const OPTIMIZATION_SCENES = [
+    'raf_probe',
+    'opt_follow_drag_n1_b0',
+    'opt_follow_drag_n1_b20',
+    'opt_follow_drag_n50_b0',
+    'opt_follow_drag_n50_b20',
+    'opt_follow_drag_n300_b0',
+    'opt_follow_drag_n300_b20',
+    'opt_layout_shuffle_n300',
+    'opt_raf_timeline_n300',
+    'opt_layout_settled_n2000',
+    'opt_parse_layout',
+    'opt_parse_core_raf_minimal',
 ] as const
 
 /** The layout diagnostics (session B). */
@@ -97,7 +151,27 @@ export const SCENE_SHAPES: Readonly<Record<string, SceneShape>> = {
     diag_transform_anchor: position,
     diag_transform_paused: position,
     diag_linearfn_block: atStart,
+    opt_follow_drag_n1_b0: gated,
+    opt_follow_drag_n1_b20: gated,
+    opt_follow_drag_n50_b0: gated,
+    opt_follow_drag_n50_b20: gated,
+    opt_follow_drag_n300_b0: gated,
+    opt_follow_drag_n300_b20: gated,
+    opt_layout_shuffle_n300: gated,
+    opt_raf_timeline_n300: gated,
+    opt_layout_settled_n2000: gated,
+    opt_parse_layout: parsed,
+    opt_parse_core_raf_minimal: parsed,
 }
+
+/** The sessions `run.ts --session` names, each in its run order. */
+export const SESSIONS = {
+    default: DEFAULT_SCENES,
+    diagnostic: DIAGNOSTIC_SCENES,
+    optimization: OPTIMIZATION_SCENES,
+} as const satisfies Readonly<Record<string, readonly string[]>>
+
+export type SessionName = keyof typeof SESSIONS
 
 /** A report's fields against its scene's shape; empty when they agree. */
 export function shapeProblems(report: {
@@ -109,6 +183,9 @@ export function shapeProblems(report: {
     readonly blockEpoch?: unknown
     readonly markEpoch?: unknown
     readonly fastAfterMarkMs?: unknown
+    readonly frames?: unknown
+    readonly steadyFromMs?: unknown
+    readonly parse?: unknown
 }): string[] {
     const shape =
         typeof report.scene === 'string'
@@ -145,5 +222,46 @@ export function shapeProblems(report: {
         typeof report.fastAfterMarkMs === 'number'
     if (Boolean(shape.mark) !== marks)
         problems.push(shape.mark ? 'no mark instant' : 'an unexpected mark')
+    const probed = probeProblem(report.frames, report.steadyFromMs)
+    if (shape.probe && probed !== null) problems.push(probed)
+    if (!shape.probe && report.frames !== undefined)
+        problems.push('an unexpected frame probe')
+    const parsed = isParse(report.parse)
+    if (Boolean(shape.parse) !== parsed)
+        problems.push(shape.parse ? 'no parse times' : 'unexpected parse times')
     return problems
+}
+
+const finiteList = (value: unknown): value is number[] =>
+    Array.isArray(value) &&
+    value.every((v) => typeof v === 'number' && Number.isFinite(v))
+
+/** What is wrong with a frame probe record, or null. */
+function probeProblem(frames: unknown, steadyFromMs: unknown): string | null {
+    if (typeof frames !== 'object' || frames === null) return 'no frame probe'
+    const { raf, script, main, input } = frames as Record<string, unknown>
+    if (!finiteList(raf) || !finiteList(script) || !finiteList(main))
+        return 'a frame probe without its per-frame lists'
+    if (raf.length < 2) return 'a frame probe with fewer than two frames'
+    if (script.length !== raf.length || main.length !== raf.length)
+        return 'a frame probe whose lists differ in length'
+    if (typeof input !== 'number' || !Number.isFinite(input))
+        return 'a frame probe without its command instant'
+    if (typeof steadyFromMs !== 'number' || !(steadyFromMs >= 0))
+        return 'a frame probe without its steady window'
+    return null
+}
+
+function isParse(value: unknown): boolean {
+    if (typeof value !== 'object' || value === null) return false
+    const { bundle, bytes, constructMs, firstCallMs } = value as Record<
+        string,
+        unknown
+    >
+    return (
+        typeof bundle === 'string' &&
+        typeof bytes === 'number' &&
+        bytes > 0 &&
+        finiteList([constructMs, firstCallMs])
+    )
 }

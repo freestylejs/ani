@@ -1402,6 +1402,45 @@ describe('documented adapter surface (README "LayoutGroup", "useLayout", "useLay
         }
     })
 
+    it('useLayout forwards promote to the participant, only when set, and a change calls set', async () => {
+        function Pair({ promote }: { promote: boolean }) {
+            const on = useLayout<HTMLLIElement>({ promote })
+            const unset = useLayout<HTMLLIElement>({})
+            return (
+                <ul>
+                    <li ref={on} data-id="on" />
+                    <li ref={unset} data-id="unset" />
+                </ul>
+            )
+        }
+        const view = await mount(
+            <LayoutGroup>
+                <Pair promote={true} />
+            </LayoutGroup>
+        )
+        try {
+            const [fake] = live()
+            const by = (id: string) =>
+                fake!.members.get(
+                    view.container.querySelector<HTMLElement>(
+                        `[data-id="${id}"]`
+                    )!
+                )
+            expect(by('on')).toMatchObject({ promote: true })
+            expect(by('unset')).not.toHaveProperty('promote')
+            fake!.calls.length = 0
+            await view.rerender(
+                <LayoutGroup>
+                    <Pair promote={false} />
+                </LayoutGroup>
+            )
+            expect(fake!.calls.filter((c) => c === 'set')).toHaveLength(1)
+            expect(by('on')).toMatchObject({ promote: false })
+        } finally {
+            await view.unmount()
+        }
+    })
+
     it('useLayoutGroup().finish() finishes the scope\'s group (README: "update(fn) and finish()")', async () => {
         let control: ReturnType<typeof useLayoutGroup> | null = null
         function App() {

@@ -191,12 +191,19 @@ const NAMED_COLORS: Record<string, number> = {
 const HEX_PATTERN = /^[0-9a-f]+$/i
 const NUMBER_PATTERN = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
 
-const ANGLE_UNITS: ReadonlyArray<readonly [string, number]> = [
-    ['turn', 360],
-    ['grad', 0.9],
-    ['deg', 1],
-    ['rad', 180 / Math.PI],
-]
+/** Degrees per unit of each CSS angle unit, `deg` the default. */
+function angleUnits(): ReadonlyArray<readonly [string, number]> {
+    return [
+        ['turn', 360],
+        ['grad', 0.9],
+        ['deg', 1],
+        ['rad', 180 / Math.PI],
+    ]
+}
+
+// Built by a call a bundler may drop (C-1.4): an array literal that holds
+// arithmetic would be kept in every bundle that imports this module.
+const ANGLE_UNITS = /*@__PURE__*/ angleUnits()
 
 interface ArgumentList {
     readonly channels: readonly [string, string, string]
@@ -653,4 +660,4 @@ export function colorIn(space: ColorSpace): Codec<string> {
  * The default color codec, in the OKLab space: `[L, a, b, alpha]` with `L`
  * and alpha in `0..1`. `decode` renders `oklab(L a b / A)`.
  */
-export const color: Codec<string> = colorIn('oklab')
+export const color: Codec<string> = /*@__PURE__*/ colorIn('oklab')

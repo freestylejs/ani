@@ -1,6 +1,7 @@
 import { createAniError } from '~/error'
 import { numericError } from '~/error/numeric'
-import { type Spring, type SpringOptions, springOf } from '~/physics/spring'
+import { springOf } from '~/physics/registry'
+import type { Spring, SpringOptions } from '~/physics/spring'
 
 declare const __ANI_DEV__: boolean
 
@@ -34,10 +35,12 @@ export type FollowReducedMotion = 'jump' | 'ignore'
 /** A follower's name in its messages: `[follow]`, `[waapiFollow]`. */
 export type FollowOwner = 'follow' | 'waapiFollow'
 
-export const DEFAULT_FOLLOW_SPRING: SpringOptions = Object.freeze({
-    duration: 0.5,
-    bounce: 0,
-})
+export const DEFAULT_FOLLOW_SPRING: SpringOptions = /*@__PURE__*/ Object.freeze(
+    {
+        duration: 0.5,
+        bounce: 0,
+    }
+)
 const DEFAULT_TOLERANCE = 1e-3
 
 export function describe(value: unknown): string {
@@ -182,16 +185,22 @@ export function parseFollowInitial<G extends Record<string, number>>(
 }
 
 /**
- * The finite numbers of a command's record (`set`'s target or velocity,
- * `jump`'s value), by key, after checking every key belongs to the follower.
+ * Reads a command's record (`set`'s target or velocity, `jump`'s value) into
+ * lanes, after checking each key belongs to the follower: the finite number
+ * of the key at `keys[i]` goes to `out[i]`, and `given[i]` becomes 1. Lanes of
+ * keys the record does not give are left as they are. Throws on the first bad
+ * entry, so a caller that reads into scratch lanes changes nothing on a throw.
+ * Allocates nothing for a plain record.
  */
-export function validateFollowRecord(
+export function readFollowRecord(
     input: unknown,
     keys: readonly string[],
     method: string,
     what: string,
-    owner: FollowOwner
-): Record<string, number> {
+    owner: FollowOwner,
+    out: Float64Array,
+    given: Uint8Array | null
+): void {
     if (typeof input !== 'object' || input === null || Array.isArray(input)) {
         throw createAniError(
             TypeError,
@@ -201,10 +210,12 @@ export function validateFollowRecord(
                 : ''
         )
     }
-    const changes = Object.create(null) as Record<string, number>
     const record = input as Record<string, unknown>
-    for (const key of Object.keys(record)) {
-        if (!keys.includes(key)) {
+    // own enumerable string keys in `Object.keys` order, without its array
+    for (const key in record) {
+        if (!Object.hasOwn(record, key)) continue
+        const index = keys.indexOf(key)
+        if (index === -1) {
             throw createAniError(
                 TypeError,
                 'ANI_INVALID_CONFIG',
@@ -223,7 +234,28 @@ export function validateFollowRecord(
                 entry
             )
         }
-        changes[key] = entry
+        out[index] = entry
+        if (given !== null) given[index] = 1
+    }
+}
+
+/**
+ * The finite numbers of a command's record, by key ({@link readFollowRecord}
+ * as a record, for the native follower, which builds a run per command).
+ */
+export function validateFollowRecord(
+    input: unknown,
+    keys: readonly string[],
+    method: string,
+    what: string,
+    owner: FollowOwner
+): Record<string, number> {
+    const values = new Float64Array(keys.length)
+    const given = new Uint8Array(keys.length)
+    readFollowRecord(input, keys, method, what, owner, values, given)
+    const changes = Object.create(null) as Record<string, number>
+    for (let i = 0; i < keys.length; i++) {
+        if (given[i] !== 0) changes[keys[i]!] = values[i]!
     }
     return changes
 }

@@ -5,7 +5,7 @@ import type { Timers } from './types'
  * the global timers, looked up at call time so importing touches no global
  * (G-3.5) and fake timers in tests apply.
  */
-export const PLATFORM_TIMERS: Timers = Object.freeze({
+export const PLATFORM_TIMERS: Timers = /*@__PURE__*/ Object.freeze({
     now: () => globalThis.performance.now(),
     setTimeout: (callback: () => void, ms: number): unknown =>
         globalThis.setTimeout(callback, ms),

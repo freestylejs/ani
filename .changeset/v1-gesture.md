@@ -10,3 +10,4 @@
 - **Breaking: trimmed exports.** `createVelocityEstimator`, `VelocityEstimator` and the `VELOCITY_*` constants are no longer exported; the estimator is an implementation detail with one contract (`velocity` on every event).
 - **New entry `@freestylejs/ani-gesture/testing`:** `pointerEvent`, `Finger`, `stubPointerCapture` and `captures` for tests and beds; it is not part of the runtime graph.
 - Package-owned development diagnostics (`setDiagnostic`), one print site, nothing printed in production.
+- **Opt-in press promotion.** The recognizer option `promote` names a `will-change` value (for example `'transform'`) set at the `pointerdown` that starts a press, before `onPress`, and removed at the press's end, cancel or failure, at a detach, and when the option is removed. Recognizers pressing one element share one write; it is never written over an inline `will-change` and is removed only while it is still the value written.

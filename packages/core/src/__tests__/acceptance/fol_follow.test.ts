@@ -57,6 +57,9 @@ function settle(m: ManualClock, f: { readonly status: 'IDLE' | 'PLAYING' }) {
     expect(f.status).toBe('IDLE')
 }
 
+/** A unitless key on the frame-clock writer's grid, 1e-6 (ARCHITECTURE C-12.2). */
+const onGrid = (value: number) => Math.round(value * 1e6) / 1e6
+
 describe('FOL: follow()', () => {
     it('A1: a fresh follower is idle at its initial value', () => {
         const { f } = make()
@@ -388,7 +391,8 @@ describe('FOL: follow()', () => {
             const before = el.writes.length
             m.frame()
             expect(el.writes.length).toBe(before + 1)
-            expect(el.last('y')).toBe(f.value.y)
+            // the frame-clock writer rounds to the kind's grid (C-12.2)
+            expect(el.last('y')).toBe(onGrid(f.value.y))
         }
 
         settle(m, f)
@@ -424,7 +428,7 @@ describe('FOL: follow()', () => {
         m.frames(4)
         const el = fakeElement()
         f.bind(el)
-        expect(el.writes).toEqual([{ prop: 'y', value: f.value.y }])
+        expect(el.writes).toEqual([{ prop: 'y', value: onGrid(f.value.y) }])
     })
 
     it('A8: onUpdate sees one frame per clock frame while moving, none idle', () => {

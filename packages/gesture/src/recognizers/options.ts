@@ -27,6 +27,13 @@ export interface RecognizerOptions<E> {
     shouldReceive?(target: Element): boolean
     /** `false`: never write `touch-action` for this recognizer. */
     touchAction?: false
+    /**
+     * A `will-change` value (e.g. `'transform'`) held on the element from the
+     * `pointerdown` that starts a press to the press's terminal (G-5.9), so
+     * what the handlers move has its layer before the first moving frame.
+     * Never written over an inline `will-change`. Default: none.
+     */
+    promote?: string | undefined
     onPress?(event: E): void
     onBegin?(event: E): void
     onChange?(event: E): void

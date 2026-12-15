@@ -1,5 +1,6 @@
-import { createAniError, DEV } from '@freestylejs/ani-core/adapter'
+import { createAniError } from '@freestylejs/ani-core/adapter'
 import { onDestroy } from 'svelte'
+import { DEV } from '../env'
 
 /**
  * Owner primitive: creates the object with `factory` and disposes it when the

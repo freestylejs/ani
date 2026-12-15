@@ -32,7 +32,7 @@ export function devKey(owner: object, aspect: string): object {
  * sites are guarded by `__ANI_DEV__` and dropped by the minifier.
  *
  * @internal Exported for Ani's own packages (layout, framework bindings),
- * which guard their calls with `DEV`; not an application API, and its
+ * which guard their calls with their own `DEV` flag; not an application API, and its
  * signature may change in any release.
  */
 export function devWarn(

@@ -1356,7 +1356,11 @@ describe('presence lifecycle characterization', () => {
     })
 
     it('filters wait-mode newcomers before child render and touches/commits the scope in order', async () => {
-        // base 4d917f4
+        // base 4d917f4, one line changed by the per-key context values (G2):
+        // the last AnimatePresence render (its own state update after `app:c`)
+        // changes nothing for the exiting `a`, so `a` keeps its context value
+        // and React skips it. The base rebuilt every value on every render and
+        // so rendered `a` a third time with identical props and context.
         expect(await waitScopeTrace()).toEqual({
             log: [
                 'app:b',
@@ -1373,7 +1377,6 @@ describe('presence lifecycle characterization', () => {
                 'render:a:false',
                 'scope:commit',
                 'scope:touch',
-                'render:a:false',
                 'scope:commit',
             ],
             warnings: [],

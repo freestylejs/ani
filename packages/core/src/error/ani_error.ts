@@ -120,10 +120,10 @@ export class AniError extends Error {
  * `code` and `docs` URL, so `isAniError` and `instanceof AniError` hold while
  * `instanceof TypeError` / `RangeError` keep working. For binding authors.
  *
- * `message` should be handed over as `DEV ? \`...\` : ''` so the production
- * build removes the long text; the message then is `[CODE] <docs url>`.
- * (`DEV` is exported by the package; core sources read the build-time
- * `__ANI_DEV__` flag directly.)
+ * `message` should be handed over as `DEV ? \`...\` : ''`, with the caller
+ * package's own development flag, so its production build removes the long
+ * text; the message then is `[CODE] <docs url>`. Core sources read the
+ * build-time `__ANI_DEV__` flag directly.
  */
 export function createAniError<E extends Error>(
     Kind: new (message?: string, options?: ErrorOptions) => E,

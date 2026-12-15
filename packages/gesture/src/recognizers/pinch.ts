@@ -17,9 +17,18 @@ class PinchCore extends TwoPointerCore<PinchEvent, PinchOptions> {
     }
 
     protected event(time: number): PinchEvent {
-        const base = this.baseEvent(time)
+        const point = this.point()
+        const translation = this.translationOf(point)
         return Object.freeze({
-            ...base,
+            point,
+            press: this.press,
+            translation,
+            travel: this.travelOf(translation),
+            velocity: this.velocityAt(time),
+            pointerType: this.kind,
+            pointers: this.pointerCount(),
+            target: this.pressTarget(),
+            time,
             scale: this.scale,
             // the ratio to the begin scale; fingers together at begin (scale 0)
             // have no ratio, so zoom = 1 + scale there (G-4.4)
@@ -27,7 +36,7 @@ class PinchCore extends TwoPointerCore<PinchEvent, PinchOptions> {
                 ? this.scale / this.scaleAtBegin
                 : 1 + this.scale,
             scaleVelocity: this.scaleVelocity(time),
-            focal: base.point,
+            focal: point,
         })
     }
 }

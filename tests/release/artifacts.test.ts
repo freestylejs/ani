@@ -135,7 +135,9 @@ async function bundleConsumer(options: {
     development: boolean
 }): Promise<string> {
     const entries = PACKAGES.filter((pkg) =>
-        ['core', 'gesture', 'layout', 'react'].includes(pkg.dir)
+        ['core', 'gesture', 'layout', 'react', 'vue', 'svelte'].includes(
+            pkg.dir
+        )
     ).flatMap((pkg) => pkg.entries.map((entry) => specifier(pkg, entry)))
     const result = await build({
         stdin: {
@@ -149,7 +151,14 @@ async function bundleConsumer(options: {
         format: options.platform === 'node' ? 'cjs' : 'esm',
         platform: options.platform,
         conditions: options.development ? ['development'] : [],
-        external: ['react', 'react-dom', 'react/jsx-runtime'],
+        external: [
+            'react',
+            'react-dom',
+            'react/jsx-runtime',
+            'vue',
+            'svelte',
+            'svelte/*',
+        ],
         define: {
             'process.env.NODE_ENV': JSON.stringify(
                 options.development ? 'development' : 'production'

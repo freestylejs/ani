@@ -10,6 +10,7 @@ import { Dispatch } from '../dispatch'
 import { relationCycle } from '../errors'
 import { type PointerSample, SampleRing } from '../kinematics/velocity'
 import { type LeaseMember, TouchActionLease } from '../lease/lease'
+import { PressPromotion } from '../lease/promotion'
 import type { TouchActionNeed } from '../lease/touch_action'
 import type { PointerEnd, TrackedPointer } from '../tracker/pointer'
 import type {
@@ -21,6 +22,7 @@ import type {
     Velocity,
 } from '../types'
 import type { RecognizerOptions } from './options'
+import { HANDLERS } from './validate'
 
 /** A recognizer's state (G-3.1). */
 export type RecognizerState =
@@ -32,7 +34,7 @@ export type RecognizerState =
     | 'failed'
     | 'recognized'
 
-const ZERO: Point = Object.freeze({ x: 0, y: 0 })
+const ZERO: Point = /*@__PURE__*/ Object.freeze({ x: 0, y: 0 })
 
 /** The live handlers {@link RecognizerCore} emits through. */
 type LiveHandler = 'onPress' | 'onBegin' | 'onChange'
@@ -62,6 +64,24 @@ function coreOf(
     return cores.get(shell)
 }
 
+/**
+ * Whether an option value is the one last given, so validation would accept
+ * it and keep what it made of it: the same primitive, or an array of the same
+ * members (a relation list, read live, that a binding rebuilds on every
+ * render). Any other object is a change even when it is the same object:
+ * validation keeps a copy of what it read (a per-pointer-type `slop`), so an
+ * object changed in place and given again must be read again.
+ */
+function sameOption(a: unknown, b: unknown): boolean {
+    if (Array.isArray(a))
+        return (
+            Array.isArray(b) &&
+            a.length === b.length &&
+            a.every((member, i) => member === b[i])
+        )
+    return (typeof a !== 'object' || a === null) && Object.is(a, b)
+}
+
 function failReasonOf(end: PointerEnd): FailReason {
     return end === 'lost-capture' || end === 'up' ? 'browser' : end
 }
@@ -78,9 +98,17 @@ export abstract class RecognizerCore<
     state: RecognizerState = 'possible'
     element: Element | null = null
     protected options: O
+    /**
+     * The options as given, before `validate` filled defaults: `update()`
+     * merges into these and compares against them (an omitted `axis` stays
+     * omitted, where the validated value reads `null`).
+     */
+    private given: O
     protected arena: GestureArena | null = null
     private lease: TouchActionLease | null = null
     private detachScheduled = false
+    /** The element this press promoted (G-5.9), until the press's terminal. */
+    private promoted: Element | null = null
 
     protected readonly pointers = new Map<number, PointerState>()
     protected kind: PointerKind = 'mouse'
@@ -120,6 +148,7 @@ export abstract class RecognizerCore<
 
     constructor(options: O) {
         this.options = this.validate(options)
+        this.given = { ...options }
     }
 
     // Subclass contract ------------------------------------------------------
@@ -184,11 +213,15 @@ export abstract class RecognizerCore<
     }
 
     update(options: Partial<O>): void {
+        if (this.swapHandlers(options)) return
         Dispatch.run(() => {
-            const next = this.validate({ ...this.options, ...options })
+            const given = { ...this.given, ...options }
+            const next = this.validate(given)
             this.assertNoCycle(next)
+            this.given = given
             this.options = next
             this.lease?.refresh()
+            if (next.promote === undefined) this.unpromote()
             if (next.enabled === false) this.endByOwner()
         })
     }
@@ -425,6 +458,8 @@ export abstract class RecognizerCore<
         this.state = state
         this.settled = true
         this.holding = false
+        // the press moves nothing more: its layer goes before the handlers run
+        this.unpromote()
         this.stopped()
         this.arena?.settle(this, succeeded)
     }
@@ -484,7 +519,16 @@ export abstract class RecognizerCore<
         this.lastY = 0
         // the pressed element is not kept past its sequence (G-2.7)
         this.target = null
+        this.unpromote()
         this.cleared()
+    }
+
+    /** Ends this recognizer's share of the press promotion, if it holds one. */
+    private unpromote(): void {
+        const element = this.promoted
+        if (element === null) return
+        this.promoted = null
+        PressPromotion.release(element, this)
     }
 
     // Pointers, centroid and samples ------------------------------------------------
@@ -503,6 +547,12 @@ export abstract class RecognizerCore<
         this.history.clear()
         this.history.record(pointer.down.x, pointer.down.y, pointer.down.time)
         this.lastTime = pointer.down.time
+        // at pointerdown, so layer creation is not part of the first moving frame
+        const promote = this.options.promote
+        if (promote !== undefined && this.element && this.promoted === null) {
+            this.promoted = this.element
+            PressPromotion.press(this.element, this, promote)
+        }
         if (this.pressed) return
         this.pressed = true
         this.emit('onPress', 'fail')
@@ -589,8 +639,7 @@ export abstract class RecognizerCore<
     }
 
     protected translation(): Point {
-        const point = this.point()
-        return { x: point.x - this.press.x, y: point.y - this.press.y }
+        return this.translationOf(this.point())
     }
 
     /** The velocity at `now`: 0 once the newest sample is older than the fallback span. */
@@ -598,27 +647,49 @@ export abstract class RecognizerCore<
         return this.history.isStaleAt(now) ? ZERO : this.history.velocity()
     }
 
-    /** The common event fields (G-1.4). */
+    /**
+     * The common event fields (G-1.4). A recognizer whose event has more
+     * fields builds its one frozen object from the same parts (`point()`,
+     * `translationOf`, `travelOf`, `velocityAt`, `pointerCount`,
+     * `pressTarget`): an event is built once, never copied from this one.
+     */
     protected baseEvent(time: number): GestureEvent {
         const point = this.point()
-        const x = point.x - this.press.x
-        const y = point.y - this.press.y
-        const from = this.beganAt
+        const translation = this.translationOf(point)
         return Object.freeze({
             point,
             press: this.press,
-            translation: { x, y },
-            // the shared zero at `onPress` and `onBegin`: no object per event there
-            travel:
-                x === from.x && y === from.y
-                    ? ZERO
-                    : { x: x - from.x, y: y - from.y },
+            translation,
+            travel: this.travelOf(translation),
             velocity: this.velocityAt(time),
             pointerType: this.kind,
-            pointers: this.pointers.size - this.departing,
-            target: this.target ?? (this.element as Element),
+            pointers: this.pointerCount(),
+            target: this.pressTarget(),
             time,
         })
+    }
+
+    /** `point − press` (G-4.1). */
+    protected translationOf(point: Point): Point {
+        return { x: point.x - this.press.x, y: point.y - this.press.y }
+    }
+
+    /** `translation` since the recognizing event; the shared zero at `onPress` and `onBegin`. */
+    protected travelOf(translation: Point): Point {
+        const from = this.beganAt
+        return translation.x === from.x && translation.y === from.y
+            ? ZERO
+            : { x: translation.x - from.x, y: translation.y - from.y }
+    }
+
+    /** The pointers an event counts: the tracked ones, less one leaving. */
+    protected pointerCount(): number {
+        return this.pointers.size - this.departing
+    }
+
+    /** The pressed element. */
+    protected pressTarget(): Element {
+        return this.target ?? (this.element as Element)
     }
 
     /** The largest pointer displacement from its own down position (px). */
@@ -677,6 +748,38 @@ export abstract class RecognizerCore<
         this.arena = null
         this.lease = null
         this.clear()
+    }
+
+    /** Whether `key` names a handler, which any function (or `undefined`) passes. */
+    protected isHandler(key: string): boolean {
+        return (HANDLERS as readonly string[]).includes(key)
+    }
+
+    /**
+     * The update that changes only handlers: a binding calls `update()` after
+     * every render with fresh closures (G-10.1), while its other options keep
+     * their values. When every given option is a handler or equals the option
+     * as given, nothing that validation, the cycle check or the touch-action
+     * lease reads has changed, so the handlers are swapped in place (they are
+     * read at call time, G-3.2) and that work is skipped. Returns false, with
+     * nothing changed, when anything else differs.
+     */
+    private swapHandlers(options: Partial<O>): boolean {
+        const given = this.given as Record<string, unknown>
+        const next = options as Record<string, unknown>
+        for (const key in next) {
+            const value = next[key]
+            if (
+                this.isHandler(key)
+                    ? value !== undefined && typeof value !== 'function'
+                    : !sameOption(value, given[key])
+            )
+                return false
+        }
+        const current = this.options as Record<string, unknown>
+        for (const key in next)
+            if (this.isHandler(key)) given[key] = current[key] = next[key]
+        return true
     }
 
     private assertNoCycle(next: O): void {

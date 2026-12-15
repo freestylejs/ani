@@ -96,7 +96,7 @@ export const PACKAGES: readonly PackedPackage[] = [
         name: '@freestylejs/ani-vue',
         entries: [dual('', 'index')],
         peers: { vue: '^3.5.24' },
-        dev: false,
+        dev: true,
     },
     {
         dir: 'solid',
@@ -110,7 +110,7 @@ export const PACKAGES: readonly PackedPackage[] = [
         name: '@freestylejs/ani-svelte',
         entries: [dual('', 'index')],
         peers: { svelte: '^5.43.5' },
-        dev: false,
+        dev: true,
         cjsFromNode: '22.12.0',
     },
     {

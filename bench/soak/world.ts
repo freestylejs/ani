@@ -829,7 +829,11 @@ export class World {
                 const keys = Object.keys(value)
                 let same = Object.keys(written).length === keys.length
                 for (const key of keys) {
-                    if (written[key] !== value[key]) same = false
+                    if (
+                        written[key] !==
+                        this.core.frameWritten(key, value[key]!)
+                    )
+                        same = false
                 }
                 if (!same) {
                     this.fail(

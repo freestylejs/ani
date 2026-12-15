@@ -132,4 +132,6 @@ export interface CoreModules {
     createManualClock(options?: {
         onError?: (error: unknown) => void
     }): ManualClock
+    /** The frame clock's write for `key` (ARCHITECTURE C-12.2). */
+    frameWritten(key: string, value: number): number
 }

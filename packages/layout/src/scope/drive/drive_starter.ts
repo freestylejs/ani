@@ -1,11 +1,13 @@
 import {
     ANCHOR_PROPERTY,
     POSE_PROPERTIES,
+    PROMOTE_PROPERTY,
     RADIUS_PROPERTIES,
     save,
 } from '../../dom'
 import { ownsRadius } from '../../motion'
 import type { Drive, Geometry, Participant } from '../model'
+import type { Promotion } from './promotion'
 
 interface DriveStarterConfig {
     readonly waapi: boolean
@@ -27,10 +29,16 @@ const POSE_ONLY: readonly string[] = POSE_PROPERTIES
 export class DriveStarter {
     readonly #config: DriveStarterConfig
     readonly #writes: DriveStarterWrites
+    readonly #promotion: Pick<Promotion, 'wants'>
 
-    constructor(config: DriveStarterConfig, writes: DriveStarterWrites) {
+    constructor(
+        config: DriveStarterConfig,
+        writes: DriveStarterWrites,
+        promotion: Pick<Promotion, 'wants'>
+    ) {
         this.#config = config
         this.#writes = writes
+        this.#promotion = promotion
     }
 
     /**
@@ -54,6 +62,8 @@ export class DriveStarter {
             if (ownsRadius(p.options) && g.radius)
                 wanted.push(...RADIUS_PROPERTIES)
             if (anchor) wanted.push(ANCHOR_PROPERTY)
+            if (this.#promotion.wants(p, existing))
+                wanted.push(PROMOTE_PROPERTY)
             const missing = wanted.filter((prop) => !existing.saved.has(prop))
             for (const [k, v] of save(p.element, missing))
                 existing.saved.set(k, v)
@@ -82,8 +92,10 @@ export class DriveStarter {
         }
         // the WAAPI engine writes no inline style
         const radius = !this.#config.waapi && ownsRadius(p.options) && g.radius
+        const promote = this.#promotion.wants(p, null)
         const extra =
-            !this.#config.waapi && (properties.length > 0 || radius || anchor)
+            !this.#config.waapi &&
+            (properties.length > 0 || radius || anchor || promote)
         const all: string[] = this.#config.waapi
             ? []
             : extra
@@ -91,6 +103,7 @@ export class DriveStarter {
               : []
         if (radius) all.push(...RADIUS_PROPERTIES)
         if (anchor) all.push(ANCHOR_PROPERTY)
+        if (promote) all.push(PROMOTE_PROPERTY)
         const d: Drive = {
             kind,
             track: null,

@@ -99,13 +99,14 @@ moves or resizes the element; there is nothing to call. Options:
 | `layoutDependency` | — | When given and unchanged since the previous flush, the element jumps instead of animating (not reported). |
 | `layoutKey` | — | Semantic identity. A change resets the participant to a fresh baseline instead of interpolating from its old box. |
 | `radius` | `true` with a `layoutId`, else `false` | Keep the corners' on-screen radius while the box is scaled; blend it across a `layoutId` handoff. |
+| `promote` | `false` | Hint the compositor (`will-change: translate, scale`) while layout moves the element, from its first moving frame until it rests, so the layer exists before the motion and is given back after it. An inline `will-change` the element already has is left alone; the `'waapi'` engine ignores it (the browser promotes its animations). |
 | `motion` | — | `{ duration, delay, timing }` in seconds, or `{ type: 'spring', bounce }`. Merged by kind over the group's `motion`. |
 | `ref` | — | Another ref that receives the element. |
 
 Options are compared by effective value, so inline objects and inline timings with the same values
 change nothing. A change of `layout`, `layoutAnchor`, `radius` or `motion` restarts a running
 animation from where the element is drawn; a `layoutKey` change starts a fresh baseline.
-`layoutId`, `layoutCrossfade` and `layoutDependency` alone never restart a running animation.
+`layoutId`, `layoutCrossfade`, `layoutDependency` and `promote` alone never restart a running animation.
 
 ### `LayoutGroup`
 

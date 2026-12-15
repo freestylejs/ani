@@ -215,6 +215,20 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             expect(f.target).toEqual({ translateX: 400 })
         })
 
+        it('C-12.2: keyframes keep the exact value; only the frame-clock writer rounds', () => {
+            const f = waapiFollow({ translateX: 0 }, { spring: SPRING })
+            f.bind(fakeElement().element)
+            void f.set({ translateX: 400 })
+            const [animation] = fake.elements()
+            const keyframes = animation!.keyframes
+            const off = keyframes.filter((k) => {
+                const x = xOf(k.transform)
+                return Math.round(x * 1e3) / 1e3 !== x
+            })
+            // the inner keyframes are closed-form readings, not 1/1000 px steps
+            expect(off.length).toBeGreaterThan(keyframes.length / 2)
+        })
+
         it('keyframes sit on the 1/120 s grid of τ, each the closed form to 1e-9, the last the target exactly', () => {
             const f = waapiFollow({ translateX: 0 }, { spring: SPRING })
             f.bind(fakeElement().element)

@@ -50,8 +50,11 @@ arbitrates them.
   core frame engine's `timers` satisfy it, and neither package imports the other. The package has no type named
   `Clock`.
 - Its only side effects are: document listeners, pointer capture, the lease's inline styles (`touch-action`, and
-  a LongPress's native-UI properties), the one-shot click canceller, the `contextmenu` and `selectstart` cancel
+  a LongPress's native-UI properties), the opt-in press promotion (`will-change`, G-5.9), the one-shot click canceller, the `contextmenu` and `selectstart` cancel
   during a LongPress press, and timers.
+- Importing a module runs nothing a bundler must keep (as core C-1.4): every frozen default, symbol and empty value
+  at module level is annotated `/*@__PURE__*/`, so a consumer of the kinematics or of `ScrollModel` alone bundles no
+  recognizer default or tracker slot. The size gate holds it (§11, `gesture-kinematics`, `gesture-scroll`).
 - Adapters (§10) bind it to a framework and add no gesture logic.
 
 ### 1.3 Object model (G-1.3)
@@ -120,6 +123,7 @@ export interface RecognizerOptions<E> {
   requireFailureOf?: readonly Recognizer<any>[]
   shouldReceive?(target: Element): boolean        // at pointerdown; default: accept
   touchAction?: false                             // never write touch-action for this recognizer
+  promote?: string | undefined                    // will-change held from pointerdown to the press's terminal (G-5.9); default none
   onPress?(e: E): void
   onBegin?(e: E): void
   onChange?(e: E): void
@@ -428,6 +432,12 @@ export function stubPointerCapture(options?: { throwOnSet?: () => boolean | stri
   grouping would break synchrony, so there is none; the Photos Pan plus Pinch bed asserts that no painted frame
   differs from the final state, which tests the assumption.
 - **Freshness.** Handlers and options are read at call time, so `update()` takes effect on the next event.
+  An `update()` whose options are all handlers (any function or `undefined`) or values equal to those last
+  given (the same primitive, or an array of the same members) swaps the handlers in place
+  and skips validation, the cycle check and the touch-action lease refresh: an adapter passes fresh closures
+  after every render (§10), and nothing those steps read has changed. Any other update takes all of them, an
+  object option (`slop`, `timers`) included even when it is the same object: validation keeps a copy of what it
+  read, so an object changed in place and given again is read again.
 
 ### 3.3 Enabled (G-3.3)
 `enabled: false` fails a `possible` recognizer (`onFail('owner')`) and cancels a live one
@@ -742,6 +752,31 @@ UIKit's reference is `cancelsTouchesInView`.
 - Evidence: no recording exercises it. The Messages bed masks selection and callout in its own CSS, and its three
   touch holds of 793 to 950 ms ended in `pointerup` with no cancel (`09-55-11`). Until the device proof exists
   the rule is unverified on device.
+
+### 5.9 Press promotion (G-5.9)
+- `promote` (any recognizer, default none) names a `will-change` value, e.g. `'transform'`. Gesture moves
+  nothing (§1.2); the option only lets what the handlers move have its compositor layer before the first moving
+  frame, because layer creation in that frame is a visible hitch.
+- **When.** Written at the `pointerdown` that starts a press, before `onPress`; given back at the press's
+  terminal (`ended`, `cancelled`, `failed`, `recognized`), before the terminal handler runs, at a detach, and at
+  an `update` that removes the option. A fling or landing animation after the end owns its own promotion (for a
+  layout drive, layout's `promote`, layout §6).
+- **Ownership.** One promotion per element, ref-counted over the recognizers pressing it: the first pressing
+  member writes, the last one to end gives it back; a later member joins the value in force, whatever it names.
+- **Exact restore.** It writes only where the element has no inline `will-change` (an author's value or another
+  library's motion hint, such as layout's `!important` one, stays untouched), so its restore removes the
+  declaration it wrote, and only while the declaration is still exactly that value with no priority, compared as the
+  declaration read back after the write (a browser keeps a list as it serializes it, `'a,b'` as `'a, b'`, and
+  drops a value it rejects, which then counts as no write). A value
+  someone else wrote during the press is theirs. No writer therefore gives back a hint another writer already
+  gave back, and no layer outlives the press.
+- It reads no computed style: a stylesheet `will-change` is overridden inline for the press and back after it.
+- **Which element.** The recognizer's own element, the one it is attached to and whose pointers it reads. A handle
+  that drags another element (a sheet by its grabber) promotes the handle, not the sheet: the handlers own what
+  they move, so they promote it themselves, or layout's `promote` does for a layout drive.
+- Browser test, on both engines: the declaration is present at `onPress` and removed after `pointerup` and
+  `pointercancel`, and the inline style serializes as before the press, for a single value and for a list the
+  engine re-serializes (`'transform,opacity'`).
 
 ## 6. Kinematics (pure functions)
 
@@ -1079,7 +1114,7 @@ scroller helper.
 - `@freestylejs/ani-react/gesture` has one hook per recognizer: `usePan`, `useTap`, `useLongPress`, `usePinch`,
   `useRotation`.
 - Each hook creates one stable instance lazily, calls `instance.update(options)` on every render, and returns the
-  instance. `instance.attach` is a bound property, so `ref={pan.attach}` is a stable callback ref.
+  instance. A render that changes only handlers costs a key walk (G-3.2 Freshness). `instance.attach` is a bound property, so `ref={pan.attach}` is a stable callback ref.
 - Relations are instance references:
   `const double = useTap({ taps: 2 }); const single = useTap({ requireFailureOf: [double] })`.
 - Several recognizers on one element share one ref: `ref={(el) => { pan.attach(el); tap.attach(el) }}`. This is
@@ -1201,6 +1236,7 @@ marked "1.0" (a blocker) while the package was 0.x; "any Maps-bed claim" still b
 | Browser cases for click retargeting under capture (Chromium, WebKit) | G-2.3, G-5.6 | – (the cases exist: GC1 to GC3, `tests/browser/cases/gesture.ts`) |
 | A WebKit browser case: write and read back each `touch-action` token | G-5.4 table | – (the case exists: GL1, `tests/browser/cases/gesture.ts`) |
 | Open scroll items: fractional `scrollTop` at DPR 2; main-thread writes against compositor smoothness (needs the O8 camera); sticky headers and scroll anchoring under the wrapper; status-bar scroll-to-top; URL-bar collapse; virtualized lists; Android scroll chaining; VoiceOver | G-7.5 | – |
+| A WebKit trace of N recognizers attached to N elements in one commit (each `TouchActionLease.acquire` reads computed style, then writes `touch-action`, so a commit can force N − 1 style recalcs) | batching lease writes to one point per commit (G-5.4 unchanged); open since the 2026-12 optimization review, which could not run a browser | – |
 
 ## Appendix A. Velocity window derivation (G-6.1)
 Method: the 40 touch presses with at least 4 moves in the nine recordings (the 39 single-finger drags plus one

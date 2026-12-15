@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as dom from '../../dom'
 import type { LayoutOptions } from '../../motion'
 import { DriveStarter } from '../../scope/drive/drive_starter'
+import { Promotion } from '../../scope/drive/promotion'
 import type { Drive, Geometry, Participant } from '../../scope/model'
 import {
     drive as makeDrive,
@@ -107,7 +108,11 @@ function fixture(options: LayoutOptions = {}, radius = true) {
             >(),
     }
     const save = vi.spyOn(dom, 'save')
-    const starter = new DriveStarter(config, writes)
+    const starter = new DriveStarter(
+        config,
+        writes,
+        new Promotion(config, { ...writes, writeValue: vi.fn() })
+    )
     return { starter, p, g, config, writes, events, save }
 }
 

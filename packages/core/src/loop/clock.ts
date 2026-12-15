@@ -55,7 +55,7 @@ export function isTimedClock(
  */
 const QUARANTINE_AFTER = 3
 // Marks "did not throw this tick" in the per-tick failure slots.
-const NO_ERROR = Symbol('no-error')
+const NO_ERROR = /*@__PURE__*/ Symbol('no-error')
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
 
 function rethrowAsync(error: unknown): void {
@@ -114,8 +114,12 @@ class AnimationClock implements Clock {
     #armed = false
     #ticking = false
     #frameId: number | null = null
-    // Distinguishes the live request from cancelled / dropped ones.
+    // Distinguishes the live request from cancelled / dropped ones: bumped
+    // whenever a pending request is invalidated.
     #generation = 0
+    // The frame callback of `#callbackGeneration` (see `#frameCallback`).
+    #callback: (timestamp: number) => void = () => undefined
+    #callbackGeneration = -1
     #armedSource: FrameSource | null = null
     #armedAt = 0
 
@@ -337,8 +341,7 @@ class AnimationClock implements Clock {
     }
 
     #arm(source: FrameSource, restartTime: boolean): void {
-        const generation = ++this.#generation
-        const callback = (timestamp: number) => this.tick(generation, timestamp)
+        const callback = this.#frameCallback()
         try {
             if (restartTime) this.#time.restart(this.now())
             this.#visibility.attach()
@@ -353,6 +356,23 @@ class AnimationClock implements Clock {
             this.#visibility.detach()
             this.#report(error)
         }
+    }
+
+    /**
+     * The callback of the next request, bound to the live generation. A
+     * request consumed by its tick leaves the generation as it was, so the
+     * steady loop re-arms with the same callback and allocates nothing per
+     * frame; only an invalidation (`#cancelPending`) makes a new one, which
+     * a request issued before it can no longer pass for.
+     */
+    #frameCallback(): (timestamp: number) => void {
+        const generation = this.#generation
+        if (this.#callbackGeneration !== generation) {
+            this.#callbackGeneration = generation
+            this.#callback = (timestamp: number) =>
+                this.tick(generation, timestamp)
+        }
+        return this.#callback
     }
 
     #cancelPending(): void {
@@ -542,8 +562,10 @@ export function createClock(options?: CreateClockOptions): Clock {
  * The process-wide shared clock, used by `rafTimeline` and `createStates`
  * when no clock is given. Creating it touches neither the DOM nor
  * `requestAnimationFrame`; the frame source resolves when the loop starts.
+ * So the construction is pure, and a bundle that never reaches the shared
+ * clock drops it (C-1.4).
  */
-export const defaultClock: Clock = new AnimationClock()
+export const defaultClock: Clock = /*@__PURE__*/ new AnimationClock()
 const sharedClock = defaultClock as AnimationClock
 
 /**

@@ -6,7 +6,8 @@
 
 import { createAniError } from '../error'
 import { numericError } from '../error/numeric'
-import { type Spring, type SpringOptions, springOf } from '../physics/spring'
+import { springOf } from '../physics/registry'
+import type { Spring, SpringOptions } from '../physics/spring'
 
 declare const __ANI_DEV__: boolean
 
@@ -28,7 +29,7 @@ export type ChannelMotion =
     | { readonly kind: 'jump' }
 
 /** Lands at once (C-4.2). */
-export const JUMP: ChannelMotion = Object.freeze({ kind: 'jump' })
+export const JUMP: ChannelMotion = /*@__PURE__*/ Object.freeze({ kind: 'jump' })
 
 /** When a spring leg counts as settled, in the channel's units. */
 export interface ChannelTolerance {
@@ -73,7 +74,7 @@ export interface Channel {
     jump(value: number): void
 }
 
-const DEFAULT_TOLERANCE: ChannelTolerance = Object.freeze({
+const DEFAULT_TOLERANCE: ChannelTolerance = /*@__PURE__*/ Object.freeze({
     position: 0.01,
     speed: 0.5,
 })
@@ -120,40 +121,9 @@ function assertFinite(name: string, value: number): void {
         )
 }
 
-const springs = new Map<string, Spring>()
-
-/**
- * The physical spring of a motion's `spring` (C-3.1 through `springOf`),
- * shared per numeric `{ duration, bounce }` pair. Only an input `springOf`
- * would accept as exactly that pair is served from the cache; every other
- * input goes through `springOf`, so a call is accepted or rejected the same
- * way whatever ran before it (C-4.6).
- */
-function resolveSpring(source: SpringOptions | Spring): Spring {
-    if (
-        typeof source !== 'object' ||
-        source === null ||
-        typeof (source as Spring).at === 'function' ||
-        'm' in source ||
-        'k' in source ||
-        'c' in source ||
-        typeof source.duration !== 'number' ||
-        (source.bounce !== undefined && typeof source.bounce !== 'number')
-    ) {
-        return springOf(source, 'channel')
-    }
-    const key = `${source.duration}/${source.bounce ?? 0}`
-    let found = springs.get(key)
-    if (!found) {
-        found = springOf(source, 'channel')
-        springs.set(key, found)
-    }
-    return found
-}
-
 /** A motion's spring, resolved (and validated) before the plan changes. */
 function springOfMotion(motion: ChannelMotion): Spring | null {
-    return motion.kind === 'spring' ? resolveSpring(motion.spring) : null
+    return motion.kind === 'spring' ? springOf(motion.spring, 'channel') : null
 }
 
 const smoother = (u: number): number => u * u * u * (u * (6 * u - 15) + 10)

@@ -44,11 +44,12 @@ async function runScope(dev: boolean): Promise<void> {
             },
         }
     })
-    const core = await import('@freestylejs/ani-core/adapter')
     const { createManualClock } = await import(
         '../../../core/src/testing/index'
     )
-    expect(core.DEV).toBe(dev)
+    // the flag this package's own checks read (core's adapter no longer
+    // exports one: each package folds its development text with its own)
+    expect((await import('../env')).DEV).toBe(dev)
     const { createLayoutGroup } = await import('../index')
     const mc = createManualClock()
     const group = createLayoutGroup({ clock: mc.clock })

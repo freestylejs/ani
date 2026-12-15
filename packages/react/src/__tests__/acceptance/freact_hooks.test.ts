@@ -1439,7 +1439,10 @@ describe('FREACT: useFollow', () => {
         expect(result.follower.status).toBe('PLAYING')
         expect(opacityOf(el)).toBeGreaterThan(0.25)
         expect(opacityOf(el)).toBeLessThan(1)
-        expect(opacityOf(el)).toBeCloseTo(result.follower.value.opacity, 5)
+        // the bound write is the value on the writer's opacity grid (core C-12.2)
+        expect(opacityOf(el)).toBe(
+            Math.round(result.follower.value.opacity * 1e4) / 1e4
+        )
 
         await act(async () => {
             settle(m, result.follower)

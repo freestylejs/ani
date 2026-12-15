@@ -28,7 +28,7 @@ knows nothing about layout boxes or pointers. The only DOM it touches is the sty
 | `@freestylejs/ani-core` | the product API: clock, physics, `Channel`, `FrameEngine`, `follow`, `waapiFollow`, timelines, nodes, timing, style sheet values, errors | semver; exact declaration snapshot |
 | `@freestylejs/ani-core/values` | value codecs | semver; snapshot |
 | `@freestylejs/ani-core/testing` | `createManualClock`, `resetDefaultClock` | semver; snapshot |
-| `@freestylejs/ani-core/adapter` | what sibling `@freestylejs/*` packages need (`devWarn`, `devKey`, `noteOwnedWrite`, `ownedWritesOf`, `DEV`, `createAniError`, `createTimelineController`, `createStyleSheet`, `normalizeRepeatCount`, `toIterationCount`) | stable within one release of the lockstep group only; not an application API |
+| `@freestylejs/ani-core/adapter` | what sibling `@freestylejs/*` packages need (`devWarn`, `devKey`, `noteOwnedWrite`, `ownedWritesOf`, `createAniError`, `createTimelineController`, `createStyleSheet`, `normalizeRepeatCount`, `toIterationCount`, and for layout's settle bounds `sharedSpring`, `dampingGap`, `SETTLE_POSITION`, `SETTLE_SPEED`, `MAX_SETTLE`) | stable within one release of the lockstep group only; not an application API |
 
 `package.json` lists every entry explicitly; there is no wildcard subpath. Every other module is private.
 
@@ -45,6 +45,16 @@ timelines           rafTimeline / rafGroup / states (frame clock), waapiTimeline
 Imports point downward only. `Channel` depends on physics, and `FrameEngine` and `follow` each depend on the
 clock and `Channel`. `waapiFollow` depends on `Channel`, the style writer and the Web Animations API; it reads
 only the reduced-motion preference of a clock and never subscribes to one.
+
+### 1.4 Module scope (C-1.4)
+Importing a module runs nothing a bundler must keep. A module-level binding is a literal, numeric arithmetic, or a
+construction or call annotated `/*@__PURE__*/` (a typed scratch array, the shared registry and clock, a frozen
+default, a table built by a function); there is no module-level loop, static class initializer or property read. So
+a consumer bundles only what it reaches: `useAni` from a binding carries the controller, not the clock, the spring
+regimes or the style tables. The annotations change no runtime value. Gate: `bench/size/size.test.ts` bundles a bare
+import of every production entry of core, gesture and the framework bindings with every module taken as having side
+effects, and fails on anything beyond numeric constants; the size entries `adapter-*` and `gesture-kinematics` hold
+the resulting bundles.
 
 ## 2. Time
 
@@ -90,9 +100,12 @@ clock, with no global timer faking.
 
 ### 3.1 One spring vocabulary (C-3.1)
 `physics.spring({ duration, bounce })` is the only spring input of the public API (Apple's `.spring(duration:bounce:)`):
-`duration` is the perceptual duration in seconds (> 0; the undamped period, `ω₀ = 2π/duration`, mass 1), `bounce` is
+`duration` is the perceptual duration in seconds (in [2⁻⁶⁴, 2⁶⁴]; the undamped period, `ω₀ = 2π/duration`, mass 1; a
+duration outside that range throws a `RangeError`, since its rates would overflow or underflow a reading), `bounce` is
 in (−1, 1): 0 is critically damped, positive overshoots, negative is overdamped; `ζ = 1 − b` for `b ≥ 0` and
-`ζ = 1/(1 + b)` for `b < 0`. `follow`, `Channel` and timelines take `SpringOptions` or a `Spring`. There is no
+`ζ = 1/(1 + b)` for `b < 0`. The damping regime is the sign of `dampingGap(bounce, ω²)` (`ω²·(ζ² − 1)`, factored
+so it keeps its bits as `ζ → 1`), the one formula for it: a spring reads it, and so do layout's settle bounds (adapter
+entry). `follow`, `Channel` and timelines take `SpringOptions` or a `Spring`. There is no
 `{ m, k, c }` input and no conversion helper.
 
 | SwiftUI `.spring(response:dampingFraction:)` | Ani |
@@ -106,8 +119,58 @@ in (−1, 1): 0 is critically damped, positive overshoots, negative is overdampe
 `settleTime(x0, v0, tolerance)` is the last exit from the position and speed tolerances (defaults 0.1 and 1), exact,
 `Infinity` beyond 10⁴ s. `perceptual(t, D)` is the bounce-free perceptual progress.
 
+A spring holds one damping regime, chosen at construction (`physics/regime.ts`: underdamped, critical, overdamped),
+which owns its readings and its exit search, so a reading or a settle query never branches on the regime. A response is
+loaded as its value and slope at 0 (`a`, `a′`), so position and velocity share one evaluation and no coefficient is a
+difference of nearly equal rates. The overdamped regime evaluates its two decay modes separately past `2γt ≥ 1`, its
+slow rate as `ω²/(α + γ)`, so a heavily overdamped spring (bounce → −1) neither cancels nor grows after its slow peak.
+The exit is found in bounded work, not by scanning the response:
+
+- underdamped: every peak of `|f|` is `R·(β/ω)·e^(−αt)` high, so the last peak above the tolerance has a closed form in
+  the log domain. It is confirmed on the evaluated curve: up to two peaks later, then back in doubling strides and
+  halving to the last peak that exceeds (where `e^(−αt)` underflows to 0 before the closed form's peak, the evaluated
+  curve is 0 from there on). The exit is the one crossing between it and the next zero of `f`, or the next zero, one,
+  two, four, … half periods on, that is inside on the evaluated curve;
+- critical and overdamped: `f` and `f′` each have at most one zero after 0 (closed forms, `log1p` for the overdamped
+  modes), so `|f|` is monotone on at most three pieces, walked from the last;
+- on that one decreasing crossing: safeguarded Newton on `ln|f| − ln eps` from a first guess on the slowest decay,
+  then strides of 1, 2, 4, … ulps from its root past the step (a curve may stay level for some ulps of time where it
+  meets its tolerance), and bisection to one ulp. Each end of the bracket keeps its side on the evaluated curve.
+
+A reading multiplies the decay `e^(−αt)` in last, as `e^(−αt/2)` twice past `αt > 700`, so a reading whose value is a
+normal double is exact to a few ulps however far the response has decayed, and carries no subnormal factor's
+rounding. Each exit is searched on the readings as given, evaluated exactly as `at` and `velocity` are; only an exit
+whose coefficients would pass 2¹⁰⁰⁶ (its readings overflow as given) is searched scaled down by an exact power of two,
+as far as keeps every intermediate finite and no further.
+
+The result is the settled end of a one-ulp bracket on the readings: within both tolerances there, outside one of them
+one ulp before. It is the later of the two exits, each settled on its own tolerance, and it is the last exit up to the
+readings' rounding: where a curve meets its tolerance nearly level, its readings may step outside again for a few ulps
+of time after the result (about one interface query in 400, up to about a dozen ulps). Where one ulp of time moves an
+underdamped phase by a sizeable angle (`β·t` beyond about 10¹³: picosecond durations at times of seconds), the
+readings are noise: the result is then a one-ulp bracket of an exit on them, and they may be outside again after it for
+as long as their envelope is above the tolerance. The later exit is checked on both tolerances there, and where the
+earlier quantity is outside again, the search strides on from it to a time inside both (the cap the last it tries) and
+bisects that bracket to one ulp. Every loop is bounded: at most about 1,550 evaluations in all, typically 10 to 40 for
+an interface's springs and tolerances, up to about 50 where an exit grazes its tolerance, and some hundreds where the
+readings are noise. `Infinity` is returned when the exit is beyond 10⁴ s (a peak or a piece already there needs no
+search), or when a scaled exit's tolerance underflows to 0. A query allocates no object (C-4.5): it reads its inputs
+from a module-wide `Float64Array` written by `Spring.settleTime`, its intermediate numbers live in one module-wide
+typed scratch used by one query at a time, and no internal call takes or returns a computed number, so the engine
+boxes at most the one result.
+
 ### 3.3 Projection is gesture's (C-3.3)
 Core has no release projection. The one formula is `@freestylejs/ani-gesture`'s `project(velocity, rate)`.
+
+### 3.4 Shared springs (C-3.4)
+`springOf(source, owner)` (`physics/registry.ts`) is the one authority that turns a public `spring` option into a
+`Spring`, for timelines, followers, channels and timing alike: a `Spring` passes as given (validated as one), the
+removed `{ m, k, c }` form and half a `Spring` throw, and `{ duration, bounce }` is the shared spring of its numeric
+pair. `sharedSpring(duration, bounce)` (adapter entry) reaches the same store for the sibling packages (layout), so one
+pair is one `Spring` across the process. The store keeps two generations of 256 springs: a spring used again before a
+full generation of others has passed through is never rebuilt, and at most 512 are held whatever streams through. An
+omitted, `null` or −0 bounce is the pair of 0. Only a pair `spring()` accepts is stored, so a pair is accepted or
+rejected the same way whatever ran before (C-4.6). No package keeps a spring cache of its own.
 
 ## 4. Channel
 
@@ -172,8 +235,8 @@ starts from the carry leg's state as `retarget` does.
 ### 4.5 Jump and reading (C-4.5)
 `jump(value)` lands at once and drops every planned leg. `valueAt(t)` and `velocityAt(t)` evaluate the leg running at
 `t` (before the first leg: its start value, velocity 0; after a leg settles: its target, velocity 0); they allocate no
-object (neither do `Spring.at`/`velocity`): what an engine reads every frame for every channel is garbage-free apart
-from the numbers the compiler may box. `target` is the last planned leg's target; `settlesAt` its settle time (`-Infinity` with nothing planned);
+object (neither do `Spring.at`/`velocity`/`settleTime`): what an engine reads every frame for every channel is
+garbage-free apart from the one result number the compiler may box. `target` is the last planned leg's target; `settlesAt` its settle time (`-Infinity` with nothing planned);
 `settledAt(t)` is `t ≥ settlesAt`.
 
 ### 4.6 Validation (C-4.6)
@@ -181,8 +244,8 @@ A command is validated whole before the plan changes: target, time, motion kind,
 the spring through `springOf` (C-3.1). A non-finite value, target, time, delay or duration throws a `RangeError`
 (`ANI_INVALID_CONFIG`); a motion of an unknown kind throws a `TypeError`; an invalid spring throws as `springOf` does
 (the removed `{ m, k, c }` form a `TypeError` `ANI_REMOVED_API`). A rejected command changes nothing: every leg,
-queued ones included, stays as it was. Springs may be shared per numeric `{ duration, bounce }` pair, but a call is
-accepted or rejected the same way whatever ran before it.
+queued ones included, stays as it was. Springs are shared per numeric `{ duration, bounce }` pair through the one bounded
+cache (C-3.4), and a call is accepted or rejected the same way whatever ran before it.
 
 ## 5. FrameEngine
 
@@ -240,12 +303,18 @@ engine, naming `useTimeline` (React) as the owner that keeps an engine alive acr
 
 ### 6.2 Motion (C-6.2)
 Each key is a `Channel`, closed form, on the follower's own time, which advances only by the clock's `dt` (the
-follower is its own `Animatable`; it works on a bare `AnimationClockInterface`). `set` merges the target and launches
-every key at the follower's current time from its current value with the carried velocity (`options.velocity` replaces
-the velocity of the given keys), so repeated input builds on where the motion is heading. A `set` between frames on a
-running follower starts at the last frame's time, as a timeline's run does, and the next update advances the ordinary
-`dt`. The promise resolves `'ended'` once every key settles, `'interrupted'` when
-a later `set`/`jump` replaces the motion, `'disposed'` after `dispose()`.
+follower is its own `Animatable`; it works on a bare `AnimationClockInterface`). `set` validates and merges the target
+at once (C-4.6: same errors and codes, nothing changes on a throw); the next update launches, at the follower's current
+time, every key whose target changed or whose velocity a command gave, from its current value with the carried velocity
+(`options.velocity` replaces the velocity of the given keys), so repeated input builds on where the motion is heading.
+A key with neither keeps its leg: a spring is time-invariant, so the same target from the same state is the same
+trajectory, and keeping the leg keeps it to the bit. The commands given between two frames make one launch: their
+targets merge in order, a later velocity for a key replaces an earlier one, and each replaced command's promise
+resolves `'interrupted'` when it is replaced, in order. A `set` between frames on a running follower starts at the last
+frame's time, as a timeline's run does, and the next update advances the ordinary `dt`. The promise resolves `'ended'`
+once every key settles, `'interrupted'` when a later `set`/`jump` replaces the motion, `'disposed'` after `dispose()`.
+`value` and `target` are frozen records built on read and kept until the state changes, so a frame nobody reads builds
+none.
 
 ### 6.3 Time origin (C-6.3, D9)
 A `set` from idle whose seed velocity is non-zero for some key, on a clock that measures time, continues from the
@@ -256,9 +325,11 @@ clock's ordinary join or first-frame delta (C-2.1). On a bare clock there is no 
 
 ### 6.4 Reduced motion, bind, listeners (C-6.4)
 Under `'jump'` with the clock's preference on, `set` lands at the next commit, velocity 0, and resolves `'ended'`. `bind`
-writes changed declarations in the commit phase and the current value at once. `onUpdate` listeners get one frame per
-clock frame while moving and the synchronous notification of `jump`; a throwing listener is reported on a microtask and
-does not stop the others.
+writes changed declarations in the commit phase and the current value at once, through the frame-clock write path
+(C-12). `onUpdate` listeners get one frame per clock frame while moving and the synchronous notification of `jump`; a
+throwing listener is reported on a microtask and does not stop the others. Listeners share the timelines' notifier: a
+notification walks the live set, so a listener added during it is called in it and one removed before its turn is not,
+and a listener that re-enters through `jump` nests at most two deep.
 
 ## 7. Timelines
 `rafTimeline`, `rafGroup`, `createStates` and `waapiTimeline` are specified in `src/API.md`.
@@ -485,3 +556,62 @@ render or a discarded render is safe (`useTimeline`'s factory contract). The fir
 `KeyframeEffect`, `Animation`, `document.timeline` and `requestAnimationFrame` and throws `TypeError`
 `ANI_INVALID_OPTIONS` when one is missing; `jump` needs none of them. There is no frame-clock fallback (C-1.1). The
 existing code fits, so no new error code is added.
+
+## 12. The frame-clock write path
+
+### 12.1 One path (C-12.1)
+`rafTimeline`, `rafGroup` and `follow` write a binding without a resolver through one path: a value plan compiled from
+the key layout (`createValueStylePlan`: one lane per key, the transform parts and the other declarations) and the
+writer's `writeValues(plan, values)`. The owner compiles the plan once per key layout and keeps it (a follower for its
+life, a timeline or group run per layout); no frame looks a plan up. A binding with a resolver keeps the sheet path
+(`createStyleSheet` and `write`): a resolver maps a value to any declaration and any text, which a plan cannot know
+ahead, so it pays a record and a style object per frame by choice.
+
+### 12.2 Rounding before the compare (C-12.2)
+The writer rounds each value to its kind's grid before it compares it with the last written value, so a value that
+moves less than its grid writes nothing. The grids (steps per unit) keep the drawn error at or below 5e-4 px within
+1000 px of the origin: lengths and translations 1e3 (0.001 px), `scale` 1e6 (1e-6 of a 1000 px box is 0.001 px),
+angles 1e5 per degree (1e-5 deg at 1000 px is 1.7e-4 px), `opacity` 1e4 (below one 8-bit level), other numbers and
+custom properties 1e6. A value whose scaled magnitude reaches 2^52, and every non-finite value, passes through
+unrounded. The grid belongs to the frame-clock writer alone: `createStyleSheet` and every WAAPI keyframe stay
+`Channel.valueAt` to 1e-9 (C-7.1, C-11.6). `rafGroup`'s transform text, shared by the targets of one runtime, is
+rounded on the same grid.
+
+### 12.3 One cache authority (C-12.3)
+A writer remembers what it wrote in one of two records: per declaration text for the sheet path, per lane rounded
+value for the value path. Writing through one path clears the other's record, and a new plan layout clears the lane
+record, so a binding that switches path or layout writes every declaration that differs from what it last wrote on
+either; `forget` clears both. A transform text shared by the targets of one `rafGroup` runtime is recorded by its source
+and revision, not by its lanes: writing it clears its parts' lane record, a lane write clears it, and a target whose
+source did not build a new text compares one number and writes nothing.
+
+### 12.4 Settled tails write nothing (C-12.4)
+A binding whose rounded values did not change since its last write writes nothing and allocates nothing in that frame;
+a binding that writes allocates the text it writes and no other object. A runtime of `rafGroup` builds its shared
+transform text again only when a rounded part moved. The frame clock requests each frame with one callback bound to
+its current request, so an empty steady loop allocates nothing either.
+
+## 13. Open items
+Work that the native-grade optimization (2026-12) proposed and deliberately left out, with the evidence that decides
+it. An open item is not a contract: nothing in §1 to §12 depends on it, and it closes only by a change that adds its
+contract and its proof.
+
+### 13.1 Release handoff from `follow` to `waapiFollow` (open)
+**Proposal.** When a drag releases, hand the motion from `follow` (main-thread frame clock) to `waapiFollow`
+(document timeline) with the release velocity, `waapiFollow.set(target, { velocity })`, so the rest of the fling
+plays on the compositor at the display's own rate instead of the frame clock's (on iOS Safari a page's rAF is
+reported to run at 60 Hz on a 120 Hz ProMotion display, unmeasured here; layout §10 records the measured Tauri
+WKWebView cadence).
+
+**Why it is open.** Compositor eligibility is decided by measurement only (C-11.12), and no device has run the
+optimization session yet (layout `NATIVE_QUALITY.md`, session C: Status BLOCK). The switch also crosses two
+ownership footprints (C-11.3, C-12.3) in one frame, so a wrong frame shows as a visible jump at the moment the
+finger lifts. Shipping it before the device shows a gain would trade a measured 60 Hz path for an unmeasured one.
+
+**What closes it.**
+1. Session C on a ProMotion iPhone and a 60 Hz iPhone shows the frame-clock fling missing the display's own rate
+   (dropped frames at the page's rate in the `opt_follow_drag_*` steady window), and a release scene shows the
+   document timeline holding it.
+2. The adapter or layout policy that switches (core keeps both followers as they are, C-1.1), with a unit test of
+   continuity in position and velocity at the switch (on the C-12.2 grid) and a browser case in Chromium and WebKit.
+

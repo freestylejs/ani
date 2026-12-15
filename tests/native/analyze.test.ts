@@ -8,11 +8,20 @@ import {
     blockVerdict,
     calibrationFor,
     catchVerdict,
+    DEVICE_TARGETS,
+    droppedFrames,
     type Frame,
     FrameLog,
+    type GateRun,
+    gateFigures,
+    INPUT_INTERVALS,
+    intervalStats,
     median,
+    pageFrameStats,
+    percentile,
     sceneVerdict,
     stepAt,
+    targetChecks,
 } from './analyze.ts'
 
 const MS = 1e6
@@ -215,4 +224,132 @@ test('block and catch verdicts apply the prospective criteria to the median run'
     })
     assert.equal(catchVerdict([10.9, 25.1, 11.6])!.heldFrame, true)
     assert.equal(median([1, 2, 3, 4]), 2.5)
+})
+
+// ---- the optimization gate (session C)
+
+test('percentile is nearest-rank and rejects an empty list or p outside (0, 1]', () => {
+    const xs = Array.from({ length: 20 }, (_, i) => 20 - i)
+    assert.equal(percentile(xs, 0.95), 19)
+    assert.equal(percentile(xs, 1), 20)
+    assert.equal(percentile([7], 0.5), 7)
+    assert.throws(() => percentile([], 0.5))
+    assert.throws(() => percentile([1], 0))
+    assert.throws(() => percentile([1], 1.5))
+})
+
+test('dropped frames: whole missed refreshes per interval, jitter under half a period is none', () => {
+    const p120 = 1000 / 120
+    assert.equal(
+        droppedFrames([p120, p120 * 1.4, p120 * 1.6, p120 * 3], 120),
+        0 + 0 + 1 + 2
+    )
+    // the same intervals at 60 Hz: 8.33 ms rounds to 0 periods, never negative
+    assert.equal(droppedFrames([p120, 1000 / 60, 50], 60), 0 + 0 + 2)
+    assert.throws(() => droppedFrames([16], 0))
+    const stats = intervalStats([p120, p120, p120 * 2])
+    assert.ok(stats)
+    assert.equal(stats.maxMs, p120 * 2)
+    assert.equal(stats.dropped120, 1)
+    assert.equal(stats.dropped60, 0)
+    assert.equal(intervalStats([]), undefined)
+})
+
+/** A probe record: frames every `period` ms from `start`, main and script per frame. */
+function probe(
+    count: number,
+    period: number,
+    start: number,
+    main: (i: number) => number,
+    input = 0
+) {
+    return {
+        raf: Array.from({ length: count }, (_, i) => start + i * period),
+        script: Array.from({ length: count }, (_, i) => main(i) / 2),
+        main: Array.from({ length: count }, (_, i) => main(i)),
+        input,
+    }
+}
+
+test('page frame stats: the first frame after the command and a steady window apart from it', () => {
+    const p = 1000 / 120
+    // a 12 ms first frame (the command's work), then 2 ms frames
+    const frames = probe(121, p, 4, (i) => (i === 0 ? 12 : 2))
+    const stats = pageFrameStats(frames, 150, 900)
+    assert.ok(stats)
+    assert.equal(stats.firstFrameMainMs, 12)
+    assert.equal(stats.inputToFrameMs, 4 + 12)
+    assert.equal(stats.inputToCallbackMs, 4 + 6)
+    assert.equal(stats.run.frames, 121)
+    assert.equal(stats.run.mainMaxMs, 12)
+    assert.ok(stats.steady)
+    assert.equal(stats.steady.mainMaxMs, 2)
+    assert.ok(Math.abs(stats.steady.rafHz - 120) < 1e-9)
+    assert.equal(stats.steady.intervals?.dropped120, 0)
+    // a steady window with fewer than two frames reads none
+    assert.equal(pageFrameStats(frames, 990, 995)?.steady, undefined)
+    assert.equal(
+        pageFrameStats(
+            probe(0, p, 0, () => 1),
+            0,
+            1
+        ),
+        undefined
+    )
+})
+
+test('gate figures: warm runs read their steady window, cold runs the whole run; medians across runs', () => {
+    const p = 1000 / 120
+    const run = (cold: boolean, firstMain: number, hole: boolean): GateRun => {
+        const frames = probe(121, p, 2, (i) => (i === 0 ? firstMain : 3))
+        // a missed refresh in the steady window of one run
+        const raf = hole
+            ? frames.raf.map((t, i) => (i >= 60 ? t + p : t))
+            : frames.raf
+        return { cold, page: pageFrameStats({ ...frames, raf }, 150, 900) }
+    }
+    const warm = gateFigures(
+        [run(false, 10, false), run(false, 20, true), run(false, 30, false)],
+        120
+    )
+    assert.equal(warm.runs, 3)
+    assert.equal(warm.firstFrameMainMs, 20)
+    assert.equal(warm.mainP95Ms, 3)
+    assert.equal(warm.droppedAtRate, 0)
+    assert.equal(warm.dropped120, 0)
+    const cold = gateFigures([run(true, 40, true)], 120)
+    // a cold run is judged over the whole run: its first frame counts
+    assert.equal(cold.mainP95Ms, undefined)
+    assert.equal(cold.mainMaxMs, 40)
+    assert.equal(cold.dropped120, 1)
+    assert.equal(gateFigures([], undefined).runs, 0)
+})
+
+test('device targets: a frame budget per profile; a figure not measured is neither met nor failed', () => {
+    const target = DEVICE_TARGETS.promotion
+    const checks = targetChecks(
+        { runs: 3, mainP95Ms: 4, droppedAtRate: 0, inputToFrameMs: 30 },
+        { runs: 1 },
+        target,
+        120
+    )
+    assert.deepEqual(
+        checks.map((c) => c.met),
+        [true, true, false]
+    )
+    assert.equal(checks[2]!.limit, (INPUT_INTERVALS * 1000) / 120)
+    const unmeasured = targetChecks({ runs: 0 }, { runs: 0 }, target, undefined)
+    assert.deepEqual(
+        unmeasured.map((c) => c.met),
+        [undefined, undefined, undefined]
+    )
+    const parse = targetChecks(
+        { runs: 3, constructMs: 1, firstCallMs: 1 },
+        { runs: 1, constructMs: 9, firstCallMs: 2 },
+        DEVICE_TARGETS['low-end'],
+        60
+    )
+    assert.equal(parse.length, 1)
+    assert.equal(parse[0]!.value, 11)
+    assert.equal(parse[0]!.met, true)
 })

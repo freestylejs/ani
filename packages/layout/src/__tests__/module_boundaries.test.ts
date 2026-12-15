@@ -14,6 +14,7 @@ const PURE = [
     'motion',
     'plan',
     'solve',
+    'settle',
     'measure',
     'drive_outcome',
     'held_size',
@@ -35,10 +36,15 @@ let moduleUnderTest = ''
  */
 const FLAG_MODULES = ['env'] as const
 
-/** Clock-free @freestylejs/ani-core names (physics, timing curves, errors). */
+/** Clock-free @freestylejs/ani-core names (physics, its shared springs and settle defaults, timing curves, errors). */
 const CORE_ALLOWED = new Set([
     'physics',
     'Spring',
+    'sharedSpring',
+    'dampingGap',
+    'MAX_SETTLE',
+    'SETTLE_POSITION',
+    'SETTLE_SPEED',
     'timing',
     'TimingFunction',
     'BezierTimingFunction',

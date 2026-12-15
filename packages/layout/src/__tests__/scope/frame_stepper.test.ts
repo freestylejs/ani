@@ -247,6 +247,7 @@ function fixture(initial: FrameNode[] = []) {
         settling,
         fades,
         writes,
+        promotion: { write: vi.fn() },
         diagnostics,
         warn,
         stats,
@@ -646,5 +647,63 @@ describe('scope/frame_stepper', () => {
         expect(f.fades.endFade).toHaveBeenCalledExactlyOnceWith(n.p)
         expect(d.kind).toBe('follow')
         expect(f.settling.settle).not.toHaveBeenCalled()
+    })
+
+    it('keeps its own node flags when a settle callback re-enters the step', () => {
+        const settled = node(drive('static'))
+        const moving = node()
+        const f = fixture([moving, node()])
+        // a first step grows the buffer the later steps reuse
+        expect(f.stepper.step(null)).toBe(true)
+        f.replace([settled, moving])
+        const done: Participant[] = []
+        let reentered = false
+        f.settling.settle.mockImplementation((p: Participant) => {
+            done.push(p)
+            p.drive = null
+            if (reentered) return
+            reentered = true
+            // a callback that flushes another frame of the scope synchronously:
+            // its two nodes rest, so a shared flag buffer would read the
+            // outer frame's moving node as resting too
+            f.replace([node(drive('static')), node(drive('static'))])
+            f.stepper.step(null)
+        })
+        expect(f.stepper.step(null)).toBe(true)
+        expect(done).not.toContain(moving.p)
+        expect(done).toHaveLength(3)
+        expect(moving.p.drive).not.toBeNull()
+    })
+
+    it('keeps its own solved records when a settle callback re-enters the step', () => {
+        // the pose the outer step writes for its moving node, read from the
+        // records it solved, with and without a re-entered step in between
+        const translateOf = (reenter: boolean): string | undefined => {
+            const settled = node(drive('static'))
+            const moving = node()
+            const f = fixture([moving, node()])
+            expect(f.stepper.step(null)).toBe(true)
+            f.replace([settled, moving])
+            let reentered = false
+            f.settling.settle.mockImplementation((p: Participant) => {
+                p.drive = null
+                if (!reenter || reentered) return
+                reentered = true
+                // a frame of other nodes at rest: shared record storage would
+                // hand the outer step their records for its own nodes
+                f.replace([node(drive('static')), node(drive('static'))])
+                f.stepper.step(null)
+            })
+            f.writes.writeValue.mockClear()
+            expect(f.stepper.step(null)).toBe(true)
+            const write = f.writes.writeValue.mock.calls.find(
+                ([element, , property]) =>
+                    element === moving.p.element && property === 'translate'
+            )
+            return write?.[3]
+        }
+        const alone = translateOf(false)
+        expect(alone).toBeDefined()
+        expect(translateOf(true)).toBe(alone)
     })
 })

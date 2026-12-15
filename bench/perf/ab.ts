@@ -10,14 +10,18 @@
 // and retried up to three times. Chromium decides on CPU thread time (CDP
 // `tdur`); WebKit has no CDP and is reported (wall clock), never failing.
 //
-//   node bench/perf/ab.ts --base <merge-base checkout> [--head <dir>]
+//   node bench/perf/ab.ts --base <revision|dir> [--head <dir>]
 //        [--engine chromium|webkit]… [--scenario <name|prefix*>]…
 //        [--processes 5] [--out bench/perf/results/ab.json]
 //   exit 1 iff a Chromium scenario fails
+//
+// `--base` is a revision (CI passes the merge base), checked out once beside
+// the head by tests/browser/base_tree.ts, or a directory used as it is.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { loadavg } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { BaseTree } from '../../tests/browser/base_tree.ts'
 import type { AbOptions, AbResult } from './ab_page.ts'
 import {
     type Attempt,
@@ -83,7 +87,7 @@ function parseArgs(argv: readonly string[]): Args {
         const flag = argv[i]
         const value = argv[i + 1]
         if (value === undefined) throw new Error(`${flag} needs a value`)
-        if (flag === '--base') args.base = resolve(value)
+        if (flag === '--base') args.base = value
         else if (flag === '--head') args.head = resolve(value)
         else if (flag === '--engine') {
             if (value !== 'chromium' && value !== 'webkit')
@@ -95,7 +99,7 @@ function parseArgs(argv: readonly string[]): Args {
         else if (flag === '--seed') args.seed = Number(value)
         else throw new Error(`unknown option ${flag}`)
     }
-    if (!args.base) throw new Error('--base <merge-base checkout> is required')
+    if (!args.base) throw new Error('--base <revision|dir> is required')
     if (args.engines.length === 0) args.engines = ['chromium', 'webkit']
     if (!(args.processes >= 2)) throw new Error('--processes must be ≥ 2')
     return args
@@ -295,8 +299,9 @@ const f3 = (v: number) => v.toFixed(3)
 async function main(): Promise<void> {
     const args = parseArgs(process.argv.slice(2))
     const scenarios = selected(args.scenarios)
+    const base = new BaseTree().resolve(args.base)
     const codes: Record<Side, string> = {
-        A: await pageBundle({ root: args.base, mode: 'production' }, AB_ENTRY),
+        A: await pageBundle({ root: base.root, mode: 'production' }, AB_ENTRY),
         B: await pageBundle({ root: args.head, mode: 'production' }, AB_ENTRY),
     }
     const records: ScenarioRecord[] = []
@@ -348,7 +353,8 @@ async function main(): Promise<void> {
     const report = {
         schema: 'ani-perf-ab/v1',
         generated: new Date().toISOString(),
-        base: args.base,
+        base: base.root,
+        baseRevision: base.revision,
         head: args.head,
         rule: RULE,
         processes: args.processes,

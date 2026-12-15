@@ -1,6 +1,7 @@
 /**
  * One hook per recognizer (G-10.1). Each creates one stable instance lazily,
- * passes the latest options to `update()` after every render, and returns the
+ * passes the latest options to `update()` after every render (a render that
+ * brings only fresh handler closures swaps them, G-3.2), and returns the
  * instance: `ref={pan.attach}` binds it (a stable callback ref), and React's
  * `ref(null)` at unmount detaches it on a microtask (G-3.5).
  */

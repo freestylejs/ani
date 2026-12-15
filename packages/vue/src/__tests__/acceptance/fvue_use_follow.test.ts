@@ -108,7 +108,10 @@ describe('vue useFollow', () => {
         const mid = opacity(el)
         expect(mid).toBeGreaterThan(0)
         expect(mid).toBeLessThan(1)
-        expect(mid).toBeCloseTo(view.result.follower.value.opacity, 5)
+        // the bound write is the value on the writer's opacity grid (core C-12.2)
+        expect(mid).toBe(
+            Math.round(view.result.follower.value.opacity * 1e4) / 1e4
+        )
 
         m.frames(120, 16)
         expect(await run).toBe('ended')

@@ -15,7 +15,7 @@ import { Recognizer } from './recognizer'
 import { validateCommon, validateTimers } from './validate'
 
 /** Tap's defaults (G-4.2). */
-export const TAP_DEFAULTS = Object.freeze({
+export const TAP_DEFAULTS = /*@__PURE__*/ Object.freeze({
     taps: 1,
     slop: 10,
     maxDuration: 0.5,
@@ -56,6 +56,10 @@ class TapCore extends RecognizerCore<GestureEvent, TapOptions> {
         )
             throw invalidOptions('onRecognize must be a function.')
         return { ...options, taps, slop, maxDuration, interval }
+    }
+
+    protected override isHandler(key: string): boolean {
+        return key === 'onRecognize' || super.isHandler(key)
     }
 
     private get timers(): Timers {

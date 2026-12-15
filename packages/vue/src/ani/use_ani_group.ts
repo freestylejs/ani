@@ -1,5 +1,5 @@
 import type { Groupable, RafGroup } from '@freestylejs/ani-core'
-import { createAniError, DEV } from '@freestylejs/ani-core/adapter'
+import { createAniError } from '@freestylejs/ani-core/adapter'
 import {
     type ComputedRef,
     computed,
@@ -11,6 +11,7 @@ import {
     unref,
     watch,
 } from 'vue'
+import { DEV } from '../env'
 import {
     createElementBinder,
     createInitialStyle,

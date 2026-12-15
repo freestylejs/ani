@@ -6,6 +6,7 @@ import {
     resetDefaultClock,
     type VisibilitySource,
 } from '../loop/clock'
+import { quantize, stepsOf } from '../style/create_sheet'
 
 declare const __ANI_DEV__: boolean
 
@@ -180,6 +181,15 @@ export function createManualClock(
         },
     }
     return manual
+}
+
+/**
+ * The number the frame clock writes to the style key `key` for `value`: the
+ * value rounded to that key's grid (ARCHITECTURE C-12.2). Use it to assert a
+ * rendered style against a value read from the engine, which stays exact.
+ */
+export function frameWritten(key: string, value: number): number {
+    return quantize(value, stepsOf(key))
 }
 
 export { resetDefaultClock }

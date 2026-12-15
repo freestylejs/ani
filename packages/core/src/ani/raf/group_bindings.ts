@@ -5,7 +5,7 @@ import {
     type Resolver,
     type ValueStylePlan,
 } from '~/style/create_sheet'
-import { formatTransform, type StyleWriter } from '~/style/writer'
+import type { StyleWriter, TransformText } from '~/style/writer'
 import type { Run } from './group_prepare'
 import { reportAsync } from './shared'
 
@@ -107,10 +107,11 @@ export class GroupBindings {
 
         const { changed, members, memberStart, transforms } = run
         const plan = run.valuePlan!
-        if (plan.parts.length > 0) {
+        // A runtime whose rounded parts held keeps its text: nothing is built.
+        if (transforms.length > 0) {
             for (let c = 0; c < changed.length; c++) {
                 const r = changed[c]!
-                transforms[r] = formatTransform(plan, run.runtimes[r]!.values)
+                transforms[r]!.of(run.runtimes[r]!.values)
             }
         }
 
@@ -313,7 +314,7 @@ export class GroupBindings {
         writer: StyleWriter,
         plan: ValueStylePlan,
         values: ArrayLike<number>,
-        transform?: string
+        transform?: TransformText
     ): void {
         try {
             writer.writeValues(plan, values, transform)
@@ -334,10 +335,8 @@ export class GroupBindings {
             const r = run.runtimeOf[index]!
             if (binding.resolver === undefined) {
                 const values = run.runtimes[r]!.values
-                const transform =
-                    plan.parts.length === 0
-                        ? undefined
-                        : formatTransform(plan, values)
+                const transform = run.transforms[r]
+                transform?.of(values)
                 this.#writeValues(binding.writer, plan, values, transform)
                 return
             }
@@ -350,10 +349,8 @@ export class GroupBindings {
             const r = run.runtimeOf[i]!
             if (binding.resolver === undefined) {
                 const values = run.runtimes[r]!.values
-                const transform =
-                    plan.parts.length === 0
-                        ? undefined
-                        : formatTransform(plan, values)
+                const transform = run.transforms[r]
+                transform?.of(values)
                 this.#writeValues(binding.writers[i]!, plan, values, transform)
                 continue
             }

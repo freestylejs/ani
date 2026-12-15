@@ -1,6 +1,7 @@
 import { noteOwnedWrite, noteWriter, releaseWriter } from '~/dev'
 import { createAniError } from '~/error'
 import {
+    quantize,
     VALUE_NUMBER,
     VALUE_OPACITY,
     VALUE_PX,
@@ -22,30 +23,79 @@ export interface StyleWriter {
      */
     forget(): void
     /**
-     * @private Writes runtime values through a compiled plan: no style object,
-     * no string conversion for unchanged declarations. `transform` is the
-     * already formatted transform declaration, when the caller shares it.
+     * @private The frame-clock write path (ARCHITECTURE C-12): writes runtime
+     * values through a compiled plan, each lane rounded to its kind's grid
+     * first, so an unchanged rounded value writes nothing and allocates no
+     * string. `transform` is the `TransformText` that holds the declaration
+     * of the same values, when the caller shares it between writers.
      */
     writeValues(
         plan: ValueStylePlan,
         values: ArrayLike<number>,
-        transform?: string
+        transform?: TransformText
     ): void
 }
 
-/** Formats the transform declaration of `plan` from `values`. */
-export function formatTransform(
-    plan: ValueStylePlan,
-    values: ArrayLike<number>
+/** The transform declaration of `parts` from lane-indexed values already on their grids. */
+function joinParts(
+    parts: ValueStylePlan['parts'],
+    rounded: ArrayLike<number>
 ): string {
-    const parts = plan.parts
     let text = ''
     for (let p = 0; p < parts.length; p++) {
         const part = parts[p]!
-        const piece = part.open + values[part.lane]! + part.close
+        const piece = part.open + rounded[part.lane]! + part.close
         text = p === 0 ? piece : `${text} ${piece}`
     }
     return text
+}
+
+/**
+ * The transform declaration of one source of values (a group runtime),
+ * shared by the writers of every target it drives. The text is built again
+ * only when a part's rounded value changed, so a source that holds builds
+ * no text (ARCHITECTURE C-12.4).
+ */
+export class TransformText {
+    readonly #plan: ValueStylePlan
+    readonly #rounded: Float64Array
+    #text: string | null = null
+    #revision = 0
+
+    public constructor(plan: ValueStylePlan) {
+        this.#plan = plan
+        this.#rounded = new Float64Array(plan.laneCount)
+    }
+
+    /** The declaration of `values`, each part rounded to its grid. */
+    public of(values: ArrayLike<number>): string {
+        const parts = this.#plan.parts
+        const rounded = this.#rounded
+        let changed = this.#text === null
+        for (let p = 0; p < parts.length; p++) {
+            const part = parts[p]!
+            const value = quantize(values[part.lane]!, part.steps)
+            if (!sameNumber(value, rounded[part.lane]!)) {
+                rounded[part.lane] = value
+                changed = true
+            }
+        }
+        if (changed) {
+            this.#text = joinParts(parts, rounded)
+            this.#revision++
+        }
+        return this.#text!
+    }
+
+    /** Bumped each time `of` builds the text again. */
+    public get revision(): number {
+        return this.#revision
+    }
+
+    /** The declaration last built by `of`, if any. */
+    public get text(): string | undefined {
+        return this.#text ?? undefined
+    }
 }
 
 function sameNumber(a: number, b: number): boolean {
@@ -57,6 +107,12 @@ function sameNumber(a: number, b: number): boolean {
  * keys go through `setProperty` (property assignment silently ignores them).
  * Declarations whose written value equals the one this writer wrote last are
  * skipped. The first write writes everything.
+ *
+ * The two paths keep one record each of what is inline: `write` the text per
+ * declaration, `writeValues` the rounded number per lane. A write through
+ * one path makes the other's record stale (it no longer knows what is
+ * inline), so it is dropped, and a writer that changes path writes every
+ * declaration of its next write (ARCHITECTURE C-12.3).
  */
 export function createStyleWriter(
     target: { style: CSSStyleDeclaration } | HTMLElement
@@ -74,12 +130,18 @@ export function createStyleWriter(
     const css = style as CSSStyleDeclaration
     const assignable = css as unknown as Record<string, unknown>
 
-    // Generic path: created only when an object sheet is written.
+    // Generic path: the text written per declaration, `null` when unknown.
     let written: Map<string, string> | null = null
-    // Value path: one slot per lane of the plan, no per-write lookup.
+    // Value path: the rounded value written per lane of `plan`; `plan` is
+    // `null` when unknown. The lane arrays are kept for reuse.
     let plan: ValueStylePlan | null = null
     let last = new Float64Array(0)
     let seen = new Uint8Array(0)
+    // The shared transform text written last (its source and revision), when
+    // the value path wrote one; its parts' lanes are then unseen, so either
+    // record alone describes what is inline.
+    let shared: TransformText | null = null
+    let sharedRevision = 0
 
     const writer: StyleWriter = {
         release() {
@@ -90,6 +152,7 @@ export function createStyleWriter(
             plan = null
         },
         write(style) {
+            plan = null
             const cache = (written ??= new Map<string, string>())
             for (const key in style) {
                 const value = style[key]
@@ -107,12 +170,17 @@ export function createStyleWriter(
             }
         },
 
-        writeValues(next, values, sharedTransform) {
+        writeValues(next, values, source) {
+            written = null
             if (next !== plan) {
-                // a new run with the same key layout keeps the written cache
+                // a new run with the same key layout keeps what it wrote
                 if (plan === null || next.signature !== plan.signature) {
-                    last = new Float64Array(next.laneCount)
-                    seen = new Uint8Array(next.laneCount)
+                    shared = null
+                    if (last.length === next.laneCount) seen.fill(0)
+                    else {
+                        last = new Float64Array(next.laneCount)
+                        seen = new Uint8Array(next.laneCount)
+                    }
                 }
                 plan = next
             }
@@ -122,41 +190,58 @@ export function createStyleWriter(
                 const declaration = declarations[d]!
                 const key = declaration.key
                 if (declaration.kind === VALUE_TRANSFORM) {
+                    const text = source?.text
+                    if (text !== undefined) {
+                        // already on the grid: the source's revision stands
+                        // for its parts, so a writer per target of a shared
+                        // runtime rounds and compares no text
+                        if (
+                            source === shared &&
+                            source!.revision === sharedRevision
+                        )
+                            continue
+                        if (__ANI_DEV__) noteWriter(target, writer, key)
+                        css.transform = text
+                        if (__ANI_DEV__) noteOwnedWrite(target, key)
+                        shared = source!
+                        sharedRevision = source!.revision
+                        for (let p = 0; p < parts.length; p++)
+                            seen[parts[p]!.lane] = 0
+                        continue
+                    }
                     let changed = false
                     for (let p = 0; p < parts.length; p++) {
-                        const lane = parts[p]!.lane
+                        const part = parts[p]!
+                        const lane = part.lane
                         if (
                             seen[lane] === 0 ||
-                            !sameNumber(values[lane]!, last[lane]!)
+                            !sameNumber(
+                                quantize(values[lane]!, part.steps),
+                                last[lane]!
+                            )
                         ) {
                             changed = true
                             break
                         }
                     }
                     if (!changed) continue
-                    let text = sharedTransform
-                    if (text === undefined) {
-                        text = ''
-                        for (let p = 0; p < parts.length; p++) {
-                            const part = parts[p]!
-                            const piece =
-                                part.open + values[part.lane]! + part.close
-                            text = p === 0 ? piece : `${text} ${piece}`
-                        }
+                    for (let p = 0; p < parts.length; p++) {
+                        const part = parts[p]!
+                        last[part.lane] = quantize(
+                            values[part.lane]!,
+                            part.steps
+                        )
+                        seen[part.lane] = 1
                     }
                     if (__ANI_DEV__) noteWriter(target, writer, key)
-                    css.transform = text
+                    css.transform = joinParts(parts, last)
                     if (__ANI_DEV__) noteOwnedWrite(target, key)
-                    for (let p = 0; p < parts.length; p++) {
-                        const lane = parts[p]!.lane
-                        last[lane] = values[lane]!
-                        seen[lane] = 1
-                    }
+                    shared = null
                     continue
                 }
 
                 const lane = declaration.lane
-                const value = values[lane]!
+                const value = quantize(values[lane]!, declaration.steps)
                 if (seen[lane] !== 0 && sameNumber(value, last[lane]!)) {
                     continue
                 }

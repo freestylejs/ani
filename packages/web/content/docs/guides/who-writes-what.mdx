@@ -20,6 +20,7 @@ With the default `'raf'` engine, layout and the other style writers own separate
 | `filter`, `clip-path`, custom properties | You | Never written by layout; they compose with its pose. |
 | `overflow-anchor` | Layout, only while its scroll fallback needs it | Saved and restored with the run. |
 | `border-radius` | Layout when `radius` is on | Restored at the end of the run. |
+| `will-change` | Layout with `promote`, a gesture recognizer with `promote`, or you | Layout writes `translate, scale` while it moves an element with `promote`; a gesture recognizer with `promote` writes its value from `pointerdown` to the end of the press. Each writes only where the element has no inline `will-change`, and removes only the value it wrote, so whoever writes first owns it until it gives it back. |
 | the `inert` attribute | Layout, only on an exiting crossfade follower | Saved when the crossfade starts (present or absent, and its value) and restored byte for byte on reversal, unmount, abort and dispose. Never set when focus is inside the follower. |
 | `rotate`, skew | You | An element with them, or under a non-participant ancestor that rotates, skews or scales, jumps with `'unsupported'`. |
 

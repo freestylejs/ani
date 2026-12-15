@@ -219,12 +219,10 @@ jobs:
       - name: Install Chromium and WebKit
         run: pnpm exec playwright install --with-deps chromium webkit
 
-      # the merge-base sources, beside the head's (bench/perf/.trees is gitignored)
-      - name: Merge-base checkout
-        run: git worktree add --detach bench/perf/.trees/base "$(git merge-base "origin/${{ github.base_ref }}" HEAD)"
-
+      # the merge-base sources, checked out beside the head's by ab.ts
+      # (tests/browser/base_tree.ts; bench/perf/.trees is gitignored)
       - name: Tier-1 A/B gate (Chromium decides, WebKit reported)
-        run: node bench/perf/ab.ts --base bench/perf/.trees/base --out bench/perf/results/ab.json
+        run: node bench/perf/ab.ts --base "$(git merge-base "origin/${{ github.base_ref }}" HEAD)" --out bench/perf/results/ab.json
 
       - uses: actions/upload-artifact@v4
         if: always()

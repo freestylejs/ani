@@ -1,12 +1,16 @@
 function createAniError<E extends Error>(Kind: new (message?: string | undefined, options?: ErrorOptions | undefined) => E, code: AniErrorCode, message: string, options?: ErrorOptions | undefined): E & { code: AniErrorCode; docs: string; }
 function createStyleSheet(animeStyleValue: StylesheetValueTarget, resolver?: Resolver<StylesheetValueTarget> | undefined): Record<string, any>
 function createTimelineController<G extends Groupable>(getTimeline: () => RafTimeline<G>, hooks?: TimelineControllerHooks<G> | undefined): RafTimeline<G>
-const DEV: boolean
+function dampingGap(bounce: number, omega2: number): number
 function devKey(owner: object, aspect: string): object
 function devWarn(code: AniDevWarningCode, message: string, key: object): void
+const MAX_SETTLE: 10000
 function normalizeRepeatCount(repeat?: number | undefined): number
 function noteOwnedWrite(target: object, property: string): void
 function ownedWritesOf(target: object): ReadonlyMap<string, number> | undefined
+const SETTLE_POSITION: 0.1
+const SETTLE_SPEED: 1
+function sharedSpring(duration: number, bounce?: number | undefined): Spring
 interface TimelineControllerHooks<G extends Groupable> { onPlay?: (config: RafTimelineConfig<G>) => void; onReset?: () => void; }
 function toIterationCount(repeat?: number | undefined): number
 reached type AniDevWarningCode = 'ANI_DEV_CONFLICTING_WRITERS' | 'ANI_DEV_DISPOSED_USE' | 'ANI_DEV_LAYOUT_UNCAPTURED' | 'ANI_DEV_LAYOUT_OWNED_WRITE' | 'ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM' | 'ANI_DEV_LAYOUT_FIXED_DESCENDANT' | 'ANI_DEV_LAYOUT_IN_FRAME_CAPTURE' | 'ANI_DEV_LAYOUT_STALE' | 'ANI_DEV_LAYOUT_UNSUPPORTED' | 'ANI_DEV_LAYOUT_SPRING_TIMEOUT' | 'ANI_DEV_LAYOUT_MOVER_CAP' | 'ANI_DEV_LAYOUT_MOVER_HEADROOM' | 'ANI_DEV_LAYOUT_PARTICIPANT_CAP' | 'ANI_DEV_LAYOUT_DUPLICATE_ID' | 'ANI_DEV_LAYOUT_PRESENCE_OPACITY' | 'ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER' | 'ANI_DEV_LAYOUT_REDUCED_NO_FIT' | 'ANI_DEV_LAYOUT_NESTED_GROUP_OPTION' | 'ANI_DEV_DRIVE_FOLLOWER_TAKE' | 'ANI_DEV_DRIVE_TERMINAL_MOVE' | 'ANI_DEV_DRIVE_HOLD_UNSUPPORTED' | 'ANI_DEV_DRIVE_RELEASE_ORDER' | 'ANI_DEV_PRESENCE_NO_REGISTRANT' | 'ANI_DEV_GESTURE_DUPLICATE_COPY' | 'ANI_DEV_GESTURE_CAPTURE_REFUSED' | 'ANI_DEV_GESTURE_TOUCH_ACTION' | 'ANI_DEV_GESTURE_BROWSER_CANCEL' | 'ANI_DEV_GESTURE_SLOP_ORDER' | 'ANI_DEV_GESTURE_NATIVE_UI' | 'ANI_DEV_VIEW_TRANSITION_NAME_LIMIT' | 'ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE';
@@ -24,6 +28,8 @@ reached interface RafTimeline<G extends Groupable> { readonly status: TimelineSt
 reached interface RafTimelineConfig<G extends Groupable> extends TimelineCommonConfig<G> { velocity?: Partial<G>; interrupt?: boolean; }
 reached type Resolver<T> = { [Key in keyof T]?: (target: T[keyof T]) => { key: string; value: string | number; }; };
 reached type RunResult = 'ended' | 'interrupted' | 'skipped' | 'reset' | 'disposed';
+reached interface SettleTolerance { readonly position?: number | undefined; readonly speed?: number | undefined; }
+reached interface Spring { readonly duration: number; readonly bounce: number; readonly omega: number; readonly zeta: number; at(t: number, x0: number, v0: number): number; velocity(t: number, x0: number, v0: number): number; settleTime(x0: number, v0: number, tolerance?: SettleTolerance): number; }
 reached type StylesheetSupportedLiteral = TransformPropertiesLiteral | PxPropertiesLiteral | UnitlessPropertiesLiteral;
 reached type StylesheetValueTarget = Record<string, number>;
 reached interface TimelineCommonConfig<G extends Groupable> { from: G; repeat?: number; delay?: number; keyframes?: Array<G | 'keep'>; durations?: Array<number | 'keep'>; }

@@ -30,15 +30,19 @@ describe('public api surface', () => {
 
     it('the adapter entry holds what sibling packages need and the root does not export it', () => {
         expect(Object.keys(adapter).sort()).toEqual([
-            'DEV',
+            'MAX_SETTLE',
+            'SETTLE_POSITION',
+            'SETTLE_SPEED',
             'createAniError',
             'createStyleSheet',
             'createTimelineController',
+            'dampingGap',
             'devKey',
             'devWarn',
             'normalizeRepeatCount',
             'noteOwnedWrite',
             'ownedWritesOf',
+            'sharedSpring',
             'toIterationCount',
         ])
         for (const name of Object.keys(adapter)) {

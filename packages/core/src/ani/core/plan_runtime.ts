@@ -37,7 +37,8 @@ declare const __ANI_DEV__: boolean
  *   the third one ("fold"): evaluation is O(1) in the iteration index.
  */
 
-const LINEAR = new LinearTimingFunction()
+// a bundler may drop it with the runtime (C-1.4)
+const LINEAR = /*@__PURE__*/ new LinearTimingFunction()
 
 export interface CompiledPlan {
     readonly laneCount: number

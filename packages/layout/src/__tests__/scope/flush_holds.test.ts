@@ -814,6 +814,7 @@ describe('refreshHolds (A7)', () => {
             settling,
             fades: { endFade: vi.fn() },
             writes,
+            promotion: { write: vi.fn() },
             diagnostics: { diagnose: vi.fn() },
             stats: { tracks: 0 },
             clock: clock.clock,

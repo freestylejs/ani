@@ -114,12 +114,12 @@ describe('FSOLID: createFollow', () => {
         let previous = 0
         for (let i = 0; i < 20; i++) {
             m.frames(1)
-            expect(Number(el.style.opacity)).toBeCloseTo(
-                follower.value.opacity,
-                5
+            // the bound writes are the values on the writer's grids (core C-12.2)
+            expect(Number(el.style.opacity)).toBe(
+                Math.round(follower.value.opacity * 1e4) / 1e4
             )
             expect(el.style.borderRadius).toBe(
-                `${follower.value.borderRadius}px`
+                `${Math.round(follower.value.borderRadius * 1e3) / 1e3}px`
             )
             expect(follower.value.opacity).toBeGreaterThan(previous)
             previous = follower.value.opacity

@@ -56,6 +56,7 @@ function resolve(
             layoutKey: options.layoutKey,
         }),
         ...(options.radius !== undefined && { radius: options.radius }),
+        ...(options.promote !== undefined && { promote: options.promote }),
         ...(motion !== undefined && { motion }),
     }
 }

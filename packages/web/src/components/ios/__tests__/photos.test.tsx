@@ -243,10 +243,12 @@ it('touch: two fingers pinch the photo about their focal; the keyboard zooms in,
     })
     const pinched = zoomOf()
     // the Pinch began at finger A's first step, focal (197.5, 300): that box
-    // point (197.5, 145) is still under the focal, now at (200, 300)
+    // point (197.5, 145) is still under the focal, now at (200, 300). The
+    // frame clock writes lengths on a 0.001 px grid (core C-12.2), so the
+    // written pose places it to within half a grid step over the scale
     expect(pinched.scale).toBeGreaterThan(1.5)
-    expect((200 - pinched.x) / pinched.scale).toBeCloseTo(197.5, 6)
-    expect((145 - pinched.y) / pinched.scale).toBeCloseTo(145, 6)
+    expect((200 - pinched.x) / pinched.scale).toBeCloseTo(197.5, 3)
+    expect((145 - pinched.y) / pinched.scale).toBeCloseTo(145, 3)
     expect(crop().hasAttribute('data-zoomed')).toBe(true)
     await act(async () => {
         a.up(stage(), 100, 300, 300)

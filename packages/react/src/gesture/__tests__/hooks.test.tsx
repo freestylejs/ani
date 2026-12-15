@@ -5,6 +5,7 @@
  * stable callback ref, an unstable inline ref safe through its null-then-element
  * calls (G-3.5), StrictMode's double effects, and teardown on unmount.
  */
+import { Pan } from '@freestylejs/ani-gesture'
 import { Finger, stubPointerCapture } from '@freestylejs/ani-gesture/testing'
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -31,7 +32,10 @@ interface Case {
     readonly name: 'usePinch' | 'useRotation'
     /** The hook, called with `options` (plus `slop`), rendering a div with `ref`. */
     readonly Probe: (props: {
-        options: Handlers & { slop?: number }
+        options: Handlers & {
+            slop?: number
+            simultaneousWith?: readonly object[]
+        }
         seen: object[]
         inlineRef?: boolean
     }) => React.ReactElement
@@ -125,6 +129,32 @@ describe.each(CASES)('$name', (c) => {
         expect(second).toHaveBeenCalledTimes(1)
         A.up(el, 100, 100, 32)
         B.up(el, 210, 100, 40)
+        await view.unmount()
+    })
+
+    it('a render with fresh handlers and a fresh relation array of the same members swaps the handlers (G-3.2)', async () => {
+        const seen: object[] = []
+        const partner = new Pan()
+        const calls: string[] = []
+        const ui = (tag: string) => (
+            <c.Probe
+                options={{
+                    onBegin: () => void calls.push(tag),
+                    slop: 4,
+                    simultaneousWith: [partner],
+                }}
+                seen={seen}
+            />
+        )
+        const view = await mount(ui('first'))
+        for (const tag of ['second', 'third', 'fourth'])
+            await view.rerender(ui(tag))
+        const el = target(view.container)
+        const { A, B } = touch(el)
+        c.meet(B, el, 8)
+        expect(calls).toEqual(['fourth'])
+        A.up(el, 100, 100, 16)
+        B.up(el, 210, 100, 24)
         await view.unmount()
     })
 

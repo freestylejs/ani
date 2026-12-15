@@ -1031,6 +1031,46 @@
         "fit": "topic"
     },
     {
+        "id": "§4.5-08",
+        "section": "4.5",
+        "quote": "**Settled nodes leave the frame.** A frame in which a node settled ends by pruning the frame list",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/scope/frame_prune.test.ts",
+                "name": "drops the nodes that settled in a step, once, and solves only the live ones after it"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/frame_prune.test.ts",
+                "name": "keeps a settled ancestor of a live node and re-links the survivors"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/frame_prune.test.ts",
+                "name": "keeps the settled lead of a follower that is still drawn at it"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/frame_prune.test.ts",
+                "name": "H13-08R: an anchored residual of a live hold keeps its ended track and its frame node while others are pruned"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
+        "id": "§4.5-09",
+        "section": "4.5",
+        "quote": "**A frame allocates no per-node record.** The solved record of a node is rewritten in place each",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/scope/frame_allocation.test.ts",
+                "name": "a steady frame of moving nodes allocates no per-node record beyond its declaration text"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/frame_stepper.test.ts",
+                "name": "keeps its own solved records when a settle callback re-enters the step"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
         "id": "§4.6-01",
         "section": "4.6",
         "quote": "**Flat-tree ancestry.** One primitive is used for every ancestor walk: the nearest participant, the",
@@ -1462,6 +1502,18 @@
             },
             {
                 "browser": "layout_spring:L_SPRING_1"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/settle_bound.test.ts",
+                "name": "is bit-identical to the latest of every query, across regimes, sizes and velocities"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/settle_bound.test.ts",
+                "name": "holds on both sides of every jump of the settle time (a peak at the tolerance)"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/settle_bound.test.ts",
+                "name": "a shuffle with a size change asks at most 1.5 exact settles per node"
             }
         ],
         "fit": "direct",
@@ -3049,6 +3101,58 @@
     {
         "id": "§6-07",
         "section": "6",
+        "quote": "| `will-change` | Layout, only with `promote` on a node layout moves, when the element has no inline `will-change`",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/promote.test.ts",
+                "name": "is off by default: no will-change is ever written"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/promote.test.ts",
+                "name": "lands with the first pose write, holds through the run and restores the author's declarations byte for byte at settle"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/promote.test.ts",
+                "name": "never replaces an inline will-change the element already has"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/promote.test.ts",
+                "name": "an interruption keeps the one hint; the retargeted run restores once"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/promote.test.ts",
+                "name": "a held node is promoted from its first frame and given back when its landing settles"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/promote.test.ts",
+                "name": "turning promote off mid-run gives the hint back at the next frame; the run goes on"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/promote.test.ts",
+                "name": "turning promote on mid-run applies from the flush that retargets the node"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/promote.test.ts",
+                "name": "dispose mid-run restores the declarations byte for byte"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/promote.test.ts",
+                "name": "another writer's will-change mid-run is theirs: layout stops writing it and never restores over it"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/promotion.test.ts",
+                "name": "wants will-change only with promote, the raf engine, no inline value and not yet owned"
+            },
+            {
+                "browser": "layout:PROMOTE"
+            }
+        ],
+        "fit": "direct",
+        "oracle": "inline declarations read back"
+    },
+    {
+        "id": "§6-08",
+        "section": "6",
         "quote": "| `inert` attribute | Layout, only on an exiting crossfade follower | Saved (present or absent, and its",
         "rows": [
             {
@@ -3067,7 +3171,7 @@
         "fit": "direct"
     },
     {
-        "id": "§6-08",
+        "id": "§6-09",
         "section": "6",
         "quote": "| `rotate`, skew, non-translation ancestor transforms | Author | Detected by the support check (§4.2) and the",
         "rows": [
@@ -3082,7 +3186,7 @@
         "fit": "direct"
     },
     {
-        "id": "§6-09",
+        "id": "§6-10",
         "section": "6",
         "quote": "The element is exiting from `exit()` until `enter()` or its unmount: an",
         "rows": [
@@ -3098,7 +3202,7 @@
         "fit": "direct"
     },
     {
-        "id": "§6-10",
+        "id": "§6-11",
         "section": "6",
         "quote": "**popLayout.** In the render where a child stops being present, `usePresence` measures its CSS box relative",
         "rows": [

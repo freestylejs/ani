@@ -4760,3 +4760,63 @@ export async function P2RadiusRetarget(): Promise<string> {
         h.dispose()
     }
 }
+
+/**
+ * `promote` (§6 `will-change` row): the engine's computed `will-change` names
+ * layout's properties on every moving frame and is back to `auto` with the
+ * inline style byte-identical once the node rests; an authored inline
+ * `will-change` is never written over.
+ */
+export async function PROMOTE(): Promise<string> {
+    const linear = timing.linear()
+    const h = harness({ motion: { duration: 0.2, timing: linear } })
+    try {
+        const element = node(
+            h.root,
+            'left: 20px; top: 30px; width: 80px; height: 40px; background: #345;'
+        )
+        const authored = node(
+            h.root,
+            'left: 20px; top: 130px; width: 80px; height: 40px; will-change: opacity;'
+        )
+        h.add(element, { promote: true })
+        h.add(authored, { promote: true })
+        const resting = getComputedStyle(element).willChange
+        h.group.capture()
+        element.style.left = '220px'
+        authored.style.left = '220px'
+        const style = element.style.cssText
+        const authoredStyle = authored.style.cssText
+        const done = report(h.group.flush())
+        let moving = 0
+        const count = await frames(
+            h.mc,
+            40,
+            () => {
+                // the settle frame restores the pose and the hint together
+                if (element.style.translate === '') return
+                const hint = getComputedStyle(element).willChange
+                if (!hint.includes('translate') || !hint.includes('scale'))
+                    throw new Error(`will-change ${hint} while moving`)
+                expectEqual(
+                    getComputedStyle(authored).willChange,
+                    'opacity',
+                    'authored will-change kept'
+                )
+                moving++
+            },
+            () => done.value !== null
+        )
+        expectEqual(done.value, { status: 'ended', snapped: [] }, 'report')
+        expectEqual(element.style.cssText, style, 'inline style restored')
+        expectEqual(authored.style.cssText, authoredStyle, 'authored kept')
+        expectEqual(
+            getComputedStyle(element).willChange,
+            resting,
+            'resting will-change'
+        )
+        return `${moving} of ${count} frames promoted (${resting} at rest); restored byte-identically`
+    } finally {
+        h.dispose()
+    }
+}

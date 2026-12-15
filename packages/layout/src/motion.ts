@@ -69,6 +69,14 @@ export interface LayoutOptions {
      * `layoutId` handoff. Default: `true` with a `layoutId`, else `false`.
      */
     readonly radius?: boolean
+    /**
+     * Hint the compositor (`will-change: translate, scale`) while layout
+     * moves the node, so its layer exists before the first moving frame and
+     * is given back when the node rests. Ignored when the element has its
+     * own inline `will-change`, and by the `'waapi'` engine, whose
+     * animations the browser promotes itself. Default: `false`.
+     */
+    readonly promote?: boolean
     readonly motion?: LayoutMotion
 }
 
@@ -291,6 +299,7 @@ const OPTION_KEYS = [
     'layoutDependency',
     'layoutKey',
     'radius',
+    'promote',
     'motion',
 ] as const
 
@@ -351,7 +360,7 @@ export function validateLayoutOptions(value: unknown): void {
             }
         }
     }
-    for (const flag of ['layoutCrossfade', 'radius'] as const) {
+    for (const flag of ['layoutCrossfade', 'radius', 'promote'] as const) {
         const v = value[flag]
         if (v !== undefined && typeof v !== 'boolean') {
             throw invalidOptions(
@@ -574,32 +583,74 @@ export function sameMotion(a: Motion, b: Motion): boolean {
     return sameTiming(a.timing, (b as TimingMotion).timing)
 }
 
+/**
+ * A stateless timing normalized to run exactly 0 → 1, with one-slot memos.
+ * Every channel of a node, and every node a commit started together, reads
+ * the curve at the same τ in a frame (and its slope at the same τ in a
+ * capture), so the last τ answers most reads. A memo only returns what the
+ * evaluation it skips would return: results are bit-identical.
+ */
+class NormalizedCurve implements Curve {
+    readonly #fn: TimingFunction
+    readonly #context = { dt: 0, from: 0, to: 1, duration: 1 }
+    readonly #r0: number
+    readonly #r1: number
+    #valueTau = Number.NaN
+    #value = 0
+    #slopeTau = Number.NaN
+    #slope = 0
+    readonly slope0: number
+
+    constructor(fn: TimingFunction) {
+        this.#fn = fn
+        this.#r0 = this.#raw(0)
+        this.#r1 = this.#raw(1)
+        const exact = rawSlope0(fn)
+        this.slope0 =
+            exact === null
+                ? convergedSlope0((tau) => this.#evaluate(tau))
+                : exact + this.#r0 + (1 - this.#r1)
+    }
+
+    #raw(tau: number): number {
+        return this.#fn.step(tau, this.#context).value
+    }
+
+    #evaluate(tau: number): number {
+        if (tau <= 0) return 0
+        if (tau >= 1) return 1
+        return this.#raw(tau) - this.#r0 * (1 - tau) + (1 - this.#r1) * tau
+    }
+
+    value(tau: number): number {
+        // NaN never matches, so the first read evaluates
+        if (tau !== this.#valueTau) {
+            this.#value = this.#evaluate(tau)
+            this.#valueTau = tau
+        }
+        return this.#value
+    }
+
+    slope(tau: number): number {
+        if (tau < 0 || tau > 1) return 0
+        if (tau === 0) return this.slope0
+        if (tau !== this.#slopeTau) {
+            // the central difference evaluates around τ without touching the
+            // value memo, which the frame's reads at τ itself still hit
+            const lo = Math.max(0, tau - SLOPE_STEP)
+            const hi = Math.min(1, tau + SLOPE_STEP)
+            this.#slope = (this.#evaluate(hi) - this.#evaluate(lo)) / (hi - lo)
+            this.#slopeTau = tau
+        }
+        return this.#slope
+    }
+}
+
 /** The normalized curve of a stateless timing (cached per instance). */
 export function curveOf(fn: TimingFunction): Curve {
     const cached = curves.get(fn)
     if (cached) return cached
-    const context = { dt: 0, from: 0, to: 1, duration: 1 }
-    const raw = (tau: number): number => fn.step(tau, context).value
-    const r0 = raw(0)
-    const r1 = raw(1)
-    const value = (tau: number): number => {
-        if (tau <= 0) return 0
-        if (tau >= 1) return 1
-        return raw(tau) - r0 * (1 - tau) + (1 - r1) * tau
-    }
-    const numericSlope = (tau: number): number => {
-        const lo = Math.max(0, tau - SLOPE_STEP)
-        const hi = Math.min(1, tau + SLOPE_STEP)
-        return (value(hi) - value(lo)) / (hi - lo)
-    }
-    const exact = rawSlope0(fn)
-    const slope0 =
-        exact === null ? convergedSlope0(value) : exact + r0 + (1 - r1)
-    const slope = (tau: number): number => {
-        if (tau < 0 || tau > 1) return 0
-        return tau === 0 ? slope0 : numericSlope(tau)
-    }
-    const curve: Curve = { value, slope, slope0 }
+    const curve = new NormalizedCurve(fn)
     curves.set(fn, curve)
     return curve
 }

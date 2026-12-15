@@ -3,7 +3,11 @@ import type { PointerKind } from '../types'
 import type { Slop } from './options'
 
 /** Pan's default slops (G-4.1): touch measured; mouse provisional; pen no data. */
-export const PAN_SLOP = Object.freeze({ touch: 4, mouse: 6, pen: 4 })
+export const PAN_SLOP = /*@__PURE__*/ Object.freeze({
+    touch: 4,
+    mouse: 6,
+    pen: 4,
+})
 
 export type ResolvedSlop = Readonly<Record<PointerKind, number>>
 

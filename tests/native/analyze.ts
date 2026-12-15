@@ -423,6 +423,322 @@ export function stepAt(
     return best
 }
 
+// ---- the optimization gate (session C): frame times and drops -------------
+
+/** Nearest-rank percentile of a non-empty list, `p` in (0, 1]. */
+export function percentile(xs: readonly number[], p: number): number {
+    if (xs.length === 0) throw new Error('percentile of an empty list')
+    if (!(p > 0 && p <= 1)) throw new Error('p must be in (0, 1]')
+    const sorted = [...xs].sort((a, b) => a - b)
+    return sorted[Math.ceil(p * sorted.length) - 1]!
+}
+
+/**
+ * Refreshes missed between consecutive frames at `hz`: each interval of k
+ * refresh periods (rounded to the nearest whole period) misses k − 1. An
+ * interval of 1.4 periods is jitter, one of 1.6 periods missed a refresh.
+ */
+export function droppedFrames(
+    intervals: readonly number[],
+    hz: number
+): number {
+    if (!(hz > 0)) throw new Error('hz must be positive')
+    const period = 1000 / hz
+    let dropped = 0
+    for (const ms of intervals)
+        dropped += Math.max(0, Math.round(ms / period) - 1)
+    return dropped
+}
+
+/** The intervals between consecutive frames, their p95, max and drops. */
+export interface IntervalStats {
+    readonly intervals: readonly number[]
+    readonly p95Ms: number
+    readonly maxMs: number
+    readonly dropped60: number
+    readonly dropped120: number
+}
+
+export function intervalStats(
+    intervals: readonly number[]
+): IntervalStats | undefined {
+    if (intervals.length === 0) return undefined
+    return {
+        intervals,
+        p95Ms: percentile(intervals, 0.95),
+        maxMs: Math.max(...intervals),
+        dropped60: droppedFrames(intervals, 60),
+        dropped120: droppedFrames(intervals, 120),
+    }
+}
+
+/**
+ * What the page's frame probe recorded (`scenes.ts` `FrameProbe`), page
+ * clock (ms): each frame's `requestAnimationFrame` stamp, the script time
+ * from it to the probe (the frame's last callback) and the main-thread time
+ * from it to the task that follows the frame's rendering update; and the
+ * instant the command (the input) started.
+ */
+export interface PageFrames {
+    readonly raf: readonly number[]
+    readonly script: readonly number[]
+    readonly main: readonly number[]
+    readonly input: number
+}
+
+/** One run's page-side frame figures. */
+export interface PageFrameStats {
+    /** Command start to the probe's callback in the first frame after it, ms. */
+    readonly inputToCallbackMs: number
+    /** Command start to the end of that frame's main-thread work, ms. */
+    readonly inputToFrameMs: number
+    /** Main-thread time of the first frame after the command, ms. */
+    readonly firstFrameMainMs: number
+    /** Every frame of the run (the cold run is judged on these). */
+    readonly run: {
+        readonly frames: number
+        readonly mainMaxMs: number
+        readonly intervals: IntervalStats | undefined
+    }
+    /** The steady window: frames from `steadyFromMs` to `toMs` after the command. */
+    readonly steady:
+        | {
+              readonly frames: number
+              readonly rafHz: number
+              readonly scriptP95Ms: number
+              readonly scriptMaxMs: number
+              readonly mainP95Ms: number
+              readonly mainMaxMs: number
+              readonly intervals: IntervalStats | undefined
+          }
+        | undefined
+}
+
+const gaps = (stamps: readonly number[]): number[] =>
+    stamps.slice(1).map((t, i) => t - stamps[i]!)
+
+/**
+ * A run's page-side figures; undefined without a frame. The steady window
+ * holds the frames whose stamp is `steadyFromMs` to `toMs` after the command.
+ */
+export function pageFrameStats(
+    frames: PageFrames,
+    steadyFromMs: number,
+    toMs: number
+): PageFrameStats | undefined {
+    const { raf, script, main, input } = frames
+    if (raf.length === 0) return undefined
+    const steadyIndex = raf.flatMap((t, i) =>
+        t - input >= steadyFromMs && t - input <= toMs ? [i] : []
+    )
+    const pick = (xs: readonly number[]) => steadyIndex.map((i) => xs[i]!)
+    const stamps = pick(raf)
+    const steadyMain = pick(main)
+    const steadyScript = pick(script)
+    return {
+        inputToCallbackMs: raf[0]! + script[0]! - input,
+        inputToFrameMs: raf[0]! + main[0]! - input,
+        firstFrameMainMs: main[0]!,
+        run: {
+            frames: raf.length,
+            mainMaxMs: Math.max(...main),
+            intervals: intervalStats(gaps(raf)),
+        },
+        steady:
+            stamps.length < 2
+                ? undefined
+                : {
+                      frames: stamps.length,
+                      rafHz:
+                          ((stamps.length - 1) * 1000) /
+                          (stamps.at(-1)! - stamps[0]!),
+                      scriptP95Ms: percentile(steadyScript, 0.95),
+                      scriptMaxMs: Math.max(...steadyScript),
+                      mainP95Ms: percentile(steadyMain, 0.95),
+                      mainMaxMs: Math.max(...steadyMain),
+                      intervals: intervalStats(gaps(stamps)),
+                  },
+    }
+}
+
+/** A bundle's parse (R4): `new Function(text)` and its first call, ms. */
+export interface ParseTimes {
+    readonly bundle: string
+    readonly bytes: number
+    readonly constructMs: number
+    readonly firstCallMs: number
+}
+
+/** One run of a gate scene, as the orchestrator keeps it for the summary. */
+export interface GateRun {
+    readonly cold: boolean
+    readonly setupMs?: number | undefined
+    readonly page?: PageFrameStats | undefined
+    /** From the capture (macOS Tauri only): presented intervals in the steady window. */
+    readonly presented?: IntervalStats | undefined
+    /** Command to first presented update, display axis (macOS Tauri only), ms. */
+    readonly startLatencyMs?: number | undefined
+    readonly parse?: ParseTimes | undefined
+}
+
+const medianOf = (
+    runs: readonly GateRun[],
+    read: (run: GateRun) => number | undefined
+): number | undefined => {
+    const values = runs.flatMap((run) => {
+        const v = read(run)
+        return typeof v === 'number' && Number.isFinite(v) ? [v] : []
+    })
+    return values.length === 0 ? undefined : median(values)
+}
+
+/** Medians over a scene's runs of one temperature (cold or warm). */
+export interface GateFigures {
+    readonly runs: number
+    readonly setupMs?: number | undefined
+    readonly inputToFrameMs?: number | undefined
+    readonly firstFrameMainMs?: number | undefined
+    /** Steady window (warm) or the whole run (cold). */
+    readonly mainP95Ms?: number | undefined
+    readonly mainMaxMs?: number | undefined
+    readonly scriptP95Ms?: number | undefined
+    readonly intervalP95Ms?: number | undefined
+    readonly intervalMaxMs?: number | undefined
+    readonly dropped60?: number | undefined
+    readonly dropped120?: number | undefined
+    /** Dropped at the page's own observed frame rate (`raf_probe`). */
+    readonly droppedAtRate?: number | undefined
+    readonly presentedP95Ms?: number | undefined
+    readonly presentedMaxMs?: number | undefined
+    readonly presentedDropped60?: number | undefined
+    readonly presentedDropped120?: number | undefined
+    readonly startLatencyMs?: number | undefined
+    readonly constructMs?: number | undefined
+    readonly firstCallMs?: number | undefined
+}
+
+/**
+ * The medians of one temperature's runs. Warm runs are read in their steady
+ * window; a cold run over the whole run, since its point is the first frames.
+ * `rateHz` is the page's own frame rate, measured in the same session.
+ */
+export function gateFigures(
+    runs: readonly GateRun[],
+    rateHz: number | undefined
+): GateFigures {
+    const cold = runs.length > 0 && runs.every((r) => r.cold)
+    const frames = (r: GateRun) =>
+        cold ? r.page?.run.intervals : r.page?.steady?.intervals
+    return {
+        runs: runs.length,
+        setupMs: medianOf(runs, (r) => r.setupMs),
+        inputToFrameMs: medianOf(runs, (r) => r.page?.inputToFrameMs),
+        firstFrameMainMs: medianOf(runs, (r) => r.page?.firstFrameMainMs),
+        mainP95Ms: cold
+            ? undefined
+            : medianOf(runs, (r) => r.page?.steady?.mainP95Ms),
+        mainMaxMs: medianOf(runs, (r) =>
+            cold ? r.page?.run.mainMaxMs : r.page?.steady?.mainMaxMs
+        ),
+        scriptP95Ms: cold
+            ? undefined
+            : medianOf(runs, (r) => r.page?.steady?.scriptP95Ms),
+        intervalP95Ms: medianOf(runs, (r) => frames(r)?.p95Ms),
+        intervalMaxMs: medianOf(runs, (r) => frames(r)?.maxMs),
+        dropped60: medianOf(runs, (r) => frames(r)?.dropped60),
+        dropped120: medianOf(runs, (r) => frames(r)?.dropped120),
+        droppedAtRate:
+            rateHz === undefined
+                ? undefined
+                : medianOf(runs, (r) => {
+                      const i = frames(r)?.intervals
+                      return i ? droppedFrames(i, rateHz) : undefined
+                  }),
+        presentedP95Ms: medianOf(runs, (r) => r.presented?.p95Ms),
+        presentedMaxMs: medianOf(runs, (r) => r.presented?.maxMs),
+        presentedDropped60: medianOf(runs, (r) => r.presented?.dropped60),
+        presentedDropped120: medianOf(runs, (r) => r.presented?.dropped120),
+        startLatencyMs: medianOf(runs, (r) => r.startLatencyMs),
+        constructMs: medianOf(runs, (r) => r.parse?.constructMs),
+        firstCallMs: medianOf(runs, (r) => r.parse?.firstCallMs),
+    }
+}
+
+/**
+ * The device targets of the gate, derived from the goal (native-grade
+ * motion: steady 120 Hz on ProMotion, no dropped frame on a low-end
+ * iPhone). Targets to confirm on hardware, not measured results.
+ */
+export interface DeviceTarget {
+    readonly label: string
+    /** One frame of the device's refresh, ms. */
+    readonly frameMs: number
+}
+
+export const DEVICE_TARGETS = {
+    promotion: { label: 'recent ProMotion iPhone (DQ-1)', frameMs: 1000 / 120 },
+    'low-end': { label: 'low-end 60 Hz iPhone (DQ-2)', frameMs: 1000 / 60 },
+} as const satisfies Readonly<Record<string, DeviceTarget>>
+
+export type TargetProfile = keyof typeof DEVICE_TARGETS
+
+/** Refresh intervals the input-to-frame target allows (NATIVE_QUALITY.md's tentative input target). */
+export const INPUT_INTERVALS = 2
+
+export interface TargetCheck {
+    readonly check: string
+    readonly value: number | undefined
+    readonly limit: number
+    /** Undefined when the figure was not measured. */
+    readonly met: boolean | undefined
+}
+
+/**
+ * The head's figures against a profile's targets. A motion scene: warm p95
+ * main-thread frame time within one frame, no dropped frame in the steady
+ * window at the page's own rate (median run), and the command to the end of
+ * its first frame within INPUT_INTERVALS refresh intervals. A parse scene:
+ * the cold parse and first run within one frame.
+ */
+export function targetChecks(
+    warm: GateFigures,
+    cold: GateFigures,
+    target: DeviceTarget,
+    rateHz: number | undefined
+): TargetCheck[] {
+    const check = (
+        name: string,
+        value: number | undefined,
+        limit: number
+    ): TargetCheck => ({
+        check: name,
+        value,
+        limit,
+        met: value === undefined ? undefined : value <= limit,
+    })
+    if (cold.constructMs !== undefined || warm.constructMs !== undefined) {
+        const total =
+            cold.constructMs === undefined || cold.firstCallMs === undefined
+                ? undefined
+                : cold.constructMs + cold.firstCallMs
+        return [check('cold parse + first run, ms', total, target.frameMs)]
+    }
+    const interval = rateHz ? 1000 / rateHz : target.frameMs
+    return [
+        check('warm p95 main-thread frame, ms', warm.mainP95Ms, target.frameMs),
+        check(
+            'warm steady dropped frames at the page rate',
+            warm.droppedAtRate,
+            0
+        ),
+        check(
+            'warm command to end of first frame, ms',
+            warm.inputToFrameMs,
+            INPUT_INTERVALS * interval
+        ),
+    ]
+}
+
 export function describe(c: Cadence): string {
     const pct = (x: number) => `${(x * 100).toFixed(1)} %`
     return `${c.updates} updates in ${c.spanMs.toFixed(1)} ms → ${c.hz.toFixed(1)} Hz; median interval ${c.medianIntervalMs.toFixed(2)} ms; 8.33 ms ${pct(c.share120)}, 16.67 ms ${pct(c.share60)}; max gap ${c.maxGapMs.toFixed(2)} ms (${c.frames} complete frames)`

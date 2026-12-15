@@ -172,8 +172,25 @@ Two more criteria, fixed before the round-3 sessions (`PLAN_B.md`):
 | `analyze.ts` | Frame log reader, cadence, the Q6 step fit; `node analyze.ts <log> [position\|luma]` |
 | `guard.ts` | The no-pop-up guard's decision on each raw check (`guard.test.ts`) |
 | `scene_shapes.ts` | What each scene must report (signal, motion, block, mark), shared by the page and the orchestrator |
+| `schedule.ts` | Which jobs a session runs and when the page is loaded afresh (`--base` interleaving, cold then warm rounds; `schedule.test.ts`) |
+| `page_server.ts` | The page's HTTP side: the scenes and parse bundles of each side, the job protocol, shared by every host |
+| `../browser/base_tree.ts` | The merge base checked out beside the head (`--base`), shared with `bench/perf/ab.ts` |
 | `frame_probe/main.swift` | `capture`, `calibrate`, `spot`, `display`, `focus-watch`, `drill` |
 | `tauri_host/` | The host: one Tauri window, Tauri's default web view, no private API; reports its own state |
+
+## The optimization session
+
+`--session optimization` is the device gate of the native-grade optimization
+(`packages/layout/NATIVE_QUALITY.md`, "Optimization device gate"). Its `opt_*`
+scenes carry a page-side frame probe (per frame: the rAF stamp, the script
+time to the frame's last callback and the main-thread time to the task after
+the frame's rendering update) and run cold, in a page that has never parsed
+the library, then warm. With `--base <revision>` each job runs against the
+merge base's sources too, the sides interleaved round by round; a scene that
+needs an export the base lacks reports it as unavailable on that side.
+`--profile promotion|low-end` picks the targets the summary checks. The
+probe is a main-thread proxy on the page clock; on the macOS host the capture
+adds what was presented.
 
 ## What it does not prove
 

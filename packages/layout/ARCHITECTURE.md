@@ -141,6 +141,20 @@ is blocked) is not promised for layout; it exists only as the optional WAAPI eng
 | P6 | v1 framework scope: layout has a React adapter only; Vue, Svelte and Solid use the vanilla API through a recipe and one smoke test each | §7.1 |
 | P5 | `physics.decay` leaves core (gesture `project` is the one projection) | §7.4 |
 
+### 2.6 Open items from the optimization review (2026-12)
+
+Not contracts; each closes only with its own contract and proof.
+
+- **WAAPI engine for drives and velocity-carrying retargets.** §2.1 keeps them out of scope and §10 accepts flat,
+  from-rest moves only. The optimization review proposed extending the engine so a moving layout keeps its
+  velocity on the document timeline (core §13.1 is the same question for `follow`). It stays open until the
+  device session C (`NATIVE_QUALITY.md`) shows the frame-clock engine missing the display's own rate where the
+  document timeline holds it; until then `engine: 'raf'` stays the default and §10 is unchanged.
+- **Bundle parse cost on low-end Safari.** The optimization raised the layout bundle (changeset
+  `perf-native-grade-size`). Session C measures parse and first call (`opt_parse_layout`); if it misses one
+  frame of the low-end profile, a layout-only settle entry (layout needs only the spring regime's settle) is the
+  first remedy.
+
 ## 3. Model
 
 The real DOM after a commit is the only layout truth. The engine never decides where anything
@@ -528,6 +542,17 @@ This subsection is the default `'raf'` frame contract; WAAPI timing is §10.
 - A node settles when its own track ended, no hold is live on it, and no ancestor still animates:
   its saved inline declarations are restored byte for byte (with the author's latest inline values,
   §6). The scope unsubscribes after the commit of the frame in which no track and no hold is left.
+- **Settled nodes leave the frame.** A frame in which a node settled ends by pruning the frame list
+  once, in that step's batch: a node stays only while it has a drive, is the lead a kept follower
+  draws at, or is the ancestor of a kept node (its map composes the child's pose). A node at rest
+  therefore costs no solve, no pose write and no flag work in later frames. Pruning runs only on
+  steps where something settled, never every frame, because it renews the frame's layer epoch.
+  An anchored residual of a held node keeps its drive while the hold is live (H13-08R), so it is
+  never pruned from under the hold.
+- **A frame allocates no per-node record.** The solved record of a node is rewritten in place each
+  frame (its drawn box, full map and pose live in the record's own storage), and the stepper refills
+  its solve input and record arrays by index. A steady frame of moving nodes allocates the
+  declaration text it writes and the numbers the compiler boxes, nothing per node beyond that.
 
 ### 4.6 Ancestry, documents, and fixed descendants
 
@@ -658,7 +683,19 @@ displacement:
   within 0.1 px of its target and its speed within 1 px/s, computed once at plan and exactly from
   the closed form: the closed-form envelopes bound it, and the last exit from each tolerance is
   found between the response's zeros and extremes, where its magnitude is monotone (an envelope
-  alone ends an underdamped run up to several frames late). At `T_s` the channels are set to A exactly (a final step under 0.1 px). Example: 300 px,
+  alone ends an underdamped run up to several frames late). The track's `T_s` is the latest over
+  its channels, edge offsets and anchor offsets (`settle.ts`). An edge equal to its channel's
+  origin is not asked. The others are ranked by a closed-form decay envelope (at half the
+  tolerances) and asked of core highest first; each later one is first bounded tightly (the last
+  exit of the closed-form response from its tolerance shrunk by 2⁻²⁰, found per regime between the
+  response's zeros and extremes) and asked only while that bound is above the running latest.
+  Both bounds read the regime from core's own `dampingGap` and core's tolerances and cap
+  (`@freestylejs/ani-core/adapter`). Within 10⁻⁴ of critical damping, from either side, the
+  response is bounded in core's basis (`(|a| + |c|·t)·e^(−rt)`, no phase). An overdamped spring
+  whose modes decay more than 10⁸ apart (bounce within about 2·10⁻⁴ of −1), and a state whose
+  readings could overflow, are not bounded: they are always asked. A bound is never below the exact settle, so a skipped query cannot change the latest, and the
+  result is bit-identical to asking every query. A plan of a box that moves and resizes asks
+  about one exact settle. At `T_s` the channels are set to A exactly (a final step under 0.1 px). Example: 300 px,
   `D = 0.55`, bounce 0, `v₀ = 0` settles at **0.918 s (1.67 D)**; the documentation example is an
   executable test.
 - **Settle cap.** If `T_s > 10 s` at plan (bounce near 1 with a long `D`), the node snaps
@@ -1078,6 +1115,7 @@ position-only track is an `Element.animate()` effect on `translate` (§10).
 | `transform-origin` | Author | Read once per flush for active nodes (with its Typed OM value where the browser snaps the reference box, §5.5). |
 | `opacity` | Presence; layout only for a crossfade pair | §5.8. |
 | `border-radius` | Layout when radius is on (§5.9) | A resting shared participant is read-only snapshotted at capture (§4.1); capture does not take ownership. Saved when layout first owns it (also when `radius` turns on mid-run), then frozen as the authored radius while the inline declaration still holds layout's own `!important` write. An author's plain inline replacement is recognised by priority, used from the next flush and restored on settle. Turning `radius` off gives the corners back at once. |
+| `will-change` | Layout, only with `promote` on a node layout moves, when the element has no inline `will-change` | Saved empty with the drive (§4.3) and written `translate, scale !important` with its first pose write, so the compositor layer exists before the first moving frame; restored (removed) with the drive's other declarations at settle, at a hold that ends without landing, on removal, abort and dispose, and at the next frame after `promote` turns off. A hold keeps it: layout moves the node every frame of the hold. An inline `will-change` already there (the author's, or a gesture's press promotion, gesture G-5.9) is never written over; one written over layout's mid-run is taken in as authored (§6) and layout stops writing it, so no writer restores a hint another writer already gave back and no layer outlives the motion. The `'waapi'` engine writes none: the browser promotes its animations. Turning `promote` on mid-run applies from the node's next flush that starts or retargets it, or its next take. |
 | `inert` attribute | Layout, only on an exiting crossfade follower | Saved (present or absent, and its value) when the crossfade starts; restored byte-identically on reversal, on unmount, on abort and on dispose. |
 | `rotate`, skew, non-translation ancestor transforms | Author | Detected by the support check (§4.2) and the computed-value classifier (§9.1): the subtree snaps `'unsupported'`. |
 
@@ -1100,7 +1138,7 @@ renderer). It shares an element with layout only by the split below, which resta
 §6 for its author.
 
 - **Reserved from engines on a participant:** `translate`, `scale`, `border-radius` while `radius`
-  is on, `overflow-anchor` under the S2 fallback, the `inert` attribute on an exiting crossfade
+  is on, `overflow-anchor` under the S2 fallback, `will-change` while layout's `promote` owns it, the `inert` attribute on an exiting crossfade
   follower, and `opacity` of a crossfade pair or of an element under presence. Reservation is not
   write authority, which the table of §6 assigns per property: layout writes `opacity` for an
   active crossfade. When presence animates `opacity`, §5.8 skips the crossfade and presence writes it.
@@ -1141,6 +1179,7 @@ interface LayoutOptions {
   readonly layoutDependency?: unknown            // optional narrowing
   readonly layoutKey?: unknown                   // semantic identity (§4.7)
   readonly radius?: boolean                      // default: true with a layoutId, else false
+  readonly promote?: boolean                     // will-change while moved (§6); default false
   readonly motion?: LayoutMotion
 }
 
@@ -1383,6 +1422,10 @@ usePresenceControl(options?: { maxExit?: number }): { isPresent, safeToRemove } 
   the enter has finished, so React never clears the values the enter is writing. Under
   `popLayout`, the exiting render measures the box relative to its containing block (§6) and the
   style lifts it there.
+- **Presence context.** `AnimatePresence` keeps one presence context value per child key while the
+  key's exit token, its presence, its enter flag, `mode` and `custom` hold. A render that changes
+  none of them for a child hands it the same value, so React re-renders no consumer of that child
+  and a memoized child is skipped (`presence_values.ts`).
 - The entry carries the `'use client'` directive in both its ESM and CJS builds (a release
   assertion).
 
@@ -1395,6 +1438,7 @@ usePresenceControl(options?: { maxExit?: number }): { isPresent, safeToRemove } 
 | Pure | `motion.ts` | The motion union, the kind-level merge, validation, defaults, timing evaluation, the settle cap, the reduced-motion clamp and grid search. |
 | Pure | `plan.ts` | Per flush: who animates, the keep test, handoff, crossfade pairs, every snap reason, status precedence. |
 | Pure | `solve.ts` | Per frame: tracks (timing and spring) → drawn boxes → poses, opacities, radii, the perceptual timeline, held origins. |
+| Pure | `settle.ts` | A spring plan's settle (§5.3): the latest exact settle over its states, asked of core in the order of their bounds (an envelope bound to rank, a tight bound per regime to skip), and the record of exact settles per shared spring. |
 | Shell | `dom.ts` | Raw participant geometry/computed-style reads (rects, layout sizes, offsets, held support), owned-style and attribute writes and byte-exact restore, flat-tree ancestry primitives. Scope interprets these values and retains read accounting. |
 | Shell | `scope.ts` | Public `createLayoutGroup` re-export (facade). |
 | Shell | `scope/layout_group.ts` | Scope composition, public `LayoutGroup`, runtime/dev adapters and benchmark/test anchors. |

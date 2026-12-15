@@ -679,6 +679,13 @@ export const POSE_PROPERTIES = ['translate', 'scale'] as const
 export const OPACITY_PROPERTIES = ['opacity'] as const
 /** Owned only under the scroll-anchoring fallback (§6, §11.4 S2). */
 export const ANCHOR_PROPERTY = 'overflow-anchor'
+/**
+ * Owned only under the `promote` option, and only when the element has no
+ * inline `will-change` of its own (§6): the compositor hint for exactly the
+ * properties layout writes every frame.
+ */
+export const PROMOTE_PROPERTY = 'will-change'
+export const PROMOTE_VALUE = 'translate, scale'
 export { RADIUS_PROPERTIES }
 
 /** Inline declarations as they were before layout owned them (or as the author last set them). */
@@ -759,8 +766,10 @@ export function replacedOwned(
     written: ReadonlyMap<string, string>
 ): boolean {
     for (const property of written.keys()) {
-        // anchor selection draws nothing: the box is drawn as written
-        if (property === ANCHOR_PROPERTY) continue
+        // anchor selection and the compositor hint draw nothing: the box
+        // is drawn as written
+        if (property === ANCHOR_PROPERTY || property === PROMOTE_PROPERTY)
+            continue
         if (element.style.getPropertyPriority(property) !== OWNED_PRIORITY)
             return true
     }

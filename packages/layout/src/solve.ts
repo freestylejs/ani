@@ -4,6 +4,7 @@
  */
 
 import { physics, type Spring } from '@freestylejs/ani-core'
+import { sharedSpring } from '@freestylejs/ani-core/adapter'
 import {
     type Box,
     carry,
@@ -21,6 +22,7 @@ import {
     still,
 } from './geometry'
 import type { Curve, LayoutMode, Motion } from './motion'
+import { SettleQueries } from './settle'
 
 /** Origin point x, origin point y, width, height. */
 export type Channels = readonly [number, number, number, number]
@@ -201,6 +203,57 @@ export interface Solved {
     readonly radius: readonly number[] | null
 }
 
+/** A record's values before it is first solved. */
+const IDENTITY_BOX: Box = { x: 0, y: 0, w: 0, h: 0 }
+const IDENTITY_POSE: Pose = { tx: 0, ty: 0, sx: 1, sy: 1 }
+
+type MutableBox = { -readonly [K in keyof Box]: Box[K] }
+type MutablePose = { -readonly [K in keyof Pose]: Pose[K] }
+type MutableAffine = { k: number; b: number }
+
+/**
+ * A solved record. `solve` rewrites the records it is handed in place, and
+ * the plain flat path writes a track's drawn box, the full map and the pose
+ * into storage the record owns, so a steady frame allocates no per-node
+ * object. Readers take a frame's values within that frame (or copy them):
+ * the next solve into the same record rewrites them.
+ */
+class SolvedRecord implements Solved {
+    public drawn: Box = IDENTITY_BOX
+    public pose: Pose = IDENTITY_POSE
+    public map: Map2 = IDENTITY_MAP
+    public opacity: number | null = null
+    public radius: readonly number[] | null = null
+    private ownedBox: MutableBox | null = null
+    private ownedMap: { x: MutableAffine; y: MutableAffine } | null = null
+    private ownedPose: MutablePose | null = null
+
+    /** The record's own drawn box. */
+    public box(): MutableBox {
+        return (this.ownedBox ??= { x: 0, y: 0, w: 0, h: 0 })
+    }
+
+    /** The record's own full map, set and returned. */
+    public setMap(kx: number, bx: number, ky: number, by: number): Map2 {
+        const m = (this.ownedMap ??= { x: { k: 1, b: 0 }, y: { k: 1, b: 0 } })
+        m.x.k = kx
+        m.x.b = bx
+        m.y.k = ky
+        m.y.b = by
+        return m
+    }
+
+    /** The record's own pose, set and returned. */
+    public setPose(tx: number, ty: number, sx: number, sy: number): Pose {
+        const p = (this.ownedPose ??= { tx: 0, ty: 0, sx: 1, sy: 1 })
+        p.tx = tx
+        p.ty = ty
+        p.sx = sx
+        p.sy = sy
+        return p
+    }
+}
+
 /** Velocity of a drawn box, px per second for x, y, w, h. */
 export type BoxVelocity = Box
 
@@ -215,59 +268,8 @@ export const SPRING_SETTLE_CAP = 10
 /** Reduced motion `{ maxDuration }`: the factors tried for a spring (§9.4). */
 const REDUCED_GRID = [1, 0.85, 0.7, 0.55, 0.4, 0.3, 0.2, 0.1] as const
 
-/**
- * Pure spring instances and settle times reused across tracks and flushes.
- * `physics.spring` is stateless and `settleTime` is a pure function of the
- * spring and its initial state, so two tracks with the same parameters and
- * the same displacement/velocity get the same answer; caching it changes no
- * motion. The maps are bounded so an app with endlessly varied motions cannot
- * grow them without limit.
- */
-const MAX_SPRINGS = 64
-const MAX_SETTLES = 4096
-const springs = new Map<string, Spring>()
-const settles = new WeakMap<
-    Spring,
-    { readonly byX: Map<number, Map<number, number>>; size: number }
->()
-
-function springOf(duration: number, bounce: number): Spring {
-    const key = `${duration}|${bounce}`
-    let spring = springs.get(key)
-    if (!spring) {
-        if (springs.size >= MAX_SPRINGS) springs.clear()
-        spring = physics.spring({ duration, bounce })
-        springs.set(key, spring)
-    }
-    return spring
-}
-
-function settleTimeOf(spring: Spring, x0: number, v0: number): number {
-    // a channel that starts and stays at its target settles at once
-    if (x0 === 0 && v0 === 0) return 0
-    let cache = settles.get(spring)
-    if (!cache) {
-        cache = { byX: new Map(), size: 0 }
-        settles.set(spring, cache)
-    }
-    let byV = cache.byX.get(x0)
-    if (!byV) {
-        byV = new Map()
-        cache.byX.set(x0, byV)
-    }
-    const known = byV.get(v0)
-    if (known !== undefined) return known
-    const value = spring.settleTime(x0, v0)
-    if (cache.size >= MAX_SETTLES) {
-        cache.byX.clear()
-        cache.size = 0
-        byV = new Map()
-        cache.byX.set(x0, byV)
-    }
-    byV.set(v0, value)
-    cache.size += 1
-    return value
-}
+/** The one settle question of a spring plan, refilled per plan (not re-entrant). */
+const QUERIES = new SettleQueries()
 
 /** Why no track could be planned: reduced motion found no fit, or a spring is too long. */
 export type TrackRefusal = 'reduced' | 'spring-timeout'
@@ -394,21 +396,30 @@ export function createTrack(
         ? [anchor.velocity.x, anchor.velocity.y]
         : [0, 0]
     const settleOf = (s: Spring, carry: boolean): number => {
-        let t = 0
+        QUERIES.clear()
         for (let i = 0; i < 4; i++) {
-            t = Math.max(t, settleTimeOf(s, x0[i]!, carry ? incoming[i]! : 0))
+            QUERIES.add(x0[i]!, carry ? incoming[i]! : 0)
         }
         // The oracle and §5.3 judge the settle on every visible edge, not
         // only on the origin point and the size: a composed edge can still be
         // 0.1 px off its target when both channels are inside their own
         // tolerances (a fractional transform origin).
-        edges.forEach((edge) => {
-            t = Math.max(t, settleTimeOf(s, edge.x0, carry ? edge.v0 : 0))
-        })
-        for (let i = 0; i < ax0.length; i++) {
-            t = Math.max(t, settleTimeOf(s, ax0[i]!, carry ? av0[i]! : 0))
+        for (let j = 0; j < 4; j++) {
+            const edge = edges[j]!
+            const v = carry ? edge.v0 : 0
+            // an edge of an unchanged size is its origin channel, already asked
+            const channel = j < 2 ? 0 : 1
+            if (
+                edge.x0 === x0[channel] &&
+                v === (carry ? incoming[channel]! : 0)
+            )
+                continue
+            QUERIES.add(edge.x0, v)
         }
-        return t
+        for (let i = 0; i < ax0.length; i++) {
+            QUERIES.add(ax0[i]!, carry ? av0[i]! : 0)
+        }
+        return QUERIES.latest(s)
     }
     const build = (
         duration: number,
@@ -440,7 +451,7 @@ export function createTrack(
     })
     const max = motion.maxDuration
     if (max === null) {
-        const s = springOf(motion.duration, motion.bounce)
+        const s = sharedSpring(motion.duration, motion.bounce)
         const settle = settleOf(s, true)
         if (!(settle <= SPRING_SETTLE_CAP)) {
             if (refusal) refusal.settle = settle
@@ -454,7 +465,7 @@ export function createTrack(
     for (const carry of [true, false]) {
         for (const f of REDUCED_GRID) {
             const duration = motion.duration * f
-            const s = springOf(duration, bounce)
+            const s = sharedSpring(duration, bounce)
             const settle = settleOf(s, carry)
             if (motion.delay * f + settle <= max) {
                 if (!(settle <= SPRING_SETTLE_CAP)) {
@@ -618,15 +629,19 @@ function isHolding(track: Track, elapsed: number): boolean {
 }
 
 function ownBox(track: Track, elapsed: number): Box {
+    return ownBoxInto(track, elapsed, { x: 0, y: 0, w: 0, h: 0 })
+}
+
+/** `ownBox`, written into `out` (the same values to the bit). */
+function ownBoxInto(track: Track, elapsed: number, out: MutableBox): Box {
     const t = localTime(track, elapsed)
     const w = channelAt(track, 2, t)
     const h = channelAt(track, 3, t)
-    return {
-        x: channelAt(track, 0, t) - track.fx * w,
-        y: channelAt(track, 1, t) - track.fy * h,
-        w,
-        h,
-    }
+    out.x = channelAt(track, 0, t) - track.fx * w
+    out.y = channelAt(track, 1, t) - track.fy * h
+    out.w = w
+    out.h = h
+    return out
 }
 
 function anchorOffset(rule: AnchorRule, track: Track, elapsed: number) {
@@ -1170,21 +1185,30 @@ export function fadeOpacity(fade: Fade): number {
     return fade.from * (1 - outgoing)
 }
 
-/** Poses, opacities and radii of every node (parents first). */
+/**
+ * Poses, opacities and radii of every node (parents first). Given `into`
+ * (the previous frame's records, by node), it rewrites those records in
+ * place, writes them back into `into` and returns it; otherwise it returns
+ * new records.
+ */
 export function solve(
     nodes: readonly SolveNode[],
-    into?: readonly (Solved | null)[]
+    into?: (Solved | null)[]
 ): Solved[] {
-    type MutableSolved = {
-        -readonly [K in keyof Solved]: Solved[K]
+    const n = nodes.length
+    const out = (into ?? new Array(n)) as SolvedRecord[]
+    for (let i = 0; i < n; i++) {
+        const was = out[i]
+        if (!(was instanceof SolvedRecord)) out[i] = new SolvedRecord()
     }
-    const target = (i: number): MutableSolved =>
-        (into?.[i] ?? {}) as MutableSolved
+    if (out.length !== n) out.length = n
     // the common flat move: no presence layers, followers, holds, rides,
     // anchors, fades or radii. Every drawn box is its own track's box (or A)
     // and, with no layers, a node's parent map is its parent's full map.
-    const simple = nodes.every(
-        (node) =>
+    let simple = true
+    for (let i = 0; i < n && simple; i++) {
+        const node = nodes[i]!
+        simple =
             (node.layers === null || node.layers === undefined) &&
             node.follow < 0 &&
             (node.posed === undefined || node.posed === null) &&
@@ -1193,35 +1217,71 @@ export function solve(
             node.fade === null &&
             (node.radius === null || node.radius === undefined) &&
             (node.radiusBlend === null || node.radiusBlend === undefined)
-    )
+    }
     if (simple) {
         // H18-G: a held frame is usually one node with an override and no
         // layers/rides: draw its exact box without the general epoch algebra.
-        const drawn = nodes.map((node) =>
-            node.override
+        // The maps are inlined with the operations of `cssOf`, `onto`,
+        // `invert`, `mapBox` and `poseFor` in their order, so every value is
+        // bit-identical to theirs; a track's drawn box, the full map and the
+        // pose are written into the record's own storage.
+        for (let i = 0; i < n; i++) {
+            const node = nodes[i]!
+            const o = out[i]!
+            const box = node.override
                 ? node.override.box
                 : node.track
-                  ? ownBox(node.track, node.elapsed)
+                  ? ownBoxInto(node.track, node.elapsed, o.box())
                   : node.a
-        )
-        const fulls = nodes.map((node, i) => onto(cssOf(node), drawn[i]!))
-        return nodes.map((node, i) => {
-            const box = drawn[i]!
-            const parent = node.parent >= 0 ? fulls[node.parent]! : IDENTITY_MAP
-            const local = mapBox(invert(parent), box)
-            const out = target(i)
-            out.drawn = box
-            out.pose = poseFor(local, node.box, node.ox, node.oy)
-            out.map = fulls[i]!
-            out.opacity = null
-            out.radius = null
-            return out
-        })
+            // the CSS box Q⁻¹(box) and the map carrying it onto `box`
+            const q = node.inner
+            const qkx = 1 / q.x.k
+            const qky = 1 / q.y.k
+            const cssX = qkx * node.box.x + -q.x.b / q.x.k
+            const cssY = qky * node.box.y + -q.y.b / q.y.k
+            const cssW = qkx * node.box.w
+            const cssH = qky * node.box.h
+            const kx = cssW > 0 ? box.w / cssW : 1
+            const ky = cssH > 0 ? box.h / cssH : 1
+            o.drawn = box
+            o.map = o.setMap(kx, box.x - kx * cssX, ky, box.y - ky * cssY)
+        }
+        for (let i = 0; i < n; i++) {
+            const node = nodes[i]!
+            const o = out[i]!
+            const box = o.drawn
+            // the drawn box in its parent's frame: parent⁻¹(box); a root's
+            // parent is the identity, whose inverse adds −0 and scales by 1
+            let lx = box.x
+            let ly = box.y
+            let lw = box.w
+            let lh = box.h
+            if (node.parent >= 0) {
+                const pm = out[node.parent]!.map
+                const pkx = 1 / pm.x.k
+                const pky = 1 / pm.y.k
+                lx = pkx * box.x + -pm.x.b / pm.x.k
+                ly = pky * box.y + -pm.y.b / pm.y.k
+                lw = pkx * box.w
+                lh = pky * box.h
+            }
+            const sx = lw / node.box.w
+            const sy = lh / node.box.h
+            o.pose = o.setPose(
+                lx - node.ox - sx * (node.box.x - node.ox),
+                ly - node.oy - sy * (node.box.y - node.oy),
+                sx,
+                sy
+            )
+            o.opacity = null
+            o.radius = null
+        }
+        return out
     }
     const drawn = drawnBoxes(nodes)
     const fulls = nodes.map((node, i) => onto(cssOf(node), drawn[i]!))
     const parentMap = epochs(nodes, (i) => fulls[i]!, PLAIN).parent
-    return nodes.map((node, i) => {
+    nodes.forEach((node, i) => {
         const box = drawn[i]!
         const local = mapBox(invert(parentMap(i)), box)
         const pose = poseFor(local, node.box, node.ox, node.oy)
@@ -1243,12 +1303,12 @@ export function solve(
             const ky = node.a.h / box.h
             radius = onScreenRadius.map((r, j) => r * (j % 2 === 0 ? kx : ky))
         }
-        const out = target(i)
-        out.drawn = box
-        out.pose = pose
-        out.map = fulls[i]!
-        out.opacity = opacity
-        out.radius = radius
-        return out
+        const o = out[i]!
+        o.drawn = box
+        o.pose = pose
+        o.map = fulls[i]!
+        o.opacity = opacity
+        o.radius = radius
     })
+    return out
 }

@@ -193,18 +193,27 @@ export class FrameList {
         return this.#epochs.layers
     }
 
-    solveNodes(at: readonly FrameNode[]): SolveNode[] {
-        const simple = at.every(
-            (node) =>
-                node.p.hold === null &&
-                node.p.ride === null &&
-                !(node.p.drive?.kind === 'follow' && node.p.drive.lead)
-        )
+    /**
+     * Each frame node's solve input. Its records are the nodes' own and are
+     * rewritten in place; given `into`, the array is too (written by index),
+     * so a steady frame allocates neither.
+     */
+    solveNodes(at: readonly FrameNode[], into?: SolveNode[]): SolveNode[] {
+        let simple = true
+        for (let i = 0; i < at.length && simple; i++) {
+            const p = at[i]!.p
+            simple =
+                p.hold === null &&
+                p.ride === null &&
+                !(p.drive?.kind === 'follow' && p.drive.lead)
+        }
         const index = simple ? null : new Map<Participant, number>()
         if (index) at.forEach((node, i) => index.set(node.p, i))
         const layers = this.#layersOf(at)
-        const out: SolveNode[] = []
-        at.forEach((node, i) => {
+        const out: SolveNode[] = into ?? new Array(at.length)
+        if (out.length !== at.length) out.length = at.length
+        for (let i = 0; i < at.length; i++) {
+            const node = at[i]!
             const d = node.p.drive
             const g = node.geometry
             const live = d !== null && d.kind !== 'held'
@@ -257,8 +266,8 @@ export class FrameList {
             s.layers = layers[i] ?? null
             s.override = held ? heldOverride(hold, node.p) : (d?.frozen ?? null)
             s.ride = isLiveHold(ride) ? (index?.get(ride.owner) ?? -1) : -1
-            out.push(s)
-        })
+            out[i] = s
+        }
         return out
     }
 
@@ -434,26 +443,41 @@ export class FrameList {
     /**
      * Drops the frame nodes nothing draws any more. The frame is every driven
      * node and its participant ancestors (the flush builds it so): a node
-     * stays while it has a drive or a frame descendant that has one, and every
-     * survivor's parent index is re-linked to its parent's new position. A
-     * plain filter would shift the indices under a drive-less ancestor and
-     * leave a node naming another node, or itself, as its parent.
+     * stays while it has a drive, a frame descendant that has one, or a
+     * driven follower drawn at it (§5.8: a follower reads its lead's frame
+     * node, settled or not). Every survivor's parent index is re-linked to
+     * its parent's new position. A plain filter would shift the indices
+     * under a drive-less ancestor and leave a node naming another node, or
+     * itself, as its parent.
      */
     prune(): void {
-        const keep = this.#frame.map((node) => node.p.drive !== null)
-        for (let i = 0; i < this.#frame.length; i++) {
-            if (this.#frame[i]!.p.drive === null) continue
+        const frame = this.#frame
+        const keep = frame.map((node) => node.p.drive !== null)
+        let leads: Set<Participant> | null = null
+        for (const node of frame) {
+            const d = node.p.drive
+            if (d?.kind === 'follow' && d.lead)
+                (leads ??= new Set()).add(d.lead)
+        }
+        if (leads !== null) {
+            for (let i = 0; i < frame.length; i++)
+                if (leads.has(frame[i]!.p)) keep[i] = true
+        }
+        // parents precede their children, so a kept node's chain is marked
+        // before any ancestor on it is visited
+        for (let i = 0; i < frame.length; i++) {
+            if (!keep[i]) continue
             for (
-                let k = this.#frame[i]!.parent;
+                let k = frame[i]!.parent;
                 k >= 0 && !keep[k];
-                k = this.#frame[k]!.parent
+                k = frame[k]!.parent
             )
                 keep[k] = true
         }
         if (keep.every(Boolean)) return
         const position: number[] = []
         const next: FrameNode[] = []
-        this.#frame.forEach((node, i) => {
+        frame.forEach((node, i) => {
             position[i] = keep[i] ? next.length : -1
             if (keep[i]) next.push(node)
         })

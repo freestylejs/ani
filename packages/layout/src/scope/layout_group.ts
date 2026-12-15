@@ -27,6 +27,7 @@ import type {
 import { NO_WRITES } from './constants'
 import { DriveStarter } from './drive/drive_starter'
 import { DriveHandles } from './drive/handle'
+import { Promotion } from './drive/promotion'
 import { DriveRelease } from './drive/release'
 import { ResidualPlanner } from './drive/residual'
 import { DriveTake } from './drive/take'
@@ -77,7 +78,8 @@ export function createLayoutGroup(
         { put, putAttribute, adoptAuthored, saveInert },
         { at: layoutFault }
     )
-    const driveStarter = new DriveStarter(config, writes)
+    const promotion = new Promotion(config, writes)
+    const driveStarter = new DriveStarter(config, writes, promotion)
     const leadHistory = new LeadHistory()
     const readStats = new ReadStats()
     const stats = readStats.counts
@@ -150,6 +152,7 @@ export function createLayoutGroup(
         settling,
         fades,
         writes,
+        promotion,
         diagnostics,
         stats,
         clock: config.clock,

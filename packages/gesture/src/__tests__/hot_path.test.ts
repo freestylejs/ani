@@ -273,4 +273,12 @@ describe('a pointermove allocates nothing of its own, whatever the history (G-11
         for (const perMove of bytes) expect(perMove).toBeLessThanOrEqual(400)
         sameAtEveryLength(bytes)
     })
+
+    it('Pinch with an onChange: its event built once, the same bytes after 1, 100 and 10,000 events', async () => {
+        const bytes = await measure(() => pinchPress(true))
+        // one frozen event with its point, translation, travel and velocity:
+        // 476 bytes on Node 24. Built from a copied base event, it was 644
+        for (const perMove of bytes) expect(perMove).toBeLessThanOrEqual(540)
+        sameAtEveryLength(bytes)
+    })
 })
