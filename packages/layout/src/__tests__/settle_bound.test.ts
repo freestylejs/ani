@@ -17,9 +17,12 @@ function lcg(seed: number) {
     }
 }
 
+// the ends of each regime included: bounce at 0 to within the smallest
+// doubles (a phase the closed form cannot carry) and at −1 to within 1e−8
+// (modes 1e16 apart in scale)
 const BOUNCES = [
-    -0.95, -0.6, -0.3, -1e-3, -1e-9, -1e-15, 0, 1e-15, 1e-9, 1e-3, 0.2, 0.5,
-    0.9,
+    -0.99999999, -0.999999, -0.95, -0.6, -0.3, -1e-3, -1e-9, -1e-15, 0, 5e-324,
+    1e-300, 1e-200, 1e-60, 1e-30, 1e-20, 1e-15, 1e-9, 1e-3, 0.2, 0.5, 0.9,
 ]
 
 describe('settle bound', () => {

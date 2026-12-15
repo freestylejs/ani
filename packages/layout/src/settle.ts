@@ -15,12 +15,12 @@
  * to asking every state.
  */
 import type { Spring } from '@freestylejs/ani-core'
+import {
+    MAX_SETTLE,
+    SETTLE_POSITION,
+    SETTLE_SPEED,
+} from '@freestylejs/ani-core/adapter'
 
-/** The default settle tolerances of `Spring.settleTime` (core C-3.2): px and px/s. */
-const SETTLE_POSITION = 0.1
-const SETTLE_SPEED = 1
-/** Core's settle cap (C-3.2): a settle time past it is `Infinity`. */
-const MAX_SETTLE = 1e4
 /**
  * A bound is the last exit of the closed-form response from its tolerance
  * shrunk by 2⁻²⁰. Core's exact settle time is a one-ulp bracket on its
@@ -43,12 +43,24 @@ const LEVEL = 1e-9
 const NEWTON_STEPS = 8
 /** A step this small, relative to the time, ends the search. */
 const CLOSE = 1e-13
-/** Below this `2γ/α` an overdamped response is bounded in the basis (its modes cancel). */
+/**
+ * Below this `β/α` (underdamped) or `2γ/α` (overdamped) a response is bounded
+ * in the basis: its phase or its modes cancel, and the closed form's own
+ * arithmetic loses more than the shrink covers.
+ */
 const NEAR_CRITICAL = 1e-4
+/**
+ * Above this ratio of the fast decay rate to the slow one an overdamped
+ * spring (bounce at −1 to within about 1e−5) is not bounded: its modes stand
+ * too far apart in scale for the bound's arithmetic, and every one of its
+ * settle times is asked exactly.
+ */
+const STIFF = 1e10
 
 /**
  * Rigorous upper bounds of a spring's exact settle time (core C-3.2), one
- * damping regime each, chosen by the sign of `bounce` as core chooses it. A
+ * damping regime each, chosen by the sign of `ζ² − 1` computed as core
+ * computes it, so a spring's bounds and its exact settle read one regime. A
  * bound is the later of the bounds of the displacement's exit from the
  * position tolerance and of the velocity's from the speed tolerance. Each
  * response `f = a·u + c·w` (value `a`, slope `a′`, `c = a′ + α·a`, the basis
@@ -74,11 +86,27 @@ export abstract class SettleBounds {
     /** The bounds of `spring`'s damping regime. */
     public static of(spring: Spring): SettleBounds {
         const b = spring.bounce
-        return b > 0
-            ? new UnderdampedBounds(spring)
-            : b === 0
-              ? new CriticalBounds(spring)
-              : new OverdampedBounds(spring)
+        const omega2 = spring.omega * spring.omega
+        const alpha = spring.zeta * spring.omega
+        // ζ² − 1 times ω², factored as core factors it (C-3.1)
+        const g2 =
+            b >= 0
+                ? -omega2 * b * (2 - b)
+                : (-omega2 * b * (2 + b)) / ((1 + b) * (1 + b))
+        if (g2 < 0) {
+            const beta = Math.sqrt(-g2)
+            return beta < NEAR_CRITICAL * alpha
+                ? new BasisBounds(spring, alpha)
+                : new UnderdampedBounds(spring, beta)
+        }
+        if (g2 === 0) return new CriticalBounds(spring)
+        const gamma = Math.sqrt(g2)
+        const slow = omega2 / (alpha + gamma)
+        if (2 * gamma < NEAR_CRITICAL * alpha)
+            return new BasisBounds(spring, slow)
+        return alpha + gamma > STIFF * slow
+            ? new UnboundedSettle(spring)
+            : new OverdampedBounds(spring, gamma, slow)
     }
 
     /**
@@ -154,10 +182,9 @@ class UnderdampedBounds extends SettleBounds {
     private phi = 0
     private logR = 0
 
-    public constructor(spring: Spring) {
+    public constructor(spring: Spring, beta: number) {
         super(spring)
-        const b = spring.bounce
-        this.beta = Math.sqrt(this.omega2 * b * (2 - b))
+        this.beta = beta
         this.delta = Math.atan2(this.alpha, this.beta)
         this.logPeakRatio = Math.log(this.beta) - 0.5 * Math.log(this.omega2)
     }
@@ -280,8 +307,77 @@ class CriticalBounds extends SettleBounds {
     }
 }
 
-/** The pieces of an overdamped response that `level` and `slope` read. */
-const BASIS = 0
+/**
+ * Near critical damping, from either side: `f = a·u + c·w` in core's basis,
+ * `u = e^(−αt)·cos βt`, `w = e^(−αt)·sin(βt)/β` (underdamped) or
+ * `u = e^(−αt)·cosh γt`, `w = e^(−αt)·sinh(γt)/γ` (overdamped). With `r` the
+ * slower decay (`α`, or `λ1 = α − γ`), `|u| ≤ e^(−rt)` and `|w| ≤ t·e^(−rt)`,
+ * so `|f| ≤ (|a| + |c|·t)·e^(−rt)`, `ln` of it concave: it rises to its top
+ * `1/r − |a|/|c|`, then decreases. No phase and no cancelling modes, so it
+ * holds where `β` or `γ` is too small for the closed form's arithmetic.
+ */
+class BasisBounds extends SettleBounds {
+    /** The decay rate of the bound. */
+    private readonly rate: number
+    /** The response being bounded: `|a|`, `|c|`. */
+    private m1 = 0
+    private m2 = 0
+
+    public constructor(spring: Spring, rate: number) {
+        super(spring)
+        this.rate = rate
+    }
+
+    protected override exit(a: number, da: number, eps: number): number {
+        if (a === 0 && da === 0) return 0
+        const rate = this.rate
+        const ax = Math.abs(a)
+        const cx = Math.abs(da + this.alpha * a)
+        this.logEps = Math.log(eps)
+        if (cx === 0) return ax > eps ? (Math.log(ax) - this.logEps) / rate : 0
+        this.m1 = ax
+        this.m2 = cx
+        const top = 1 / rate - ax / cx
+        const from = top > 0 ? top : 0
+        if (this.level(from) <= -LEVEL) return 0
+        return this.crossing(from + 1 / rate, Number.POSITIVE_INFINITY)
+    }
+
+    protected override level(t: number): number {
+        return Math.log(this.m1 + this.m2 * t) - this.rate * t - this.logEps
+    }
+
+    protected override slope(t: number): number {
+        return this.m2 / (this.m1 + this.m2 * t) - this.rate
+    }
+}
+
+/**
+ * An overdamped spring too stiff to bound (`STIFF`): every state's bound is
+ * `Infinity`, so its exact settle is always asked. Such a settle lasts
+ * microseconds; it costs a query, never a wrong plan.
+ */
+class UnboundedSettle extends SettleBounds {
+    public constructor(spring: Spring) {
+        super(spring)
+    }
+
+    protected override exit(): number {
+        return Number.POSITIVE_INFINITY
+    }
+
+    /** Never read: no piece is bounded. */
+    protected override level(): number {
+        return 0
+    }
+
+    /** Never read: no piece is bounded. */
+    protected override slope(): number {
+        return -1
+    }
+}
+
+/** The pieces of a two-signed overdamped response that `level` and `slope` read. */
 const HEAD = 1
 const TAIL = 2
 
@@ -292,36 +388,31 @@ const TAIL = 2
  * above, a tangent from below. With two, `|f|` decreases to the zero
  * `e^(Δt) = |B|/|A|` (the head), rises to the peak `ln(λ2/λ1)/Δ` later and
  * decreases (the tail), `ln|f|` concave on either side of the zero. Near
- * critical damping the modes cancel, and the basis bound
- * `|f| ≤ (|a| + |c|·t)·e^(−λ1·t)` is used, `ln` of it concave.
+ * critical damping (`BasisBounds`) and past `STIFF` (`UnboundedSettle`) it is
+ * not used.
  */
 class OverdampedBounds extends SettleBounds {
     private readonly gamma: number
     private readonly fast: number
     private readonly slow: number
-    private readonly nearCritical: boolean
-    /** The piece being bounded, and its magnitudes: `|a|`, `|c|` (BASIS) or `|A|`, `|B|`. */
-    private piece = BASIS
+    /** The piece being bounded, and its magnitudes `|A|`, `|B|`. */
+    private piece = HEAD
     private m1 = 0
     private m2 = 0
 
-    public constructor(spring: Spring) {
+    public constructor(spring: Spring, gamma: number, slow: number) {
         super(spring)
-        const b = spring.bounce
-        const g2 = (-this.omega2 * b * (2 + b)) / ((1 + b) * (1 + b))
-        this.gamma = Math.sqrt(g2)
-        this.fast = this.alpha + this.gamma
-        this.slow = this.omega2 / (this.alpha + this.gamma)
-        this.nearCritical = 2 * this.gamma < NEAR_CRITICAL * this.alpha
+        this.gamma = gamma
+        this.fast = this.alpha + gamma
+        this.slow = slow
     }
 
+    // the slow amplitudes in the forms that keep their bits (λ1·λ2 = ω²)
     protected override position(x0: number, v0: number, eps: number): number {
-        if (this.nearCritical) return this.exit(x0, v0, eps)
         return this.modes(x0, (this.fast * x0 + v0) / (2 * this.gamma), eps)
     }
 
     protected override speed(x0: number, v0: number, eps: number): number {
-        if (this.nearCritical) return super.speed(x0, v0, eps)
         return this.modes(
             v0,
             (-this.slow * (this.fast * x0 + v0)) / (2 * this.gamma),
@@ -329,22 +420,9 @@ class OverdampedBounds extends SettleBounds {
         )
     }
 
-    /** The basis bound. */
+    /** The response of value `a` and slope `da`: slow amplitude `(λ2·a + da)/Δ`. */
     protected override exit(a: number, da: number, eps: number): number {
-        if (a === 0 && da === 0) return 0
-        const slow = this.slow
-        const ax = Math.abs(a)
-        const cx = Math.abs(da + this.alpha * a)
-        this.logEps = Math.log(eps)
-        if (cx === 0) return ax > eps ? (Math.log(ax) - this.logEps) / slow : 0
-        this.piece = BASIS
-        this.m1 = ax
-        this.m2 = cx
-        // h rises to its top, then decreases
-        const top = 1 / slow - ax / cx
-        const from = top > 0 ? top : 0
-        if (this.level(from) <= -LEVEL) return 0
-        return this.crossing(from + 1 / slow, Number.POSITIVE_INFINITY)
+        return this.modes(a, (this.fast * a + da) / (2 * this.gamma), eps)
     }
 
     /** The bound of the response of value `a` and slow amplitude `A`. */
@@ -383,8 +461,6 @@ class OverdampedBounds extends SettleBounds {
     protected override level(t: number): number {
         const m1 = this.m1
         const m2 = this.m2
-        if (this.piece === BASIS)
-            return Math.log(m1 + m2 * t) - this.slow * t - this.logEps
         if (this.piece === HEAD) {
             // ln|B| − λ2·t + ln(1 − p), p = (|A|/|B|)·e^(Δt)
             const p = (m1 / m2) * Math.exp(2 * this.gamma * t)
@@ -399,7 +475,6 @@ class OverdampedBounds extends SettleBounds {
         const m1 = this.m1
         const m2 = this.m2
         const delta = 2 * this.gamma
-        if (this.piece === BASIS) return m2 / (m1 + m2 * t) - this.slow
         if (this.piece === HEAD) {
             const p = (m1 / m2) * Math.exp(delta * t)
             return -this.fast - (delta * p) / (1 - p)
@@ -460,8 +535,8 @@ class OverdampedBounds extends SettleBounds {
  * The bound is where both envelopes are at half their tolerance (0.1 px and
  * 1 px/s): from there on the evaluated readings, a few ulps off the exact
  * ones, stay inside, so the exact last exit (C-3.2) is before it. The regime
- * follows the sign of `bounce`, as core chooses it; a non-finite or
- * near-critical bound is `Infinity`, which skips nothing.
+ * follows the sign of `bounce`; a bound that is not finite, or past core's
+ * cap, is `Infinity`, which skips nothing.
  */
 export function envelopeBound(s: Spring, x0: number, v0: number): number {
     if (x0 === 0 && v0 === 0) return 0
@@ -499,8 +574,9 @@ export function envelopeBound(s: Spring, x0: number, v0: number): number {
             Math.log(mx / (SETTLE_POSITION / 2)),
             Math.log(mv / (SETTLE_SPEED / 2))
         ) / rate
-    // NaN (an infinite amplitude over an infinite rate) skips nothing either
-    return t >= 0 ? t : t < 0 ? 0 : Number.POSITIVE_INFINITY
+    // past core's cap the exact settle is `Infinity`; NaN (an infinite
+    // amplitude over an infinite rate) skips nothing either
+    return t < 0 ? 0 : t < MAX_SETTLE ? t : Number.POSITIVE_INFINITY
 }
 
 /**

@@ -689,7 +689,11 @@ displacement:
   tolerances) and asked of core highest first; each later one is first bounded tightly (the last
   exit of the closed-form response from its tolerance shrunk by 2⁻²⁰, found per regime between the
   response's zeros and extremes) and asked only while that bound is above the running latest.
-  A bound is never below the exact settle, so a skipped query cannot change the latest, and the
+  The bounds read the regime core reads (the sign of `ζ² − 1`, factored as core factors it) and
+  core's tolerances and cap (`@freestylejs/ani-core/adapter`). Within 10⁻⁴ of critical damping,
+  from either side, the response is bounded in core's basis (`(|a| + |c|·t)·e^(−rt)`, no phase),
+  and an overdamped spring whose modes decay more than 10¹⁰ apart is not bounded: its states are
+  always asked. A bound is never below the exact settle, so a skipped query cannot change the latest, and the
   result is bit-identical to asking every query. A plan of a box that moves and resizes asks
   about one exact settle. At `T_s` the channels are set to A exactly (a final step under 0.1 px). Example: 300 px,
   `D = 0.55`, bounce 0, `v₀ = 0` settles at **0.918 s (1.67 D)**; the documentation example is an

@@ -3,9 +3,12 @@ function createStyleSheet(animeStyleValue: StylesheetValueTarget, resolver?: Res
 function createTimelineController<G extends Groupable>(getTimeline: () => RafTimeline<G>, hooks?: TimelineControllerHooks<G> | undefined): RafTimeline<G>
 function devKey(owner: object, aspect: string): object
 function devWarn(code: AniDevWarningCode, message: string, key: object): void
+const MAX_SETTLE: 10000
 function normalizeRepeatCount(repeat?: number | undefined): number
 function noteOwnedWrite(target: object, property: string): void
 function ownedWritesOf(target: object): ReadonlyMap<string, number> | undefined
+const SETTLE_POSITION: 0.1
+const SETTLE_SPEED: 1
 function sharedSpring(duration: number, bounce?: number | undefined): Spring
 interface TimelineControllerHooks<G extends Groupable> { onPlay?: (config: RafTimelineConfig<G>) => void; onReset?: () => void; }
 function toIterationCount(repeat?: number | undefined): number

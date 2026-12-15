@@ -24,6 +24,10 @@
 
 /** Settle times beyond this many seconds are `Infinity` (C-3.2). */
 export const MAX_SETTLE = 1e4
+/** The default position tolerance of a settle query (C-3.2), px. */
+export const SETTLE_POSITION = 0.1
+/** The default speed tolerance of a settle query (C-3.2), px/s. */
+export const SETTLE_SPEED = 1
 
 /**
  * The inputs of one settle query, written by its caller right before

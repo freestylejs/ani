@@ -13,6 +13,8 @@ import {
     QUERY_SPEED,
     QUERY_V0,
     QUERY_X0,
+    SETTLE_POSITION,
+    SETTLE_SPEED,
     UnderdampedRegime,
 } from './regime'
 
@@ -122,8 +124,8 @@ function isTolerance(value: unknown): boolean {
 function invalidTolerance(tolerance: SettleTolerance): Error {
     return invalid(
         __ANI_DEV__ ? 'settle tolerances must be finite numbers > 0.' : '',
-        tolerance.position ?? 0.1,
-        tolerance.speed ?? 1
+        tolerance.position ?? SETTLE_POSITION,
+        tolerance.speed ?? SETTLE_SPEED
     )
 }
 
@@ -188,8 +190,8 @@ class PhysicalSpring implements Spring {
         // default merged into a read would make the compiler box both
         QUERY[QUERY_X0] = x0
         QUERY[QUERY_V0] = v0
-        QUERY[QUERY_POSITION] = 0.1
-        QUERY[QUERY_SPEED] = 1
+        QUERY[QUERY_POSITION] = SETTLE_POSITION
+        QUERY[QUERY_SPEED] = SETTLE_SPEED
         if (tolerance !== undefined) {
             const position = tolerance.position
             if (position !== undefined && position !== null) {

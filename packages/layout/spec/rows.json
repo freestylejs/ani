@@ -1062,6 +1062,10 @@
             {
                 "vitest": "packages/layout/src/__tests__/scope/frame_allocation.test.ts",
                 "name": "a steady frame of moving nodes allocates no per-node record beyond its declaration text"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/frame_stepper.test.ts",
+                "name": "keeps its own solved records when a settle callback re-enters the step"
             }
         ],
         "fit": "direct"

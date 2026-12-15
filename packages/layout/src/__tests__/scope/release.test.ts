@@ -657,7 +657,7 @@ describe('DriveRelease (§5.10)', () => {
             expect(f.events).toEqual([
                 'rect',
                 'capture',
-                ...(!continuing ? ['support', 'adopt'] : []),
+                ...(continuing ? [] : ['support', 'adopt']),
                 'reduced',
                 'motion',
                 'start',
@@ -893,7 +893,7 @@ describe('DriveRelease (§5.10)', () => {
             {
                 element: f.p.element,
                 reason: reduced ? 'reduced' : 'unsupported',
-                ...(!reduced ? { springSettleMs: expect.any(Number) } : {}),
+                ...(reduced ? {} : { springSettleMs: expect.any(Number) }),
             }
         )
         if (reduced) {
