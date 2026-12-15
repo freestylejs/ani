@@ -46,6 +46,16 @@ Imports point downward only. `Channel` depends on physics, and `FrameEngine` and
 clock and `Channel`. `waapiFollow` depends on `Channel`, the style writer and the Web Animations API; it reads
 only the reduced-motion preference of a clock and never subscribes to one.
 
+### 1.4 Module scope (C-1.4)
+Importing a module runs nothing a bundler must keep. A module-level binding is a literal, numeric arithmetic, or a
+construction or call annotated `/*@__PURE__*/` (a typed scratch array, the shared registry and clock, a frozen
+default, a table built by a function); there is no module-level loop, static class initializer or property read. So
+a consumer bundles only what it reaches: `useAni` from a binding carries the controller, not the clock, the spring
+regimes or the style tables. The annotations change no runtime value. Gate: `bench/size/size.test.ts` bundles a bare
+import of every production entry of core, gesture and the framework bindings with every module taken as having side
+effects, and fails on anything beyond numeric constants; the size entries `adapter-*` and `gesture-kinematics` hold
+the resulting bundles.
+
 ## 2. Time
 
 ### 2.1 Domains and first updates (C-2.1)
