@@ -2,7 +2,23 @@
  * Track B orchestrator (macOS): runs the measurement scenes in the Tauri host
  * (system WKWebView) and captures what macOS composites for its window.
  *
- *   node tests/native/run.ts [--runs N] [--scene name ...] [--out DIR]
+ *   node tests/native/run.ts [--runs N] [--session name | --scene name ...]
+ *        [--base <revision|dir>] [--warm N] [--out DIR] [--profile p]
+ *   node tests/native/run.ts --device "<model, iOS, refresh, Low Power Mode>"
+ *        [the same options]
+ *
+ * `--session default|diagnostic|optimization` picks a session's scenes
+ * (`scene_shapes.ts`; default: `default`). `--base` also builds the scenes
+ * against another revision (the merge base, checked out beside the head by
+ * `tests/browser/base_tree.ts`) and runs every job once per side,
+ * interleaved. A `cold` scene runs in rounds: a freshly loaded page runs its
+ * cold job, then `--warm` (default 2) warm jobs. `--profile promotion|low-end`
+ * checks the head's figures against that device's targets (`analyze.ts`).
+ *
+ * `--device` runs no macOS tool at all: it serves the page on the LAN for an
+ * iPhone's Safari to open, and keeps the page's own figures (the frame probe,
+ * the command's instants, parse times); nothing is captured, so no cadence
+ * verdict is issued.
  *
  * Needs Screen Recording permission. The host and the probe never pop up:
  * their windows are click-through, never focused, at normal level and ordered
@@ -46,30 +62,38 @@ import {
     type WriteStream,
     writeFileSync,
 } from 'node:fs'
-import {
-    createServer,
-    type IncomingMessage,
-    type ServerResponse,
-} from 'node:http'
-import { loadavg } from 'node:os'
+import { loadavg, networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { bundleForBrowser } from '../browser/bundle.ts'
+import { SCENARIOS as SIZE_SCENARIOS } from '../../bench/size/measure.ts'
+import { BaseTree, type SourceTree } from '../browser/base_tree.ts'
+import { bundleForBrowser, bundleSourceForBrowser } from '../browser/bundle.ts'
 import {
     type BlockEvidence,
     blockVerdict,
     type Cadence,
     calibrationFor,
     catchVerdict,
+    DEVICE_TARGETS,
     describe,
     FrameLog,
+    type GateFigures,
+    type GateRun,
+    gateFigures,
+    type IntervalStats,
+    intervalStats,
     median,
+    type PageFrameStats,
+    type ParseTimes,
+    pageFrameStats,
     type Signal,
     type Step,
     sceneVerdict,
     stepAt,
+    type TargetProfile,
+    targetChecks,
 } from './analyze.ts'
 import {
     type Frame,
@@ -79,8 +103,16 @@ import {
     parseCheck,
     WindowGuard,
 } from './guard.ts'
-import { DEFAULT_SCENES, shapeProblems } from './scene_shapes.ts'
+import { PageServer } from './page_server.ts'
+import {
+    PARSE_BUNDLES,
+    SCENE_SHAPES,
+    SESSIONS,
+    type SessionName,
+    shapeProblems,
+} from './scene_shapes.ts'
 import type { SceneReport } from './scenes.ts'
+import { type Job, jobId, jobTag, planJobs, type Side } from './schedule.ts'
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
 const REPO = fileURLToPath(new URL('../../', import.meta.url))
@@ -102,8 +134,6 @@ const STALL_MS = 30_000
 const HOST_GAP_MS = 500
 /** The longest gap allowed between two of the watcher's 100 ms guard checks, ms. */
 const GUARD_GAP_MS = 500
-
-const SCENES = DEFAULT_SCENES
 
 const execFileAsync = promisify(execFile)
 /**
@@ -128,25 +158,42 @@ interface Options {
     scenes: string[]
     out: string
     drill?: 'host' | 'calibration' | undefined
+    /** A revision or directory whose sources run as the `base` side. */
+    base?: string | undefined
+    /** Warm jobs after each cold job of a `cold` scene. */
+    warm: number
+    /** `--device`: the iPhone's identity, as the person running it states it. */
+    device?: string | undefined
+    profile?: TargetProfile | undefined
 }
 
+const RUNS_ROOT = '.trace/ani-native-execution'
+
 function parse(argv: readonly string[]): Options {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
     const options: Options = {
         runs: 3,
         scenes: [],
-        out: join(
-            REPO,
-            '.trace/ani-native-execution/track_b/runs',
-            new Date().toISOString().replace(/[:.]/g, '-')
-        ),
+        out: '',
+        warm: 2,
     }
+    let session: SessionName | undefined
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]
         const value = argv[i + 1]
         if (arg === '--runs' && value) options.runs = Number(argv[++i])
         else if (arg === '--scene' && value) options.scenes.push(argv[++i]!)
         else if (arg === '--out' && value) options.out = argv[++i]!
-        else if (
+        else if (arg === '--session' && value && value in SESSIONS) {
+            session = value as SessionName
+            i++
+        } else if (arg === '--base' && value) options.base = argv[++i]!
+        else if (arg === '--warm' && value) options.warm = Number(argv[++i])
+        else if (arg === '--device' && value) options.device = argv[++i]!
+        else if (arg === '--profile' && value && value in DEVICE_TARGETS) {
+            options.profile = value as TargetProfile
+            i++
+        } else if (
             arg === '--drill' &&
             (value === 'host' || value === 'calibration')
         ) {
@@ -156,10 +203,118 @@ function parse(argv: readonly string[]): Options {
     }
     if (!Number.isSafeInteger(options.runs) || options.runs < 1)
         throw new Error('--runs must be a positive integer')
-    if (options.scenes.length === 0) options.scenes = [...SCENES]
+    if (!Number.isSafeInteger(options.warm) || options.warm < 0)
+        throw new Error('--warm must be a non-negative integer')
+    if (session && options.scenes.length > 0)
+        throw new Error('Give --session or --scene, not both')
+    if (options.drill && (options.base || options.device))
+        throw new Error('--drill runs no scene: no --base or --device')
+    if (options.device !== undefined && options.device.trim().length < 8)
+        throw new Error(
+            "--device needs the iPhone's identity: model, iOS version, refresh mode and Low Power Mode"
+        )
+    if (options.scenes.length === 0)
+        options.scenes = [...SESSIONS[session ?? 'default']]
+    for (const scene of options.scenes) {
+        if (!SCENE_SHAPES[scene]) throw new Error(`Unknown scene ${scene}`)
+    }
     if (new Set(options.scenes).size !== options.scenes.length)
         throw new Error('Duplicate scene names would overwrite run evidence')
+    options.out ||= join(
+        REPO,
+        RUNS_ROOT,
+        options.device ? 'device_gate/runs' : 'track_b/runs',
+        stamp
+    )
     return options
+}
+
+/**
+ * The page bundles of each side: `scenes.ts` and the parse bundles (R4),
+ * built with production defines from the head's sources and, with `--base`,
+ * from the base tree's. A base that cannot build the scenes page stops the
+ * session with the reason; a parse bundle it cannot build is that side's
+ * unavailable scene.
+ */
+class Sources {
+    readonly sides: readonly Side[]
+    readonly scripts: Partial<Record<Side, string>> = {}
+    readonly bundles: Partial<Record<Side, Record<string, string | Error>>> = {}
+    base: SourceTree | undefined
+
+    private constructor(sides: readonly Side[]) {
+        this.sides = sides
+    }
+
+    static async build(options: Options): Promise<Sources> {
+        const sources = new Sources(options.base ? ['base', 'head'] : ['head'])
+        if (options.base) sources.base = new BaseTree().resolve(options.base)
+        const wanted = Object.entries(PARSE_BUNDLES)
+            .filter(([scene]) => options.scenes.includes(scene))
+            .map(([, bundle]) => bundle)
+        for (const side of sources.sides) {
+            const root = side === 'base' ? sources.base!.root : REPO
+            try {
+                sources.scripts[side] = await bundleForBrowser(
+                    join(HERE, 'scenes.ts'),
+                    { mode: 'production', root }
+                )
+            } catch (error) {
+                throw new Error(
+                    `the ${side} sources (${root}) cannot build the scenes page: ${String(error).split('\n').slice(0, 3).join(' ')}`
+                )
+            }
+            const bundles: Record<string, string | Error> = {}
+            for (const name of wanted) {
+                const scenario = SIZE_SCENARIOS.find((s) => s.name === name)
+                if (!scenario) throw new Error(`no bench/size scenario ${name}`)
+                bundles[name] = await bundleSourceForBrowser(
+                    scenario.entry,
+                    name,
+                    { mode: 'production', root }
+                ).catch(
+                    (error: unknown) =>
+                        new Error(
+                            `the ${side} sources cannot build ${name}: ${String(error).split('\n')[0]}`
+                        )
+                )
+            }
+            sources.bundles[side] = bundles
+        }
+        return sources
+    }
+
+    /** What the record keeps about each side's bundles. */
+    record(): Record<string, unknown> {
+        const sha = (text: string) =>
+            createHash('sha256').update(text).digest('hex')
+        return {
+            base: this.base
+                ? { root: this.base.root, revision: this.base.revision }
+                : null,
+            sides: Object.fromEntries(
+                this.sides.map((side) => [
+                    side,
+                    {
+                        scenesSha256: sha(this.scripts[side]!),
+                        bundles: Object.fromEntries(
+                            Object.entries(this.bundles[side] ?? {}).map(
+                                ([name, text]) => [
+                                    name,
+                                    typeof text === 'string'
+                                        ? {
+                                              bytes: Buffer.byteLength(text),
+                                              sha256: sha(text),
+                                          }
+                                        : { unavailable: text.message },
+                                ]
+                            )
+                        ),
+                    },
+                ])
+            ),
+        }
+    }
 }
 
 /** Everything about the host a result depends on (proposal: host record). */
@@ -704,7 +859,95 @@ class Capture {
 }
 
 /** What the page posts to `/result`: its report and the job it answers. */
-type PageResult = SceneReport & { run: number; totalMs: number }
+type PageResult = SceneReport & {
+    run: number
+    totalMs: number
+    side: Side
+    cold: boolean
+}
+
+/**
+ * What every host derives from the page's report alone: the job, the
+ * command's synchronous cost, the frame probe's figures (gate scenes), the
+ * parse times (R4) and the page's rAF rate.
+ */
+interface PageFigures {
+    scene: string
+    run: number
+    side: Side
+    cold: boolean
+    signal: Signal
+    fastMs: number
+    /** Synchronous cost of the call that started the motion, ms. */
+    setupMs?: number
+    /** Start of the steady window, ms after the command. */
+    steadyFromMs?: number
+    /** The page's frame probe, reduced (`pageFrameStats`). */
+    page?: PageFrameStats
+    parse?: ParseTimes
+    rafHz?: number
+    rafMaxGapMs?: number
+    /** What the scene reported about itself (e.g. the effect it created). */
+    detail?: string
+}
+
+/** The page's own figures of a report, and what is wrong with it. */
+function pageFigures(report: PageResult): {
+    value: PageFigures
+    problems: string[]
+} {
+    const problems = shapeProblems(report)
+    if (typeof report.problem === 'string') problems.push(report.problem)
+    const page =
+        report.frames && typeof report.steadyFromMs === 'number'
+            ? pageFrameStats(report.frames, report.steadyFromMs, report.fastMs)
+            : undefined
+    if (report.frames && page?.steady === undefined)
+        problems.push('no frame in the steady window')
+    const raf = rafStats(report.raf)
+    return {
+        value: {
+            scene: report.scene,
+            run: report.run,
+            side: report.side,
+            cold: report.cold,
+            signal: report.signal as Signal,
+            fastMs: report.fastMs,
+            ...(typeof report.setupMs === 'number'
+                ? { setupMs: report.setupMs }
+                : {}),
+            ...(typeof report.steadyFromMs === 'number'
+                ? { steadyFromMs: report.steadyFromMs }
+                : {}),
+            ...(page ? { page } : {}),
+            ...(report.parse ? { parse: report.parse } : {}),
+            ...(raf.hz ? { rafHz: raf.hz, rafMaxGapMs: raf.maxGap! } : {}),
+            ...(report.detail ? { detail: report.detail } : {}),
+        },
+        problems,
+    }
+}
+
+/** One line of a run's page figures, for the console. */
+function pageLine(v: PageFigures): string {
+    const f = (x: number) => x.toFixed(1)
+    const parts: string[] = []
+    if (v.page) {
+        const s = v.page.steady
+        parts.push(
+            `command ${v.setupMs === undefined ? '?' : f(v.setupMs)} ms, to end of first frame ${f(v.page.inputToFrameMs)} ms (its main thread ${f(v.page.firstFrameMainMs)} ms)`
+        )
+        if (s)
+            parts.push(
+                `steady ${s.frames} frames at ${f(s.rafHz)} Hz: main p95 ${f(s.mainP95Ms)} / max ${f(s.mainMaxMs)} ms, script p95 ${f(s.scriptP95Ms)} ms, interval p95 ${f(s.intervals?.p95Ms ?? 0)} / max ${f(s.intervals?.maxMs ?? 0)} ms, dropped ${s.intervals?.dropped60 ?? 0} at 60 Hz, ${s.intervals?.dropped120 ?? 0} at 120 Hz`
+            )
+    }
+    if (v.parse)
+        parts.push(
+            `${v.parse.bundle} ${v.parse.bytes} B: new Function ${f(v.parse.constructMs)} ms, first call ${f(v.parse.firstCallMs)} ms`
+        )
+    return parts.join('; ')
+}
 
 /** A wall-time reading bracketed by the mach clock (`frame_probe capture`). */
 interface ClockPair {
@@ -717,11 +960,7 @@ interface ClockPair {
 /** WebKit's `performance.now()` resolution, ms (coarsened timers). */
 const PAGE_TIMER_MS = 1
 
-interface SceneResult {
-    scene: string
-    run: number
-    signal: Signal
-    fastMs: number
+interface SceneResult extends PageFigures {
     blockMs?: number
     cadence: Omit<Cadence, 'samples' | 'intervals'>
     /** The block on the display axis (page wall time mapped by the capture's clock pair). */
@@ -762,15 +1001,11 @@ interface SceneResult {
     }
     /** Display mode, power and thermal state when the run reported. */
     environment: Record<string, unknown>
-    /** Synchronous cost of the call that started the motion, ms. */
-    setupMs?: number
     /** From the call that started the motion to its first presented update, ms (display axis). */
     startLatencyMs?: number
+    /** Gate scenes: presented intervals in the steady window (display axis). */
+    presented?: IntervalStats
     loadAverage: number[]
-    rafHz?: number
-    rafMaxGapMs?: number
-    /** What the scene reported about itself (e.g. the effect it created). */
-    detail?: string
     /** Step fit at the mark (Q6), on the display axis; reported, not judged. */
     step?: Step
     log: string
@@ -971,8 +1206,9 @@ class Result {
         hostState: HostState,
         environment: Record<string, unknown>
     ): { value: SceneResult; problem: string | null; line: string } {
-        const id = `${report.scene} #${report.run}`
-        const problems: string[] = shapeProblems(report)
+        const id = jobId(report)
+        const figures = pageFigures(report)
+        const problems = figures.problems
         const log = FrameLog.read(capture.path)
         const signal = report.signal as Signal
         const motion = report.fastMs > 0
@@ -1060,11 +1296,24 @@ class Result {
         const raf = rafStats(report.raf)
         const drift = capture.driftMs()
         const { samples: _s, intervals: _i, ...summary } = cadence
+        // gate scenes: presented intervals from the steady window's start
+        const steadyNs =
+            startNs !== undefined && typeof report.steadyFromMs === 'number'
+                ? startNs + report.steadyFromMs * 1e6
+                : undefined
+        const presented =
+            SCENE_SHAPES[report.scene]?.probe &&
+            window &&
+            steadyNs !== undefined
+                ? intervalStats(
+                      log.cadence(signal, {
+                          fromNs: Math.max(window.fromNs, steadyNs),
+                          toNs: window.toNs,
+                      }).intervals
+                  )
+                : undefined
         const value: SceneResult = {
-            scene: report.scene,
-            run: report.run,
-            signal,
-            fastMs: report.fastMs,
+            ...figures.value,
             ...(report.blockMs ? { blockMs: report.blockMs } : {}),
             ...(report.blockAt === 'start'
                 ? { blockAt: 'start' as const }
@@ -1073,13 +1322,9 @@ class Result {
             ...(block ? { block } : {}),
             ...(first ? { firstStep: first.step } : {}),
             ...(holdMs === undefined ? {} : { holdMs }),
-            ...(typeof report.setupMs === 'number'
-                ? { setupMs: report.setupMs }
-                : {}),
             ...(startLatencyMs === undefined ? {} : { startLatencyMs }),
+            ...(presented ? { presented } : {}),
             loadAverage: loadavg(),
-            ...(raf.hz ? { rafHz: raf.hz, rafMaxGapMs: raf.maxGap } : {}),
-            ...(report.detail ? { detail: report.detail } : {}),
             ...(step ? { step } : {}),
             timing: {
                 clock: clock ?? { machNs: 0, unixMs: 0, bracketNs: 0 },
@@ -1130,6 +1375,12 @@ class Result {
                 : `; longest interval near the mark ${holdMs.toFixed(1)} ms`) +
             (step
                 ? `; step fit at ${step.atMs.toFixed(0)} ms: ${step.stepPx.toFixed(2)} px, Δv ${step.velocityStep.toFixed(0)} px/s of ${step.velocity.toFixed(0)} px/s (rms ${step.rmsPx.toFixed(2)} px)`
+                : '') +
+            (figures.value.page || figures.value.parse
+                ? `; ${pageLine(figures.value)}`
+                : '') +
+            (presented
+                ? `; presented in the steady window: interval p95 ${presented.p95Ms.toFixed(1)} / max ${presented.maxMs.toFixed(1)} ms, dropped ${presented.dropped60} at 60 Hz, ${presented.dropped120} at 120 Hz`
                 : '') +
             (problems.length ? ` — PROBLEM: ${problems.join('; ')}` : '')
         return {
@@ -1185,14 +1436,210 @@ class Toolchain {
     }
 }
 
+/** An unavailable job: the build lacks what its scene needs (the base side only). */
+interface Unavailable {
+    scene: string
+    run: number
+    side: Side
+    cold: boolean
+    reason: string
+}
+
+/**
+ * The optimization gate's summary: per side and scene, the medians of the
+ * warm runs and of the cold runs (`gateFigures`), the page's own frame rate
+ * (`raf_probe`, the period drops are counted at), the head-to-base ratios
+ * and, with a profile, the head's target checks.
+ */
+class GateSummary {
+    static build(
+        results: readonly (PageFigures & GateRun)[],
+        sides: readonly Side[],
+        scenes: readonly string[],
+        profile: TargetProfile | undefined
+    ): Record<string, unknown> {
+        const rate = (side: Side) => {
+            const hz = results.flatMap((r) =>
+                r.scene === 'raf_probe' && r.side === side && r.rafHz
+                    ? [r.rafHz]
+                    : []
+            )
+            return hz.length ? median(hz) : undefined
+        }
+        const gated = scenes.filter(
+            (scene) => SCENE_SHAPES[scene]?.probe || SCENE_SHAPES[scene]?.parse
+        )
+        const out: Record<string, unknown> = {}
+        for (const scene of gated) {
+            const bySide: Record<string, unknown> = {}
+            const figures: Partial<
+                Record<Side, { warm: GateFigures; cold: GateFigures }>
+            > = {}
+            for (const side of sides) {
+                const runs = results.filter(
+                    (r) => r.scene === scene && r.side === side
+                )
+                const hz = rate(side)
+                figures[side] = {
+                    warm: gateFigures(
+                        runs.filter((r) => !r.cold),
+                        hz
+                    ),
+                    cold: gateFigures(
+                        runs.filter((r) => r.cold),
+                        hz
+                    ),
+                }
+                bySide[side] = { rateHz: hz, ...figures[side] }
+            }
+            const head = figures.head
+            const base = figures.base
+            const ratio = (
+                read: (f: {
+                    warm: GateFigures
+                    cold: GateFigures
+                }) => number | undefined
+            ) => {
+                const h = head && read(head)
+                const b = base && read(base)
+                return h !== undefined && b !== undefined && b > 0
+                    ? h / b
+                    : undefined
+            }
+            out[scene] = {
+                ...bySide,
+                ...(base
+                    ? {
+                          headOverBase: {
+                              warmMainP95: ratio((f) => f.warm.mainP95Ms),
+                              warmSetup: ratio((f) => f.warm.setupMs),
+                              warmInputToFrame: ratio(
+                                  (f) => f.warm.inputToFrameMs
+                              ),
+                              coldSetup: ratio((f) => f.cold.setupMs),
+                              coldInputToFrame: ratio(
+                                  (f) => f.cold.inputToFrameMs
+                              ),
+                              coldParse: ratio((f) =>
+                                  f.cold.constructMs === undefined ||
+                                  f.cold.firstCallMs === undefined
+                                      ? undefined
+                                      : f.cold.constructMs + f.cold.firstCallMs
+                              ),
+                          },
+                      }
+                    : {}),
+                ...(profile && head
+                    ? {
+                          targets: targetChecks(
+                              head.warm,
+                              head.cold,
+                              DEVICE_TARGETS[profile],
+                              rate('head')
+                          ),
+                      }
+                    : {}),
+            }
+        }
+        return out
+    }
+
+    /** The summary as console lines. */
+    static print(
+        summary: Record<string, unknown>,
+        profile: TargetProfile | undefined
+    ): void {
+        const f = (x: number | undefined) =>
+            x === undefined ? '–' : x.toFixed(1)
+        const r = (x: number | undefined) =>
+            x === undefined ? '–' : `${x.toFixed(2)}×`
+        if (Object.keys(summary).length === 0) return
+        console.log(
+            `\ngate figures (medians; warm in the steady window, cold over the first run in a fresh page)${profile ? `; targets: ${DEVICE_TARGETS[profile].label}` : ''}`
+        )
+        for (const [scene, value] of Object.entries(summary)) {
+            const entry = value as Record<string, unknown>
+            for (const side of ['base', 'head'] as const) {
+                const s = entry[side] as
+                    | { warm: GateFigures; cold: GateFigures }
+                    | undefined
+                if (!s) continue
+                const { warm, cold } = s
+                const line =
+                    warm.constructMs !== undefined ||
+                    cold.constructMs !== undefined
+                        ? `parse cold ${f(cold.constructMs)} + ${f(cold.firstCallMs)} ms, warm ${f(warm.constructMs)} + ${f(warm.firstCallMs)} ms`
+                        : `warm (${warm.runs}): command ${f(warm.setupMs)} ms, to frame ${f(warm.inputToFrameMs)} ms, main p95 ${f(warm.mainP95Ms)} / max ${f(warm.mainMaxMs)} ms, dropped ${f(warm.droppedAtRate)} at the page rate (${f(warm.dropped60)} at 60, ${f(warm.dropped120)} at 120 Hz)` +
+                          `; cold (${cold.runs}): command ${f(cold.setupMs)} ms, to frame ${f(cold.inputToFrameMs)} ms, first frame ${f(cold.firstFrameMainMs)} ms, main max ${f(cold.mainMaxMs)} ms` +
+                          (warm.presentedP95Ms === undefined
+                              ? ''
+                              : `; presented p95 ${f(warm.presentedP95Ms)} / max ${f(warm.presentedMaxMs)} ms, dropped ${f(warm.presentedDropped60)} at 60, ${f(warm.presentedDropped120)} at 120 Hz`)
+                console.log(`${scene.padEnd(28)} ${side}: ${line}`)
+            }
+            const ratios = entry.headOverBase as
+                | Record<string, number | undefined>
+                | undefined
+            if (ratios)
+                console.log(
+                    `${''.padEnd(28)} head/base: ${Object.entries(ratios)
+                        .map(([k, v]) => `${k} ${r(v)}`)
+                        .join(', ')}`
+                )
+            const targets = entry.targets as
+                | ReturnType<typeof targetChecks>
+                | undefined
+            for (const t of targets ?? [])
+                console.log(
+                    `${''.padEnd(28)} target ${t.check}: ${f(t.value)} against ${f(t.limit)} → ${t.met === undefined ? 'NOT MEASURED' : t.met ? 'met' : 'NOT MET'}`
+                )
+        }
+    }
+}
+
+/** The jobs of a session, from its options. */
+function sessionJobs(options: Options, sides: readonly Side[]): Job[] {
+    return planJobs({
+        scenes: options.scenes,
+        runs: options.runs,
+        sides,
+        warm: options.warm,
+    })
+}
+
+/** Records an unavailable job; at the head it is a failure (the head runs every scene). */
+function unavailable(
+    job: Job,
+    report: PageResult,
+    into: Unavailable[]
+): string | null {
+    const reason = String(report.unavailable)
+    into.push({ ...job, reason })
+    console.log(`${jobId(job)}: UNAVAILABLE in this build: ${reason}`)
+    return job.side === 'head'
+        ? `${jobId(job)}: the head cannot run it: ${reason}`
+        : null
+}
+
+/** Every job answered exactly once, by a result or as unavailable. */
+function completeness(
+    jobs: readonly Job[],
+    answered: readonly Job[]
+): string | null {
+    const expected = new Set(jobs.map(jobId))
+    const got = answered.map(jobId)
+    return new Set(got).size === got.length &&
+        got.length === expected.size &&
+        got.every((id) => expected.has(id))
+        ? null
+        : 'the results do not answer every job exactly once'
+}
+
 async function main(): Promise<void> {
     const options = parse(process.argv.slice(2))
+    if (options.device !== undefined) return deviceMain(options)
     Toolchain.ensure()
     mkdirSync(options.out, { recursive: true })
-    const script = await bundleForBrowser(join(HERE, 'scenes.ts'), {
-        mode: 'production',
-    })
-    const html = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#fff;overflow:hidden}#stage{position:relative;width:${SIZE.w}px;height:${SIZE.h}px;background:#fff}</style></head><body><div id="stage"></div><script type="module" src="/scenes.js"></script></body></html>`
+    const sources = await Sources.build(options)
     // a spot no other app's window covers; without one, nothing is measured
     let spot: { x: number; y: number; top: number; w: number; h: number }
     try {
@@ -1209,15 +1656,20 @@ async function main(): Promise<void> {
         return
     }
     console.log(`spot: ${JSON.stringify(spot)} (AppKit points)`)
-    const bundleSha256 = createHash('sha256').update(script).digest('hex')
+    const bundleSha256 = createHash('sha256')
+        .update(sources.scripts.head!)
+        .digest('hex')
 
-    const jobs: { scene: string; run: number }[] = []
-    for (let run = 1; run <= options.runs; run++)
-        for (const scene of options.scenes) jobs.push({ scene, run })
+    const jobs = sessionJobs(options, sources.sides)
 
     // before the guard starts: these commands take seconds under load
-    const hostBase = await HostRecord.collect({ spot, bundleSha256 })
+    const hostBase = await HostRecord.collect({
+        spot,
+        bundleSha256,
+        sources: sources.record(),
+    })
     const results: SceneResult[] = []
+    const missing: Unavailable[] = []
     const lifetime = new Lifetime()
     const reserved: Frame = [spot.x, spot.y, spot.w, spot.h]
     const guard = new WindowGuard(OWNER_NAMES, reserved, GUARD_GAP_MS)
@@ -1238,14 +1690,11 @@ async function main(): Promise<void> {
     }
     const sessionStartMs = Date.now()
     let failure: string | null = null
-    let finish!: () => void
-    const finished = new Promise<void>((resolve) => (finish = resolve))
     // the first problem stops everything that runs, at once
     const stop = (reason: string) => {
         failure ??= `stopped: ${reason}`
         lifetime.stop(reason)
     }
-    lifetime.onStop(() => finish())
     focus.onProblem = (problem) => stop(`${problem.kind}: ${problem.detail}`)
     const drill = options.drill
         ? new Drill(options.drill, options.out, lifetime)
@@ -1277,12 +1726,63 @@ async function main(): Promise<void> {
     hostState.onProblem = (detail) => stop(detail)
     let hostRecord: Record<string, unknown> = {}
     let capture: Capture | null = null
-    /** The job the page was given last (its result must name it). */
-    let current: { scene: string; run: number } | undefined
-    let progress = Date.now()
     let stopping = false
+    const server = new PageServer({
+        jobs,
+        scripts: sources.scripts,
+        bundles: sources.bundles,
+        stage: SIZE,
+        hooks: {
+            hello: (hello) => {
+                if (hello.visibility !== 'visible')
+                    failure ??= `the host page is ${String(hello.visibility)}`
+                hostRecord = {
+                    ...hostBase,
+                    userAgent: hello.userAgent,
+                    dpr: hello.dpr,
+                }
+            },
+            armed: async (job, armed) => {
+                capture = new Capture(
+                    host!.pid!,
+                    (Number(armed.totalMs) + 900) / 1000,
+                    join(options.out, `${jobTag(job)}.ndjson`),
+                    lifetime
+                )
+                await capture.streaming
+                hostState.capturing = true
+                // a few frames of the scene at rest before the motion starts
+                await new Promise((resolve) => setTimeout(resolve, 150))
+            },
+            result: async (job, body, armed) => {
+                const report = body as unknown as PageResult
+                if (armed) {
+                    await capture!.done
+                    hostState.capturing = false
+                }
+                if (typeof report.unavailable === 'string') {
+                    const problem = unavailable(job, report, missing)
+                    if (problem) failure ??= problem
+                    return
+                }
+                const result = Result.build(
+                    report,
+                    capture!,
+                    hostState,
+                    await environmentNow()
+                )
+                if (result.problem) failure ??= result.problem
+                results.push(result.value)
+                console.log(result.line)
+            },
+            failure: (message) => {
+                failure ??= message
+            },
+        },
+    })
+    lifetime.onStop(() => server.stop())
     const stall = setInterval(() => {
-        if (Date.now() - progress > STALL_MS)
+        if (Date.now() - server.lastRequestMs > STALL_MS)
             stop(
                 `stalled: no page request for ${STALL_MS / 1000} s (a covered window is hidden to WebKit and runs no rAF)`
             )
@@ -1297,107 +1797,7 @@ async function main(): Promise<void> {
                 `the host's state samples paused ${(Date.now() - last).toFixed(0)} ms`
             )
     }, 100)
-
-    const body = async (req: IncomingMessage) => {
-        let text = ''
-        for await (const chunk of req) text += chunk
-        return text ? JSON.parse(text) : {}
-    }
-    const send = (
-        res: ServerResponse,
-        value: unknown,
-        type = 'application/json'
-    ) => {
-        res.writeHead(200, {
-            'content-type': type,
-            'cache-control': 'no-store',
-        })
-        res.end(typeof value === 'string' ? value : JSON.stringify(value))
-    }
-
-    const server = createServer(async (req, res) => {
-        progress = Date.now()
-        if (process.env.ANI_TRACKB_DEBUG)
-            console.error(`[http] ${req.method} ${req.url}`)
-        try {
-            if (req.url === '/') return send(res, html, 'text/html')
-            if (req.url === '/scenes.js')
-                return send(res, script, 'text/javascript')
-            if (req.url === '/hello') {
-                const hello = await body(req)
-                if (hello.visibility !== 'visible')
-                    failure ??= `the host page is ${hello.visibility}`
-                hostRecord = {
-                    ...hostBase,
-                    userAgent: hello.userAgent,
-                    dpr: hello.dpr,
-                }
-                return send(res, {})
-            }
-            if (req.url === '/next') {
-                const job = lifetime.reason === null ? jobs.shift() : undefined
-                current = job
-                if (!job) {
-                    send(res, { done: true })
-                    finish()
-                    return
-                }
-                return send(res, job)
-            }
-            if (req.url === '/armed') {
-                const armed = await body(req)
-                const path = join(
-                    options.out,
-                    `${armed.scene}_${armed.run}.ndjson`
-                )
-                capture = new Capture(
-                    host!.pid!,
-                    (armed.totalMs + 900) / 1000,
-                    path,
-                    lifetime
-                )
-                await capture.streaming
-                hostState.capturing = true
-                // a few frames of the scene at rest before the motion starts
-                await new Promise((resolve) => setTimeout(resolve, 150))
-                return send(res, {})
-            }
-            if (req.url === '/result') {
-                const report = await body(req)
-                await capture!.done
-                hostState.capturing = false
-                const result = Result.build(
-                    report,
-                    capture!,
-                    hostState,
-                    await environmentNow()
-                )
-                if (
-                    current === undefined ||
-                    report.scene !== current.scene ||
-                    report.run !== current.run
-                )
-                    failure ??= `result ${report.scene} #${report.run} does not answer job ${JSON.stringify(current)}`
-                if (result.problem) failure ??= result.problem
-                results.push(result.value)
-                console.log(result.line)
-                return send(res, {})
-            }
-            if (req.url === '/error') {
-                failure ??= (await body(req)).message
-                finish()
-                return send(res, {})
-            }
-            res.writeHead(404).end()
-        } catch (error) {
-            failure ??= String(error)
-            res.writeHead(500).end()
-            finish()
-        }
-    })
-    await new Promise<void>((resolve) =>
-        server.listen(PORT, '127.0.0.1', resolve)
-    )
+    await server.listen(PORT, '127.0.0.1')
 
     if (lifetime.reason === null) {
         guard.expect('ani-track-b-host', Date.now())
@@ -1415,14 +1815,14 @@ async function main(): Promise<void> {
         started.once('exit', (code, signal) => {
             if (!stopping)
                 failure ??= `the host exited early (${code ?? signal})`
-            finish()
+            server.stop()
         })
         const hostExited = new Promise<void>((resolve) =>
             started.exitCode !== null || started.signalCode !== null
                 ? resolve()
                 : started.once('exit', () => resolve())
         )
-        await finished
+        await server.done
         stopping = true
         // its window goes on purpose now
         guard.release('ani-track-b-host')
@@ -1431,7 +1831,7 @@ async function main(): Promise<void> {
     }
     stopping = true
     clearInterval(stall)
-    server.close()
+    await server.close()
     const calibrationAfter = await calibrate('after')
     if (lifetime.reason !== null)
         console.log(`stopped at once: ${lifetime.reason}`)
@@ -1447,18 +1847,7 @@ async function main(): Promise<void> {
         new Promise((resolve) => setTimeout(resolve, 5000)),
     ])
     const calibration = calibrationFor(calibrationBefore, calibrationAfter)
-    const expected = new Set(
-        options.scenes.flatMap((scene) =>
-            Array.from({ length: options.runs }, (_, i) => `${scene}#${i + 1}`)
-        )
-    )
-    const answered = new Set(results.map((r) => `${r.scene}#${r.run}`))
-    if (
-        answered.size !== results.length ||
-        answered.size !== expected.size ||
-        [...expected].some((id) => !answered.has(id))
-    )
-        failure ??= 'the results do not answer every job exactly once'
+    failure ??= completeness(jobs, [...results, ...missing])
     // anything of ours activated, raised, covering, covered, moved or gone
     const POPUP_KINDS = new Set([
         'activated',
@@ -1481,9 +1870,9 @@ async function main(): Promise<void> {
         focus.problems.length === 0 &&
         popups.length === 0 &&
         focusValid &&
-        jobs.length === 0 &&
-        results.length === options.scenes.length * options.runs
-    const verdicts: Record<string, Record<string, unknown>> = {}
+        server.remaining === 0 &&
+        results.length + missing.length === jobs.length
+    const verdicts: Partial<Record<Side, Record<string, unknown>>> = {}
     console.log('')
     if (!calibration.valid || !sessionEligible) {
         console.log(
@@ -1491,57 +1880,79 @@ async function main(): Promise<void> {
         )
         process.exitCode = 1
     }
-    for (const scene of options.scenes) {
-        const runs = results.filter((r) => r.scene === scene && r.fastMs > 0)
-        const v = sceneVerdict(
-            runs.map((r) => r.cadence),
-            calibration,
-            sessionEligible
-        )
-        if (!v) continue
-        // a block in the start call's first frame is judged by start latency
-        const blocks = runs.flatMap((r) =>
-            r.block && r.blockAt !== 'start' ? [r.block] : []
-        )
-        const through =
-            blocks.length > 0 && blocks.length === runs.length
-                ? blockVerdict(blocks)
-                : undefined
-        const holds = runs.flatMap((r) =>
-            typeof r.holdMs === 'number' ? [r.holdMs] : []
-        )
-        const caught =
-            holds.length === runs.length ? catchVerdict(holds) : undefined
-        const setup = runs.flatMap((r) =>
-            typeof r.setupMs === 'number' ? [r.setupMs] : []
-        )
-        const latency = runs.flatMap((r) =>
-            typeof r.startLatencyMs === 'number' ? [r.startLatencyMs] : []
-        )
-        verdicts[scene] = {
-            ...v,
-            ...(through ? { block: through } : {}),
-            ...(caught ? { catch: caught } : {}),
-            ...(setup.length ? { setupMsMedian: median(setup) } : {}),
-            ...(latency.length
-                ? { startLatencyMsMedian: median(latency) }
-                : {}),
+    for (const side of sources.sides) {
+        const own: Record<string, unknown> = {}
+        verdicts[side] = own
+        for (const scene of options.scenes) {
+            // the cadence rule reads warm runs; a cold run is reported apart
+            const runs = results.filter(
+                (r) =>
+                    r.scene === scene &&
+                    r.side === side &&
+                    !r.cold &&
+                    r.fastMs > 0
+            )
+            const v = sceneVerdict(
+                runs.map((r) => r.cadence),
+                calibration,
+                sessionEligible
+            )
+            if (!v) continue
+            // a block in the start call's first frame is judged by start latency
+            const blocks = runs.flatMap((r) =>
+                r.block && r.blockAt !== 'start' ? [r.block] : []
+            )
+            const through =
+                blocks.length > 0 && blocks.length === runs.length
+                    ? blockVerdict(blocks)
+                    : undefined
+            const holds = runs.flatMap((r) =>
+                typeof r.holdMs === 'number' ? [r.holdMs] : []
+            )
+            const caught =
+                holds.length === runs.length ? catchVerdict(holds) : undefined
+            const setup = runs.flatMap((r) =>
+                typeof r.setupMs === 'number' ? [r.setupMs] : []
+            )
+            const latency = runs.flatMap((r) =>
+                typeof r.startLatencyMs === 'number' ? [r.startLatencyMs] : []
+            )
+            own[scene] = {
+                ...v,
+                ...(through ? { block: through } : {}),
+                ...(caught ? { catch: caught } : {}),
+                ...(setup.length ? { setupMsMedian: median(setup) } : {}),
+                ...(latency.length
+                    ? { startLatencyMsMedian: median(latency) }
+                    : {}),
+            }
+            console.log(
+                `${(sources.sides.length > 1 ? `${side}:${scene}` : scene).padEnd(26)} median ${v.medianHz.toFixed(1)} Hz, 8.33 ms ${(v.share120 * 100).toFixed(0)} %, 16.67 ms ${(v.share60 * 100).toFixed(0)} % → ${v.presents120 ? '120 Hz' : 'NOT 120 Hz'}` +
+                    (through
+                        ? `; block: ${through.updatesDuring} updates, gap ${through.longestGapMs.toFixed(1)} ms → ${through.outcome}`
+                        : '') +
+                    (caught
+                        ? `; catch: longest ${caught.maxHoldMs.toFixed(1)} ms → ${caught.heldFrame ? 'HELD FRAME' : 'no held frame'}`
+                        : '')
+            )
         }
-        console.log(
-            `${scene.padEnd(26)} median ${v.medianHz.toFixed(1)} Hz, 8.33 ms ${(v.share120 * 100).toFixed(0)} %, 16.67 ms ${(v.share60 * 100).toFixed(0)} % → ${v.presents120 ? '120 Hz' : 'NOT 120 Hz'}` +
-                (through
-                    ? `; block: ${through.updatesDuring} updates, gap ${through.longestGapMs.toFixed(1)} ms → ${through.outcome}`
-                    : '') +
-                (caught
-                    ? `; catch: longest ${caught.maxHoldMs.toFixed(1)} ms → ${caught.heldFrame ? 'HELD FRAME' : 'no held frame'}`
-                    : '')
-        )
     }
+    const gate = GateSummary.build(
+        results,
+        sources.sides,
+        options.scenes,
+        options.profile
+    )
+    GateSummary.print(gate, options.profile)
     const record = {
         host: hostRecord,
         calibration,
         valid: calibration.valid && sessionEligible,
-        verdicts,
+        // sessions A and B keep their shape: the head's verdicts by scene
+        verdicts: verdicts.head ?? {},
+        ...(verdicts.base ? { baseVerdicts: verdicts.base } : {}),
+        gate,
+        unavailable: missing,
         session: {
             startMs: sessionStartMs,
             endMs: sessionEndMs,
@@ -1549,6 +1960,8 @@ async function main(): Promise<void> {
             stopReason: lifetime.reason,
             processesEndedAfterStop: lifetime.ended(),
             reserved,
+            jobs: jobs.length,
+            warm: options.warm,
         },
         focus: {
             frontmostAtStart,
@@ -1613,6 +2026,115 @@ async function main(): Promise<void> {
     }
     if (popups.length > 0) {
         console.error(`POP-UP: ${popups.join(' | ')}`)
+        process.exitCode = 1
+    }
+}
+
+/**
+ * `--device`: the page on the LAN for an iPhone's Safari to open (DQ-1,
+ * DQ-2). No macOS tool runs and nothing is captured: the record keeps the
+ * page's own figures (the frame probe, the command's instants, parse times,
+ * the rAF rate), the page's user agent and pixel ratio, and the device's
+ * identity as the person running it states it. The person keeps Safari in
+ * front, the screen on and the phone on the same network; a page that makes
+ * no request for STALL_MS after it first said hello stops the session.
+ */
+async function deviceMain(options: Options): Promise<void> {
+    mkdirSync(options.out, { recursive: true })
+    const sources = await Sources.build(options)
+    const jobs = sessionJobs(options, sources.sides)
+    const results: PageFigures[] = []
+    const missing: Unavailable[] = []
+    const hellos: Record<string, unknown>[] = []
+    let failure: string | null = null
+    const server = new PageServer({
+        jobs,
+        scripts: sources.scripts,
+        bundles: sources.bundles,
+        stage: SIZE,
+        hooks: {
+            hello: (hello) => {
+                hellos.push({ ...hello, atMs: Date.now() })
+                if (hello.visibility !== 'visible')
+                    failure ??= `the page is ${String(hello.visibility)}`
+            },
+            armed: async () => undefined,
+            result: async (job, body) => {
+                const report = body as unknown as PageResult
+                if (typeof report.unavailable === 'string') {
+                    const problem = unavailable(job, report, missing)
+                    if (problem) failure ??= problem
+                    return
+                }
+                const { value, problems } = pageFigures(report)
+                if (
+                    report.visibility !== 'visible' ||
+                    report.visibilityEnd !== 'visible' ||
+                    (report.visibilityChanges?.length ?? 0) > 0
+                )
+                    problems.push('the page was not visible throughout')
+                if (problems.length > 0)
+                    failure ??= `${jobId(job)}: ${problems.join('; ')}`
+                results.push(value)
+                console.log(
+                    `${jobId(job)}: ${pageLine(value) || 'no gate figures'}${problems.length ? ` — PROBLEM: ${problems.join('; ')}` : ''}`
+                )
+            },
+            failure: (message) => {
+                failure ??= message
+            },
+        },
+    })
+    const stall = setInterval(() => {
+        if (hellos.length > 0 && Date.now() - server.lastRequestMs > STALL_MS) {
+            failure ??= `stalled: no page request for ${STALL_MS / 1000} s (a background tab or a locked screen runs no rAF)`
+            server.stop()
+        }
+    }, 500)
+    await server.listen(PORT, '0.0.0.0')
+    const addresses = Object.values(networkInterfaces())
+        .flat()
+        .flatMap((a) =>
+            a && a.family === 'IPv4' && !a.internal ? [a.address] : []
+        )
+    console.log(
+        `open on the iPhone (Safari, same network), then keep it in front with the screen on:\n${addresses.map((a) => `  http://${a}:${PORT}/`).join('\n') || `  http://<this machine's LAN address>:${PORT}/`}\n${jobs.length} jobs`
+    )
+    await server.done
+    clearInterval(stall)
+    await server.close()
+    failure ??= completeness(jobs, [...results, ...missing])
+    const gate = GateSummary.build(
+        results,
+        sources.sides,
+        options.scenes,
+        options.profile
+    )
+    GateSummary.print(gate, options.profile)
+    const record = {
+        device: {
+            stated: options.device,
+            pages: hellos,
+            instrument:
+                'page clock only: requestAnimationFrame stamps, script time to the frame probe, main-thread time to the task after the rendering update; nothing captured',
+            sources: sources.record(),
+            revision: execFileSync('git', ['-C', REPO, 'rev-parse', 'HEAD'], {
+                encoding: 'utf8',
+            }).trim(),
+        },
+        valid: failure === null,
+        gate,
+        unavailable: missing,
+        failure,
+        results,
+    }
+    writeFileSync(
+        join(options.out, 'results.json'),
+        `${JSON.stringify(record, null, 2)}\n`
+    )
+    console.log(`\nresults: ${join(options.out, 'results.json')}`)
+    if (failure) {
+        console.error(`FAILED: ${failure}`)
         process.exitCode = 1
     }
 }

@@ -229,3 +229,31 @@ export function bundleForNode(
         { mode }
     )
 }
+
+/**
+ * Bundles module source text (a `bench/size` consumer entry, say) for the
+ * browser as one minified classic script (IIFE), so a page can parse and run
+ * it on demand: the native harness's parse measurement (R4). The variant's
+ * `root` picks whose `packages/*\/src` it resolves to.
+ */
+export function bundleSourceForBrowser(
+    contents: string,
+    name: string,
+    variant: BrowserVariant = {}
+): Promise<string> {
+    return bundle(
+        {
+            stdin: {
+                contents,
+                resolveDir: variant.root ?? REPO_ROOT,
+                sourcefile: `${name}-entry.js`,
+                loader: 'js',
+            },
+            platform: 'browser',
+            conditions: ['browser'],
+            format: 'iife',
+            minify: true,
+        },
+        variant
+    )
+}

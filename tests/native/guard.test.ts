@@ -10,6 +10,7 @@ import {
 import {
     DEFAULT_SCENES,
     DIAGNOSTIC_SCENES,
+    OPTIMIZATION_SCENES,
     SCENE_SHAPES,
     shapeProblems,
 } from './scene_shapes.ts'
@@ -202,7 +203,13 @@ test('negative control: an activation of ours is told from the person switching 
 test('every scene has one canonical shape, and a report must match it', () => {
     assert.deepEqual(
         Object.keys(SCENE_SHAPES).sort(),
-        [...DEFAULT_SCENES, ...DIAGNOSTIC_SCENES].sort()
+        [
+            ...new Set([
+                ...DEFAULT_SCENES,
+                ...DIAGNOSTIC_SCENES,
+                ...OPTIMIZATION_SCENES,
+            ]),
+        ].sort()
     )
     const late = {
         scene: 'follow_late_block',
@@ -243,4 +250,50 @@ test('every scene has one canonical shape, and a report must match it', () => {
         }),
         ['an unexpected block']
     )
+})
+
+test('the optimization gate: a probed scene needs its frame probe and steady window, a parse scene its times', () => {
+    const frames = {
+        raf: [0, 8.3, 16.7],
+        script: [1, 1, 1],
+        main: [2, 2, 2],
+        input: 0,
+    }
+    const drag = {
+        scene: 'opt_follow_drag_n50_b0',
+        signal: 'position',
+        fastMs: 1500,
+        frames,
+        steadyFromMs: 150,
+    }
+    assert.deepEqual(shapeProblems(drag), [])
+    assert.deepEqual(shapeProblems({ ...drag, frames: undefined }), [
+        'no frame probe',
+    ])
+    assert.deepEqual(shapeProblems({ ...drag, steadyFromMs: undefined }), [
+        'a frame probe without its steady window',
+    ])
+    assert.deepEqual(
+        shapeProblems({ ...drag, frames: { ...frames, main: [2, 2] } }),
+        ['a frame probe whose lists differ in length']
+    )
+    assert.deepEqual(
+        shapeProblems({
+            scene: 'raf_probe',
+            signal: 'position',
+            fastMs: 0,
+            frames,
+        }),
+        ['an unexpected frame probe']
+    )
+    const parse = {
+        scene: 'opt_parse_layout',
+        signal: 'position',
+        fastMs: 0,
+        parse: { bundle: 'layout', bytes: 10, constructMs: 1, firstCallMs: 1 },
+    }
+    assert.deepEqual(shapeProblems(parse), [])
+    assert.deepEqual(shapeProblems({ ...parse, parse: undefined }), [
+        'no parse times',
+    ])
 })

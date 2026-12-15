@@ -6,14 +6,23 @@
  * orchestrator captures what macOS composites. The page drives itself: it asks
  * the orchestrator for the next job, arms the scene at rest, reports `armed`
  * (the orchestrator answers once the capture streams) and starts at once.
+ * When the next job needs another page (the other side's bundle, or a fresh
+ * page for a cold run), the orchestrator answers with that page's address
+ * and the page loads it.
+ *
+ * The optimization gate's scenes (`opt_*`, session C) look their library
+ * functions up by name, so the same page builds against the merge base: a
+ * function the base does not export makes that side's run report it as
+ * unavailable instead of failing to build or crashing.
  */
 import * as a from '@freestylejs/ani-core'
+import * as layout from '@freestylejs/ani-layout'
 import {
     createLayoutGroup,
     shareElement,
     viewTransition,
 } from '@freestylejs/ani-layout'
-import { SCENE_SHAPES } from './scene_shapes.ts'
+import { PARSE_BUNDLES, SCENE_SHAPES } from './scene_shapes.ts'
 
 /** Marker travel, CSS px. */
 const TRAVEL = 400
@@ -86,12 +95,39 @@ export interface SceneReport {
     /** `document.visibilityState` when the job reported. */
     readonly visibilityEnd?: string
     readonly detail?: string
+    /** The gate's frame probe (page clock, ms); see `FrameProbe`. */
+    readonly frames?: {
+        readonly raf: readonly number[]
+        readonly script: readonly number[]
+        readonly main: readonly number[]
+        readonly input: number
+    }
+    /** Start of the steady window, ms after the command. */
+    readonly steadyFromMs?: number
+    /** R4: a bundle's parse (`new Function`) and first call, ms. */
+    readonly parse?: {
+        readonly bundle: string
+        readonly bytes: number
+        readonly constructMs: number
+        readonly firstCallMs: number
+    }
+    /**
+     * Why this build cannot run the scene (a library function it does not
+     * export, or an error the scene threw); nothing was measured.
+     */
+    readonly unavailable?: string
+    /** A scene's own check failed (e.g. the layout change was capped). */
+    readonly problem?: string
 }
 
 interface Scene {
     readonly name: string
     readonly signal: 'position' | 'luma'
     readonly totalMs: number
+    /** Library functions the scene looks up by name (`core.follow`, `layout.createLayoutGroup`). */
+    readonly requires?: readonly string[]
+    /** Its start resolves once its motion has ended: the driver then waits briefly only. */
+    readonly awaitsMotion?: boolean
     /** Builds the scene at rest; returns the function that starts the motion. */
     arm(
         stage: HTMLElement,
@@ -108,9 +144,12 @@ const epoch = () => performance.timeOrigin + performance.now()
 const instants: {
     block: [number, number] | undefined
     mark: number | undefined
+    /** When the driver called the scene's start (page clock): the command's instant. */
+    input: number
 } = {
     block: undefined,
     mark: undefined,
+    input: 0,
 }
 function block(ms: number): void {
     const start = epoch()
@@ -126,8 +165,12 @@ function mark(): void {
 }
 
 /** Time from launch until the spring's speed stays below FAST_SPEED, ms. */
-function springFastMs(x0: number, v0: number): number {
-    const spring = a.physics.spring(SPRING)
+function springFastMs(
+    x0: number,
+    v0: number,
+    options: { duration: number; bounce: number } = SPRING
+): number {
+    const spring = a.physics.spring(options)
     let last = 0
     for (let t = 0; t < 5; t += 0.001) {
         if (Math.abs(spring.velocity(t, x0, v0)) >= FAST_SPEED) last = t
@@ -382,6 +425,426 @@ function rafLoop(): { stop(): number[] } {
         },
     }
 }
+
+// ---- the optimization device gate (session C, plan item 6) ----------------
+
+/** The gate's finger drag: how long the finger moves, ms. */
+const DRAG_MS = 1500
+/** After the finger lifts, the followers settle for this long, ms. */
+const DRAG_SETTLE_MS = 600
+/** Steady windows start this long after the command: past its first frames, ms. */
+const STEADY_MS = 150
+/** Two 60 Hz frames: a steady window that starts after the command's first frame, ms. */
+const AFTER_FIRST_MS = 34
+/** The follow springs of `bench_follow` (report C1, judge's follow rows). */
+const FOLLOW_DURATION = 0.5
+/** The layout flush's spring (report C1, judge's flush rows at bounce 0). */
+const SHUFFLE_SPRING = { duration: 0.5, bounce: 0 } as const
+/** Light grey: invisible to the probe, which reads the first dark edge (luma < 127.5). */
+const GREY = '#d8d8d8'
+
+/**
+ * A library function by name (`core.follow`, `layout.createLayoutGroup`),
+ * looked up at run time so the page also builds against a revision that
+ * lacks it; undefined when this build does not export it.
+ */
+function lookup(path: string): unknown {
+    const [space, name] = path.split('.') as [string, string]
+    const exports: Readonly<Record<string, unknown>> | undefined =
+        space === 'core'
+            ? (a as unknown as Readonly<Record<string, unknown>>)
+            : space === 'layout'
+              ? (layout as unknown as Readonly<Record<string, unknown>>)
+              : undefined
+    return exports?.[name]
+}
+
+/** An export the scene declared in `requires` (the driver checked it). */
+function use<T>(path: string): T {
+    const found = lookup(path)
+    if (found === undefined)
+        throw new Error(`${path} is not exported by this build`)
+    return found as T
+}
+
+/**
+ * The gate's frame probe. Started right after the command, so its rAF
+ * callback comes after the library's and the finger's in every frame (rAF
+ * callbacks run in the order they were requested, and each re-requests
+ * inside its own callback). Per frame it records the rAF stamp, the script
+ * time from it to the probe's callback, and, from a message posted there,
+ * the main-thread time to the task that follows the frame's rendering update
+ * (style, layout and paint recording). Page clock, 1 ms resolution in
+ * WebKit; a proxy for the main thread, not presentation.
+ */
+class FrameProbe {
+    readonly #raf: number[] = []
+    readonly #script: number[] = []
+    readonly #main: number[] = []
+    readonly #channel = new MessageChannel()
+    #live = true
+
+    constructor() {
+        this.#channel.port1.onmessage = (event: MessageEvent<number>) => {
+            this.#main[event.data] = performance.now() - this.#raf[event.data]!
+        }
+        requestAnimationFrame(this.#tick)
+    }
+
+    readonly #tick = (ts: number): void => {
+        if (!this.#live) return
+        const index = this.#raf.length
+        this.#raf.push(ts)
+        this.#script.push(performance.now() - ts)
+        this.#channel.port2.postMessage(index)
+        requestAnimationFrame(this.#tick)
+    }
+
+    /** The frames whose main-thread end was seen, with the command's instant. */
+    stop(): NonNullable<SceneReport['frames']> {
+        this.#live = false
+        this.#channel.port1.onmessage = null
+        const count = this.#main.findIndex((v) => v === undefined)
+        const n = count < 0 ? this.#main.length : count
+        return {
+            raf: this.#raf.slice(0, n),
+            script: this.#script.slice(0, n),
+            main: this.#main.slice(0, n),
+            input: instants.input,
+        }
+    }
+}
+
+/**
+ * A scripted finger: every frame, before the library's own callback, it
+ * calls `move` with the time since the touch, as a pointer event handled
+ * before the frame would.
+ */
+class Finger {
+    #live = true
+
+    constructor(move: (ms: number) => void) {
+        const t0 = performance.now()
+        const tick = () => {
+            if (!this.#live) return
+            requestAnimationFrame(tick)
+            move(performance.now() - t0)
+        }
+        requestAnimationFrame(tick)
+    }
+
+    lift(): void {
+        this.#live = false
+    }
+}
+
+/** `count` light grey boxes in two bands above and below the probe's strip. */
+function bandBoxes(stage: HTMLElement, count: number): HTMLElement[] {
+    const boxes: HTMLElement[] = []
+    for (let i = 0; i < count; i++) {
+        const box = document.createElement('div')
+        box.style.cssText = `position:absolute;left:${2 + (i % 16) * 3}px;top:${i % 2 === 0 ? 1 : 34}px;width:4px;height:4px;background:${GREY};will-change:transform`
+        stage.append(box)
+        boxes.push(box)
+    }
+    return boxes
+}
+
+/** A deterministic permutation (a fixed linear congruential sequence). */
+function shuffled<T>(items: readonly T[]): T[] {
+    const out = [...items]
+    let seed = 0x2545f491
+    for (let i = out.length - 1; i > 0; i--) {
+        seed = (Math.imul(seed, 1103515245) + 12345) >>> 0
+        const j = seed % (i + 1)
+        ;[out[i], out[j]] = [out[j]!, out[i]!]
+    }
+    return out
+}
+
+/**
+ * Follow drag (report C1, C2): `n` followers of three keys (translateX,
+ * translateY, scale), each given a new target every frame by the finger, as
+ * `bench_follow`'s retarget mode. The marker is the first follower.
+ */
+function followDrag(n: number, bounce: number): Scene {
+    return {
+        name: `opt_follow_drag_n${n}_b${Math.round(bounce * 100)}`,
+        signal: 'position',
+        totalMs: DRAG_MS + DRAG_SETTLE_MS,
+        requires: ['core.follow'],
+        awaitsMotion: true,
+        arm: (stage, marker) => {
+            marker.style.zIndex = '1'
+            const follow = use<typeof a.follow>('core.follow')
+            const elements = [marker, ...bandBoxes(stage, n - 1)]
+            const followers = elements.map((element) => {
+                const f = follow(
+                    { translateX: 0, translateY: 0, scale: 1 },
+                    { spring: { duration: FOLLOW_DURATION, bounce } }
+                )
+                f.bind(element)
+                return f
+            })
+            // the finger one 120 Hz frame after it touched, then every frame
+            const move = (ms: number) => {
+                const x = TRAVEL * Math.min(1, (ms + 1000 / 120) / DRAG_MS)
+                const target = {
+                    translateX: x,
+                    translateY: 2 * Math.sin((2 * Math.PI * ms) / 500),
+                    scale: 1 + (0.05 * x) / TRAVEL,
+                }
+                for (const f of followers) void f.set(target)
+            }
+            return async () => {
+                const finger = new Finger(move)
+                move(0)
+                const probe = new FrameProbe()
+                await sleep(DRAG_MS)
+                finger.lift()
+                await sleep(DRAG_SETTLE_MS)
+                return {
+                    fastMs: DRAG_MS,
+                    steadyFromMs: STEADY_MS,
+                    frames: probe.stop(),
+                }
+            }
+        },
+    }
+}
+
+/** Counts the layout group's jumps: a capped change animates nothing. */
+function snapCounter(): { onSnap: () => void; problem: () => string | null } {
+    let snapped = 0
+    return {
+        onSnap: () => {
+            snapped++
+        },
+        problem: () =>
+            snapped === 0
+                ? null
+                : `${snapped} elements jumped instead of animating`,
+    }
+}
+
+const GATE_SCENES: readonly Scene[] = [
+    ...[1, 50, 300].flatMap((n) => [followDrag(n, 0), followDrag(n, 0.2)]),
+    {
+        // report C1/L-flush: shuffle + size change of 300 participants, one
+        // flush (its synchronous cost is the command's), then the spring
+        name: 'opt_layout_shuffle_n300',
+        signal: 'position',
+        totalMs: 1600,
+        requires: ['layout.createLayoutGroup'],
+        awaitsMotion: true,
+        arm: (stage, marker) => {
+            const create = use<typeof createLayoutGroup>(
+                'layout.createLayoutGroup'
+            )
+            marker.style.zIndex = '1'
+            marker.style.left = '20px'
+            const grid = document.createElement('div')
+            grid.style.cssText =
+                'position:absolute;left:0;top:0;width:480px;display:flex;flex-wrap:wrap;align-content:flex-start'
+            const items = Array.from({ length: 299 }, () => {
+                const item = document.createElement('div')
+                item.style.cssText = `width:6px;height:6px;background:${GREY}`
+                return item
+            })
+            grid.append(...items)
+            stage.prepend(grid)
+            const snaps = snapCounter()
+            const group = create({
+                motion: { type: 'spring', ...SHUFFLE_SPRING },
+                onSnap: snaps.onSnap,
+            })
+            group.add(marker)
+            for (const item of items) group.add(item)
+            return async () => {
+                group.capture()
+                grid.append(...shuffled(items))
+                items.forEach((item, i) => {
+                    item.style.width = i % 2 === 0 ? '9px' : '4px'
+                })
+                marker.style.left = `${20 + TRAVEL}px`
+                marker.style.width = '24px'
+                void group.flush()
+                const probe = new FrameProbe()
+                await sleep(1600)
+                const frames = probe.stop()
+                const problem = snaps.problem()
+                return {
+                    fastMs: springFastMs(-TRAVEL, 0, SHUFFLE_SPRING),
+                    steadyFromMs: AFTER_FIRST_MS,
+                    frames,
+                    detail: JSON.stringify({
+                        lastMovers: group.stats.lastMovers,
+                    }),
+                    ...(problem ? { problem } : {}),
+                }
+            }
+        },
+    },
+    {
+        // report C2: 300 rafTimelines, each bound to one element (bench.mjs)
+        name: 'opt_raf_timeline_n300',
+        signal: 'position',
+        totalMs: LINEAR_MS,
+        requires: [
+            'core.rafTimeline',
+            'core.parallel',
+            'core.ani',
+            'core.timing',
+        ],
+        awaitsMotion: true,
+        arm: (stage, marker) => {
+            marker.style.zIndex = '1'
+            const rafTimeline = use<typeof a.rafTimeline>('core.rafTimeline')
+            const parallel = use<typeof a.parallel>('core.parallel')
+            const ani = use<typeof a.ani>('core.ani')
+            const timing = use<typeof a.timing>('core.timing')
+            const seconds = LINEAR_MS / 1000
+            const timelines = [marker, ...bandBoxes(stage, 299)].map(
+                (element) => {
+                    const t = rafTimeline(
+                        parallel([
+                            ani({
+                                to: { translateX: TRAVEL, translateY: 2 },
+                                duration: seconds,
+                                timing: timing.linear(),
+                            }),
+                            ani({
+                                to: { opacity: 1, scale: 1.05 },
+                                duration: seconds,
+                                timing: timing.linear(),
+                            }),
+                        ])
+                    )
+                    t.bind(element)
+                    return t
+                }
+            )
+            return async () => {
+                for (const t of timelines)
+                    void t.play({
+                        from: {
+                            translateX: 0,
+                            translateY: 0,
+                            opacity: 0.9,
+                            scale: 1,
+                        },
+                    })
+                const probe = new FrameProbe()
+                await sleep(LINEAR_MS)
+                return {
+                    fastMs: LINEAR_MS - 50,
+                    steadyFromMs: AFTER_FIRST_MS,
+                    frames: probe.stop(),
+                }
+            }
+        },
+    },
+    {
+        // report L3: 2000 participants in one flush; 1800 settle after
+        // 0.2 s and 200 (the marker among them) keep moving for 1.5 s, so the
+        // steady window has 1800 settled and 200 live nodes
+        name: 'opt_layout_settled_n2000',
+        signal: 'position',
+        totalMs: LINEAR_MS + 100,
+        requires: ['layout.createLayoutGroup', 'core.timing'],
+        awaitsMotion: true,
+        arm: (stage, marker) => {
+            const create = use<typeof createLayoutGroup>(
+                'layout.createLayoutGroup'
+            )
+            marker.style.zIndex = '1'
+            marker.style.left = '20px'
+            const box = (left: number, top: number) => {
+                const element = document.createElement('div')
+                element.style.cssText = `position:absolute;left:${left}px;top:${top}px;width:2px;height:2px;background:${GREY}`
+                stage.prepend(element)
+                return element
+            }
+            const live = Array.from({ length: 199 }, (_, i) =>
+                box((i % 20) * 2, 1 + Math.floor(i / 20) * 3)
+            )
+            const settled = Array.from({ length: 1800 }, (_, i) =>
+                box(40 + (i % 200) * 2, 1 + Math.floor(i / 200) * 4)
+            )
+            const timing = use<typeof a.timing>('core.timing')
+            const snaps = snapCounter()
+            const group = create({
+                maxNodes: 2000,
+                motion: {
+                    duration: LINEAR_MS / 1000,
+                    timing: timing.linear(),
+                },
+                onSnap: snaps.onSnap,
+            })
+            group.add(marker, { layout: 'position' })
+            for (const element of live)
+                group.add(element, { layout: 'position' })
+            for (const element of settled)
+                group.add(element, {
+                    layout: 'position',
+                    motion: { duration: 0.2 },
+                })
+            return async () => {
+                group.capture()
+                marker.style.left = `${20 + TRAVEL}px`
+                for (const element of live)
+                    element.style.left = `${Number.parseFloat(element.style.left) + TRAVEL}px`
+                for (const element of settled)
+                    element.style.left = `${Number.parseFloat(element.style.left) + 8}px`
+                void group.flush()
+                const probe = new FrameProbe()
+                await sleep(LINEAR_MS)
+                const problem = snaps.problem()
+                return {
+                    fastMs: LINEAR_MS - 50,
+                    // the 0.2 s moves have ended: 1800 settled, 200 live
+                    steadyFromMs: 300,
+                    frames: probe.stop(),
+                    detail: JSON.stringify({
+                        lastMovers: group.stats.lastMovers,
+                    }),
+                    ...(problem ? { problem } : {}),
+                }
+            }
+        },
+    },
+    ...Object.entries(PARSE_BUNDLES).map(
+        ([name, bundle]): Scene => ({
+            // R4: the bundle's text, fetched fresh (the orchestrator gives each
+            // fetch a text never parsed before); `new Function` parses it, the
+            // first call compiles and runs its top level
+            name,
+            signal: 'position',
+            totalMs: 200,
+            awaitsMotion: true,
+            arm: () => async () => {
+                const response = await fetch(`/bundle/${bundle}.js`)
+                if (!response.ok)
+                    throw new Error(`no ${bundle} bundle (${response.status})`)
+                const text = await response.text()
+                const t0 = performance.now()
+                const run = new Function(text)
+                const t1 = performance.now()
+                run()
+                const t2 = performance.now()
+                return {
+                    fastMs: 0,
+                    parse: {
+                        bundle,
+                        bytes: text.length,
+                        constructMs: t1 - t0,
+                        firstCallMs: t2 - t1,
+                    },
+                }
+            },
+        })
+    ),
+]
 
 const SCENES: readonly Scene[] = [
     {
@@ -743,6 +1206,7 @@ const SCENES: readonly Scene[] = [
             return { fastMs: 0, raf: loop.stop() }
         },
     },
+    ...GATE_SCENES,
 ]
 
 // ---- page driver ----------------------------------------------------------
@@ -800,21 +1264,54 @@ async function main(): Promise<void> {
         const job = await call<{
             scene?: string
             run?: number
+            side?: string
+            cold?: boolean
             done?: boolean
+            /** Another page serves the next job: load it (it asks again). */
+            load?: string
         }>('/next')
+        if (job.load) {
+            location.replace(job.load)
+            return
+        }
         if (job.done || !job.scene) break
         const scene = SCENES.find((s) => s.name === job.scene)
         if (!scene) throw new Error(`unknown scene ${job.scene}`)
-        const marker = freshMarker(stage)
-        const start = scene.arm(stage, marker)
+        const ids = {
+            scene: scene.name,
+            run: job.run,
+            side: job.side,
+            cold: job.cold,
+            signal: scene.signal,
+            totalMs: scene.totalMs,
+        }
+        // a build without a function the scene needs (the merge base) says so
+        const missing = (scene.requires ?? []).filter(
+            (path) => lookup(path) === undefined
+        )
+        if (missing.length > 0) {
+            await call('/result', {
+                ...ids,
+                fastMs: 0,
+                unavailable: `${missing.join(', ')} not exported by this build`,
+            })
+            continue
+        }
+        let start: () => Promise<Partial<SceneReport>>
+        try {
+            start = scene.arm(stage, freshMarker(stage))
+        } catch (error) {
+            await call('/result', {
+                ...ids,
+                fastMs: 0,
+                unavailable: `the scene could not be armed: ${message(error)}`,
+            })
+            continue
+        }
         await frame()
         await frame()
         // the orchestrator answers once the capture streams
-        await call('/armed', {
-            scene: scene.name,
-            run: job.run,
-            totalMs: scene.totalMs,
-        })
+        await call('/armed', ids)
         await frame()
         instants.block = undefined
         instants.mark = undefined
@@ -827,18 +1324,22 @@ async function main(): Promise<void> {
         // the synchronous part of start() is the call that starts the motion
         const startEpoch = epoch()
         const before = performance.now()
-        const started = start()
-        const setupMs = performance.now() - before
-        const report = await started
-        await sleep(scene.totalMs + 300)
+        instants.input = before
+        let report: Partial<SceneReport>
+        let setupMs: number | undefined
+        try {
+            const started = start()
+            setupMs = performance.now() - before
+            report = await started
+        } catch (error) {
+            report = { unavailable: `the scene threw: ${message(error)}` }
+        }
+        await sleep(scene.awaitsMotion ? 300 : scene.totalMs + 300)
         document.removeEventListener('visibilitychange', onVisibility)
         await call('/result', {
-            scene: scene.name,
-            run: job.run,
-            signal: scene.signal,
-            totalMs: scene.totalMs,
+            ...ids,
             fastMs: 0,
-            setupMs,
+            ...(setupMs === undefined ? {} : { setupMs }),
             startEpoch,
             pageMinusWallMs,
             visibility,
@@ -849,6 +1350,10 @@ async function main(): Promise<void> {
             ...report,
         })
     }
+}
+
+function message(error: unknown): string {
+    return error instanceof Error ? error.message : String(error)
 }
 
 main().catch((error: unknown) => {
