@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { channel } from '~/engine/channel'
 import { isAniError } from '~/error'
 import { waapiFollow } from '../follow'
+import { MAX_SLOT_OFFSET } from '../slots'
 import { fakeElement, flush, WaapiFake } from './waapi_fake'
 
 /** The research spring: a 0.35 s, bounce 0.3 reversal (core §11.17). */
@@ -447,6 +448,53 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             void f.set({ translateY: 0 }, { velocity: { translateY: 0 } })
             for (const a of old) expect(a.playState).toBe('idle')
             expect(onSlot('translate')).toEqual([])
+        })
+
+        it('alternating retargets that never land keep both slots within MAX_SLOT_OFFSET of the target (C-11.19)', async () => {
+            const f = waapiFollow(
+                { translateY: 0 },
+                { spring: SPRING, retarget: 'compose' }
+            )
+            const el = fakeElement()
+            f.bind(el.element)
+            const D = 1000
+            void f.set({ translateY: D })
+            const settle = onSlot('transform')[0]!.duration
+            fake.frame()
+            fake.resolvePending()
+            await flush()
+            let relaunches = 0
+            let worst = 0
+            for (let k = 1; k < 300; k++) {
+                // between half and one settle time: the older leg has
+                // settled, the newer flies, so each set folds (C-11.16)
+                fake.advance(0.7 * settle)
+                fake.frame()
+                await flush()
+                const frames = fake.requested.length
+                const before = f.value.translateY
+                void f.set({ translateY: k % 2 === 0 ? D : 0 })
+                if (fake.requested.length > frames) relaunches++
+                expect(f.value.translateY).toBeCloseTo(before, 6)
+                fake.frame()
+                fake.resolvePending()
+                expect(f.status).toBe('PLAYING')
+                for (const a of fake.elements()) {
+                    const end = a.keyframes.at(-1)!
+                    const slot =
+                        end.transform !== undefined
+                            ? yOfTransform(end.transform)
+                            : yOfTranslate(end.translate)
+                    worst = Math.max(
+                        worst,
+                        Math.abs(slot) - Math.abs(f.target.translateY)
+                    )
+                }
+            }
+            // unbounded, a slot would end about 150,000 px past the target here
+            expect(worst).toBeLessThanOrEqual(MAX_SLOT_OFFSET + D)
+            expect(relaunches).toBeGreaterThanOrEqual(2)
+            expect(relaunches).toBeLessThanOrEqual(4)
         })
     })
 

@@ -293,6 +293,9 @@ async function reversal(
     try {
         const origin = element.getBoundingClientRect().left
         f.bind(element)
+        // the reversal lands where `bind` wrote: CSSOM leaves a declaration
+        // set to its own value unchanged and the DOM records no mutation
+        const bound = element.style.transform
         observer.observe(element, {
             attributes: true,
             attributeFilter: ['style'],
@@ -392,7 +395,11 @@ async function reversal(
         assertLanded(f, element, 0)
         if (compose) {
             expectEqual(flying, 0, 'no inline style write while flying')
-            expectEqual(landed, 1, 'one write at landing')
+            expectEqual(
+                landed,
+                element.style.transform === bound ? 0 : 1,
+                'one write at landing, none when it rewrites the bound text'
+            )
         }
         return { blocked, tau, off, frames }
     } finally {

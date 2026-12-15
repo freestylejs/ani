@@ -11,6 +11,7 @@ import { TranslateFormat } from '../slot_format'
 import {
     ComposePolicy,
     LegSet,
+    MAX_SLOT_OFFSET,
     ReplacePolicy,
     resolveRetarget,
     SLOT_TRANSFORM,
@@ -155,6 +156,59 @@ describe('C-11.16 / C-11.19: the slot policy', () => {
             // a step never replaces a flying leg
             expect(placement.replaces?.settledAt(0) ?? true).toBe(true)
         }
+    })
+
+    it('re-launches a step that would offset the slots beyond MAX_SLOT_OFFSET (C-11.19)', () => {
+        const M = MAX_SLOT_OFFSET
+        // a fold onto a settled translate leg at −M toward −M − 10, beside a
+        // transform leg flying to M + 10: both beyond M with opposite signs
+        const settledTranslate = LegSet.launched(
+            fixed(SLOT_TRANSFORM, false, [M + 10])
+        ).with(fixed(SLOT_TRANSLATE, true, [-M]))
+        expect(
+            compose.place(settledTranslate, 0, {
+                velocityGiven: false,
+                delta: [-10],
+            }).kind
+        ).toBe('launch')
+        // the same fold toward −M + 10 stays within the bound: a step
+        expect(
+            compose.place(settledTranslate, 0, {
+                velocityGiven: false,
+                delta: [20],
+            }).kind
+        ).toBe('step')
+        // a fold onto a settled transform leg, the translate leg flying
+        const settledTransform = LegSet.launched(
+            fixed(SLOT_TRANSFORM, true, [M + 10])
+        ).with(fixed(SLOT_TRANSLATE, false, [-M - 1]))
+        expect(
+            compose.place(settledTransform, 0, {
+                velocityGiven: false,
+                delta: [5],
+            }).kind
+        ).toBe('launch')
+        // a large step of one sign, or a large target with a small offset,
+        // offsets nothing: steps (the bound is on cancellation, not size)
+        const large = LegSet.launched(fixed(SLOT_TRANSFORM, false, [5 * M]))
+        expect(
+            compose.place(large, 0, { velocityGiven: false, delta: [3 * M] })
+                .kind
+        ).toBe('step')
+        expect(
+            compose.place(large, 0, { velocityGiven: false, delta: [-100] })
+                .kind
+        ).toBe('step')
+        // one key beyond the bound is enough
+        const twoKeys = LegSet.launched(
+            fixed(SLOT_TRANSFORM, false, [0, M + 1])
+        )
+        expect(
+            compose.place(twoKeys, 0, {
+                velocityGiven: false,
+                delta: [1, -M - 1],
+            }).kind
+        ).toBe('launch')
     })
 
     it("'replace' always launches (C-11.4)", () => {
@@ -494,6 +548,51 @@ describe('C-11.15: a composition draws the velocity-carrying retarget (property)
         expect(overCuts).toBe(0)
         expect(after).toBeGreaterThan(10_000)
         expect(worst).toBeLessThan(TOLERANCE.position)
+    })
+
+    it('retargets that alternate at a rhythm that never lands keep each slot within MAX_SLOT_OFFSET of the target (C-11.19)', () => {
+        const motion: ChannelMotion = {
+            kind: 'spring',
+            spring: { duration: 0.35, bounce: 0.3 },
+        }
+        const D = 1000
+        const settle =
+            planStep([0], [D], motion, TOLERANCE).sampled.horizon * 1000
+        // between half and one settle time: each set finds the older leg
+        // settled and the newer flying, so it folds and nothing lands
+        const every = 0.7 * settle
+        const model = new Model([0], motion)
+        const kinds = { launch: 0, step: 0, keep: 0 }
+        let worst = 0
+        let at = 0
+        for (let k = 0; k < 2000; k++) {
+            const before = model.stateAt(at)
+            const done = model.set(at, [k % 2 === 0 ? D : 0], null)
+            kinds[done.kind]++
+            for (const leg of model.legs!.all())
+                worst = Math.max(
+                    worst,
+                    Math.abs(leg.target[0]!) - Math.abs(model.target[0]!)
+                )
+            // every set is continuous in the model, the re-launches included
+            const now = model.stateAt(at)[0]!
+            expect(Math.abs(now.value - before[0]!.value)).toBeLessThan(1e-6)
+            expect(Math.abs(now.velocity - before[0]!.velocity)).toBeLessThan(
+                1e-6
+            )
+            at += every
+            // never landed: some leg still flies at the next set
+            expect(
+                model.legs!.all().some((l) => !l.settledAt(at)),
+                `set ${k}`
+            ).toBe(true)
+        }
+        // unbounded, a slot would be about 1000 · D from the target here
+        expect(worst).toBeLessThanOrEqual(MAX_SLOT_OFFSET + D)
+        expect(kinds.step).toBeGreaterThan(1900)
+        // the bound re-launches about once per 2 · MAX_SLOT_OFFSET / D folds
+        expect(kinds.launch).toBeGreaterThan(1)
+        expect(kinds.launch).toBeLessThan(40)
     })
 
     it('each Channel lands by a step within the tolerance, and so does the drawn composition (C-11.16)', () => {

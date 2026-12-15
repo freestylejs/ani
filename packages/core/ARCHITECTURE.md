@@ -614,7 +614,8 @@ keyframes are the follower's keys mapped per axis: on `transform`, the declarati
 - A **step leg** plays from rest at its slot's held value `c` (a settled leg's target, or 0 on a free `translate`)
   to `c + Δ`, `Δ = next − previous` per key. The slot is `translate` when no leg of it flies, else `transform` when
   that leg has settled (a settled leg holds its target by its fill, so the new leg starts where it stands and
-  replaces it in the commit), else there is none and the command falls back (C-11.19). A key whose Δ is 0 gets a
+  replaces it in the commit), else there is none and the command falls back (C-11.19); it also falls back when the
+  step would leave the two slots offsetting each other beyond `MAX_SLOT_OFFSET` (C-11.19). A key whose Δ is 0 gets a
   Channel at rest; a step whose horizon is 0 is a leg settled from its start (held at `c + Δ` by its fill).
 - A `set` while composing whose Δ is 0 for every key and that gives no `velocity` adds no leg and changes no slot: it settles the previous
   `set`'s promise `'interrupted'`, and the composition's landing resolves the new one. The zero-horizon rule of C-11.4
@@ -660,7 +661,18 @@ composed state at the command instant and starts a launch leg on `transform` fro
 both legs in the commit, which is `'replace'`'s command applied to the composed state. Its first frame obeys C-11.7,
 so the fallback carries C-11.7's bound on a block after the command (the first frame advances at most 1/60 s), the
 behaviour of every `'replace'` retarget. A third retarget within one settle time of two others is the case that
-pays it.
+pays it. The composed state it reads is C-11.5's: a leg the engine has started but not yet reported reads at its hold,
+so a block between that leg's commit and the report adds to the step back (§13.5).
+
+The slots' sum is the target, but each slot alone is not bounded by it: retargets that alternate direction at a
+rhythm between half and one settle time find the older leg settled and the newer flying at every `set`, so they fold
+onto each slot in turn (C-11.16), the composition never lands, and the two slots drift apart by about one Δ per fold.
+The engines keep a translation in single precision, so the drawn sum of two large opposite slots would lose the
+sub-pixel, then the pixel. A step that would leave the two slots' targets of opposite signs on a key, both beyond
+`MAX_SLOT_OFFSET` (65,536 px, where a single-precision step is 2^-7 px), therefore re-launches as the fallback does
+instead, which puts the whole composed state back on `transform`. A first step on a free `translate` reaches the
+bound only when its Δ and the `transform` target are both beyond 65,536 px with opposite signs; the alternating
+rhythm pays one re-launch per about 2 · 65,536 / |Δ| folds.
 
 ## 12. The frame-clock write path
 
@@ -747,3 +759,22 @@ shows the composition holding position and velocity through a retarget under a b
 A timeline interruption cannot compose: the old plan's later segments would keep playing under the step. Carrying
 velocity there needs the compiler to seed a spring segment with the velocity of the interrupted plan, a re-launch
 with C-11.7's bound (C-11.19); it waits for its own contract and browser cases.
+
+### 13.5 Reading a leg the engine started but has not reported (open)
+**Proposal.** C-11.5 reads a pending leg at its hold (0 for a step). An engine that starts an animation on its
+compositor reports the start time to the main thread only with a later main frame (Chromium), so between the frame
+that commits a leg and that report the model lags what the engine draws. A main-thread block in that window stretches
+it: a read made after such a block and before the report (an input task the browser runs ahead of its next frame)
+sees the leg at its hold. The drawn motion is unaffected, and so is a step, which reads only the legs' targets and
+settledness (a leg not yet reported counts as flying); but a fallback (C-11.19), a `set` with `velocity`, `jump`,
+unbind and `dispose` then start from, or write, a state up to the block's worth of that leg behind what is shown,
+under `'replace'` as under `'compose'`. Proposal: while a played leg is pending, read it from the timestamp of the
+first frame after its `play()` (the frame whose update commits it) instead of its hold.
+
+**Why it is open.** Whether that frame's timestamp is the engine's start on every engine (Chromium's compositor
+start, WebKit's update-the-rendering start and its Core Animation offset) is measured, not read from a
+specification; a wrong estimate moves every pending read by a frame.
+
+**What closes it.** A browser case in Chromium and WebKit that blocks the main thread right after the commit frame
+of a step and of a launch and reads `value` before the start is reported, gating it against the drawn chords, and
+the session C rows `opt_follow_retarget_*` extended with that block placement.

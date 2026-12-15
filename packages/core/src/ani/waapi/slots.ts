@@ -142,6 +142,36 @@ export interface RetargetPolicy {
 const LAUNCH = /*@__PURE__*/ Object.freeze({ kind: 'launch' as const })
 const KEEP = /*@__PURE__*/ Object.freeze({ kind: 'keep' as const })
 
+/**
+ * The most the two slots may offset each other on a key, in the keys' units
+ * (px, C-11.19): a step that would leave them of opposite signs, both beyond
+ * it, re-launches instead. Unbounded, retargets that alternate direction at a
+ * rhythm between half and one settle time fold onto each slot in turn, the
+ * composition never lands, and the slots drift apart by about one Δ per fold
+ * while only their sum is the target; the engines keep a translation in
+ * single precision, so the drawn sum would lose the sub-pixel, then the
+ * pixel. Within 2^16 px of the target, a slot's single-precision step is at
+ * most 2^-7 px more than the target's own.
+ */
+export const MAX_SLOT_OFFSET = 65_536
+
+/**
+ * Whether a step taking its slot to `stepped` (per key) beside the other
+ * slot's target `other` leaves them offsetting each other beyond
+ * MAX_SLOT_OFFSET on some key.
+ */
+function drifts(stepped: readonly number[], other: readonly number[]): boolean {
+    return stepped.some((a, i) => {
+        const b = other[i]!
+        return a * b < 0 && Math.min(Math.abs(a), Math.abs(b)) > MAX_SLOT_OFFSET
+    })
+}
+
+/** Per key, `held + delta`: where a step takes its slot (C-11.16). */
+function stepTo(held: readonly number[], delta: readonly number[]): number[] {
+    return held.map((v, i) => v + delta[i]!)
+}
+
 /** `'replace'` (C-11.4): every `set` launches from the current state. */
 export class ReplacePolicy implements RetargetPolicy {
     place<L extends StatefulLeg>(
@@ -156,7 +186,8 @@ export class ReplacePolicy implements RetargetPolicy {
 /**
  * `'compose'` (C-11.16, C-11.19): a step on `translate` when no leg of it
  * flies, else on `transform` when its leg has settled, else the fallback
- * launch. Total and deterministic in the legs' settled flags.
+ * launch; a step that would offset the slots beyond MAX_SLOT_OFFSET launches
+ * too. Total and deterministic in the legs' settled flags and targets.
  */
 export class ComposePolicy implements RetargetPolicy {
     place<L extends StatefulLeg>(
@@ -165,18 +196,23 @@ export class ComposePolicy implements RetargetPolicy {
         command: RetargetCommand
     ): Placement<L> {
         if (legs === null || command.velocityGiven) return LAUNCH
-        if (command.delta.every((d) => d === 0)) return KEEP
+        const delta = command.delta
+        if (delta.every((d) => d === 0)) return KEEP
         const translate = legs.on(SLOT_TRANSLATE)
+        const transform = legs.on(SLOT_TRANSFORM)!
         if (translate === null || translate.settledAt(at)) {
+            const held = translate?.target ?? delta.map(() => 0)
+            if (drifts(stepTo(held, delta), transform.target)) return LAUNCH
             return {
                 kind: 'step',
                 slot: SLOT_TRANSLATE,
-                held: translate?.target ?? command.delta.map(() => 0),
+                held,
                 replaces: translate,
             }
         }
-        const transform = legs.on(SLOT_TRANSFORM)!
         if (transform.settledAt(at)) {
+            if (drifts(stepTo(transform.target, delta), translate.target))
+                return LAUNCH
             return {
                 kind: 'step',
                 slot: SLOT_TRANSFORM,
