@@ -65,10 +65,11 @@ describe('createStyleWriter.writeValues', () => {
     it('uses the shared transform string without rebuilding it', () => {
         const plan = createValueStylePlan(['translateX', 'rotate', 'opacity'])
         const values = [10, 45, 0.5]
-        const text = new TransformText(plan).of(values)
+        const shared = new TransformText(plan)
+        const text = shared.of(values)
         expect(text).toBe('translateX(10px) rotate(45deg)')
         const { style, calls } = fakeStyle()
-        createStyleWriter({ style }).writeValues(plan, values, text)
+        createStyleWriter({ style }).writeValues(plan, values, shared)
         expect(calls).toContainEqual(['transform', text])
     })
 
@@ -288,6 +289,39 @@ describe('the two write paths invalidate each other (ARCHITECTURE C-12.3)', () =
             ['opacity', 0.2],
             ['opacity', 0.3],
         ])
+    })
+
+    it('a shared transform text and the lane record never vouch for each other', () => {
+        const plan = createValueStylePlan(['translateX', 'opacity'])
+        const shared = new TransformText(plan)
+        const { style, calls } = fakeStyle()
+        const writer = createStyleWriter({ style })
+        const transforms = () =>
+            calls.filter(([key]) => key === 'transform').length
+
+        const write = (values: number[], source = shared) => {
+            source.of(values)
+            writer.writeValues(plan, values, source)
+        }
+        write([5, 1])
+        // the same revision of the same source skips, even when a part moved
+        // by less than its grid; another source writes
+        write([5.0001, 1])
+        expect(transforms()).toBe(1)
+        write([5, 1], new TransformText(plan))
+        expect(transforms()).toBe(2)
+        write([5, 1])
+        expect(transforms()).toBe(3)
+        // the lane path cannot know the shared write: it writes once
+        writer.writeValues(plan, [5, 1])
+        expect(transforms()).toBe(4)
+        writer.writeValues(plan, [5, 1])
+        expect(transforms()).toBe(4)
+        // and the shared path cannot know the lane write: it writes once
+        write([5, 1])
+        expect(transforms()).toBe(5)
+        write([6, 1])
+        expect(calls.at(-1)).toEqual(['transform', 'translateX(6px)'])
     })
 
     it('forget() drops both records', () => {

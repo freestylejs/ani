@@ -5,7 +5,7 @@ import {
     type Resolver,
     type ValueStylePlan,
 } from '~/style/create_sheet'
-import type { StyleWriter } from '~/style/writer'
+import type { StyleWriter, TransformText } from '~/style/writer'
 import type { Run } from './group_prepare'
 import { reportAsync } from './shared'
 
@@ -120,7 +120,7 @@ export class GroupBindings {
         const at = this.atBindings
         if (run.runtimes.length === 1 && run.dirty[0] !== 0) {
             const values = run.runtimes[0]!.values
-            const transform = transforms[0]?.text
+            const transform = transforms[0]
             if (this.#atResolved === 0) {
                 if (this.#atDense) {
                     const writers = this.atWriters
@@ -177,7 +177,7 @@ export class GroupBindings {
                         binding.writer!,
                         plan,
                         run.runtimes[r]!.values,
-                        transforms[r]?.text
+                        transforms[r]
                     )
                 } else {
                     const sheet = this.#sheet(run, binding.resolver, r)
@@ -196,7 +196,7 @@ export class GroupBindings {
                 if (members[start]! >= writers.length) continue
                 if (resolver === undefined) {
                     const values = run.runtimes[r]!.values
-                    const transform = transforms[r]?.text
+                    const transform = transforms[r]
                     for (let m = start; m < memberStart[r + 1]!; m++) {
                         const target = members[m]!
                         if (target >= writers.length) break
@@ -314,7 +314,7 @@ export class GroupBindings {
         writer: StyleWriter,
         plan: ValueStylePlan,
         values: ArrayLike<number>,
-        transform?: string
+        transform?: TransformText
     ): void {
         try {
             writer.writeValues(plan, values, transform)
@@ -335,7 +335,8 @@ export class GroupBindings {
             const r = run.runtimeOf[index]!
             if (binding.resolver === undefined) {
                 const values = run.runtimes[r]!.values
-                const transform = run.transforms[r]?.of(values)
+                const transform = run.transforms[r]
+                transform?.of(values)
                 this.#writeValues(binding.writer, plan, values, transform)
                 return
             }
@@ -348,7 +349,8 @@ export class GroupBindings {
             const r = run.runtimeOf[i]!
             if (binding.resolver === undefined) {
                 const values = run.runtimes[r]!.values
-                const transform = run.transforms[r]?.of(values)
+                const transform = run.transforms[r]
+                transform?.of(values)
                 this.#writeValues(binding.writers[i]!, plan, values, transform)
                 continue
             }

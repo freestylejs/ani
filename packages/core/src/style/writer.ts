@@ -25,13 +25,13 @@ export interface StyleWriter {
      * @private The frame-clock write path (ARCHITECTURE C-12): writes runtime
      * values through a compiled plan, each lane rounded to its kind's grid
      * first, so an unchanged rounded value writes nothing and allocates no
-     * string. `transform` is the declaration a `TransformText` built from
-     * the same values, when the caller shares it between writers.
+     * string. `transform` is the `TransformText` that holds the declaration
+     * of the same values, when the caller shares it between writers.
      */
     writeValues(
         plan: ValueStylePlan,
         values: ArrayLike<number>,
-        transform?: string
+        transform?: TransformText
     ): void
 }
 
@@ -73,6 +73,7 @@ export class TransformText {
     readonly #plan: ValueStylePlan
     readonly #rounded: Float64Array
     #text: string | null = null
+    #revision = 0
 
     public constructor(plan: ValueStylePlan) {
         this.#plan = plan
@@ -92,8 +93,16 @@ export class TransformText {
                 changed = true
             }
         }
-        if (changed) this.#text = joinParts(parts, rounded)
+        if (changed) {
+            this.#text = joinParts(parts, rounded)
+            this.#revision++
+        }
         return this.#text!
+    }
+
+    /** Bumped each time `of` builds the text again. */
+    public get revision(): number {
+        return this.#revision
     }
 
     /** The declaration last built by `of`, if any. */
@@ -141,6 +150,11 @@ export function createStyleWriter(
     let plan: ValueStylePlan | null = null
     let last = new Float64Array(0)
     let seen = new Uint8Array(0)
+    // The shared transform text written last (its source and revision), when
+    // the value path wrote one; its parts' lanes are then unseen, so either
+    // record alone describes what is inline.
+    let shared: TransformText | null = null
+    let sharedRevision = 0
 
     const writer: StyleWriter = {
         release() {
@@ -169,11 +183,12 @@ export function createStyleWriter(
             }
         },
 
-        writeValues(next, values, sharedTransform) {
+        writeValues(next, values, source) {
             written = null
             if (next !== plan) {
                 // a new run with the same key layout keeps what it wrote
                 if (plan === null || next.signature !== plan.signature) {
+                    shared = null
                     if (last.length === next.laneCount) seen.fill(0)
                     else {
                         last = new Float64Array(next.laneCount)
@@ -188,6 +203,25 @@ export function createStyleWriter(
                 const declaration = declarations[d]!
                 const key = declaration.key
                 if (declaration.kind === VALUE_TRANSFORM) {
+                    const text = source?.text
+                    if (text !== undefined) {
+                        // already on the grid: the source's revision stands
+                        // for its parts, so a writer per target of a shared
+                        // runtime rounds and compares no text
+                        if (
+                            source === shared &&
+                            source!.revision === sharedRevision
+                        )
+                            continue
+                        if (__ANI_DEV__) noteWriter(target, writer, key)
+                        css.transform = text
+                        if (__ANI_DEV__) noteOwnedWrite(target, key)
+                        shared = source!
+                        sharedRevision = source!.revision
+                        for (let p = 0; p < parts.length; p++)
+                            seen[parts[p]!.lane] = 0
+                        continue
+                    }
                     let changed = false
                     for (let p = 0; p < parts.length; p++) {
                         const part = parts[p]!
@@ -213,8 +247,9 @@ export function createStyleWriter(
                         seen[part.lane] = 1
                     }
                     if (__ANI_DEV__) noteWriter(target, writer, key)
-                    css.transform = sharedTransform ?? joinParts(parts, last)
+                    css.transform = joinParts(parts, last)
                     if (__ANI_DEV__) noteOwnedWrite(target, key)
+                    shared = null
                     continue
                 }
 

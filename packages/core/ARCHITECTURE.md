@@ -569,7 +569,9 @@ rounded on the same grid.
 A writer remembers what it wrote in one of two records: per declaration text for the sheet path, per lane rounded
 value for the value path. Writing through one path clears the other's record, and a new plan layout clears the lane
 record, so a binding that switches path or layout writes every declaration that differs from what it last wrote on
-either; `forget` clears both.
+either; `forget` clears both. A transform text shared by the targets of one `rafGroup` runtime is recorded by its source
+and revision, not by its lanes: writing it clears its parts' lane record, a lane write clears it, and a target whose
+source did not build a new text compares one number and writes nothing.
 
 ### 12.4 Settled tails write nothing (C-12.4)
 A binding whose rounded values did not change since its last write writes nothing and allocates nothing in that frame;
