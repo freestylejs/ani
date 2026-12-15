@@ -147,7 +147,8 @@ describe('press promotion (G-5.9)', () => {
             getPropertyValue: () => value,
             getPropertyPriority: () => '',
             setProperty: (_: string, v: string) => {
-                value = v === 'auto, transform' ? '' : v.split(/\s*,\s*/).join(', ')
+                value =
+                    v === 'auto, transform' ? '' : v.split(/\s*,\s*/).join(', ')
             },
             removeProperty: () => {
                 value = ''
