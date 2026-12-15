@@ -14,7 +14,7 @@ interface LayoutGroup extends LayoutDrive { add(element: HTMLElement, options?: 
 interface LayoutGroupOptions { readonly clock?: Clock; readonly motion?: LayoutMotion; readonly reducedMotion?: ReducedMotionPolicy; readonly threshold?: number; readonly maxNodes?: number; readonly maxParticipants?: number; readonly retain?: number; readonly onSnap?: (element: HTMLElement, reason: SnapReason) => void; readonly engine?: 'raf' | 'waapi'; }
 type LayoutMode = true | 'position' | 'size';
 type LayoutMotion = LayoutTimingMotion | LayoutSpringMotion;
-interface LayoutOptions { readonly layout?: LayoutMode; readonly layoutId?: string; readonly layoutAnchor?: LayoutAnchor; readonly layoutCrossfade?: boolean; readonly layoutDependency?: unknown; readonly layoutKey?: unknown; readonly radius?: boolean; readonly motion?: LayoutMotion; }
+interface LayoutOptions { readonly layout?: LayoutMode; readonly layoutId?: string; readonly layoutAnchor?: LayoutAnchor; readonly layoutCrossfade?: boolean; readonly layoutDependency?: unknown; readonly layoutKey?: unknown; readonly radius?: boolean; readonly promote?: boolean; readonly motion?: LayoutMotion; }
 interface LayoutReport { readonly status: LayoutStatus; readonly snapped: readonly { readonly element: HTMLElement; readonly reason: SnapReason; }[]; }
 const layoutRuntime: LayoutRuntime
 interface LayoutRuntime { readonly mode: 'animate' | 'snap'; setMode(mode: 'animate' | 'snap'): void; onDiagnostic(listener: (event: LayoutDiagnostic) => void): () => void; }
