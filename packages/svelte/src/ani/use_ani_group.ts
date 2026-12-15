@@ -23,8 +23,8 @@ export interface UseAniGroupOptions<G extends Groupable> {
  * Element refs for a group: `<li use:action={index} style={style}>`.
  *
  * `group` may be a group or a store of one; swaps rebind every mounted node.
- * The action binds on mount, rebinds when its index changes and unbinds on
- * destroy; it never disposes the group it was given.
+ * The action binds on mount, rebinds when its index changes (an update with
+ * the same index keeps the binding) and unbinds on destroy; it never disposes the group it was given.
  *
  * @returns `action` and `style`, the initial inline style (when `initialValue` is given).
  */
@@ -56,6 +56,10 @@ export function useAniGroup<G extends Groupable>(
 
         return {
             update(next) {
+                // Svelte 4 calls update when anything the parameter reads
+                // was invalidated (an `{#each}` item's other fields), not only
+                // when the index changed: the same index keeps its binding.
+                if (next === position) return
                 position = next
                 bind()
             },

@@ -477,6 +477,24 @@ describe('FSVELTE: useAniGroup', () => {
         otherBinding.destroy()
     })
 
+    it('G5b: update with the same index keeps the binding (no unbind, no rebind)', () => {
+        const { m, group } = makeGroup(0)
+        const bindAt = vi.spyOn(group, 'bindAt')
+        const { action } = useAniGroup(group)
+        const el = makeEl()
+        const binding = mountAt(action, el, 1)
+        expect(bindAt).toHaveBeenCalledTimes(1)
+        binding.update(1)
+        binding.update(1)
+        expect(bindAt).toHaveBeenCalledTimes(1)
+        group.play({ from: { opacity: 0 }, count: 2 })
+        m.frame(500)
+        expect(opacityOf(el)).toBeCloseTo(0.5, 5)
+        binding.update(0)
+        expect(bindAt).toHaveBeenCalledTimes(2)
+        binding.destroy()
+    })
+
     it('G6: update leaves no binding at the old index', () => {
         const { m, group } = makeGroup()
         const { action } = useAniGroup(group)
