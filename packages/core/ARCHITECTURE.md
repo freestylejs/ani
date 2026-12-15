@@ -137,7 +137,8 @@ exit. Where one ulp of time moves an underdamped phase by a sizeable angle (`β�
 times), the readings are noise near the crossing and may cross a tolerance again within a few ulps or peaks after it;
 the later exit is then checked on both tolerances, and where the earlier quantity is outside again, the search strides
 on from it to a time inside both and bisects that bracket to one ulp. Every loop is bounded: at most about 1,450
-evaluations in all, typically 10 to 40 and at most 48 for an interface's springs and tolerances. `Infinity` is
+evaluations in all, typically 10 to 40 for an interface's springs and tolerances, and up to about 50 where an exit grazes its
+tolerance. `Infinity` is
 returned when the exit is beyond 10⁴ s (a peak or a piece already there needs no search), or when a scaled exit's
 tolerance underflows to 0. A query allocates no object (C-4.5): it reads its inputs from a module-wide `Float64Array`
 written by `Spring.settleTime`, its intermediate numbers live in one module-wide typed scratch used by one query at a
