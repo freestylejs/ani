@@ -549,6 +549,10 @@ This subsection is the default `'raf'` frame contract; WAAPI timing is §10.
   steps where something settled, never every frame, because it renews the frame's layer epoch.
   An anchored residual of a held node keeps its drive while the hold is live (H13-08R), so it is
   never pruned from under the hold.
+- **A frame allocates no per-node record.** The solved record of a node is rewritten in place each
+  frame (its drawn box, full map and pose live in the record's own storage), and the stepper refills
+  its solve input and record arrays by index. A steady frame of moving nodes allocates the
+  declaration text it writes and the numbers the compiler boxes, nothing per node beyond that.
 
 ### 4.6 Ancestry, documents, and fixed descendants
 

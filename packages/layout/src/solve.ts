@@ -203,6 +203,57 @@ export interface Solved {
     readonly radius: readonly number[] | null
 }
 
+/** A record's values before it is first solved. */
+const IDENTITY_BOX: Box = { x: 0, y: 0, w: 0, h: 0 }
+const IDENTITY_POSE: Pose = { tx: 0, ty: 0, sx: 1, sy: 1 }
+
+type MutableBox = { -readonly [K in keyof Box]: Box[K] }
+type MutablePose = { -readonly [K in keyof Pose]: Pose[K] }
+type MutableAffine = { k: number; b: number }
+
+/**
+ * A solved record. `solve` rewrites the records it is handed in place, and
+ * the plain flat path writes a track's drawn box, the full map and the pose
+ * into storage the record owns, so a steady frame allocates no per-node
+ * object. Readers take a frame's values within that frame (or copy them):
+ * the next solve into the same record rewrites them.
+ */
+class SolvedRecord implements Solved {
+    public drawn: Box = IDENTITY_BOX
+    public pose: Pose = IDENTITY_POSE
+    public map: Map2 = IDENTITY_MAP
+    public opacity: number | null = null
+    public radius: readonly number[] | null = null
+    private ownedBox: MutableBox | null = null
+    private ownedMap: { x: MutableAffine; y: MutableAffine } | null = null
+    private ownedPose: MutablePose | null = null
+
+    /** The record's own drawn box. */
+    public box(): MutableBox {
+        return (this.ownedBox ??= { x: 0, y: 0, w: 0, h: 0 })
+    }
+
+    /** The record's own full map, set and returned. */
+    public setMap(kx: number, bx: number, ky: number, by: number): Map2 {
+        const m = (this.ownedMap ??= { x: { k: 1, b: 0 }, y: { k: 1, b: 0 } })
+        m.x.k = kx
+        m.x.b = bx
+        m.y.k = ky
+        m.y.b = by
+        return m
+    }
+
+    /** The record's own pose, set and returned. */
+    public setPose(tx: number, ty: number, sx: number, sy: number): Pose {
+        const p = (this.ownedPose ??= { tx: 0, ty: 0, sx: 1, sy: 1 })
+        p.tx = tx
+        p.ty = ty
+        p.sx = sx
+        p.sy = sy
+        return p
+    }
+}
+
 /** Velocity of a drawn box, px per second for x, y, w, h. */
 export type BoxVelocity = Box
 
@@ -578,15 +629,19 @@ function isHolding(track: Track, elapsed: number): boolean {
 }
 
 function ownBox(track: Track, elapsed: number): Box {
+    return ownBoxInto(track, elapsed, { x: 0, y: 0, w: 0, h: 0 })
+}
+
+/** `ownBox`, written into `out` (the same values to the bit). */
+function ownBoxInto(track: Track, elapsed: number, out: MutableBox): Box {
     const t = localTime(track, elapsed)
     const w = channelAt(track, 2, t)
     const h = channelAt(track, 3, t)
-    return {
-        x: channelAt(track, 0, t) - track.fx * w,
-        y: channelAt(track, 1, t) - track.fy * h,
-        w,
-        h,
-    }
+    out.x = channelAt(track, 0, t) - track.fx * w
+    out.y = channelAt(track, 1, t) - track.fy * h
+    out.w = w
+    out.h = h
+    return out
 }
 
 function anchorOffset(rule: AnchorRule, track: Track, elapsed: number) {
@@ -1130,21 +1185,30 @@ export function fadeOpacity(fade: Fade): number {
     return fade.from * (1 - outgoing)
 }
 
-/** Poses, opacities and radii of every node (parents first). */
+/**
+ * Poses, opacities and radii of every node (parents first). Given `into`
+ * (the previous frame's records, by node), it rewrites those records in
+ * place, writes them back into `into` and returns it; otherwise it returns
+ * new records.
+ */
 export function solve(
     nodes: readonly SolveNode[],
-    into?: readonly (Solved | null)[]
+    into?: (Solved | null)[]
 ): Solved[] {
-    type MutableSolved = {
-        -readonly [K in keyof Solved]: Solved[K]
+    const n = nodes.length
+    const out = (into ?? new Array(n)) as SolvedRecord[]
+    for (let i = 0; i < n; i++) {
+        const was = out[i]
+        if (!(was instanceof SolvedRecord)) out[i] = new SolvedRecord()
     }
-    const target = (i: number): MutableSolved =>
-        (into?.[i] ?? {}) as MutableSolved
+    if (out.length !== n) out.length = n
     // the common flat move: no presence layers, followers, holds, rides,
     // anchors, fades or radii. Every drawn box is its own track's box (or A)
     // and, with no layers, a node's parent map is its parent's full map.
-    const simple = nodes.every(
-        (node) =>
+    let simple = true
+    for (let i = 0; i < n && simple; i++) {
+        const node = nodes[i]!
+        simple =
             (node.layers === null || node.layers === undefined) &&
             node.follow < 0 &&
             (node.posed === undefined || node.posed === null) &&
@@ -1153,21 +1217,21 @@ export function solve(
             node.fade === null &&
             (node.radius === null || node.radius === undefined) &&
             (node.radiusBlend === null || node.radiusBlend === undefined)
-    )
+    }
     if (simple) {
         // H18-G: a held frame is usually one node with an override and no
         // layers/rides: draw its exact box without the general epoch algebra.
         // The maps are inlined with the operations of `cssOf`, `onto`,
         // `invert`, `mapBox` and `poseFor` in their order, so every value is
-        // bit-identical to theirs; per node, only its drawn box (from its
-        // track), its full map and its pose are allocated.
-        const out: MutableSolved[] = new Array(nodes.length)
-        for (let i = 0; i < nodes.length; i++) {
+        // bit-identical to theirs; a track's drawn box, the full map and the
+        // pose are written into the record's own storage.
+        for (let i = 0; i < n; i++) {
             const node = nodes[i]!
+            const o = out[i]!
             const box = node.override
                 ? node.override.box
                 : node.track
-                  ? ownBox(node.track, node.elapsed)
+                  ? ownBoxInto(node.track, node.elapsed, o.box())
                   : node.a
             // the CSS box Q⁻¹(box) and the map carrying it onto `box`
             const q = node.inner
@@ -1179,15 +1243,10 @@ export function solve(
             const cssH = qky * node.box.h
             const kx = cssW > 0 ? box.w / cssW : 1
             const ky = cssH > 0 ? box.h / cssH : 1
-            const o = target(i)
             o.drawn = box
-            o.map = {
-                x: { k: kx, b: box.x - kx * cssX },
-                y: { k: ky, b: box.y - ky * cssY },
-            }
-            out[i] = o
+            o.map = o.setMap(kx, box.x - kx * cssX, ky, box.y - ky * cssY)
         }
-        for (let i = 0; i < nodes.length; i++) {
+        for (let i = 0; i < n; i++) {
             const node = nodes[i]!
             const o = out[i]!
             const box = o.drawn
@@ -1208,12 +1267,12 @@ export function solve(
             }
             const sx = lw / node.box.w
             const sy = lh / node.box.h
-            o.pose = {
-                tx: lx - node.ox - sx * (node.box.x - node.ox),
-                ty: ly - node.oy - sy * (node.box.y - node.oy),
+            o.pose = o.setPose(
+                lx - node.ox - sx * (node.box.x - node.ox),
+                ly - node.oy - sy * (node.box.y - node.oy),
                 sx,
-                sy,
-            }
+                sy
+            )
             o.opacity = null
             o.radius = null
         }
@@ -1222,7 +1281,7 @@ export function solve(
     const drawn = drawnBoxes(nodes)
     const fulls = nodes.map((node, i) => onto(cssOf(node), drawn[i]!))
     const parentMap = epochs(nodes, (i) => fulls[i]!, PLAIN).parent
-    return nodes.map((node, i) => {
+    nodes.forEach((node, i) => {
         const box = drawn[i]!
         const local = mapBox(invert(parentMap(i)), box)
         const pose = poseFor(local, node.box, node.ox, node.oy)
@@ -1244,12 +1303,12 @@ export function solve(
             const ky = node.a.h / box.h
             radius = onScreenRadius.map((r, j) => r * (j % 2 === 0 ? kx : ky))
         }
-        const out = target(i)
-        out.drawn = box
-        out.pose = pose
-        out.map = fulls[i]!
-        out.opacity = opacity
-        out.radius = radius
-        return out
+        const o = out[i]!
+        o.drawn = box
+        o.pose = pose
+        o.map = fulls[i]!
+        o.opacity = opacity
+        o.radius = radius
     })
+    return out
 }

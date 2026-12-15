@@ -30,7 +30,7 @@ interface StepFrame {
     clearKeyRestored(): void
     release(p: Participant): void
     advanceTick(): void
-    solveNodes(at: readonly FrameNode[]): SolveNode[]
+    solveNodes(at: readonly FrameNode[], into?: SolveNode[]): SolveNode[]
     prune(): void
     ancestorAnimates(p: Participant): boolean
 }
@@ -115,8 +115,14 @@ const LIVE = 4
 /** Advances and solves the current frame, queues its poses and completes hold landings. */
 export class FrameStepper {
     readonly #ports: StepPorts
-    /** The previous frame's solved records, handed to `solve` to rewrite in place. */
-    readonly #previous: (Solved | null)[] = []
+    /**
+     * The frame's solved records by node, handed to `solve` to rewrite in
+     * place. A step checks the array out while it reads it (as it does the
+     * flags), so a step re-entered from a settle callback gets its own.
+     */
+    #solved: (Solved | null)[] | null = []
+    /** The solve input array, refilled in place each frame. */
+    readonly #input: SolveNode[] = []
     /**
      * Per frame node: `ANIMATING`, `LATCHED` and `LIVE`, one byte. Grown,
      * never shrunk, so a steady frame allocates no flag arrays. A step checks
@@ -347,16 +353,16 @@ export class FrameStepper {
                 d.release = null
             }
         }
-        const solveInput = this.#ports.frame.solveNodes(this.#ports.frame.nodes)
-        const previous = this.#previous
-        previous.length = 0
-        for (const node of this.#ports.frame.nodes) previous.push(node.solved)
-        const solved = solve(solveInput, previous)
-        // the records now belong to the frame nodes again
-        previous.length = 0
-        this.#ports.frame.nodes.forEach((node, i) => {
-            node.solved = solved[i]!
-        })
+        const nodes = this.#ports.frame.nodes
+        const solveInput = this.#ports.frame.solveNodes(nodes, this.#input)
+        // each node's record, rewritten in place: written by index, so a
+        // steady frame neither grows nor drops the array's storage
+        const solved = this.#solved ?? []
+        this.#solved = null
+        for (let i = 0; i < nodes.length; i++) solved[i] = nodes[i]!.solved
+        if (solved.length !== nodes.length) solved.length = nodes.length
+        solve(solveInput, solved)
+        for (let i = 0; i < nodes.length; i++) nodes[i]!.solved = solved[i]!
         // the held read compares its next rect with the box this solve wrote:
         // a copy, because a held node's drawn box is its reused override
         // object, which the next solve (a take's, a held read's) rewrites
@@ -493,6 +499,7 @@ export class FrameStepper {
             if ((flags[i]! & (LATCHED | LIVE)) !== LATCHED) running = true
         })
         this.#flags = flags
+        this.#solved = solved
         // A settled node costs a solve every frame until it leaves the frame,
         // and a node settles for good: its next motion is a new flush. Pruning
         // re-indexes the frame and drops the layer memo of the old array, so

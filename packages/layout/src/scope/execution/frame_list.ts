@@ -193,18 +193,27 @@ export class FrameList {
         return this.#epochs.layers
     }
 
-    solveNodes(at: readonly FrameNode[]): SolveNode[] {
-        const simple = at.every(
-            (node) =>
-                node.p.hold === null &&
-                node.p.ride === null &&
-                !(node.p.drive?.kind === 'follow' && node.p.drive.lead)
-        )
+    /**
+     * Each frame node's solve input. Its records are the nodes' own and are
+     * rewritten in place; given `into`, the array is too (written by index),
+     * so a steady frame allocates neither.
+     */
+    solveNodes(at: readonly FrameNode[], into?: SolveNode[]): SolveNode[] {
+        let simple = true
+        for (let i = 0; i < at.length && simple; i++) {
+            const p = at[i]!.p
+            simple =
+                p.hold === null &&
+                p.ride === null &&
+                !(p.drive?.kind === 'follow' && p.drive.lead)
+        }
         const index = simple ? null : new Map<Participant, number>()
         if (index) at.forEach((node, i) => index.set(node.p, i))
         const layers = this.#layersOf(at)
-        const out: SolveNode[] = []
-        at.forEach((node, i) => {
+        const out: SolveNode[] = into ?? new Array(at.length)
+        if (out.length !== at.length) out.length = at.length
+        for (let i = 0; i < at.length; i++) {
+            const node = at[i]!
             const d = node.p.drive
             const g = node.geometry
             const live = d !== null && d.kind !== 'held'
@@ -257,8 +266,8 @@ export class FrameList {
             s.layers = layers[i] ?? null
             s.override = held ? heldOverride(hold, node.p) : (d?.frozen ?? null)
             s.ride = isLiveHold(ride) ? (index?.get(ride.owner) ?? -1) : -1
-            out.push(s)
-        })
+            out[i] = s
+        }
         return out
     }
 

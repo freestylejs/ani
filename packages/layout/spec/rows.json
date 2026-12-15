@@ -1055,6 +1055,18 @@
         "fit": "direct"
     },
     {
+        "id": "§4.5-09",
+        "section": "4.5",
+        "quote": "**A frame allocates no per-node record.** The solved record of a node is rewritten in place each",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/scope/frame_allocation.test.ts",
+                "name": "a steady frame of moving nodes allocates no per-node record beyond its declaration text"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
         "id": "§4.6-01",
         "section": "4.6",
         "quote": "**Flat-tree ancestry.** One primitive is used for every ancestor walk: the nearest participant, the",
