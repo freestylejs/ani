@@ -291,12 +291,18 @@ engine, naming `useTimeline` (React) as the owner that keeps an engine alive acr
 
 ### 6.2 Motion (C-6.2)
 Each key is a `Channel`, closed form, on the follower's own time, which advances only by the clock's `dt` (the
-follower is its own `Animatable`; it works on a bare `AnimationClockInterface`). `set` merges the target and launches
-every key at the follower's current time from its current value with the carried velocity (`options.velocity` replaces
-the velocity of the given keys), so repeated input builds on where the motion is heading. A `set` between frames on a
-running follower starts at the last frame's time, as a timeline's run does, and the next update advances the ordinary
-`dt`. The promise resolves `'ended'` once every key settles, `'interrupted'` when
-a later `set`/`jump` replaces the motion, `'disposed'` after `dispose()`.
+follower is its own `Animatable`; it works on a bare `AnimationClockInterface`). `set` validates and merges the target
+at once (C-4.6: same errors and codes, nothing changes on a throw); the next update launches, at the follower's current
+time, every key whose target changed or whose velocity a command gave, from its current value with the carried velocity
+(`options.velocity` replaces the velocity of the given keys), so repeated input builds on where the motion is heading.
+A key with neither keeps its leg: a spring is time-invariant, so the same target from the same state is the same
+trajectory, and keeping the leg keeps it to the bit. The commands given between two frames make one launch: their
+targets merge in order, a later velocity for a key replaces an earlier one, and each replaced command's promise
+resolves `'interrupted'` when it is replaced, in order. A `set` between frames on a running follower starts at the last
+frame's time, as a timeline's run does, and the next update advances the ordinary `dt`. The promise resolves `'ended'`
+once every key settles, `'interrupted'` when a later `set`/`jump` replaces the motion, `'disposed'` after `dispose()`.
+`value` and `target` are frozen records built on read and kept until the state changes, so a frame nobody reads builds
+none.
 
 ### 6.3 Time origin (C-6.3, D9)
 A `set` from idle whose seed velocity is non-zero for some key, on a clock that measures time, continues from the
@@ -307,9 +313,10 @@ clock's ordinary join or first-frame delta (C-2.1). On a bare clock there is no 
 
 ### 6.4 Reduced motion, bind, listeners (C-6.4)
 Under `'jump'` with the clock's preference on, `set` lands at the next commit, velocity 0, and resolves `'ended'`. `bind`
-writes changed declarations in the commit phase and the current value at once. `onUpdate` listeners get one frame per
-clock frame while moving and the synchronous notification of `jump`; a throwing listener is reported on a microtask and
-does not stop the others.
+writes changed declarations in the commit phase and the current value at once, through the frame-clock write path
+(C-12). `onUpdate` listeners get one frame per clock frame while moving and the synchronous notification of `jump`; a
+throwing listener is reported on a microtask and does not stop the others. Listeners share the timelines' notifier: a
+listener added during a notification first hears the next one, and one removed during it is not called.
 
 ## 7. Timelines
 `rafTimeline`, `rafGroup`, `createStates` and `waapiTimeline` are specified in `src/API.md`.
@@ -536,3 +543,35 @@ render or a discarded render is safe (`useTimeline`'s factory contract). The fir
 `KeyframeEffect`, `Animation`, `document.timeline` and `requestAnimationFrame` and throws `TypeError`
 `ANI_INVALID_OPTIONS` when one is missing; `jump` needs none of them. There is no frame-clock fallback (C-1.1). The
 existing code fits, so no new error code is added.
+
+## 12. The frame-clock write path
+
+### 12.1 One path (C-12.1)
+`rafTimeline`, `rafGroup` and `follow` write a binding without a resolver through one path: a value plan compiled from
+the key layout (`createValueStylePlan`: one lane per key, the transform parts and the other declarations) and the
+writer's `writeValues(plan, values)`. The owner compiles the plan once per key layout and keeps it (a follower for its
+life, a timeline or group run per layout); no frame looks a plan up. A binding with a resolver keeps the sheet path
+(`createStyleSheet` and `write`): a resolver maps a value to any declaration and any text, which a plan cannot know
+ahead, so it pays a record and a style object per frame by choice.
+
+### 12.2 Rounding before the compare (C-12.2)
+The writer rounds each value to its kind's grid before it compares it with the last written value, so a value that
+moves less than its grid writes nothing. The grids (steps per unit) keep the drawn error at or below 5e-4 px within
+1000 px of the origin: lengths and translations 1e3 (0.001 px), `scale` 1e6 (1e-6 of a 1000 px box is 0.001 px),
+angles 1e5 per degree (1e-5 deg at 1000 px is 1.7e-4 px), `opacity` 1e4 (below one 8-bit level), other numbers and
+custom properties 1e6. A value whose scaled magnitude reaches 2^52, and every non-finite value, passes through
+unrounded. The grid belongs to the frame-clock writer alone: `createStyleSheet` and every WAAPI keyframe stay
+`Channel.valueAt` to 1e-9 (C-7.1, C-11.6). `rafGroup`'s transform text, shared by the targets of one runtime, is
+rounded on the same grid.
+
+### 12.3 One cache authority (C-12.3)
+A writer remembers what it wrote in one of two records: per declaration text for the sheet path, per lane rounded
+value for the value path. Writing through one path clears the other's record, and a new plan layout clears the lane
+record, so a binding that switches path or layout writes every declaration that differs from what it last wrote on
+either; `forget` clears both.
+
+### 12.4 Settled tails write nothing (C-12.4)
+A binding whose rounded values did not change since its last write writes nothing and allocates nothing in that frame;
+a binding that writes allocates the text it writes and no other object. A runtime of `rafGroup` builds its shared
+transform text again only when a rounded part moved. The frame clock requests each frame with one callback bound to
+its current request, so an empty steady loop allocates nothing either.
