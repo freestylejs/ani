@@ -3,15 +3,11 @@ import type { PresenceEntry, PresenceKey } from '@freestylejs/ani-layout'
 import { reconcilePresence } from '@freestylejs/ani-layout/adapter'
 import { type ReactNode, useContext, useEffect, useRef, useState } from 'react'
 import { useIsoLayoutEffect } from '../../ani/owned'
-import {
-    existingScopes,
-    LayoutContext,
-    PresenceContext,
-    type PresenceContextValue,
-} from '../context'
+import { existingScopes, LayoutContext, PresenceContext } from '../context'
 import { DEV } from '../env'
 import { childrenEntries, retainForWait } from './children'
 import { ExitRegistry } from './exit_registry'
+import { PresenceValues } from './presence_values'
 
 export interface AnimatePresenceProps {
     children?: ReactNode
@@ -68,6 +64,10 @@ export function AnimatePresence(props: AnimatePresenceProps): ReactNode {
                 },
                 onExitComplete: (key) => onExitComplete.current?.(String(key)),
             })
+    )
+
+    const [values] = useState(
+        () => new PresenceValues(registry, documents.current)
     )
 
     const rawPairs = childrenEntries(props.children)
@@ -131,34 +131,23 @@ export function AnimatePresence(props: AnimatePresenceProps): ReactNode {
         }
     }, [nextEntries, registry])
 
+    values.begin()
+    const popLayout = props.mode === 'popLayout'
     return (
         <>
-            {visibleEntries.map((entry) => {
-                const value: PresenceContextValue = {
-                    key: String(entry.key),
-                    token: entry.token,
-                    present: entry.present,
-                    willEnter: willEnter.current.get(entry.key) ?? true,
-                    popLayout: props.mode === 'popLayout',
-                    custom: props.custom,
-                    register: (document) => {
-                        if (document) documents.current.add(document)
-                        return registry.register(entry.key)
-                    },
-                    unregister: (id) => registry.unregister(entry.key, id),
-                    settle: () => registry.settle(entry.key, entry.token),
-                    reportExit: (id) =>
-                        registry.reportExit(entry.key, id, entry.token),
-                }
-                return (
-                    <PresenceContext.Provider
-                        key={String(entry.key)}
-                        value={value}
-                    >
-                        {entry.item}
-                    </PresenceContext.Provider>
-                )
-            })}
+            {visibleEntries.map((entry) => (
+                <PresenceContext.Provider
+                    key={String(entry.key)}
+                    value={values.take(
+                        entry,
+                        willEnter.current.get(entry.key) ?? true,
+                        popLayout,
+                        props.custom
+                    )}
+                >
+                    {entry.item}
+                </PresenceContext.Provider>
+            ))}
         </>
     )
 }

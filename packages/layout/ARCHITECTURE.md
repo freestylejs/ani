@@ -1396,6 +1396,10 @@ usePresenceControl(options?: { maxExit?: number }): { isPresent, safeToRemove } 
   the enter has finished, so React never clears the values the enter is writing. Under
   `popLayout`, the exiting render measures the box relative to its containing block (§6) and the
   style lifts it there.
+- **Presence context.** `AnimatePresence` keeps one presence context value per child key while the
+  key's exit token, its presence, its enter flag, `mode` and `custom` hold. A render that changes
+  none of them for a child hands it the same value, so React re-renders no consumer of that child
+  and a memoized child is skipped (`presence_values.ts`).
 - The entry carries the `'use client'` directive in both its ESM and CJS builds (a release
   assertion).
 
