@@ -28,7 +28,7 @@ knows nothing about layout boxes or pointers. The only DOM it touches is the sty
 | `@freestylejs/ani-core` | the product API: clock, physics, `Channel`, `FrameEngine`, `follow`, `waapiFollow`, timelines, nodes, timing, style sheet values, errors | semver; exact declaration snapshot |
 | `@freestylejs/ani-core/values` | value codecs | semver; snapshot |
 | `@freestylejs/ani-core/testing` | `createManualClock`, `resetDefaultClock` | semver; snapshot |
-| `@freestylejs/ani-core/adapter` | what sibling `@freestylejs/*` packages need (`devWarn`, `devKey`, `noteOwnedWrite`, `ownedWritesOf`, `DEV`, `createAniError`, `createTimelineController`, `createStyleSheet`, `normalizeRepeatCount`, `toIterationCount`) | stable within one release of the lockstep group only; not an application API |
+| `@freestylejs/ani-core/adapter` | what sibling `@freestylejs/*` packages need (`devWarn`, `devKey`, `noteOwnedWrite`, `ownedWritesOf`, `createAniError`, `createTimelineController`, `createStyleSheet`, `normalizeRepeatCount`, `toIterationCount`) | stable within one release of the lockstep group only; not an application API |
 
 `package.json` lists every entry explicitly; there is no wildcard subpath. Every other module is private.
 

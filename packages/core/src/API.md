@@ -1459,7 +1459,7 @@ Decoded numbers have at most 4 decimals. `length` and `template` reject tokens w
 -   `createStyleSheet(values, resolver?)` converts animation values to a style object: transform properties (`translateX`, `rotate`, `scale`, ...) are joined into one `transform`; length properties get `px`; anything else is passed through (`x` is **not** a transform shorthand, use `translateX`). A `resolver` entry returns a custom `{ key, value }`. It is what server rendering uses for the first paint; on the client, `bind()` writes the styles.
 -   `createTimelineController(getTimeline, hooks?)` returns a stable facade that forwards every public member of the timeline to `getTimeline()` at call time (so it never goes stale when a state machine swaps timelines). `hooks.onPlay(config)` runs before each forwarded `play()`, `hooks.onReset()` after each `reset()`. `dispose()` is forwarded as is: bindings only call it on timelines they created.
 -   `createAniError(Kind, code, message, options?)` makes an ani error (see [Errors](#errors)).
--   `devWarn`, `devKey`, `DEV`, `noteOwnedWrite`, `ownedWritesOf`, `normalizeRepeatCount` and `toIterationCount` serve the bindings' development checks and loop counts.
+-   `devWarn`, `devKey`, `noteOwnedWrite`, `ownedWritesOf`, `normalizeRepeatCount` and `toIterationCount` serve the bindings' development checks and loop counts. A binding guards its development text with a `DEV` flag of its own build: a flag read from core, a peer package, would not fold that text out of the binding's production files.
 
 ```typescript
 import { createStyleSheet, createTimelineController } from "@freestylejs/ani-core/adapter";
@@ -1526,6 +1526,6 @@ the matching size (core ARCHITECTURE C-10.1).
 - The root entry is application API. `compileToKeyframes` and its input types `ExecutionPlan` and `ExecutionSegment`
   stay public for integrations that build their own `Animation` objects; the runtime that evaluates a plan is internal.
 - `@freestylejs/ani-core/adapter` holds what the sibling packages need (`createAniError`, `createStyleSheet`,
-  `createTimelineController`, `DEV`, `devWarn`, `devKey`, `noteOwnedWrite`, `ownedWritesOf`, `normalizeRepeatCount`,
+  `createTimelineController`, `devWarn`, `devKey`, `noteOwnedWrite`, `ownedWritesOf`, `normalizeRepeatCount`,
   `toIterationCount`); it is stable only within one release of the version group.
 - `./values` holds the value codecs; `./testing` the manual clock.
