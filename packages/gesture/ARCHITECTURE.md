@@ -433,9 +433,11 @@ export function stubPointerCapture(options?: { throwOnSet?: () => boolean | stri
   differs from the final state, which tests the assumption.
 - **Freshness.** Handlers and options are read at call time, so `update()` takes effect on the next event.
   An `update()` whose options are all handlers (any function or `undefined`) or values equal to those last
-  given (the same value, or a fresh array of the same members) swaps the handlers in place
+  given (the same primitive, or an array of the same members) swaps the handlers in place
   and skips validation, the cycle check and the touch-action lease refresh: an adapter passes fresh closures
-  after every render (§10), and nothing those steps read has changed. Any other update takes all of them.
+  after every render (§10), and nothing those steps read has changed. Any other update takes all of them, an
+  object option (`slop`, `timers`) included even when it is the same object: validation keeps a copy of what it
+  read, so an object changed in place and given again is read again.
 
 ### 3.3 Enabled (G-3.3)
 `enabled: false` fails a `possible` recognizer (`onFail('owner')`) and cancels a live one

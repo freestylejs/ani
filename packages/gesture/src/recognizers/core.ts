@@ -65,17 +65,21 @@ function coreOf(
 }
 
 /**
- * Whether two option values validate alike: the same value, or a fresh array
- * of the same members (a relation list a binding rebuilds on every render).
+ * Whether an option value is the one last given, so validation would accept
+ * it and keep what it made of it: the same primitive, or an array of the same
+ * members (a relation list, read live, that a binding rebuilds on every
+ * render). Any other object is a change even when it is the same object:
+ * validation keeps a copy of what it read (a per-pointer-type `slop`), so an
+ * object changed in place and given again must be read again.
  */
 function sameOption(a: unknown, b: unknown): boolean {
-    return (
-        Object.is(a, b) ||
-        (Array.isArray(a) &&
+    if (Array.isArray(a))
+        return (
             Array.isArray(b) &&
             a.length === b.length &&
-            a.every((member, i) => member === b[i]))
-    )
+            a.every((member, i) => member === b[i])
+        )
+    return (typeof a !== 'object' || a === null) && Object.is(a, b)
 }
 
 function failReasonOf(end: PointerEnd): FailReason {

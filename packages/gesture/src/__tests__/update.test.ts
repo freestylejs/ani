@@ -121,6 +121,28 @@ describe('update() with any other change (G-6.5)', () => {
         expect(seen).toEqual(['first'])
     })
 
+    it('applies a slop object changed in place and given again: validation resolves a copy of it', () => {
+        const el = mount()
+        const seen: string[] = []
+        const slop = { touch: 4 }
+        const pan = use(
+            new Pan({ slop, onBegin: () => void seen.push('begin') })
+        )
+        pan.attach(el)
+        slop.touch = 40
+        pan.update({ slop })
+        const f = new Finger('touch')
+        f.down(el, 0, 0, 0)
+        f.move(el, 12, 0, 8)
+        expect(seen).toEqual([])
+        f.move(el, 41, 0, 16)
+        expect(seen).toEqual(['begin'])
+        slop.touch = -1
+        expect(invalid(() => pan.update({ slop })).code).toBe(
+            'ANI_GESTURE_INVALID_OPTIONS'
+        )
+    })
+
     it('is checked for a requireFailureOf cycle', () => {
         const a = use(new Tap({ timers: new ManualClock() }))
         const b = use(
