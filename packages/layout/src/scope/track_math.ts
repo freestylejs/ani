@@ -279,12 +279,39 @@ function secondComponent(value: string): number | undefined {
     )
 }
 
+/**
+ * Below this, `n·10⁶` is under 2⁵⁰: every half-integer around it is a double
+ * and its rounded integer part is exact.
+ */
+const FAST_FORMAT_LIMIT = 1e9
+
+/**
+ * `n` to six decimals, as `String(Number(n.toFixed(6)))` writes it, without
+ * the decimal string round trip on the frame path. `toFixed` rounds the exact
+ * value of `n·10⁶` to the nearest integer `k` (a tie away from zero), and
+ * `k/10⁶`, correctly rounded, is the double that parsing its string gives.
+ * Rounding is monotone and the half-integer `k + ½` is a double, so the
+ * computed `m = n·10⁶`, and its fraction `m − ⌊m⌋`, lie on the same side of
+ * `k + ½` as the exact product, or on it: only a fraction that rounds to ½
+ * itself is undecided, and `toFixed` decides it, as it does a large `n`.
+ */
 function format(n: number): string {
     // avoid exponent notation, which CSS lengths do not accept
     if (n === 0) return '0'
     // integer channels (the t = 0 translation of an integer layout delta, a
     // scale of 1) need no decimal formatting
     if (Number.isInteger(n)) return String(n)
+    if (n < FAST_FORMAT_LIMIT && n > -FAST_FORMAT_LIMIT) {
+        const m = n * 1e6
+        const floor = Math.floor(m)
+        const fraction = m - floor
+        if (fraction !== 0.5) {
+            const rounded = (fraction < 0.5 ? floor : floor + 1) / 1e6
+            // `toFixed` writes a negative value that rounds to zero as
+            // `-0.000000`, which parses to −0 and prints as `0`
+            return rounded === 0 ? '0' : String(rounded)
+        }
+    }
     return String(Number(n.toFixed(6)))
 }
 
