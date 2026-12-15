@@ -234,6 +234,14 @@ describe('per-kind rounding before the same-value compare (ARCHITECTURE C-12.2)'
         expect(quantize(1e300, 1e6)).toBe(1e300)
         expect(quantize(-1e300, 1e6)).toBe(-1e300)
         expect(String(quantize(-0.0001, 1e3))).toBe('0')
+        // rounding there would move a value by an ulp: (v·s)/s is not v
+        const huge = 45661264051408.5
+        expect(Math.round(huge * 1e3) / 1e3).not.toBe(huge)
+        expect(quantize(huge, 1e3)).toBe(huge)
+        const plan = createValueStylePlan(['left'])
+        const { style, calls } = fakeStyle()
+        createStyleWriter({ style }).writeValues(plan, [huge])
+        expect(calls).toEqual([['left', '45661264051408.5px']])
     })
 
     it('leaves the sheet path exact: createStyleSheet does not round', () => {
@@ -242,6 +250,22 @@ describe('per-kind rounding before the same-value compare (ARCHITECTURE C-12.2)'
         ).toEqual({
             opacity: 0.123456789,
             transform: 'translateX(10.123456789px)',
+        })
+        // every kind: lengths, scale, angles, other numbers and custom values
+        const third = 1 / 3
+        expect(
+            createStyleSheet({
+                left: third,
+                scale: third,
+                rotate: third,
+                zIndex: third,
+                '--p': third,
+            })
+        ).toEqual({
+            left: `${third}px`,
+            zIndex: third,
+            '--p': third,
+            transform: `scale(${third}) rotate(${third}deg)`,
         })
     })
 })
@@ -322,6 +346,23 @@ describe('the two write paths invalidate each other (ARCHITECTURE C-12.3)', () =
         expect(transforms()).toBe(5)
         write([6, 1])
         expect(calls.at(-1)).toEqual(['transform', 'translateX(6px)'])
+    })
+
+    it('a shared transform write makes the lane record of its parts stale', () => {
+        const plan = createValueStylePlan(['translateX', 'opacity'])
+        const shared = new TransformText(plan)
+        const { style, calls } = fakeStyle()
+        const writer = createStyleWriter({ style })
+        // the lanes write and remember 5
+        writer.writeValues(plan, [5, 1])
+        // the shared text puts 6 inline
+        shared.of([6, 1])
+        writer.writeValues(plan, [6, 1], shared)
+        expect(calls.at(-1)).toEqual(['transform', 'translateX(6px)'])
+        calls.length = 0
+        // back to the lanes at 5: the element shows 6, so it must write
+        writer.writeValues(plan, [5, 1])
+        expect(calls).toEqual([['transform', 'translateX(5px)']])
     })
 
     it('forget() drops both records', () => {
