@@ -218,6 +218,6 @@ In a Svelte component, call `useWaapiFollow({ translateY: 0 })` in setup and att
 -   The follower (`waapiFollow`, core `ARCHITECTURE.md` §11) is owned and disposed in `onDestroy`. A pending `set` settles `'disposed'`.
 -   The action binds the follower, writing the current value at once. Destroy unbinds only.
 -   `style` is the CSS declaration string of `initial`. Construction is inert, so server rendering needs no Web Animations API; binding does.
--   Options accept the core `WaapiFollowOptions` plus an optional resolver. The binding must resolve to `transform` and/or `opacity`. There is no `clock` or `onUpdate`.
+-   Options accept the core `WaapiFollowOptions` plus an optional resolver. The binding must resolve to `transform` and/or `opacity`. There is no `clock` or `onUpdate`. Under the core option `retarget: 'compose'` (core `ARCHITECTURE.md` §11.15), a key other than a translation (`translate`, `translateX`, `translateY`, `translateZ`) makes `useWaapiFollow` throw `ANI_INVALID_OPTIONS` and a `resolver` makes the action throw it; keep the element's own `translate`, `rotate`, `scale` and `offset-path` at `none` and do not bind a layout participant.
 
 Returns `{ action, style, follower }`.

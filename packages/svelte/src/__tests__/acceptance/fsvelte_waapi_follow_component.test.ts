@@ -54,4 +54,57 @@ describe('Svelte native follower component lifecycle', () => {
             target.remove()
         }
     })
+    it("passes retarget: 'compose' through to the follower", async () => {
+        const fake = new WaapiFake()
+        fake.install()
+        const target = document.createElement('div')
+        document.body.append(target)
+        let handle!: ReturnType<typeof useWaapiFollow<{ translateX: number }>>
+        const mounted = await mountSource(
+            `<script>
+                import { useWaapiFollow } from '@freestylejs/ani-svelte'
+                import { capture } from 'fixture'
+                const handle = useWaapiFollow(
+                    { translateX: 0 },
+                    { retarget: 'compose' }
+                )
+                capture(handle)
+                const { action, style } = handle
+            </script>
+            <div use:action {style}></div>`,
+            target,
+            {
+                fixture: {
+                    capture: (value: typeof handle) => {
+                        handle = value
+                    },
+                },
+            }
+        )
+        try {
+            const el = target.firstElementChild as HTMLElement
+            // retarget: 'compose' reaches the core follower (core C-11.16): a
+            // reversal keeps the flying transform leg and adds a translate step
+            const run = handle.follower.set({ translateX: 300 })
+            fake.frame()
+            fake.resolvePending()
+            fake.advance(50)
+            const [launch] = fake.elements()
+            const back = handle.follower.set({ translateX: 0 })
+            expect(launch!.playState).toBe('running')
+            const step = fake
+                .elements()
+                .filter((a) => 'translate' in (a.keyframes.at(-1) ?? {}))
+            expect(step).toHaveLength(1)
+            expect(step[0]!.effect.target).toBe(el)
+            expect(await run).toBe('interrupted')
+            await mounted.svelte.unmount(mounted.instance)
+            expect(await back).toBe('disposed')
+            expect(fake.live()).toHaveLength(0)
+        } finally {
+            vi.unstubAllGlobals()
+            vi.restoreAllMocks()
+            target.remove()
+        }
+    })
 })

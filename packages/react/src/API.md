@@ -200,7 +200,7 @@ function useWaapiFollow<G extends Record<string, number>>(
 }
 ```
 
-Owns a native follower (`waapiFollow`, core `ARCHITECTURE.md` §11) the way `useFollow` owns `follow`: `initial` and the follower's options are read on the first render only, `ref` binds the element with the `resolver` of the render it attaches in (fixed for that binding), `style` is built from the first render's `initial`, and `follower` is one object for the component's lifetime, disposed one microtask after unmount. The follower is created inertly in render, so a server render only emits `style` and needs no Web Animations API; binding needs it. The value must resolve to `transform` and/or `opacity`.
+Owns a native follower (`waapiFollow`, core `ARCHITECTURE.md` §11) the way `useFollow` owns `follow`: `initial` and the follower's options are read on the first render only, `ref` binds the element with the `resolver` of the render it attaches in (fixed for that binding), `style` is built from the first render's `initial`, and `follower` is one object for the component's lifetime, disposed one microtask after unmount. The follower is created inertly in render, so a server render only emits `style` and needs no Web Animations API; binding needs it. The value must resolve to `transform` and/or `opacity`. Under the core option `retarget: 'compose'` (core `ARCHITECTURE.md` §11.15), a key other than a translation (`translate`, `translateX`, `translateY`, `translateZ`) makes the hook throw `ANI_INVALID_OPTIONS` and a `resolver` makes the binding throw it; keep the element's own `translate`, `rotate`, `scale` and `offset-path` at `none` and do not bind a layout participant.
 
 ```tsx title="Native follower drag"
 import { useCallback, useRef } from 'react'

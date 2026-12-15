@@ -50,6 +50,45 @@ describe('vue useWaapiFollow', () => {
         expect(fake.live()).toHaveLength(0)
     })
 
+    it("passes retarget: 'compose' through to the follower", async () => {
+        let result!: ReturnType<typeof useWaapiFollow<{ translateX: number }>>
+        const container = document.createElement('div')
+        document.body.appendChild(container)
+        const app = createApp(
+            defineComponent({
+                setup() {
+                    result = useWaapiFollow(
+                        { translateX: 0 },
+                        { retarget: 'compose' }
+                    )
+                    return () =>
+                        h('div', { ref: result.ref, style: result.style.value })
+                },
+            })
+        )
+        app.mount(container)
+        const el = container.firstElementChild as HTMLElement
+        // retarget: 'compose' reaches the core follower (core C-11.16): a
+        // reversal keeps the flying transform leg and adds a translate step
+        const run = result.follower.set({ translateX: 300 })
+        fake.frame()
+        fake.resolvePending()
+        fake.advance(50)
+        const [launch] = fake.elements()
+        const back = result.follower.set({ translateX: 0 })
+        expect(launch!.playState).toBe('running')
+        const step = fake
+            .elements()
+            .filter((a) => 'translate' in (a.keyframes.at(-1) ?? {}))
+        expect(step).toHaveLength(1)
+        expect(step[0]!.effect.target).toBe(el)
+        expect(await run).toBe('interrupted')
+        app.unmount()
+        await nextTick()
+        expect(await back).toBe('disposed')
+        expect(fake.live()).toHaveLength(0)
+    })
+
     it('keeps the resolver through initial style, a late ref, repeated refs and ref replacement', async () => {
         const scope = effectScope()
         const result = scope.run(() =>
