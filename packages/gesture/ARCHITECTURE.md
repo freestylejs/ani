@@ -771,8 +771,12 @@ UIKit's reference is `cancelsTouchesInView`.
   someone else wrote during the press is theirs. No writer therefore gives back a hint another writer already
   gave back, and no layer outlives the press.
 - It reads no computed style: a stylesheet `will-change` is overridden inline for the press and back after it.
+- **Which element.** The recognizer's own element, the one it is attached to and whose pointers it reads. A handle
+  that drags another element (a sheet by its grabber) promotes the handle, not the sheet: the handlers own what
+  they move, so they promote it themselves, or layout's `promote` does for a layout drive.
 - Browser test, on both engines: the declaration is present at `onPress` and removed after `pointerup` and
-  `pointercancel`, and the inline style serializes as before the press.
+  `pointercancel`, and the inline style serializes as before the press, for a single value and for a list the
+  engine re-serializes (`'transform,opacity'`).
 
 ## 6. Kinematics (pure functions)
 

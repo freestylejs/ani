@@ -785,8 +785,9 @@ async function gl2(): Promise<string> {
 /**
  * GP1 (G-5.9): a Pan's `promote` is in the engine's computed `will-change`
  * at `onPress`, before any move, and gone with the inline style
- * byte-identical after the lift and after a `cancel()` mid-drag; an inline
- * `will-change` already there is never written over.
+ * byte-identical after the lift and after a `cancel()` mid-drag, also for a
+ * list value the engine re-serializes; an inline `will-change` already there
+ * is never written over.
  */
 export async function GP1(): Promise<string> {
     const element = surface(
@@ -816,6 +817,13 @@ export async function GP1(): Promise<string> {
         pan.cancel()
         const cancelled = element.style.cssText
         await window.aniPointerInput('up')
+        // a list: the engine keeps it re-serialized ('transform, opacity'),
+        // and the restore must still match what it wrote
+        pan.update({ promote: 'transform,opacity' })
+        await drag()
+        const listed = getComputedStyle(element).willChange
+        await window.aniPointerInput('up')
+        const listLifted = element.style.cssText
         element.style.setProperty('will-change', 'opacity')
         const authored = element.style.cssText
         await drag()
@@ -827,9 +835,13 @@ export async function GP1(): Promise<string> {
             throw new Error(`will-change ${moving} while dragging`)
         if (lifted !== style) throw new Error(`after the lift: ${lifted}`)
         if (cancelled !== style) throw new Error(`after cancel(): ${cancelled}`)
+        if (listed.replace(/\s/g, '') !== 'transform,opacity')
+            throw new Error(`will-change ${listed} for a list`)
+        if (listLifted !== style)
+            throw new Error(`after the lift of a list: ${listLifted}`)
         if (kept !== 'opacity' || element.style.cssText !== authored)
             throw new Error(`an inline will-change became ${kept}`)
-        return 'transform from onPress to the terminal; restored byte-identically at the lift and at cancel(); an inline value untouched'
+        return 'transform from onPress to the terminal; restored byte-identically at the lift and at cancel(), a re-serialized list too; an inline value untouched'
     } finally {
         pan.attach(null)
         element.remove()
