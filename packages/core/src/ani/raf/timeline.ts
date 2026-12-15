@@ -19,7 +19,12 @@ import {
     type TimedClock,
 } from '~/loop'
 import type { AnimationNode } from '~/nodes'
-import { createStyleSheet, type Resolver } from '~/style/create_sheet'
+import {
+    createStyleSheet,
+    createValueStylePlan,
+    type Resolver,
+    type ValueStylePlan,
+} from '~/style/create_sheet'
 import { createStyleWriter, type StyleWriter } from '~/style/writer'
 import { END_TOLERANCE } from '~/utils/time'
 import { warnDisposed } from './guards'
@@ -295,6 +300,9 @@ export class RafAniTimeline<G extends Groupable>
 
     #runtime: PlanRuntime | null = null
     #keys: readonly string[] | null = null
+    // the value path of #keys (C-12.1), compiled once per run; `null` for
+    // positional values, which have no style property
+    #valuePlan: ValueStylePlan | null = null
     #remainingRepeats: number = 0
     #notifier = createNotifier<{
         state: AniGroup<G>
@@ -302,9 +310,9 @@ export class RafAniTimeline<G extends Groupable>
     }>()
 
     #bindings = new Set<Binding>()
-    // sheets of the notification being written, shared by its bindings
-    #defaultSheet: Record<string, unknown> | null = null
-    #customSheets: Map<object, Record<string, unknown>> | null = null
+    // sheets of the notification being written, shared by the bindings of
+    // one resolver
+    #resolvedSheets: Map<object, Record<string, unknown>> | null = null
 
     #lastDt = 0
     #advanced = false
@@ -386,26 +394,37 @@ export class RafAniTimeline<G extends Groupable>
         return this.#cachedGroup
     }
 
-    private _sheetFor(
-        binding: Binding,
-        group: Record<string, number>
+    /** The key layout of a run: its keys and their value plan, set together. */
+    private _useKeys(keys: readonly string[] | null): void {
+        this.#keys = keys
+        this.#valuePlan = keys === null ? null : createValueStylePlan(keys)
+    }
+
+    private _resolvedSheet(
+        resolver: Resolver<Record<string, number>>
     ): Record<string, unknown> {
-        const resolver = binding.resolver
-        if (resolver === undefined) {
-            return (this.#defaultSheet ??= createStyleSheet(group))
-        }
-        const sheets = (this.#customSheets ??= new Map())
+        const sheets = (this.#resolvedSheets ??= new Map())
         let sheet = sheets.get(resolver)
         if (sheet === undefined) {
-            sheet = createStyleSheet(group, resolver)
+            sheet = createStyleSheet(
+                this._group() as Record<string, number>,
+                resolver
+            )
             sheets.set(resolver, sheet)
         }
         return sheet
     }
 
-    private _writeBinding(binding: Binding, group: AniGroup<G>): void {
+    /**
+     * Writes one binding. Without a resolver it takes the frame-clock value
+     * path (C-12.1). A resolver maps a value to any declaration and text, so
+     * it cannot be compiled into lanes: it keeps the sheet path, its sheet
+     * shared by the bindings of one notification.
+     */
+    private _writeBinding(binding: Binding, runtime: PlanRuntime): void {
         try {
-            if (Array.isArray(group)) {
+            const plan = this.#valuePlan
+            if (plan === null) {
                 this.#bindings.delete(binding)
                 binding.writer.release()
                 throw createAniError(
@@ -416,9 +435,12 @@ export class RafAniTimeline<G extends Groupable>
                         : ''
                 )
             }
-            binding.writer.write(
-                this._sheetFor(binding, group as Record<string, number>)
-            )
+            const resolver = binding.resolver
+            if (resolver === undefined) {
+                binding.writer.writeValues(plan, runtime.values)
+            } else {
+                binding.writer.write(this._resolvedSheet(resolver))
+            }
         } catch (error) {
             reportAsync(error)
         }
@@ -427,12 +449,10 @@ export class RafAniTimeline<G extends Groupable>
     private _writeBindings(): void {
         const runtime = this.#runtime
         if (!runtime || runtime.values.length === 0) return
-        const group = this._group()
         for (const binding of this.#bindings) {
-            this._writeBinding(binding, group)
+            this._writeBinding(binding, runtime)
         }
-        this.#defaultSheet = null
-        this.#customSheets = null
+        this.#resolvedSheets = null
     }
 
     /** Writes the bound targets, then calls the listeners. */
@@ -753,7 +773,7 @@ export class RafAniTimeline<G extends Groupable>
         this._commitDuration(duration)
         this.#remainingRepeats = normalizeRepeatCount(config.repeat)
         this.#delay = delay
-        this.#keys = keys
+        this._useKeys(keys)
         this.#runtime = runtime
         this.#lastDt = 0
         this.#advanced = false
@@ -858,7 +878,7 @@ export class RafAniTimeline<G extends Groupable>
         this._commitDuration(duration)
         this.#remainingRepeats = 0
         this.#delay = 0
-        this.#keys = keys
+        this._useKeys(keys)
         this.#runtime = runtime
         this.#lastDt = 0
         this.#advanced = false
@@ -980,7 +1000,7 @@ export class RafAniTimeline<G extends Groupable>
         this.#origin = null
         this.#delay = 0
         this.#runtime = null
-        this.#keys = null
+        this._useKeys(null)
         this._currentExecutionPlan = null
         this._restoreDuration()
         this.#lastDt = 0
@@ -1091,9 +1111,8 @@ export class RafAniTimeline<G extends Groupable>
         this.#bindings.add(binding)
         const runtime = this.#runtime
         if (runtime && runtime.values.length > 0) {
-            this._writeBinding(binding, this._group())
-            this.#defaultSheet = null
-            this.#customSheets = null
+            this._writeBinding(binding, runtime)
+            this.#resolvedSheets = null
         }
         return () => {
             this.#bindings.delete(binding)

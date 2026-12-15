@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { createValueStylePlan } from '../create_sheet'
-import { createStyleWriter, formatTransform } from '../writer'
+import { createStyleSheet, createValueStylePlan } from '../create_sheet'
+import { createStyleWriter, formatTransform, quantize } from '../writer'
 
 function fakeStyle() {
     const calls: [string, unknown][] = []
@@ -100,5 +100,196 @@ describe('createStyleWriter.writeValues', () => {
         const { style, calls } = fakeStyle()
         createStyleWriter({ style }).writeValues(plan, [0.5])
         expect(calls).toEqual([['opacity', 0.5]])
+    })
+})
+
+describe('per-kind rounding before the same-value compare (ARCHITECTURE C-12.2)', () => {
+    it('rounds each kind to its own grid', () => {
+        const plan = createValueStylePlan([
+            'translateX',
+            'scale',
+            'rotate',
+            'opacity',
+            'width',
+            'lineHeight',
+            '--depth',
+        ])
+        const { style, calls } = fakeStyle()
+        createStyleWriter({ style }).writeValues(
+            plan,
+            [
+                10.123456789, 1.123456789, 45.123456789, 0.123456789,
+                3.14159265, 1.123456789, 2.123456789,
+            ]
+        )
+        expect(calls).toEqual([
+            ['opacity', 0.1235],
+            ['width', '3.142px'],
+            ['lineHeight', 1.123457],
+            ['--depth', '2.123457'],
+            [
+                'transform',
+                'translateX(10.123px) scale(1.123457) rotate(45.12346deg)',
+            ],
+        ])
+    })
+
+    it('keeps a scale exact to 1/1000 px on a 1000 px box, where 3 decimals would not', () => {
+        const plan = createValueStylePlan(['scale'])
+        const steps = plan.parts[0]!.steps
+        // a 1000 px edge moves by the scale error times 1000
+        for (const value of [1.0004999, 0.9995001, 1.23456789, 0.000123456]) {
+            const error = Math.abs(quantize(value, steps) - value) * 1000
+            expect(error).toBeLessThanOrEqual(5e-4)
+        }
+        // the 3-decimal rounding this replaces moves the edge by up to 0.5 px
+        expect(
+            Math.abs(Number((1.0004999).toFixed(3)) - 1.0004999) * 1000
+        ).toBeGreaterThan(0.49)
+    })
+
+    it('bounds every kind at 5e-4 px within 1000 px of the origin', () => {
+        const plan = createValueStylePlan([
+            'translateX',
+            'scale',
+            'rotate',
+            'opacity',
+            'width',
+        ])
+        const radians = Math.PI / 180
+        for (let i = 0; i < 2000; i++) {
+            const value = (i * 7.31) / 13 - 300.000123
+            const px = plan.parts.find((p) => p.open === 'translateX(')!
+            const scale = plan.parts.find((p) => p.open === 'scale(')!
+            const rotate = plan.parts.find((p) => p.open === 'rotate(')!
+            const width = plan.declarations.find((d) => d.key === 'width')!
+            expect(
+                Math.abs(quantize(value, px.steps) - value)
+            ).toBeLessThanOrEqual(5e-4 + 1e-12)
+            expect(
+                Math.abs(quantize(value, width.steps) - value)
+            ).toBeLessThanOrEqual(5e-4 + 1e-12)
+            expect(
+                Math.abs(quantize(value, scale.steps) - value) * 1000
+            ).toBeLessThanOrEqual(5e-4 + 1e-9)
+            expect(
+                Math.abs(quantize(value, rotate.steps) - value) * radians * 1000
+            ).toBeLessThanOrEqual(5e-4)
+        }
+    })
+
+    it('writes nothing while a settling tail stays on the same grid step', () => {
+        const plan = createValueStylePlan(['translateX', 'opacity'])
+        const { style, calls } = fakeStyle()
+        const writer = createStyleWriter({ style })
+        writer.writeValues(plan, [100, 1])
+        calls.length = 0
+        // an exponential approach: the change per frame falls below each grid
+        let x = 99.9
+        let o = 0.999
+        let writes = 0
+        for (let frame = 0; frame < 120; frame++) {
+            x = 100 - (100 - x) * 0.8
+            o = 1 - (1 - o) * 0.8
+            const before = calls.length
+            writer.writeValues(plan, [x, o])
+            writes += calls.length - before
+        }
+        // unrounded, every one of the 120 frames would write both declarations
+        expect(writes).toBeLessThan(40)
+        expect(calls.filter(([key]) => key === 'opacity').at(-1)).toEqual([
+            'opacity',
+            1,
+        ])
+        expect(calls.filter(([key]) => key === 'transform').at(-1)).toEqual([
+            'transform',
+            'translateX(100px)',
+        ])
+    })
+
+    it('formats the shared transform on the same grid as the writer', () => {
+        const plan = createValueStylePlan(['translateX', 'rotate'])
+        const values = [1.00049, 2.000004]
+        expect(formatTransform(plan, values)).toBe(
+            'translateX(1px) rotate(2deg)'
+        )
+    })
+
+    it('passes NaN, infinities and values beyond 2^52 steps through unrounded', () => {
+        expect(quantize(Number.NaN, 1e3)).toBeNaN()
+        expect(quantize(Number.POSITIVE_INFINITY, 1e3)).toBe(
+            Number.POSITIVE_INFINITY
+        )
+        expect(quantize(1e300, 1e6)).toBe(1e300)
+        expect(quantize(-1e300, 1e6)).toBe(-1e300)
+        expect(String(quantize(-0.0001, 1e3))).toBe('0')
+    })
+
+    it('leaves the sheet path exact: createStyleSheet does not round', () => {
+        expect(
+            createStyleSheet({ translateX: 10.123456789, opacity: 0.123456789 })
+        ).toEqual({
+            opacity: 0.123456789,
+            transform: 'translateX(10.123456789px)',
+        })
+    })
+})
+
+describe('the two write paths invalidate each other (ARCHITECTURE C-12.3)', () => {
+    it('a sheet write between value writes makes the next value write write again', () => {
+        const plan = createValueStylePlan(['translateX', 'opacity'])
+        const { style, calls } = fakeStyle()
+        const writer = createStyleWriter({ style })
+        writer.writeValues(plan, [10, 0.5])
+        writer.write({ transform: 'translateX(20px)', opacity: 0.7 })
+        calls.length = 0
+        // the value path's record (10, 0.5) is stale: the element shows 20, 0.7
+        writer.writeValues(plan, [10, 0.5])
+        expect(calls).toEqual([
+            ['opacity', 0.5],
+            ['transform', 'translateX(10px)'],
+        ])
+    })
+
+    it('a value write between sheet writes makes the next sheet write write again', () => {
+        const plan = createValueStylePlan(['translateX', 'opacity'])
+        const { style, calls } = fakeStyle()
+        const writer = createStyleWriter({ style })
+        writer.write({ transform: 'translateX(20px)', opacity: 0.7 })
+        writer.writeValues(plan, [10, 0.5])
+        calls.length = 0
+        // the sheet path's record ('translateX(20px)', 0.7) is stale
+        writer.write({ transform: 'translateX(20px)', opacity: 0.7 })
+        expect(calls).toEqual([
+            ['transform', 'translateX(20px)'],
+            ['opacity', 0.7],
+        ])
+    })
+
+    it('each path keeps skipping unchanged declarations while it is the only one used', () => {
+        const plan = createValueStylePlan(['opacity'])
+        const { style, calls } = fakeStyle()
+        const writer = createStyleWriter({ style })
+        writer.write({ opacity: 0.2 })
+        writer.write({ opacity: 0.2 })
+        writer.writeValues(plan, [0.3])
+        writer.writeValues(plan, [0.3])
+        expect(calls).toEqual([
+            ['opacity', 0.2],
+            ['opacity', 0.3],
+        ])
+    })
+
+    it('forget() drops both records', () => {
+        const plan = createValueStylePlan(['opacity'])
+        const { style, calls } = fakeStyle()
+        const writer = createStyleWriter({ style })
+        writer.writeValues(plan, [0.3])
+        writer.forget()
+        writer.writeValues(plan, [0.3])
+        expect(calls).toEqual([
+            ['opacity', 0.3],
+            ['opacity', 0.3],
+        ])
     })
 })

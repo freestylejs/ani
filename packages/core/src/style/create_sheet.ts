@@ -59,11 +59,34 @@ export const VALUE_PROPERTY = 2
 export const VALUE_TRANSFORM = 3
 export const VALUE_OPACITY = 4
 
+/**
+ * Steps per unit of the grid the frame-clock writer rounds a lane to before it
+ * compares and formats it (ARCHITECTURE C-12.2). Each grid keeps the error a
+ * rounding adds to any point within 1000 CSS px of the element's origin at or
+ * below 5e-4 px, half the px step, so no kind is drawn coarser than another:
+ * - px lengths and translations: 1/1000 px, 1/250 of a device pixel at 4x;
+ * - scale factors: 1e-6, the px step on a 1000 px box (3 decimals would move
+ *   its edge by up to 0.5 px);
+ * - angles: 1e-5 deg, 1.7e-7 rad, 1.7e-4 px at a 1000 px radius;
+ * - opacity: 1e-4, a tenth of one step of a 10-bit alpha channel;
+ * - any other number (`zIndex`, `lineHeight`, a custom property): 1e-6, as a
+ *   scale factor, since such a value is most often a multiplier.
+ * Only the frame-clock writer rounds: `createStyleSheet`, and with it every
+ * WAAPI keyframe, keeps the exact value (C-7.1, C-11.6).
+ */
+export const STEPS_PX = 1e3
+export const STEPS_SCALE = 1e6
+export const STEPS_ANGLE = 1e5
+export const STEPS_OPACITY = 1e4
+export const STEPS_NUMBER = 1e6
+
 /** One transform part of a value plan (`translateX(` + value + `px)`). */
 export interface ValueStylePart {
     readonly lane: number
     readonly open: string
     readonly close: string
+    /** Steps per unit of the lane's rounding grid (`STEPS_*`). */
+    readonly steps: number
 }
 
 /** One declaration of a value plan, fed straight from a runtime's values. */
@@ -72,11 +95,15 @@ export interface ValueStyleDeclaration {
     readonly lane: number
     /** `VALUE_NUMBER`, `VALUE_PX`, `VALUE_PROPERTY`, `VALUE_TRANSFORM` or `VALUE_OPACITY`. */
     readonly kind: number
+    /** Steps per unit of the lane's rounding grid (`STEPS_*`); unused by `VALUE_TRANSFORM`. */
+    readonly steps: number
 }
 
 /**
  * A key layout compiled once: writing a frame means formatting these
  * declarations from the runtime values, without building a style object.
+ * The driver that owns the key layout compiles it once and keeps it
+ * (ARCHITECTURE C-12.1).
  */
 export interface ValueStylePlan {
     readonly signature: string
@@ -89,18 +116,14 @@ interface MutableDeclaration {
     readonly key: string
     readonly lane: number
     kind: number
+    readonly steps: number
 }
 
-const planCache = new WeakMap<readonly string[], ValueStylePlan>()
-
 /**
- * Compiles (and caches per key array) the declarations `createStyleSheet`
- * would build for a `from` layout. The insertion order is the same.
+ * Compiles the declarations `createStyleSheet` would build for a `from`
+ * layout, in the same insertion order.
  */
 export function createValueStylePlan(keys: readonly string[]): ValueStylePlan {
-    const cached = planCache.get(keys)
-    if (cached) return cached
-
     const parts: ValueStylePart[] = []
     const declarations: MutableDeclaration[] = []
     let transform: MutableDeclaration | null = null
@@ -109,21 +132,22 @@ export function createValueStylePlan(keys: readonly string[]): ValueStylePlan {
         const key = keys[lane]!
         const kind = KEY_KIND[key]
         if (kind !== undefined && kind !== PX) {
-            parts.push({ lane, open: kind.open, close: kind.close })
+            parts.push({
+                lane,
+                open: kind.open,
+                close: kind.close,
+                steps: kind.steps,
+            })
             continue
         }
-        const declaration: MutableDeclaration = {
-            key,
-            lane,
-            kind:
-                kind === PX
-                    ? VALUE_PX
-                    : key.includes('-')
-                      ? VALUE_PROPERTY
-                      : key === 'opacity'
-                        ? VALUE_OPACITY
-                        : VALUE_NUMBER,
-        }
+        const declaration: MutableDeclaration =
+            kind === PX
+                ? { key, lane, kind: VALUE_PX, steps: STEPS_PX }
+                : key.includes('-')
+                  ? { key, lane, kind: VALUE_PROPERTY, steps: STEPS_NUMBER }
+                  : key === 'opacity'
+                    ? { key, lane, kind: VALUE_OPACITY, steps: STEPS_OPACITY }
+                    : { key, lane, kind: VALUE_NUMBER, steps: STEPS_NUMBER }
         if (key === 'transform') transform = declaration
         declarations.push(declaration)
     }
@@ -135,18 +159,17 @@ export function createValueStylePlan(keys: readonly string[]): ValueStylePlan {
                 key: 'transform',
                 lane: -1,
                 kind: VALUE_TRANSFORM,
+                steps: STEPS_NUMBER,
             })
         }
     }
 
-    const plan: ValueStylePlan = {
+    return {
         signature: keys.join('\u0000'),
         laneCount: keys.length,
         parts,
         declarations,
     }
-    planCache.set(keys, plan)
-    return plan
 }
 
 export type Resolver<T> = {
@@ -183,6 +206,7 @@ interface TransformKind {
     // `fn(` and `unit)` pre-joined so a part is built with two concatenations
     readonly open: string
     readonly close: string
+    readonly steps: number
 }
 
 /** Sentinel: value is written as `<n>px`. */
@@ -196,9 +220,16 @@ const PX = Symbol('px')
 const KEY_KIND: Record<string, TransformKind | typeof PX> = Object.create(null)
 
 for (const [key, def] of Object.entries(TransformFunctionMap)) {
+    const unit = 'unit' in def ? def.unit : ''
     KEY_KIND[key] = {
         open: `${def.fn}(`,
-        close: 'unit' in def ? `${def.unit})` : ')',
+        close: `${unit})`,
+        steps:
+            unit === 'px'
+                ? STEPS_PX
+                : unit === 'deg'
+                  ? STEPS_ANGLE
+                  : STEPS_SCALE,
     }
 }
 for (const key of PX_KEYS) {

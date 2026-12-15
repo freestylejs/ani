@@ -22,9 +22,11 @@ export interface StyleWriter {
      */
     forget(): void
     /**
-     * @private Writes runtime values through a compiled plan: no style object,
-     * no string conversion for unchanged declarations. `transform` is the
-     * already formatted transform declaration, when the caller shares it.
+     * @private The frame-clock write path (ARCHITECTURE C-12): writes runtime
+     * values through a compiled plan, each lane rounded to its kind's grid
+     * first, so an unchanged rounded value writes nothing and allocates no
+     * string. `transform` is the declaration `formatTransform` built from the
+     * same values, when the caller shares it between writers.
      */
     writeValues(
         plan: ValueStylePlan,
@@ -33,7 +35,21 @@ export interface StyleWriter {
     ): void
 }
 
-/** Formats the transform declaration of `plan` from `values`. */
+/** 2^52: from there on every double is an integer, already on any grid. */
+const EXACT = 4503599627370496
+
+/**
+ * `value` on the grid of `steps` per unit (ARCHITECTURE C-12.2). The step is
+ * a power of ten, so the result is the double nearest a short decimal and
+ * formats as one. NaN and values too large to carry a fraction pass as they
+ * are.
+ */
+export function quantize(value: number, steps: number): number {
+    const scaled = value * steps
+    return Math.abs(scaled) < EXACT ? Math.round(scaled) / steps : value
+}
+
+/** Formats the transform declaration of `plan` from `values`, each part on its grid. */
 export function formatTransform(
     plan: ValueStylePlan,
     values: ArrayLike<number>
@@ -42,7 +58,8 @@ export function formatTransform(
     let text = ''
     for (let p = 0; p < parts.length; p++) {
         const part = parts[p]!
-        const piece = part.open + values[part.lane]! + part.close
+        const piece =
+            part.open + quantize(values[part.lane]!, part.steps) + part.close
         text = p === 0 ? piece : `${text} ${piece}`
     }
     return text
@@ -57,6 +74,12 @@ function sameNumber(a: number, b: number): boolean {
  * keys go through `setProperty` (property assignment silently ignores them).
  * Declarations whose written value equals the one this writer wrote last are
  * skipped. The first write writes everything.
+ *
+ * The two paths keep one record each of what is inline: `write` the text per
+ * declaration, `writeValues` the rounded number per lane. A write through
+ * one path makes the other's record stale (it no longer knows what is
+ * inline), so it is dropped, and a writer that changes path writes every
+ * declaration of its next write (ARCHITECTURE C-12.3).
  */
 export function createStyleWriter(
     target: { style: CSSStyleDeclaration } | HTMLElement
@@ -74,9 +97,10 @@ export function createStyleWriter(
     const css = style as CSSStyleDeclaration
     const assignable = css as unknown as Record<string, unknown>
 
-    // Generic path: created only when an object sheet is written.
+    // Generic path: the text written per declaration, `null` when unknown.
     let written: Map<string, string> | null = null
-    // Value path: one slot per lane of the plan, no per-write lookup.
+    // Value path: the rounded value written per lane of `plan`; `plan` is
+    // `null` when unknown. The lane arrays are kept for reuse.
     let plan: ValueStylePlan | null = null
     let last = new Float64Array(0)
     let seen = new Uint8Array(0)
@@ -90,6 +114,7 @@ export function createStyleWriter(
             plan = null
         },
         write(style) {
+            plan = null
             const cache = (written ??= new Map<string, string>())
             for (const key in style) {
                 const value = style[key]
@@ -108,11 +133,15 @@ export function createStyleWriter(
         },
 
         writeValues(next, values, sharedTransform) {
+            written = null
             if (next !== plan) {
-                // a new run with the same key layout keeps the written cache
+                // a new run with the same key layout keeps what it wrote
                 if (plan === null || next.signature !== plan.signature) {
-                    last = new Float64Array(next.laneCount)
-                    seen = new Uint8Array(next.laneCount)
+                    if (last.length === next.laneCount) seen.fill(0)
+                    else {
+                        last = new Float64Array(next.laneCount)
+                        seen = new Uint8Array(next.laneCount)
+                    }
                 }
                 plan = next
             }
@@ -124,10 +153,14 @@ export function createStyleWriter(
                 if (declaration.kind === VALUE_TRANSFORM) {
                     let changed = false
                     for (let p = 0; p < parts.length; p++) {
-                        const lane = parts[p]!.lane
+                        const part = parts[p]!
+                        const lane = part.lane
                         if (
                             seen[lane] === 0 ||
-                            !sameNumber(values[lane]!, last[lane]!)
+                            !sameNumber(
+                                quantize(values[lane]!, part.steps),
+                                last[lane]!
+                            )
                         ) {
                             changed = true
                             break
@@ -140,7 +173,9 @@ export function createStyleWriter(
                         for (let p = 0; p < parts.length; p++) {
                             const part = parts[p]!
                             const piece =
-                                part.open + values[part.lane]! + part.close
+                                part.open +
+                                quantize(values[part.lane]!, part.steps) +
+                                part.close
                             text = p === 0 ? piece : `${text} ${piece}`
                         }
                     }
@@ -148,15 +183,18 @@ export function createStyleWriter(
                     css.transform = text
                     if (__ANI_DEV__) noteOwnedWrite(target, key)
                     for (let p = 0; p < parts.length; p++) {
-                        const lane = parts[p]!.lane
-                        last[lane] = values[lane]!
-                        seen[lane] = 1
+                        const part = parts[p]!
+                        last[part.lane] = quantize(
+                            values[part.lane]!,
+                            part.steps
+                        )
+                        seen[part.lane] = 1
                     }
                     continue
                 }
 
                 const lane = declaration.lane
-                const value = values[lane]!
+                const value = quantize(values[lane]!, declaration.steps)
                 if (seen[lane] !== 0 && sameNumber(value, last[lane]!)) {
                     continue
                 }
