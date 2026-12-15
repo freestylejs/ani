@@ -100,9 +100,20 @@ export function hasLiveResiduals(hold: DriveHold): boolean {
     return false
 }
 
+const EMPTY_FLAGS = new Uint8Array(0)
+
 /** Advances and solves the current frame, queues its poses and completes hold landings. */
 export class FrameStepper {
     readonly #ports: StepPorts
+    /** The previous frame's solved records, handed to `solve` to rewrite in place. */
+    readonly #previous: (Solved | null)[] = []
+    /**
+     * Per frame node: animating, latched and live, three bytes each. Grown,
+     * never shrunk, so a steady frame allocates no flag arrays. A step checks
+     * it out while it reads it, so a step re-entered from a settle callback
+     * gets its own.
+     */
+    #flags = new Uint8Array(0)
 
     constructor(ports: StepPorts) {
         this.#ports = ports
@@ -217,6 +228,8 @@ export class FrameStepper {
     step(dt: number | null): boolean {
         // a clock frame re-solves every presented box (5.A R6)
         if (dt !== null) this.#ports.frame.clearKeyRestored()
+        /** A drive settled in this step: its node leaves the frame after it (L3). */
+        let settled = false
         // a held read (or a lifecycle event) invalidated a hold: its event
         // rule runs now, after every read of this frame
         for (const p of this.#ports.frame.holding) {
@@ -240,7 +253,10 @@ export class FrameStepper {
                 )
             }
             this.#ports.settling.invalidateHold(p)
-            if (p.drive) this.#ports.settling.settle(p)
+            if (p.drive) {
+                this.#ports.settling.settle(p)
+                settled = true
+            }
         }
         if (dt !== null) {
             for (const node of this.#ports.frame.nodes) {
@@ -275,17 +291,20 @@ export class FrameStepper {
             }
             // every ghost a kept pose timeline reads runs on the same clock,
             // each node by its own rule, as its frame would have
-            const ghosts = new Set<Ghost>()
+            // (a frame without a kept pose timeline allocates no set)
+            let ghosts: Set<Ghost> | null = null
             for (const node of this.#ports.frame.nodes) {
                 const t = node.p.drive?.timeline
-                if (t) collectGhosts(t, ghosts)
+                if (t) collectGhosts(t, (ghosts ??= new Set<Ghost>()))
             }
-            for (const ghost of ghosts) {
-                ghost.origins.forEach((origin, j) => {
-                    ghost.elapsed[j] =
-                        ghost.elapsed[j]! + this.#advanceOf(origin, dt)
-                    ghost.origins[j] = null
-                })
+            if (ghosts !== null) {
+                for (const ghost of ghosts) {
+                    ghost.origins.forEach((origin, j) => {
+                        ghost.elapsed[j] =
+                            ghost.elapsed[j]! + this.#advanceOf(origin, dt)
+                        ghost.origins[j] = null
+                    })
+                }
             }
             this.#ports.frame.advanceTick()
         }
@@ -318,10 +337,12 @@ export class FrameStepper {
             }
         }
         const solveInput = this.#ports.frame.solveNodes(this.#ports.frame.nodes)
-        const solved = solve(
-            solveInput,
-            this.#ports.frame.nodes.map((node) => node.solved)
-        )
+        const previous = this.#previous
+        previous.length = 0
+        for (const node of this.#ports.frame.nodes) previous.push(node.solved)
+        const solved = solve(solveInput, previous)
+        // the records now belong to the frame nodes again
+        previous.length = 0
         this.#ports.frame.nodes.forEach((node, i) => {
             node.solved = solved[i]!
         })
@@ -345,18 +366,27 @@ export class FrameStepper {
                 g.fy * solved[i]!.drawn.h -
                 (g.a.y + g.fy * g.a.h)
         })
-        const animating: boolean[] = []
+        const count = this.#ports.frame.nodes.length
+        let flags = this.#flags
+        this.#flags = EMPTY_FLAGS
+        if (flags.length < 3 * count) flags = new Uint8Array(6 * count)
+        // 1 or 0 per node; a parent's flag is set before its children's
+        const animating = flags.subarray(0, count)
         /** A finished follower (and its subtree) is a latched map: it is drawn but does not keep the clock. */
-        const latched: boolean[] = []
-        const lives: boolean[] = []
+        const latched = flags.subarray(count, 2 * count)
+        const lives = flags.subarray(2 * count, 3 * count)
         let running = false
-        for (const node of this.#ports.frame.nodes) {
+        for (let i = 0; i < count; i++) {
+            const node = this.#ports.frame.nodes[i]!
             const own = ownLive(node.p)
             const latch = fadeLatched(node.p)
-            const parent = node.parent >= 0 && animating[node.parent]!
-            animating.push(own || latch || parent)
-            latched.push(latch || (node.parent >= 0 && latched[node.parent]!))
-            lives.push(own)
+            const parent = node.parent >= 0 && animating[node.parent] === 1
+            animating[i] = own || latch || parent ? 1 : 0
+            latched[i] =
+                latch || (node.parent >= 0 && latched[node.parent] === 1)
+                    ? 1
+                    : 0
+            lives[i] = own ? 1 : 0
         }
         this.#ports.frame.nodes.forEach((node, i) => {
             const p = node.p
@@ -410,7 +440,8 @@ export class FrameStepper {
                     solved[i]!.drawn.y +
                     g.fy * solved[i]!.drawn.h -
                     (target.y + g.fy * target.h)
-                const ancestor = node.parent >= 0 && animating[node.parent]!
+                const ancestor =
+                    node.parent >= 0 && animating[node.parent] === 1
                 if (
                     releaseEnded &&
                     sizeEnded &&
@@ -448,13 +479,20 @@ export class FrameStepper {
                 running = true
                 return
             }
-            if (!animating[i]) {
+            if (animating[i] === 0) {
                 this.#ports.settling.settle(p)
+                settled = true
                 return
             }
             this.#queuePose(node, solved[i]!)
-            if (!latched[i] || lives[i]) running = true
+            if (latched[i] === 0 || lives[i] === 1) running = true
         })
+        this.#flags = flags
+        // A settled node costs a solve every frame until it leaves the frame,
+        // and a node settles for good: its next motion is a new flush. Pruning
+        // re-indexes the frame and drops the layer memo of the old array, so
+        // it runs once per step in which something settled, not every frame.
+        if (settled) this.#ports.frame.prune()
         this.#ports.stats.tracks = this.#ports.frame.tracks
         return running
     }

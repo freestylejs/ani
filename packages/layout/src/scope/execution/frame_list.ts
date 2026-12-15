@@ -434,26 +434,41 @@ export class FrameList {
     /**
      * Drops the frame nodes nothing draws any more. The frame is every driven
      * node and its participant ancestors (the flush builds it so): a node
-     * stays while it has a drive or a frame descendant that has one, and every
-     * survivor's parent index is re-linked to its parent's new position. A
-     * plain filter would shift the indices under a drive-less ancestor and
-     * leave a node naming another node, or itself, as its parent.
+     * stays while it has a drive, a frame descendant that has one, or a
+     * driven follower drawn at it (§5.8: a follower reads its lead's frame
+     * node, settled or not). Every survivor's parent index is re-linked to
+     * its parent's new position. A plain filter would shift the indices
+     * under a drive-less ancestor and leave a node naming another node, or
+     * itself, as its parent.
      */
     prune(): void {
-        const keep = this.#frame.map((node) => node.p.drive !== null)
-        for (let i = 0; i < this.#frame.length; i++) {
-            if (this.#frame[i]!.p.drive === null) continue
+        const frame = this.#frame
+        const keep = frame.map((node) => node.p.drive !== null)
+        let leads: Set<Participant> | null = null
+        for (const node of frame) {
+            const d = node.p.drive
+            if (d?.kind === 'follow' && d.lead)
+                (leads ??= new Set()).add(d.lead)
+        }
+        if (leads !== null) {
+            for (let i = 0; i < frame.length; i++)
+                if (leads.has(frame[i]!.p)) keep[i] = true
+        }
+        // parents precede their children, so a kept node's chain is marked
+        // before any ancestor on it is visited
+        for (let i = 0; i < frame.length; i++) {
+            if (!keep[i]) continue
             for (
-                let k = this.#frame[i]!.parent;
+                let k = frame[i]!.parent;
                 k >= 0 && !keep[k];
-                k = this.#frame[k]!.parent
+                k = frame[k]!.parent
             )
                 keep[k] = true
         }
         if (keep.every(Boolean)) return
         const position: number[] = []
         const next: FrameNode[] = []
-        this.#frame.forEach((node, i) => {
+        frame.forEach((node, i) => {
             position[i] = keep[i] ? next.length : -1
             if (keep[i]) next.push(node)
         })
