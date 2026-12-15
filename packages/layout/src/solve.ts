@@ -22,6 +22,7 @@ import {
     still,
 } from './geometry'
 import type { Curve, LayoutMode, Motion } from './motion'
+import { SettleQueries } from './settle'
 
 /** Origin point x, origin point y, width, height. */
 export type Channels = readonly [number, number, number, number]
@@ -216,117 +217,8 @@ export const SPRING_SETTLE_CAP = 10
 /** Reduced motion `{ maxDuration }`: the factors tried for a spring (§9.4). */
 const REDUCED_GRID = [1, 0.85, 0.7, 0.55, 0.4, 0.3, 0.2, 0.1] as const
 
-/**
- * Settle times reused across tracks and flushes. Springs are core's shared
- * springs (core C-3.4), and `settleTime` is a pure function of the spring and
- * its initial state, so two tracks with the same parameters and the same
- * displacement/velocity get the same answer; caching it changes no motion.
- * The map is bounded so an app with endlessly varied motions cannot grow it
- * without limit.
- */
-const MAX_SETTLES = 4096
-/** The default settle tolerances of `Spring.settleTime` (core C-3.2): px and px/s. */
-const SETTLE_POSITION = 0.1
-const SETTLE_SPEED = 1
-const settles = new WeakMap<
-    Spring,
-    { readonly byX: Map<number, Map<number, number>>; size: number }
->()
-
-function settleTimeOf(spring: Spring, x0: number, v0: number): number {
-    // a channel that starts and stays at its target settles at once
-    if (x0 === 0 && v0 === 0) return 0
-    let cache = settles.get(spring)
-    if (!cache) {
-        cache = { byX: new Map(), size: 0 }
-        settles.set(spring, cache)
-    }
-    let byV = cache.byX.get(x0)
-    if (!byV) {
-        byV = new Map()
-        cache.byX.set(x0, byV)
-    }
-    const known = byV.get(v0)
-    if (known !== undefined) return known
-    const value = spring.settleTime(x0, v0)
-    if (cache.size >= MAX_SETTLES) {
-        cache.byX.clear()
-        cache.size = 0
-        byV = new Map()
-        cache.byX.set(x0, byV)
-    }
-    byV.set(v0, value)
-    cache.size += 1
-    return value
-}
-
-/**
- * An upper bound of `spring.settleTime(x0, v0)` from the decay envelope, so a
- * plan can skip a settle query that cannot raise the latest settle it already
- * has. In the basis of core's regimes (`α = ζω`, displacement response
- * `(x0, v0)`, velocity response `(v0, −ω²x0 − 2αv0)`, each `f = a·u + c·w`
- * with `c = a′ + αa`):
- *
- * - underdamped, `|u|, β|w| ≤ e^(−αt)`: `|f| ≤ (|a| + |c|/β)·e^(−αt)`;
- * - critical, `u = e^(−αt)`, `w = t·e^(−αt) ≤ 8/(αe)·e^(−7αt/8)` (the
- *   largest `t·e^(−αt/8)` is `8/(αe)`; an eighth keeps the rate near `α`):
- *   `|f| ≤ (|a| + 8|c|/(αe))·e^(−7αt/8)`;
- * - overdamped, modes `A·e^(−λ₁t) + B·e^(−λ₂t)`, `A = (λ₂x0 + v0)/(2γ)`,
- *   `B = x0 − A`: `|f| ≤ (|A| + |B|)·e^(−λ₁t)`, `|f′| ≤ (λ₁|A| + λ₂|B|)·e^(−λ₁t)`.
- *
- * The bound is where both envelopes are at half their tolerance (0.1 px and
- * 1 px/s): from there on the evaluated readings, a few ulps off the exact
- * ones, stay inside, so the exact last exit (C-3.2) is before it. The regime
- * follows the sign of `bounce`, as core chooses it; a non-finite or
- * near-critical bound is `Infinity`, which skips nothing.
- */
-export function settleBound(s: Spring, x0: number, v0: number): number {
-    const omega = s.omega
-    const omega2 = omega * omega
-    const alpha = s.zeta * omega
-    const b = s.bounce
-    // the velocity response's coefficient c of its own basis
-    const cv = -omega2 * x0 - alpha * v0
-    let mx: number
-    let mv: number
-    let rate: number
-    if (b > 0) {
-        const beta = Math.sqrt(omega2 * b * (2 - b))
-        mx = Math.abs(x0) + Math.abs(v0 + alpha * x0) / beta
-        mv = Math.abs(v0) + Math.abs(cv) / beta
-        rate = alpha
-    } else if (b === 0) {
-        const k = 8 / (alpha * Math.E)
-        mx = Math.abs(x0) + k * Math.abs(v0 + alpha * x0)
-        mv = Math.abs(v0) + k * Math.abs(cv)
-        rate = (7 / 8) * alpha
-    } else {
-        const gamma = Math.sqrt((omega2 * -b * (2 + b)) / ((1 + b) * (1 + b)))
-        const fast = alpha + gamma
-        const slow = omega2 / fast
-        const a = (fast * x0 + v0) / (2 * gamma)
-        const rest = Math.abs(x0 - a)
-        mx = Math.abs(a) + rest
-        mv = slow * Math.abs(a) + fast * rest
-        rate = slow
-    }
-    const t =
-        Math.max(
-            Math.log(mx / (SETTLE_POSITION / 2)),
-            Math.log(mv / (SETTLE_SPEED / 2))
-        ) / rate
-    // NaN (an infinite amplitude over an infinite rate) skips nothing either
-    return t >= 0 ? t : t < 0 ? 0 : Number.POSITIVE_INFINITY
-}
-
-/**
- * The latest of `t` and the settle of `(x0, v0)`: the query is skipped when
- * its bound shows it cannot be later (exactly the same result).
- */
-function laterSettle(t: number, s: Spring, x0: number, v0: number): number {
-    if (settleBound(s, x0, v0) <= t) return t
-    return Math.max(t, settleTimeOf(s, x0, v0))
-}
+/** The one settle question of a spring plan, refilled per plan (not re-entrant). */
+const QUERIES = new SettleQueries()
 
 /** Why no track could be planned: reduced motion found no fit, or a spring is too long. */
 export type TrackRefusal = 'reduced' | 'spring-timeout'
@@ -453,29 +345,30 @@ export function createTrack(
         ? [anchor.velocity.x, anchor.velocity.y]
         : [0, 0]
     const settleOf = (s: Spring, carry: boolean): number => {
-        let t = 0
+        QUERIES.clear()
         for (let i = 0; i < 4; i++) {
-            t = laterSettle(t, s, x0[i]!, carry ? incoming[i]! : 0)
+            QUERIES.add(x0[i]!, carry ? incoming[i]! : 0)
         }
         // The oracle and §5.3 judge the settle on every visible edge, not
         // only on the origin point and the size: a composed edge can still be
         // 0.1 px off its target when both channels are inside their own
         // tolerances (a fractional transform origin).
-        edges.forEach((edge, j) => {
+        for (let j = 0; j < 4; j++) {
+            const edge = edges[j]!
             const v = carry ? edge.v0 : 0
-            // an edge of an unchanged size is its origin channel, already in t
+            // an edge of an unchanged size is its origin channel, already asked
             const channel = j < 2 ? 0 : 1
             if (
                 edge.x0 === x0[channel] &&
                 v === (carry ? incoming[channel]! : 0)
             )
-                return
-            t = laterSettle(t, s, edge.x0, v)
-        })
-        for (let i = 0; i < ax0.length; i++) {
-            t = laterSettle(t, s, ax0[i]!, carry ? av0[i]! : 0)
+                continue
+            QUERIES.add(edge.x0, v)
         }
-        return t
+        for (let i = 0; i < ax0.length; i++) {
+            QUERIES.add(ax0[i]!, carry ? av0[i]! : 0)
+        }
+        return QUERIES.latest(s)
     }
     const build = (
         duration: number,

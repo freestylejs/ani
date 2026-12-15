@@ -14,6 +14,7 @@ const PURE = [
     'motion',
     'plan',
     'solve',
+    'settle',
     'measure',
     'drive_outcome',
     'held_size',

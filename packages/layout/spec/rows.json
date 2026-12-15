@@ -1490,6 +1490,14 @@
             {
                 "vitest": "packages/layout/src/__tests__/settle_bound.test.ts",
                 "name": "is bit-identical to the latest of every query, across regimes, sizes and velocities"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/settle_bound.test.ts",
+                "name": "holds on both sides of every jump of the settle time (a peak at the tolerance)"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/settle_bound.test.ts",
+                "name": "a shuffle with a size change asks at most 1.5 exact settles per node"
             }
         ],
         "fit": "direct",

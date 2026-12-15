@@ -680,10 +680,14 @@ displacement:
   the closed form: the closed-form envelopes bound it, and the last exit from each tolerance is
   found between the response's zeros and extremes, where its magnitude is monotone (an envelope
   alone ends an underdamped run up to several frames late). The track's `T_s` is the latest over
-  its channels, edge offsets and anchor offsets; a query whose closed-form decay envelope (at half
-  the tolerances) already ends no later than the running latest is skipped, as is an edge equal to
-  its channel's origin, because neither can change the latest. The result is bit-identical to
-  asking every query. At `T_s` the channels are set to A exactly (a final step under 0.1 px). Example: 300 px,
+  its channels, edge offsets and anchor offsets (`settle.ts`). An edge equal to its channel's
+  origin is not asked. The others are ranked by a closed-form decay envelope (at half the
+  tolerances) and asked of core highest first; each later one is first bounded tightly (the last
+  exit of the closed-form response from its tolerance shrunk by 2⁻²⁰, found per regime between the
+  response's zeros and extremes) and asked only while that bound is above the running latest.
+  A bound is never below the exact settle, so a skipped query cannot change the latest, and the
+  result is bit-identical to asking every query. A plan of a box that moves and resizes asks
+  about one exact settle. At `T_s` the channels are set to A exactly (a final step under 0.1 px). Example: 300 px,
   `D = 0.55`, bounce 0, `v₀ = 0` settles at **0.918 s (1.67 D)**; the documentation example is an
   executable test.
 - **Settle cap.** If `T_s > 10 s` at plan (bounce near 1 with a long `D`), the node snaps
@@ -1426,6 +1430,7 @@ usePresenceControl(options?: { maxExit?: number }): { isPresent, safeToRemove } 
 | Pure | `motion.ts` | The motion union, the kind-level merge, validation, defaults, timing evaluation, the settle cap, the reduced-motion clamp and grid search. |
 | Pure | `plan.ts` | Per flush: who animates, the keep test, handoff, crossfade pairs, every snap reason, status precedence. |
 | Pure | `solve.ts` | Per frame: tracks (timing and spring) → drawn boxes → poses, opacities, radii, the perceptual timeline, held origins. |
+| Pure | `settle.ts` | A spring plan's settle (§5.3): the latest exact settle over its states, asked of core in the order of their bounds (an envelope bound to rank, a tight bound per regime to skip), and the record of exact settles per shared spring. |
 | Shell | `dom.ts` | Raw participant geometry/computed-style reads (rects, layout sizes, offsets, held support), owned-style and attribute writes and byte-exact restore, flat-tree ancestry primitives. Scope interprets these values and retains read accounting. |
 | Shell | `scope.ts` | Public `createLayoutGroup` re-export (facade). |
 | Shell | `scope/layout_group.ts` | Scope composition, public `LayoutGroup`, runtime/dev adapters and benchmark/test anchors. |

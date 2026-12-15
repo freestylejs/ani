@@ -1,7 +1,8 @@
 import { sharedSpring } from '@freestylejs/ani-core/adapter'
 import { describe, expect, it, vi } from 'vitest'
 import { resolveMotion } from '../motion'
-import { channelsOf, createTrack, settleBound, type Track } from '../solve'
+import { envelopeBound, SettleQueries, settleBound } from '../settle'
+import { channelsOf, createTrack, type Track } from '../solve'
 
 /**
  * A spring plan skips a settle query whose envelope bound cannot raise the
@@ -47,6 +48,86 @@ describe('settle bound', () => {
                         s.settleTime(x0, v0)
                     )
                 }
+            }
+        }
+    })
+
+    it('holds on both sides of every jump of the settle time (a peak at the tolerance)', () => {
+        // Scaling a state moves its response's peaks through the tolerance;
+        // at each such scale the exact settle jumps by a half period. The
+        // bound must hold to the ulp on both sides of the jump.
+        const next = lcg(0x1ab)
+        let jumps = 0
+        for (let i = 0; i < 80; i++) {
+            const pick = next()
+            const bounce =
+                pick < 0.15
+                    ? 0
+                    : pick < 0.3
+                      ? -(10 ** (-next() * 12))
+                      : pick < 0.45
+                        ? 10 ** (-next() * 12)
+                        : next() * 1.9 - 0.95
+            const s = sharedSpring(0.05 + next() * 2, bounce)
+            const x0 = next() - 0.5
+            const v0 = next() < 0.3 ? 0 : (next() - 0.5) * 40
+            const gap = 0.3 / s.omega
+            let lastScale = 1e-3
+            let last = s.settleTime(lastScale * x0, lastScale * v0)
+            for (let k = 1; k <= 300; k++) {
+                const scale = 1e-3 * 1.04 ** k
+                const t = s.settleTime(scale * x0, scale * v0)
+                if (t - last > gap) {
+                    jumps += 1
+                    let lo = lastScale
+                    let hi = scale
+                    for (let j = 0; j < 80; j++) {
+                        const m = (lo + hi) / 2
+                        if (m === lo || m === hi) break
+                        if (s.settleTime(m * x0, m * v0) - last > gap) hi = m
+                        else lo = m
+                    }
+                    for (let m = lo, u = 0; u < 12; u++) {
+                        expect(
+                            settleBound(s, m * x0, m * v0)
+                        ).toBeGreaterThanOrEqual(s.settleTime(m * x0, m * v0))
+                        m = m * (1 + 2 ** -52) + Number.MIN_VALUE
+                    }
+                }
+                last = t
+                lastScale = scale
+            }
+        }
+        expect(jumps).toBeGreaterThan(200)
+    })
+
+    it('is within a hundred-thousandth of the exact settle on a moderate spring', () => {
+        const next = lcg(0x7e57)
+        for (const bounce of [-0.6, -0.3, 0, 0.2, 0.5]) {
+            const s = sharedSpring(0.45, bounce)
+            for (let i = 0; i < 200; i++) {
+                const x0 = (next() - 0.5) * 2000
+                const v0 = next() < 0.5 ? 0 : (next() - 0.5) * 8000
+                const exact = s.settleTime(x0, v0)
+                if (exact === 0) continue
+                expect(settleBound(s, x0, v0)).toBeLessThanOrEqual(
+                    exact * (1 + 1e-5)
+                )
+            }
+        }
+    })
+
+    it('ranks by an envelope that is never below the exact settle either', () => {
+        const next = lcg(0xe4e)
+        for (const bounce of BOUNCES) {
+            const s = sharedSpring(0.35, bounce)
+            for (let i = 0; i < 500; i++) {
+                const scale = 10 ** (next() * 8 - 3)
+                const x0 = (next() - 0.5) * scale
+                const v0 = next() < 0.3 ? 0 : (next() - 0.5) * scale * 20
+                expect(envelopeBound(s, x0, v0)).toBeGreaterThanOrEqual(
+                    s.settleTime(x0, v0)
+                )
             }
         }
     })
@@ -140,5 +221,54 @@ describe('spring plan settle with skipped queries', () => {
         }
         // the skip is exercised, not vacuous
         expect(skipped).toBeGreaterThan(1000)
+    })
+})
+
+describe('settle questions per plan', () => {
+    it('a shuffle with a size change asks at most 1.5 exact settles per node', () => {
+        // The layout flush's worst common case (§5.3): every node moves and
+        // resizes. Each plan has up to eight states; the ranked, bounded
+        // questions ask about one of them.
+        const next = lcg(0x5afe)
+        for (const bounce of [-0.3, 0, 0.3]) {
+            const motion = resolveMotion([
+                { type: 'spring', duration: 0.4, bounce },
+            ])
+            const spring = sharedSpring(motion.duration, bounce)
+            const calls = vi.spyOn(spring, 'settleTime')
+            const N = 300
+            for (let i = 0; i < N; i++) {
+                const at = (j: number) => ({
+                    x: (j % 50) * 40,
+                    y: Math.floor(j / 50) * 40,
+                })
+                const from = at(i)
+                const to = at(Math.floor(next() * N))
+                const k = 0.6 + next() * 0.8
+                const track = createTrack(
+                    { x: from.x + next(), y: from.y + next(), w: 32, h: 32 },
+                    { x: to.x, y: to.y, w: 32 * k, h: 32 * k },
+                    null,
+                    0.5,
+                    0.5,
+                    true,
+                    motion,
+                    null
+                )
+                expect(typeof track).not.toBe('string')
+            }
+            expect(calls.mock.calls.length).toBeLessThanOrEqual(1.5 * N)
+            calls.mockRestore()
+        }
+    })
+
+    it('throws past ten states, the most a plan has', () => {
+        const queries = new SettleQueries()
+        for (let i = 0; i < 10; i++) queries.add(i + 1, 0)
+        expect(() => queries.add(11, 0)).toThrow(RangeError)
+        queries.clear()
+        queries.add(300, 0)
+        const s = sharedSpring(0.4, 0)
+        expect(Object.is(queries.latest(s), s.settleTime(300, 0))).toBe(true)
     })
 })
