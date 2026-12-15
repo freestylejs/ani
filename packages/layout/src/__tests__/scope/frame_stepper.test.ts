@@ -648,4 +648,30 @@ describe('scope/frame_stepper', () => {
         expect(d.kind).toBe('follow')
         expect(f.settling.settle).not.toHaveBeenCalled()
     })
+
+    it('keeps its own node flags when a settle callback re-enters the step', () => {
+        const settled = node(drive('static'))
+        const moving = node()
+        const f = fixture([moving, node()])
+        // a first step grows the buffer the later steps reuse
+        expect(f.stepper.step(null)).toBe(true)
+        f.replace([settled, moving])
+        const done: Participant[] = []
+        let reentered = false
+        f.settling.settle.mockImplementation((p: Participant) => {
+            done.push(p)
+            p.drive = null
+            if (reentered) return
+            reentered = true
+            // a callback that flushes another frame of the scope synchronously:
+            // its two nodes rest, so a shared flag buffer would read the
+            // outer frame's moving node as resting too
+            f.replace([node(drive('static')), node(drive('static'))])
+            f.stepper.step(null)
+        })
+        expect(f.stepper.step(null)).toBe(true)
+        expect(done).not.toContain(moving.p)
+        expect(done).toHaveLength(3)
+        expect(moving.p.drive).not.toBeNull()
+    })
 })
