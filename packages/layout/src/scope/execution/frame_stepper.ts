@@ -106,6 +106,11 @@ export function hasLiveResiduals(hold: DriveHold): boolean {
 }
 
 const EMPTY_FLAGS = new Uint8Array(0)
+/** A step's flags of one frame node, one bit each in its byte. */
+const ANIMATING = 1
+/** A finished follower (and its subtree) is a latched map: it is drawn but does not keep the clock. */
+const LATCHED = 2
+const LIVE = 4
 
 /** Advances and solves the current frame, queues its poses and completes hold landings. */
 export class FrameStepper {
@@ -113,7 +118,7 @@ export class FrameStepper {
     /** The previous frame's solved records, handed to `solve` to rewrite in place. */
     readonly #previous: (Solved | null)[] = []
     /**
-     * Per frame node: animating, latched and live, three bytes each. Grown,
+     * Per frame node: `ANIMATING`, `LATCHED` and `LIVE`, one byte. Grown,
      * never shrunk, so a steady frame allocates no flag arrays. A step checks
      * it out while it reads it, so a step re-entered from a settle callback
      * gets its own.
@@ -375,24 +380,18 @@ export class FrameStepper {
         const count = this.#ports.frame.nodes.length
         let flags = this.#flags
         this.#flags = EMPTY_FLAGS
-        if (flags.length < 3 * count) flags = new Uint8Array(6 * count)
-        // 1 or 0 per node; a parent's flag is set before its children's
-        const animating = flags.subarray(0, count)
-        /** A finished follower (and its subtree) is a latched map: it is drawn but does not keep the clock. */
-        const latched = flags.subarray(count, 2 * count)
-        const lives = flags.subarray(2 * count, 3 * count)
+        if (flags.length < count) flags = new Uint8Array(2 * count)
+        // a parent's flags are set before its children's
         let running = false
         for (let i = 0; i < count; i++) {
             const node = this.#ports.frame.nodes[i]!
             const own = ownLive(node.p)
             const latch = fadeLatched(node.p)
-            const parent = node.parent >= 0 && animating[node.parent] === 1
-            animating[i] = own || latch || parent ? 1 : 0
-            latched[i] =
-                latch || (node.parent >= 0 && latched[node.parent] === 1)
-                    ? 1
-                    : 0
-            lives[i] = own ? 1 : 0
+            const parent = node.parent >= 0 ? flags[node.parent]! : 0
+            flags[i] =
+                (own || latch || (parent & ANIMATING) !== 0 ? ANIMATING : 0) |
+                (latch || (parent & LATCHED) !== 0 ? LATCHED : 0) |
+                (own ? LIVE : 0)
         }
         this.#ports.frame.nodes.forEach((node, i) => {
             const p = node.p
@@ -447,7 +446,7 @@ export class FrameStepper {
                     g.fy * solved[i]!.drawn.h -
                     (target.y + g.fy * target.h)
                 const ancestor =
-                    node.parent >= 0 && animating[node.parent] === 1
+                    node.parent >= 0 && (flags[node.parent]! & ANIMATING) !== 0
                 if (
                     releaseEnded &&
                     sizeEnded &&
@@ -485,13 +484,13 @@ export class FrameStepper {
                 running = true
                 return
             }
-            if (animating[i] === 0) {
+            if ((flags[i]! & ANIMATING) === 0) {
                 this.#ports.settling.settle(p)
                 settled = true
                 return
             }
             this.#queuePose(node, solved[i]!)
-            if (latched[i] === 0 || lives[i] === 1) running = true
+            if ((flags[i]! & (LATCHED | LIVE)) !== LATCHED) running = true
         })
         this.#flags = flags
         // A settled node costs a solve every frame until it leaves the frame,
