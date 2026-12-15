@@ -69,6 +69,14 @@ export interface LayoutOptions {
      * `layoutId` handoff. Default: `true` with a `layoutId`, else `false`.
      */
     readonly radius?: boolean
+    /**
+     * Hint the compositor (`will-change: translate, scale`) while layout
+     * moves the node, so its layer exists before the first moving frame and
+     * is given back when the node rests. Ignored when the element has its
+     * own inline `will-change`, and by the `'waapi'` engine, whose
+     * animations the browser promotes itself. Default: `false`.
+     */
+    readonly promote?: boolean
     readonly motion?: LayoutMotion
 }
 
@@ -291,6 +299,7 @@ const OPTION_KEYS = [
     'layoutDependency',
     'layoutKey',
     'radius',
+    'promote',
     'motion',
 ] as const
 
@@ -351,7 +360,7 @@ export function validateLayoutOptions(value: unknown): void {
             }
         }
     }
-    for (const flag of ['layoutCrossfade', 'radius'] as const) {
+    for (const flag of ['layoutCrossfade', 'radius', 'promote'] as const) {
         const v = value[flag]
         if (v !== undefined && typeof v !== 'boolean') {
             throw invalidOptions(

@@ -119,6 +119,7 @@ export function sameOptions(a: LayoutOptions, b: LayoutOptions): boolean {
         Object.is(a.layoutKey, b.layoutKey) &&
         (a.radius ?? a.layoutId !== undefined) ===
             (b.radius ?? b.layoutId !== undefined) &&
+        (a.promote ?? false) === (b.promote ?? false) &&
         sameLayoutMotion(a.motion, b.motion)
     )
 }

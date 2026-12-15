@@ -1089,6 +1089,7 @@ position-only track is an `Element.animate()` effect on `translate` (§10).
 | `transform-origin` | Author | Read once per flush for active nodes (with its Typed OM value where the browser snaps the reference box, §5.5). |
 | `opacity` | Presence; layout only for a crossfade pair | §5.8. |
 | `border-radius` | Layout when radius is on (§5.9) | A resting shared participant is read-only snapshotted at capture (§4.1); capture does not take ownership. Saved when layout first owns it (also when `radius` turns on mid-run), then frozen as the authored radius while the inline declaration still holds layout's own `!important` write. An author's plain inline replacement is recognised by priority, used from the next flush and restored on settle. Turning `radius` off gives the corners back at once. |
+| `will-change` | Layout, only with `promote` on a node layout moves, when the element has no inline `will-change` | Saved empty with the drive (§4.3) and written `translate, scale !important` with its first pose write, so the compositor layer exists before the first moving frame; restored (removed) with the drive's other declarations at settle, at a hold that ends without landing, on removal, abort and dispose, and at the next frame after `promote` turns off. A hold keeps it: layout moves the node every frame of the hold. An inline `will-change` already there (the author's, or a gesture's press promotion, gesture G-5.9) is never written over; one written over layout's mid-run is taken in as authored (§6) and layout stops writing it, so no writer restores a hint another writer already gave back and no layer outlives the motion. The `'waapi'` engine writes none: the browser promotes its animations. Turning `promote` on mid-run applies from the node's next flush that starts or retargets it, or its next take. |
 | `inert` attribute | Layout, only on an exiting crossfade follower | Saved (present or absent, and its value) when the crossfade starts; restored byte-identically on reversal, on unmount, on abort and on dispose. |
 | `rotate`, skew, non-translation ancestor transforms | Author | Detected by the support check (§4.2) and the computed-value classifier (§9.1): the subtree snaps `'unsupported'`. |
 
@@ -1111,7 +1112,7 @@ renderer). It shares an element with layout only by the split below, which resta
 §6 for its author.
 
 - **Reserved from engines on a participant:** `translate`, `scale`, `border-radius` while `radius`
-  is on, `overflow-anchor` under the S2 fallback, the `inert` attribute on an exiting crossfade
+  is on, `overflow-anchor` under the S2 fallback, `will-change` while layout's `promote` owns it, the `inert` attribute on an exiting crossfade
   follower, and `opacity` of a crossfade pair or of an element under presence. Reservation is not
   write authority, which the table of §6 assigns per property: layout writes `opacity` for an
   active crossfade. When presence animates `opacity`, §5.8 skips the crossfade and presence writes it.
@@ -1152,6 +1153,7 @@ interface LayoutOptions {
   readonly layoutDependency?: unknown            // optional narrowing
   readonly layoutKey?: unknown                   // semantic identity (§4.7)
   readonly radius?: boolean                      // default: true with a layoutId, else false
+  readonly promote?: boolean                     // will-change while moved (§6); default false
   readonly motion?: LayoutMotion
 }
 

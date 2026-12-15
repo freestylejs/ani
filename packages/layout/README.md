@@ -99,6 +99,7 @@ const run = await group.flush() // read the boxes after it and start the run
 | `layoutDependency` | — | When given and `Object.is`-equal to its value at the previous flush, the element jumps instead of animating (not reported). |
 | `layoutKey` | — | Semantic identity. A change resets the participant to a fresh baseline instead of interpolating from its old box. |
 | `radius` | `true` with a `layoutId`, else `false` | Keep the corners' on-screen radius while the box is scaled. Between two elements with one `layoutId`, the corners blend from one radius to the other unless either sets `radius: false`. |
+| `promote` | `false` | Hint the compositor (`will-change: translate, scale`) while layout moves the element, from its first moving frame until it rests, so the layer exists before the motion and is given back after it. An inline `will-change` the element already has is left alone; the `'waapi'` engine ignores it (the browser promotes its animations). |
 | `motion` | — | `{ duration, delay, timing }`, merged by kind over the group's `motion` (see below). |
 
 `LayoutMotion`: `duration` in seconds (default `0.35` for a timing curve, `0.55` for the spring);
@@ -375,7 +376,7 @@ own). It shares a participant with layout through this split:
 
 | Owner | Properties |
 |---|---|
-| Layout | `translate`, `scale`, `border-radius` while `radius` is on, `overflow-anchor` (S2 fallback), `inert` on an exiting crossfade follower, `opacity` of a crossfade pair or of an element under presence |
+| Layout | `translate`, `scale`, `border-radius` while `radius` is on, `overflow-anchor` (S2 fallback), `will-change` while `promote` owns it, `inert` on an exiting crossfade follower, `opacity` of a crossfade pair or of an element under presence |
 | Your engine | `transform`, `opacity` of any other element, `filter`, `clip-path`, custom properties, anything layout does not list |
 
 The two compose multiplicatively: CSS applies `translate`, `rotate`, `scale`, then `transform`, so

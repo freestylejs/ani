@@ -3077,6 +3077,58 @@
     {
         "id": "§6-07",
         "section": "6",
+        "quote": "| `will-change` | Layout, only with `promote` on a node layout moves, when the element has no inline `will-change`",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/promote.test.ts",
+                "name": "is off by default: no will-change is ever written"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/promote.test.ts",
+                "name": "lands with the first pose write, holds through the run and restores the author's declarations byte for byte at settle"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/promote.test.ts",
+                "name": "never replaces an inline will-change the element already has"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/promote.test.ts",
+                "name": "an interruption keeps the one hint; the retargeted run restores once"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/promote.test.ts",
+                "name": "a held node is promoted from its first frame and given back when its landing settles"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/promote.test.ts",
+                "name": "turning promote off mid-run gives the hint back at the next frame; the run goes on"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/promote.test.ts",
+                "name": "turning promote on mid-run applies from the flush that retargets the node"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/promote.test.ts",
+                "name": "dispose mid-run restores the declarations byte for byte"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/promote.test.ts",
+                "name": "another writer's will-change mid-run is theirs: layout stops writing it and never restores over it"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/promotion.test.ts",
+                "name": "wants will-change only with promote, the raf engine, no inline value and not yet owned"
+            },
+            {
+                "browser": "layout:PROMOTE"
+            }
+        ],
+        "fit": "direct",
+        "oracle": "inline declarations read back"
+    },
+    {
+        "id": "§6-08",
+        "section": "6",
         "quote": "| `inert` attribute | Layout, only on an exiting crossfade follower | Saved (present or absent, and its",
         "rows": [
             {
@@ -3095,7 +3147,7 @@
         "fit": "direct"
     },
     {
-        "id": "§6-08",
+        "id": "§6-09",
         "section": "6",
         "quote": "| `rotate`, skew, non-translation ancestor transforms | Author | Detected by the support check (§4.2) and the",
         "rows": [
@@ -3110,7 +3162,7 @@
         "fit": "direct"
     },
     {
-        "id": "§6-09",
+        "id": "§6-10",
         "section": "6",
         "quote": "The element is exiting from `exit()` until `enter()` or its unmount: an",
         "rows": [
@@ -3126,7 +3178,7 @@
         "fit": "direct"
     },
     {
-        "id": "§6-10",
+        "id": "§6-11",
         "section": "6",
         "quote": "**popLayout.** In the render where a child stops being present, `usePresence` measures its CSS box relative",
         "rows": [

@@ -126,6 +126,7 @@ function scene(nodes: FrameNode[]) {
         settling: { settle, invalidateHold: vi.fn() },
         fades: { endFade: vi.fn() },
         writes,
+        promotion: { write: vi.fn() },
         diagnostics: { diagnose: vi.fn() },
         warn: vi.fn(),
         stats,

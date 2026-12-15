@@ -247,6 +247,7 @@ function fixture(initial: FrameNode[] = []) {
         settling,
         fades,
         writes,
+        promotion: { write: vi.fn() },
         diagnostics,
         warn,
         stats,

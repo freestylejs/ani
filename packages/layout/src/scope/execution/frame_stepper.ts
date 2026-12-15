@@ -73,11 +73,16 @@ interface StepRealizer {
     stop(): void
 }
 
+interface StepPromotion {
+    write(p: Participant, d: Drive): void
+}
+
 interface StepPorts {
     readonly frame: StepFrame
     readonly settling: StepSettling
     readonly fades: StepFades
     readonly writes: StepWrites
+    readonly promotion: StepPromotion
     readonly diagnostics: StepDiagnostics
     readonly stats: Pick<ReadCounts, 'tracks'>
     readonly clock: Pick<Clock, 'now' | 'startDelta'>
@@ -128,6 +133,7 @@ export class FrameStepper {
         if (d.saved.has(ANCHOR_PROPERTY)) {
             this.#ports.writes.writeValue(element, d, ANCHOR_PROPERTY, 'none')
         }
+        this.#ports.promotion.write(node.p, d)
         this.#ports.writes.writeValue(
             element,
             d,
