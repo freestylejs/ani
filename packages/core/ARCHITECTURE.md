@@ -422,27 +422,32 @@ and one run clock); its local time **τ** is in seconds, `τ = 0` at the launch 
 set of declarations it writes. The rule ids `WF-n` of the native-execution proposal (revision 2) are `C-11.n`.
 
 ### 11.1 Shape and state (C-11.1)
-`waapiFollow(initial, { spring?, tolerance?, reducedMotion? })` returns a keyed follower: `value`, `velocity`,
+`waapiFollow(initial, { spring?, tolerance?, reducedMotion?, retarget? })` returns a keyed follower: `value`, `velocity`,
 `target`, `status` (`IDLE` / `PLAYING`), `set(target, { velocity? })`, `jump(value)`, `bind(element, { resolver? })`
 (which returns its unbind), `dispose()`, `disposed`. `initial`, `spring`, `tolerance` and `reducedMotion` take
 `follow`'s inputs, validation and defaults (C-6.1): the keys are fixed by `initial`, every value is a finite number,
-and each option accepts `undefined` as not given. There is no `onUpdate`, no clock option, no frame clock and no
+and each option accepts `undefined` as not given. `retarget` is `'replace'` (the default: every `set` starts one
+new run, §11.4 to §11.8) or `'compose'` (a `set` while a run flies adds to it, §11.15 to §11.19); any other value
+throws `TypeError` `ANI_INVALID_OPTIONS`. There is no `onUpdate`, no clock option, no frame clock and no
 delay; the reduced-motion preference is `defaultClock.reducedMotion` (C-11.10). `value`, `velocity` and `target`
-are frozen records. The current run's Channels, one per key, are the only motion state: the animations and the
-inline declarations are projections of them and are never read back for physics. Computed style, `commitStyles()`
+are frozen records. The current run's Channels, one per key, are the only motion state (under `'compose'`, the Channels of the
+composition's legs, C-11.16): the animations and the inline declarations are projections of them and are never
+read back for physics. Computed style, `commitStyles()`
 and a running animation's `currentTime` (frame time, frozen during a main-thread stall) are never read; the one
 animation time read is the run clock's hold while its play is pending (C-11.5, C-11.7).
 
 ### 11.2 Phases (C-11.2)
 `jump(value)` merges `value` into the current value (C-11.5), writes it inline on every binding in the calling task
 and ends any run (**HELD**); with no binding it only updates the state. `set(target, { velocity })` merges `target`
-into the current target and starts a new run that plays one animation per bound element (**FLYING**); with no
+into the current target and starts a new run that plays one animation per bound element (**FLYING**; under
+`'compose'` a `set` while a run flies adds a step leg instead, one animation per bound element per leg, unless it
+changes no key (no leg), gives a `velocity` or finds no slot (a new run), C-11.16, C-11.19); with no
 binding the run proceeds on its clock alone. The end of a run writes the target inline and removes every animation
 (**LANDED**). `status` is `PLAYING` while a run is current and `IDLE` otherwise; `target` equals `value` when idle.
 
 ### 11.3 Footprint and ownership (C-11.3)
 A follower binds an element at most once (a second `bind` of a bound element throws `TypeError`
-`ANI_INVALID_OPTIONS` and changes nothing; it can be bound again after its unbind), so a run plays exactly one
+`ANI_INVALID_OPTIONS` and changes nothing; it can be bound again after its unbind), so a run (a leg, C-11.16) plays exactly one
 animation per bound element. Each binding has one `createStyleWriter` and a footprint: the keys of the style sheet of the bound value
 (`createStyleSheet(value, resolver)`, so transform keys such as `translateX` compose `transform`), a non-empty subset
 of `{ transform, opacity }`, fixed at `bind`. A resolver must be pure, must not call back into the follower, and must
@@ -472,7 +477,8 @@ the new animations paused at 0, cancel the old run's animations, swap the run an
 `'interrupted'`, in that order. Only activation can throw, and only on a platform fault: the follower then cancels the new
 animations it had activated and rethrows, and the old run keeps playing. With no delay and no `velocity` given, a
 fresh launch from the current state is exactly the trajectory `retarget` would give (C-4.3); a given velocity
-replaces the carried one as `launch` does (C-4.4).
+replaces the carried one as `launch` does (C-4.4). Under `'compose'` a `set` while a run flies is prepared and
+committed by §11.15 to §11.19 instead; a `set` from idle starts a run as above.
 
 Three commands end in the target at once, with no run: a `set` from idle to the current value with no velocity
 (nothing is written; it resolves `'ended'`), a `set` whose every Channel is already at rest on its target (its
@@ -487,11 +493,12 @@ time. `value` and `velocity` evaluate the run's Channels at:
 | Phase of the run | τ |
 |---|---|
 | Prepared (paused at 0, until the first frame) | 0 |
-| Pending (played, `startTime` null) | `clock.currentTime / 1000`, the hold the follower set |
+| Pending (played, `startTime` null) | `clock.currentTime / 1000`, the hold the follower set (0 for a step leg, C-11.17) |
 | Running | `(performance.now() − clock.startTime) / 1000`, at least 0 |
 | Settled (τ ≥ the horizon) | the target exactly, velocity 0 |
 
-With no run, `value` is the value last written inline and `velocity` is 0. The result is the state the native
+With no run, `value` is the value last written inline and `velocity` is 0. A composition reads each leg this way
+and sums them (C-11.18). The result is the state the native
 timeline is scheduled to show at that wall instant, not a measured pixel.
 
 ### 11.6 Sampling (C-11.6)
@@ -505,26 +512,31 @@ Channel. The error scales as D·(Δt/T)², so this is an acceptance level for th
 and it says nothing about a non-linear resolver or about what a display presents.
 
 ### 11.7 First frame and joining (C-11.7)
-A run's animations and clock are created paused at 0 in the command's task. In one `requestAnimationFrame`
+A run's (a launch leg's, C-11.16) animations and clock are created paused at 0 in the command's task; a step leg
+starts as C-11.17 says instead. In one `requestAnimationFrame`
 callback the follower computes `h = min(max(0, ts − origin), 1000/60)` ms, where `origin` is the command instant (C-11.4;
 layout's §10 rule; layout's copy is not shared). When `h` reaches the run's duration the run lands in
-that callback (C-11.8), since `play()` from the end would rewind it to 0; otherwise each animation gets
+that callback (C-11.8), since `play()` from the end would rewind it to 0 (under `'compose'`, a launch leg with a step
+flying beside it finishes there instead, paused at its end, and the composition lands when every leg has finished,
+C-11.18); otherwise each animation gets
 `currentTime = h` and then `play()`. A binding added during a run gets the run's keyframes: before the first frame it
 is started with the run; when the clock's start time is resolved it takes that `startTime` and runs at once; while
 the clock is pending it is held paused at the clock's `currentTime` and takes the clock's `startTime` when the clock
-is ready, unless it was unbound or the run replaced in the meantime. A hidden document runs no frame, so the run
+is ready, unless it was unbound or the run replaced in the meantime. A binding added during a composition joins
+every leg this way (C-11.18). A hidden document runs no frame, so the run
 stays Prepared until its first visible frame.
 
 ### 11.8 Landing and stale callbacks (C-11.8)
 When the clock finishes, the follower writes the target declarations kept at prepare (no resolver runs) inline on
 every binding and cancels every animation of the run, in one task. Element animations use `fill: 'forwards'`, so the
 end is held if the callback runs late. Every frame, `ready` and `finished` callback checks that its run is still the
-current one (and a joining binding that it is still bound) and drops itself otherwise; the rejection `cancel()`
+current one (under `'compose'`, that its leg still belongs to the current composition, C-11.18; and a joining
+binding that it is still bound) and drops itself otherwise; the rejection `cancel()`
 gives a `finished` promise is consumed.
 
 ### 11.9 Results (C-11.9)
-The `set` promise resolves `'ended'` (landed, or ended at once per C-11.4), `'interrupted'` (a later `set` or `jump`
-replaced the run) or `'disposed'` (after `dispose()`), as `follow`'s (C-6.2). It never rejects: an invalid command
+The `set` promise resolves `'ended'` (landed, or ended at once per C-11.4), `'interrupted'` (a later `set` replaced the run
+or composed onto it, or a `jump` ended it) or `'disposed'` (after `dispose()`), as `follow`'s (C-6.2). It never rejects: an invalid command
 throws synchronously instead.
 
 ### 11.10 Reduced motion (C-11.10)
@@ -541,9 +553,11 @@ and the animation is cancelled and the writer released all the same. `dispose()`
 `bind` after it warn `ANI_DEV_DISPOSED_USE` and do nothing (`set` resolves `'disposed'`, `bind` returns a no-op).
 
 ### 11.12 Properties (C-11.12)
-Only `transform` and `opacity` are written (C-11.3). `filter`, the individual transform properties and every other
-property wait for device evidence. Layout's ownership (layout §6.1) binds the caller, not core: `translate` and
-`scale` are never written by the follower, and `opacity` must not be bound on an element whose opacity layout owns
+Only `transform` and `opacity` are written inline (C-11.3). Under `'compose'` the follower also animates the
+individual `translate` property (its second slot, C-11.16) and never writes it inline. `filter`, `rotate`, `scale`
+and every other property wait for device evidence. Layout's ownership (layout §6.1) binds the caller, not core:
+`scale` is never written or animated by the follower, `translate` only under `'compose'`, which therefore must not
+bind a layout participant, and `opacity` must not be bound on an element whose opacity layout owns
 (an element under presence or in a crossfade pair). Compositor eligibility is measured, never promised.
 
 ### 11.13 Held means jump (C-11.13)
@@ -556,6 +570,97 @@ render or a discarded render is safe (`useTimeline`'s factory contract). The fir
 `KeyframeEffect`, `Animation`, `document.timeline` and `requestAnimationFrame` and throws `TypeError`
 `ANI_INVALID_OPTIONS` when one is missing; `jump` needs none of them. There is no frame-clock fallback (C-1.1). The
 existing code fits, so no new error code is added.
+
+### 11.15 Composition (C-11.15)
+Under `retarget: 'compose'` a `set` while a run flies does not cancel the flying motion. It adds a **step**: a
+from-rest spring of the follower's spring whose displacement is the change of target, `next − previous` per key,
+on a second compositable property, so the browser draws the old motion and the step summed and keeps both moving
+while the main thread is blocked. Ani's springs are linear in their state (C-3.2), so the sum equals the
+velocity-carrying `retarget` of C-4.3 exactly: for a step committed at τ_s of the composition,
+`x(t) = x_old(t) + Δ·(1 − S(t − t_s; 1, 0))` is `launch(next, t_s, spring, state(t_s))` with `S = Spring.at`
+(property-tested to 1e-9 against `Channel.retarget` until the first landing that cuts a residual, of the
+composition's Channels or of the `Channel` chain's, a Channel launched at rest on its target cutting none; after
+that each landed Channel sits on its own target, so the composed state differs from the `Channel` chain by the residuals those
+landings cut off, each within the tolerance and no larger than the step `'replace'`'s landing makes, C-3.2). Position and velocity are continuous at the step's start, so
+the drawn motion has no step and no corner there, however late the main thread commits the command; the one
+residual is the distance between the step's τ = 0 that the model assumes and the instant the browser's animation
+engine starts it (C-11.17), not the length of a main-thread block.
+
+**Eligibility.** A `'compose'` follower binds only a pure translation: every key is one of `translate`,
+`translateX`, `translateY`, `translateZ` (checked at construction, which throws `TypeError` `ANI_INVALID_OPTIONS`
+otherwise), and `bind` takes no resolver (so the footprint is `{ transform }`, C-11.3). The element is
+an `HTMLElement`: Chromium does not run an individual transform property of an SVG element on its compositor, so an
+`SVGElement` is refused until a browser case shows it composited (§13.2). `bind` of anything else throws
+`TypeError` `ANI_INVALID_OPTIONS` and changes nothing; it never degrades to `'replace'`. The
+caller guarantees what the follower cannot read without computed style (C-11.1): the element's authored
+`translate`, `rotate`, `scale` and `offset-path` are `none` (an offset path keeps the element off the compositor;
+CSS applies `translate · rotate · scale · transform`, so a rotation
+or scale there would turn the `transform` slot and not the `translate` slot), and it is not a layout participant
+(layout reserves `translate`, layout §6.1).
+
+### 11.16 Slots and legs (C-11.16)
+A **leg** is a run of Channels on one slot: its Channels, one animation per binding with `fill: 'forwards'` and its
+own targetless clock, started in one callback (C-11.5). Each binding has two slots: `transform` (absolute: it
+carries the rest, written inline as today) and `translate` (an offset from 0, animated only, never inline). A slot's
+keyframes are the follower's keys mapped per axis: on `transform`, the declaration of C-11.3; on `translate`,
+`translate: <x>px <y>px` with `x = translate + translateX` and `y = translateY` (ani's `translate` key is CSS
+`translate(v)`, an X translation), or `<x>px <y>px <z>px` with `z = translateZ` when the follower has a
+`translateZ` key, the same arity in every keyframe. A composition is at most one leg per slot; while it lasts,
+`transform` always holds a leg and the sum of the legs' targets is the follower's `target` to rounding.
+- A **launch leg** starts a composition: a `set` from idle, a `set` with `options.velocity` (a replaced velocity is
+  not a sum, C-4.4) and the fallback (C-11.19). It plays on `transform`, from the composed state with its velocity,
+  and starts by the first-frame rule of C-11.7. Any leg on `translate` is cancelled in the same commit. A
+  composition of one launch leg is exactly a `'replace'` run.
+- A **step leg** plays from rest at its slot's held value `c` (a settled leg's target, or 0 on a free `translate`)
+  to `c + Δ`, `Δ = next − previous` per key. The slot is `translate` when no leg of it flies, else `transform` when
+  that leg has settled (a settled leg holds its target by its fill, so the new leg starts where it stands and
+  replaces it in the commit), else there is none and the command falls back (C-11.19). A key whose Δ is 0 gets a
+  Channel at rest; a step whose horizon is 0 is a leg settled from its start (held at `c + Δ` by its fill).
+- A `set` while composing whose Δ is 0 for every key and that gives no `velocity` adds no leg and changes no slot: it settles the previous
+  `set`'s promise `'interrupted'`, and the composition's landing resolves the new one. The zero-horizon rule of C-11.4
+  applies to launches only: a launch whose horizon is 0 (the composed state at rest on
+  the target) lands at once.
+- Every leg plans with the follower's tolerance. Each of a leg's Channels lands on its target exactly at its settle time
+  (C-4.1, C-11.5), a step of at most the tolerance in position and speed, so each landing within a composition is no larger than a `'replace'`
+  run's landing (C-3.2), and a composition without a step lands as `'replace'` does, at the same horizon.
+- The commit of a step cancels nothing that flies: it activates the step's animations and clock, cancels only a
+  settled leg it replaces on the same slot, swaps the target and settles the previous `set`'s promise as
+  `'interrupted'`, in that order, running no user code. Prepare (Channels, keyframes, every `KeyframeEffect` and
+  `Animation`) may throw and then changes nothing, as in C-11.4.
+
+### 11.17 A step starts where the engine starts it (C-11.17)
+A step leg is created paused at τ = 0 and `play()`ed in the command task, with no first-frame hold and no
+`startTime` written: the browser gives its animations and clock one start time when it next commits them, and the
+model reads that start (C-11.5: τ = 0 while pending). Until then the step holds its slot's value `c` at velocity 0,
+what that slot already showed, so the drawn value moves by the flying leg alone: a main-thread block between the
+command and the commit delays the step and moves nothing back. A hold would add `Δ·(1 − S(h; 1, 0))` at the first frame (about 23 px for a 600 px reversal of a
+0.35 s, bounce 0.3 spring at h = 1/60 s). A launch leg keeps C-11.7's hold and its bound: it replaces the motion on
+`transform`, so it has no flying leg to superpose on, and the hold keeps its first frame where the command left the
+state (C-11.19).
+
+### 11.18 State and landing of a composition (C-11.18)
+`value` and `velocity` are the sum over the composition's legs of each leg's C-11.5 state at the same wall instant
+(a settled leg contributes its target, velocity 0). `target` is the last `set`'s target. `status` is `PLAYING` from
+the composition's first `set` until it lands. A leg owns no promise: the composition's promise is the last `set`'s,
+and it resolves `'ended'` when the composition lands. The composition lands when every leg's clock has finished:
+the follower writes the target declarations inline and cancels every animation of every leg, in one task (C-11.8);
+each callback checks that its leg still belongs to the current composition. A leg that settles while another flies
+is held by its fill and does nothing; a launch leg whose first frame is already past its end (C-11.7) finishes
+paused at its end and is held the same way. `jump`, reduced motion, unbind and `dispose` act on the composition as C-11.2,
+C-11.10 and C-11.11 do on a run: unbind writes the composed state inline and cancels that binding's animations on
+both slots. A binding added during a composition takes the keyframes of every leg, settled legs included (a settled
+leg's animation joins at its clock's `startTime`, past its end, and is held by its fill; one that finished in its
+first frame joins paused at its end), each started with its own
+leg's clock as C-11.7 joins a run; its inline `transform` (the composed value, written by `bind`) is then covered by
+its `transform`-slot animation, so no offset counts twice.
+
+### 11.19 Budget and fallback (C-11.19)
+Two slots hold at most two flying legs. A `set` that finds no slot (both legs fly) re-launches: it reads the
+composed state at the command instant and starts a launch leg on `transform` from it, velocity carried, cancelling
+both legs in the commit, which is `'replace'`'s command applied to the composed state. Its first frame obeys C-11.7,
+so the fallback carries C-11.7's bound on a block after the command (the first frame advances at most 1/60 s), the
+behaviour of every `'replace'` retarget. A third retarget within one settle time of two others is the case that
+pays it.
 
 ## 12. The frame-clock write path
 
@@ -592,8 +697,8 @@ transform text again only when a rounded part moved. The frame clock requests ea
 its current request, so an empty steady loop allocates nothing either.
 
 ## 13. Open items
-Work that the native-grade optimization (2026-12) proposed and deliberately left out, with the evidence that decides
-it. An open item is not a contract: nothing in §1 to §12 depends on it, and it closes only by a change that adds its
+Work that the native-grade optimization and the compositor research (2026-12) proposed and deliberately left out,
+with the evidence that decides it. An open item is not a contract: nothing in §1 to §12 depends on it, and it closes only by a change that adds its
 contract and its proof.
 
 ### 13.1 Release handoff from `follow` to `waapiFollow` (open)
@@ -615,3 +720,30 @@ finger lifts. Shipping it before the device shows a gain would trade a measured 
 2. The adapter or layout policy that switches (core keeps both followers as they are, C-1.1), with a unit test of
    continuity in position and velocity at the switch (on the C-12.2 grid) and a browser case in Chromium and WebKit.
 
+### 13.2 Native `composite: 'add'` for compositions (open)
+**Proposal.** On engines that run additive effects on their animation engine (Safari 27.3 release notes: composed
+animations of transform, the individual transform properties, opacity, filter and backdrop-filter run in the
+remote layer tree), stack every step on `transform` with `composite: 'add'`: no slot budget (C-11.19), any
+`transform` footprint including scale in log space, and opacity steps.
+
+**Why it is open.** Chromium does not run an effect whose composite mode is not `replace` on its compositor
+(`compositor_animations.cc`, failure `kEffectHasNonReplaceCompositeMode`), and WebKit before 27.3 takes the whole
+element off its accelerated path when one effect adds. The capability is not detectable from script, so a wrong
+guess moves every animation of the element to the main thread, the opposite of the goal. The same evidence decides SVG
+targets, which C-11.15 refuses: Chromium keeps an individual transform property of an SVG element on the main
+thread (`kSVGTargetHasIndependentTransformProperty`).
+
+**What closes it.** Session C rows `opt_follow_retarget_*` on an iPhone with iOS 27.3 or later and one before it,
+showing the additive stack holding its cadence through a 120 ms block where the earlier version does not, and a
+capability policy (version table, with a development warning when it is unknown) that the browser cases pin.
+
+### 13.3 Default `retarget` (open)
+**Proposal.** Make `'compose'` the default for eligible bindings. **Why it is open.** A default must not depend on
+an unmeasured device; the composition changes which property a binding animates. **What closes it.** Session C
+shows the composition holding position and velocity through a retarget under a block on the device rows where
+`'replace'` steps back (`opt_follow_retarget_*`).
+
+### 13.4 Velocity across a `waapiTimeline` interruption (open)
+A timeline interruption cannot compose: the old plan's later segments would keep playing under the step. Carrying
+velocity there needs the compiler to seed a spring segment with the velocity of the interrupted plan, a re-launch
+with C-11.7's bound (C-11.19); it waits for its own contract and browser cases.

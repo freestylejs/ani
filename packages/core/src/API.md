@@ -352,23 +352,24 @@ function disposeSheet() {
 
 ### Usage & Concepts
 
--   Keys, validation and options are `follow`'s (`spring`, `tolerance`, `reducedMotion`); there is no `clock`, no `onUpdate` and no delay. Construction touches no DOM and no Web Animations API, so it is safe in a server render; the first `bind` or `set` throws a `TypeError` (code `ANI_INVALID_OPTIONS`) without `KeyframeEffect`, `Animation`, `document.timeline` or `requestAnimationFrame`.
+-   Keys, validation and options are `follow`'s (`spring`, `tolerance`, `reducedMotion`) plus `retarget`; there is no `clock`, no `onUpdate` and no delay. Construction touches no DOM and no Web Animations API, so it is safe in a server render; the first `bind` or `set` throws a `TypeError` (code `ANI_INVALID_OPTIONS`) without `KeyframeEffect`, `Animation`, `document.timeline` or `requestAnimationFrame`.
 -   `bind(element, [{ resolver }])` binds an element once (binding it again before its unbind throws) and fixes its footprint: the declarations its value resolves to, `transform` and/or `opacity` only (anything else throws `ANI_INVALID_OPTIONS`). A resolver must be pure and return the same declarations for every value. The current value is written at once. A binding added during a run joins it at the run's start time.
 -   `jump(partial)` merges into the current value and writes it inline in the calling task; a running release ends (`'interrupted'`). Use it for the held phase.
 -   `set(partial, [{ velocity }])` merges into the target and starts a fresh run from the current state (value and velocity; `velocity` replaces it per key). The promise resolves `'ended'` when the run lands (the target is written inline and no animation is left), `'interrupted'` or `'disposed'`. A run's horizon is its spring's exact settle time; above 10 s it throws a `RangeError` (code `ANI_INVALID_CONFIG`).
 -   `value` and `velocity` are the state the native timeline is scheduled to show now, read from Ani's own springs at the run's time (the browser's start time, or its hold while the start is pending), never from computed style. `status` is `PLAYING` from a `set` until its run lands.
 -   Calling `set` at input rate is outside the contract: each `set` prepares a run. Spring-smoothed tracking under a finger stays on `follow`.
+-   `retarget` decides what a `set` does while a run flies. `'replace'` (default) starts a fresh run from the current state and cancels the old one. `'compose'` keeps the flying motion and adds a step on a second compositable property, the element's individual `translate`: the browser draws both summed, so a retarget is continuous in position and velocity however long the main thread is blocked when it is issued (core ARCHITECTURE §11.15 to §11.19). Within the tolerance the motion is `'replace'`'s, with each step started when the browser starts it rather than at a held first frame; each motion settles on its own and the promise resolves `'ended'` when the last one has, so it can resolve somewhat earlier or later than under `'replace'`. A `set` from idle plays exactly as under `'replace'`. Under `'compose'`, keys other than translations (`translate`, `translateX`, `translateY`, `translateZ`) make `waapiFollow` throw, and an `SVGElement` or a resolver makes `bind` throw, `ANI_INVALID_OPTIONS`; keep the element's own `translate`, `rotate`, `scale` and `offset-path` at `none` and do not bind a layout participant. At most two motions fly at once: a third `set` within one settle time of two others, or a `set` with `velocity`, restarts from the composed state as `'replace'` does. A `set` to the target already set keeps the motion as it is.
 -   Reduced motion is read from `defaultClock.reducedMotion` at each `set`: under `'jump'` (default) the target is written at once and the promise resolves `'ended'`.
--   Unbind and `dispose()` write the current state inline and stop the element's animation. Later `set` resolves `'disposed'`; `jump` and `bind` do nothing.
+-   Unbind and `dispose()` write the current state inline and stop the element's animations. Later `set` resolves `'disposed'`; `jump` and `bind` do nothing.
 
 ### API Reference
 
 | Member | Description |
 | :--- | :--- |
-| `waapiFollow(initial, [{ spring, tolerance, reducedMotion }])` | Defaults as `follow`'s. |
+| `waapiFollow(initial, [{ spring, tolerance, reducedMotion, retarget }])` | Defaults as `follow`'s; `retarget` is `'replace'` (default) or `'compose'`. |
 | `set(target, [{ velocity }])` | Returns `Promise<RunResult>`. |
 | `jump(value)` | Writes inline at once and ends any run. |
-| `bind(element, [{ resolver }])` | `HTMLElement` or `SVGElement`. Returns an unbind function. |
+| `bind(element, [{ resolver }])` | `HTMLElement` or `SVGElement` (`HTMLElement` with no resolver under `'compose'`). Returns an unbind function. |
 | `dispose()` | Stop for good. |
 | `value`, `velocity`, `target`, `status` | Frozen scheduled state, units/s (zeros when idle), where it is heading, `'IDLE' \| 'PLAYING'`. |
 | `disposed` | `true` once `dispose()` ran. |
