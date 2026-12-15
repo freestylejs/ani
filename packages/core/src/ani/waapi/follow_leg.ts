@@ -77,10 +77,11 @@ export interface LegHost {
 /**
  * How a leg starts (C-11.7, C-11.17): `'frame'` holds its first frame at the
  * time since the command (at most one 60 Hz frame) in a rAF callback;
- * `'engine'` plays at τ = 0 in the command task and lets the browser give it
- * its start time.
+ * `'rest'` plays at τ = 0, with no hold, in the first rAF callback whose frame
+ * time is after the command, so the browser stamps it with a frame that began
+ * after the command and after any block in the command's task.
  */
-export type LegStart = 'frame' | 'engine'
+export type LegStart = 'frame' | 'rest'
 
 /** A leg's lifecycle: built and paused, played, finished, then over. */
 const PREPARED = 0
@@ -171,17 +172,7 @@ export class FollowLeg<S extends Slot = Slot> implements StatefulLeg {
             // cancel() surfaces as a rejection; the canceller settles the run
             () => undefined
         )
-        if (this.#start === 'engine') {
-            // τ = 0 now; the browser gives every animation of the leg one
-            // start time when it commits them (C-11.17)
-            this.#phase = PLAYED
-            for (const animation of this.#all()) animation.play()
-            return
-        }
-        this.#frame = requestAnimationFrame((timestamp) => {
-            this.#frame = null
-            this.#first(timestamp)
-        })
+        this.#request()
     }
 
     /** The leg's local time τ at wall instant `at` (ms, `performance.now()`), in seconds (C-11.5). */
@@ -265,8 +256,27 @@ export class FollowLeg<S extends Slot = Slot> implements StatefulLeg {
         this.#host?.finished(this)
     }
 
+    #request(): void {
+        this.#frame = requestAnimationFrame((timestamp) => {
+            this.#frame = null
+            this.#first(timestamp)
+        })
+    }
+
     #first(timestamp: number): void {
         if (this.#phase !== PREPARED) return
+        if (this.#start === 'rest') {
+            if (timestamp <= this.#origin) {
+                // the command ran inside this frame: the browser would stamp
+                // the step with this frame's time, from before the command,
+                // and a block after the command would count in τ (C-11.17)
+                this.#request()
+                return
+            }
+            this.#phase = PLAYED
+            for (const animation of this.#all()) animation.play()
+            return
+        }
         const hold = Math.min(
             Math.max(0, timestamp - this.#origin),
             FIRST_FRAME_MS

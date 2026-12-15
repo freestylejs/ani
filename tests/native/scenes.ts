@@ -703,7 +703,7 @@ function composeUnsupported(): string | undefined {
  * the set cancels the flying run and relaunches from the state it reads, and
  * the browser keeps drawing the old run until the block ends; under
  * `'compose'` the flying leg keeps flying and a from-rest step on `translate`
- * starts where the engine starts it (C-11.17). The mark is the end of the
+ * starts in the first frame after the set (C-11.17). The mark is the end of the
  * retarget's task, where the relaunch or the step reaches the browser: the
  * presented path is checked there for a held frame and a step, and the
  * steady window starts there, so the block itself counts no dropped frame.

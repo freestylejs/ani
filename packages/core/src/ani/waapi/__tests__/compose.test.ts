@@ -107,6 +107,15 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             .elements()
             .filter((a) => slot in (a.keyframes[a.keyframes.length - 1] ?? {}))
 
+    /**
+     * A step's first frame (C-11.17): a frame that began after the command
+     * plays it at τ = 0, and the browser then resolves its start at `now`.
+     */
+    function startStep(): void {
+        fake.frame(fake.now + 0.001)
+        fake.resolvePending()
+    }
+
     describe('C-11.1 / C-11.15: options and eligibility', () => {
         it("rejects a retarget other than 'replace' or 'compose' at construction", () => {
             expectAniError(
@@ -235,7 +244,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
     })
 
     describe('C-11.15 / C-11.16 / C-11.17: a step', () => {
-        it('adds a translate leg from rest at 0 by Δ, played at τ = 0 in the command task; the flying leg is untouched', async () => {
+        it('adds a translate leg from rest at 0 by Δ, played at τ = 0 in the first frame after the command; the flying leg is untouched', async () => {
             const { f, first } = flying()
             const [launch] = fake.elements()
             const startTime = launch!.startTime
@@ -245,14 +254,23 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             }
             const frames = fake.pendingFrames
             const second = f.set({ translateY: 0 })
-            // no frame requested: the engine starts the step (C-11.17)
-            expect(fake.pendingFrames).toBe(frames)
+            // one frame requested, nothing held, nothing played yet (C-11.17)
+            expect(fake.pendingFrames).toBe(frames + 1)
             expect(launch!.playState).toBe('running')
             expect(launch!.startTime).toBe(startTime)
             const [step] = onSlot('translate')
             expect(step).toBeDefined()
+            expect(step!.playState).toBe('paused')
+            expect(step!.currentTime).toBe(0)
+            // a frame that began before the command (the command ran inside
+            // it) does not play the step: it asks for the next one
+            fake.frame()
+            expect(step!.playState).toBe('paused')
+            expect(fake.pendingFrames).toBe(frames + 1)
+            fake.frame(fake.now + 16)
             expect(step!.pending).toBe(true)
             expect(step!.currentTime).toBe(0)
+            expect(launch!.startTime).toBe(startTime)
             expect(step!.keyframes[0]).toMatchObject({ translate: '0px 0px' })
             expect(yOfTranslate(step!.keyframes.at(-1)!.translate)).toBe(-600)
             expect(step!.effect.options.fill).toBe('forwards')
@@ -267,12 +285,15 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             void second
         })
 
-        it('a main-thread block before the engine starts the step moves nothing back (C-11.17)', () => {
+        it("a main-thread block after the command moves nothing back and is not in the step's τ (C-11.17)", () => {
             const { f } = flying()
             const at = f.value.translateY
             void f.set({ translateY: 0 })
-            // the main thread is busy for 120 ms: the step is still pending at τ = 0
+            // the main thread is busy for 120 ms inside the command's frame,
+            // whose time is from before the command: the step waits
             fake.stall(120)
+            fake.frame(fake.now - 120)
+            expect(onSlot('translate')[0]!.playState).toBe('paused')
             const launch = channel(0, TOLERANCE)
             launch.launch(600, 0, MOTION, { value: 0, velocity: 0 })
             // the drawn value is the flying leg's alone, 120 ms further on: never behind
@@ -281,13 +302,22 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
                 6
             )
             expect(f.value.translateY).toBeGreaterThan(at)
+            // the next frame begins after the block: the step starts there at τ = 0
+            fake.frame(fake.now + 1)
+            fake.resolvePending(fake.now + 1)
+            const [step] = onSlot('translate')
+            expect(step!.startTime).toBe(fake.now + 1)
+            expect(f.value.translateY).toBeCloseTo(
+                launch.valueAt(0.15 + 0.12),
+                6
+            )
         })
 
         it('reads the velocity-carrying retarget once the step runs (C-11.15)', () => {
             const { f } = flying()
             const command = fake.now
             void f.set({ translateY: 0 })
-            fake.resolvePending() // the engine starts the step at the command
+            startStep() // the step's first frame, at the command's wall time
             const chain = channel(0, TOLERANCE)
             chain.launch(600, 0, MOTION, { value: 0, velocity: 0 })
             chain.retarget(0, 0.15, MOTION)
@@ -356,7 +386,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
         it('a third set while two legs fly falls back: one launch from the composed state (C-11.19)', async () => {
             const { f } = flying()
             const second = f.set({ translateY: 0 })
-            fake.resolvePending()
+            startStep()
             fake.advance(40)
             const old = fake.live()
             const state = {
@@ -390,7 +420,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             fake.advance(50)
             // a tiny step settles long before the 2 s launch
             void f.set({ translateY: 600.01 })
-            fake.resolvePending()
+            startStep()
             const [launch] = onSlot('transform')
             const [settled] = onSlot('translate')
             fake.advance(settled!.duration + 1)
@@ -422,7 +452,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             fake.advance(20)
             // the step carries a bigger Δ, so it settles later than the launch
             void g.set({ translateY: 100_000 })
-            fake.resolvePending()
+            startStep()
             const launchEnd = onSlot('transform')[0]!
             fake.now += launchEnd.duration
             fake.timeline = fake.now
@@ -471,13 +501,13 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
                 fake.advance(0.7 * settle)
                 fake.frame()
                 await flush()
-                const frames = fake.requested.length
+                const prior = fake.live()
                 const before = f.value.translateY
                 void f.set({ translateY: k % 2 === 0 ? D : 0 })
-                if (fake.requested.length > frames) relaunches++
+                // a launch cancels every leg; a step keeps the flying one
+                if (prior.every((a) => a.playState === 'idle')) relaunches++
                 expect(f.value.translateY).toBeCloseTo(before, 6)
-                fake.frame()
-                fake.resolvePending()
+                startStep()
                 expect(f.status).toBe('PLAYING')
                 for (const a of fake.elements()) {
                     const end = a.keyframes.at(-1)!
@@ -502,7 +532,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
         it('lands when every leg has finished: target inline, no animation left, ended', async () => {
             const { f, el } = flying()
             const second = f.set({ translateY: 0 })
-            fake.resolvePending()
+            startStep()
             const [launch] = onSlot('transform')
             const [step] = onSlot('translate')
             // the launch leg finishes first: nothing lands yet
@@ -531,7 +561,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             fake.resolvePending()
             fake.advance(10)
             void f.set({ translateY: 601 })
-            fake.resolvePending()
+            startStep()
             const [step] = onSlot('translate')
             // wall time past the step's end; the timeline sample (and its callback) lag
             fake.stall(step!.duration + 5)
@@ -553,7 +583,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             fake.resolvePending()
             fake.advance(10)
             void f.set({ translateY: 601 })
-            fake.resolvePending()
+            startStep()
             fake.advance(800) // the 1 px step has settled; the launch flies
             const late = fakeElement()
             f.bind(late.element)
@@ -577,7 +607,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             const other = fakeElement()
             f.bind(other.element)
             void f.set({ translateY: 0 })
-            fake.resolvePending()
+            startStep()
             fake.advance(30)
             const mine = fake
                 .elements()
@@ -597,7 +627,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
         it('jump ends the composition; dispose writes the composed state and resolves disposed', async () => {
             const { f, el } = flying()
             const second = f.set({ translateY: 0 })
-            fake.resolvePending()
+            startStep()
             fake.advance(30)
             f.jump({ translateY: 42 })
             expect(await second).toBe('interrupted')
@@ -632,9 +662,12 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             // before the launch's first frame: a step on translate
             const second = f.set({ translateY: 501 })
             const [step] = onSlot('translate')
-            expect(step!.pending).toBe(true)
+            expect(step!.playState).toBe('paused')
             fake.now += 16
-            fake.frame() // a 16 ms hold is past the 1 px launch's end
+            // one frame for both legs: a 16 ms hold is past the 1 px
+            // launch's end; the step plays at τ = 0 (C-11.17)
+            fake.frame()
+            expect(step!.pending).toBe(true)
             const [launch] = onSlot('transform')
             expect(launch!.playState).toBe('paused')
             expect(launch!.currentTime).toBe(launch!.duration)
@@ -667,7 +700,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             expect(f.value.translateY).toBe(501)
         })
 
-        it('a step that finishes while the launch waits for its first frame lands nothing (C-11.18)', async () => {
+        it('a hidden document starts neither leg; the step that settles first lands nothing (C-11.7, C-11.17, C-11.18)', async () => {
             const f = waapiFollow(
                 { translateY: 0 },
                 { spring: SPRING, retarget: 'compose' }
@@ -675,9 +708,19 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             f.bind(fakeElement().element)
             const first = f.set({ translateY: 600 })
             const second = f.set({ translateY: 601 })
-            // a hidden document runs no frame; the engine still runs the step
-            fake.resolvePending()
+            // a hidden document runs no frame: neither leg plays
+            fake.advance(5000)
+            await flush()
+            for (const a of fake.live()) expect(a.playState).toBe('paused')
+            expect(f.value.translateY).toBe(0)
+            expect(
+                await Promise.race([second, flush().then(() => 'open')])
+            ).toBe('open')
+            // the first visible frame starts both; the 1 px step settles first
+            startStep()
             const [step] = onSlot('translate')
+            const [launch] = onSlot('transform')
+            expect(step!.duration).toBeLessThan(launch!.duration)
             fake.advance(step!.duration + 1)
             await flush()
             expect(step!.playState).toBe('finished')
@@ -685,9 +728,6 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             expect(
                 await Promise.race([second, flush().then(() => 'open')])
             ).toBe('open')
-            fake.frame()
-            fake.resolvePending()
-            const [launch] = onSlot('transform')
             fake.advance(launch!.duration + 1)
             await flush()
             expect(await second).toBe('ended')
@@ -698,7 +738,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
         it('finished callbacks queued before a jump write nothing over it (C-11.8)', async () => {
             const { f, el } = flying()
             const second = f.set({ translateY: 0 })
-            fake.resolvePending()
+            startStep()
             const ends = fake.clocks().map((c) => c.startTime! + c.duration)
             // both clocks finish; their callbacks wait for a microtask
             fake.advance(Math.max(...ends) + 1 - fake.now)
@@ -713,7 +753,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
         it('a finished callback of a folded leg is dropped; the other leg finishing does not land the new composition (C-11.8, C-11.18)', async () => {
             const { f, el } = flying()
             void f.set({ translateY: 0 })
-            fake.resolvePending()
+            startStep()
             const ends = fake.clocks().map((c) => c.startTime! + c.duration)
             fake.advance(Math.max(...ends) + 1 - fake.now)
             // both legs ended on the wall clock, callbacks not yet run: a fold
@@ -723,7 +763,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             const [step] = onSlot('translate')
             expect(yOfTranslate(step!.keyframes[0]!.translate)).toBe(-600)
             expect(yOfTranslate(step!.keyframes.at(-1)!.translate)).toBe(-500)
-            fake.resolvePending()
+            startStep()
             fake.advance(step!.duration + 1)
             await flush()
             expect(await third).toBe('ended')
@@ -764,7 +804,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             fake.resolvePending()
             fake.advance(1)
             const done = f.set({ translateY: 0.1 }) // Δ = −0.6; 0.7 − 0.6 ≠ 0.1
-            fake.resolvePending()
+            startStep()
             const ends = fake.clocks().map((c) => c.startTime! + c.duration)
             fake.stall(Math.max(...ends) + 1 - fake.now)
             expect(Math.abs(f.value.translateY - 0.1)).toBeLessThan(1e-12)
@@ -780,7 +820,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             vi.stubGlobal('matchMedia', () => query)
             const { f, el } = flying()
             const second = f.set({ translateY: 0 })
-            fake.resolvePending()
+            startStep()
             fake.advance(20)
             query.matches = true
             try {
@@ -863,7 +903,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
                             velocity: f.velocity.translateY,
                             live: fake.live().length,
                             made: fake.animations.length,
-                            frames: fake.requested.length,
+                            prior: fake.live(),
                         }
                         void f.set({ translateY: next })
                         const step = fake.animations
@@ -871,10 +911,10 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
                             .find((a) => a.effect.target === null)
                         if (
                             step !== undefined &&
-                            fake.requested.length === before.frames
+                            before.prior.some((a) => a.playState !== 'idle')
                         ) {
-                            // a step: nothing cancelled but a settled leg, no
-                            // first frame, continuous at the command (C-11.15)
+                            // a step: nothing cancelled but a settled leg,
+                            // continuous at the command (C-11.15)
                             seen.step++
                             expect(fake.live().length).toBeGreaterThanOrEqual(
                                 before.live
@@ -915,9 +955,18 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
                         fake.now += random() * 20
                         fake.frame()
                     } else if (roll < 0.8) {
-                        history.push('resolve')
+                        // the browser commits in a frame: that frame's
+                        // callbacks run, then pending starts resolve
+                        history.push('commit')
+                        fake.frame()
                         fake.resolvePending()
                     } else if (roll < 0.92) {
+                        // time passes; a visible document commits on its way
+                        if (random() < 0.5) {
+                            history.push('commit')
+                            fake.frame()
+                            fake.resolvePending()
+                        }
                         history.push('advance')
                         fake.advance(
                             random() < 0.3

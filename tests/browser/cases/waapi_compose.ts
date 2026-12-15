@@ -12,8 +12,8 @@ import {
  * §11.19) on the real document timeline: a retarget keeps the flying leg and
  * adds a from-rest step on the individual `translate` property, so the drawn
  * value is the sum of the two legs' native keyframe chords at their own
- * current times, and the step's τ = 0 is the engine's start whatever the main
- * thread did after the `set`.
+ * current times, and the step's τ = 0 is the first frame that began after the
+ * `set`, whatever the main thread did after it.
  */
 
 /** The research spring: a 0.35 s, bounce 0.3 reversal (core §11.17). */
@@ -253,10 +253,12 @@ async function followToLanding(
 }
 
 /**
- * C-11.16/17: a reversal made before a 0, 50 or 120 ms main-thread block
- * keeps the flying leg (same animation, same startTime, still running) and
- * starts the step at the engine's τ = 0, so the first frame after the block
- * draws the old path at its full elapsed time plus a step still near rest.
+ * C-11.16/17: a reversal made inside a frame and followed by a 0, 50 or
+ * 120 ms main-thread block keeps the flying leg (same animation, same
+ * startTime, still running) and starts the step at τ = 0 in the first frame
+ * after the block, so that frame draws the old path at its full elapsed time
+ * and no step, and the step's start is no earlier than the block's end less
+ * the frame clock's lag.
  * `'replace'`'s distance from the old path at that frame is reported as
  * evidence (it relaunches from the state at `set`, its hold capped at a frame).
  */
@@ -266,7 +268,7 @@ export async function FC1(): Promise<string> {
         const compose = await reversal(composer(), stall, true)
         const replace = await reversal(replacer(), stall, false)
         evidence.push(
-            `block ${compose.blocked.toFixed(1)} ms: compose step τ=${compose.tau.toFixed(3)} ms, off old path ${compose.off.toFixed(3)} px, ${compose.frames} frames Σ-checked; replace off old path ${replace.off.toFixed(3)} px`
+            `block ${compose.blocked.toFixed(1)} ms: compose step τ=${compose.tau.toFixed(3)} ms at its first frame, off old path ${compose.off.toFixed(3)} px after the block, ${compose.frames} frames Σ-checked; replace off old path ${replace.off.toFixed(3)} px`
         )
     }
     return evidence.join('; ')
@@ -340,16 +342,20 @@ async function reversal(
                 launchStart,
                 'flying leg startTime untouched'
             )
-            expectEqual(step.animation.playState, 'running', 'step played')
+            // the command ran inside a frame (this microtask follows its rAF
+            // callbacks), whose time is from before the command: the step
+            // waits, paused at τ = 0, for the next frame (C-11.17)
+            expectEqual(step.animation.playState, 'paused', 'step waits')
             step.assertKeys(stepPath(0, -400), -400, 'step')
             expectClose(step.start, 0, 1e-9, 'step from its held value')
         }
         const blocked = block(stall)
+        const blockEnd = performance.now()
         const read = await onFrame((ts) => {
             const drawn = drawnX(element, origin)
             // what the first leg draws at this frame, kept or not
             const old = launch.chordAt(ts - launchStart)
-            if (!compose) return { drawn, old, tau: 0 }
+            if (!compose) return { drawn, old, ts }
             const step = leg(element, 'translate')
             const kept = leg(element, 'transform')
             expectClose(
@@ -364,28 +370,29 @@ async function reversal(
                 DRAWN_EPS,
                 'first frame after the block: drawn = Σ leg chords'
             )
-            return {
-                drawn,
-                old,
-                tau: ms(step.animation.currentTime, 'step time'),
-            }
+            return { drawn, old, ts }
         })
         off = Math.abs(read.drawn - read.old)
         if (compose) {
-            tau = read.tau
-            // τ = 0 is the engine's start (C-11.17): the block is not in it
-            expectEqual(
-                tau >= 0 && tau <= 2 * FRAME_MS + 1,
-                true,
-                `step τ ${tau} ms after a ${blocked.toFixed(1)} ms block`
-            )
-            // from rest: the step's own displacement is second order in τ
             const step = leg(element, 'translate')
-            expectClose(
-                off,
-                Math.abs(step.chordAt(tau)),
-                DRAWN_EPS,
-                'off the old path only by the step'
+            // the step played in the first frame after the block, at τ = 0
+            expectEqual(
+                step.animation.playState === 'running' &&
+                    ms(step.animation.currentTime, 'step time') === 0,
+                true,
+                'step played at τ = 0 in the first frame after the block'
+            )
+            expectClose(off, 0, DRAWN_EPS, 'no step drawn before it starts')
+            // the start the browser gives the step: the block is not in its
+            // τ (C-11.17), only the frame clock's own lag (a delayed frame
+            // keeps the time of a vsync that may precede the block's end)
+            await step.animation.ready
+            const start = ms(step.animation.startTime, 'step start')
+            tau = read.ts - start
+            expectEqual(
+                tau <= 1 && blockEnd - start <= 2 * FRAME_MS + 1,
+                true,
+                `step τ ${tau} ms at its first frame, start ${(start - blockEnd).toFixed(3)} ms from the end of a ${blocked.toFixed(1)} ms block`
             )
             frames = await followToLanding(f, [{ element, origin }])
         }
@@ -442,8 +449,8 @@ export async function FC2(): Promise<string> {
             const folded = f.set({ translateX: 300 })
             const legs = legsOf(element)
             const onTransform = legs.get('transform')!
-            // the new leg holds the settled leg's end until the engine
-            // starts it (C-11.17): the same sample draws the same value
+            // the new leg holds the settled leg's end until its first
+            // frame (C-11.17): the same sample draws the same value
             const after = drawnX(element, origin)
             return { before, drawn, after, folded, legs, onTransform }
         })
@@ -536,7 +543,7 @@ export async function FC3(): Promise<string> {
         const first = f.set({ translateX: 400 })
         for (let i = 0; i < 4; i++) await nextFrame()
         const second = f.set({ translateX: 0 })
-        // a join to a step still pending in the command task
+        // a join to a step still waiting for its first frame (C-11.17)
         const unbind = f.bind(b)
         const legsA = legsOf(a)
         const legsB = legsOf(b)

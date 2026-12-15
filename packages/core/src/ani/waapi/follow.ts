@@ -320,7 +320,7 @@ class WaapiFollowerImpl<G extends Record<string, number>>
                 this.#motion,
                 this.#tolerance
             )
-            const leg = this.#leg(placement.slot, 'engine', plan, at)
+            const leg = this.#leg(placement.slot, 'rest', plan, at)
             const finals = this.#finals(merged)
             // ---- commit (C-11.16): no user code
             const promise = flight!.admit(

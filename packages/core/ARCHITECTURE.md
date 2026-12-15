@@ -492,7 +492,7 @@ time. `value` and `velocity` evaluate the run's Channels at:
 
 | Phase of the run | τ |
 |---|---|
-| Prepared (paused at 0, until the first frame) | 0 |
+| Prepared (paused at 0, until the first frame; for a step leg, C-11.17's first frame) | 0 |
 | Pending (played, `startTime` null) | `clock.currentTime / 1000`, the hold the follower set (0 for a step leg, C-11.17) |
 | Running | `(performance.now() − clock.startTime) / 1000`, at least 0 |
 | Settled (τ ≥ the horizon) | the target exactly, velocity 0 |
@@ -584,7 +584,7 @@ that each landed Channel sits on its own target, so the composed state differs f
 landings cut off, each within the tolerance and no larger than the step `'replace'`'s landing makes, C-3.2). Position and velocity are continuous at the step's start, so
 the drawn motion has no step and no corner there, however late the main thread commits the command; the one
 residual is the distance between the step's τ = 0 that the model assumes and the instant the browser's animation
-engine starts it (C-11.17), not the length of a main-thread block.
+engine starts it, at most the frame clock's lag (C-11.17), not the length of a main-thread block.
 
 **Eligibility.** A `'compose'` follower binds only a pure translation: every key is one of `translate`,
 `translateX`, `translateY`, `translateZ` (checked at construction, which throws `TypeError` `ANI_INVALID_OPTIONS`
@@ -629,15 +629,27 @@ keyframes are the follower's keys mapped per axis: on `transform`, the declarati
   `'interrupted'`, in that order, running no user code. Prepare (Channels, keyframes, every `KeyframeEffect` and
   `Animation`) may throw and then changes nothing, as in C-11.4.
 
-### 11.17 A step starts where the engine starts it (C-11.17)
-A step leg is created paused at τ = 0 and `play()`ed in the command task, with no first-frame hold and no
-`startTime` written: the browser gives its animations and clock one start time when it next commits them, and the
-model reads that start (C-11.5: τ = 0 while pending). Until then the step holds its slot's value `c` at velocity 0,
-what that slot already showed, so the drawn value moves by the flying leg alone: a main-thread block between the
-command and the commit delays the step and moves nothing back. A hold would add `Δ·(1 − S(h; 1, 0))` at the first frame (about 23 px for a 600 px reversal of a
-0.35 s, bounce 0.3 spring at h = 1/60 s). A launch leg keeps C-11.7's hold and its bound: it replaces the motion on
-`transform`, so it has no flying leg to superpose on, and the hold keeps its first frame where the command left the
-state (C-11.19).
+### 11.17 A step starts in the first frame after its command (C-11.17)
+A step leg is created paused at τ = 0 in the command task. It is `play()`ed at τ = 0, with no first-frame hold and no
+`startTime` written, in the first `requestAnimationFrame` callback whose timestamp is later than the command instant
+(`origin`, C-11.7); a callback whose timestamp is at or before it asks for the next frame and plays nothing. The
+browser then gives the leg's animations and clock one start time when it commits them, and the model reads that
+start (C-11.5: τ = 0 until it is reported). Until then the step holds its slot's value `c` at velocity 0, what that
+slot already showed, so the drawn value moves by the flying leg alone: a main-thread block after the command, in the
+command's task or in the rest of the frame it ran in, delays the step and moves nothing back.
+
+The frame rule is what keeps the block out of τ. A browser stamps every animation played during a frame with that
+frame's time. A command made inside a frame (a `requestAnimationFrame` callback, or an input event Chromium
+dispatches at the start of a frame) runs after that time, so a step played in the command task would start before
+its command, and a block later in that frame would count in its τ: the first frame after a 50 ms block would draw
+the step 50 ms along, a jump of `Δ·(1 − S(0.05 s; 1, 0))`. Under the rule the step starts with the first frame that
+began after the command; a command made between frames costs nothing, since its leg would start with that frame
+either way, and a command made inside a frame starts its step one frame later. A frame whose begin time precedes
+the end of a block (a delayed frame keeps its vsync's time) leaves at most that lag in τ.
+
+A hold would add `Δ·(1 − S(h; 1, 0))` at the first frame (about 23 px for a 600 px reversal of a 0.35 s, bounce 0.3
+spring at h = 1/60 s). A launch leg keeps C-11.7's hold and its bound: it replaces the motion on `transform`, so it
+has no flying leg to superpose on, and the hold keeps its first frame where the command left the state (C-11.19).
 
 ### 11.18 State and landing of a composition (C-11.18)
 `value` and `velocity` are the sum over the composition's legs of each leg's C-11.5 state at the same wall instant
