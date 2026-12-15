@@ -590,3 +590,59 @@ describe('the two share one helper, and differ only in their criteria', () => {
         expect(log).toEqual(['pan'])
     })
 })
+
+describe.each(CASES)('$name: one event object per dispatch (G-1.4)', (c) => {
+    it('is frozen, carries the common fields and its own, and its focal is its point', () => {
+        const el = mount()
+        const events: Record<string, unknown>[] = []
+        const take = (event: unknown) =>
+            void events.push(event as Record<string, unknown>)
+        const recognizer = use(
+            c.kind === 'pinch'
+                ? new Pinch({ onPress: take, onBegin: take, onChange: take })
+                : new Rotation({ onPress: take, onBegin: take, onChange: take })
+        )
+        recognizer.attach(el)
+        const A = a()
+        const B = b()
+        A.down(el, 100, 100, 0)
+        B.down(el, 200, 100, 0)
+        c.meet(B, el, 8)
+        c.more(B, el, 16)
+        const own =
+            c.kind === 'pinch'
+                ? ['scale', 'zoom', 'scaleVelocity', 'focal']
+                : ['rotation', 'turn', 'rotationVelocity', 'focal']
+        expect(events).toHaveLength(3)
+        for (const event of events) {
+            expect(Object.isFrozen(event)).toBe(true)
+            expect(Object.keys(event)).toEqual([
+                'point',
+                'press',
+                'translation',
+                'travel',
+                'velocity',
+                'pointerType',
+                'pointers',
+                'target',
+                'time',
+                ...own,
+            ])
+            expect(event.focal).toBe(event.point)
+            const point = event.point as { x: number; y: number }
+            const press = event.press as { x: number; y: number }
+            expect(event.translation).toEqual({
+                x: point.x - press.x,
+                y: point.y - press.y,
+            })
+            expect(event.target).toBe(el)
+        }
+        // the press is the first finger's; the begin and the change have both
+        expect(events.map((event) => event.pointers)).toEqual([1, 2, 2])
+        // travel is zero at the press and the begin, the shared object, and moves after
+        expect(events[0]!.travel).toBe(events[1]!.travel)
+        expect(events[2]!.travel).not.toEqual({ x: 0, y: 0 })
+        A.up(el, 100, 100, 24)
+        B.up(el, 200, 120, 32)
+    })
+})

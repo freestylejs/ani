@@ -610,8 +610,7 @@ export abstract class RecognizerCore<
     }
 
     protected translation(): Point {
-        const point = this.point()
-        return { x: point.x - this.press.x, y: point.y - this.press.y }
+        return this.translationOf(this.point())
     }
 
     /** The velocity at `now`: 0 once the newest sample is older than the fallback span. */
@@ -619,27 +618,49 @@ export abstract class RecognizerCore<
         return this.history.isStaleAt(now) ? ZERO : this.history.velocity()
     }
 
-    /** The common event fields (G-1.4). */
+    /**
+     * The common event fields (G-1.4). A recognizer whose event has more
+     * fields builds its one frozen object from the same parts (`point()`,
+     * `translationOf`, `travelOf`, `velocityAt`, `pointerCount`,
+     * `pressTarget`): an event is built once, never copied from this one.
+     */
     protected baseEvent(time: number): GestureEvent {
         const point = this.point()
-        const x = point.x - this.press.x
-        const y = point.y - this.press.y
-        const from = this.beganAt
+        const translation = this.translationOf(point)
         return Object.freeze({
             point,
             press: this.press,
-            translation: { x, y },
-            // the shared zero at `onPress` and `onBegin`: no object per event there
-            travel:
-                x === from.x && y === from.y
-                    ? ZERO
-                    : { x: x - from.x, y: y - from.y },
+            translation,
+            travel: this.travelOf(translation),
             velocity: this.velocityAt(time),
             pointerType: this.kind,
-            pointers: this.pointers.size - this.departing,
-            target: this.target ?? (this.element as Element),
+            pointers: this.pointerCount(),
+            target: this.pressTarget(),
             time,
         })
+    }
+
+    /** `point − press` (G-4.1). */
+    protected translationOf(point: Point): Point {
+        return { x: point.x - this.press.x, y: point.y - this.press.y }
+    }
+
+    /** `translation` since the recognizing event; the shared zero at `onPress` and `onBegin`. */
+    protected travelOf(translation: Point): Point {
+        const from = this.beganAt
+        return translation.x === from.x && translation.y === from.y
+            ? ZERO
+            : { x: translation.x - from.x, y: translation.y - from.y }
+    }
+
+    /** The pointers an event counts: the tracked ones, less one leaving. */
+    protected pointerCount(): number {
+        return this.pointers.size - this.departing
+    }
+
+    /** The pressed element. */
+    protected pressTarget(): Element {
+        return this.target ?? (this.element as Element)
     }
 
     /** The largest pointer displacement from its own down position (px). */

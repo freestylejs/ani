@@ -17,13 +17,22 @@ class RotationCore extends TwoPointerCore<RotationEvent, RotationOptions> {
     }
 
     protected event(time: number): RotationEvent {
-        const base = this.baseEvent(time)
+        const point = this.point()
+        const translation = this.translationOf(point)
         return Object.freeze({
-            ...base,
+            point,
+            press: this.press,
+            translation,
+            travel: this.travelOf(translation),
+            velocity: this.velocityAt(time),
+            pointerType: this.kind,
+            pointers: this.pointerCount(),
+            target: this.pressTarget(),
+            time,
             rotation: this.rotation,
             turn: this.rotation - this.rotationAtBegin,
             rotationVelocity: this.rotationVelocity(time),
-            focal: base.point,
+            focal: point,
         })
     }
 }
