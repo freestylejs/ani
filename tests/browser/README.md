@@ -2,7 +2,7 @@
 
 Runs the core, each binding (React, Vue, Solid, Svelte) and the layout engine
 (`layout*`, `react_layout*`, `acceptance*`, `showcase`, `regressions`,
-`ios_quality`, `ios_beds`, `ios_touch_beds`, `fp_corpus`, `waapi`, `gesture`, `scroll_binding`, `qualification`) in a real headless browser and checks
+`ios_quality`, `ios_beds`, `ios_touch_beds`, `fp_corpus`, `waapi`, `waapi_compose`, `gesture`, `scroll_binding`, `qualification`) in a real headless browser and checks
 what the DOM actually shows. The binding cases use the real default clock; the
 layout geometry rows of `packages/layout/ARCHITECTURE.md` §11.2 run on a manual
 clock against an independent oracle. jsdom and happy-dom fake rAF, style
@@ -246,6 +246,7 @@ Two overlapping fingers (CP4-D06; the bed's policy: the first finger owns the pr
 | `cases/touch_drivers.ts` | The touch drivers shared by `scroll_binding` and `ios_touch_beds`: `cdpTouch` (Chromium, `aniTouch`) and `syntheticTouch` (every engine), one-finger `drag` and multi-finger `gesture` steps |
 | `cases/ios_beds.ts`, `cases/fp_corpus.ts` | The bed smoke gate and the uncaptured-change corpus |
 | `cases/waapi.ts` | The WAAPI engine rows (W1–W3) |
+| `cases/waapi_compose.ts` | `waapiFollow` with `retarget: 'compose'` (core ARCHITECTURE §11.15 to §11.19) on the real timeline: **FC1** a reversal before a 0, 50 or 120 ms block keeps the flying leg and starts the step at the engine's τ = 0, the drawn value equals the sum of the legs' native chords every frame to landing, with `'replace'`'s distance from the old path as evidence; **FC2** fold, keep and fallback; **FC3** a join to a pending step, unbind, `jump`, `dispose`; **FC4** the SVG, resolver and key refusals |
 | `coverage.ts` | V8 coverage of the layout DOM engine and its floors (`--coverage`) |
 | `bundle.test.ts` | Unit tests of the bundler configuration (`pnpm test:browser-harness`) |
 | `waapi_trace.ts`, `waapi_trace_page.ts` | The Chromium compositor trace (`pnpm test:waapi-trace`) |

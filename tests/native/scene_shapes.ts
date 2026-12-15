@@ -9,9 +9,15 @@ export interface SceneShape {
     readonly signal: 'position' | 'luma'
     /** False for a scene that only samples the page (no motion window). */
     readonly motion: boolean
-    /** `late`: after LEAD_FRAMES rAF callbacks of motion; `start`: inside the start call's first frame. */
+    /**
+     * `late`: after presented motion (LEAD_FRAMES rAF callbacks of it, or a
+     * retarget scene's 150 ms); `start`: inside the start call's first frame.
+     */
     readonly block?: 'late' | 'start'
-    /** A mark instant (Q6: the catch, or the same instant with no catch). */
+    /**
+     * A mark instant (Q6: the catch, or the same instant with no catch; a
+     * retarget scene: the end of the retarget's task, its block included).
+     */
     readonly mark?: boolean
     /**
      * The page's frame probe: per frame its `requestAnimationFrame` stamp, the
@@ -36,6 +42,10 @@ const atStart: SceneShape = { ...position, block: 'start' }
 const marked: SceneShape = { ...late, mark: true }
 /** The optimization gate's motion scenes: probed, cold then warm. */
 const gated: SceneShape = { ...position, probe: true, cold: true }
+/** The gate's retarget scenes with no block: marked at the retarget's end. */
+const retargeted: SceneShape = { ...gated, mark: true }
+/** The gate's retarget scenes blocked right after the retarget. */
+const retargetBlocked: SceneShape = { ...retargeted, block: 'late' }
 /** The optimization gate's bundle parse scenes (R4). */
 const parsed: SceneShape = {
     signal: 'position',
@@ -86,7 +96,8 @@ export const PARSE_BUNDLES = {
  * The optimization device gate (session C, plan item 6): the scenes that
  * re-measure the optimization on a device, head against its merge base.
  * `raf_probe` reads the page's own frame rate, the period dropped frames are
- * counted at.
+ * counted at. Each block's `'replace'` and `'compose'` retarget scenes run
+ * back to back, so a drift of the device falls on both.
  */
 export const OPTIMIZATION_SCENES = [
     'raf_probe',
@@ -96,6 +107,12 @@ export const OPTIMIZATION_SCENES = [
     'opt_follow_drag_n50_b20',
     'opt_follow_drag_n300_b0',
     'opt_follow_drag_n300_b20',
+    'opt_follow_retarget_replace_block0',
+    'opt_follow_retarget_compose_block0',
+    'opt_follow_retarget_replace_block50',
+    'opt_follow_retarget_compose_block50',
+    'opt_follow_retarget_replace_block120',
+    'opt_follow_retarget_compose_block120',
     'opt_layout_shuffle_n300',
     'opt_raf_timeline_n300',
     'opt_layout_settled_n2000',
@@ -157,6 +174,12 @@ export const SCENE_SHAPES: Readonly<Record<string, SceneShape>> = {
     opt_follow_drag_n50_b20: gated,
     opt_follow_drag_n300_b0: gated,
     opt_follow_drag_n300_b20: gated,
+    opt_follow_retarget_replace_block0: retargeted,
+    opt_follow_retarget_compose_block0: retargeted,
+    opt_follow_retarget_replace_block50: retargetBlocked,
+    opt_follow_retarget_compose_block50: retargetBlocked,
+    opt_follow_retarget_replace_block120: retargetBlocked,
+    opt_follow_retarget_compose_block120: retargetBlocked,
     opt_layout_shuffle_n300: gated,
     opt_raf_timeline_n300: gated,
     opt_layout_settled_n2000: gated,

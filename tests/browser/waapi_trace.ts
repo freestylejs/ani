@@ -1,7 +1,9 @@
 // Gate (3) of the WAAPI engine (layout ARCHITECTURE.md §10): a Chromium trace
 // shows compositor frames ticking the animation while the main thread is
 // blocked. The `core` row does the same for core keyframes on `transform`
-// (`waapiTimeline`, core ARCHITECTURE C-7.1; native-execution step A1a).
+// (`waapiTimeline`, core ARCHITECTURE C-7.1; native-execution step A1a), and
+// the `compose` row for a `waapiFollow` composition's two legs (`transform`
+// and `translate`, core C-11.16) after a retarget.
 // Run: `pnpm test:waapi-trace`.
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
@@ -33,7 +35,7 @@ try {
     await page.waitForFunction(() => 'run' in window || '__run' in window)
     const client = await page.context().newCDPSession(page)
     /** Traces one run; counts compositor work while the main thread is blocked. */
-    const trace = async (engine: 'waapi' | 'raf' | 'core') => {
+    const trace = async (engine: 'waapi' | 'raf' | 'core' | 'compose') => {
         const events: TraceEvent[] = []
         const collect = (e: { value: object[] }) =>
             events.push(...(e.value as TraceEvent[]))
@@ -98,9 +100,10 @@ try {
     }
     const waapi = await trace('waapi')
     const core = await trace('core')
+    const compose = await trace('compose')
     // control: the main-thread engine draws nothing while it is blocked
     const raf = await trace('raf')
-    const line = JSON.stringify({ waapi, core, raf })
+    const line = JSON.stringify({ waapi, core, compose, raf })
     // ≥ 4 frames in the ~110 ms window: the compositor kept animating
     const composited = (row: typeof waapi) =>
         row.state === 'running' &&
@@ -111,6 +114,7 @@ try {
     if (
         !composited(waapi) ||
         !composited(core) ||
+        !composited(compose) ||
         raf.state !== 'running' ||
         raf.draws > 1
     ) {

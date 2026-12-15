@@ -12,8 +12,9 @@
  *
  * The optimization gate's scenes (`opt_*`, session C) look their library
  * functions up by name, so the same page builds against the merge base: a
- * function the base does not export makes that side's run report it as
- * unavailable instead of failing to build or crashing.
+ * function the base does not export, or an option it ignores (`waapiFollow`'s
+ * `retarget: 'compose'`), makes that side's run report it as unavailable
+ * instead of failing to build, crashing or running another motion.
  */
 import * as a from '@freestylejs/ani-core'
 import * as layout from '@freestylejs/ani-layout'
@@ -113,7 +114,8 @@ export interface SceneReport {
     }
     /**
      * Why this build cannot run the scene (a library function it does not
-     * export, or an error the scene threw); nothing was measured.
+     * export, an option it ignores, or an error the scene threw); nothing
+     * was measured.
      */
     readonly unavailable?: string
     /** A scene's own check failed (e.g. the layout change was capped). */
@@ -126,6 +128,12 @@ interface Scene {
     readonly totalMs: number
     /** Library functions the scene looks up by name (`core.follow`, `layout.createLayoutGroup`). */
     readonly requires?: readonly string[]
+    /**
+     * What this build lacks beyond those exports (an option it ignores),
+     * checked once they are found and before the scene is armed; undefined
+     * when it runs the scene as named.
+     */
+    readonly unsupported?: () => string | undefined
     /** Its start resolves once its motion has ended: the driver then waits briefly only. */
     readonly awaitsMotion?: boolean
     /** Builds the scene at rest; returns the function that starts the motion. */
@@ -613,6 +621,141 @@ function followDrag(n: number, bounce: number): Scene {
     }
 }
 
+/** The retarget scenes' spring (core ARCHITECTURE C-11.17's example). */
+const RETARGET_SPRING = { duration: 0.35, bounce: 0.3 } as const
+/** Their reversal: a launch from 0 to this translateY, then a `set` back to 0, px. */
+const REVERSAL_PX = 600
+/** The retarget's `set`, ms after the launch's command. */
+const RETARGET_MS = 150
+/** The main-thread blocks right after the retarget's `set`, ms (0: none). */
+const RETARGET_BLOCKS = [0, 50, 120] as const
+/**
+ * How long a retarget scene runs, ms: the reversal lands within 1.3 s of its
+ * last start (tolerance 1e-3), which comes at most RETARGET_MS + 120 ms and
+ * one frame after the command.
+ */
+const RETARGET_TOTAL_MS = 1800
+
+/**
+ * The retarget scenes' window after their mark (the end of the retarget's
+ * task), ms: as long as `'replace'`'s run from the launch's state at
+ * RETARGET_MS stays faster than FAST_SPEED, less the 1/60 s its first frame
+ * may skip (C-11.7). `'compose'` draws the same trajectory (C-11.15) from
+ * the step's start and stays fast a few ms longer.
+ */
+function reversalFastMs(): number {
+    const spring = a.physics.spring(RETARGET_SPRING)
+    const t = RETARGET_MS / 1000
+    // the launch: from rest REVERSAL_PX short of its target, read at the set
+    const x = REVERSAL_PX + spring.at(t, -REVERSAL_PX, 0)
+    const v = spring.velocity(t, -REVERSAL_PX, 0)
+    return springFastMs(x, v, RETARGET_SPRING) - 1000 / 60
+}
+const RETARGET_FAST_MS = reversalFastMs()
+
+/**
+ * Turns the marker's translateY onto the probe's axis. The probe reads the
+ * marker's left edge in a horizontal strip of a 480 pt window, so a vertical
+ * motion is invisible to it, and the reversal spans −29 to 628 px, wider than
+ * the window. A static ancestor, `rotate(-90deg) scale(0.5)` about its
+ * origin, draws the marker as every scene's 16 × 40 bar at left 20 px and
+ * moves it right by half a CSS px per px of translateY: one device px of the
+ * 2× capture per px of the follower. The marker's own `translate`, `rotate`
+ * and `scale` stay `none` (C-11.15).
+ */
+function sideways(stage: HTMLElement, marker: HTMLElement): void {
+    const track = document.createElement('div')
+    track.style.cssText =
+        'position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0;transform:translate(20px,40px) rotate(-90deg) scale(0.5)'
+    // local x points up the screen, local y (translateY) to its right
+    marker.style.left = '0px'
+    marker.style.width = '80px'
+    marker.style.height = '32px'
+    track.append(marker)
+    stage.append(track)
+}
+
+/**
+ * Why this build cannot run a `'compose'` scene, or undefined. A
+ * `waapiFollow` that reads `retarget` refuses an unknown mode at
+ * construction (`ANI_INVALID_OPTIONS`, core C-11.1); the merge base's
+ * predates the option and ignores it, so `'compose'` would run there as
+ * `'replace'` under the other name. Construction touches no DOM.
+ */
+function composeUnsupported(): string | undefined {
+    const waapiFollow = use<typeof a.waapiFollow>('core.waapiFollow')
+    try {
+        waapiFollow({ translateY: 0 }, { retarget: 'unknown' as never })
+    } catch (error) {
+        return (error as { code?: unknown } | null)?.code ===
+            'ANI_INVALID_OPTIONS'
+            ? undefined
+            : `the retarget probe threw: ${message(error)}`
+    }
+    return "core.waapiFollow ignores retarget in this build ('compose' would run as 'replace')"
+}
+
+/**
+ * Follow retarget (core §11.15 to §11.19, NATIVE_QUALITY session C):
+ * `waapiFollow` on translateY launched from rest to REVERSAL_PX, set back to
+ * 0 RETARGET_MS after the command in a task of its own (as an input event's),
+ * and the main thread blocked `blockMs` in that same task. Under `'replace'`
+ * the set cancels the flying run and relaunches from the state it reads, and
+ * the browser keeps drawing the old run until the block ends; under
+ * `'compose'` the flying leg keeps flying and a from-rest step on `translate`
+ * starts where the engine starts it (C-11.17). The mark is the end of the
+ * retarget's task, where the relaunch or the step reaches the browser: the
+ * presented path is checked there for a held frame and a step, and the
+ * steady window starts there, so the block itself counts no dropped frame.
+ */
+function followRetarget(
+    retarget: 'replace' | 'compose',
+    blockMs: number
+): Scene {
+    return {
+        name: `opt_follow_retarget_${retarget}_block${blockMs}`,
+        signal: 'position',
+        totalMs: RETARGET_TOTAL_MS,
+        requires: ['core.waapiFollow'],
+        ...(retarget === 'compose' ? { unsupported: composeUnsupported } : {}),
+        awaitsMotion: true,
+        arm: (stage, marker) => {
+            const waapiFollow = use<typeof a.waapiFollow>('core.waapiFollow')
+            sideways(stage, marker)
+            const f = waapiFollow(
+                { translateY: 0 },
+                { spring: RETARGET_SPRING, retarget }
+            )
+            f.bind(marker)
+            return async () => {
+                const t0 = instants.input
+                void f.set({ translateY: REVERSAL_PX })
+                const probe = new FrameProbe()
+                await sleep(RETARGET_MS - (performance.now() - t0))
+                const retargetMs = performance.now() - t0
+                void f.set({ translateY: 0 })
+                const retargetSetupMs = performance.now() - t0 - retargetMs
+                if (blockMs > 0) block(blockMs)
+                const markMs = performance.now() - t0
+                mark()
+                await sleep(RETARGET_TOTAL_MS - markMs)
+                return {
+                    fastMs: markMs + RETARGET_FAST_MS,
+                    fastAfterMarkMs: RETARGET_FAST_MS,
+                    ...(blockMs > 0 ? { blockMs } : {}),
+                    steadyFromMs: markMs,
+                    frames: probe.stop(),
+                    detail: JSON.stringify({
+                        retarget,
+                        retargetMs,
+                        retargetSetupMs,
+                    }),
+                }
+            }
+        },
+    }
+}
+
 /** Counts the layout group's jumps: a capped change animates nothing. */
 function snapCounter(): { onSnap: () => void; problem: () => string | null } {
     let snapped = 0
@@ -629,6 +772,10 @@ function snapCounter(): { onSnap: () => void; problem: () => string | null } {
 
 const GATE_SCENES: readonly Scene[] = [
     ...[1, 50, 300].flatMap((n) => [followDrag(n, 0), followDrag(n, 0.2)]),
+    ...RETARGET_BLOCKS.flatMap((ms) => [
+        followRetarget('replace', ms),
+        followRetarget('compose', ms),
+    ]),
     {
         // report C1/L-flush: shuffle + size change of 300 participants, one
         // flush (its synchronous cost is the command's), then the spring
@@ -1285,15 +1432,20 @@ async function main(): Promise<void> {
             signal: scene.signal,
             totalMs: scene.totalMs,
         }
-        // a build without a function the scene needs (the merge base) says so
+        // a build without a function or an option the scene needs (the merge
+        // base) says so
         const missing = (scene.requires ?? []).filter(
             (path) => lookup(path) === undefined
         )
-        if (missing.length > 0) {
+        const lacks =
+            missing.length > 0
+                ? `${missing.join(', ')} not exported by this build`
+                : scene.unsupported?.()
+        if (lacks !== undefined) {
             await call('/result', {
                 ...ids,
                 fastMs: 0,
-                unavailable: `${missing.join(', ')} not exported by this build`,
+                unavailable: lacks,
             })
             continue
         }

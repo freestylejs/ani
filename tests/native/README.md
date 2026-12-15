@@ -187,7 +187,13 @@ time to the frame's last callback and the main-thread time to the task after
 the frame's rendering update) and run cold, in a page that has never parsed
 the library, then warm. With `--base <revision>` each job runs against the
 merge base's sources too, the sides interleaved round by round; a scene that
-needs an export the base lacks reports it as unavailable on that side.
+needs an export the base lacks, or an option it ignores (`waapiFollow`'s
+`retarget: 'compose'`), reports it as unavailable on that side. The six
+`opt_follow_retarget_*` scenes mark the end of the retarget's task (its block
+included): the capture's longest interval near it and the step fit are read
+there, and their steady window starts there. They draw the follower's
+translateY along the strip through a static `rotate(-90deg) scale(0.5)`
+ancestor, so one device px of the capture is one px of the follower.
 `--profile promotion|low-end` picks the targets the summary checks. The
 probe is a main-thread proxy on the page clock; on the macOS host the capture
 adds what was presented.

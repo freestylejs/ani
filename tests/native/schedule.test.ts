@@ -4,6 +4,7 @@
 //   node --test tests/native/schedule.test.ts
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { OPTIMIZATION_SCENES } from './scene_shapes.ts'
 import { jobId, jobTag, PageLoads, planJobs } from './schedule.ts'
 
 test('without a base, each scene runs once per round in order; a cold scene adds its warm runs', () => {
@@ -39,6 +40,36 @@ test('with a base, the sides alternate which goes first, round by round', () => 
         ['base', 'head', 'head', 'base', 'base', 'head']
     )
     assert.equal(jobTag(jobs[0]!), 'base_raf_probe_1')
+})
+
+test("the optimization session runs each block's replace and compose retarget scenes back to back, cold then warm on each side", () => {
+    const retargets = OPTIMIZATION_SCENES.filter((scene) =>
+        scene.startsWith('opt_follow_retarget_')
+    )
+    assert.deepEqual(retargets, [
+        'opt_follow_retarget_replace_block0',
+        'opt_follow_retarget_compose_block0',
+        'opt_follow_retarget_replace_block50',
+        'opt_follow_retarget_compose_block50',
+        'opt_follow_retarget_replace_block120',
+        'opt_follow_retarget_compose_block120',
+    ])
+    const jobs = planJobs({
+        scenes: retargets.slice(4),
+        runs: 1,
+        sides: ['base', 'head'],
+        warm: 1,
+    })
+    assert.deepEqual(jobs.map(jobId), [
+        'base:opt_follow_retarget_replace_block120#1 cold',
+        'base:opt_follow_retarget_replace_block120#1',
+        'head:opt_follow_retarget_replace_block120#1 cold',
+        'head:opt_follow_retarget_replace_block120#1',
+        'base:opt_follow_retarget_compose_block120#1 cold',
+        'base:opt_follow_retarget_compose_block120#1',
+        'head:opt_follow_retarget_compose_block120#1 cold',
+        'head:opt_follow_retarget_compose_block120#1',
+    ])
 })
 
 test('the plan refuses runs, warm or sides that make no sense, and unknown scenes', () => {
