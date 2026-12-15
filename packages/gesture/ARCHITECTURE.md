@@ -1236,6 +1236,7 @@ marked "1.0" (a blocker) while the package was 0.x; "any Maps-bed claim" still b
 | Browser cases for click retargeting under capture (Chromium, WebKit) | G-2.3, G-5.6 | – (the cases exist: GC1 to GC3, `tests/browser/cases/gesture.ts`) |
 | A WebKit browser case: write and read back each `touch-action` token | G-5.4 table | – (the case exists: GL1, `tests/browser/cases/gesture.ts`) |
 | Open scroll items: fractional `scrollTop` at DPR 2; main-thread writes against compositor smoothness (needs the O8 camera); sticky headers and scroll anchoring under the wrapper; status-bar scroll-to-top; URL-bar collapse; virtualized lists; Android scroll chaining; VoiceOver | G-7.5 | – |
+| A WebKit trace of N recognizers attached to N elements in one commit (each `TouchActionLease.acquire` reads computed style, then writes `touch-action`, so a commit can force N − 1 style recalcs) | batching lease writes to one point per commit (G-5.4 unchanged); open since the 2026-12 optimization review, which could not run a browser | – |
 
 ## Appendix A. Velocity window derivation (G-6.1)
 Method: the 40 touch presses with at least 4 moves in the nine recordings (the 39 single-finger drags plus one

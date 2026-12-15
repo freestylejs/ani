@@ -588,3 +588,28 @@ A binding whose rounded values did not change since its last write writes nothin
 a binding that writes allocates the text it writes and no other object. A runtime of `rafGroup` builds its shared
 transform text again only when a rounded part moved. The frame clock requests each frame with one callback bound to
 its current request, so an empty steady loop allocates nothing either.
+
+## 13. Open items
+Work that the native-grade optimization (2026-12) proposed and deliberately left out, with the evidence that decides
+it. An open item is not a contract: nothing in §1 to §12 depends on it, and it closes only by a change that adds its
+contract and its proof.
+
+### 13.1 Release handoff from `follow` to `waapiFollow` (open)
+**Proposal.** When a drag releases, hand the motion from `follow` (main-thread frame clock) to `waapiFollow`
+(document timeline) with the release velocity, `waapiFollow.set(target, { velocity })`, so the rest of the fling
+plays on the compositor at the display's own rate instead of the frame clock's (on iOS Safari a page's rAF is
+reported to run at 60 Hz on a 120 Hz ProMotion display, unmeasured here; layout §10 records the measured Tauri
+WKWebView cadence).
+
+**Why it is open.** Compositor eligibility is decided by measurement only (C-11.12), and no device has run the
+optimization session yet (layout `NATIVE_QUALITY.md`, session C: Status BLOCK). The switch also crosses two
+ownership footprints (C-11.3, C-12.3) in one frame, so a wrong frame shows as a visible jump at the moment the
+finger lifts. Shipping it before the device shows a gain would trade a measured 60 Hz path for an unmeasured one.
+
+**What closes it.**
+1. Session C on a ProMotion iPhone and a 60 Hz iPhone shows the frame-clock fling missing the display's own rate
+   (dropped frames at the page's rate in the `opt_follow_drag_*` steady window), and a release scene shows the
+   document timeline holding it.
+2. The adapter or layout policy that switches (core keeps both followers as they are, C-1.1), with a unit test of
+   continuity in position and velocity at the switch (on the C-12.2 grid) and a browser case in Chromium and WebKit.
+

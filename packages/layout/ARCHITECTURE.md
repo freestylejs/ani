@@ -141,6 +141,20 @@ is blocked) is not promised for layout; it exists only as the optional WAAPI eng
 | P6 | v1 framework scope: layout has a React adapter only; Vue, Svelte and Solid use the vanilla API through a recipe and one smoke test each | §7.1 |
 | P5 | `physics.decay` leaves core (gesture `project` is the one projection) | §7.4 |
 
+### 2.6 Open items from the optimization review (2026-12)
+
+Not contracts; each closes only with its own contract and proof.
+
+- **WAAPI engine for drives and velocity-carrying retargets.** §2.1 keeps them out of scope and §10 accepts flat,
+  from-rest moves only. The optimization review proposed extending the engine so a moving layout keeps its
+  velocity on the document timeline (core §13.1 is the same question for `follow`). It stays open until the
+  device session C (`NATIVE_QUALITY.md`) shows the frame-clock engine missing the display's own rate where the
+  document timeline holds it; until then `engine: 'raf'` stays the default and §10 is unchanged.
+- **Bundle parse cost on low-end Safari.** The optimization raised the layout bundle (changeset
+  `perf-native-grade-size`). Session C measures parse and first call (`opt_parse_layout`); if it misses one
+  frame of the low-end profile, a layout-only settle entry (layout needs only the spring regime's settle) is the
+  first remedy.
+
 ## 3. Model
 
 The real DOM after a commit is the only layout truth. The engine never decides where anything
