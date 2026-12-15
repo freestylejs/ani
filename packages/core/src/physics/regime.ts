@@ -335,7 +335,8 @@ export abstract class DampingRegime {
      * curve the earlier one's quantity stays inside after it. Where the
      * evaluated curve is noise (a phase that moves a sizeable angle in one ulp
      * of time) it may be outside again there: the search then steps on from
-     * it, in strides growing from one ulp, to a time inside both, and halves
+     * it, in strides growing from one ulp, to a time inside both (the cap
+     * the last tried: outside there, the settle time is past it), and halves
      * that bracket (geometrically while it spans more than a doubling) to one
      * ulp on either tolerance being exceeded.
      */
@@ -348,9 +349,9 @@ export abstract class DampingRegime {
         let width = BITS[0]! - lo
         let hi = lo
         let inside = false
-        for (let i = 0; i < WALK_STEPS && !inside; i++) {
+        for (let i = 0; i < WALK_STEPS && !inside && hi < MAX_SETTLE; i++) {
             hi = lo + width
-            if (!(hi < MAX_SETTLE)) break
+            if (!(hi < MAX_SETTLE)) hi = MAX_SETTLE
             S[T] = hi
             inside = !this.eitherExceeds()
             if (!inside) lo = hi
@@ -641,15 +642,20 @@ export class UnderdampedRegime extends DampingRegime {
         S[HI] = zero
         // the end of the bracket must be inside on the evaluated curve: where
         // the phase is noise it may not be, and the search moves on to the
-        // first zero, one, two, four, … half periods later, that is
+        // first zero, one, two, four, … half periods later, that is (the cap
+        // the last tried: outside there, the exit is past it)
         S[T] = zero
         if (this.exceeds()) {
             let k = 1
             let inside = false
-            for (let i = 0; i < WALK_STEPS && !inside; i++) {
+            for (
+                let i = 0;
+                i < WALK_STEPS && !inside && S[T]! < MAX_SETTLE;
+                i++
+            ) {
                 S[LO] = S[T]!
                 S[T] = (phi + Math.PI / 2 + (n + k) * Math.PI) / this.beta
-                if (!(S[T]! < MAX_SETTLE)) break
+                if (!(S[T]! < MAX_SETTLE)) S[T] = MAX_SETTLE
                 inside = !this.exceeds()
                 k *= 2
             }

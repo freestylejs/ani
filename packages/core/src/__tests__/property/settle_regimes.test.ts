@@ -815,6 +815,113 @@ describe('settle time per damping regime (C-3.2)', () => {
         expect(total / all.length).toBeLessThanOrEqual(UI_WORK_MEAN)
     })
 
+    it('R13: where one ulp of time moves the phase a sizeable angle, the result is settled on both tolerances', () => {
+        // tiny durations and ringing that decays over seconds: β·ulp(t) is
+        // near a radian, so the readings are noise near a crossing, and the
+        // later exit may have the other quantity outside again there (each
+        // known case below is, without the check of both)
+        const known: Case[] = [
+            {
+                duration: 6.6028279289263765e-15,
+                bounce: 0.9999999999999998,
+                x0: -0.20297575280223845,
+                v0: 0,
+                position: 0.0004663624436467584,
+                speed: 379575069445.4389,
+            },
+            {
+                duration: 1.8017569728886846e-12,
+                bounce: 0.9999999999999968,
+                x0: 785.8671507150387,
+                v0: 0,
+                position: 0.0000023057843675313448,
+                speed: 5899573.023662556,
+            },
+            {
+                duration: 3.402512734096807e-15,
+                bounce: 0.9999999999999996,
+                x0: 140.37064314834086,
+                v0: 0,
+                position: 0.000046577811049914,
+                speed: 82253584959.01625,
+            },
+            // the later exit has the speed outside again for seconds: the
+            // walk on from it reaches the cap, which is inside
+            {
+                duration: 5.3722400017240594e-14,
+                bounce: 0.9999999999999998,
+                x0: -0.5189355994894185,
+                v0: 0,
+                position: 0.001978313464690594,
+                speed: 129333073797.69345,
+            },
+        ]
+        const next = generator(0x5e770d)
+        const noisy: Case[] = []
+        for (let i = 0; i < 20 * RUNS; i++) {
+            const duration = logUniform(next, MIN_DURATION, 1e-6)
+            const omega = (2 * Math.PI) / duration
+            // a decay that ends the motion between 10 ms and 5000 s
+            const settles = logUniform(next, 1e-2, 5e3)
+            const bounce =
+                next() < 0.3
+                    ? next() * 0.999
+                    : Math.min(
+                          1 - 2 ** -52,
+                          1 - logUniform(next, 3, 60) / (omega * settles)
+                      )
+            const position = logUniform(next, 1e-6, 1)
+            noisy.push({
+                duration,
+                bounce,
+                x0: sign(next) * logUniform(next, 1e-3, 1e5),
+                v0:
+                    next() < 0.5
+                        ? 0
+                        : sign(next) * logUniform(next, 1e-3, 1e5) * omega,
+                position,
+                speed: position * omega * logUniform(next, 0.1, 10),
+            })
+        }
+        let finite = 0
+        for (const c of [...known, ...noisy]) {
+            const s = spring(c)
+            let t = Number.NaN
+            const work = evaluations(() => {
+                t = s.settleTime(c.x0, c.v0, c)
+            })
+            expect(work).toBeLessThanOrEqual(WORK_BOUND)
+            expect(t >= 0, JSON.stringify(c)).toBe(true)
+            if (t === 0) {
+                expect(outside(s, c, 0)).toBe(false)
+                continue
+            }
+            if (t === Number.POSITIVE_INFINITY) {
+                // whatever the phase, a reading is within its envelope: at
+                // the cap one of them must still reach its tolerance
+                const r = new ReferenceSpring(c.duration, c.bounce)
+                const decay = Math.exp(-r.alpha * MAX_SETTLE) * (1 + 1e-9)
+                const w2 = r.omega * r.omega
+                const x =
+                    Math.hypot(c.x0, (c.v0 + r.alpha * c.x0) / r.rate) * decay
+                const v =
+                    Math.hypot(c.v0, (w2 * c.x0 + r.alpha * c.v0) / r.rate) *
+                    decay
+                expect(x > c.position || v > c.speed, JSON.stringify(c)).toBe(
+                    true
+                )
+                continue
+            }
+            expect(outside(s, c, t), JSON.stringify({ ...c, t })).toBe(false)
+            expect(
+                outside(s, c, step(t, -1)),
+                JSON.stringify({ ...c, t })
+            ).toBe(true)
+            finite += 1
+        }
+        expect(finite).toBeGreaterThan(10 * RUNS)
+    })
+
     it('R7: a heavily overdamped displacement never grows after its slow-mode peak', () => {
         for (let k = 3; k <= 12; k++) {
             const s = spring({
