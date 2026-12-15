@@ -93,6 +93,21 @@ describe('format (L2)', () => {
         expect(mismatches(values())).toEqual([])
     })
 
+    it('matches on full-precision doubles on both sides of the fast path limit', () => {
+        // 52 random mantissa bits: past 1e9 the product n·10⁶ leaves the range
+        // where its fraction decides the rounding, so the limit must hold there
+        const next = lcg(0x1e9)
+        const runs = Math.round(SCALE * 200_000)
+        function* values() {
+            for (let i = 0; i < runs; i++) {
+                const mantissa = 1 + next() + next() * 2 ** -32
+                const sign = next() < 0.5 ? -1 : 1
+                yield sign * mantissa * 10 ** (7 + next() * 6)
+            }
+        }
+        expect(mismatches(values())).toEqual([])
+    })
+
     it('matches on every double within 64 ulps of a six-decimal tie', () => {
         const next = lcg(0x7135)
         const runs = Math.round(SCALE * 4000)

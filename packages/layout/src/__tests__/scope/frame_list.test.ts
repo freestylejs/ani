@@ -113,6 +113,15 @@ describe('scope/frame_list', () => {
         expect(frame.nodes).toEqual([])
     })
 
+    it('keeps a held exiting follower: presence still owns it at its last pose', () => {
+        const frame = list()
+        const settled = node()
+        const held = node(-1, null, drive('held'))
+        frame.replace([settled, held])
+        frame.prune()
+        expect(frame.nodes).toEqual([held])
+    })
+
     it('rebuilds through removed ancestors and preserves frozen geometry and solve scratch', () => {
         const frame = list()
         const root = node()
