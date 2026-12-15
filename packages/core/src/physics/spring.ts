@@ -54,9 +54,9 @@ export interface Spring {
     /**
      * First time after which the displacement stays within
      * `tolerance.position` and the speed within `tolerance.speed` (defaults
-     * 0.1 and 1): the last exit from both, exact to the ulp on the readings
-     * `at` and `velocity` (C-3.2), in bounded work. `Infinity` beyond 1e4
-     * seconds.
+     * 0.1 and 1): the last exit from both on the readings `at` and
+     * `velocity`, to the ulp and up to their rounding (C-3.2), in bounded
+     * work. `Infinity` beyond 1e4 seconds.
      */
     settleTime(x0: number, v0: number, tolerance?: SettleTolerance): number
 }

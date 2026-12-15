@@ -2,7 +2,7 @@
 "@freestylejs/ani-core": minor
 ---
 
-`Spring.settleTime` is exact to the last bit and costs bounded work. Each spring now holds its damping regime (underdamped, critical or overdamped) and finds the last exit from the tolerance in closed form plus a few safeguarded Newton steps on the one crossing that holds it, instead of scanning the response for every zero. A settle query is about 3 to 15 times faster and allocates no object apart from the number the engine may box for its result, so retargeting many springs in one frame no longer stalls the frame. The returned time is the settled end of a one-ulp bracket of the last exit on the readings: inside the tolerance there, outside it one ulp before.
+`Spring.settleTime` is exact to the ulp and costs bounded work. Each spring now holds its damping regime (underdamped, critical or overdamped) and finds the last exit from the tolerance in closed form plus a few safeguarded Newton steps on the one crossing that holds it, instead of scanning the response for every zero. A settle query is about 2.5 to 10 times faster and allocates no object apart from the number the engine may box for its result, so retargeting many springs in one frame no longer stalls the frame. The returned time is the settled end of a one-ulp bracket of the last exit on the readings `at` and `velocity`: inside the tolerances there, outside one of them one ulp before (where a curve meets its tolerance nearly level, the rounded readings may step outside again for a few ulps after it).
 
 Behavior changes to know about:
 

@@ -132,17 +132,20 @@ whose coefficients would pass 2¹⁰⁰⁶ (its readings overflow as given) is s
 as far as keeps every intermediate finite and no further.
 
 The result is the settled end of a one-ulp bracket on the readings: within both tolerances there, outside one of them
-one ulp before. It is the later of the two exits, each settled on its own tolerance; on a smooth curve that is the last
-exit. Where one ulp of time moves an underdamped phase by a sizeable angle (`β·ulp(t)` not small: tiny durations, long
-times), the readings are noise near the crossing and may cross a tolerance again within a few ulps or peaks after it;
-the later exit is then checked on both tolerances, and where the earlier quantity is outside again, the search strides
-on from it to a time inside both and bisects that bracket to one ulp. Every loop is bounded: at most about 1,450
-evaluations in all, typically 10 to 40 for an interface's springs and tolerances, and up to about 50 where an exit grazes its
-tolerance. `Infinity` is
-returned when the exit is beyond 10⁴ s (a peak or a piece already there needs no search), or when a scaled exit's
-tolerance underflows to 0. A query allocates no object (C-4.5): it reads its inputs from a module-wide `Float64Array`
-written by `Spring.settleTime`, its intermediate numbers live in one module-wide typed scratch used by one query at a
-time, and no internal call takes or returns a computed number, so the engine boxes at most the one result.
+one ulp before. It is the later of the two exits, each settled on its own tolerance, and it is the last exit up to the
+readings' rounding: where a curve meets its tolerance nearly level, its readings may step outside again for a few ulps
+of time after the result (about one interface query in 400, up to about a dozen ulps). Where one ulp of time moves an
+underdamped phase by a sizeable angle (`β·t` beyond about 10¹³: picosecond durations at times of seconds), the
+readings are noise: the result is then a one-ulp bracket of an exit on them, and they may be outside again after it for
+as long as their envelope is above the tolerance. The later exit is checked on both tolerances there, and where the
+earlier quantity is outside again, the search strides on from it to a time inside both (the cap the last it tries) and
+bisects that bracket to one ulp. Every loop is bounded: at most about 1,550 evaluations in all, typically 10 to 40 for
+an interface's springs and tolerances, up to about 50 where an exit grazes its tolerance, and some hundreds where the
+readings are noise. `Infinity` is returned when the exit is beyond 10⁴ s (a peak or a piece already there needs no
+search), or when a scaled exit's tolerance underflows to 0. A query allocates no object (C-4.5): it reads its inputs
+from a module-wide `Float64Array` written by `Spring.settleTime`, its intermediate numbers live in one module-wide
+typed scratch used by one query at a time, and no internal call takes or returns a computed number, so the engine
+boxes at most the one result.
 
 ### 3.3 Projection is gesture's (C-3.3)
 Core has no release projection. The one formula is `@freestylejs/ani-gesture`'s `project(velocity, rate)`.
