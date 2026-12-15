@@ -52,6 +52,21 @@ export const SCENARIOS: readonly SizeScenario[] = [
         entry: use('useAni, useTimeline', '@freestylejs/ani-react'),
     },
     {
+        name: 'adapter-vue',
+        description: 'useAni, useTimeline from @freestylejs/ani-vue',
+        entry: use('useAni, useTimeline', '@freestylejs/ani-vue'),
+    },
+    {
+        name: 'adapter-solid',
+        description: 'createAni, createTimeline from @freestylejs/ani-solid',
+        entry: use('createAni, createTimeline', '@freestylejs/ani-solid'),
+    },
+    {
+        name: 'adapter-svelte',
+        description: 'useAni, useTimeline from @freestylejs/ani-svelte',
+        entry: use('useAni, useTimeline', '@freestylejs/ani-svelte'),
+    },
+    {
         name: 'gesture-pan',
         description: 'Pan from ani-gesture (a Pan-only consumer)',
         entry: use('Pan', '@freestylejs/ani-gesture'),
@@ -62,6 +77,14 @@ export const SCENARIOS: readonly SizeScenario[] = [
             'every recognizer, PointerTracker and the kinematics from ani-gesture',
         entry: use(
             'Pan, Tap, LongPress, Pinch, Rotation, PointerTracker, recordSample, sampleVelocity, project, snapTarget, decayPosition, rubberBand',
+            '@freestylejs/ani-gesture'
+        ),
+    },
+    {
+        name: 'gesture-kinematics',
+        description: 'the kinematics functions alone from ani-gesture',
+        entry: use(
+            'recordSample, sampleVelocity, project, snapTarget, decayPosition, rubberBand',
             '@freestylejs/ani-gesture'
         ),
     },
@@ -102,15 +125,38 @@ export interface MeasureOptions {
     readonly extra?: string
 }
 
+/** Peers a consumer provides: never part of an Ani bundle. */
+const PEERS = [
+    'react',
+    'react-dom',
+    'react/jsx-runtime',
+    'vue',
+    'solid-js',
+    'solid-js/*',
+    'svelte',
+    'svelte/*',
+]
+
 /**
- * `@freestylejs/ani-react` and its `/layout` and `/gesture` entries resolve to the built
- * files of this checkout (a package cannot resolve itself from its own
- * folder everywhere); core and layout resolve through their `exports`.
+ * `@freestylejs/ani-react` and its `/layout` and `/gesture` entries, and the
+ * Vue, Solid and Svelte bindings, resolve to the built files of this checkout
+ * (a package cannot resolve itself from its own folder everywhere, and the
+ * React package does not depend on the others); core, layout and gesture
+ * resolve through their `exports`.
  */
 function ownDist(): Plugin {
     return {
         name: 'ani-size-own-dist',
         setup(builder) {
+            builder.onResolve(
+                { filter: /^@freestylejs\/ani-(vue|solid|svelte)$/ },
+                (args) => ({
+                    path: join(
+                        REPO_ROOT,
+                        `packages/${args.path.slice('@freestylejs/ani-'.length)}/dist/index.js`
+                    ),
+                })
+            )
             builder.onResolve({ filter: /^@freestylejs\/ani-react$/ }, () => ({
                 path: join(REPO_ROOT, 'packages/react/dist/index.js'),
             }))
@@ -149,7 +195,7 @@ async function bundle(
         format: 'esm',
         platform: 'browser',
         conditions: ['browser'],
-        external: ['react', 'react-dom', 'react/jsx-runtime'],
+        external: PEERS,
         define: { 'process.env.NODE_ENV': '"production"' },
         plugins: [ownDist()],
         logLevel: 'silent',
@@ -187,4 +233,97 @@ export async function measureAll(): Promise<Record<string, Size>> {
     for (const scenario of SCENARIOS)
         sizes[scenario.name] = await measure(scenario)
     return sizes
+}
+
+/**
+ * The production entries whose import runs nothing a bundler must keep
+ * (core C-1.4, gesture G-1.2): every module-level binding is a literal,
+ * numeric arithmetic, or a construction or call annotated `@__PURE__`.
+ */
+export const PURE_ENTRIES: readonly string[] = [
+    'packages/core/dist/index.js',
+    'packages/core/dist/values.js',
+    'packages/core/dist/testing.js',
+    'packages/core/dist/adapter.js',
+    'packages/gesture/dist/index.js',
+    'packages/gesture/dist/testing.js',
+    'packages/react/dist/index.js',
+    'packages/react/dist/gesture.js',
+    'packages/vue/dist/index.js',
+    'packages/solid/dist/index.js',
+    'packages/svelte/dist/index.js',
+]
+
+/**
+ * Every module a bundle reaches is taken as having side effects, whatever its
+ * manifest says, so the output of an import that names nothing is exactly the
+ * module-level code a bundler cannot drop.
+ */
+function keepEveryModule(): Plugin {
+    return {
+        name: 'ani-size-keep-every-module',
+        setup(builder) {
+            builder.onResolve({ filter: /.*/ }, async (args) => {
+                if (args.pluginData === keepEveryModule) return undefined
+                const resolved = await builder.resolve(args.path, {
+                    kind: args.kind,
+                    importer: args.importer,
+                    resolveDir: args.resolveDir,
+                    pluginData: keepEveryModule,
+                })
+                return resolved.external
+                    ? resolved
+                    : { ...resolved, sideEffects: true }
+            })
+        },
+    }
+}
+
+/**
+ * The minified module-level code a bundler must keep for `contents`, an entry
+ * module (for a package, `import '<file>'`), without the import statements of
+ * the other packages, which are external (each package is judged alone).
+ */
+export async function moduleEffects(contents: string): Promise<string> {
+    const result = await build({
+        stdin: {
+            contents,
+            resolveDir: join(REPO_ROOT, 'packages/react'),
+            sourcefile: 'module-effects-entry.js',
+        },
+        bundle: true,
+        minify: true,
+        treeShaking: true,
+        format: 'esm',
+        platform: 'browser',
+        conditions: ['browser'],
+        external: [...PEERS, 'react-dom/*', '@freestylejs/*'],
+        define: { 'process.env.NODE_ENV': '"production"' },
+        plugins: [keepEveryModule()],
+        logLevel: 'silent',
+        write: false,
+    })
+    const output = result.outputFiles[0]
+    if (!output) throw new Error('esbuild produced no output')
+    return Buffer.from(output.contents)
+        .toString('utf8')
+        .replace(/import\s*(?:[^;'"]*?from\s*)?["'][^"']+["'];?/g, '')
+        .trim()
+}
+
+/**
+ * The parts of `effects` that are more than numeric constants: an object, an
+ * array, a string, a function or a class (a brace, bracket or quote), a `new`,
+ * a loop, or a call of anything but a `Math` function.
+ */
+export function impureParts(effects: string): string[] {
+    return effects
+        .split(/;|\n/)
+        .map((statement) => statement.trim())
+        .filter((statement) => statement !== '')
+        .filter(
+            (statement) =>
+                /[{}[\]'"`]|\bnew\b|\bfor\b|\bwhile\b/.test(statement) ||
+                /[\w$]\(/.test(statement.replace(/Math\.\w+\(/g, '('))
+        )
 }

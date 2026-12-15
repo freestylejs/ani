@@ -2,12 +2,16 @@
 
 Decision O4: size gates real consumer bundles, ratchet-only.
 
-Eight entries (`measure.ts`): `core-raf-minimal` (`ani`, `rafTimeline`), `layout`
+Thirteen entries (`measure.ts`): `core-raf-minimal` (`ani`, `rafTimeline`), `layout`
 (`createLayoutGroup`, `createPresence`), `react-layout` (`@freestylejs/ani-react/layout`),
-`adapter-react` (`useAni`, `useTimeline`), `gesture-pan` (a Pan-only consumer), `gesture` (`Pan`,
-`Tap`, `LongPress`, `Pinch`, `Rotation`, `PointerTracker` and the kinematics), `react-gesture`
+`adapter-react` (`useAni`, `useTimeline`), `adapter-vue` and `adapter-svelte` (`useAni`, `useTimeline`),
+`adapter-solid` (`createAni`, `createTimeline`), `gesture-pan` (a Pan-only consumer), `gesture` (`Pan`,
+`Tap`, `LongPress`, `Pinch`, `Rotation`, `PointerTracker` and the kinematics), `gesture-kinematics` (the
+kinematics alone), `gesture-scroll` (`ScrollModel` alone), `react-gesture`
 (`usePan`, `useTap`, `useLongPress`, `usePinch`, `useRotation`) and `everything` (core, layout and react/layout). `size.test.ts` also checks that
-the Pan-only bundle carries no other recognizer (gesture ARCHITECTURE G-11.2).
+the Pan-only bundle carries no other recognizer (gesture ARCHITECTURE G-11.2), and that a bare import of
+every production entry of core, gesture and the framework bindings keeps nothing but numeric constants
+(core ARCHITECTURE C-1.4): the small `adapter-*` and `gesture-*` entries hold only what they reach.
 Each is bundled by esbuild from the built packages (`pnpm build` first), minified, browser
 platform, the production condition (no `development`), React external. gzip (level 9) and
 brotli (quality 11) are measured; both must fit the entry's budget in `budget.json`.

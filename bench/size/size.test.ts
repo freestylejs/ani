@@ -10,7 +10,10 @@ import { type Budget, entryFor, evaluate, ratchetProblems } from './budget.ts'
 import { injected } from './check.ts'
 import {
     bundleText,
+    impureParts,
     measure,
+    moduleEffects,
+    PURE_ENTRIES,
     REPO_ROOT,
     SCENARIOS,
     type Size,
@@ -35,9 +38,13 @@ async function sizes(): Promise<Record<string, Size>> {
 test('the real-consumer entries (O4) and the gesture entries (4.A) are budgeted', () => {
     assert.deepEqual(SCENARIOS.map((s) => s.name).sort(), [
         'adapter-react',
+        'adapter-solid',
+        'adapter-svelte',
+        'adapter-vue',
         'core-raf-minimal',
         'everything',
         'gesture',
+        'gesture-kinematics',
         'gesture-pan',
         'gesture-scroll',
         'layout',
@@ -70,6 +77,47 @@ test('a Pan-only consumer bundles no other recognizer (G-11.2, sideEffects: fals
     const full = await bundleText(all)
     assert.match(full, /native must be 'suppress' or 'keep'/)
     assert.match(full, /atan2/)
+})
+
+test('importing a production entry of core, gesture or a framework binding runs nothing a bundler must keep (core C-1.4)', async () => {
+    const kept: string[] = []
+    for (const entry of PURE_ENTRIES) {
+        const effects = await moduleEffects(
+            `import '${join(REPO_ROOT, entry)}'`
+        )
+        for (const part of impureParts(effects)) kept.push(`${entry}: ${part}`)
+    }
+    assert.deepEqual(kept, [], kept.join('\n'))
+})
+
+test('control: the module-scope probe sees a frozen default and drops an annotated one', async () => {
+    const effects = await moduleEffects(
+        [
+            'const kept = Object.freeze({ kept: 1 })',
+            'const dropped = /*@__PURE__*/ Object.freeze({ dropped: 1 })',
+            'const half = 1 / 2',
+        ].join('\n')
+    )
+    assert.match(effects, /kept/)
+    assert.doesNotMatch(effects, /dropped/)
+    // numeric constants are allowed; the frozen object is not
+    assert.deepEqual(impureParts(effects).length, 1)
+    assert.match(impureParts(effects)[0] ?? '', /Object\.freeze\(\{kept:1\}\)/)
+    for (const probe of [
+        'var a=new Set',
+        'var b=Symbol("x")',
+        'for(let c of d)e[c]=1',
+        'f.bind(g)',
+        'var h=[1]',
+        'var i="s"',
+    ])
+        assert.equal(impureParts(probe).length, 1, probe)
+    assert.deepEqual(
+        impureParts(
+            'var j=1/2,k=2**-64,l=1-(1+2*Math.PI)*Math.exp(-2*Math.PI)'
+        ),
+        []
+    )
 })
 
 test('every entry fits its gzip and brotli budget', async () => {

@@ -33,12 +33,12 @@
     },
     "adapter-react": {
         "measured": {
-            "gzip": 1562,
-            "brotli": 1428
+            "gzip": 1072,
+            "brotli": 969
         },
         "budget": {
-            "gzip": 1609,
-            "brotli": 1471
+            "gzip": 1105,
+            "brotli": 999
         }
     },
     "everything": {
@@ -76,14 +76,13 @@
     },
     "gesture-scroll": {
         "measured": {
-            "gzip": 1736,
-            "brotli": 1579
+            "gzip": 1547,
+            "brotli": 1416
         },
         "budget": {
-            "gzip": 1789,
-            "brotli": 1627
-        },
-        "approvedBy": ".changeset/gesture-package.md"
+            "gzip": 1594,
+            "brotli": 1459
+        }
     },
     "react-gesture": {
         "measured": {
@@ -95,5 +94,45 @@
             "brotli": 9914
         },
         "approvedBy": ".changeset/bug-hunt-size.md"
+    },
+    "adapter-vue": {
+        "measured": {
+            "gzip": 893,
+            "brotli": 784
+        },
+        "budget": {
+            "gzip": 920,
+            "brotli": 808
+        }
+    },
+    "adapter-solid": {
+        "measured": {
+            "gzip": 765,
+            "brotli": 665
+        },
+        "budget": {
+            "gzip": 788,
+            "brotli": 685
+        }
+    },
+    "adapter-svelte": {
+        "measured": {
+            "gzip": 506,
+            "brotli": 438
+        },
+        "budget": {
+            "gzip": 522,
+            "brotli": 452
+        }
+    },
+    "gesture-kinematics": {
+        "measured": {
+            "gzip": 948,
+            "brotli": 864
+        },
+        "budget": {
+            "gzip": 977,
+            "brotli": 890
+        }
     }
 }
