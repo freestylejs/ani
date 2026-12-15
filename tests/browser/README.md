@@ -176,6 +176,9 @@ The binding and core cases (the layout rows are listed in ARCHITECTURE §11.2):
 | `layout_soak:KEY_RESTORE` | Retention after an idle `layoutKey` change (ARCHITECTURE §9.5): a departure with the scope live, the last departure, and `dispose()` of a group the app still references, each after the key change and, as the control, with the key unchanged. Zero detached participant elements at each point (by id, heap snapshot, holders named on failure). The unit tier `tests/release/retention_key.test.ts` runs the same operations with forced collection against the production build. |
 | `layout_soak:REACT` | The same through the React adapter under StrictMode: 900 commits (5 unmounts, 5 mounts, one item moved to the end), then the last item leaving and the root unmounting, with the same end-point rule (DOM nodes and listeners exact, heap within 512 KiB of warmed baselines). |
 | C2 `core` | Commit-phase layout: 1,000 elements on one group animating `width`, with an `onUpdate` listener that reads `offsetWidth` through `clock.read`. CDP `LayoutCount` grows by at most 60 + 5 over 60 frames: reads in the read phase never force a layout after the writes. |
+| C3 `core` | Rounded tail writes (core ARCHITECTURE C-12.2, C-12.4): a bound `follow` springs 0 to 300 px with a 1e-7 tolerance. Its `style` mutations equal the bind's write plus the frames whose value moved by a 0.001 px grid step, some tail frames write nothing, and it rests at `translateX(300px)`. |
+| C4 `core` | The same for a bound `rafTimeline` on `timing.spring` (C-12.1): the binding writes only grid steps and rests at the target's exact text. |
+| C5 `core` | Same-frame `follow` commands (C-6.2): three `set` calls between two real frames notify nothing before the frame, resolve `0:interrupted`, `1:interrupted`, `2:ended` in order and end at the last target. |
 
 ## Bed smoke gate
 
@@ -228,7 +231,7 @@ Two overlapping fingers (CP4-D06; the bed's policy: the first finger owns the pr
 | `cases/shared.ts` | The B1 to B6 bodies, shared by all frameworks |
 | `cases/{react,vue,solid,svelte}.ts` | Per-framework drivers and exported cases |
 | `cases/{react,vue}_box.ts` | The B1 component, also rendered on the server |
-| `cases/core.ts` | C1 and C2 |
+| `cases/core.ts` | C1 to C5 |
 | `memory_probe.ts` | Chromium memory over CDP for `host`: DOM counters, snapshot retention, sampled allocation, GC trace |
 | `cases/tier0.ts` | Tier-0 production work gates (N30, N300, N2000, REACT_COMMIT, ALLOC_300) |
 | `cases/layout_alloc.ts` | GC at the mover cap on the real clock (ALLOC_RAF) |
