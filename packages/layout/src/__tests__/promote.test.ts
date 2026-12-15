@@ -223,6 +223,31 @@ describe('§6 promote: will-change while layout moves the node', () => {
         expect(element.style.cssText).toBe(authored)
     })
 
+    it('removal and finish() mid-run restore the declarations byte for byte', async () => {
+        const authored = 'color: red;'
+        for (const end of ['remove', 'finish'] as const) {
+            const clock = createManualClock()
+            const group = createLayoutGroup({ clock: clock.clock, motion })
+            const element = document.createElement('div')
+            element.style.cssText = authored
+            document.body.append(element)
+            place(element, { x: 0, y: 0, w: 100, h: 40 })
+            const remove = group.add(element, { promote: true })
+            await group.flush()
+            group.capture()
+            place(element, { x: 50, y: 0, w: 100, h: 40 })
+            void group.flush()
+            clock.frames(2)
+            expect(hint(element)).toEqual([HINT, 'important'])
+            if (end === 'remove') remove()
+            else group.finish()
+            clock.frames(2)
+            expect(element.style.cssText, end).toBe(authored)
+            group.dispose()
+            element.remove()
+        }
+    })
+
     it("another writer's will-change mid-run is theirs: layout stops writing it and never restores over it", async () => {
         const { clock, group, element, move } = await setup('')
         const run = move(50)
