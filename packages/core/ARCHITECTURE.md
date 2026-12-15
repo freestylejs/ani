@@ -106,8 +106,42 @@ in (−1, 1): 0 is critically damped, positive overshoots, negative is overdampe
 `settleTime(x0, v0, tolerance)` is the last exit from the position and speed tolerances (defaults 0.1 and 1), exact,
 `Infinity` beyond 10⁴ s. `perceptual(t, D)` is the bounce-free perceptual progress.
 
+A spring holds one damping regime, chosen at construction (`physics/regime.ts`: underdamped, critical, overdamped),
+which owns its readings and its exit search, so a reading or a settle query never branches on the regime. A response is
+loaded as its value and slope at 0 (`a`, `a′`), so position and velocity share one evaluation and no coefficient is a
+difference of nearly equal rates. The overdamped regime evaluates its two decay modes separately past `2γt ≥ 1`, its
+slow rate as `ω²/(α + γ)`, so a heavily overdamped spring (bounce → −1) neither cancels nor grows after its slow peak.
+The exit is found in bounded work, not by scanning the response:
+
+- underdamped: every peak of `|f|` is `R·(β/ω)·e^(−αt)` high, so the last peak above the tolerance has a closed form in
+  the log domain (confirmed on the evaluated curve within two peaks either way), and the exit is the one crossing
+  between it and the next zero of `f`;
+- critical and overdamped: `f` and `f′` each have at most one zero after 0 (closed forms, `log1p` for the overdamped
+  modes), so `|f|` is monotone on at most three pieces, walked from the last;
+- on that one decreasing crossing: safeguarded Newton on `ln|f| − ln eps` from a first guess on the slowest decay,
+  then single-ulp steps, and bisection to one ulp where either is spent.
+
+Every loop is bounded (at most about 540 evaluations, typically 10 to 40); an input whose magnitude would overflow an
+evaluation is rescaled by an exact power of two first. The result is the settled end of a one-ulp bracket of the last
+exit: within the tolerance there and at every later time, outside it one ulp before. Near the exit, the evaluated curve
+may cross the tolerance more than once within rounding; the bracket is on the last crossing. `Infinity` is returned when
+that exit is beyond 10⁴ s (a peak or a piece already there needs no search), or when a tolerance is below what a double
+can resolve against the magnitude (2⁻¹⁰⁷⁴ of it). Past `βt > 2⁵³` an underdamped phase is no longer resolved; such a
+spring has settled long before. A query allocates no object (C-4.5): its intermediate numbers live in one module-wide
+typed scratch, used by one query at a time.
+
 ### 3.3 Projection is gesture's (C-3.3)
 Core has no release projection. The one formula is `@freestylejs/ani-gesture`'s `project(velocity, rate)`.
+
+### 3.4 Shared springs (C-3.4)
+`springOf(source, owner)` (`physics/registry.ts`) is the one authority that turns a public `spring` option into a
+`Spring`, for timelines, followers, channels and timing alike: a `Spring` passes as given (validated as one), the
+removed `{ m, k, c }` form and half a `Spring` throw, and `{ duration, bounce }` is the shared spring of its numeric
+pair. `sharedSpring(duration, bounce)` (adapter entry) reaches the same store for the sibling packages (layout), so one
+pair is one `Spring` across the process. The store keeps two generations of 256 springs: a spring used again before a
+full generation of others has passed through is never rebuilt, and at most 512 are held whatever streams through. An
+omitted, `null` or −0 bounce is the pair of 0. Only a pair `spring()` accepts is stored, so a pair is accepted or
+rejected the same way whatever ran before (C-4.6). No package keeps a spring cache of its own.
 
 ## 4. Channel
 
@@ -181,8 +215,8 @@ A command is validated whole before the plan changes: target, time, motion kind,
 the spring through `springOf` (C-3.1). A non-finite value, target, time, delay or duration throws a `RangeError`
 (`ANI_INVALID_CONFIG`); a motion of an unknown kind throws a `TypeError`; an invalid spring throws as `springOf` does
 (the removed `{ m, k, c }` form a `TypeError` `ANI_REMOVED_API`). A rejected command changes nothing: every leg,
-queued ones included, stays as it was. Springs may be shared per numeric `{ duration, bounce }` pair, but a call is
-accepted or rejected the same way whatever ran before it.
+queued ones included, stays as it was. Springs are shared per numeric `{ duration, bounce }` pair through the one bounded
+cache (C-3.4), and a call is accepted or rejected the same way whatever ran before it.
 
 ## 5. FrameEngine
 

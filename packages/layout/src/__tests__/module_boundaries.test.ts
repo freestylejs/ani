@@ -35,10 +35,11 @@ let moduleUnderTest = ''
  */
 const FLAG_MODULES = ['env'] as const
 
-/** Clock-free @freestylejs/ani-core names (physics, timing curves, errors). */
+/** Clock-free @freestylejs/ani-core names (physics and its shared springs, timing curves, errors). */
 const CORE_ALLOWED = new Set([
     'physics',
     'Spring',
+    'sharedSpring',
     'timing',
     'TimingFunction',
     'BezierTimingFunction',

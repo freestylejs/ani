@@ -4,6 +4,7 @@
  */
 
 import { physics, type Spring } from '@freestylejs/ani-core'
+import { sharedSpring } from '@freestylejs/ani-core/adapter'
 import {
     type Box,
     carry,
@@ -216,31 +217,18 @@ export const SPRING_SETTLE_CAP = 10
 const REDUCED_GRID = [1, 0.85, 0.7, 0.55, 0.4, 0.3, 0.2, 0.1] as const
 
 /**
- * Pure spring instances and settle times reused across tracks and flushes.
- * `physics.spring` is stateless and `settleTime` is a pure function of the
- * spring and its initial state, so two tracks with the same parameters and
- * the same displacement/velocity get the same answer; caching it changes no
- * motion. The maps are bounded so an app with endlessly varied motions cannot
- * grow them without limit.
+ * Settle times reused across tracks and flushes. Springs are core's shared
+ * springs (core C-3.4), and `settleTime` is a pure function of the spring and
+ * its initial state, so two tracks with the same parameters and the same
+ * displacement/velocity get the same answer; caching it changes no motion.
+ * The map is bounded so an app with endlessly varied motions cannot grow it
+ * without limit.
  */
-const MAX_SPRINGS = 64
 const MAX_SETTLES = 4096
-const springs = new Map<string, Spring>()
 const settles = new WeakMap<
     Spring,
     { readonly byX: Map<number, Map<number, number>>; size: number }
 >()
-
-function springOf(duration: number, bounce: number): Spring {
-    const key = `${duration}|${bounce}`
-    let spring = springs.get(key)
-    if (!spring) {
-        if (springs.size >= MAX_SPRINGS) springs.clear()
-        spring = physics.spring({ duration, bounce })
-        springs.set(key, spring)
-    }
-    return spring
-}
 
 function settleTimeOf(spring: Spring, x0: number, v0: number): number {
     // a channel that starts and stays at its target settles at once
@@ -440,7 +428,7 @@ export function createTrack(
     })
     const max = motion.maxDuration
     if (max === null) {
-        const s = springOf(motion.duration, motion.bounce)
+        const s = sharedSpring(motion.duration, motion.bounce)
         const settle = settleOf(s, true)
         if (!(settle <= SPRING_SETTLE_CAP)) {
             if (refusal) refusal.settle = settle
@@ -454,7 +442,7 @@ export function createTrack(
     for (const carry of [true, false]) {
         for (const f of REDUCED_GRID) {
             const duration = motion.duration * f
-            const s = springOf(duration, bounce)
+            const s = sharedSpring(duration, bounce)
             const settle = settleOf(s, carry)
             if (motion.delay * f + settle <= max) {
                 if (!(settle <= SPRING_SETTLE_CAP)) {

@@ -1,6 +1,7 @@
 import { createAniError } from '~/error'
 import { numericError } from '~/error/numeric'
-import { type Spring, type SpringOptions, springOf } from '~/physics/spring'
+import { springOf } from '~/physics/registry'
+import type { Spring, SpringOptions } from '~/physics/spring'
 
 declare const __ANI_DEV__: boolean
 

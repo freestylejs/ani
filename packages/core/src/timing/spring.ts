@@ -1,11 +1,7 @@
 import { createAniError } from '~/error'
 import { numericError } from '~/error/numeric'
-import {
-    type SettleTolerance,
-    type Spring,
-    type SpringOptions,
-    springOf,
-} from '~/physics/spring'
+import { springOf } from '~/physics/registry'
+import type { SettleTolerance, Spring, SpringOptions } from '~/physics/spring'
 import { TimingFunction, type TimingFunctionContext } from './function'
 
 declare const __ANI_DEV__: boolean

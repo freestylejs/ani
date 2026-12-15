@@ -1,0 +1,13 @@
+---
+"@freestylejs/ani-core": minor
+---
+
+`Spring.settleTime` is exact to the last bit and costs bounded work. Each spring now holds its damping regime (underdamped, critical or overdamped) and finds the last exit from the tolerance in closed form plus a few safeguarded Newton steps on the one crossing that holds it, instead of scanning the response for every zero. A settle query is about 6 to 14 times faster and allocates no object, so retargeting many springs in one frame no longer stalls the frame. The returned time is the settled end of a one-ulp bracket of the last exit: inside the tolerance there and at every later time, outside it one ulp before.
+
+Behavior changes to know about:
+
+- `settleTime` results can differ from the previous version in the last bits. Some slowly decaying springs that used to report `Infinity` now report their exact finite settle time, and some heavily overdamped springs (bounce near −1) that used to report a finite time now report `Infinity`, because their exact exit is beyond 10⁴ s.
+- `Spring.velocity` readings, and `Spring.at` readings of overdamped springs, can differ in the last bits: they are now computed without cancellation, so a heavily overdamped displacement no longer grows after its slow peak.
+- A spring named by `{ duration, bounce }` is now one shared instance per numeric pair across the process, layout included (C-3.4). Every place that accepts a `spring` option accepts and rejects the same inputs.
+
+New on the adapter entry: `sharedSpring(duration, bounce)`, the one bounded store of springs by `{ duration, bounce }` that core and the sibling packages share.

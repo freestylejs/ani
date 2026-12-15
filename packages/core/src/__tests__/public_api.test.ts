@@ -39,6 +39,7 @@ describe('public api surface', () => {
             'normalizeRepeatCount',
             'noteOwnedWrite',
             'ownedWritesOf',
+            'sharedSpring',
             'toIterationCount',
         ])
         for (const name of Object.keys(adapter)) {
