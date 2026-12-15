@@ -756,7 +756,9 @@ UIKit's reference is `cancelsTouchesInView`.
   member writes, the last one to end gives it back; a later member joins the value in force, whatever it names.
 - **Exact restore.** It writes only where the element has no inline `will-change` (an author's value or another
   library's motion hint, such as layout's `!important` one, stays untouched), so its restore removes the
-  declaration it wrote, and only while the declaration is still exactly that value with no priority. A value
+  declaration it wrote, and only while the declaration is still exactly that value with no priority, compared as the
+  declaration read back after the write (a browser keeps a list as it serializes it, `'a,b'` as `'a, b'`, and
+  drops a value it rejects, which then counts as no write). A value
   someone else wrote during the press is theirs. No writer therefore gives back a hint another writer already
   gave back, and no layer outlives the press.
 - It reads no computed style: a stylesheet `will-change` is overridden inline for the press and back after it.

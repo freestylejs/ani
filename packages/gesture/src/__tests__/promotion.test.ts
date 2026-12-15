@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { GestureRangeError } from '../errors'
 import { Pan, Tap } from '../index'
+import { PressPromotion } from '../lease/promotion'
 import { Finger, installDomCleanup, mount, use } from './harness'
 import { stubPointerCapture } from './pointer'
 
@@ -127,6 +128,43 @@ describe('press promotion (G-5.9)', () => {
         f.move(el, 30, 0, 16)
         f.up(el, 30, 0, 32)
         expect(hint(el)).toEqual(['translate, scale', 'important'])
+    })
+
+    it('a plain value someone else wrote during the press is theirs too', () => {
+        const { el } = panOn({ promote: 'transform' })
+        const f = new Finger('touch')
+        f.down(el, 0, 0, 0)
+        el.style.setProperty('will-change', 'opacity')
+        f.up(el, 0, 0, 16)
+        expect(hint(el)).toEqual(['opacity', ''])
+    })
+
+    it('gives back the value as the declaration reads it, not as it was named', () => {
+        // a browser serializes the list it keeps ('a,b' reads 'a, b') and
+        // drops a value it rejects; jsdom does neither, so a style that does
+        let value = ''
+        const style = {
+            getPropertyValue: () => value,
+            getPropertyPriority: () => '',
+            setProperty: (_: string, v: string) => {
+                value = v === 'auto, transform' ? '' : v.split(/\s*,\s*/).join(', ')
+            },
+            removeProperty: () => {
+                value = ''
+                return ''
+            },
+        }
+        const el = { style } as unknown as Element
+        const member = {}
+        PressPromotion.press(el, member, 'transform,opacity')
+        expect(value).toBe('transform, opacity')
+        PressPromotion.release(el, member)
+        expect(value).toBe('')
+        // a rejected value wrote nothing, so nothing is given back
+        PressPromotion.press(el, member, 'auto, transform')
+        value = 'opacity'
+        PressPromotion.release(el, member)
+        expect(value).toBe('opacity')
     })
 
     it('a detach mid-press and turning promote off mid-press give it back', async () => {

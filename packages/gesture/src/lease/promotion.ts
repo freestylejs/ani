@@ -15,7 +15,10 @@ const promotions = new WeakMap<Element, PressPromotion>()
 export class PressPromotion {
     /** The recognizers whose press holds the promotion. */
     private readonly pressing = new Set<object>()
-    /** The value written at the first press, or `null` when the element had its own. */
+    /**
+     * The declaration the first press wrote, as it reads back, or `null` when
+     * the element had its own or the value was rejected.
+     */
     private written: string | null = null
 
     private constructor(private readonly style: CSSStyleDeclaration) {}
@@ -38,7 +41,12 @@ export class PressPromotion {
         if (promotion.pressing.size > 1) return
         if (promotion.style.getPropertyValue(PROPERTY) !== '') return
         promotion.style.setProperty(PROPERTY, value)
-        promotion.written = value
+        // what the declaration reads back, not what was passed: a browser
+        // keeps the value as it serializes it ('transform,opacity' reads
+        // 'transform, opacity'), and one it rejects reads empty and is no
+        // write to give back
+        const written = promotion.style.getPropertyValue(PROPERTY)
+        promotion.written = written === '' ? null : written
     }
 
     /**
