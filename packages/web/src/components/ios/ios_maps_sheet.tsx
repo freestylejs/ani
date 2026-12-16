@@ -5,6 +5,7 @@ import type {
     LayoutDriveResult,
     LayoutMotion,
 } from '@freestylejs/ani-layout'
+import { defaultClock } from '@freestylejs/ani-core'
 import { useFollow, useWaapiFollow } from '@freestylejs/ani-react'
 import {
     LayoutGroup,
@@ -49,8 +50,6 @@ export interface IosMapsSheetProps extends IosMotionProps {
     readonly places?: readonly MapsPlace[] | undefined
     readonly defaultDetent?: MapsDetent | undefined
     readonly onDetentChange?: ((detent: MapsDetent) => void) | undefined
-    /** Search-sheet releases on the document timeline; place and shade still use the supplied clock, without synchronization to the native sheet. */
-    readonly engine?: 'raf' | 'waapi' | undefined
 }
 
 export const MAPS_PLACES: readonly MapsPlace[] = [
@@ -721,37 +720,109 @@ function shadeOf(top: number, medium: number, large: number): number {
  * The shade receives the same spring and finger velocity on release, but its
  * time base and programmatic retargets are independent of the native sheet.
  */
-export function IosMapsSheet({
-    clock,
-    className = '',
-    places = MAPS_PLACES,
-    defaultDetent = 'medium',
-    onDetentChange,
-    engine = 'raf',
-}: IosMapsSheetProps) {
-    const instance = useId()
-    const [detent, setDetent] = useState<MapsDetent>(defaultDetent)
-    const [place, setPlace] = useState<MapsPlace | null>(null)
-    const [placeDetent, setPlaceDetent] = useState<PlaceDetent>('hidden')
+/**
+ * The map shade's opacity from a sheet top: the same spring as the sheet, so
+ * it moves with the highest sheet.
+ */
+function shadeResolver(geometry: () => { medium: number; large: number }) {
+    return {
+        top: (v: number) => {
+            const g = geometry()
+            return {
+                key: 'opacity',
+                value: String(shadeOf(v, g.medium, g.large)),
+            }
+        },
+    }
+}
+
+/**
+ * The shade and the search sheet are drawn by Web Animations on the document
+ * timeline whenever the clock is on it (C-5.8): one composited animation
+ * each, on the same spring, started by the same release. Any other clock
+ * (manual, scaled, paused) draws both in its own frames: the shade is a core
+ * follower and the search sheet a layout participant. The place card is a
+ * layout participant on either: the layout drive holds it under the finger.
+ */
+export function IosMapsSheet(props: IosMapsSheetProps) {
+    const native = (props.clock ?? defaultClock).onDocumentTimeline
+    return native ? <NativeMaps {...props} /> : <InlineMaps {...props} />
+}
+
+function NativeMaps(props: IosMapsSheetProps) {
+    const root = useRef<HTMLDivElement | null>(null)
+    const geometry = useStageGeometry(root)
+    const shade = useWaapiFollow(
+        { top: 1e4 },
+        {
+            spring: SHADE_SPRING,
+            tolerance: SHADE_TOLERANCE,
+            resolver: shadeResolver(geometry),
+        }
+    )
+    return (
+        <Maps {...props} root={root} geometry={geometry} shade={shade} native />
+    )
+}
+
+function InlineMaps(props: IosMapsSheetProps) {
     const root = useRef<HTMLDivElement | null>(null)
     const geometry = useStageGeometry(root)
     const shade = useFollow(
         { top: 1e4 },
         {
-            clock,
+            clock: props.clock,
             spring: SHADE_SPRING,
             tolerance: SHADE_TOLERANCE,
-            resolver: {
-                top: (v: number) => {
-                    const g = geometry()
-                    return {
-                        key: 'opacity',
-                        value: String(shadeOf(v, g.medium, g.large)),
-                    }
-                },
-            },
+            resolver: shadeResolver(geometry),
         }
     )
+    return (
+        <Maps
+            {...props}
+            root={root}
+            geometry={geometry}
+            shade={shade}
+            native={false}
+        />
+    )
+}
+
+/** What the scene needs of the shade, on either backend. */
+interface Shade {
+    readonly ref: (element: HTMLElement | null) => void
+    readonly style: CSSProperties | undefined
+    readonly follower: {
+        jump(value: { top: number }): void
+        set(
+            value: { top: number },
+            options?: { velocity?: { top: number } }
+        ): unknown
+    }
+}
+
+type StageGeometry = ReturnType<typeof useStageGeometry>
+
+function Maps({
+    clock,
+    className = '',
+    places = MAPS_PLACES,
+    defaultDetent = 'medium',
+    onDetentChange,
+    root,
+    geometry,
+    shade,
+    native,
+}: IosMapsSheetProps & {
+    root: { current: HTMLDivElement | null }
+    geometry: StageGeometry
+    shade: Shade
+    native: boolean
+}) {
+    const instance = useId()
+    const [detent, setDetent] = useState<MapsDetent>(defaultDetent)
+    const [place, setPlace] = useState<MapsPlace | null>(null)
+    const [placeDetent, setPlaceDetent] = useState<PlaceDetent>('hidden')
     return (
         <LayoutGroup id={`ios-maps-${instance}`} clock={clock} motion={SHEET}>
             <style>{CSS}</style>
@@ -764,7 +835,7 @@ export function IosMapsSheet({
                     places={places}
                     shade={shade}
                     geometry={geometry}
-                    engine={engine}
+                    native={native}
                     onDetent={(next) => {
                         setDetent(next)
                         // a landing on the detent it rests at is no change
@@ -789,14 +860,14 @@ function MapsScene({
     onDetent,
     onPlace,
     onPlaceDetent,
-    engine,
+    native,
 }: {
     root: { current: HTMLDivElement | null }
     detent: MapsDetent
     place: MapsPlace | null
     placeDetent: PlaceDetent
     places: readonly MapsPlace[]
-    shade: ReturnType<typeof useFollow<{ top: number }>>
+    shade: Shade
     geometry: () => {
         large: number
         medium: number
@@ -806,7 +877,7 @@ function MapsScene({
     onDetent: (detent: MapsDetent) => void
     onPlace: (place: MapsPlace | null) => void
     onPlaceDetent: (detent: PlaceDetent) => void
-    engine: 'raf' | 'waapi'
+    native: boolean
 }) {
     const group = useLayoutGroup()
     const opener = useRef<HTMLElement | null>(null)
@@ -889,7 +960,7 @@ function MapsScene({
             placeClose.current?.focus({ preventScroll: true })
         })
     }
-    const SearchSheet = engine === 'waapi' ? NativeSheet : Sheet
+    const SearchSheet = native ? NativeSheet : Sheet
     return (
         <div
             ref={root}
