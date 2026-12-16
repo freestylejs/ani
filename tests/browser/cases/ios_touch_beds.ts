@@ -2332,8 +2332,9 @@ export const PointerTouchHides = () =>
 
 // A3: both engines use SYNTHETIC pointer events; desktop timing evidence,
 // not evidence of a physical display or trusted touch delivery.
-const nativeMaps = (clock: Clock): ReactNode =>
-    h(IosMapsSheet, { clock, defaultDetent: 'medium', engine: 'waapi' })
+// The bed's manual clock is not on the document timeline, so it would draw
+// inline: the native sheet takes the default clock, as the lab does.
+const nativeMaps = (): ReactNode => h(IosMapsSheet, { defaultDetent: 'medium' })
 
 async function nativeMapsFlick(s: Sheet, driver: Driver) {
     const stage = s.sheet.parentElement!
@@ -2469,7 +2470,6 @@ export const MapsWaapiFlick = () =>
         try {
             const { velocity } = await nativeMapsFlick(s, driver)
             const shade = q<HTMLElement>(bed.scene, '.ani-ios-maps-shade')
-            const shadeAtLift = shade.style.opacity
             if (!(initial - held > 50))
                 throw new Error('sheet did not follow the drag')
             const animations = s.sheet.getAnimations()
@@ -2477,6 +2477,17 @@ export const MapsWaapiFlick = () =>
                 throw new Error(
                     `expected one native element animation, got ${animations.length}`
                 )
+            // the shade is released by the same lift, on the same spring
+            const shades = shade.getAnimations()
+            if (shades.length !== 1)
+                throw new Error(
+                    `expected one native shade animation, got ${shades.length}`
+                )
+            const shadeKeys = (
+                shades[0]!.effect as KeyframeEffect
+            ).getKeyframes()
+            if (!shadeKeys.every((key) => key.opacity !== undefined))
+                throw new Error('the shade animation must animate opacity')
             const first = s.top()
             // The release is primed before the animation's pending play
             // resolves. Wait for observable motion, not a particular RAF.
@@ -2497,21 +2508,21 @@ export const MapsWaapiFlick = () =>
                 throw new Error(
                     `${writes.length} style writes after release; expected only the landing`
                 )
-            // The bed's manual RAF clock has not advanced since mounting.
-            // The shade is intentionally not part of the native run.
-            if (
-                shade.style.opacity !== shadeAtLift ||
-                shade.getAnimations().length !== 0
-            )
-                throw new Error('shade must stay on its independent RAF clock')
-            bed.mc.frames(120, FRAME_MS)
+            for (
+                let deadline = performance.now() + 3000;
+                shade.getAnimations().length > 0;
+            ) {
+                if (performance.now() > deadline)
+                    throw new Error('the native shade did not land')
+                await nextFrame()
+            }
             near(
-                Number(shade.style.opacity),
+                Number(getComputedStyle(shade).opacity),
                 0.28,
                 1e-3,
-                'shade eventually settles on RAF'
+                'shade lands with the sheet'
             )
-            return `${driver.label}: 1:1 inline hold, seeded at ${velocity.toFixed(1)} px/s (native keys and physical horizon checked), flick to large, one native animation, zero inline writes in flight and one landing write; shade settles on its separate RAF clock`
+            return `${driver.label}: 1:1 inline hold, seeded at ${velocity.toFixed(1)} px/s (native keys and physical horizon checked), flick to large, one native animation, zero inline writes in flight and one landing write; the shade plays one native opacity animation from the same release and lands at 0.28`
         } finally {
             window.removeEventListener('pointerup', onLift, true)
             observer.disconnect()

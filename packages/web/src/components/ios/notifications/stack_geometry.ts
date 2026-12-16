@@ -42,30 +42,50 @@ const f = (v: number) => Number(v.toFixed(2))
 /**
  * The part of `rear` that the card in front of it leaves uncovered, as a
  * clip path in `rear`'s own (unscaled) coordinates: everything below the front
- * card's rounded bottom edge. Null when nothing of `rear` is covered, or when
- * the front card does not span it from side to side (a card swiped aside or
- * still growing in), where no single edge describes the overlap.
+ * card's rounded bottom edge.
  *
  * A rear card's material is clipped by it so that it never shows through the
  * front card's translucent material: WebKit's backdrop does not take in the
  * sibling cards behind, so without the clip their edges show sharp.
+ *
+ * Every answer has one shape, `M0 a A r r 0 0 0 b c H d A r r 0 0 0 e f V h
+ * H0 Z` (an arc of radius 0 or of zero length where a side has none), so the
+ * browser interpolates it between two frames of a native run (C-5.8). Where
+ * nothing of `rear` is covered, or the front card does not span it side to
+ * side (swiped aside, or still growing in), the path is the whole card and
+ * `covered` is false.
  */
-export function uncoveredClip(rear: CardBox, front: CardBox): string | null {
+export function uncoveredClip(
+    rear: CardBox,
+    front: CardBox
+): { readonly path: string; readonly covered: boolean } {
     const { width: w, height: h, scale: s } = rear
-    if (w <= 0 || h <= 0 || s <= 0) return null
+    const whole = {
+        path: `M0 0A0 0 0 0 0 0 0H${f(w)}A0 0 0 0 0 ${f(w)} 0V${f(h)}H0Z`,
+        covered: false,
+    }
+    if (w <= 0 || h <= 0 || s <= 0) return whole
     // Screen → rear-local: u = (X − x − w/2)/s + w/2, v = (Y − y)/s.
     const u = (X: number) => (X - rear.x - w / 2) / s + w / 2
     const left = u(front.x + (w - front.width * front.scale) / 2)
     const right = u(front.x + (w + front.width * front.scale) / 2)
     const top = (front.y - rear.y) / s
     const bottom = (front.y + front.height * front.scale - rear.y) / s
-    if (bottom <= 0 || top >= h) return null
-    if (left > 0.5 || right < w - 0.5) return null
-    if (bottom >= h) return 'M0 0Z'
-    const r = Math.min(
-        (STACK.radius * front.scale) / s,
-        (right - left) / 2,
-        bottom - Math.max(top, 0)
+    if (bottom <= 0 || top >= h) return whole
+    if (left > 0.5 || right < w - 0.5) return whole
+    if (bottom >= h) {
+        return {
+            path: `M0 ${f(h)}A0 0 0 0 0 0 ${f(h)}H${f(w)}A0 0 0 0 0 ${f(w)} ${f(h)}V${f(h)}H0Z`,
+            covered: true,
+        }
+    }
+    const r = Math.max(
+        0,
+        Math.min(
+            (STACK.radius * front.scale) / s,
+            (right - left) / 2,
+            bottom - Math.max(top, 0)
+        )
     )
     // The front card's bottom corners are arcs about (cl|cr, bottom − r);
     // where one reaches past the rear card's side, the contour meets that side.
@@ -74,12 +94,15 @@ export function uncoveredClip(rear: CardBox, front: CardBox): string | null {
     const meet = (dx: number) =>
         Math.max(0, bottom - r + Math.sqrt(Math.max(0, r * r - dx * dx)))
     const arc = `A${f(r)} ${f(r)} 0 0 0`
-    let path =
+    const start =
         cl > 0
             ? `M0 ${f(meet(cl))}${arc} ${f(cl)} ${f(bottom)}`
-            : `M0 ${f(bottom)}`
-    path += cr < w ? `H${f(cr)}${arc} ${f(w)} ${f(meet(w - cr))}` : `H${f(w)}`
-    return `${path}V${f(h)}H0Z`
+            : `M0 ${f(bottom)}${arc} 0 ${f(bottom)}`
+    const end =
+        cr < w
+            ? `H${f(cr)}${arc} ${f(w)} ${f(meet(w - cr))}`
+            : `H${f(w)}${arc} ${f(w)} ${f(bottom)}`
+    return { path: `${start}${end}V${f(h)}H0Z`, covered: true }
 }
 
 export interface CardPose {

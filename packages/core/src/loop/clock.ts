@@ -193,6 +193,16 @@ class AnimationClock implements Clock {
         return this.#isPaused
     }
 
+    public get onDocumentTimeline(): boolean {
+        return (
+            this.#options.requestFrame === undefined &&
+            this.#options.now === undefined &&
+            this.#time.scale === 1 &&
+            this.#time.maxDeltaTime === Infinity &&
+            !this.#isPaused
+        )
+    }
+
     public pause(): void {
         if (this.#isPaused) return
         this.#isPaused = true

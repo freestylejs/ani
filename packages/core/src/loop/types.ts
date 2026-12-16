@@ -139,6 +139,13 @@ export type Clock = AnimationClockInterface & {
      */
     readonly paused: boolean
     /**
+     * Whether the clock's time is the document timeline's right now: the
+     * window's frames and `performance.now()` (nothing injected), `timeScale`
+     * 1, not paused and no `maxDeltaTime`. A sheet-based engine plays natively
+     * only then (core ARCHITECTURE C-5.8).
+     */
+    readonly onDocumentTimeline: boolean
+    /**
      * The clock's time in milliseconds, in the same domain as its frame
      * timestamps: the injected `now` option, else `performance.now()`. An
      * animation stamps its time origin with it.

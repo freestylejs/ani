@@ -27,7 +27,7 @@ interface Channel { readonly target: number; readonly settlesAt: number; valueAt
 type ChannelMotion = { readonly kind: 'spring'; readonly spring: SpringOptions | Spring; readonly delay?: number; readonly reduced?: ChannelMotion; } | { readonly kind: 'tween'; readonly duration: number; readonly delay?: number; } | { readonly kind: 'jump'; };
 interface ChannelState { readonly value: number; readonly velocity: number; }
 interface ChannelTolerance { readonly position: number; readonly speed: number; }
-type Clock = AnimationClockInterface & { readonly size: number; readonly reducedMotion: boolean; read(fn: () => void): void; readonly inFrame: boolean; timeScale: number; readonly paused: boolean; now(): number; startDelta(origin: number): number; configure(timing: ClockTimingOptions): void; pause(): void; resume(): void; dispose(): void; };
+type Clock = AnimationClockInterface & { readonly size: number; readonly reducedMotion: boolean; read(fn: () => void): void; readonly inFrame: boolean; timeScale: number; readonly paused: boolean; readonly onDocumentTimeline: boolean; now(): number; startDelta(origin: number): number; configure(timing: ClockTimingOptions): void; pause(): void; resume(): void; dispose(): void; };
 interface ClockTimingOptions { lagThreshold?: number | undefined; maxDeltaTime?: number | undefined; }
 function compileToKeyframes<G extends Groupable>(plan: ExecutionPlan<G>, initialFrom: G, resolver?: Resolver<Record<string, number>> | undefined): WebAniKeyframe[]
 type CompositionChildren = readonly AnimationNode$1<Groupable>[];
@@ -61,6 +61,11 @@ abstract class FrameEngine implements Animatable
   protected cancel(id: number): void;
   update(dt: number): void;
   commit(): void;
+  protected sheet?(time: number): Sheet;
+  protected drawSheet(time: number): void;
+  protected get nativePlaying(): boolean;
+  protected playNative(until: number): boolean;
+  protected holdNative(): void;
   dispose(): void;
   protected abstract step(time: number): void;
   protected abstract moving(time: number): boolean;
@@ -77,6 +82,7 @@ class LinearTimingFunction extends TimingFunction
   step(time: number, context: TimingFunctionContext): { value: number; endOfAnimation: boolean; };
 function loop<G extends Groupable>(child: AnimationNode<G>, loopCount: number, options?: NodeOptions | undefined): LoopNode$1<G>
 type LoopNode<G extends Groupable> = LoopNode$1<G>;
+const NATIVE_HORIZON: 10
 interface NodeOptions { timing?: TimingFunction | undefined; id?: AnimationId | undefined; }
 type OnUpdateCallback<G extends Groupable> = (current: { state: AniGroup<G>; status: TimelineStatus; }) => void;
 function parallel<const Children extends CompositionChildren>(children: Children, options?: NodeOptions | undefined): ParallelNode$1<Children>
@@ -102,6 +108,9 @@ type SegmentTiming<G extends Groupable = Groupable> = G extends AnimePrimitive ?
 function sequence<const Children extends CompositionChildren>(children: Children, options?: NodeOptions | undefined): SequenceNode$1<Children>
 type SequenceNode<Children extends CompositionChildren> = SequenceNode$1<Children>;
 interface SettleTolerance { readonly position?: number | undefined; readonly speed?: number | undefined; }
+type Sheet = readonly SheetEntry[];
+interface SheetEntry { readonly element: Element; readonly style: SheetStyle; }
+type SheetStyle = Readonly<Record<string, string>>;
 interface Spring { readonly duration: number; readonly bounce: number; readonly omega: number; readonly zeta: number; at(t: number, x0: number, v0: number): number; velocity(t: number, x0: number, v0: number): number; settleTime(x0: number, v0: number, tolerance?: SettleTolerance): number; }
 interface SpringOptions { readonly duration: number; readonly bounce?: number | undefined; }
 class SpringTimingFunction extends TimingFunction

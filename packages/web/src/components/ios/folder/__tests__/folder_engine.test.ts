@@ -85,6 +85,11 @@ function mount(reducedMotion = false) {
     const engine = new FolderEngine({ clock: mc.clock })
     const elements: FolderElements = {
         surface: document.createElement('div'),
+        title: document.createElement('h2'),
+        labels: [
+            document.createElement('span'),
+            document.createElement('span'),
+        ],
         dim: document.createElement('div'),
         caption: document.createElement('span'),
     }
@@ -110,6 +115,8 @@ describe('folder engine', () => {
         const surface = document.createElement('div')
         engine.attach({
             surface,
+            title: document.createElement('h2'),
+            labels: [],
             dim: document.createElement('div'),
             caption: document.createElement('span'),
         })
@@ -141,9 +148,9 @@ describe('folder engine', () => {
             y: open.y,
             scale: 1,
         })
-        expect(
-            Number(elements.surface.style.getPropertyValue('--labels'))
-        ).toBe(1)
+        for (const label of elements.labels)
+            expect(Number(label.style.opacity)).toBe(1)
+        expect(Number(elements.title.style.opacity)).toBe(1)
         expect(Number(elements.dim.style.opacity)).toBe(1)
         expect(Number(elements.caption.style.opacity)).toBe(0)
         expect(read).not.toHaveBeenCalled()
@@ -220,6 +227,8 @@ describe('folder engine', () => {
             y: open.y,
             scale: 1,
         })
+        // '' is fully shown: the fade starts from a written 0
+        expect(elements.surface.style.opacity).not.toBe('')
         expect(Number(elements.surface.style.opacity)).toBe(0)
         const opacities: number[] = []
         for (let t = 0; t < FADE * 1000 + 32; t += 16) {
@@ -234,6 +243,7 @@ describe('folder engine', () => {
         engine.hide()
         mc.frame(16)
         expect(drawn(elements.surface).scale).toBe(1)
+        expect(elements.surface.style.opacity).not.toBe('')
         expect(Number(elements.surface.style.opacity)).toBeLessThan(1)
         mc.frames(Math.ceil((FADE * 1000) / 16) + 2, 16)
         expect(drawn(elements.surface)).toEqual({
@@ -252,6 +262,7 @@ describe('folder engine', () => {
         engine.place(true)
         engine.hide()
         mc.frames(5, 16)
+        expect(elements.surface.style.opacity).not.toBe('')
         const fading = Number(elements.surface.style.opacity)
         expect(fading).toBeGreaterThan(0)
         expect(fading).toBeLessThan(1)

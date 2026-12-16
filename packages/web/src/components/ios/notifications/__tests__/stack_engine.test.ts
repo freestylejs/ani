@@ -55,7 +55,7 @@ const opacity = (el: HTMLElement) => Number(el.style.opacity || 0)
 /** The fade a row hands its materials (they apply it to themselves). */
 const fade = (el: HTMLElement) => {
     expect(el.style.opacity).toBe('')
-    return Number(el.style.getPropertyValue('--fade') || 0)
+    return Number(el.style.getPropertyValue('--ani-stack-fade') || 0)
 }
 
 /** Steps 120 Hz frames for `seconds`, sampling after each. */
@@ -133,7 +133,9 @@ describe('StackEngine layout', () => {
             expect(pose(id)).toMatchObject({ scale: 1, content: 1, glass: 1 })
             expect(elements.get(id)!.card.hasAttribute('inert')).toBe(false)
         })
-        expect(Number(header.style.getPropertyValue('--fade'))).toBe(1)
+        expect(Number(header.style.getPropertyValue('--ani-stack-fade'))).toBe(
+            1
+        )
         expect(header.style.opacity).toBe('')
         expect(header.style.pointerEvents).toBe('auto')
         expect(manual.clock.size).toBe(0)
@@ -296,7 +298,9 @@ describe('StackEngine swipe', () => {
         expect(pose('e').x).toBeGreaterThanOrEqual(0)
         run(2)
         expect(cleared.flat().sort()).toEqual(IDS)
-        expect(Number(header.style.getPropertyValue('--fade'))).toBe(0)
+        expect(Number(header.style.getPropertyValue('--ani-stack-fade'))).toBe(
+            0
+        )
         expect(header.style.opacity).toBe('')
         expect(header.hasAttribute('inert')).toBe(true)
     })

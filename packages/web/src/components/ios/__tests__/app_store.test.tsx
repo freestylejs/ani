@@ -137,7 +137,10 @@ it('a finger sinks the card and lifts it; a tap opens it', async () => {
             pointerEvent('pointerdown', 10, 10, 100, { kind: 'touch', id: 1 })
         )
     )
-    await frames(mc, 40)
+    // a touch waits 0.15 s, as a scroll view does, before the card sinks
+    await frames(mc, 12)
+    expect(card.style.transform).toBe('')
+    await frames(mc, 60)
     expect(card.style.transform).toBe('scale(0.9600)')
     await act(async () =>
         card.dispatchEvent(
@@ -183,15 +186,15 @@ it('reduced motion: the article crossfades in place', async () => {
     const mc = createManualClock({ reducedMotion: true })
     await render(<IosAppStore clock={mc.clock} />)
     await click('[data-store-card="a"]')
-    expect(
-        Number(q('[data-store-detail="a"]').style.getPropertyValue('--fade'))
-    ).toBe(0)
+    const detail = () => q('[data-store-detail="a"]')
+    // '' is the rest; the crossfade starts from a written 0
+    const fade = detail().style.getPropertyValue('--ani-store-fade')
+    expect(fade).not.toBe('')
+    expect(Number(fade)).toBe(0)
     expect(q('[data-store-detail="a"]').style.opacity).toBe('')
     expect(q('[data-store-detail="a"]').style.clipPath).toBe('')
     await frames(mc, 40)
-    expect(q('[data-store-detail="a"]').style.getPropertyValue('--fade')).toBe(
-        ''
-    )
+    expect(detail().style.getPropertyValue('--ani-store-fade')).toBe('')
     await click('[data-store-close]')
     await frames(mc, 40)
     expect(dialog()).toBeNull()

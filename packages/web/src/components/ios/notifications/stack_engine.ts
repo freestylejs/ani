@@ -1,4 +1,4 @@
-import type { Clock } from '@freestylejs/ani-core'
+import type { Clock, Sheet, SheetEntry } from '@freestylejs/ani-core'
 import {
     type Channel,
     type ChannelMotion,
@@ -27,13 +27,18 @@ import {
  * text (`content`). No opacity is ever written on an ancestor of a
  * material, so its `backdrop-filter` keeps blurring the wallpaper (an ancestor
  * with opacity below 1 would become its backdrop root): the header and the
- * actions row fade through `--fade`, which each of their materials and texts
- * applies to itself. A swipe follows the
+ * actions row fade through `--ani-stack-fade`, which each of their materials
+ * and texts applies to itself. A swipe follows the
  * finger 1:1 from where the drag began, and its release lands on what the
  * projected rest decides, from the release velocity: the actions, closed, or
  * cleared (the card flies off with that velocity and the cards below close
  * up). A collapsed stack swipes as one. The engine is the only writer of what
- * it moves and writes in the clock's commit phase.
+ * it moves, as one sheet: a command (a layout, a release, a clear) plays it
+ * on the browser's animation engine, the cards' places, swipes and opacities
+ * where the browser can composite them, and their clips and the actions'
+ * custom-property fades on the main thread's animation engine; a
+ * finger on a card takes the motion back where it is drawn and draws it
+ * frame by frame.
  */
 
 export interface CardElements {
@@ -95,15 +100,8 @@ class Card {
     /** Where the current drag began. */
     grabbed: number | null = null
     clearing = false
-    private written = {
-        card: '',
-        glass: '',
-        tint: '',
-        content: '',
-        actions: '',
-        actionsOpacity: '',
-        clip: 'none',
-    }
+    /** Flown off and reported: its actions stay hidden until it is gone. */
+    cleared = false
 
     constructor(
         readonly id: string,
@@ -143,56 +141,75 @@ class Card {
         }
     }
 
-    /** `front`: the card drawn in front of this one, if any. */
-    draw(time: number, front: CardBox | null) {
+    /**
+     * The card's declarations at `time`. `front`: the card drawn in front of
+     * this one, if any, and whether both have settled (a covered card at rest
+     * keeps its clip; an uncovered one at rest wears none).
+     */
+    entries(
+        time: number,
+        front: CardBox | null,
+        settled: boolean,
+        out: SheetEntry[]
+    ) {
         const x = this.x.valueAt(time)
         const y = this.y.valueAt(time)
         const s = this.scale.valueAt(time)
-        const transform = `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0) scale(${s.toFixed(4)})`
         const e = this.elements
-        if (transform !== this.written.card)
-            e.card.style.transform = this.written.card = transform
         // Material, tint and text stop at the front card's edge (see
         // uncoveredClip): nothing of a card shows through the one before it.
-        const clip = (front && uncoveredClip(this.box(time), front)) ?? 'none'
-        if (clip !== this.written.clip) {
-            this.written.clip = clip
-            const css = clip === 'none' ? '' : `path('${clip}')`
-            e.glass.style.clipPath = css
-            e.tint.style.clipPath = css
-            e.content.style.clipPath = css
-        }
-        this.opacity(e.glass, 'glass', this.glass.valueAt(time))
-        this.opacity(e.tint, 'tint', this.dim.valueAt(time))
-        this.opacity(e.content, 'content', this.content.valueAt(time))
+        const clip = front ? uncoveredClip(this.box(time), front) : null
+        const css =
+            !clip || (settled && !clip.covered) ? '' : `path('${clip.path}')`
+        const glass = this.glass.valueAt(time)
         // The actions sit behind the card's row and grow in as it slides away.
         const reveal = clamp(-x / STACK.actions, 0, 1)
-        const actions = `translate3d(0,${y.toFixed(2)}px,0) scale(${s.toFixed(4)})`
-        if (actions !== this.written.actions)
-            e.actions.style.transform = this.written.actions = actions
-        // Each action button is a material: it takes the fade as its own
-        // opacity (`--fade`), never from the row it sits in.
-        const shown = this.clearing
-            ? '0'
-            : (reveal * this.glass.valueAt(time)).toFixed(3)
-        if (shown !== this.written.actionsOpacity) {
-            this.written.actionsOpacity = shown
-            e.actions.style.setProperty('--fade', shown)
-            e.actions.style.setProperty('--reveal', reveal.toFixed(3))
-        }
+        out.push(
+            {
+                element: e.card,
+                style: {
+                    transform: `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0) scale(${s.toFixed(4)})`,
+                },
+            },
+            {
+                element: e.glass,
+                style: { clipPath: css, opacity: unit(glass) },
+            },
+            {
+                element: e.tint,
+                style: { clipPath: css, opacity: unit(this.dim.valueAt(time)) },
+            },
+            {
+                element: e.content,
+                style: {
+                    clipPath: css,
+                    opacity: unit(this.content.valueAt(time)),
+                },
+            },
+            {
+                element: e.actions,
+                style: {
+                    transform: `translate3d(0,${y.toFixed(2)}px,0) scale(${s.toFixed(4)})`,
+                    // Each action button is a material: it takes the fade as
+                    // its own opacity, never from the row it sits in.
+                    '--ani-stack-fade':
+                        this.clearing || this.cleared
+                            ? '0'
+                            : unit(reveal * glass),
+                    '--ani-stack-reveal': reveal.toFixed(3),
+                },
+            }
+        )
     }
 
-    private opacity(
-        element: HTMLElement,
-        key: 'glass' | 'tint' | 'content',
-        value: number
-    ) {
-        const v = clamp(value, 0, 1).toFixed(3)
-        if (v === this.written[key]) return
-        this.written[key] = v
-        element.style.opacity = v
+    settledAt(time: number): boolean {
+        for (const channel of this.channels)
+            if (!channel.settledAt(time)) return false
+        return true
     }
 }
+
+const unit = (v: number) => clamp(v, 0, 1).toFixed(3)
 
 export class StackEngine extends FrameEngine {
     private readonly cards = new Map<string, Card>()
@@ -203,7 +220,6 @@ export class StackEngine extends FrameEngine {
     /** The cards a drag moves together: one card, or the whole collapsed stack. */
     private dragging: string[] = []
     private open: string[] = []
-    private writtenHeader = ''
     /** The content box's height as last written. */
     private height = 0
 
@@ -215,13 +231,27 @@ export class StackEngine extends FrameEngine {
         this.surface = surface
         if (!surface) return
         this.writeHeaderAccess()
-        this.draw(this.now)
+        // a run in flight is baked again onto the elements now attached
+        if (this.nativePlaying) this.play()
+        else this.draw(this.now)
     }
 
     register(id: string, elements: CardElements) {
         const found = this.cards.get(id)
         if (found) {
+            const was = found.elements
+            if (
+                was.card === elements.card &&
+                was.glass === elements.glass &&
+                was.tint === elements.tint &&
+                was.content === elements.content &&
+                was.actions === elements.actions
+            )
+                return
             found.elements = elements
+            // a run in flight is baked again; at rest the new elements are drawn
+            if (this.nativePlaying) this.play()
+            else this.draw(this.now)
             return
         }
         this.cards.set(
@@ -366,7 +396,7 @@ export class StackEngine extends FrameEngine {
             this.header.retarget(shown, time, go(FADE, shown ? 0.05 : 0))
         this.writeHeaderAccess()
         this.draw(time)
-        this.wake()
+        this.play()
         this.options.onReachable?.()
     }
 
@@ -374,16 +404,20 @@ export class StackEngine extends FrameEngine {
 
     /** The finger took a card: the cards it moves stop where they are drawn. */
     grab(id: string) {
+        // the finger takes the motion off the compositor where it is drawn
+        this.holdNative()
         const time = this.now
         const ids = this.swipeSet(id)
-        for (const other of this.open)
-            if (!ids.includes(other)) this.close(other)
         this.dragging = ids
         for (const card of this.cardsOf(ids)) {
             const x = card.x.valueAt(time)
             card.x.jump(x)
             card.grabbed = x
+            card.cleared = false
         }
+        // the others close inline while the finger holds the stack
+        for (const other of this.open)
+            if (!ids.includes(other)) this.close(other)
         this.wake()
     }
 
@@ -460,9 +494,14 @@ export class StackEngine extends FrameEngine {
         for (const card of this.cards.values())
             if (card.clearing && card.x.settledAt(time)) {
                 card.clearing = false
+                card.cleared = true
                 done.push(card.id)
             }
-        if (done.length) this.options.onCleared(done)
+        if (done.length) {
+            this.options.onCleared(done)
+            // the rest plays on from here, natively where it can
+            this.play()
+        }
     }
 
     protected moving(time: number): boolean {
@@ -474,24 +513,58 @@ export class StackEngine extends FrameEngine {
     }
 
     protected draw(time: number) {
-        if (!this.surface) return
+        this.drawSheet(time)
+    }
+
+    protected override sheet(time: number): Sheet {
+        const surface = this.surface
+        if (!surface) return []
+        const sheet: SheetEntry[] = []
         let front: CardBox | null = null
+        let frontSettled = true
         for (const id of this.order) {
             const card = this.cards.get(id)
             if (!card) continue
-            card.draw(time, front)
+            const settled = card.settledAt(time)
+            card.entries(time, front, settled && frontSettled, sheet)
             front = card.box(time)
+            frontSettled = settled
         }
         const h = clamp(this.header.valueAt(time), 0, 1)
-        const header = `${h.toFixed(3)}|${((1 - h) * -8).toFixed(2)}`
-        if (header !== this.writtenHeader) {
-            this.writtenHeader = header
-            const style = this.surface.header.style
-            // The title and each (material) button take the fade as their own
-            // opacity: the header row itself is never translucent.
-            style.setProperty('--fade', h.toFixed(3))
-            style.transform = `translate3d(0,${((1 - h) * -8).toFixed(2)}px,0)`
+        sheet.push({
+            element: surface.header,
+            style: {
+                // The title and each (material) button take the fade as their
+                // own opacity: the header row itself is never translucent.
+                '--ani-stack-fade': h.toFixed(3),
+                transform: `translate3d(0,${((1 - h) * -8).toFixed(2)}px,0)`,
+            },
+        })
+        return sheet
+    }
+
+    /**
+     * Plays every motion natively where the clock allows (C-5.8), up to the
+     * first card that lands cleared: `step` reports it in the frame it lands
+     * (it leaves the DOM then) and plays the rest on. A finger on a card
+     * keeps the motion inline: a run would draw over the finger's writes.
+     */
+    private play() {
+        if (this.dragging.length) {
+            this.holdNative()
+            this.wake()
+            return
         }
+        const now = this.now
+        let until = Math.max(now, this.header.settlesAt)
+        let cleared = Number.POSITIVE_INFINITY
+        for (const card of this.cards.values()) {
+            for (const channel of card.channels)
+                until = Math.max(until, channel.settlesAt)
+            if (card.clearing && card.x.settlesAt > now)
+                cleared = Math.min(cleared, card.x.settlesAt)
+        }
+        this.playNative(Math.min(until, cleared))
     }
 
     /**
@@ -542,7 +615,8 @@ export class StackEngine extends FrameEngine {
         const lead = ids[0]
         this.open = this.open.filter((other) => !ids.includes(other))
         if (open && lead) this.open.push(lead)
-        this.wake()
+        this.draw(time)
+        this.play()
     }
 
     /** `velocity`: the finger's (a release, as given), or `KEEP` each card's own (a command). */

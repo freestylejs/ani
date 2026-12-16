@@ -142,28 +142,44 @@ describe('uncoveredClip', () => {
     const numbers = (path: string) =>
         [...path.matchAll(/-?\d+(\.\d+)?/g)].map((m) => Number(m[0]))
 
-    it('is null when the front card covers nothing of the rear card', () => {
-        expect(uncoveredClip(box({ y: 100 }), box({}))).toBeNull()
-        expect(uncoveredClip(box({}), box({ y: 100 }))).toBeNull()
+    /** The path's commands: one shape for every answer, so it interpolates. */
+    const SHAPE = 'MAHAVHZ'
+    const shapeOf = (path: string) => path.replace(/[^A-Z]/g, '')
+
+    it('is the whole card when the front card covers nothing of the rear card', () => {
+        const whole = uncoveredClip(box({ y: 100 }), box({}))
+        expect(whole.covered).toBe(false)
+        expect(whole.path).toBe(
+            `M0 0A0 0 0 0 0 0 0H${W}A0 0 0 0 0 ${W} 0V84H0Z`
+        )
+        expect(uncoveredClip(box({}), box({ y: 100 })).covered).toBe(false)
     })
 
-    it('is null when the front card does not span the rear card side to side', () => {
+    it('is the whole card when the front card does not span the rear card side to side', () => {
         // Swiped aside, or still growing in narrower than the card behind.
-        expect(uncoveredClip(box({ y: 20 }), box({ x: -60 }))).toBeNull()
+        expect(uncoveredClip(box({ y: 20 }), box({ x: -60 })).covered).toBe(
+            false
+        )
         expect(
-            uncoveredClip(box({ y: 20 }), box({ scale: 0.9, y: -10 }))
-        ).toBeNull()
+            uncoveredClip(box({ y: 20 }), box({ scale: 0.9, y: -10 })).covered
+        ).toBe(false)
     })
 
     it('hides all of a rear card the front card covers completely', () => {
-        expect(uncoveredClip(box({ y: 4, height: 60 }), box({}))).toBe('M0 0Z')
+        const all = uncoveredClip(box({ y: 4, height: 60 }), box({}))
+        expect(all.covered).toBe(true)
+        // nothing but the bottom line: no area
+        expect(all.path).toBe(
+            `M0 60A0 0 0 0 0 0 60H${W}A0 0 0 0 0 ${W} 60V60H0Z`
+        )
     })
 
     it('keeps exactly the band below the front card, in the rear card’s unscaled coordinates', () => {
         const front = box({})
         const pose = stackLayout([84, 84], false).poses[1]!
         const rear = box({ y: pose.y, scale: pose.scale })
-        const path = uncoveredClip(rear, front)!
+        const { path, covered } = uncoveredClip(rear, front)
+        expect(covered).toBe(true)
         expect(path.startsWith('M0 ')).toBe(true)
         expect(path.endsWith(`V84H0Z`)).toBe(true)
         // The straight part of the front card's bottom edge, in rear-local units.
@@ -174,17 +190,28 @@ describe('uncoveredClip', () => {
             expect(n).toBeGreaterThanOrEqual(0)
             expect(n).toBeLessThanOrEqual(W)
         }
-        // The rear card is narrower (0.94) than the front's corner zone reaches:
-        // both sides meet the front card's corner arcs.
-        expect(path.match(/A/g)).toHaveLength(2)
+        expect(shapeOf(path)).toBe(SHAPE)
     })
 
     it('draws straight across when the rear card is narrower than the front card’s straight edge', () => {
         const front = box({})
         const rear = box({ y: 40, scale: 0.8 })
-        const path = uncoveredClip(rear, front)!
-        expect(path).not.toContain('A')
+        const { path } = uncoveredClip(rear, front)
         const bottom = (84 - 40) / 0.8
-        expect(path).toBe(`M0 ${bottom}H${W}V84H0Z`)
+        expect(path.startsWith(`M0 ${bottom}A`)).toBe(true)
+        expect(path).toContain(`H${W}A`)
+        expect(shapeOf(path)).toBe(SHAPE)
+    })
+
+    it('has one shape whatever it answers, so two frames interpolate', () => {
+        const front = box({})
+        for (const rear of [
+            box({ y: 100 }),
+            box({ y: 4, height: 60 }),
+            box({ y: 40, scale: 0.8 }),
+            box({ y: 10, scale: 0.94 }),
+            box({ y: 20 }),
+        ])
+            expect(shapeOf(uncoveredClip(rear, front).path)).toBe(SHAPE)
     })
 })
