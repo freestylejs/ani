@@ -44,14 +44,14 @@
     },
     "everything": {
         "measured": {
-            "gzip": 93828,
-            "brotli": 81367
+            "gzip": 97392,
+            "brotli": 84479
         },
         "budget": {
-            "gzip": 96643,
-            "brotli": 83809
+            "gzip": 100314,
+            "brotli": 87014
         },
-        "approvedBy": ".changeset/perf-native-grade-size.md"
+        "approvedBy": ".changeset/core-frame-engine-native-size.md"
     },
     "gesture-pan": {
         "measured": {
