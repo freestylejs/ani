@@ -190,7 +190,10 @@ export abstract class FrameEngine implements Animatable {
      * document timeline's or the platform has no Web Animations, it wakes
      * the engine instead and the same sheet is drawn frame by frame; returns
      * whether it plays natively. A playing run is replaced from the state it
-     * shows now; a throw (a sheet a run cannot play) leaves it playing.
+     * shows now. A sheet a run cannot play (one that changes its elements or
+     * its declarations, or leaves a declaration absent between two values)
+     * throws: the playing run is held where it is drawn and the engine draws
+     * on frame by frame, so nothing freezes.
      */
     protected playNative(until: number): boolean {
         if (this.#disposed || !this.sheet) return false
@@ -199,16 +202,33 @@ export abstract class FrameEngine implements Animatable {
             this.wake()
             return false
         }
-        const from = this.now
+        return this.#play(until, this.now)
+    }
+
+    #play(until: number, from: number, continues?: number): boolean {
         this.#writer ??= new SheetWriter()
         if (!(until > from)) {
             this.holdNative()
-            this.#writer.write(this.sheet(from))
+            this.#writer.write(this.sheet!(from))
+            // one ordinary frame lets `step` see the motion settled
+            this.wake()
             return true
         }
-        const sheet = this.sheet.bind(this)
-        const run = new NativeRun(sheet, from, until, this.#writer)
-        run.activate()
+        let run: NativeRun
+        try {
+            run = new NativeRun(
+                this.sheet!.bind(this),
+                from,
+                until,
+                this.#writer,
+                continues
+            )
+            run.activate()
+        } catch (error) {
+            this.holdNative()
+            this.wake()
+            throw error
+        }
         // the new run covers every animated declaration before the old one goes
         this.#native?.cancel()
         this.#native = run
@@ -241,12 +261,24 @@ export abstract class FrameEngine implements Animatable {
         this.#native = null
         this.#time = run.until
         this.#frameAt = this.#clock.now()
+        const endsAt = run.endsAt ?? undefined
         this.#writer?.write(this.sheet!(run.until))
         run.cancel()
-        // a motion longer than one run plays on in the next (C-5.8)
-        if (this.#nativeUntil > run.until) this.playNative(this.#nativeUntil)
+        if (this.#nativeUntil > run.until && this.#clock.onDocumentTimeline) {
+            // a motion longer than one run plays on in the next, on the same
+            // time base: its τ = 0 is the instant this one ended (C-5.8)
+            try {
+                this.#play(this.#nativeUntil, run.until, endsAt)
+            } catch (error) {
+                // drawn on frame by frame by #play; the throw has no caller here
+                setTimeout(() => {
+                    throw error
+                })
+            }
+            return
+        }
         // otherwise one ordinary frame lets `step` see the motion settled
-        else this.wake()
+        this.wake()
     }
 
     /** Stops for good: nothing scheduled runs and nothing is drawn after it (C-5.6). */

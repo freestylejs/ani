@@ -664,10 +664,16 @@ async function dragTrials(spec: DragSpec): Promise<string> {
         after.observe(root, { subtree: true, attributes: true })
         const held = origin()
         await window.aniPointerInput('up')
+        // a native run (C-5.8) answers the release with Web Animations, not
+        // a DOM write: its start is the release's first write
+        const animated = () =>
+            root.getAnimations({ subtree: true }).length > 0
+        if (firstRelease === null && animated()) firstRelease = performance.now()
         let firstMoving: number | null = null
         const released: number[] = []
         for (let frame = 0; frame < 14; frame++) {
             const at = await nextFrame()
+            if (firstRelease === null && animated()) firstRelease = at
             released.push(at)
             const now = origin()
             if (
@@ -716,7 +722,7 @@ async function dragTrials(spec: DragSpec): Promise<string> {
         },
         [
             'input=scripted real mouse (Playwright), timestamped by the page',
-            'first_moving_frame=first rAF frame whose box differs from the held box (upper bound, at most one frame late); release_to_first_dom_write is the first write of any kind',
+            'first_moving_frame=first rAF frame whose box differs from the held box (upper bound, at most one frame late); release_to_first_dom_write is the first write of any kind, or the start of a native run’s animations',
             ...spec.notes,
         ]
     )

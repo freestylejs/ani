@@ -16,6 +16,13 @@ const FIRST_FRAME_MS = 1000 / 60
 /** Bisection steps that place a discrete switch: below 1 µs over 10 s. */
 const SWITCH_STEPS = 24
 
+/**
+ * Switches of one declaration placed by bisection; past them a switch is
+ * placed halfway between its samples (8.3 ms at most from its time), so a
+ * declaration that switches at every sample costs no more than its samples.
+ */
+const BISECTED_SWITCHES = 8
+
 /** Times closer than this to the horizon are the horizon (float noise of `k · step`). */
 const GRID_EPSILON = 1e-9
 
@@ -46,11 +53,19 @@ const DISCRETE = new Set([
     'cursor',
 ])
 
+/** A hex colour in CSS text: one shape whatever its digits. */
+const HEX = /#[0-9a-f]{3,8}\b/gi
+
 /** A number in CSS text (C-5.8 compares the shape of values around them). */
 const NUMBER = /[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi
 
+/**
+ * What two values must share to interpolate (C-5.8): their text with every
+ * number and colour taken out. `translateX(4px)` and `translateX(9px)` share
+ * it; `none` and `translateX(4px)` do not.
+ */
 function shapeOf(value: string): string {
-    return value.replace(NUMBER, '#')
+    return value.replace(HEX, 'C').replace(NUMBER, '#')
 }
 
 function msOf(time: CSSNumberish | null | undefined): number | null {
@@ -94,25 +109,36 @@ export class NativeRun {
     readonly #clock: Animation
     /** `performance.now()` at the command: the first frame's origin (C-11.7). */
     readonly #origin: number
+    /** The most the first frame advances, in ms: one frame, or all of it for a chained run. */
+    readonly #firstFrame: number
+    readonly #constants: { element: Element; style: Record<string, string> }[] =
+        []
+    readonly #writer: SheetWriter
     #phase = PREPARED
     #frame: number | null = null
     #host: NativeRunHost | null = null
 
     /**
-     * Samples the sheet and builds every animation, playing nothing; the
-     * declarations it keeps constant are written inline through `writer`.
-     * Throws (and writes nothing) on a sheet a run cannot play.
+     * Samples the sheet and builds every animation, playing nothing and
+     * writing nothing: `activate` writes the declarations it keeps constant
+     * through `writer`. Throws on a sheet a run cannot play. A run that
+     * continues another passes the wall instant (ms) its τ = 0 belongs to,
+     * the instant the other one ended: it shows the time since then in its
+     * first frame, so consecutive runs keep one time base.
      */
     constructor(
         sheetAt: (time: number) => Sheet,
         from: number,
         until: number,
-        writer: SheetWriter
+        writer: SheetWriter,
+        continues?: number
     ) {
         this.from = from
         this.#horizon = Math.min(until - from, NATIVE_HORIZON)
         this.until = from + this.#horizon
-        this.#origin = performance.now()
+        this.#writer = writer
+        this.#origin = continues ?? performance.now()
+        this.#firstFrame = continues === undefined ? FIRST_FRAME_MS : Infinity
         const horizon = this.#horizon
         const times: number[] = []
         for (let k = 0; ; k++) {
@@ -123,6 +149,7 @@ export class NativeRun {
         times.push(horizon)
         const samples = times.map((t) => sheetAt(from + t))
         const first = samples[0]!
+        const declared = first.map((entry) => Object.keys(entry.style).sort())
         for (const sample of samples) {
             if (
                 sample.length !== first.length ||
@@ -132,9 +159,20 @@ export class NativeRun {
                     'a sheet must list the same elements, in the same order, at every time of a native run'
                 )
             }
+            sample.forEach((entry, i) => {
+                const names = Object.keys(entry.style)
+                const expected = declared[i]!
+                if (
+                    names.length !== expected.length ||
+                    names.some((name) => !expected.includes(name))
+                ) {
+                    throw invalid(
+                        'a sheet must list the same declarations of an element at every time of a native run (an absent value is written as an empty string)'
+                    )
+                }
+            })
         }
-        const constants: { element: Element; style: Record<string, string> }[] =
-            []
+        const constants = this.#constants
         const plans: {
             element: Element
             keyframes: Keyframe[]
@@ -148,6 +186,16 @@ export class NativeRun {
             const composited: string[] = []
             const main: string[] = []
             const discrete: string[] = []
+            /** Switches of shape, per declaration that interpolates between them. */
+            const switches: Keyframe[][] = []
+            const valueAt = (name: string) => (t: number) => {
+                const entry = sheetAt(from + t)[index]
+                if (entry?.element !== element)
+                    throw invalid(
+                        'a sheet must list the same elements, in the same order, at every time of a native run'
+                    )
+                return declarationOf(entry.style, name)
+            }
             for (const name of names) {
                 const values = filled(
                     name,
@@ -159,27 +207,37 @@ export class NativeRun {
                     continue
                 }
                 animated.set(name, values)
-                const shape = shapeOf(v0)
-                if (
-                    DISCRETE.has(name) ||
-                    values.some((v) => shapeOf(v) !== shape)
-                ) {
+                if (DISCRETE.has(name)) {
                     discrete.push(name)
-                } else if (COMPOSITED.has(name)) composited.push(name)
-                else main.push(name)
+                    continue
+                }
+                ;(COMPOSITED.has(name) ? composited : main).push(name)
+                const shape = shapeOf(v0)
+                if (values.some((v) => shapeOf(v) !== shape)) {
+                    switches.push(
+                        shapeSwitches(
+                            name,
+                            times,
+                            values,
+                            horizon,
+                            valueAt(name)
+                        )
+                    )
+                }
             }
             constants.push({ element, style: constant })
             for (const group of [composited, main]) {
                 if (group.length === 0) continue
-                plans.push({
-                    element,
-                    keyframes: times.map((t, k) => {
-                        const frame: Keyframe = { offset: offsetOf(t, horizon) }
-                        for (const name of group)
-                            frame[name] = animated.get(name)![k]!
-                        return frame
-                    }),
+                const sampled = times.map((t, k) => {
+                    const frame: Keyframe = { offset: offsetOf(t, horizon) }
+                    for (const name of group)
+                        frame[name] = animated.get(name)![k]!
+                    return frame
                 })
+                const extra = switches
+                    .filter((frames) => group.some((n) => n in frames[0]!))
+                    .flat()
+                plans.push({ element, keyframes: merged(sampled, extra) })
             }
             for (const name of discrete) {
                 plans.push({
@@ -189,7 +247,7 @@ export class NativeRun {
                         times,
                         animated.get(name)!,
                         horizon,
-                        (t) => declarationOf(sheetAt(from + t)[index]!.style, name)
+                        valueAt(name)
                     ),
                 })
             }
@@ -211,8 +269,6 @@ export class NativeRun {
             new KeyframeEffect(null, null, { duration }),
             document.timeline
         )
-        for (const { element, style } of constants)
-            writer.writeStyle(element, style)
     }
 
     /** Engine seconds the run is scheduled to show at wall instant `at` (ms, `performance.now()`). */
@@ -220,7 +276,11 @@ export class NativeRun {
         return this.from + this.#tau(at)
     }
 
-    /** Pauses every animation at τ = 0, so the command's frame shows the run's start (C-11.4). */
+    /**
+     * Pauses every animation at τ = 0, so the command's frame shows the
+     * run's start (C-11.4), then writes the declarations the run keeps
+     * constant: nothing is written for a run that could not activate.
+     */
     activate(): void {
         const activated: Animation[] = []
         try {
@@ -232,6 +292,14 @@ export class NativeRun {
             for (const animation of activated) animation.cancel()
             throw error
         }
+        for (const { element, style } of this.#constants)
+            this.#writer.writeStyle(element, style)
+    }
+
+    /** The wall instant (ms) the run ends at, once it plays; `null` before. */
+    get endsAt(): number | null {
+        const start = msOf(this.#clock.startTime)
+        return start === null ? null : start + this.#horizon * 1000
     }
 
     /** Starts the run at its first frame (C-11.7) and arms its landing. */
@@ -281,7 +349,7 @@ export class NativeRun {
         const duration = this.#horizon * 1000
         const hold = Math.min(
             Math.max(0, timestamp - this.#origin),
-            FIRST_FRAME_MS
+            this.#firstFrame
         )
         if (hold >= duration) {
             for (const animation of this.#all())
@@ -352,22 +420,89 @@ function steps(
 ): Keyframe[] {
     const valueAt = (k: number) => values[k]!
     const frames: Keyframe[] = [{ offset: 0, [name]: valueAt(0) }]
+    let bisected = 0
     for (let k = 0; k + 1 < times.length; k++) {
         const before = valueAt(k)
         const after = valueAt(k + 1)
         if (before === after) continue
         let lo = times[k]!
         let hi = times[k + 1]!
-        for (let i = 0; i < SWITCH_STEPS; i++) {
-            const mid = (lo + hi) / 2
-            if (at(mid) === before) lo = mid
-            else hi = mid
-        }
+        if (bisected++ < BISECTED_SWITCHES) {
+            for (let i = 0; i < SWITCH_STEPS; i++) {
+                const mid = (lo + hi) / 2
+                if (at(mid) === before) lo = mid
+                else hi = mid
+            }
+        } else hi = (lo + hi) / 2
         const offset = offsetOf(hi, horizon)
         frames.push({ offset, [name]: before }, { offset, [name]: after })
     }
     frames.push({ offset: 1, [name]: valueAt(times.length - 1) })
     return frames
+}
+
+/**
+ * Where an interpolating declaration changes shape (`none` and a transform
+ * list, a clip with and without a corner): a pair of keyframes at the switch,
+ * the last value of the old shape and the first of the new, so each side
+ * interpolates within its shape and the switch is exact (C-5.8).
+ */
+function shapeSwitches(
+    name: string,
+    times: readonly number[],
+    values: readonly string[],
+    horizon: number,
+    at: (t: number) => string
+): Keyframe[] {
+    const frames: Keyframe[] = []
+    let bisected = 0
+    for (let k = 0; k + 1 < times.length; k++) {
+        const shape = shapeOf(values[k]!)
+        if (shapeOf(values[k + 1]!) === shape) continue
+        let lo = times[k]!
+        let hi = times[k + 1]!
+        let before = values[k]!
+        let after = values[k + 1]!
+        if (bisected++ < BISECTED_SWITCHES) {
+            for (let i = 0; i < SWITCH_STEPS; i++) {
+                const mid = (lo + hi) / 2
+                const value = at(mid)
+                if (shapeOf(value) === shape) {
+                    lo = mid
+                    before = value
+                } else {
+                    hi = mid
+                    after = value
+                }
+            }
+        } else hi = (lo + hi) / 2
+        const offset = offsetOf(hi, horizon)
+        frames.push({ offset, [name]: before }, { offset, [name]: after })
+    }
+    return frames
+}
+
+/**
+ * Sample keyframes with switch pairs placed among them by offset; a pair
+ * goes before a sample at its offset, so the sample shows the new shape.
+ */
+function merged(sampled: Keyframe[], extra: Keyframe[]): Keyframe[] {
+    if (extra.length === 0) return sampled
+    const pairs = [...extra].sort(
+        (a, b) => (a.offset as number) - (b.offset as number)
+    )
+    const out: Keyframe[] = []
+    let p = 0
+    for (const frame of sampled) {
+        while (
+            p < pairs.length &&
+            (pairs[p]!.offset as number) <= (frame.offset as number)
+        )
+            out.push(pairs[p++]!)
+        out.push(frame)
+    }
+    while (p < pairs.length) out.push(pairs[p++]!)
+    return out
 }
 
 function invalid(message: string): TypeError {

@@ -29,8 +29,12 @@ class Card extends FrameEngine {
     readonly x = channel(0)
     readonly card = fakeElement()
     readonly label = fakeElement()
-    /** A sheet that does not keep its elements (a fault a run refuses). */
-    unstable = false
+    /**
+     * A fault a run refuses: a sheet that drops an element, or a declaration,
+     * past x = 50. `none` draws the card untransformed below x = 30 (a change
+     * of shape a run places exactly).
+     */
+    fault: 'elements' | 'declarations' | 'none' | null = null
     constructor(clock: Clock) {
         super(clock)
     }
@@ -62,22 +66,22 @@ class Card extends FrameEngine {
     }
     protected override sheet(time: number): Sheet {
         const x = this.x.valueAt(time)
+        const card: Record<string, string> = {
+            transform:
+                this.fault === 'none' && x < 30 ? 'none' : `translateX(${x}px)`,
+            borderRadius: `${12 + x / 10}px`,
+            visibility: x > 50 ? 'visible' : 'hidden',
+            color: 'red',
+        }
+        if (this.fault === 'declarations' && x > 50) delete card.borderRadius
         const entries = [
-            {
-                element: this.card.element,
-                style: {
-                    transform: `translateX(${x}px)`,
-                    borderRadius: `${12 + x / 10}px`,
-                    visibility: x > 50 ? 'visible' : 'hidden',
-                    color: 'red',
-                },
-            },
+            { element: this.card.element, style: card },
             {
                 element: this.label.element,
                 style: { opacity: (x / 100).toFixed(3) },
             },
         ]
-        return this.unstable && x > 50 ? entries.slice(0, 1) : entries
+        return this.fault === 'elements' && x > 50 ? entries.slice(0, 1) : entries
     }
 }
 
@@ -234,20 +238,65 @@ describe('a native run (C-5.8)', () => {
         card.dispose()
     })
 
-    it('refuses a sheet whose elements change, and the playing run plays on', () => {
+    for (const fault of ['elements', 'declarations'] as const) {
+        it(`refuses a sheet whose ${fault} change, holds the playing run and draws on frame by frame`, () => {
+            const clock = documentClock()
+            const card = new Card(clock)
+            card.moveTo(40)
+            const playing = env.live()
+            card.fault = fault
+            let caught: unknown
+            try {
+                card.moveTo(100)
+            } catch (error) {
+                caught = error
+            }
+            expect(isAniError(caught) && caught.code).toBe(
+                'ANI_INVALID_CONFIG'
+            )
+            // the playing run is held where it is drawn
+            for (const a of playing) expect(a.playState).toBe('idle')
+            expect(card.playing).toBe(false)
+            // the motion goes on inline: nothing freezes
+            expect(clock.size).toBe(1)
+            card.dispose()
+            clock.dispose()
+        })
+    }
+
+    it('interpolates each side of a change of shape and switches exactly between them', () => {
         const card = new Card(documentClock())
-        card.moveTo(40)
-        const playing = env.live()
-        card.unstable = true
-        let caught: unknown
-        try {
-            card.moveTo(100)
-        } catch (error) {
-            caught = error
-        }
-        expect(isAniError(caught) && caught.code).toBe('ANI_INVALID_CONFIG')
-        for (const a of playing) expect(a.playState).not.toBe('idle')
+        card.fault = 'none'
+        card.moveTo(100)
+        const transform = env
+            .elements()
+            .find((a) => 'transform' in a.keyframes[0]!)!
+        const frames = transform.keyframes
+        const pairs = frames.filter(
+            (f, i) => i > 0 && f.offset === frames[i - 1]!.offset
+        )
+        expect(pairs).toHaveLength(1)
+        const at = pairs[0]!.offset! * card.x.settlesAt
+        expect(card.x.valueAt(at)).toBeCloseTo(30, 3)
+        const switchAt = frames.indexOf(pairs[0]!)
+        expect(frames[switchAt - 1]!.transform).toBe('none')
+        expect(xOf(frames[switchAt]!.transform)).toBeCloseTo(30, 2)
+        // past the switch the transform interpolates sample to sample
+        expect(
+            frames.slice(switchAt).every((f) => f.transform !== 'none')
+        ).toBe(true)
         card.dispose()
+    })
+
+    it('a command with nothing to move draws at once and wakes for one frame', () => {
+        const clock = documentClock()
+        const card = new Card(clock)
+        expect(card.moveTo(0)).toBe(true)
+        expect(env.animations).toHaveLength(0)
+        expect(xOf(card.card.style.transform)).toBe(0)
+        expect(clock.size).toBe(1)
+        card.dispose()
+        clock.dispose()
     })
 
     it('dispose leaves the elements where the run drew them', () => {
@@ -284,6 +333,10 @@ describe('off the document timeline, the same sheet is drawn frame by frame (C-5
         expect(clock.onDocumentTimeline).toBe(true)
         clock.timeScale = 0.5
         expect(clock.onDocumentTimeline).toBe(false)
+        const card = new Card(clock)
+        expect(card.moveTo(100)).toBe(false)
+        expect(env.animations).toHaveLength(0)
+        card.dispose()
         clock.timeScale = 1
         clock.pause()
         expect(clock.onDocumentTimeline).toBe(false)

@@ -711,16 +711,6 @@ function shadeOf(top: number, medium: number, large: number): number {
 }
 
 /**
- * Apple Maps: a detented search sheet over the map and a place card above it
- * that can be flicked away. Detents are real CSS tops; the drive holds the
- * sheet under the finger and the release velocity enters the layout spring.
- * The map shade is a core follower with the very same spring, so the RAF
- * path moves in lockstep without reading the DOM. Opt-in native search-sheet
- * motion uses the document timeline instead; the place card and shade stay RAF.
- * The shade receives the same spring and finger velocity on release, but its
- * time base and programmatic retargets are independent of the native sheet.
- */
-/**
  * The map shade's opacity from a sheet top: the same spring as the sheet, so
  * it moves with the highest sheet.
  */
@@ -737,15 +727,20 @@ function shadeResolver(geometry: () => { medium: number; large: number }) {
 }
 
 /**
- * The shade and the search sheet are drawn by Web Animations on the document
+ * Apple Maps: a detented search sheet over the map and a place card above it
+ * that can be flicked away; the release velocity enters the sheet's spring.
+ * The search sheet and the map shade are Web Animations on the document
  * timeline whenever the clock is on it (C-5.8): one composited animation
- * each, on the same spring, started by the same release. Any other clock
- * (manual, scaled, paused) draws both in its own frames: the shade is a core
- * follower and the search sheet a layout participant. The place card is a
- * layout participant on either: the layout drive holds it under the finger.
+ * each, on the same spring, started by the same release, so the shade
+ * darkens in step with the sheet. Any other clock (manual, scaled, paused),
+ * and reduced motion, which the clock decides, draw both in the clock's
+ * frames: the search sheet as a layout participant the drive holds under the
+ * finger, the shade as a core follower on the very same spring. The place
+ * card is a layout participant on either.
  */
 export function IosMapsSheet(props: IosMapsSheetProps) {
-    const native = (props.clock ?? defaultClock).onDocumentTimeline
+    const clock = props.clock ?? defaultClock
+    const native = clock.onDocumentTimeline && !clock.reducedMotion
     return native ? <NativeMaps {...props} /> : <InlineMaps {...props} />
 }
 

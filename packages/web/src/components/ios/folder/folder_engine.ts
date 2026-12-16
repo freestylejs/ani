@@ -241,7 +241,7 @@ export class FolderEngine extends FrameEngine {
                 style: {
                     transform: `translate3d(${pose.x + this.origin.x}px, ${pose.y + this.origin.y}px, 0) scale(${pose.scale})`,
                     borderRadius: `${pose.radius}px`,
-                    opacity: shown.toFixed(3),
+                    opacity: shown >= 0.999 ? '' : shown.toFixed(3),
                     visibility: 'visible',
                 },
             },

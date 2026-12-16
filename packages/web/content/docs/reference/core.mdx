@@ -376,15 +376,15 @@ abstract class FrameEngine implements Animatable
   protected cancel(id: number): void;
   update(dt: number): void;
   commit(): void;
-  dispose(): void;
-  protected abstract step(time: number): void;
-  protected abstract moving(time: number): boolean;
-  protected abstract draw(time: number): void;
   protected sheet?(time: number): Sheet;
   protected drawSheet(time: number): void;
   protected get nativePlaying(): boolean;
   protected playNative(until: number): boolean;
   protected holdNative(): void;
+  dispose(): void;
+  protected abstract step(time: number): void;
+  protected abstract moving(time: number): boolean;
+  protected abstract draw(time: number): void;
 ```
 
 ## `GetTimeline`

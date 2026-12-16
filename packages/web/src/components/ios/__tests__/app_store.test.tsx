@@ -184,12 +184,12 @@ it('reduced motion: the article crossfades in place', async () => {
     await render(<IosAppStore clock={mc.clock} />)
     await click('[data-store-card="a"]')
     expect(
-        Number(q('[data-store-detail="a"]').style.getPropertyValue('--fade'))
+        Number(q('[data-store-detail="a"]').style.getPropertyValue('--ani-store-fade'))
     ).toBe(0)
     expect(q('[data-store-detail="a"]').style.opacity).toBe('')
     expect(q('[data-store-detail="a"]').style.clipPath).toBe('')
     await frames(mc, 40)
-    expect(q('[data-store-detail="a"]').style.getPropertyValue('--fade')).toBe(
+    expect(q('[data-store-detail="a"]').style.getPropertyValue('--ani-store-fade')).toBe(
         ''
     )
     await click('[data-store-close]')

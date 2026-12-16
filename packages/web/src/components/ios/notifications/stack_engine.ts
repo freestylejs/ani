@@ -227,13 +227,25 @@ export class StackEngine extends FrameEngine {
         this.surface = surface
         if (!surface) return
         this.writeHeaderAccess()
-        this.draw(this.now)
+        // a run in flight is baked again onto the elements now attached
+        if (this.nativePlaying) this.play()
+        else this.draw(this.now)
     }
 
     register(id: string, elements: CardElements) {
         const found = this.cards.get(id)
         if (found) {
+            const was = found.elements
+            if (
+                was.card === elements.card &&
+                was.glass === elements.glass &&
+                was.tint === elements.tint &&
+                was.content === elements.content &&
+                was.actions === elements.actions
+            )
+                return
             found.elements = elements
+            if (this.nativePlaying) this.play()
             return
         }
         this.cards.set(
@@ -390,14 +402,15 @@ export class StackEngine extends FrameEngine {
         this.holdNative()
         const time = this.now
         const ids = this.swipeSet(id)
-        for (const other of this.open)
-            if (!ids.includes(other)) this.close(other)
         this.dragging = ids
         for (const card of this.cardsOf(ids)) {
             const x = card.x.valueAt(time)
             card.x.jump(x)
             card.grabbed = x
         }
+        // the others close inline while the finger holds the stack
+        for (const other of this.open)
+            if (!ids.includes(other)) this.close(other)
         this.wake()
     }
 
@@ -476,7 +489,11 @@ export class StackEngine extends FrameEngine {
                 card.clearing = false
                 done.push(card.id)
             }
-        if (done.length) this.options.onCleared(done)
+        if (done.length) {
+            this.options.onCleared(done)
+            // the rest plays on from here, natively where it can
+            this.play()
+        }
     }
 
     protected moving(time: number): boolean {
@@ -518,13 +535,28 @@ export class StackEngine extends FrameEngine {
         return sheet
     }
 
-    /** Plays every motion to its end, natively where the clock allows (C-5.8). */
+    /**
+     * Plays every motion natively where the clock allows (C-5.8), up to the
+     * first card that lands cleared: `step` reports it in the frame it lands
+     * (it leaves the DOM then) and plays the rest on. A finger on a card
+     * keeps the motion inline: a run would draw over the finger's writes.
+     */
     private play() {
-        let until = Math.max(this.now, this.header.settlesAt)
-        for (const card of this.cards.values())
+        if (this.dragging.length) {
+            this.holdNative()
+            this.wake()
+            return
+        }
+        const now = this.now
+        let until = Math.max(now, this.header.settlesAt)
+        let cleared = Number.POSITIVE_INFINITY
+        for (const card of this.cards.values()) {
             for (const channel of card.channels)
                 until = Math.max(until, channel.settlesAt)
-        this.playNative(until)
+            if (card.clearing && card.x.settlesAt > now)
+                cleared = Math.min(cleared, card.x.settlesAt)
+        }
+        this.playNative(Math.min(until, cleared))
     }
 
     /**

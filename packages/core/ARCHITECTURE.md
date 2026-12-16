@@ -295,8 +295,8 @@ engine, naming `useTimeline` (React) as the owner that keeps an engine alive acr
 ### 5.7 Sheets (C-5.7)
 An engine may describe what it draws as a sheet: `sheet(time)` returns, for each element it draws, the declarations it
 shows at `time` (camelCase `CSSStyleDeclaration` names or custom properties, CSS text; `''` removes an inline
-declaration). A sheet is a pure function of the engine's time and lists the same elements in the same order at every
-time of one motion. `drawSheet(time)` writes it inline, each declaration only when its text changes; such an engine's
+declaration). A sheet is a pure function of the engine's time and lists the same elements in the same order, each with the same
+declarations, at every time of one motion (a declaration an element wears only at times is `''` at the others). `drawSheet(time)` writes it inline, each declaration only when its text changes; such an engine's
 `draw` is `drawSheet`. One sheet is what both backends draw, so the frame-by-frame and the native drawings cannot
 disagree.
 
@@ -306,23 +306,29 @@ command's motion, needing no frame of the clock. The run samples the sheet on th
 and bakes, per element, one animation for the declarations both engines composite (`transform`, `opacity`, `filter`,
 `backdropFilter`, `translate`, `scale`, `rotate`) and one for every other interpolable declaration, so a main-thread
 declaration (`borderRadius`, `clipPath`, `height`) never takes the composited ones off the compositor; a discrete
-declaration (`visibility`, `pointerEvents`, `zIndex`, …, or a value whose shape changes) switches by exact steps placed by
-bisection; a declaration constant over the run is written inline once. All are prepared paused at the run's start and
+declaration (`visibility`, `pointerEvents`, `zIndex`, …) switches by exact steps placed by bisection; an interpolating
+declaration whose value changes shape (`none` and a transform list) interpolates within each shape and switches between
+them at a bisected instant, a keyframe pair at one offset; past eight switches of one declaration in a run a switch is
+placed halfway between its samples. A declaration constant over the run is written inline once, when the run activates. All are prepared paused at the run's start and
 started together at the first frame (C-11.7), with `fill: 'forwards'`, on the document timeline, with a targetless run
 clock. While a run plays, the run clock is the engine's time base (`now` is the run's time), the engine sleeps unless a
 callback is scheduled, and `commit` draws nothing. At its landing the sheet at `until` is written inline, the run is
-cancelled and the engine takes one ordinary frame, so `step` sees the motion settled; a motion longer than
-`NATIVE_HORIZON` (10 s) plays as consecutive runs. A command mid-run bakes a new run from
+cancelled and the engine takes one ordinary frame, so `step` sees the motion settled (a command with nothing left to move
+writes its sheet and takes that frame at once); a motion longer than `NATIVE_HORIZON` (10 s) plays as consecutive runs,
+each starting at the wall instant the previous one ended, so the runs keep one time base. A command mid-run bakes a new run from
 the state shown now: its animations cover every declaration before the old ones are cancelled. `holdNative()` (a finger
 that catches the motion) writes the sheet at the run's time inline and cancels the run; `dispose()` holds first. A declaration absent
 (`''`) at the run's start or end is held at the nearest value given and taken off inline there (a clip worn only while
-moving); a sheet that changes its elements, or a declaration absent between two values, throws `TypeError`
-`ANI_INVALID_CONFIG` and the playing run plays on. A custom property interpolates only when registered (`@property`).
+moving); a sheet that changes its elements or its declarations, or a declaration absent between two values, throws
+`TypeError` `ANI_INVALID_CONFIG`: the playing run is held where it is drawn and the engine draws on frame by frame, so
+nothing freezes (in a run that continues another, the error is reported asynchronously). A custom property interpolates only when registered (`@property`).
 
 The run needs the clock's time to be the document timeline's: `clock.onDocumentTimeline` is `true` only for a clock on
 the window's frames and `performance.now()` (nothing injected), with `timeScale` 1, not paused and no `maxDeltaTime`.
 Otherwise, or without Web Animations, `playNative` wakes the engine and returns `false`: the same sheet is drawn frame
-by frame. So a manual clock replays a native engine exactly as before.
+by frame. So a manual clock replays a native engine exactly as before. The clock is read when a run starts: a pause or a
+time scale set while a run plays does not reach it (the run plays on at wall speed to its landing), and lag smoothing
+does not apply to a run's frames, which show the wall time. An engine that must follow such a change holds its run.
 
 | Observation | Expected |
 |---|---|
