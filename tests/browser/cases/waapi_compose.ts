@@ -194,11 +194,18 @@ function leg(element: Element, slot: Slot): LegView {
 
 /**
  * How far apart, in ms, the time a readback (`getBoundingClientRect`) was
- * drawn at and the animations' reported `currentTime` may be: WebKit can
- * resolve style at a timeline sample other than the one `currentTime` reads
- * (F6), and a skew moves every leg of one element by the same time.
+ * drawn at and the animations' reported `currentTime` may be. Chromium's
+ * readback is the reported time (every Chromium run checked it exactly), so
+ * there it is 0 and every drawn check is exact. WebKit can resolve style at
+ * a time other than the one `currentTime` reads (F6); a skew moves every leg
+ * of one element by the same time. The WebKit runs that failed the exact
+ * check needed about 1 ms (a launch frame read 40.114 px against 37.575 px
+ * at about 2,440 px/s); 4 ms keeps a fourfold margin and is a quarter of the
+ * 1/60 s frame-clock lag C-11.17 already allows in a step's τ. The computed
+ * checks (start times, τ = 0 at play, the kept leg on its own clock, the
+ * waiting step held at 0) stay exact on every engine.
  */
-const SKEW_MS = 4
+const SKEW_MS = /Chrome\//.test(navigator.userAgent) ? 0 : 4
 /** The largest skew a drawn check needed, ms (evidence; 0 where none). */
 let worstSkew = 0
 
@@ -345,7 +352,7 @@ async function reversals(command: Command): Promise<string> {
         )
     }
     evidence.push(
-        `drawn = Σ chords at a common readback skew ≤ ${worstSkew.toFixed(2)} ms`
+        `drawn = Σ chords at a common readback skew of at most ${worstSkew.toFixed(2)} ms (allowed ${SKEW_MS} ms)`
     )
     return evidence.join('; ')
 }
@@ -404,6 +411,8 @@ async function reversal(
         // rAF callbacks; between frames: in a task of its own
         if (command === 'betweenFrames')
             await new Promise((resolve) => setTimeout(resolve, 0))
+        // no later than the follower's command instant (C-11.4)
+        const commandAt = performance.now()
         const second = f.set({ translateX: 0 })
         let tau = 0
         let lag = 0
@@ -459,23 +468,32 @@ async function reversal(
                     (delta) => launch.chordAt(ts - launchStart + delta),
                     'no step drawn yet'
                 )
+                // what the engine reports for the step, exactly: held at
+                // τ = 0 while it waits, and at τ = 0 in the frame it plays
                 const played = step.animation.playState === 'running'
-                if (played)
-                    expectEqual(
-                        ms(step.animation.currentTime, 'step time'),
-                        0,
-                        'step played at τ = 0'
-                    )
+                expectEqual(
+                    ms(step.animation.currentTime, 'step time'),
+                    0,
+                    played ? 'step played at τ = 0' : 'step held at τ = 0'
+                )
                 return { drawn, old, ts, played }
             })
         let read = await sample()
         const off = Math.abs(read.drawn - read.old)
         if (compose) {
-            // a frame stamped before the command or inside the block is let
-            // pass (C-11.17): at most two, then the step plays
+            // a frame stamped at or before the command waits; of the frames
+            // that began after it, a stale one (stamped inside the block) and
+            // then one stamped at or before the moved origin wait at most
+            // (C-11.17): two, then the step plays
+            let early = 0
             while (!read.played) {
                 waited++
-                expectEqual(waited <= 2, true, 'step plays within two frames')
+                if (read.ts <= commandAt) early++
+                expectEqual(
+                    waited - early <= 2,
+                    true,
+                    `step plays within two frames that began after the command (${waited} waited, ${early} stamped before it)`
+                )
                 read = await sample()
             }
             // the start the browser gives the step: the block is not in its
@@ -702,22 +720,27 @@ export async function FC3(): Promise<string> {
         for (let i = 0; i < 4; i++) await nextFrame()
         void f.set({ translateX: 100 })
         expectEqual(legsOf(a).size, 2, 'composing again')
+        const readAt = performance.now()
         const before = f.value.translateX
+        const speed = Math.abs(f.velocity.translateX)
         f.dispose()
+        const span = (performance.now() - readAt) / 1000
         const after = f.value.translateX
         expectEqual(await third, 'interrupted', 'step interrupted the third')
         expectEqual(a.getAnimations().length, 0, 'dispose cancels every leg')
         expectEqual(a.style.translate, '', 'dispose writes no translate')
         const disposed = new DOMMatrixReadOnly(a.style.transform).m41
         expectClose(disposed, after, KEY_EPS, 'dispose holds what it wrote')
-        // the composed value of its instant: the values read just before
-        // and after it bracket that instant (a slow engine moves the legs
-        // between the reads)
-        expectEqual(
-            disposed >= Math.min(before, after) - KEY_EPS &&
-                disposed <= Math.max(before, after) + KEY_EPS,
-            true,
-            `dispose writes the composed value of its instant (${disposed} px, read ${before} → ${after} px around it)`
+        // the composed value of its instant, which is at most `span` after
+        // `before` was read (a slow engine moves the legs between the
+        // reads); `after` is the value dispose wrote, so it bounds nothing.
+        // From rest a leg accelerates at most |Δ|·ω²: 250 and 200 px here
+        const accel = (250 + 200) * physics.spring(SPRING).omega ** 2
+        expectClose(
+            disposed,
+            before,
+            (speed + accel * span) * span + KEY_EPS,
+            `dispose writes the composed value of its instant (${disposed} px, ${before} px read ${(span * 1000).toFixed(3)} ms before)`
         )
         return `pending-step join shared both start times and drew the same (${lag.toFixed(3)} px apart in its first frame); unbind wrote the composed value; jump landed 50px; dispose cancelled both legs`
     } finally {
