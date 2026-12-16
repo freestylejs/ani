@@ -149,13 +149,17 @@ describe('uncoveredClip', () => {
     it('is the whole card when the front card covers nothing of the rear card', () => {
         const whole = uncoveredClip(box({ y: 100 }), box({}))
         expect(whole.covered).toBe(false)
-        expect(whole.path).toBe(`M0 0A0 0 0 0 0 0 0H${W}A0 0 0 0 0 ${W} 0V84H0Z`)
+        expect(whole.path).toBe(
+            `M0 0A0 0 0 0 0 0 0H${W}A0 0 0 0 0 ${W} 0V84H0Z`
+        )
         expect(uncoveredClip(box({}), box({ y: 100 })).covered).toBe(false)
     })
 
     it('is the whole card when the front card does not span the rear card side to side', () => {
         // Swiped aside, or still growing in narrower than the card behind.
-        expect(uncoveredClip(box({ y: 20 }), box({ x: -60 })).covered).toBe(false)
+        expect(uncoveredClip(box({ y: 20 }), box({ x: -60 })).covered).toBe(
+            false
+        )
         expect(
             uncoveredClip(box({ y: 20 }), box({ scale: 0.9, y: -10 })).covered
         ).toBe(false)
@@ -165,7 +169,9 @@ describe('uncoveredClip', () => {
         const all = uncoveredClip(box({ y: 4, height: 60 }), box({}))
         expect(all.covered).toBe(true)
         // nothing but the bottom line: no area
-        expect(all.path).toBe(`M0 60A0 0 0 0 0 0 60H${W}A0 0 0 0 0 ${W} 60V60H0Z`)
+        expect(all.path).toBe(
+            `M0 60A0 0 0 0 0 0 60H${W}A0 0 0 0 0 ${W} 60V60H0Z`
+        )
     })
 
     it('keeps exactly the band below the front card, in the rear card’s unscaled coordinates', () => {

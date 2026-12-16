@@ -151,7 +151,7 @@ export class NativeRun {
             for (const name of names) {
                 const values = filled(
                     name,
-                    samples.map((s) => valueOf(s[index]!.style, name))
+                    samples.map((s) => declarationOf(s[index]!.style, name))
                 )
                 const v0 = values[0]!
                 if (values.every((v) => v === v0)) {
@@ -189,7 +189,7 @@ export class NativeRun {
                         times,
                         animated.get(name)!,
                         horizon,
-                        (t) => valueOf(sheetAt(from + t)[index]!.style, name)
+                        (t) => declarationOf(sheetAt(from + t)[index]!.style, name)
                     ),
                 })
             }
@@ -307,7 +307,7 @@ export class NativeRun {
     }
 }
 
-function valueOf(style: SheetStyle, name: string): string {
+function declarationOf(style: SheetStyle, name: string): string {
     return style[name] ?? ''
 }
 

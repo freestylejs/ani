@@ -86,7 +86,10 @@ function mount(reducedMotion = false) {
     const elements: FolderElements = {
         surface: document.createElement('div'),
         title: document.createElement('h2'),
-        labels: [document.createElement('span'), document.createElement('span')],
+        labels: [
+            document.createElement('span'),
+            document.createElement('span'),
+        ],
         dim: document.createElement('div'),
         caption: document.createElement('span'),
     }

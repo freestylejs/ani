@@ -51,7 +51,9 @@ class Card extends FrameEngine {
     get time() {
         return this.now
     }
-    protected step() {}
+    protected step() {
+        // nothing to report: the test reads the drawn sheet
+    }
     protected moving(time: number) {
         return !this.x.settledAt(time)
     }
@@ -130,7 +132,10 @@ describe('a native run (C-5.8)', () => {
             .find((a) => 'visibility' in a.keyframes[0]!)!
         const frames = visibility.keyframes
         expect(frames[0]).toMatchObject({ offset: 0, visibility: 'hidden' })
-        expect(frames.at(-1)).toMatchObject({ offset: 1, visibility: 'visible' })
+        expect(frames.at(-1)).toMatchObject({
+            offset: 1,
+            visibility: 'visible',
+        })
         const switches = frames.filter(
             (f, i) => i > 0 && f.offset === frames[i - 1]!.offset
         )
@@ -240,7 +245,7 @@ describe('a native run (C-5.8)', () => {
         } catch (error) {
             caught = error
         }
-        expect(isAniError(caught, 'ANI_INVALID_CONFIG')).toBe(true)
+        expect(isAniError(caught) && caught.code).toBe('ANI_INVALID_CONFIG')
         for (const a of playing) expect(a.playState).not.toBe('idle')
         card.dispose()
     })

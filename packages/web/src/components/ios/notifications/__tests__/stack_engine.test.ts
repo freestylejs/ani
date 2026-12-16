@@ -133,7 +133,9 @@ describe('StackEngine layout', () => {
             expect(pose(id)).toMatchObject({ scale: 1, content: 1, glass: 1 })
             expect(elements.get(id)!.card.hasAttribute('inert')).toBe(false)
         })
-        expect(Number(header.style.getPropertyValue('--ani-stack-fade'))).toBe(1)
+        expect(Number(header.style.getPropertyValue('--ani-stack-fade'))).toBe(
+            1
+        )
         expect(header.style.opacity).toBe('')
         expect(header.style.pointerEvents).toBe('auto')
         expect(manual.clock.size).toBe(0)
@@ -296,7 +298,9 @@ describe('StackEngine swipe', () => {
         expect(pose('e').x).toBeGreaterThanOrEqual(0)
         run(2)
         expect(cleared.flat().sort()).toEqual(IDS)
-        expect(Number(header.style.getPropertyValue('--ani-stack-fade'))).toBe(0)
+        expect(Number(header.style.getPropertyValue('--ani-stack-fade'))).toBe(
+            0
+        )
         expect(header.style.opacity).toBe('')
         expect(header.hasAttribute('inert')).toBe(true)
     })

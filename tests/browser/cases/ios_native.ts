@@ -59,12 +59,10 @@ function split(element: Element, label: string): string[][] {
 }
 
 function live(root: Element): Animation[] {
-    return document
-        .getAnimations()
-        .filter((animation) => {
-            const target = (animation.effect as KeyframeEffect | null)?.target
-            return target instanceof Element && root.contains(target)
-        })
+    return document.getAnimations().filter((animation) => {
+        const target = (animation.effect as KeyframeEffect | null)?.target
+        return target instanceof Element && root.contains(target)
+    })
 }
 
 /** Blocks the main thread for `ms` of wall time. */

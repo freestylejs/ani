@@ -2334,8 +2334,7 @@ export const PointerTouchHides = () =>
 // not evidence of a physical display or trusted touch delivery.
 // The bed's manual clock is not on the document timeline, so it would draw
 // inline: the native sheet takes the default clock, as the lab does.
-const nativeMaps = (): ReactNode =>
-    h(IosMapsSheet, { defaultDetent: 'medium' })
+const nativeMaps = (): ReactNode => h(IosMapsSheet, { defaultDetent: 'medium' })
 
 async function nativeMapsFlick(s: Sheet, driver: Driver) {
     const stage = s.sheet.parentElement!

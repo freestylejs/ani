@@ -115,6 +115,21 @@ jobs:
       - name: WebKit binding tests
         run: pnpm test:browser --browser webkit
 
+      # Frames of the real iOS components for visual review (tests/browser/ios_frames.ts):
+      # desktop renders, not device evidence. Uploaded even when a gate fails.
+      - name: iOS frame gallery
+        if: always()
+        run: |
+          node tests/browser/ios_frames.ts chromium .trace/ios-frames
+          node tests/browser/ios_frames.ts webkit .trace/ios-frames
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-frames
+          path: .trace/ios-frames
+          if-no-files-found: ignore
+
       # Production source fixtures are proxy evidence, never device qualification.
       - name: Production interaction proxies (Chromium)
         run: pnpm test:browser --browser chromium --build production --case 'qualification:*'

@@ -319,9 +319,7 @@ export function IosAppFolder({
         engine.attach({
             surface: box,
             title: box.querySelector<HTMLElement>('.ani-folder-title')!,
-            labels: [
-                ...box.querySelectorAll<HTMLElement>('.ani-folder-label'),
-            ],
+            labels: [...box.querySelectorAll<HTMLElement>('.ani-folder-label')],
             dim: dim.current,
             caption: caption.current,
         })
