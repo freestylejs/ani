@@ -64,9 +64,4 @@ export class SheetWriter {
             writeDeclaration(element, name, value)
         }
     }
-
-    /** Forgets an element (it left the engine); its inline styles stay. */
-    forget(element: Element): void {
-        this.#written.delete(element)
-    }
 }

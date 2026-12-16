@@ -742,7 +742,9 @@ function shadeResolver(geometry: () => { medium: number; large: number }) {
  * and reduced motion, which the clock decides, draw both in the clock's
  * frames: the search sheet as a layout participant the drive holds under the
  * finger, the shade as a core follower on the very same spring. The place
- * card is a layout participant on either.
+ * card is a layout participant on either. The clock is read when the
+ * component renders: a clock paused or switched to reduced motion later is
+ * followed from the next render, which keeps the detent and the place card.
  */
 export function IosMapsSheet(props: IosMapsSheetProps) {
     const clock = props.clock ?? defaultClock

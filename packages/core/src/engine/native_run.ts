@@ -330,11 +330,6 @@ export class NativeRun {
         for (const animation of this.#all()) animation.cancel()
     }
 
-    /** The element animations of the run (for tests and instruments). */
-    get animations(): readonly Animation[] {
-        return this.#animations
-    }
-
     #tau(at: number): number {
         if (this.#phase === FINISHED) return this.#horizon
         if (this.#phase !== PLAYED) return 0

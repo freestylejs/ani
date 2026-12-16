@@ -104,7 +104,10 @@ class Pressable {
     /** The card's declarations: no transform at rest, so it is never a layer for nothing. */
     entry(time: number, hidden: boolean): SheetEntry {
         const s = this.scale.valueAt(time)
-        const rest = this.scale.settledAt(time) && Math.abs(s - 1) < 1e-4
+        // by what is drawn: a touch press waiting out its delay draws 1
+        const rest =
+            Math.abs(s - 1) < 1e-4 &&
+            Math.abs(this.scale.velocityAt(time)) < 1e-3
         return {
             element: this.element,
             style: {

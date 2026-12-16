@@ -297,10 +297,13 @@ export abstract class FrameEngine implements Animatable {
     /** Stops for good: nothing scheduled runs and nothing is drawn after it (C-5.6). */
     dispose(): void {
         // a native run leaves its elements where it drew them
-        this.holdNative()
-        this.#disposed = true
-        this.#scheduled = []
-        this.#sleep()
+        try {
+            this.holdNative()
+        } finally {
+            this.#disposed = true
+            this.#scheduled = []
+            this.#sleep()
+        }
     }
 
     /** Per-frame computation after scheduled callbacks ran (no DOM). */

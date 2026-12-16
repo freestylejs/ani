@@ -34,8 +34,9 @@ import {
  * cleared (the card flies off with that velocity and the cards below close
  * up). A collapsed stack swipes as one. The engine is the only writer of what
  * it moves, as one sheet: a command (a layout, a release, a clear) plays it
- * on the browser's animation engine, the cards' places, swipes and fades on
- * the compositor and their clips on the main thread's animation engine; a
+ * on the browser's animation engine, the cards' places, swipes and opacities
+ * where the browser can composite them, and their clips and the actions'
+ * custom-property fades on the main thread's animation engine; a
  * finger on a card takes the motion back where it is drawn and draws it
  * frame by frame.
  */

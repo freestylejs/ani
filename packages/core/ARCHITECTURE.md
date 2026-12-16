@@ -335,7 +335,7 @@ does not apply to a run's frames, which show the wall time. An engine that must 
 | Observation | Expected |
 |---|---|
 | `playNative` on a document clock, transform and border-radius change | two animations on the element; the clock has no subscriber while it plays |
-| a main thread busy for 200 ms mid-run | the transform and opacity keep moving; the border-radius waits for the main thread |
+| a main thread busy for 200 ms mid-run | the run's animation time keeps advancing; the browser can keep the transform and opacity moving on its compositor; the border-radius waits for the main thread |
 | a command 120 ms into a run | the new run starts from the sheet at 0.12 s past the old run's start |
 | a sheet that throws while a run lands or is held | the run is cancelled, the engine draws on frame by frame |
 | the same engine on a manual clock | frames drawn inline, no animation |
