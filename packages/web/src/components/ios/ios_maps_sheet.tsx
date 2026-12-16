@@ -480,7 +480,7 @@ type FollowReducedMotion = 'jump' | 'ignore'
 
 type SheetProps = Omit<SheetLive, 'drive'> & {
     /** A native sheet's reduced-motion policy; the layout sheet asks the clock. */
-    reducedMotion?: FollowReducedMotion
+    reducedMotion?: FollowReducedMotion | undefined
     detent: PlaceDetent | MapsDetent
     label: string
     className?: string

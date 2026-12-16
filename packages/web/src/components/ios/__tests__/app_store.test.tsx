@@ -137,7 +137,10 @@ it('a finger sinks the card and lifts it; a tap opens it', async () => {
             pointerEvent('pointerdown', 10, 10, 100, { kind: 'touch', id: 1 })
         )
     )
-    await frames(mc, 40)
+    // a touch waits 0.15 s, as a scroll view does, before the card sinks
+    await frames(mc, 12)
+    expect(card.style.transform).toBe('')
+    await frames(mc, 60)
     expect(card.style.transform).toBe('scale(0.9600)')
     await act(async () =>
         card.dispatchEvent(

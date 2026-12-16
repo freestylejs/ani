@@ -62,9 +62,11 @@ function GridCard({
     onOpen: () => void
 }) {
     // The card sinks under the finger and comes back up when it lifts; a
-    // scroll that starts on it fails the tap and lifts it too.
+    // scroll that starts on it fails the tap and lifts it too. A touch sinks
+    // it a moment later, so a flick that starts on it leaves it still.
     const tap = useTap({
-        onPress: () => engine.press(item.id),
+        onPress: (event) =>
+            engine.press(item.id, event.pointerType === 'touch'),
         onRecognize: () => engine.release(item.id),
         onFail: () => engine.release(item.id),
         onCancel: () => engine.release(item.id),

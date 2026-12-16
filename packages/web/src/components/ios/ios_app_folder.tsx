@@ -190,6 +190,7 @@ const CSS = `${BASE_CSS}
 .ani-folder-dim{position:absolute;inset:0;z-index:2;visibility:hidden;opacity:0;pointer-events:none;background:#1c1c3014;-webkit-backdrop-filter:blur(26px) saturate(1.5);backdrop-filter:blur(26px) saturate(1.5)}
 .ani-folder-surface{position:absolute;inset:0 auto auto 0;z-index:3;display:block;margin:0;padding:0;border:0;max-width:none;max-height:none;overflow:visible;color:#fff;width:var(--side,300px);height:var(--side,300px);transform-origin:0 0;visibility:hidden;outline:none;background:#ffffff3d;-webkit-backdrop-filter:blur(30px) saturate(1.8);backdrop-filter:blur(30px) saturate(1.8)}
 .ani-folder-surface:not([data-open]){pointer-events:none}
+.ani-ios-home:has(.ani-home-folder:active) .ani-folder-surface:not([data-open])::after{content:"";position:absolute;inset:0;border-radius:inherit;background:#00000047;pointer-events:none}
 .ani-folder-surface:modal{position:fixed}
 .ani-folder-surface::backdrop{background:transparent}
 .ani-folder-title{position:absolute;left:-50%;right:-50%;bottom:100%;margin:0 0 22px;text-align:center;font-size:30px;line-height:36px;font-weight:700;letter-spacing:-.5px;opacity:0;pointer-events:none;text-shadow:0 1px 6px #00000033}

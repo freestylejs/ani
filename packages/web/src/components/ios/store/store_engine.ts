@@ -85,6 +85,13 @@ const FADE: SwiftSpring = { response: 0.3, dampingFraction: 1 }
 const PRESS: SwiftSpring = { response: 0.22, dampingFraction: 0.8 }
 const RELEASE: SwiftSpring = { response: 0.32, dampingFraction: 0.62 }
 const REDUCED = 0.2
+/**
+ * A touch waits this long (s) before the card sinks, as a scroll view holds
+ * a touch back to see whether it scrolls (UIScrollView's
+ * `delaysContentTouches`): a flick that starts on a card never sinks it.
+ * A widely cited figure, not measured here.
+ */
+const TOUCH_PRESS_DELAY = 0.15
 
 const PX = { position: 0.05, speed: 2 }
 const UNIT = { position: 0.0005, speed: 0.005 }
@@ -150,11 +157,18 @@ export class StoreEngine extends FrameEngine {
         else this.cards.set(id, new Pressable(element))
     }
 
-    /** A finger on a card: it sinks a little. */
-    press(id: string) {
+    /**
+     * A press on a card: it sinks a little. A touch sinks it after
+     * `TOUCH_PRESS_DELAY`, so a release or a scroll before then leaves it up.
+     */
+    press(id: string, touch = false) {
         const card = this.cards.get(id)
         if (!card || this.reduced) return
-        card.scale.retarget(STORE.press, this.now, swiftSpring(PRESS))
+        card.scale.retarget(
+            STORE.press,
+            this.now,
+            swiftSpring(PRESS, touch ? TOUCH_PRESS_DELAY : 0)
+        )
         this.play()
     }
 
