@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom'
 import { IosAppFolder } from '../../../packages/web/src/components/ios/ios_app_folder'
 import { IosAppStore } from '../../../packages/web/src/components/ios/ios_app_store'
 import { IosNotificationsStack } from '../../../packages/web/src/components/ios/ios_notifications_stack'
+import { IosSwipeActions } from '../../../packages/web/src/components/ios/ios_swipe_actions'
 import { frames, nextFrame } from './assert'
 import { microtasks, mountRoot } from './layout_frames'
 
@@ -275,6 +276,86 @@ export async function StackNative(): Promise<string> {
         } finally {
             view.dispose()
         }
+    })
+}
+
+function press(element: Element, key: string) {
+    element.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+    )
+}
+
+export async function SwipeNative(): Promise<string> {
+    const view = mountRoot()
+    view.host.style.cssText = 'position:relative;width:390px;height:200px;'
+    return withClock(real, async (clock) => {
+        try {
+            await view.render(h(IosSwipeActions, { clock }))
+            await frames(2)
+            const surface = view.host.querySelector<HTMLElement>(
+                '[data-swipe-surface]'
+            )
+            if (!surface) throw new Error('no swipe surface')
+            await commit(() => press(surface, 'ArrowLeft'))
+            await until(
+                () => live(view.host).length > 0,
+                1000,
+                'Swipe open run'
+            )
+            for (const animation of live(view.host)) {
+                const target = (animation.effect as KeyframeEffect).target!
+                split(target, 'Swipe element')
+            }
+            // a close mid-run turns it around from where it is drawn
+            await nextFrame()
+            await nextFrame()
+            const before = matrixOf(surface).m41
+            await commit(() => press(surface, 'Escape'))
+            const after = matrixOf(surface).m41
+            if (Math.abs(after - before) > 2)
+                throw new Error(
+                    `the close jumped the row from ${before.toFixed(2)} to ${after.toFixed(2)} px`
+                )
+            await until(
+                () => live(view.host).length === 0,
+                3000,
+                'Swipe close landing'
+            )
+            const rest = matrixOf(surface).m41
+            if (Math.abs(rest) > 0.5)
+                throw new Error(`the row landed at ${rest.toFixed(2)} px`)
+            return `the row opens as native animations, composited apart from the rest, turns around within ${Math.abs(after - before).toFixed(2)} px and lands closed with none left`
+        } finally {
+            view.dispose()
+        }
+    })
+}
+
+export async function UnmountMidRun(): Promise<string> {
+    const view = mountRoot()
+    view.host.style.cssText = 'position:relative;width:100%;height:900px;'
+    return withClock(real, async (clock) => {
+        await view.render(h(IosNotificationsStack, { clock }))
+        await frames(2)
+        const expand = view.host.querySelector<HTMLElement>(
+            '[data-stack-expand]'
+        )
+        if (!expand) throw new Error('no collapsed stack to expand')
+        await commit(() => expand.click())
+        await until(
+            () => live(view.host).length > 0,
+            1000,
+            'Stack expand run'
+        )
+        const running = live(view.host)
+        view.dispose()
+        await frames(2)
+        const left = running.filter((a) => a.playState !== 'idle')
+        if (left.length > 0)
+            throw new Error(
+                `${left.length} of ${running.length} animations outlived the unmount`
+            )
+        return `an unmount mid-run cancels all ${running.length} of its animations`
     })
 }
 
