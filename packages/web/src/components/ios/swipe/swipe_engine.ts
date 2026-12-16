@@ -1,4 +1,4 @@
-import type { Clock } from '@freestylejs/ani-core'
+import type { Clock, Sheet, SheetEntry } from '@freestylejs/ani-core'
 import {
     type ChannelMotion,
     channel,
@@ -23,9 +23,11 @@ import {
  * side's full-swipe expansion are closed-form spring channels, so a catch, a
  * retarget or a release keeps value and velocity, and a manual clock replays
  * exactly. The engine is the only writer of what it moves (the content's
- * transform, each side's clip and its actions' transforms) and writes in the
- * clock's commit phase; it reads no layout in a frame (the row's width is
- * given by `resize`).
+ * transform, each side's clip and its actions' transforms), as one sheet: a
+ * release or a command plays it on the browser's animation engine (the
+ * content and the actions on the compositor, the clips on the main thread's
+ * animation engine), a finger draws it frame by frame. It reads no layout in
+ * a frame (the row's width is given by `resize`).
  */
 
 export interface SwipeRowElements {
@@ -70,6 +72,11 @@ export class SwipeRowEngine extends FrameEngine {
         trailing: channel(0, { position: 0.002, speed: 0.02 }),
     }
     private elements: SwipeRowElements | null = null
+    /** Each action's label, read once at attach. */
+    private labels: {
+        leading: (HTMLElement | null)[]
+        trailing: (HTMLElement | null)[]
+    } = { leading: [], trailing: [] }
     private width = 0
     private sides: Record<SwipeSide, SwipeSideOptions> = {
         leading: { count: 0, fullSwipe: false, destructive: false },
@@ -104,8 +111,20 @@ export class SwipeRowEngine extends FrameEngine {
 
     attach(elements: SwipeRowElements) {
         this.elements = elements
+        const label = (action: HTMLElement) =>
+            action.querySelector<HTMLElement>('[data-swipe-label]')
+        this.labels = {
+            leading: elements.leadingActions.map(label),
+            trailing: elements.trailingActions.map(label),
+        }
         this.shown = null
-        this.draw(this.now)
+        elements.leadingActions.forEach((action, index) => {
+            action.style.zIndex = String(index + 1)
+        })
+        elements.trailingActions.forEach((action, index) => {
+            action.style.zIndex = String(index + 1)
+        })
+        this.redraw()
     }
 
     detach() {
@@ -120,7 +139,7 @@ export class SwipeRowEngine extends FrameEngine {
         // a row resting open stays open at its new open width
         if (open !== null && this.grabbed === null && !this.performing)
             this.x.jump(openOffset(this.spec, open))
-        this.draw(this.now)
+        this.redraw()
     }
 
     configure(leading: SwipeSideOptions, trailing: SwipeSideOptions) {
@@ -133,6 +152,8 @@ export class SwipeRowEngine extends FrameEngine {
 
     /** The finger took the row: the content stops where it is drawn. */
     grab() {
+        // the finger takes the motion off the compositor where it is drawn
+        this.holdNative()
         const time = this.now
         const x = this.x.valueAt(time)
         this.x.jump(x)
@@ -218,7 +239,7 @@ export class SwipeRowEngine extends FrameEngine {
                 // the other way turns on the spring), or the finger's
                 { value: this.x.valueAt(time), velocity }
             )
-            this.wake()
+            this.play()
             return
         }
         this.settle(0, velocity)
@@ -239,7 +260,29 @@ export class SwipeRowEngine extends FrameEngine {
             velocity,
         })
         if (to === 0) this.arm(false, null)
-        this.wake()
+        this.play()
+    }
+
+    /** Plays the motion to its end, natively where the clock allows (C-5.8). */
+    private play() {
+        const until = Math.max(
+            this.now,
+            this.x.settlesAt,
+            this.expansion.leading.settlesAt,
+            this.expansion.trailing.settlesAt
+        )
+        this.draw(this.now)
+        // a native run draws no frame: the side it opens shows from its start
+        if (this.playNative(until)) {
+            const side = sideOf(this.x.target)
+            if (side !== null) this.show(side)
+        }
+    }
+
+    /** Draws a change of width or elements now; a playing run is baked again. */
+    private redraw() {
+        if (this.nativePlaying) this.play()
+        else this.draw(this.now)
     }
 
     /** Arms (or disarms) the full swipe of `side`; the other side disarms. */
@@ -269,38 +312,58 @@ export class SwipeRowEngine extends FrameEngine {
     }
 
     protected draw(time: number) {
-        const el = this.elements
-        if (!el) return
+        if (!this.elements) return
+        this.drawSheet(time)
         const x = this.x.valueAt(time)
-        el.content.style.transform = `translate3d(${x}px, 0, 0)`
+        this.show(x > 0.5 ? 'leading' : x < -0.5 ? 'trailing' : null)
+    }
+
+    /** The side whose actions show: the row's `data-open` and `onShown`. */
+    private show(shown: SwipeSide | null) {
+        const el = this.elements
+        if (!el || shown === this.shown) return
+        this.shown = shown
+        el.root.dataset.open =
+            shown === 'leading'
+                ? 'left'
+                : shown === 'trailing'
+                  ? 'right'
+                  : 'none'
+        this.options.onShown?.(shown)
+    }
+
+    protected override sheet(time: number): Sheet {
+        const el = this.elements
+        if (!el) return []
+        const x = this.x.valueAt(time)
         const width = this.width
-        this.drawSide(
+        const sheet: SheetEntry[] = [
+            {
+                element: el.content,
+                style: { transform: `translate3d(${x}px, 0, 0)` },
+            },
+        ]
+        this.side(
+            sheet,
             el.leading,
             el.leadingActions,
+            this.labels.leading,
             Math.max(0, x),
             this.expansion.leading.valueAt(time),
             width,
             1
         )
-        this.drawSide(
+        this.side(
+            sheet,
             el.trailing,
             el.trailingActions,
+            this.labels.trailing,
             Math.max(0, -x),
             this.expansion.trailing.valueAt(time),
             width,
             -1
         )
-        const shown = x > 0.5 ? 'leading' : x < -0.5 ? 'trailing' : null
-        if (shown !== this.shown) {
-            this.shown = shown
-            el.root.dataset.open =
-                shown === 'leading'
-                    ? 'left'
-                    : shown === 'trailing'
-                      ? 'right'
-                      : 'none'
-            this.options.onShown?.(shown)
-        }
+        return sheet
     }
 
     /**
@@ -309,17 +372,26 @@ export class SwipeRowEngine extends FrameEngine {
      * the outer ones over the inner ones. `sign` 1 is the leading side (its
      * inner edge is the reveal's right), -1 the trailing one.
      */
-    private drawSide(
+    private side(
+        sheet: SheetEntry[],
         box: HTMLElement,
         actions: readonly HTMLElement[],
+        labels: readonly (HTMLElement | null)[],
         reveal: number,
         expansion: number,
         width: number,
         sign: 1 | -1
     ) {
         const hidden = Math.max(0, width - reveal)
-        box.style.clipPath =
-            sign > 0 ? `inset(0 ${hidden}px 0 0)` : `inset(0 0 0 ${hidden}px)`
+        sheet.push({
+            element: box,
+            style: {
+                clipPath:
+                    sign > 0
+                        ? `inset(0 ${hidden}px 0 0)`
+                        : `inset(0 0 0 ${hidden}px)`,
+            },
+        })
         const slots = slotsOf(actions.length, reveal, expansion)
         actions.forEach((action, index) => {
             const slot = slots[index]!
@@ -327,12 +399,18 @@ export class SwipeRowEngine extends FrameEngine {
                 sign > 0
                     ? reveal - slot.start - width
                     : width - reveal + slot.start
-            action.style.transform = `translate3d(${left}px, 0, 0)`
-            action.style.zIndex = String(index + 1)
-            const label =
-                action.querySelector<HTMLElement>('[data-swipe-label]')
+            sheet.push({
+                element: action,
+                style: { transform: `translate3d(${left}px, 0, 0)` },
+            })
+            const label = labels[index]
             if (label)
-                label.style.transform = `translate3d(${sign > 0 ? -slot.label : slot.label}px, 0, 0)`
+                sheet.push({
+                    element: label,
+                    style: {
+                        transform: `translate3d(${sign > 0 ? -slot.label : slot.label}px, 0, 0)`,
+                    },
+                })
         })
     }
 }

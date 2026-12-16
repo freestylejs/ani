@@ -192,13 +192,13 @@ const CSS = `${BASE_CSS}
 .ani-folder-surface:not([data-open]){pointer-events:none}
 .ani-folder-surface:modal{position:fixed}
 .ani-folder-surface::backdrop{background:transparent}
-.ani-folder-title{position:absolute;left:-50%;right:-50%;bottom:100%;margin:0 0 22px;text-align:center;font-size:30px;line-height:36px;font-weight:700;letter-spacing:-.5px;opacity:var(--title,0);pointer-events:none;text-shadow:0 1px 6px #00000033}
+.ani-folder-title{position:absolute;left:-50%;right:-50%;bottom:100%;margin:0 0 22px;text-align:center;font-size:30px;line-height:36px;font-weight:700;letter-spacing:-.5px;opacity:0;pointer-events:none;text-shadow:0 1px 6px #00000033}
 .ani-folder-app{position:absolute;left:calc(var(--pad) + var(--col) * var(--pitch));top:calc(var(--pad) + var(--row) * var(--pitch));width:var(--pitch);height:var(--pitch);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:${LABEL_GAP}px;padding:0;border:0;background:none;color:#fff;cursor:pointer;outline:none}
 .ani-folder-icon{display:block;width:var(--icon);height:var(--icon);flex:none;border-radius:22.37%;overflow:hidden}
 .ani-folder-icon img,.ani-folder-icon svg{display:block;width:100%;height:100%;object-fit:cover}
 .ani-folder-app:active .ani-folder-icon{filter:brightness(.72)}
 .ani-folder-app:focus-visible .ani-folder-icon{outline:3px solid #fff;outline-offset:3px}
-.ani-folder-label{display:block;max-width:100%;height:${LABEL_HEIGHT}px;font-size:12px;line-height:${LABEL_HEIGHT}px;letter-spacing:-.1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:var(--labels,0);text-shadow:0 1px 3px #00000040}
+.ani-folder-label{display:block;max-width:100%;height:${LABEL_HEIGHT}px;font-size:12px;line-height:${LABEL_HEIGHT}px;letter-spacing:-.1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0;text-shadow:0 1px 3px #00000040}
 .ani-folder-fallback{display:grid;place-items:center;width:100%;height:100%;background:#26333d;color:#fff;font-weight:600}
 `
 
@@ -312,6 +312,20 @@ export function IosAppFolder({
         if (dialog?.open && box) engine.setOrigin(box.left, box.top)
         else engine.setOrigin(0, 0)
     }, [engine])
+    /** Hands the engine what it draws (at attach, and when the apps change). */
+    const attach = useCallback(() => {
+        const box = surface.current
+        if (!box || !dim.current || !caption.current) return
+        engine.attach({
+            surface: box,
+            title: box.querySelector<HTMLElement>('.ani-folder-title')!,
+            labels: [
+                ...box.querySelectorAll<HTMLElement>('.ani-folder-label'),
+            ],
+            dim: dim.current,
+            caption: caption.current,
+        })
+    }, [engine])
     // measure the stage and the folder's cell: at attach and on resize only
     useCommitEffect(() => {
         const host = stage.current
@@ -338,11 +352,7 @@ export function IosAppFolder({
             style.setProperty('--icon', `${layout.icon}px`)
             place()
         }
-        engine.attach({
-            surface: surface.current,
-            dim: dim.current,
-            caption: caption.current,
-        })
+        attach()
         engine.place(open)
         measure()
         const observer =
@@ -361,7 +371,12 @@ export function IosAppFolder({
             engine.detach()
             if (surface.current?.open) surface.current.close()
         }
-    }, [engine, place])
+    }, [engine, place, attach])
+    // the apps' labels are drawn by the engine: new apps, new labels
+    const appKeys = items.map((item) => item.id).join('\n')
+    useCommitEffect(() => {
+        if (engine.attached) attach()
+    }, [engine, attach, appKeys])
     const previous = useRef(open)
     useCommitEffect(() => {
         // the modal session follows the change at once: open, the folder is

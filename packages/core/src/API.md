@@ -419,13 +419,14 @@ class SheetEngine extends FrameEngine {
 -   A motion is `{ kind: 'spring', spring, delay?, reduced? }` (`spring` is `{ duration, bounce }` or a `physics.spring`), `{ kind: 'tween', duration, delay? }` (a smootherstep that starts and ends at rest) or `JUMP`. A tween starts from rest; a spring keeps the velocity.
 -   `valueAt(time)` and `velocityAt(time)` allocate nothing; `settledAt(time)`, `target` and `settlesAt` describe the plan.
 -   `FrameEngine(clock?)` (default `defaultClock`) subscribes only while `moving(time)` is true or a callback is scheduled. Each frame runs due `schedule(at, run)` callbacks in (time, insertion) order, then `step(time)`, then `draw(time)` in the commit phase. `now` is the engine's time in seconds (between frames: the last frame plus the time since, so a command neither stalls nor lags); `wake()` subscribes. `timers` is a millisecond `Timers` on the engine's time, for a gesture recognizer that must decide on the motion's frames.
+-   A sheet-based engine describes its frame as `sheet(time)`: per element, the declarations it shows (camelCase or `--custom` names, CSS text), every time the same elements in the same order. Its `draw` is `drawSheet(time)`, which writes only what changed. `playNative(until)` plays the sheet from `now` to `until` on the browser's animation engine: the declarations both engines composite (`transform`, `opacity`, `filter`, `backdropFilter`, `translate`, `scale`, `rotate`) in one animation per element that keeps moving while the main thread is busy, every other interpolable declaration (`borderRadius`, `clipPath`, …) in another, discrete ones (`visibility`, `zIndex`, …) as exact steps. No frame of the clock runs while it plays; `now` is the run's time. It lands by writing the sheet at `until` inline. A command mid-run replaces the run from what it shows; `holdNative()` stops it where it is (a finger that catches the motion). On a clock off the document timeline (`clock.onDocumentTimeline` false: a manual clock, a time scale, a pause, a `maxDeltaTime`) or without Web Animations, it wakes the engine and returns `false`, and the same sheet is drawn frame by frame (core ARCHITECTURE C-5.7, C-5.8).
 -   `motion(m)` applies reduced motion: with the clock's preference on, a spring becomes `m.reduced` (or `JUMP`); a tween or a jump is kept. `dispose()` stops for good; a later `wake()` does nothing and warns `ANI_DEV_DISPOSED_USE` in development.
 -   Invalid input throws `ANI_INVALID_CONFIG` (`RangeError` for a number out of range, `TypeError` otherwise); a `{ m, k, c }` spring throws `ANI_REMOVED_API`.
 
 ### API Reference
 
 ```typescript
-import type { Animatable, Clock, Spring, SpringOptions, Timers } from '@freestylejs/ani-core'
+import type { Animatable, Clock, Sheet, Spring, SpringOptions, Timers } from '@freestylejs/ani-core'
 
 function channel(initial: number, tolerance?: ChannelTolerance): Channel;
 const JUMP: ChannelMotion;
@@ -461,7 +462,16 @@ abstract class FrameEngine implements Animatable {
   protected abstract step(time: number): void;
   protected abstract moving(time: number): boolean;
   protected abstract draw(time: number): void;
+  protected sheet?(time: number): Sheet;
+  protected drawSheet(time: number): void;
+  protected readonly nativePlaying: boolean;
+  protected playNative(until: number): boolean;
+  protected holdNative(): void;
 }
+type SheetStyle = Readonly<Record<string, string>>;
+interface SheetEntry { readonly element: Element; readonly style: SheetStyle }
+type Sheet = readonly SheetEntry[];
+const NATIVE_HORIZON: 10;        // seconds per native run
 ```
 
 ---
@@ -1344,6 +1354,7 @@ By default timelines share one process-wide clock with a **single** `requestAnim
 | `clock.inFrame` | Read-only: `true` while the clock runs a frame (its read callbacks, read, update and commit phases), `false` otherwise. A layout engine uses it to tell a capture made inside a rendering callback from one made in an ordinary task. |
 | `clock.configure({ lagThreshold?, maxDeltaTime? })` | Reconfigures the timing of any clock (`defaultClock`, `createClock()`, `createManualClock().clock`) with the same validation as the constructor options. Atomic: an invalid number throws a `RangeError`, a value that is not a number a `TypeError`, and nothing changes. |
 | `clock.timeScale` | Get / set the delta multiplier (finite, >= 0, default 1). Throws `RangeError` for another number, `TypeError` for a value that is not a number. |
+| `clock.onDocumentTimeline` | Read-only: `true` when the clock's time is the document timeline's: the window's frames and `performance.now()` (nothing injected), `timeScale` 1, not paused, no `maxDeltaTime`. A `FrameEngine` plays its sheet natively only then (ARCHITECTURE C-5.8). |
 | `clock.pause()` / `clock.resume()` / `clock.paused` | Stop the frame loop keeping subscribers / restart it without the paused gap / whether it is paused. |
 | `AniError` code `ANI_SUBSCRIBER_QUARANTINED` | Reported when a subscriber is unsubscribed after 3 consecutive failing ticks; `cause` is its last error. |
 | `Animatable` | `{ read?(): void; update(dt: number): void; commit?(): void }`. |

@@ -63,6 +63,7 @@ const MODULES = [
     'final_gate',
     'ios_beds',
     'ios_touch_beds',
+    'ios_native',
     'fp_corpus',
     'layout_seq',
     'layout_seq_r18',

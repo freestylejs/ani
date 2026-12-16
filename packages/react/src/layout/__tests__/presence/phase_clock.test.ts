@@ -32,6 +32,7 @@ function fakeClock(options?: {
         inFrame: false,
         timeScale: 1,
         paused: false,
+        onDocumentTimeline: false,
         subscribe: (animatable) => subscribed.push(animatable),
         unsubscribe: (animatable) => unsubscribed.push(animatable),
         read: () => undefined,

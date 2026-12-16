@@ -85,6 +85,8 @@ function mount(reducedMotion = false) {
     const engine = new FolderEngine({ clock: mc.clock })
     const elements: FolderElements = {
         surface: document.createElement('div'),
+        title: document.createElement('h2'),
+        labels: [document.createElement('span'), document.createElement('span')],
         dim: document.createElement('div'),
         caption: document.createElement('span'),
     }
@@ -110,6 +112,8 @@ describe('folder engine', () => {
         const surface = document.createElement('div')
         engine.attach({
             surface,
+            title: document.createElement('h2'),
+            labels: [],
             dim: document.createElement('div'),
             caption: document.createElement('span'),
         })
@@ -141,9 +145,9 @@ describe('folder engine', () => {
             y: open.y,
             scale: 1,
         })
-        expect(
-            Number(elements.surface.style.getPropertyValue('--labels'))
-        ).toBe(1)
+        for (const label of elements.labels)
+            expect(Number(label.style.opacity)).toBe(1)
+        expect(Number(elements.title.style.opacity)).toBe(1)
         expect(Number(elements.dim.style.opacity)).toBe(1)
         expect(Number(elements.caption.style.opacity)).toBe(0)
         expect(read).not.toHaveBeenCalled()

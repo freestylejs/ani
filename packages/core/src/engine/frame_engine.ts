@@ -7,6 +7,8 @@
 import { devKey, devWarn } from '../dev'
 import { type Animatable, type Clock, defaultClock } from '../loop'
 import { type ChannelMotion, JUMP } from './channel'
+import { NativeRun, type NativeRunHost, nativePlatform } from './native_run'
+import { type Sheet, SheetWriter } from './sheet'
 import type { Timers } from './timers'
 
 declare const __ANI_DEV__: boolean
@@ -29,6 +31,14 @@ export abstract class FrameEngine implements Animatable {
     #nextId = 0
 
     readonly #clock: Clock
+    /** The run playing the engine's sheet natively, if any (C-5.8). */
+    #native: NativeRun | null = null
+    /** Engine time a native motion runs to (past one run's horizon, C-5.8). */
+    #nativeUntil = 0
+    #writer: SheetWriter | null = null
+    readonly #host: NativeRunHost = {
+        landed: (run) => this.#landed(run),
+    }
 
     constructor(clock?: Clock) {
         this.#clock = clock ?? defaultClock
@@ -58,6 +68,8 @@ export abstract class FrameEngine implements Animatable {
      * since it.
      */
     get now(): number {
+        // a native run is the time base while it plays (C-5.8)
+        if (this.#native) return this.#native.time()
         const at = this.#frameAt
         if (!this.#subscribed || at === null || this.#clock.inFrame)
             return this.#time
@@ -128,7 +140,8 @@ export abstract class FrameEngine implements Animatable {
     update(dt: number): void {
         if (this.#disposed) return
         this.#frameAt = this.#clock.now()
-        this.#time += dt
+        if (this.#native) this.#time = this.#native.time()
+        else this.#time += dt
         const time = this.#time
         while (this.#scheduled.length > 0 && this.#scheduled[0]!.at <= time) {
             const entry = this.#scheduled.shift()!
@@ -136,16 +149,110 @@ export abstract class FrameEngine implements Animatable {
             if (this.#disposed) return
         }
         this.step(time)
-        if (this.#scheduled.length === 0 && !this.moving(time)) this.#sleep()
+        if (
+            this.#scheduled.length === 0 &&
+            (this.#native !== null || !this.moving(time))
+        )
+            this.#sleep()
     }
 
     /** @internal The clock's commit phase. */
     commit(): void {
-        if (!this.#disposed) this.draw(this.#time)
+        // a native run draws its own frames (C-5.8)
+        if (!this.#disposed && this.#native === null) this.draw(this.#time)
+    }
+
+    /* ───────────────────── sheets and native runs ───────────────────── */
+
+    /**
+     * What the engine draws at `time` (C-5.7): pure, every time the same
+     * elements in the same order. An engine that has a sheet draws it with
+     * `drawSheet` and can play it natively with `playNative`.
+     */
+    protected sheet?(time: number): Sheet
+
+    /** Writes `sheet(time)` inline, each declaration only when it changes (C-5.7). */
+    protected drawSheet(time: number): void {
+        if (!this.sheet) return
+        this.#writer ??= new SheetWriter()
+        this.#writer.write(this.sheet(time))
+    }
+
+    /** Whether a native run is drawing the engine's sheet now (C-5.8). */
+    protected get nativePlaying(): boolean {
+        return this.#native !== null
+    }
+
+    /**
+     * Plays the sheet from now until `until` (engine seconds) on the
+     * browser's animation engine (C-5.8): a command's motion, which then
+     * needs no frame of the clock. Where the clock's time is not the
+     * document timeline's or the platform has no Web Animations, it wakes
+     * the engine instead and the same sheet is drawn frame by frame; returns
+     * whether it plays natively. A playing run is replaced from the state it
+     * shows now; a throw (a sheet a run cannot play) leaves it playing.
+     */
+    protected playNative(until: number): boolean {
+        if (this.#disposed || !this.sheet) return false
+        if (!this.#clock.onDocumentTimeline || !nativePlatform()) {
+            this.holdNative()
+            this.wake()
+            return false
+        }
+        const from = this.now
+        this.#writer ??= new SheetWriter()
+        if (!(until > from)) {
+            this.holdNative()
+            this.#writer.write(this.sheet(from))
+            return true
+        }
+        const sheet = this.sheet.bind(this)
+        const run = new NativeRun(sheet, from, until, this.#writer)
+        run.activate()
+        // the new run covers every animated declaration before the old one goes
+        this.#native?.cancel()
+        this.#native = run
+        this.#nativeUntil = until
+        this.#time = from
+        this.#frameAt = this.#clock.now()
+        run.start(this.#host)
+        return true
+    }
+
+    /**
+     * Ends a native run where it is drawn now (C-5.8): the sheet at the
+     * run's time is written inline, then the run is cancelled, and the
+     * engine's time carries on from there. A finger that catches the motion
+     * holds it this way. Does nothing without a run.
+     */
+    protected holdNative(): void {
+        const run = this.#native
+        if (!run) return
+        const time = run.time()
+        this.#native = null
+        this.#time = time
+        this.#frameAt = this.#clock.now()
+        this.#writer?.write(this.sheet!(time))
+        run.cancel()
+    }
+
+    #landed(run: NativeRun): void {
+        if (this.#disposed || this.#native !== run) return
+        this.#native = null
+        this.#time = run.until
+        this.#frameAt = this.#clock.now()
+        this.#writer?.write(this.sheet!(run.until))
+        run.cancel()
+        // a motion longer than one run plays on in the next (C-5.8)
+        if (this.#nativeUntil > run.until) this.playNative(this.#nativeUntil)
+        // otherwise one ordinary frame lets `step` see the motion settled
+        else this.wake()
     }
 
     /** Stops for good: nothing scheduled runs and nothing is drawn after it (C-5.6). */
     dispose(): void {
+        // a native run leaves its elements where it drew them
+        this.holdNative()
         this.#disposed = true
         this.#scheduled = []
         this.#sleep()

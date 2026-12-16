@@ -203,6 +203,8 @@ const RESTORE_SPRING = { duration: 0.3, bounce: 0 }
 const RESTORE_TOLERANCE = { position: 0.001, speed: 0.001 }
 
 const CSS = `${BASE_CSS}
+@property --ani-stack-fade{syntax:"<number>";inherits:true;initial-value:0}
+@property --ani-stack-reveal{syntax:"<number>";inherits:true;initial-value:0}
 .ani-ios.ani-ios-lock{position:absolute;inset:0;overflow:hidden;color:#fff;font-size:15px;user-select:none;-webkit-user-select:none;background:radial-gradient(120% 70% at 12% -5%,#6a4bff 0%,#6a4bff00 58%),radial-gradient(90% 60% at 100% 38%,#ff5d8f 0%,#ff5d8f00 62%),radial-gradient(110% 60% at 0% 78%,#2ea8ff 0%,#2ea8ff00 60%),linear-gradient(180deg,#1b1e4f 0%,#3b1d5e 52%,#120f24 100%)}
 .ani-ios-lock-head{position:absolute;top:58px;left:0;right:0;text-align:center;pointer-events:none}
 .ani-ios-lock-date{font-size:20px;line-height:24px;font-weight:600;letter-spacing:-.2px;color:#ffffffd0}
@@ -217,7 +219,7 @@ const CSS = `${BASE_CSS}
 .ani-ios-stack-space{position:relative;margin:0 8px 16px}
 .ani-ios-stack-space:focus{outline:none}
 .ani-ios-stack-header{position:absolute;left:4px;right:0;top:0;z-index:1000;display:flex;align-items:center;gap:8px;height:36px;font-size:20px;font-weight:700;letter-spacing:-.3px;will-change:transform}
-.ani-ios-stack-header>*{opacity:var(--fade,0)}
+.ani-ios-stack-header>*{opacity:var(--ani-stack-fade)}
 .ani-ios-stack-header h2{margin:0;flex:1;min-width:0;font:inherit;white-space:nowrap}
 .ani-ios-stack-pill,.ani-ios-stack-round{border:0;color:#fff;cursor:pointer;background:#ffffff2e;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
 .ani-ios-stack-pill{height:30px;padding:0 13px;border-radius:15px;font-size:14px;font-weight:600}
@@ -237,7 +239,7 @@ const CSS = `${BASE_CSS}
 .ani-ios-notif-cal i{font-style:normal;font-size:8px;font-weight:700;color:#ff3b30}
 .ani-ios-notif-cal b{font-size:19px;font-weight:400;color:#000}
 .ani-ios-notif-actions{position:absolute;left:0;right:0;top:0;display:flex;justify-content:flex-end;align-items:stretch;gap:8px;padding:0 2px;transform-origin:50% 0;pointer-events:none}
-.ani-ios-notif-actions button{flex:none;width:74px;border:0;border-radius:22px;color:#fff;font-size:15px;font-weight:600;cursor:pointer;background:#ffffff38;backdrop-filter:blur(28px) saturate(1.6);-webkit-backdrop-filter:blur(28px) saturate(1.6);opacity:var(--fade,0);transform:scale(calc(.7 + .3 * var(--reveal,0)))}
+.ani-ios-notif-actions button{flex:none;width:74px;border:0;border-radius:22px;color:#fff;font-size:15px;font-weight:600;cursor:pointer;background:#ffffff38;backdrop-filter:blur(28px) saturate(1.6);-webkit-backdrop-filter:blur(28px) saturate(1.6);opacity:var(--ani-stack-fade);transform:scale(calc(.7 + .3 * var(--ani-stack-reveal)))}
 .ani-ios-notif-actions[data-open="true"]{pointer-events:auto}
 .ani-ios-stack-restore{position:absolute;left:50%;top:8px;transform:translateX(-50%);border:0;height:34px;padding:0 16px;border-radius:17px;color:#fff;font-size:15px;font-weight:600;cursor:pointer;background:#ffffff2e;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);white-space:nowrap}
 `

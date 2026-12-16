@@ -471,10 +471,10 @@ describe('StoreEngine reduced motion and lifetime', () => {
         expect(surface.surface.style.transform).toBe(
             'translate3d(0.00px,0.00px,0) scale(1.0000)'
         )
-        // the surface fades through --fade, which its children apply to
+        // the surface fades through --ani-store-fade, which its children apply to
         // themselves; the close button (a material) multiplies it into its own
         const fade = () => {
-            const value = surface.surface.style.getPropertyValue('--fade')
+            const value = surface.surface.style.getPropertyValue('--ani-store-fade')
             return value === '' ? 1 : Number(value)
         }
         expect(fade()).toBe(0)

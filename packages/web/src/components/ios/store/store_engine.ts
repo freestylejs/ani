@@ -1,4 +1,4 @@
-import type { Clock } from '@freestylejs/ani-core'
+import type { Clock, Sheet, SheetEntry } from '@freestylejs/ani-core'
 import {
     type ChannelMotion,
     channel,
@@ -93,16 +93,18 @@ type Phase = 'closed' | 'open' | 'closing'
 
 class Pressable {
     readonly scale = channel(1, UNIT)
-    private written = ''
     constructor(public element: HTMLElement) {}
-    draw(time: number, hidden: boolean) {
+    /** The card's declarations: no transform at rest, so it is never a layer for nothing. */
+    entry(time: number, hidden: boolean): SheetEntry {
         const s = this.scale.valueAt(time)
-        const css = Math.abs(s - 1) < 1e-4 ? '' : `scale(${s.toFixed(4)})`
-        const key = `${css}|${hidden}`
-        if (key === this.written) return
-        this.written = key
-        this.element.style.transform = css
-        this.element.style.visibility = hidden ? 'hidden' : ''
+        const rest = this.scale.settledAt(time) && Math.abs(s - 1) < 1e-4
+        return {
+            element: this.element,
+            style: {
+                transform: rest ? '' : `scale(${s.toFixed(4)})`,
+                visibility: hidden ? 'hidden' : '',
+            },
+        }
     }
 }
 
@@ -130,15 +132,6 @@ export class StoreEngine extends FrameEngine {
     private readonly chrome = channel(0, UNIT)
     /** The surface's own opacity: 1, except for the reduced-motion crossfade. */
     private readonly fade = channel(1, UNIT)
-    private written = {
-        transform: '',
-        clip: '',
-        photo: '',
-        scrim: '',
-        chrome: '',
-        title: '',
-        fade: '',
-    }
 
     constructor(private readonly options: StoreEngineOptions) {
         super(options.clock)
@@ -162,7 +155,7 @@ export class StoreEngine extends FrameEngine {
         const card = this.cards.get(id)
         if (!card || this.reduced) return
         card.scale.retarget(STORE.press, this.now, swiftSpring(PRESS))
-        this.wake()
+        this.play()
     }
 
     /** The finger lifted or left: the card comes back up. */
@@ -174,7 +167,7 @@ export class StoreEngine extends FrameEngine {
             this.now,
             this.reduced ? JUMP : swiftSpring(RELEASE)
         )
-        this.wake()
+        this.play()
     }
 
     /* ───────────────────────── open / close ───────────────────────── */
@@ -213,6 +206,8 @@ export class StoreEngine extends FrameEngine {
         if (this.disposed) return
         const card = this.cards.get(id)
         if (!card) return
+        // a closing article stops where it is drawn, inline, to be measured
+        this.holdNative()
         const time = this.now
         const resume = this.phase === 'closing' && this.id === id
         this.surface = surface
@@ -245,7 +240,7 @@ export class StoreEngine extends FrameEngine {
             this.chrome.retarget(1, time, swiftSpring(FADE, 0.12))
         }
         this.draw(time)
-        this.wake()
+        this.play()
     }
 
     /** Closes the open article back into its grid card, from where it is drawn. */
@@ -300,7 +295,7 @@ export class StoreEngine extends FrameEngine {
             )
         }
         this.draw(time)
-        this.wake()
+        this.play()
     }
 
     /**
@@ -313,6 +308,8 @@ export class StoreEngine extends FrameEngine {
     hold(): SheetPress | null {
         if (this.phase === 'closed' || !this.surface || this.id === null)
             return null
+        // the finger takes the motion off the compositor where it is drawn
+        this.holdNative()
         const time = this.now
         const pose = this.pose(time)
         const drawn: CardFrame = {
@@ -422,40 +419,90 @@ export class StoreEngine extends FrameEngine {
     }
 
     protected draw(time: number) {
+        this.drawSheet(time)
+    }
+
+    protected override sheet(time: number): Sheet {
         const shown = this.phase === 'closed' ? null : this.id
         const reduced = this.phase === 'closing' && this.reduced
+        const sheet: SheetEntry[] = []
         for (const [id, card] of this.cards)
-            card.draw(time, id === shown && !reduced)
+            sheet.push(card.entry(time, id === shown && !reduced))
         const surface = this.surface
-        if (!surface || this.phase === 'closed') return
+        if (!surface || this.phase === 'closed') return sheet
         const pose = this.pose(time)
         const frame = drawable(pose, this.article)
-        const transform = frameTransform(frame, this.article)
-        if (transform !== this.written.transform)
-            surface.surface.style.transform = this.written.transform = transform
-        const clip = frameClip(frame, this.article) ?? ''
-        if (clip !== this.written.clip)
-            surface.surface.style.clipPath = this.written.clip = clip
         const p = photoTransform(
             this.photo,
             { w: this.article.w, h: STORE.hero },
             frame
         )
+        const fade = clamp(this.fade.valueAt(time))
+        const settled = this.frameSettled(time)
+        // the photo at rest in the open article wears no transform
         const photo =
+            settled &&
             Math.abs(p.scale - 1) < 1e-4 &&
             Math.abs(p.x) < 0.01 &&
             Math.abs(p.y) < 0.01
                 ? ''
                 : `translate3d(${p.x.toFixed(2)}px,${p.y.toFixed(2)}px,0) scale(${p.scale.toFixed(4)})`
-        if (photo !== this.written.photo)
-            surface.photo.style.transform = this.written.photo = photo
-        const fade = this.fade.valueAt(time)
-        this.opacity(surface.scrim, 'scrim', pose.scrim)
-        // the close button is a material: it fades itself, never under the surface
-        this.opacity(surface.chrome, 'chrome', pose.chrome * fade)
+        sheet.push(
+            {
+                element: surface.surface,
+                style: {
+                    transform: frameTransform(frame, this.article),
+                    // a moving frame always clips, so a run never passes
+                    // through an absent clip; the article at rest wears none
+                    clipPath:
+                        frameClip(frame, this.article) ??
+                        (settled
+                            ? ''
+                            : `inset(0px 0px 0px 0 round ${Math.max(0, frame.r).toFixed(2)}px)`),
+                    // a property its children apply to themselves, so no
+                    // material in it (the close button's blur) is under an
+                    // opacity ancestor
+                    '--ani-store-fade': fade > 0.9995 ? '' : fade.toFixed(3),
+                },
+            },
+            {
+                element: surface.photo,
+                style: { transform: photo },
+            },
+            {
+                element: surface.scrim,
+                style: { opacity: clamp(pose.scrim).toFixed(3) },
+            },
+            {
+                // the close button is a material: it fades itself
+                element: surface.chrome,
+                style: { opacity: clamp(pose.chrome * fade).toFixed(3) },
+            }
+        )
         if (surface.title && !this.titled)
-            this.opacity(surface.title, 'title', pose.chrome)
-        this.opacity(surface.surface, 'fade', fade, true)
+            sheet.push({
+                element: surface.title,
+                style: { opacity: clamp(pose.chrome).toFixed(3) },
+            })
+        return sheet
+    }
+
+    /** Plays every motion to its end, natively where the clock allows (C-5.8). */
+    private play() {
+        let until = this.now
+        for (const card of this.cards.values())
+            until = Math.max(until, card.scale.settlesAt)
+        if (this.phase !== 'closed') {
+            for (const channel of Object.values(this.frame))
+                until = Math.max(until, channel.settlesAt)
+            until = Math.max(
+                until,
+                this.scrim.settlesAt,
+                this.chrome.settlesAt,
+                this.fade.settlesAt
+            )
+        }
+        this.playNative(until)
     }
 
     /* ───────────────────────── helpers ───────────────────────── */
@@ -477,15 +524,6 @@ export class StoreEngine extends FrameEngine {
         // Narrow layouts hide the card's title: the article's fades in with the chrome.
         const title = card.querySelector('[data-store-title]')
         this.titled = !title || getComputedStyle(title).visibility !== 'hidden'
-        this.written = {
-            transform: '',
-            clip: '',
-            photo: '',
-            scrim: '',
-            chrome: '',
-            title: '',
-            fade: '',
-        }
     }
 
     /** A grid card's drawn box (pressed, it is scaled about its centre). */
@@ -582,24 +620,11 @@ export class StoreEngine extends FrameEngine {
             velocity
         )
         this.draw(time)
-        this.wake()
-    }
-
-    private opacity(
-        element: HTMLElement,
-        key: 'scrim' | 'chrome' | 'title' | 'fade',
-        value: number,
-        clearAtOne = false
-    ) {
-        const v = Math.min(1, Math.max(0, value))
-        const css = clearAtOne && v > 0.9995 ? '' : v.toFixed(3)
-        if (css === this.written[key]) return
-        this.written[key] = css
-        // the surface's fade is a property its children apply to themselves
-        if (key === 'fade') element.style.setProperty('--fade', css)
-        else element.style.opacity = css
+        this.play()
     }
 }
+
+const clamp = (v: number) => Math.min(1, Math.max(0, v))
 
 const FRAME_KEYS = ['x', 'y', 't', 'w', 'h', 'r', 'k'] as const
 /** A frame built key by key. */

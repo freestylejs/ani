@@ -1,4 +1,4 @@
-import type { Clock } from '@freestylejs/ani-core'
+import type { Clock, Sheet } from '@freestylejs/ani-core'
 import { type ChannelMotion, channel, FrameEngine } from '@freestylejs/ani-core'
 import { type SwiftSpring, swiftSpring } from '../motion'
 import {
@@ -16,16 +16,24 @@ import {
  * the blur over the Home Screen, the title, the labels and the folder's
  * caption. So an open and a close are one motion, and either one retargets
  * the other with its velocity. A manual clock replays it exactly. The engine
- * is the only writer of what it moves. It writes in the clock's commit phase
- * and reads no layout in a frame (the owner measures the stage and the
+ * is the only writer of what it moves, and what it draws is one sheet: a
+ * command plays it on the browser's animation engine (the zoom, the fades
+ * and the blur on the compositor, the corner on the main thread's animation
+ * engine), so the zoom goes on while the main thread is busy; a clock off the
+ * document timeline draws the same sheet frame by frame. It reads no layout
+ * in a frame (the owner measures the stage and the
  * folder's cell on attach and on resize, and the stage's viewport origin
  * while the folder is a top-layer modal). Under reduced motion the folder
  * doesn't zoom: the open folder fades in where it opens and fades out there.
  */
 
 export interface FolderElements {
-    /** The open folder's surface: its transform, radius, `--labels`, `--title`. */
+    /** The open folder's surface: its transform, corner and opacity. */
     readonly surface: HTMLElement
+    /** The open folder's title above it. */
+    readonly title: HTMLElement
+    /** The apps' labels in the open folder. */
+    readonly labels: readonly HTMLElement[]
     /** The blur and dim over the Home Screen. */
     readonly dim: HTMLElement
     /** The folder's name under its icon. */
@@ -82,7 +90,12 @@ export class FolderEngine extends FrameEngine {
 
     attach(elements: FolderElements) {
         this.elements = elements
-        this.draw(this.now)
+        this.redraw()
+    }
+
+    /** Whether the engine has elements to draw. */
+    get attached(): boolean {
+        return this.elements !== null
     }
 
     detach() {
@@ -94,7 +107,7 @@ export class FolderEngine extends FrameEngine {
         if (!(measure.stage.width > 0 && measure.cell.size > 0)) return
         this.measure = measure
         this.layoutCache = openLayout(measure.stage)
-        this.draw(this.now)
+        this.redraw()
     }
 
     /**
@@ -106,7 +119,7 @@ export class FolderEngine extends FrameEngine {
     setOrigin(x: number, y: number) {
         if (x === this.origin.x && y === this.origin.y) return
         this.origin = { x, y }
-        this.draw(this.now)
+        this.redraw()
     }
 
     /** Draws the folder at rest, open or closed, with no motion (its first presentation). */
@@ -118,6 +131,7 @@ export class FolderEngine extends FrameEngine {
         this.isOpen = open
         this.progress.jump(open ? 1 : 0)
         this.shown.jump(1)
+        this.holdNative()
         this.draw(this.now)
     }
 
@@ -174,7 +188,21 @@ export class FolderEngine extends FrameEngine {
             )
         }
         this.draw(time)
-        this.wake()
+        this.playNative(this.settlesAt())
+    }
+
+    /**
+     * Draws a change of geometry now: a playing run was baked for the old
+     * geometry, so it is replaced by one for the new from where it is.
+     */
+    private redraw() {
+        if (this.nativePlaying) this.playNative(this.settlesAt())
+        else this.draw(this.now)
+    }
+
+    /** When the last motion settles (engine time). */
+    private settlesAt(): number {
+        return Math.max(this.progress.settlesAt, this.shown.settlesAt)
     }
 
     override dispose() {
@@ -193,23 +221,46 @@ export class FolderEngine extends FrameEngine {
     }
 
     protected draw(time: number) {
+        this.drawSheet(time)
+    }
+
+    protected override sheet(time: number): Sheet {
         const el = this.elements
         const measure = this.measure
         const layout = this.layoutCache
-        if (!el || !measure || !layout) return
+        if (!el || !measure || !layout) return []
         const p = this.progress.valueAt(time)
         const pose = poseAt(p, measure.cell, layout.box)
         const fades = fadesAt(p)
         const shown = this.shown.valueAt(time)
-        const s = el.surface.style
-        s.transform = `translate3d(${pose.x + this.origin.x}px, ${pose.y + this.origin.y}px, 0) scale(${pose.scale})`
-        s.borderRadius = `${pose.radius}px`
-        s.opacity = shown >= 0.999 ? '' : shown.toFixed(3)
-        s.visibility = 'visible'
-        s.setProperty('--labels', fades.labels.toFixed(3))
-        s.setProperty('--title', fades.title.toFixed(3))
-        el.dim.style.opacity = (fades.dim * shown).toFixed(3)
-        el.dim.style.visibility = fades.dim * shown > 0 ? 'visible' : 'hidden'
-        el.caption.style.opacity = fades.caption.toFixed(3)
+        const dim = fades.dim * shown
+        const labels = fades.labels.toFixed(3)
+        return [
+            {
+                element: el.surface,
+                style: {
+                    transform: `translate3d(${pose.x + this.origin.x}px, ${pose.y + this.origin.y}px, 0) scale(${pose.scale})`,
+                    borderRadius: `${pose.radius}px`,
+                    opacity: shown.toFixed(3),
+                    visibility: 'visible',
+                },
+            },
+            { element: el.title, style: { opacity: fades.title.toFixed(3) } },
+            ...el.labels.map((element) => ({
+                element,
+                style: { opacity: labels },
+            })),
+            {
+                element: el.dim,
+                style: {
+                    opacity: dim.toFixed(3),
+                    visibility: dim > 0 ? 'visible' : 'hidden',
+                },
+            },
+            {
+                element: el.caption,
+                style: { opacity: fades.caption.toFixed(3) },
+            },
+        ]
     }
 }

@@ -35,6 +35,10 @@ export class TimeBase {
         return this.#scale
     }
 
+    public get maxDeltaTime(): number {
+        return this.#maxDeltaTime
+    }
+
     public set scale(value: number) {
         this.#scale = assertTimeScale(value)
     }

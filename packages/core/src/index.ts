@@ -62,9 +62,12 @@ export type {
     ChannelMotion,
     ChannelState,
     ChannelTolerance,
+    Sheet,
+    SheetEntry,
+    SheetStyle,
     Timers,
 } from './engine'
-export { channel, FrameEngine, JUMP } from './engine'
+export { channel, FrameEngine, JUMP, NATIVE_HORIZON } from './engine'
 export type { AniDevWarningCode, AniErrorCode } from './error'
 export { AniError, isAniError } from './error'
 export type {

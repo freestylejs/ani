@@ -276,8 +276,9 @@ insertion) order, before `step`; it wakes the engine. `cancel(id)` drops it. `ti
 on the same frames as the motion it drives.
 
 ### 5.4 Frame (C-5.4)
-`update(dt)`: advance time by `dt`, run due scheduled callbacks, `step(time)`; then sleep when nothing is pending and
-`moving(time)` is false. `commit()`: `draw(time)`. A subclass may call `draw(this.now)` at once from a command (outside a
+`update(dt)`: advance time by `dt` (while a native run plays, to the run's time, C-5.8), run due scheduled callbacks,
+`step(time)`; then sleep when nothing is pending and `moving(time)` is false or a native run plays. `commit()`:
+`draw(time)`, unless a native run draws. A subclass may call `draw(this.now)` at once from a command (outside a
 frame). Both are the clock's entry points, not the caller's.
 
 ### 5.5 Reduced motion (C-5.5)
@@ -290,6 +291,45 @@ design is the engine author's.
 `dispose()` stops for good: pending callbacks are dropped, the engine unsubscribes, nothing is drawn after it, and
 `disposed` becomes `true`. A `wake` after dispose does nothing and, in development, warns `ANI_DEV_DISPOSED_USE` once per
 engine, naming `useTimeline` (React) as the owner that keeps an engine alive across StrictMode replays.
+
+### 5.7 Sheets (C-5.7)
+An engine may describe what it draws as a sheet: `sheet(time)` returns, for each element it draws, the declarations it
+shows at `time` (camelCase `CSSStyleDeclaration` names or custom properties, CSS text; `''` removes an inline
+declaration). A sheet is a pure function of the engine's time and lists the same elements in the same order at every
+time of one motion. `drawSheet(time)` writes it inline, each declaration only when its text changes; such an engine's
+`draw` is `drawSheet`. One sheet is what both backends draw, so the frame-by-frame and the native drawings cannot
+disagree.
+
+### 5.8 Native runs (C-5.8)
+`playNative(until)` plays the sheet from `now` to `until` (engine seconds) on the browser's animation engine, as one
+command's motion, needing no frame of the clock. The run samples the sheet on the shared grid (`SAMPLE_RATE`, C-11.6)
+and bakes, per element, one animation for the declarations both engines composite (`transform`, `opacity`, `filter`,
+`backdropFilter`, `translate`, `scale`, `rotate`) and one for every other interpolable declaration, so a main-thread
+declaration (`borderRadius`, `clipPath`, `height`) never takes the composited ones off the compositor; a discrete
+declaration (`visibility`, `pointerEvents`, `zIndex`, …, or a value whose shape changes) switches by exact steps placed by
+bisection; a declaration constant over the run is written inline once. All are prepared paused at the run's start and
+started together at the first frame (C-11.7), with `fill: 'forwards'`, on the document timeline, with a targetless run
+clock. While a run plays, the run clock is the engine's time base (`now` is the run's time), the engine sleeps unless a
+callback is scheduled, and `commit` draws nothing. At its landing the sheet at `until` is written inline, the run is
+cancelled and the engine takes one ordinary frame, so `step` sees the motion settled; a motion longer than
+`NATIVE_HORIZON` (10 s) plays as consecutive runs. A command mid-run bakes a new run from
+the state shown now: its animations cover every declaration before the old ones are cancelled. `holdNative()` (a finger
+that catches the motion) writes the sheet at the run's time inline and cancels the run; `dispose()` holds first. A declaration absent
+(`''`) at the run's start or end is held at the nearest value given and taken off inline there (a clip worn only while
+moving); a sheet that changes its elements, or a declaration absent between two values, throws `TypeError`
+`ANI_INVALID_CONFIG` and the playing run plays on. A custom property interpolates only when registered (`@property`).
+
+The run needs the clock's time to be the document timeline's: `clock.onDocumentTimeline` is `true` only for a clock on
+the window's frames and `performance.now()` (nothing injected), with `timeScale` 1, not paused and no `maxDeltaTime`.
+Otherwise, or without Web Animations, `playNative` wakes the engine and returns `false`: the same sheet is drawn frame
+by frame. So a manual clock replays a native engine exactly as before.
+
+| Observation | Expected |
+|---|---|
+| `playNative` on a document clock, transform and border-radius change | two animations on the element; the clock has no subscriber while it plays |
+| a main thread busy for 200 ms mid-run | the transform and opacity keep moving; the border-radius waits for the main thread |
+| a command 120 ms into a run | the new run starts from the sheet at 0.12 s past the old run's start |
+| the same engine on a manual clock | frames drawn inline, no animation |
 
 ## 6. follow
 
