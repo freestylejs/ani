@@ -41,7 +41,7 @@ export interface ArticleSurface {
     readonly scroller: HTMLElement
     readonly scrim: HTMLElement
     /**
-     * The article: transform, clip and (reduced motion) `--fade`, which its
+     * The article: transform, clip and (reduced motion) `--ani-store-fade`, which its
      * children and its background layer apply to themselves, so no material
      * in it (the close button's blur) is under an opacity ancestor.
      */

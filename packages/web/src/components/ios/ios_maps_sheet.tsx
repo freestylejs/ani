@@ -475,7 +475,12 @@ function pressNativeSheet(
     }
 }
 
+/** How a native follower meets reduced motion (`waapiFollow`'s option). */
+type FollowReducedMotion = 'jump' | 'ignore'
+
 type SheetProps = Omit<SheetLive, 'drive'> & {
+    /** A native sheet's reduced-motion policy; the layout sheet asks the clock. */
+    reducedMotion?: FollowReducedMotion
     detent: PlaceDetent | MapsDetent
     label: string
     className?: string
@@ -490,6 +495,7 @@ function NativeSheet(props: SheetProps) {
         {
             spring: SHADE_SPRING,
             tolerance: SHADE_TOLERANCE,
+            reducedMotion: props.reducedMotion,
         }
     )
     return <Sheet {...props} native={native} />
@@ -741,26 +747,68 @@ function shadeResolver(geometry: () => { medium: number; large: number }) {
 export function IosMapsSheet(props: IosMapsSheetProps) {
     const clock = props.clock ?? defaultClock
     const native = clock.onDocumentTimeline && !clock.reducedMotion
-    return native ? <NativeMaps {...props} /> : <InlineMaps {...props} />
+    // the detent and the place outlive a change of backend (a clock paused,
+    // reduced motion turned on): only the scene is mounted again
+    const [detent, setDetent] = useState<MapsDetent>(
+        props.defaultDetent ?? 'medium'
+    )
+    const [place, setPlace] = useState<MapsPlace | null>(null)
+    const [placeDetent, setPlaceDetent] = useState<PlaceDetent>('hidden')
+    const state: MapsState = {
+        detent,
+        setDetent,
+        place,
+        setPlace,
+        placeDetent,
+        setPlaceDetent,
+    }
+    return native ? (
+        <NativeMaps {...props} state={state} />
+    ) : (
+        <InlineMaps {...props} state={state} />
+    )
 }
 
-function NativeMaps(props: IosMapsSheetProps) {
+/** What a change of backend keeps. */
+interface MapsState {
+    detent: MapsDetent
+    setDetent: (detent: MapsDetent) => void
+    place: MapsPlace | null
+    setPlace: (place: MapsPlace | null) => void
+    placeDetent: PlaceDetent
+    setPlaceDetent: (detent: PlaceDetent) => void
+}
+
+type BackendProps = IosMapsSheetProps & { state: MapsState }
+
+function NativeMaps(props: BackendProps) {
     const root = useRef<HTMLDivElement | null>(null)
     const geometry = useStageGeometry(root)
+    // the clock chose this backend without reduced motion; the default
+    // policy reads the default clock, so it only stands in for that one
+    const reducedMotion =
+        (props.clock ?? defaultClock) === defaultClock ? 'jump' : 'ignore'
     const shade = useWaapiFollow(
         { top: 1e4 },
         {
             spring: SHADE_SPRING,
             tolerance: SHADE_TOLERANCE,
+            reducedMotion,
             resolver: shadeResolver(geometry),
         }
     )
     return (
-        <Maps {...props} root={root} geometry={geometry} shade={shade} native />
+        <Maps
+            {...props}
+            root={root}
+            geometry={geometry}
+            shade={shade}
+            native={reducedMotion}
+        />
     )
 }
 
-function InlineMaps(props: IosMapsSheetProps) {
+function InlineMaps(props: BackendProps) {
     const root = useRef<HTMLDivElement | null>(null)
     const geometry = useStageGeometry(root)
     const shade = useFollow(
@@ -802,22 +850,20 @@ function Maps({
     clock,
     className = '',
     places = MAPS_PLACES,
-    defaultDetent = 'medium',
     onDetentChange,
+    state: { detent, setDetent, place, setPlace, placeDetent, setPlaceDetent },
     root,
     geometry,
     shade,
     native,
-}: IosMapsSheetProps & {
+}: BackendProps & {
     root: { current: HTMLDivElement | null }
     geometry: StageGeometry
     shade: Shade
-    native: boolean
+    /** The native backend's reduced-motion policy, or `false` for inline. */
+    native: FollowReducedMotion | false
 }) {
     const instance = useId()
-    const [detent, setDetent] = useState<MapsDetent>(defaultDetent)
-    const [place, setPlace] = useState<MapsPlace | null>(null)
-    const [placeDetent, setPlaceDetent] = useState<PlaceDetent>('hidden')
     return (
         <LayoutGroup id={`ios-maps-${instance}`} clock={clock} motion={SHEET}>
             <style>{CSS}</style>
@@ -872,7 +918,7 @@ function MapsScene({
     onDetent: (detent: MapsDetent) => void
     onPlace: (place: MapsPlace | null) => void
     onPlaceDetent: (detent: PlaceDetent) => void
-    native: boolean
+    native: FollowReducedMotion | false
 }) {
     const group = useLayoutGroup()
     const opener = useRef<HTMLElement | null>(null)
@@ -1001,6 +1047,7 @@ function MapsScene({
                 className="ani-ios-maps-shade"
             />
             <SearchSheet
+                reducedMotion={native || undefined}
                 detent={detent}
                 detents={['collapsed', 'medium', 'large']}
                 onDetent={mainDetent}

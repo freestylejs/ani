@@ -18,8 +18,8 @@ const SWITCH_STEPS = 24
 
 /**
  * Switches of one declaration placed by bisection; past them a switch is
- * placed halfway between its samples (8.3 ms at most from its time), so a
- * declaration that switches at every sample costs no more than its samples.
+ * placed halfway between its samples (half a sample, about 4.2 ms, at most
+ * from its time), so a declaration that switches often costs no bisection.
  */
 const BISECTED_SWITCHES = 8
 
@@ -117,6 +117,8 @@ export class NativeRun {
     #phase = PREPARED
     #frame: number | null = null
     #host: NativeRunHost | null = null
+    /** The wall instant (ms) of a run that finished in its first frame. */
+    #endedAt: number | null = null
 
     /**
      * Samples the sheet and builds every animation, playing nothing and
@@ -193,6 +195,10 @@ export class NativeRun {
                 if (entry?.element !== element)
                     throw invalid(
                         'a sheet must list the same elements, in the same order, at every time of a native run'
+                    )
+                if (!(name in entry.style))
+                    throw invalid(
+                        `a sheet must list the same declarations at every time of a native run: '${name}' is missing`
                     )
                 return declarationOf(entry.style, name)
             }
@@ -282,24 +288,20 @@ export class NativeRun {
      * constant: nothing is written for a run that could not activate.
      */
     activate(): void {
-        const activated: Animation[] = []
         try {
-            for (const animation of this.#all()) {
-                animation.pause()
-                activated.push(animation)
-            }
+            for (const animation of this.#all()) animation.pause()
+            for (const { element, style } of this.#constants)
+                this.#writer.writeStyle(element, style)
         } catch (error) {
-            for (const animation of activated) animation.cancel()
+            for (const animation of this.#all()) animation.cancel()
             throw error
         }
-        for (const { element, style } of this.#constants)
-            this.#writer.writeStyle(element, style)
     }
 
     /** The wall instant (ms) the run ends at, once it plays; `null` before. */
     get endsAt(): number | null {
         const start = msOf(this.#clock.startTime)
-        return start === null ? null : start + this.#horizon * 1000
+        return start === null ? this.#endedAt : start + this.#horizon * 1000
     }
 
     /** Starts the run at its first frame (C-11.7) and arms its landing. */
@@ -352,6 +354,8 @@ export class NativeRun {
             this.#firstFrame
         )
         if (hold >= duration) {
+            // a chained run past a stall: the next one goes on from here
+            this.#endedAt = this.#origin + duration
             for (const animation of this.#all())
                 animation.currentTime = duration
             this.#finish()
@@ -384,13 +388,22 @@ function declarationOf(style: SheetStyle, name: string): string {
  * held at the nearest value given (C-5.8): an element that wears a
  * declaration only while it moves (a clip, a press) shows that value up to
  * the run's start or end, where the inline write takes it off. An absence
- * between two values cannot be animated and throws.
+ * that spans more than an end sample is held the same way, so `''` belongs
+ * where the value it stands for is the one held (a fade that has reached
+ * its rest); a discrete declaration would switch at the wrong time and
+ * throws. An absence between two values cannot be animated and throws.
  */
 function filled(name: string, values: string[]): string[] {
     const first = values.findIndex((v) => v !== '')
     if (first < 0) return values
     let last = values.length - 1
     while (values[last] === '') last--
+    if (DISCRETE.has(name) && (first > 1 || last < values.length - 2)) {
+        // held, the switch to or from the absence would move to an end
+        throw invalid(
+            `a native run cannot switch '${name}' to or from an absence: give it a value from its first to its last sample`
+        )
+    }
     for (let k = first; k <= last; k++) {
         if (values[k] === '') {
             throw invalid(

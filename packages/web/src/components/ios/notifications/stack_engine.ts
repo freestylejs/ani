@@ -99,6 +99,8 @@ class Card {
     /** Where the current drag began. */
     grabbed: number | null = null
     clearing = false
+    /** Flown off and reported: its actions stay hidden until it is gone. */
+    cleared = false
 
     constructor(
         readonly id: string,
@@ -189,9 +191,10 @@ class Card {
                     transform: `translate3d(0,${y.toFixed(2)}px,0) scale(${s.toFixed(4)})`,
                     // Each action button is a material: it takes the fade as
                     // its own opacity, never from the row it sits in.
-                    '--ani-stack-fade': this.clearing
-                        ? '0'
-                        : unit(reveal * glass),
+                    '--ani-stack-fade':
+                        this.clearing || this.cleared
+                            ? '0'
+                            : unit(reveal * glass),
                     '--ani-stack-reveal': reveal.toFixed(3),
                 },
             }
@@ -245,7 +248,9 @@ export class StackEngine extends FrameEngine {
             )
                 return
             found.elements = elements
+            // a run in flight is baked again; at rest the new elements are drawn
             if (this.nativePlaying) this.play()
+            else this.draw(this.now)
             return
         }
         this.cards.set(
@@ -407,6 +412,7 @@ export class StackEngine extends FrameEngine {
             const x = card.x.valueAt(time)
             card.x.jump(x)
             card.grabbed = x
+            card.cleared = false
         }
         // the others close inline while the finger holds the stack
         for (const other of this.open)
@@ -487,6 +493,7 @@ export class StackEngine extends FrameEngine {
         for (const card of this.cards.values())
             if (card.clearing && card.x.settledAt(time)) {
                 card.clearing = false
+                card.cleared = true
                 done.push(card.id)
             }
         if (done.length) {

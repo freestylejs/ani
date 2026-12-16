@@ -315,11 +315,13 @@ clock. While a run plays, the run clock is the engine's time base (`now` is the 
 callback is scheduled, and `commit` draws nothing. At its landing the sheet at `until` is written inline, the run is
 cancelled and the engine takes one ordinary frame, so `step` sees the motion settled (a command with nothing left to move
 writes its sheet and takes that frame at once); a motion longer than `NATIVE_HORIZON` (10 s) plays as consecutive runs,
-each starting at the wall instant the previous one ended, so the runs keep one time base. A command mid-run bakes a new run from
+each starting at the wall instant the previous one ended, so the runs keep one time base (a continuing run's first
+frame shows all the time since then, not one frame of it; if the clock has left the document timeline at a landing, no
+run continues and the engine draws on frame by frame from the landing). A command mid-run bakes a new run from
 the state shown now: its animations cover every declaration before the old ones are cancelled. `holdNative()` (a finger
 that catches the motion) writes the sheet at the run's time inline and cancels the run; `dispose()` holds first. A declaration absent
 (`''`) at the run's start or end is held at the nearest value given and taken off inline there (a clip worn only while
-moving); a sheet that changes its elements or its declarations, or a declaration absent between two values, throws
+moving, a fade that has reached its rest); a discrete declaration absent past an end sample, a sheet that changes its elements or its declarations, or a declaration absent between two values, throws
 `TypeError` `ANI_INVALID_CONFIG`: the playing run is held where it is drawn and the engine draws on frame by frame, so
 nothing freezes (in a run that continues another, the error is reported asynchronously). A custom property interpolates only when registered (`@property`).
 
@@ -335,6 +337,7 @@ does not apply to a run's frames, which show the wall time. An engine that must 
 | `playNative` on a document clock, transform and border-radius change | two animations on the element; the clock has no subscriber while it plays |
 | a main thread busy for 200 ms mid-run | the transform and opacity keep moving; the border-radius waits for the main thread |
 | a command 120 ms into a run | the new run starts from the sheet at 0.12 s past the old run's start |
+| a sheet that throws while a run lands or is held | the run is cancelled, the engine draws on frame by frame |
 | the same engine on a manual clock | frames drawn inline, no animation |
 
 ## 6. follow

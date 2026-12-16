@@ -241,7 +241,10 @@ function intervalsOf(sampled: readonly number[]): number[] {
     return sampled.slice(1).map((t, i) => t - sampled[i]!)
 }
 
-/** Waits until nothing under `root` has mutated for `quiet` frames. */
+/**
+ * Waits until nothing under `root` has mutated, and no Web Animation runs
+ * under it (a native run, C-5.8, writes nothing in flight), for `quiet` frames.
+ */
 async function settle(root: HTMLElement, quiet = 6): Promise<void> {
     let mutations = 0
     const observer = new MutationObserver((records) => {
@@ -258,7 +261,11 @@ async function settle(root: HTMLElement, quiet = 6): Promise<void> {
         for (let i = 0; i < 400 && still < quiet; i++) {
             await nextFrame()
             mutations += observer.takeRecords().length
-            if (mutations === 0) still++
+            const animations = root.getAnimations({ subtree: true })
+            const running = animations.some(
+                (a) => a.playState === 'running' || a.pending
+            )
+            if (mutations === 0 && !running) still++
             else still = 0
             mutations = 0
         }
@@ -663,12 +670,15 @@ async function dragTrials(spec: DragSpec): Promise<string> {
         })
         after.observe(root, { subtree: true, attributes: true })
         const held = origin()
-        await window.aniPointerInput('up')
         // a native run (C-5.8) answers the release with Web Animations, not
-        // a DOM write: its start is the release's first write
+        // a DOM write: the first animation the release starts is its first
+        // write (one already there before the lift does not count)
+        const before = new Set(root.getAnimations({ subtree: true }))
         const animated = () =>
-            root.getAnimations({ subtree: true }).length > 0
-        if (firstRelease === null && animated()) firstRelease = performance.now()
+            root.getAnimations({ subtree: true }).some((a) => !before.has(a))
+        await window.aniPointerInput('up')
+        if (firstRelease === null && animated())
+            firstRelease = performance.now()
         let firstMoving: number | null = null
         const released: number[] = []
         for (let frame = 0; frame < 14; frame++) {

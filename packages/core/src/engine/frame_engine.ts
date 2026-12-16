@@ -225,8 +225,11 @@ export abstract class FrameEngine implements Animatable {
             )
             run.activate()
         } catch (error) {
-            this.holdNative()
-            this.wake()
+            try {
+                this.holdNative()
+            } finally {
+                this.wake()
+            }
             throw error
         }
         // the new run covers every animated declaration before the old one goes
@@ -252,8 +255,11 @@ export abstract class FrameEngine implements Animatable {
         this.#native = null
         this.#time = time
         this.#frameAt = this.#clock.now()
-        this.#writer?.write(this.sheet!(time))
-        run.cancel()
+        try {
+            this.#writer?.write(this.sheet!(time))
+        } finally {
+            run.cancel()
+        }
     }
 
     #landed(run: NativeRun): void {
@@ -262,7 +268,14 @@ export abstract class FrameEngine implements Animatable {
         this.#time = run.until
         this.#frameAt = this.#clock.now()
         const endsAt = run.endsAt ?? undefined
-        this.#writer?.write(this.sheet!(run.until))
+        try {
+            this.#writer?.write(this.sheet!(run.until))
+        } catch (error) {
+            // the run goes and the engine draws on frame by frame
+            run.cancel()
+            this.wake()
+            throw error
+        }
         run.cancel()
         if (this.#nativeUntil > run.until && this.#clock.onDocumentTimeline) {
             // a motion longer than one run plays on in the next, on the same

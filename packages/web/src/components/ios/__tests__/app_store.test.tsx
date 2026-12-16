@@ -183,15 +183,15 @@ it('reduced motion: the article crossfades in place', async () => {
     const mc = createManualClock({ reducedMotion: true })
     await render(<IosAppStore clock={mc.clock} />)
     await click('[data-store-card="a"]')
-    expect(
-        Number(q('[data-store-detail="a"]').style.getPropertyValue('--ani-store-fade'))
-    ).toBe(0)
+    const detail = () => q('[data-store-detail="a"]')
+    // '' is the rest; the crossfade starts from a written 0
+    const fade = detail().style.getPropertyValue('--ani-store-fade')
+    expect(fade).not.toBe('')
+    expect(Number(fade)).toBe(0)
     expect(q('[data-store-detail="a"]').style.opacity).toBe('')
     expect(q('[data-store-detail="a"]').style.clipPath).toBe('')
     await frames(mc, 40)
-    expect(q('[data-store-detail="a"]').style.getPropertyValue('--ani-store-fade')).toBe(
-        ''
-    )
+    expect(detail().style.getPropertyValue('--ani-store-fade')).toBe('')
     await click('[data-store-close]')
     await frames(mc, 40)
     expect(dialog()).toBeNull()

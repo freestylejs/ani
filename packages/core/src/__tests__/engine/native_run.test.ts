@@ -31,10 +31,10 @@ class Card extends FrameEngine {
     readonly label = fakeElement()
     /**
      * A fault a run refuses: a sheet that drops an element, or a declaration,
-     * past x = 50. `none` draws the card untransformed below x = 30 (a change
+     * past x = 50, or leaves `visibility` absent up to there. `none` draws the card untransformed below x = 30 (a change
      * of shape a run places exactly).
      */
-    fault: 'elements' | 'declarations' | 'none' | null = null
+    fault: 'elements' | 'declarations' | 'absence' | 'none' | null = null
     constructor(clock: Clock) {
         super(clock)
     }
@@ -70,7 +70,8 @@ class Card extends FrameEngine {
             transform:
                 this.fault === 'none' && x < 30 ? 'none' : `translateX(${x}px)`,
             borderRadius: `${12 + x / 10}px`,
-            visibility: x > 50 ? 'visible' : 'hidden',
+            visibility:
+                x > 50 ? 'visible' : this.fault === 'absence' ? '' : 'hidden',
             color: 'red',
         }
         if (this.fault === 'declarations' && x > 50) delete card.borderRadius
@@ -81,7 +82,9 @@ class Card extends FrameEngine {
                 style: { opacity: (x / 100).toFixed(3) },
             },
         ]
-        return this.fault === 'elements' && x > 50 ? entries.slice(0, 1) : entries
+        return this.fault === 'elements' && x > 50
+            ? entries.slice(0, 1)
+            : entries
     }
 }
 
@@ -235,10 +238,15 @@ describe('a native run (C-5.8)', () => {
         await flush()
         expect(card.playing).toBe(true)
         expect(env.clocks()[0]!.duration).toBeCloseTo(2000, 6)
+        // one time base: a late first frame shows all the time since the
+        // first run ended, not one frame of it
+        env.stall(50)
+        env.frame(env.now)
+        expect(env.clocks()[0]!.currentTime).toBeCloseTo(50, 6)
         card.dispose()
     })
 
-    for (const fault of ['elements', 'declarations'] as const) {
+    for (const fault of ['elements', 'declarations', 'absence'] as const) {
         it(`refuses a sheet whose ${fault} change, holds the playing run and draws on frame by frame`, () => {
             const clock = documentClock()
             const card = new Card(clock)
@@ -251,9 +259,7 @@ describe('a native run (C-5.8)', () => {
             } catch (error) {
                 caught = error
             }
-            expect(isAniError(caught) && caught.code).toBe(
-                'ANI_INVALID_CONFIG'
-            )
+            expect(isAniError(caught) && caught.code).toBe('ANI_INVALID_CONFIG')
             // the playing run is held where it is drawn
             for (const a of playing) expect(a.playState).toBe('idle')
             expect(card.playing).toBe(false)
