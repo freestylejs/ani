@@ -114,8 +114,9 @@ node tests/native/run.ts --session optimization --base <merge-base> --profile lo
 
 `--base` checks the merge base out beside the head (`tests/browser/base_tree.ts`, the same
 authority as `bench/perf/ab.ts --base`) and builds the same scenes against it; a scene that
-needs an export the base lacks reports it as unavailable on that side. Each scene runs cold
-first (a freshly loaded page that has never parsed the library) and then warm, and reports
+needs an export the base lacks, or an option it ignores (`retarget: 'compose'`), reports it as
+unavailable on that side. Each scene runs cold first (a freshly loaded page that has never
+parsed the library) and then warm, and reports
 p95 and maximum frame time, dropped frames at 60 Hz, 120 Hz and the page's own rate
 (`raf_probe`), the command to the end of its first frame, and, on the macOS Tauri host, the
 presented intervals and the command to the first presented update.
@@ -127,6 +128,7 @@ presented intervals and the command to the first presented update.
 | `opt_raf_timeline_n300` | `rafTimeline` bound to 300 elements | 254 → 131 µs per frame |
 | `opt_layout_settled_n2000` | 1800 settled and 200 live layout nodes | 811 → 138 µs per frame |
 | `opt_parse_layout`, `opt_parse_core_raf_minimal` | the bundle's parse and first call (R4) | not measured yet |
+| `opt_follow_retarget_replace_block{0,50,120}`, `opt_follow_retarget_compose_block{0,50,120}` | `waapiFollow` translateY, a 600 px reversal on a 0.35 s, bounce 0.3 spring retargeted 150 ms after its start, then a main-thread block of 0, 50 or 120 ms; `retarget: 'replace'` against `'compose'` (core §11.15 to §11.19) | not measured yet (Chromium and WebKit browser cases cover continuity, not cadence) |
 
 Targets (derived from the goal, to be confirmed on hardware; **not results**):
 
@@ -135,6 +137,9 @@ Targets (derived from the goal, to be confirmed on hardware; **not results**):
   command to the end of its first frame within two refresh intervals.
 - **low-end** (60 Hz iPhone, DQ-2): the same at 16.7 ms per frame.
 - **parse**: the cold parse plus first call of each bundle within one frame of the profile.
+- **retarget** (`opt_follow_retarget_*`): no presented step and no stall at the retarget under
+  `'compose'` (the largest presented interval through the block within two refresh intervals of the
+  profile), on iOS before and after 27.3 (core §13.2); `'replace'` is reported beside it.
 
 Status: **BLOCK** for every scene, for the reasons of DQ-1 and DQ-2 above: no device has run
 the session. The figures in the table are desktop Node measurements of the PR's own review, a
@@ -257,7 +262,9 @@ core `waapiTimeline`, `waapiFollow` (release, position, opacity and the Q6 catch
 layout `engine: 'waapi'`, and all three keep presenting through a 120 ms main-thread block after
 their motion has started, where their RAF counterparts hold for the whole block. A `waapiFollow`
 catch right after the block fails the held-frame criterion (TB-7), but the longest gaps are near
-the turn rather than an identified pause at the catch. Every raw and CSS control is in the 120 Hz
+the turn rather than an identified pause at the catch. Those runs used the default `retarget:
+'replace'`; `retarget: 'compose'` (core §11.15), which keeps the motion on the animation engine
+across the retarget, is the remedy under test in session C (`opt_follow_retarget_*`), unmeasured here. Every raw and CSS control is in the 120 Hz
 class; the two BELOW RULE rows of round 3 (TQ-2, TQ-10), measured at higher load with a 120 Hz
 control of 66–72 % at 8.33 ms, are not repeated here. A block in the same frame as the start call
 delays the first update of the native and the RAF path alike (TB-9, TB-10). The RAF paths present

@@ -2,6 +2,7 @@ import { createAniError } from '~/error'
 import { createStyleSheet, type Resolver } from '~/style/create_sheet'
 import { createStyleWriter, type StyleWriter } from '~/style/writer'
 import type { SampledRun } from './sampler'
+import type { SlotFormat } from './slot_format'
 
 declare const __ANI_DEV__: boolean
 
@@ -31,7 +32,7 @@ function declaresExactly(
  * value it formats, inline or as a keyframe, must resolve to exactly that
  * footprint.
  */
-export class FollowBinding {
+export class FollowBinding implements SlotFormat {
     readonly element: WaapiFollowTarget
     readonly #keys: readonly string[]
     readonly #resolver: Resolver<Record<string, number>> | undefined
@@ -89,8 +90,12 @@ export class FollowBinding {
         return sheet
     }
 
-    /** The keyframes of `run` for this element: one per sample, offsets over the horizon. */
-    keyframes(run: SampledRun): Keyframe[] {
+    /**
+     * The keyframes of `run` for this element: one per sample, offsets over
+     * the horizon, formatted for the leg's slot (its own footprint on
+     * `transform`, C-11.16).
+     */
+    keyframes(run: SampledRun, format: SlotFormat = this): Keyframe[] {
         const { times, frames, horizon } = run
         const keyframes: Keyframe[] = []
         const value: Record<string, number> = {}
@@ -99,7 +104,7 @@ export class FollowBinding {
             for (let k = 0; k < this.#keys.length; k++)
                 value[this.#keys[k]!] = frame[k]!
             const offset = i === frames.length - 1 ? 1 : times[i]! / horizon
-            keyframes.push({ ...this.sheet(value), offset })
+            keyframes.push({ ...format.sheet(value), offset })
         }
         return keyframes
     }

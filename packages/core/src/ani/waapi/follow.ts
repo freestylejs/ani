@@ -18,12 +18,31 @@ import { createAniError } from '~/error'
 import { defaultClock } from '~/loop'
 import type { Spring, SpringOptions } from '~/physics/spring'
 import type { Resolver } from '~/style/create_sheet'
+import { Composition, type CompositionHost } from './composition'
 import { FollowBinding, type WaapiFollowTarget } from './follow_binding'
-import { FollowRun, planRun, type RunHost } from './follow_run'
+import {
+    FollowLeg,
+    type LegPlan,
+    type LegStart,
+    planLeg,
+    planStep,
+} from './follow_leg'
+import { type SlotFormat, TranslateFormat } from './slot_format'
+import {
+    type RetargetPolicy,
+    resolveRetarget,
+    SLOT_TRANSFORM,
+    type Slot,
+    type WaapiFollowRetarget,
+} from './slots'
 
 declare const __ANI_DEV__: boolean
 
+/** The SVG namespace: an `SVGElement` of any realm (C-11.15). */
+const SVG_NS = 'http://www.w3.org/2000/svg'
+
 export type { WaapiFollowTarget } from './follow_binding'
+export type { WaapiFollowRetarget } from './slots'
 
 export interface WaapiFollowOptions {
     /**
@@ -41,6 +60,19 @@ export interface WaapiFollowOptions {
      * @default 'jump'
      */
     reducedMotion?: 'jump' | 'ignore' | undefined
+    /**
+     * What a `set` does while a run flies (ARCHITECTURE C-11.15 to C-11.19).
+     * `'replace'` starts a fresh run from the current state and cancels the
+     * flying one. `'compose'` keeps the flying motion and adds the change of
+     * target as a from-rest spring on the element's individual `translate`,
+     * so the browser draws both summed and a retarget stays continuous while
+     * the main thread is blocked. `'compose'` takes translation keys only
+     * (`translate`, `translateX`, `translateY`, `translateZ`) and binds an
+     * `HTMLElement` with no resolver, whose own `translate`, `rotate`, `scale`
+     * and `offset-path` are `none`.
+     * @default 'replace'
+     */
+    retarget?: WaapiFollowRetarget | undefined
 }
 
 export interface WaapiFollower<G extends Record<string, number>> {
@@ -60,10 +92,12 @@ export interface WaapiFollower<G extends Record<string, number>> {
      * Merges `target` into the current target and releases the bound
      * elements to the browser: a fresh run of native animations from the
      * current state, its velocity carried (`options.velocity` replaces it per
-     * key). The promise resolves `'ended'` when the run lands,
-     * `'interrupted'` when a later `set` / `jump` replaces it and
-     * `'disposed'` after `dispose()`. Invalid input throws synchronously and
-     * changes nothing.
+     * key). Under `retarget: 'compose'` a `set` while a run flies keeps it
+     * and adds the change of target as a step instead (ARCHITECTURE C-11.15
+     * to C-11.19). The promise resolves `'ended'` when the run lands,
+     * `'interrupted'` when a later `set` / `jump` replaces it or composes
+     * onto it and `'disposed'` after `dispose()`. Invalid input throws
+     * synchronously and changes nothing.
      */
     set(target: Partial<G>, options?: FollowSetOptions<G>): Promise<RunResult>
     /**
@@ -139,19 +173,22 @@ function report(error: unknown): void {
 
 /**
  * The native follower (ARCHITECTURE §11). It owns the bindings and at most
- * one run; every transfer between the inline writer and the browser happens
- * inside one task.
+ * one composition (a run under `'replace'`, C-11.16); every transfer between
+ * the inline writer and the browser happens inside one task.
  */
 class WaapiFollowerImpl<G extends Record<string, number>>
-    implements WaapiFollower<G>, RunHost
+    implements WaapiFollower<G>, CompositionHost
 {
     readonly #keys: readonly string[]
     readonly #zeros: Readonly<G>
     readonly #motion: ChannelMotion
     readonly #tolerance: { readonly position: number; readonly speed: number }
     readonly #reducedMotion: FollowReducedMotion
+    readonly #policy: RetargetPolicy
+    readonly #compose: boolean
+    readonly #translate: TranslateFormat
     readonly #bindings = new Set<FollowBinding>()
-    #run: FollowRun | null = null
+    #flight: Composition | null = null
     /** The value last written inline: the state whenever no run flies. */
     #rest: Readonly<G>
     #target: Readonly<G>
@@ -175,20 +212,23 @@ class WaapiFollowerImpl<G extends Record<string, number>>
             options.reducedMotion,
             'waapiFollow'
         )
+        this.#policy = resolveRetarget(options.retarget, this.#keys)
+        this.#compose = options.retarget === 'compose'
+        this.#translate = new TranslateFormat(this.#keys)
     }
 
     get value(): Readonly<G> {
-        const run = this.#run
-        return run === null
+        const flight = this.#flight
+        return flight === null
             ? this.#rest
-            : this.#record(run.stateAt(performance.now()), 'value')
+            : this.#record(flight.stateAt(performance.now()), 'value')
     }
 
     get velocity(): Readonly<G> {
-        const run = this.#run
-        return run === null
+        const flight = this.#flight
+        return flight === null
             ? this.#zeros
-            : this.#record(run.stateAt(performance.now()), 'velocity')
+            : this.#record(flight.stateAt(performance.now()), 'velocity')
     }
 
     get target(): Readonly<G> {
@@ -196,7 +236,7 @@ class WaapiFollowerImpl<G extends Record<string, number>>
     }
 
     get status(): FollowStatus {
-        return this.#run === null ? 'IDLE' : 'PLAYING'
+        return this.#flight === null ? 'IDLE' : 'PLAYING'
     }
 
     get disposed(): boolean {
@@ -244,8 +284,9 @@ class WaapiFollowerImpl<G extends Record<string, number>>
             }
         }
         const still = state.every((s) => s.velocity === 0)
+        const flight = this.#flight
         if (
-            this.#run === null &&
+            flight === null &&
             still &&
             equalFollowRecords(merged, this.#rest, this.#keys)
         ) {
@@ -259,10 +300,41 @@ class WaapiFollowerImpl<G extends Record<string, number>>
             this.#place(merged)
             return Promise.resolve('ended')
         }
-        const plan = planRun(
-            this.#keys,
+        const delta = this.#keys.map((key) => merged[key]! - this.#target[key]!)
+        const placement = this.#policy.place(flight?.legs ?? null, at, {
+            velocityGiven: velocity !== null,
+            delta,
+        })
+        if (placement.kind === 'keep') {
+            // C-11.16: no leg; the last `set`'s target and promise (C-11.18)
+            const promise = flight!.keep(merged)
+            this.#target = merged
+            return promise
+        }
+        if (placement.kind === 'step') {
+            // C-11.16: from rest at the slot's held value, by the change of
+            // target; nothing flying is cancelled
+            const plan = planStep(
+                placement.held,
+                delta,
+                this.#motion,
+                this.#tolerance
+            )
+            const leg = this.#leg(placement.slot, 'rest', plan, at)
+            const finals = this.#finals(merged)
+            // ---- commit (C-11.16): no user code
+            const promise = flight!.admit(
+                leg,
+                placement.replaces,
+                merged,
+                finals
+            )
+            this.#target = merged
+            return promise
+        }
+        const plan = planLeg(
             state,
-            merged,
+            this.#keys.map((key) => merged[key]!),
             this.#motion,
             this.#tolerance
         )
@@ -271,15 +343,18 @@ class WaapiFollowerImpl<G extends Record<string, number>>
             this.#place(merged)
             return Promise.resolve('ended')
         }
-        const next = new FollowRun(this.#keys, plan, merged, this.#bindings, at)
+        const next = new Composition(
+            this.#leg(SLOT_TRANSFORM, 'frame', plan, at),
+            merged,
+            this.#finals(merged)
+        )
 
         // ---- commit: no user code
         next.activate()
-        const previous = this.#run
-        previous?.cancel()
-        this.#run = next
+        flight?.cancel()
+        this.#flight = next
         this.#target = merged
-        previous?.settle('interrupted')
+        flight?.settle('interrupted')
         next.schedule(this)
         return next.promise
     }
@@ -320,6 +395,7 @@ class WaapiFollowerImpl<G extends Record<string, number>>
                 )
             }
         }
+        if (this.#compose) this.#assertComposable(target, options?.resolver)
         const value = this.value
         const binding = new FollowBinding(
             target,
@@ -329,7 +405,7 @@ class WaapiFollowerImpl<G extends Record<string, number>>
         )
         const sheet = binding.sheet(value)
         // joins first: a throw leaves nothing written or registered
-        this.#run?.join(binding)
+        this.#flight?.join(binding, binding.sheet(this.#target))
         binding.write(sheet)
         this.#bindings.add(binding)
         return () => {
@@ -342,29 +418,32 @@ class WaapiFollowerImpl<G extends Record<string, number>>
         if (this.#disposed) return
         this.#disposed = true
         const value = this.value
-        const run = this.#run
+        const flight = this.#flight
         for (const binding of this.#bindings) this.#release(binding, value)
         this.#bindings.clear()
-        this.#run = null
+        this.#flight = null
         this.#rest = value
         this.#target = value
-        if (run !== null) {
-            run.cancel()
-            run.settle('disposed')
+        if (flight !== null) {
+            flight.cancel()
+            flight.settle('disposed')
         }
     }
 
-    /** @private The run's clock finished (C-11.8): the target inline, no animation left. */
-    land(run: FollowRun): void {
-        if (this.#run !== run) return
+    /**
+     * @private Every leg's clock finished (C-11.8, C-11.18): the target
+     * inline, no animation left.
+     */
+    land(flight: Composition): void {
+        if (this.#flight !== flight) return
         for (const binding of this.#bindings) {
-            const final = run.final(binding)
+            const final = flight.final(binding)
             if (final !== undefined) binding.write(final)
         }
-        run.cancel()
-        this.#run = null
-        this.#rest = run.target as Readonly<G>
-        run.settle('ended')
+        flight.cancel()
+        this.#flight = null
+        this.#rest = flight.target as Readonly<G>
+        flight.settle('ended')
     }
 
     /**
@@ -376,13 +455,13 @@ class WaapiFollowerImpl<G extends Record<string, number>>
             (binding) => [binding, binding.sheet(value)] as const
         )
         for (const [binding, sheet] of sheets) binding.write(sheet)
-        const run = this.#run
-        this.#run = null
+        const flight = this.#flight
+        this.#flight = null
         this.#rest = value
         this.#target = value
-        if (run !== null) {
-            run.cancel()
-            run.settle('interrupted')
+        if (flight !== null) {
+            flight.cancel()
+            flight.settle('interrupted')
         }
     }
 
@@ -393,18 +472,67 @@ class WaapiFollowerImpl<G extends Record<string, number>>
         } catch (error) {
             report(error)
         }
-        this.#run?.detach(binding)
+        this.#flight?.detach(binding)
         binding.release()
     }
 
     /** The state at wall instant `at`, per key (C-11.5). */
     #state(at: number): ChannelState[] {
-        const run = this.#run
-        if (run !== null) return run.stateAt(at)
+        const flight = this.#flight
+        if (flight !== null) return flight.stateAt(at)
         return this.#keys.map((key) => ({
             value: this.#rest[key]!,
             velocity: 0,
         }))
+    }
+
+    /** Builds a leg on `slot` for every binding (C-11.16); plays nothing. */
+    #leg<S extends Slot>(
+        slot: S,
+        start: LegStart,
+        plan: LegPlan,
+        at: number
+    ): FollowLeg<S> {
+        const format = (binding: FollowBinding): SlotFormat =>
+            slot === SLOT_TRANSFORM ? binding : this.#translate
+        return new FollowLeg(slot, start, plan, format, this.#bindings, at)
+    }
+
+    /** Per binding, the target's declarations, resolved at prepare (C-11.8). */
+    #finals(
+        target: Readonly<G>
+    ): Map<FollowBinding, Readonly<Record<string, string | number>>> {
+        const finals = new Map<
+            FollowBinding,
+            Readonly<Record<string, string | number>>
+        >()
+        for (const binding of this.#bindings)
+            finals.set(binding, binding.sheet(target))
+        return finals
+    }
+
+    /**
+     * C-11.15: a `'compose'` binding is an `HTMLElement` with no resolver
+     * (its keys, translations only, were checked at construction).
+     */
+    #assertComposable(
+        target: WaapiFollowTarget,
+        resolver: Resolver<Record<string, number>> | undefined
+    ): void {
+        // by namespace too: an element of another realm (an iframe) fails
+        // this realm's `instanceof`
+        const svg =
+            (typeof SVGElement !== 'undefined' &&
+                target instanceof SVGElement) ||
+            (target as { namespaceURI?: unknown }).namespaceURI === SVG_NS
+        if (resolver === undefined && !svg) return
+        throw createAniError(
+            TypeError,
+            'ANI_INVALID_OPTIONS',
+            __ANI_DEV__
+                ? `[waapiFollow] retarget: 'compose' binds an HTMLElement with no resolver (ARCHITECTURE C-11.15); received ${svg ? 'an SVGElement, whose individual translate Chromium does not composite' : 'a resolver'}. Use retarget: 'replace'.`
+                : ''
+        )
     }
 
     #record(

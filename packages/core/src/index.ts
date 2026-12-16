@@ -44,6 +44,7 @@ export {
 export type {
     WaapiFollower,
     WaapiFollowOptions,
+    WaapiFollowRetarget,
     WaapiFollowTarget,
     WaapiPlayConfig,
     WaapiTimeline,

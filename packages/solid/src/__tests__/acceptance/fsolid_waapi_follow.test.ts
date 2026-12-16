@@ -42,6 +42,36 @@ describe('solid createWaapiFollow', () => {
         expect(fake.live()).toHaveLength(0)
     })
 
+    it("passes retarget: 'compose' through to the follower", async () => {
+        const el = document.createElement('div')
+        const { result, dispose } = createRoot((dispose) => {
+            const result = createWaapiFollow(
+                { translateX: 0 },
+                { retarget: 'compose' }
+            )
+            result.ref(el)
+            return { result, dispose }
+        })
+        // retarget: 'compose' reaches the core follower (core C-11.16): a
+        // reversal keeps the flying transform leg and adds a translate step
+        const run = result.follower.set({ translateX: 300 })
+        fake.frame()
+        fake.resolvePending()
+        fake.advance(50)
+        const [launch] = fake.elements()
+        const back = result.follower.set({ translateX: 0 })
+        expect(launch!.playState).toBe('running')
+        const step = fake
+            .elements()
+            .filter((a) => 'translate' in (a.keyframes.at(-1) ?? {}))
+        expect(step).toHaveLength(1)
+        expect(step[0]!.effect.target).toBe(el)
+        expect(await run).toBe('interrupted')
+        dispose()
+        expect(await back).toBe('disposed')
+        expect(fake.live()).toHaveLength(0)
+    })
+
     it('uses the resolver for style and late bindings, with cleanup owned by each attaching root', async () => {
         const a = document.createElement('div')
         const b = document.createElement('div')

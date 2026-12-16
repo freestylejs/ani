@@ -263,6 +263,6 @@ function useWaapiFollow<G extends Record<string, number>>(
 }
 ```
 
-Owns `waapiFollow` (core `ARCHITECTURE.md` §11) like `useFollow`: `ref` binds, `style` is the initial style, and scope disposal unbinds and disposes. Outside a scope, call `follower.dispose()`. Construction is inert; server rendering needs no Web Animations API, but binding does.
+Owns `waapiFollow` (core `ARCHITECTURE.md` §11) like `useFollow`: `ref` binds, `style` is the initial style, and scope disposal unbinds and disposes. Outside a scope, call `follower.dispose()`. Construction is inert; server rendering needs no Web Animations API, but binding does. Under the core option `retarget: 'compose'` (core `ARCHITECTURE.md` §11.15), a key other than a translation (`translate`, `translateX`, `translateY`, `translateZ`) makes the composable throw `ANI_INVALID_OPTIONS` and a `resolver` or an SVG element makes the binding throw it; keep the element's own `translate`, `rotate`, `scale` and `offset-path` at `none` and do not bind a layout participant.
 
 Use `follower.jump(value)` to hold the element inline, then `follower.set(target, { velocity })` to release to the document timeline. A binding must resolve to `transform` and/or `opacity`. There is no `clock` or `onUpdate`.

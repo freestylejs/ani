@@ -150,6 +150,12 @@ Not contracts; each closes only with its own contract and proof.
   velocity on the document timeline (core §13.1 is the same question for `follow`). It stays open until the
   device session C (`NATIVE_QUALITY.md`) shows the frame-clock engine missing the display's own rate where the
   document timeline holds it; until then `engine: 'raf'` stays the default and §10 is unchanged.
+  Core's composition (core C-11.15 to C-11.19, `waapiFollow({ retarget: 'compose' })`) carries velocity across a
+  retarget on the document timeline by adding a from-rest step on a second property, `translate`, which layout
+  reserves on a participant (§6.1); a composing follower therefore never binds a participant. Layout's own track
+  already plays on `translate`, so a layout composition needs a second compositable translation, which needs
+  `composite: 'add'` (core §13.2: not run by Chromium's compositor) or a wrapper element (rejected: it changes
+  stacking and containing blocks); it waits for the same device evidence.
 - **Bundle parse cost on low-end Safari.** The optimization raised the layout bundle (changeset
   `perf-native-grade-size`). Session C measures parse and first call (`opt_parse_layout`); if it misses one
   frame of the low-end profile, a layout-only settle entry (layout needs only the spring regime's settle) is the

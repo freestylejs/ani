@@ -297,3 +297,61 @@ test('the optimization gate: a probed scene needs its frame probe and steady win
         'no parse times',
     ])
 })
+
+test('the optimization gate: a retarget scene is probed and marked at the retarget, and blocked after it unless the block is 0 ms', () => {
+    for (const retarget of ['replace', 'compose'])
+        for (const ms of [0, 50, 120]) {
+            const name = `opt_follow_retarget_${retarget}_block${ms}`
+            assert.ok((OPTIMIZATION_SCENES as readonly string[]).includes(name))
+            assert.deepEqual(SCENE_SHAPES[name], {
+                signal: 'position',
+                motion: true,
+                probe: true,
+                cold: true,
+                mark: true,
+                ...(ms > 0 ? { block: 'late' } : {}),
+            })
+        }
+    const frames = {
+        raf: [150, 158.3, 166.7],
+        script: [1, 1, 1],
+        main: [2, 2, 2],
+        input: 0,
+    }
+    const unblocked = {
+        scene: 'opt_follow_retarget_compose_block0',
+        signal: 'position',
+        fastMs: 560,
+        fastAfterMarkMs: 410,
+        markEpoch: 150,
+        frames,
+        steadyFromMs: 150,
+    }
+    assert.deepEqual(shapeProblems(unblocked), [])
+    assert.deepEqual(shapeProblems({ ...unblocked, markEpoch: undefined }), [
+        'no mark instant',
+    ])
+    assert.deepEqual(
+        shapeProblems({ ...unblocked, blockMs: 0, blockEpoch: [150, 150] }),
+        ['an unexpected block']
+    )
+    const blocked = {
+        ...unblocked,
+        scene: 'opt_follow_retarget_replace_block120',
+        fastMs: 680,
+        markEpoch: 270,
+        blockMs: 120,
+        blockEpoch: [150, 270],
+        steadyFromMs: 270,
+    }
+    assert.deepEqual(shapeProblems(blocked), [])
+    assert.deepEqual(shapeProblems({ ...blocked, blockEpoch: undefined }), [
+        'no block instants',
+    ])
+    assert.deepEqual(shapeProblems({ ...blocked, blockAt: 'start' }), [
+        'block at start, not late',
+    ])
+    assert.deepEqual(shapeProblems({ ...blocked, frames: undefined }), [
+        'no frame probe',
+    ])
+})

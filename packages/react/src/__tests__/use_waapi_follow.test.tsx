@@ -56,6 +56,41 @@ describe('useWaapiFollow', () => {
         expect(fake.live()).toHaveLength(0)
     })
 
+    it("passes retarget: 'compose' through to the follower", async () => {
+        let follower!: ReturnType<
+            typeof useWaapiFollow<{ translateX: number }>
+        >['follower']
+        function C() {
+            const handle = useWaapiFollow(
+                { translateX: 0 },
+                { retarget: 'compose' }
+            )
+            follower = handle.follower
+            return <div ref={handle.ref} style={handle.style} />
+        }
+        const view = await mount(<C />)
+        const el = view.container.firstElementChild as HTMLElement
+        // retarget: 'compose' reaches the core follower (core C-11.16): a
+        // reversal keeps the flying transform leg and adds a translate step
+        const run = follower.set({ translateX: 300 })
+        fake.frame()
+        fake.resolvePending()
+        fake.advance(50)
+        const [launch] = fake.elements()
+        const back = follower.set({ translateX: 0 })
+        expect(launch!.playState).toBe('running')
+        const step = fake
+            .elements()
+            .filter((a) => 'translate' in (a.keyframes.at(-1) ?? {}))
+        expect(step).toHaveLength(1)
+        expect(step[0]!.effect.target).toBe(el)
+        expect(await run).toBe('interrupted')
+        await view.unmount()
+        await flush()
+        expect(await back).toBe('disposed')
+        expect(fake.live()).toHaveLength(0)
+    })
+
     it('StrictMode: one live follower, one binding, no ANI_DEV_DISPOSED_USE', async () => {
         const warn = vi
             .spyOn(console, 'warn')

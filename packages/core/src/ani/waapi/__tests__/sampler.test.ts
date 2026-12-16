@@ -110,7 +110,10 @@ describe('C-1.1 / C-1.3: the native follower never reaches the frame-clock backe
     it('imports nothing from ani/raf', () => {
         for (const file of [
             'follow.ts',
-            'follow_run.ts',
+            'follow_leg.ts',
+            'composition.ts',
+            'slots.ts',
+            'slot_format.ts',
             'follow_binding.ts',
             'sampler.ts',
             '../core/follow_input.ts',

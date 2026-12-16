@@ -29,8 +29,9 @@ import { useOwned } from './owned'
  * `follower` is stable, also under StrictMode's replay.
  *
  * @param initial - Initial value; its keys are fixed for the follower's life.
- * @param options - Spring constants, reduced-motion policy and an optional
- * style `resolver` (it must resolve to `transform` and/or `opacity`).
+ * @param options - Spring constants, reduced-motion policy, `retarget` mode
+ * and an optional style `resolver` (it must resolve to `transform` and/or
+ * `opacity`; none under `retarget: 'compose'`).
  */
 export function useWaapiFollow<G extends Record<string, number>>(
     initial: G,
