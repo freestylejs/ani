@@ -342,11 +342,7 @@ export async function UnmountMidRun(): Promise<string> {
         )
         if (!expand) throw new Error('no collapsed stack to expand')
         await commit(() => expand.click())
-        await until(
-            () => live(view.host).length > 0,
-            1000,
-            'Stack expand run'
-        )
+        await until(() => live(view.host).length > 0, 1000, 'Stack expand run')
         const running = live(view.host)
         view.dispose()
         await frames(2)
