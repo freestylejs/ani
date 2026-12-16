@@ -228,7 +228,8 @@ describe('folder engine', () => {
             scale: 1,
         })
         // '' is fully shown: the fade starts from a written 0
-        expect(elements.surface.style.opacity).toBe('0.000')
+        expect(elements.surface.style.opacity).not.toBe('')
+        expect(Number(elements.surface.style.opacity)).toBe(0)
         const opacities: number[] = []
         for (let t = 0; t < FADE * 1000 + 32; t += 16) {
             mc.frame(16)
