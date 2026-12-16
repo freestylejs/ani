@@ -12,8 +12,9 @@ import {
  * §11.19) on the real document timeline: a retarget keeps the flying leg and
  * adds a from-rest step on the individual `translate` property, so the drawn
  * value is the sum of the two legs' native keyframe chords at their own
- * current times, and the step's τ = 0 is the first frame that began after the
- * `set`, whatever the main thread did after it.
+ * current times, and the step's τ = 0 is a frame that began after the `set`
+ * and is at most 1/60 s old when its callback runs (C-11.17), whatever the
+ * main thread did after the `set`.
  */
 
 /** The research spring: a 0.35 s, bounce 0.3 reversal (core §11.17). */
@@ -31,9 +32,9 @@ const CHORD_PX = 0.5
 const ACCEL = 100_000
 
 /**
- * FC1 flies six reversals (three blocks, `'compose'` and `'replace'`), each
- * landing about 1.2 s after its last start: about 9 s of real time, against
- * the runner's 10 s hang guard.
+ * FC1 and FC1b each fly six reversals (three blocks, `'compose'` and
+ * `'replace'`), each landing about 1.2 s after its last start: about 9 s of
+ * real time, against the runner's 10 s hang guard.
  */
 export const caseTimeouts: Record<string, number> = {
     FC1: 30_000,
@@ -191,6 +192,59 @@ function leg(element: Element, slot: Slot): LegView {
     return found
 }
 
+/**
+ * How far apart, in ms, the time a readback (`getBoundingClientRect`) was
+ * drawn at and the animations' reported `currentTime` may be: WebKit can
+ * resolve style at a timeline sample other than the one `currentTime` reads
+ * (F6), and a skew moves every leg of one element by the same time.
+ */
+const SKEW_MS = 4
+/** The largest skew a drawn check needed, ms (evidence; 0 where none). */
+let worstSkew = 0
+
+/**
+ * The drawn value against `at(δ)`, what the legs draw at their reported
+ * times shifted by one common δ: passes when some |δ| ≤ SKEW_MS brings them
+ * within DRAWN_EPS, and records the smallest such |δ|. Superposition, not the
+ * readback's timing, is what this checks.
+ */
+function expectDrawn(
+    drawn: number,
+    at: (delta: number) => number,
+    label: string
+): void {
+    let best = Number.POSITIVE_INFINITY
+    let bestDelta = 0
+    for (let i = 0; i <= 2 * SKEW_MS * 20; i++) {
+        const delta = (i % 2 === 0 ? 1 : -1) * Math.ceil(i / 2) * 0.05
+        const error = Math.abs(drawn - at(delta))
+        if (error <= DRAWN_EPS) {
+            worstSkew = Math.max(worstSkew, Math.abs(delta))
+            return
+        }
+        if (error < best) {
+            best = error
+            bestDelta = delta
+        }
+    }
+    throw new Error(
+        `${label}: ${drawn} is not within ${DRAWN_EPS} of the legs at any common skew ≤ ${SKEW_MS} ms (closest ${at(bestDelta)} at ${bestDelta.toFixed(2)} ms; unskewed ${at(0)})`
+    )
+}
+
+/** What the element's legs draw at their current times shifted by δ ms. */
+function composedAt(element: Element): (delta: number) => number {
+    const legs = [...legsOf(element).values()].map((view) => ({
+        view,
+        time: ms(view.animation.currentTime, `${view.slot} time`),
+    }))
+    return (delta) =>
+        legs.reduce(
+            (sum, { view, time }) => sum + view.chordAt(time + delta),
+            0
+        )
+}
+
 /** The element's drawn x, translate and transform together, from layout. */
 function drawnX(element: Element, origin: number): number {
     return element.getBoundingClientRect().left - origin
@@ -243,10 +297,9 @@ async function followToLanding(
         await onFrame(() => {
             if (f.status !== 'PLAYING') return
             for (const { element, origin } of elements)
-                expectClose(
+                expectDrawn(
                     drawnX(element, origin),
-                    composed(element),
-                    DRAWN_EPS,
+                    composedAt(element),
                     `frame ${frames}: drawn = Σ leg chords`
                 )
         })
@@ -283,6 +336,7 @@ type Command = 'inFrame' | 'betweenFrames'
 
 async function reversals(command: Command): Promise<string> {
     const evidence: string[] = []
+    worstSkew = 0
     for (const stall of BLOCKS) {
         const compose = await reversal(composer(), stall, true, command)
         const replace = await reversal(replacer(), stall, false, command)
@@ -290,6 +344,9 @@ async function reversals(command: Command): Promise<string> {
             `block ${compose.blocked.toFixed(1)} ms: compose step τ=${compose.tau.toFixed(3)} ms at its first frame (${compose.waited} frame(s) after the block), start ${compose.lag.toFixed(3)} ms from the block's end, ${compose.frames} frames Σ-checked; replace off old path ${replace.off.toFixed(3)} px`
         )
     }
+    evidence.push(
+        `drawn = Σ chords at a common readback skew ≤ ${worstSkew.toFixed(2)} ms`
+    )
     return evidence.join('; ')
 }
 
@@ -336,10 +393,9 @@ async function reversal(
         const launchStart = ms(launch.animation.startTime, 'launch start')
         for (let i = 0; i < 6; i++)
             await onFrame(() =>
-                expectClose(
+                expectDrawn(
                     drawnX(element, origin),
-                    launch.drawn(),
-                    DRAWN_EPS,
+                    composedAt(element),
                     `launch frame ${i}`
                 )
             )
@@ -391,15 +447,18 @@ async function reversal(
                     DRAWN_EPS,
                     'kept leg on its own clock'
                 )
-                expectClose(
+                expectDrawn(
                     drawn,
-                    kept.drawn() + step.drawn(),
-                    DRAWN_EPS,
+                    composedAt(element),
                     'after the block: drawn = Σ leg chords'
                 )
                 // until it plays, and in the frame it plays at τ = 0, the
                 // step draws nothing: the old path alone
-                expectClose(drawn, old, DRAWN_EPS, 'no step drawn yet')
+                expectDrawn(
+                    drawn,
+                    (delta) => launch.chordAt(ts - launchStart + delta),
+                    'no step drawn yet'
+                )
                 const played = step.animation.playState === 'running'
                 if (played)
                     expectEqual(
@@ -651,10 +710,14 @@ export async function FC3(): Promise<string> {
         expectEqual(a.style.translate, '', 'dispose writes no translate')
         const disposed = new DOMMatrixReadOnly(a.style.transform).m41
         expectClose(disposed, after, KEY_EPS, 'dispose holds what it wrote')
+        // the composed value of its instant: the values read just before
+        // and after it bracket that instant (a slow engine moves the legs
+        // between the reads)
         expectEqual(
-            Math.abs(disposed - before) < 1,
+            disposed >= Math.min(before, after) - KEY_EPS &&
+                disposed <= Math.max(before, after) + KEY_EPS,
             true,
-            `dispose writes the composed value of its instant (${disposed} vs ${before} px)`
+            `dispose writes the composed value of its instant (${disposed} px, read ${before} → ${after} px around it)`
         )
         return `pending-step join shared both start times and drew the same (${lag.toFixed(3)} px apart in its first frame); unbind wrote the composed value; jump landed 50px; dispose cancelled both legs`
     } finally {

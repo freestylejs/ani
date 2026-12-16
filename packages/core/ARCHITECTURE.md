@@ -584,7 +584,7 @@ that each landed Channel sits on its own target, so the composed state differs f
 landings cut off, each within the tolerance and no larger than the step `'replace'`'s landing makes, C-3.2). Position and velocity are continuous at the step's start, so
 the drawn motion has no step and no corner there, however late the main thread commits the command; the one
 residual is the distance between the step's τ = 0 that the model assumes and the instant the browser's animation
-engine starts it, at most the frame clock's lag (C-11.17), not the length of a main-thread block.
+engine starts it, at most the frame clock's lag (C-11.17), not the length of a main-thread block after the command.
 
 **Eligibility.** A `'compose'` follower binds only a pure translation: every key is one of `translate`,
 `translateX`, `translateY`, `translateZ` (checked at construction, which throws `TypeError` `ANI_INVALID_OPTIONS`
@@ -649,10 +649,15 @@ the step 50 ms along, a jump of `Δ·(1 − S(0.05 s; 1, 0))`. A command made be
 followed by a block meets the same jump another way: Chromium runs the frame the block delayed with the time of a
 vsync inside the block, so that frame's timestamp is later than the command and earlier than the block's end; its
 age when the callback runs gives it away. Under the rule the step starts with a frame that began after the command
-and is at most a frame old, so τ holds at most the frame clock's lag (a frame's time can precede the end of a block
-by up to a frame), never the block. The cost is latency: a command made inside a frame, or a frame delayed by a
-block, starts its step one frame later; a command between frames with no block costs nothing, since its leg would
-start with that frame either way.
+and is at most 1/60 s old, so τ holds at most the frame clock's lag (a frame's time can precede the end of a block
+by up to 1/60 s), never the block. The once-per-leg bound is what lets an always-late main thread start the step,
+and it has a price: the second stale callback plays the leg whatever its age, so that frame's own lateness (rAF
+callbacks or input handlers that ran long before this one, or a second block that delayed that frame too) counts in
+τ, as it does for any animation started in that frame. The cost of the rule is latency: a command made inside a
+frame starts its step one frame later; a stale frame adds one more, and the frame after it may still be stamped at
+or before the moved `origin`, so after a block the step waits at most two frames, besides any frame stamped at or
+before the command; a command between frames with no block costs nothing, since its leg would start with that frame
+either way.
 
 A hold would add `Δ·(1 − S(h; 1, 0))` at the first frame (about 23 px for a 600 px reversal of a 0.35 s, bounce 0.3
 spring at h = 1/60 s). A launch leg keeps C-11.7's hold and its bound: it replaces the motion on `transform`, so it

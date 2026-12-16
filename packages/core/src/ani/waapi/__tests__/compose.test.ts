@@ -324,6 +324,11 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             fake.frame(command + 10)
             expect(step!.playState).toBe('paused')
             expect(fake.pendingFrames).toBe(1)
+            // the stale frame moved the origin to its callback: a next frame
+            // still stamped inside the block (after the command) waits too
+            fake.frame(command + 40)
+            expect(step!.playState).toBe('paused')
+            expect(fake.pendingFrames).toBe(1)
             // the next frame began after the block: the step plays there
             fake.now += 6
             fake.frame(fake.now - 2)
