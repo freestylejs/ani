@@ -1,0 +1,101 @@
+{
+    "engine": "c403e7a",
+    "scenarios": {
+        "physics.spring grid": {
+            "lines": 833,
+            "sha256": "d79923122e86301a38291eed3a184e4b522a54e1bd7986a348b62d6fb57f6720"
+        },
+        "channel commands": {
+            "lines": 2880,
+            "sha256": "8a7c6e4365bbc1ed55aab0ba42a6d21d0b2d178e11c8bbb2e45473fb027eb1d1"
+        },
+        "follow tracking (resolver)": {
+            "lines": 1114,
+            "sha256": "de94500e0429d9c5f2c67167e59f7b228d21952110d2bad2d3f3dc119a44f924"
+        },
+        "follow plan keys": {
+            "lines": 3518,
+            "sha256": "089740928487aadb1f06db8a5319f1f03e928ca17e7b4217487063665acb79af"
+        },
+        "follow seeded release and reduced motion": {
+            "lines": 159,
+            "sha256": "14688ccdf45efb6cf2d8b64b262554615fb7e034019c3317af513e5f11d0ba0c"
+        },
+        "follow default clock": {
+            "lines": 765,
+            "sha256": "8015b4dc4bf88bbf12d375b17e432edb6d8297550b9faa4755a7e89dbbd0bda8"
+        },
+        "rafTimeline trees": {
+            "lines": 3428,
+            "sha256": "806b7bb03dcc750648a0a32a03cc12e864d3ccfe203b976ed697bc6b1628d112"
+        },
+        "rafGroup": {
+            "lines": 259,
+            "sha256": "726949933585b347b6af96b3cedd8a1962a97594e95434833407c259823764f9"
+        },
+        "createStates": {
+            "lines": 102,
+            "sha256": "e05191b0d36d0a3130015ec64003a00ec74faaf8d9c9c5dc28666ffbbb081439"
+        },
+        "FrameEngine": {
+            "lines": 72,
+            "sha256": "19251a2a90c74529d10fccbb18bf8b82111593a81a6bb2b482b9f24db2375d69"
+        },
+        "waapi timeline and follower keyframes": {
+            "lines": 6,
+            "sha256": "2a25c80421776173de407a4525f2ff3353aa2c1880edf4a0c24c884e505fea5f"
+        },
+        "channel: mutated tolerance, spring fields and wrappers (T1-T3)": {
+            "lines": 14,
+            "sha256": "cdde65a4ed903fe30d3ea960666dac54a427b593cb31640b8fe75e08e2d47bb5"
+        },
+        "channel: getters, re-entrant and odd user springs": {
+            "lines": 45,
+            "sha256": "d69dec612cd7172eef5fef55a5dd931764aed1c915c12a8437679f8d9efb99fa"
+        },
+        "follow: spring at() throws once mid-update (T4)": {
+            "lines": 142,
+            "sha256": "0fa131607dd90c6690547ca4e2a15c4c282c72c408ca5c2109dcb8efe6de02dc"
+        },
+        "clock: re-entrant manual tick (T5)": {
+            "lines": 22,
+            "sha256": "4257ca98e05a3c232dfa70063f132fe6ba459aed167b36d4caf2659b941a75e6"
+        },
+        "follow: resolver under a polluted Object.prototype (S1, S2)": {
+            "lines": 24,
+            "sha256": "874d156745a5eea9e5f64c9c17e1ad30b99f5dec7ad8666735e7152d2d00ff86"
+        },
+        "follow: mutated, wrapped and overridden springs": {
+            "lines": 10,
+            "sha256": "326e7f866f5a13dc2aa3c5739a0f9a5dbfe3d7f51ab84dfcc3fb0ec077b59b69"
+        },
+        "bind and unbind inside a style setter": {
+            "lines": 711,
+            "sha256": "4f454498a54be0f18d48e2b4110d333b0f60337c2f2972788fb9ce1dcaa49dbd"
+        },
+        "rafTimeline: second resolver and shared sheets": {
+            "lines": 311,
+            "sha256": "79c8ec306489d846b2391d12a0f603b6c33259645fd2e47ee0995b035bbe2759"
+        },
+        "rafTimeline: seek and play inside a style setter": {
+            "lines": 334,
+            "sha256": "e234ad6fca7c7613e7d7121f46e0c6fe0781efbd65ba2e074deb71912c49704a"
+        },
+        "custom clocks: NaN now and negative dt": {
+            "lines": 84,
+            "sha256": "5bb8f7e00e5b30f63562a86ca6716ec8e8d2958878038d05385a318ce949cbd5"
+        },
+        "writers: throwing setter and throwing toString": {
+            "lines": 114,
+            "sha256": "33a3d781907e20c0ac2783206483c2e6988db7eedc00a4b20825c7aa30e24429"
+        },
+        "keys holding U+0000": {
+            "lines": 108,
+            "sha256": "031abf9f7eafedaf0caf7e673caf58226688f04b2e58ee811c0c132df62e92ee"
+        },
+        "api snapshot: rafTimeline, rafGroup, waapiTimeline": {
+            "lines": 94,
+            "sha256": "31eaa212c38f9135a41ca38c9d350e2027dd6c57c8c3963fe6be380f16d34ea5"
+        }
+    }
+}
