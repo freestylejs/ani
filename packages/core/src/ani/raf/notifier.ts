@@ -2,26 +2,31 @@
 import { MAX_REENTRY, reportAsync } from './shared'
 
 type Listener<P> = (payload: P) => void
-// Slots: listeners, per-listener re-entry depth, invalidation epoch.
-type Notifier<P> = [
-    listeners: Set<Listener<P>>,
-    running: Map<Listener<P>, number>,
+// Slots: listeners, per-listener re-entry depth, invalidation epoch. The Set
+// is created by the first `addNotifier` and the Map by the first emit, so an
+// owner nobody listens to holds neither (an emit needs a listener).
+export type Notifier<P> = [
+    listeners: Set<Listener<P>> | null,
+    running: Map<Listener<P>, number> | null,
     epoch: number,
 ]
 
 export function createNotifier<P>(): Notifier<P> {
-    return [new Set(), new Map(), 0]
+    return [null, null, 0]
 }
 
 export function notifierSize<P>(notifier: Notifier<P>): number {
-    return notifier[0].size
+    const listeners = notifier[0]
+    return listeners === null ? 0 : listeners.size
 }
 
 export function addNotifier<P>(
     notifier: Notifier<P>,
     listener: Listener<P>
 ): () => void {
-    const listeners = notifier[0]
+    // created once and never replaced: `clearNotifier` empties it, so an
+    // unsubscribe from before a clear still deletes from the one Set
+    const listeners = (notifier[0] ??= new Set())
     listeners.add(listener)
     return () => {
         listeners.delete(listener)
@@ -29,7 +34,7 @@ export function addNotifier<P>(
 }
 
 export function clearNotifier<P>(notifier: Notifier<P>): void {
-    notifier[0].clear()
+    notifier[0]?.clear()
 }
 
 export function invalidateNotifier<P>(notifier: Notifier<P>): void {
@@ -38,7 +43,8 @@ export function invalidateNotifier<P>(notifier: Notifier<P>): void {
 
 export function emitNotifier<P>(notifier: Notifier<P>, payload: P): void {
     const listeners = notifier[0]
-    const running = notifier[1]
+    if (listeners === null) return
+    const running = (notifier[1] ??= new Map())
     const epoch = notifier[2]
     for (const listener of listeners) {
         if (epoch !== notifier[2]) return

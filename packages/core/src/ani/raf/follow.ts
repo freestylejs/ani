@@ -26,6 +26,7 @@ import {
     type ValueStylePlan,
 } from '~/style/create_sheet'
 import { createStyleWriter, type StyleWriter } from '~/style/writer'
+import { Bindings } from './bindings'
 import {
     addNotifier,
     clearNotifier,
@@ -166,7 +167,7 @@ class FollowerImpl<G extends Record<string, number>>
     private readonly _channels: readonly Channel[]
     private readonly _motion: ChannelMotion
     private readonly _notifier = createNotifier<FollowFrame<G>>()
-    private readonly _bindings = new Set<Binding>()
+    private readonly _bindings = new Bindings<Binding>()
     /** The value per key: of the last frame, landing or jump. */
     private readonly _values: Float64Array
     /** Where each key is heading. */
@@ -415,7 +416,7 @@ class FollowerImpl<G extends Record<string, number>>
         this._unsubscribe()
         this._command = NO_COMMAND
         this._given.fill(0)
-        for (const binding of this._bindings) binding.writer.release()
+        this._bindings.forEach(releaseBinding, null, null)
         this._bindings.clear()
         clearNotifier(this._notifier)
         const run = this._run
@@ -464,7 +465,7 @@ class FollowerImpl<G extends Record<string, number>>
             for (let i = 0; i < this._channels.length; i++)
                 this._channels[i]!.jump(this._values[i]!)
         }
-        for (const binding of this._bindings) this._write(binding)
+        this._bindings.forEach(writeBinding, this, null)
         this._notify()
         if (!this._subscribed) this._resolve('ended')
     }
@@ -524,7 +525,7 @@ class FollowerImpl<G extends Record<string, number>>
         this._values.set(lanes)
         this._valueRecord = null
         if (this._timed) this._valueAt = this._timed.now()
-        for (const binding of this._bindings) this._write(binding)
+        this._bindings.forEach(writeBinding, this, null)
         this._notify()
     }
 
@@ -574,6 +575,18 @@ class FollowerImpl<G extends Record<string, number>>
             record[this._keys[i]!] = lanes[i]!
         return Object.freeze(record) as Readonly<G>
     }
+}
+
+/** Writes `binding` (a `forEach` callback, so a pass allocates no closure). */
+function writeBinding<G extends Record<string, number>>(
+    owner: FollowerImpl<G>,
+    binding: Binding
+): void {
+    owner['_write'](binding)
+}
+
+function releaseBinding(_: null, binding: Binding): void {
+    binding.writer.release()
 }
 
 function sameLanes(a: Float64Array, b: Float64Array): boolean {

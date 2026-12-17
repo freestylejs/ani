@@ -27,6 +27,7 @@ import {
 } from '~/style/create_sheet'
 import { createStyleWriter, type StyleWriter } from '~/style/writer'
 import { END_TOLERANCE } from '~/utils/time'
+import { Bindings } from './bindings'
 import { warnDisposed } from './guards'
 import { motionSpeed, scaleVelocitySeed, shouldJump } from './motion_policy'
 import {
@@ -35,6 +36,7 @@ import {
     createNotifier,
     emitNotifier,
     invalidateNotifier,
+    type Notifier,
     notifierSize,
 } from './notifier'
 import { RunTracker } from './run'
@@ -304,12 +306,14 @@ export class RafAniTimeline<G extends Groupable>
     // positional values, which have no style property
     #valuePlan: ValueStylePlan | null = null
     #remainingRepeats: number = 0
-    #notifier = createNotifier<{
+    // both created on first use: a timeline nobody binds or listens to
+    // holds neither
+    #notifier: Notifier<{
         state: AniGroup<G>
         status: TimelineStatus
-    }>()
+    }> | null = null
 
-    #bindings = new Set<Binding>()
+    #bindings: Bindings<Binding> | null = null
     // sheets of the notification being written, shared by the bindings of
     // one resolver
     #resolvedSheets: Map<object, Record<string, unknown>> | null = null
@@ -425,7 +429,7 @@ export class RafAniTimeline<G extends Groupable>
         try {
             const plan = this.#valuePlan
             if (plan === null) {
-                this.#bindings.delete(binding)
+                this.#bindings!.delete(binding)
                 binding.writer.release()
                 throw createAniError(
                     TypeError,
@@ -449,17 +453,18 @@ export class RafAniTimeline<G extends Groupable>
     private _writeBindings(): void {
         const runtime = this.#runtime
         if (!runtime || runtime.values.length === 0) return
-        for (const binding of this.#bindings) {
-            this._writeBinding(binding, runtime)
-        }
+        this.#bindings!.forEach(writeBinding, this, runtime)
         this.#resolvedSheets = null
     }
 
     /** Writes the bound targets, then calls the listeners. */
     private _notify(): void {
+        const bindings = this.#bindings
+        if (bindings !== null && bindings.size > 0) this._writeBindings()
+        // read after the writes: a style setter may have made it (the one
+        // notifier, created once, is the one base held from the start)
         const notifier = this.#notifier
-        if (this.#bindings.size > 0) this._writeBindings()
-        if (notifierSize(notifier) === 0) return
+        if (notifier === null || notifierSize(notifier) === 0) return
         const payload = { state: this._group(), status: this.#status }
         emitNotifier(notifier, payload)
     }
@@ -993,7 +998,8 @@ export class RafAniTimeline<G extends Groupable>
         this.#runTracker.settle(this.#disposed ? 'disposed' : 'reset')
         this.#progress = null
         this.#runTracker.bump()
-        invalidateNotifier(this.#notifier)
+        // no notifier, no emit in progress to invalidate
+        if (this.#notifier !== null) invalidateNotifier(this.#notifier)
         this.#status = 'IDLE'
         this.#currentConfig = null
         this.#masterTime = 0
@@ -1026,9 +1032,12 @@ export class RafAniTimeline<G extends Groupable>
         if (this.#disposed) return
         this.#disposed = true
         this._reset(false)
-        clearNotifier(this.#notifier)
-        for (const binding of this.#bindings) binding.writer.release()
-        this.#bindings.clear()
+        if (this.#notifier !== null) clearNotifier(this.#notifier)
+        const bindings = this.#bindings
+        if (bindings !== null) {
+            bindings.forEach(releaseBinding, null, null)
+            bindings.clear()
+        }
     }
 
     /**
@@ -1071,7 +1080,8 @@ export class RafAniTimeline<G extends Groupable>
         }
         this.#progress = null
         this.#runTracker.bump()
-        invalidateNotifier(this.#notifier)
+        // no notifier, no emit in progress to invalidate
+        if (this.#notifier !== null) invalidateNotifier(this.#notifier)
         const seekTime = Math.max(0, Math.min(targetTime, this.duration))
         this.#delay = 0
         this.#origin = null
@@ -1108,14 +1118,14 @@ export class RafAniTimeline<G extends Groupable>
             writer: createStyleWriter(target),
             resolver: options?.resolver,
         }
-        this.#bindings.add(binding)
+        ;(this.#bindings ??= new Bindings()).add(binding)
         const runtime = this.#runtime
         if (runtime && runtime.values.length > 0) {
             this._writeBinding(binding, runtime)
             this.#resolvedSheets = null
         }
         return () => {
-            this.#bindings.delete(binding)
+            this.#bindings!.delete(binding)
             binding.writer.release()
         }
     }
@@ -1136,8 +1146,21 @@ export class RafAniTimeline<G extends Groupable>
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'onUpdate')
             return () => undefined
         }
-        return addNotifier(this.#notifier, callback)
+        return addNotifier((this.#notifier ??= createNotifier()), callback)
     }
+}
+
+/** Writes `binding` (a `forEach` callback, so a pass allocates no closure). */
+function writeBinding<G extends Groupable>(
+    owner: RafAniTimeline<G>,
+    binding: Binding,
+    runtime: PlanRuntime
+): void {
+    owner['_writeBinding'](binding, runtime)
+}
+
+function releaseBinding(_: null, binding: Binding): void {
+    binding.writer.release()
 }
 
 /**
