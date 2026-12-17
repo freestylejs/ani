@@ -90,19 +90,6 @@ export function channel(
     return new SpringChannel(initial, tolerance)
 }
 
-interface Leg {
-    readonly start: number
-    readonly from: number
-    readonly velocity: number
-    readonly to: number
-    /** The spring, or `null` for a tween or a jump. */
-    readonly spring: Spring | null
-    /** A tween's duration in seconds; 0 for a spring or a jump. */
-    readonly tween: number
-    /** When the leg is settled (absolute time). */
-    readonly end: number
-}
-
 function invalid(message: string, ...subjects: readonly unknown[]): Error {
     return numericError(
         'ANI_INVALID_CONFIG',
@@ -170,26 +157,171 @@ function assertMotion(motion: ChannelMotion): void {
     }
 }
 
-function legValueAt(leg: Leg, time: number): number {
-    if (time >= leg.end) return leg.to
-    const dt = time - leg.start
-    if (leg.spring !== null)
-        return leg.to + leg.spring.at(dt, leg.from - leg.to, leg.velocity)
-    if (dt <= 0) return leg.from
-    return leg.from + (leg.to - leg.from) * smoother(dt / leg.tween)
+// A leg is one row of `ROW` doubles in `LegRows.rows`, its spring at the
+// same index of `LegRows.springs` (`null` for a tween or a jump). A double
+// array reads back every number it stored, so a leg computes what the leg
+// object it replaces did.
+const START = 0
+const FROM = 1
+const VELOCITY = 2
+const TO = 3
+/** A tween's duration in seconds; 0 for a spring or a jump. */
+const TWEEN = 4
+/** When the leg is settled (absolute time). */
+const END = 5
+const ROW = 6
+
+/** The value of a leg at `time`. */
+function legValueAt(
+    start: number,
+    from: number,
+    velocity: number,
+    to: number,
+    spring: Spring | null,
+    tween: number,
+    end: number,
+    time: number
+): number {
+    if (time >= end) return to
+    const dt = time - start
+    if (spring !== null) return to + spring.at(dt, from - to, velocity)
+    if (dt <= 0) return from
+    return from + (to - from) * smoother(dt / tween)
 }
 
-function legVelocityAt(leg: Leg, time: number): number {
-    if (time >= leg.end) return 0
-    const dt = time - leg.start
-    if (leg.spring !== null)
-        return leg.spring.velocity(dt, leg.from - leg.to, leg.velocity)
+/** The velocity of a leg at `time` (units per second). */
+function legVelocityAt(
+    start: number,
+    from: number,
+    velocity: number,
+    to: number,
+    spring: Spring | null,
+    tween: number,
+    end: number,
+    time: number
+): number {
+    if (time >= end) return 0
+    const dt = time - start
+    if (spring !== null) return spring.velocity(dt, from - to, velocity)
     if (dt <= 0) return 0
-    return ((leg.to - leg.from) * smootherSlope(dt / leg.tween)) / leg.tween
+    return ((to - from) * smootherSlope(dt / tween)) / tween
+}
+
+const NO_ROWS: number[] = []
+const NO_SPRINGS: (Spring | null)[] = []
+
+/**
+ * The planned legs of a channel, `[0, count)`, in order of start: no object
+ * per leg. The arrays grow to the largest plan and are reused; a slot past
+ * `count` holds no spring, so a dropped leg keeps none alive.
+ */
+class LegRows {
+    count = 0
+    rows: number[] = NO_ROWS
+    springs: (Spring | null)[] = NO_SPRINGS
+
+    /** Appends a leg. */
+    push(
+        start: number,
+        from: number,
+        velocity: number,
+        to: number,
+        spring: Spring | null,
+        tween: number,
+        end: number
+    ): void {
+        const i = this.count
+        const r = i * ROW
+        let rows = this.rows
+        if (rows.length < r + ROW) {
+            // exact size: a plan rarely holds more than a carry and a turn
+            const grown: number[] = new Array(r + ROW)
+            for (let k = 0; k < r; k++) grown[k] = rows[k]!
+            this.rows = rows = grown
+            const springs: (Spring | null)[] = new Array(i + 1)
+            for (let k = 0; k < i; k++) springs[k] = this.springs[k]!
+            this.springs = springs
+        }
+        rows[r + START] = start
+        rows[r + FROM] = from
+        rows[r + VELOCITY] = velocity
+        rows[r + TO] = to
+        rows[r + TWEEN] = tween
+        rows[r + END] = end
+        this.springs[i] = spring
+        this.count = i + 1
+    }
+
+    /** Keeps the first `count` legs. */
+    truncate(count: number): void {
+        const springs = this.springs
+        for (let i = count; i < this.count; i++) springs[i] = null
+        this.count = count
+    }
+
+    /** Drops the first `count` legs. */
+    shift(count: number): void {
+        const rows = this.rows
+        const springs = this.springs
+        const n = this.count - count
+        for (let k = 0; k < n * ROW; k++) rows[k] = rows[k + count * ROW]!
+        for (let i = 0; i < n; i++) springs[i] = springs[i + count]!
+        this.truncate(n)
+    }
+
+    /** The value of leg `i` at `time`. */
+    valueAt(i: number, time: number): number {
+        const rows = this.rows
+        const r = i * ROW
+        return legValueAt(
+            rows[r + START]!,
+            rows[r + FROM]!,
+            rows[r + VELOCITY]!,
+            rows[r + TO]!,
+            this.springs[i]!,
+            rows[r + TWEEN]!,
+            rows[r + END]!,
+            time
+        )
+    }
+
+    /** The velocity of leg `i` at `time`. */
+    velocityAt(i: number, time: number): number {
+        const rows = this.rows
+        const r = i * ROW
+        return legVelocityAt(
+            rows[r + START]!,
+            rows[r + FROM]!,
+            rows[r + VELOCITY]!,
+            rows[r + TO]!,
+            this.springs[i]!,
+            rows[r + TWEEN]!,
+            rows[r + END]!,
+            time
+        )
+    }
+}
+
+/**
+ * The leg `makeLeg` built last: filled once its spring's settle time (user
+ * code) has returned, and read by the caller before any other user code
+ * runs, so a re-entrant channel call cannot overwrite it half used. Until
+ * the leg is installed nothing of the plan changes: a throwing settle time
+ * leaves it intact.
+ */
+const built: number[] = [0, 0, 0, 0, 0, 0]
+let builtSpring: Spring | null = null
+
+/** Takes the spring of the leg `makeLeg` built (the scratch keeps none). */
+function takeBuiltSpring(): Spring | null {
+    const spring = builtSpring
+    builtSpring = null
+    return spring
 }
 
 class SpringChannel implements Channel {
-    private legs: Leg[] = []
+    // the planned legs; replaced by `jump` (a frozen channel throws there)
+    private legs = new LegRows()
     private resting: number
     private readonly tolerance: ChannelTolerance
 
@@ -215,13 +347,17 @@ class SpringChannel implements Channel {
     }
 
     get target(): number {
-        const last = this.legs[this.legs.length - 1]
-        return last ? last.to : this.resting
+        const legs = this.legs
+        const n = legs.count
+        return n > 0 ? legs.rows[(n - 1) * ROW + TO]! : this.resting
     }
 
     get settlesAt(): number {
-        const last = this.legs[this.legs.length - 1]
-        return last ? last.end : Number.NEGATIVE_INFINITY
+        const legs = this.legs
+        const n = legs.count
+        return n > 0
+            ? legs.rows[(n - 1) * ROW + END]!
+            : Number.NEGATIVE_INFINITY
     }
 
     settledAt(time: number): boolean {
@@ -229,17 +365,15 @@ class SpringChannel implements Channel {
     }
 
     valueAt(time: number): number {
-        const leg = this.legAt(time)
-        if (leg === undefined) {
-            const first = this.legs[0]
-            return first === undefined ? this.resting : first.from
-        }
-        return legValueAt(leg, time)
+        const legs = this.legs
+        const i = this.legAt(time)
+        if (i === -1) return legs.count === 0 ? this.resting : legs.rows[FROM]!
+        return legs.valueAt(i, time)
     }
 
     velocityAt(time: number): number {
-        const leg = this.legAt(time)
-        return leg === undefined ? 0 : legVelocityAt(leg, time)
+        const i = this.legAt(time)
+        return i === -1 ? 0 : this.legs.velocityAt(i, time)
     }
 
     retarget(to: number, at: number, motion: ChannelMotion): void {
@@ -250,8 +384,8 @@ class SpringChannel implements Channel {
         const spring = springOfMotion(motion)
         const value = this.valueAt(start)
         const velocity = this.velocityAt(start)
-        const leg = this.motionLeg(to, start, motion, spring, value, velocity)
-        this.install(leg, at)
+        this.motionLeg(to, start, motion, spring, value, velocity)
+        this.install(at)
     }
 
     launch(
@@ -275,58 +409,80 @@ class SpringChannel implements Channel {
         const delay = delayOf(motion)
         const spring = springOfMotion(motion)
         if (delay === 0) {
-            const leg = this.motionLeg(
-                to,
-                at,
-                motion,
-                spring,
-                from.value,
-                from.velocity
-            )
-            this.install(leg, at)
+            this.motionLeg(to, at, motion, spring, from.value, from.velocity)
+            this.install(at)
             return
         }
         // Delayed: carry on from `from` toward the previous heading until the
         // delay (J-002). A spring carries its velocity; a tween or a jump
         // holds the value (a substitute is not physical).
-        const carry =
-            spring === null
-                ? this.makeLeg(at, from.value, 0, from.value, null, 0)
-                : this.makeLeg(
-                      at,
-                      from.value,
-                      from.velocity,
-                      this.target,
-                      spring,
-                      0
-                  )
+        if (spring === null)
+            this.makeLeg(at, from.value, 0, from.value, null, 0)
+        else this.makeLeg(at, from.value, from.velocity, this.target, spring, 0)
+        // the carry, held here: its spring runs user code below
+        const cStart = built[START]!
+        const cFrom = built[FROM]!
+        const cVelocity = built[VELOCITY]!
+        const cTo = built[TO]!
+        const cSpring = takeBuiltSpring()
+        const cTween = built[TWEEN]!
+        const cEnd = built[END]!
         const start = at + delay
-        const turn = this.motionLeg(
+        this.motionLeg(
             to,
             start,
             motion,
             spring,
-            legValueAt(carry, start),
-            legVelocityAt(carry, start)
+            legValueAt(
+                cStart,
+                cFrom,
+                cVelocity,
+                cTo,
+                cSpring,
+                cTween,
+                cEnd,
+                start
+            ),
+            legVelocityAt(
+                cStart,
+                cFrom,
+                cVelocity,
+                cTo,
+                cSpring,
+                cTween,
+                cEnd,
+                start
+            )
         )
         // Either spring leg can reject its initial state while computing
         // settle time. The original plan stays intact until both are ready.
         this.drop(at)
-        this.legs.push(carry)
-        this.install(turn, at)
+        this.legs.push(cStart, cFrom, cVelocity, cTo, cSpring, cTween, cEnd)
+        this.install(at)
     }
 
     jump(value: number): void {
         assertFinite('a channel jump value', value)
-        this.legs = []
+        // assigned as base assigned a new list (a frozen channel throws
+        // here, before anything changes); the rows are kept for reuse
+        const legs = this.legs
+        this.legs = legs
+        legs.truncate(0)
         this.resting = value
     }
 
-    /** Replaces the legs from the new leg's start onward. */
-    private install(leg: Leg, now: number): void {
-        this.drop(leg.start)
+    /** Replaces the legs from the built leg's start onward. */
+    private install(now: number): void {
+        const start = built[START]!
+        const from = built[FROM]!
+        const velocity = built[VELOCITY]!
+        const to = built[TO]!
+        const spring = takeBuiltSpring()
+        const tween = built[TWEEN]!
+        const end = built[END]!
+        this.drop(start)
         this.prune(now)
-        this.legs.push(leg)
+        this.legs.push(start, from, velocity, to, spring, tween, end)
     }
 
     private motionLeg(
@@ -336,14 +492,14 @@ class SpringChannel implements Channel {
         spring: Spring | null,
         value: number,
         velocity: number
-    ): Leg {
-        if (motion.kind === 'jump')
-            return this.makeLeg(start, to, 0, to, null, 0)
-        if (motion.kind === 'tween')
-            return this.makeLeg(start, value, 0, to, null, motion.duration)
-        return this.makeLeg(start, value, velocity, to, spring, 0)
+    ): void {
+        if (motion.kind === 'jump') this.makeLeg(start, to, 0, to, null, 0)
+        else if (motion.kind === 'tween')
+            this.makeLeg(start, value, 0, to, null, motion.duration)
+        else this.makeLeg(start, value, velocity, to, spring, 0)
     }
 
+    /** Builds a leg into `built`, the plan untouched. */
     private makeLeg(
         start: number,
         from: number,
@@ -351,7 +507,7 @@ class SpringChannel implements Channel {
         to: number,
         spring: Spring | null,
         tween: number
-    ): Leg {
+    ): void {
         // a spring leg ends at its exact settle time (C-3.2); one that does
         // not settle within 10^4 s never ends
         const end =
@@ -359,30 +515,42 @@ class SpringChannel implements Channel {
             (spring === null
                 ? tween
                 : spring.settleTime(from - to, velocity, this.tolerance))
-        return { start, from, velocity, to, spring, tween, end }
+        built[START] = start
+        built[FROM] = from
+        built[VELOCITY] = velocity
+        built[TO] = to
+        built[TWEEN] = tween
+        built[END] = end
+        builtSpring = spring
     }
 
     /** Drops the legs planned to start at or after `start`. */
     private drop(start: number): void {
-        let keep = this.legs.length
-        while (keep > 0 && this.legs[keep - 1]!.start >= start) keep--
-        if (keep < this.legs.length) this.legs.length = keep
+        const legs = this.legs
+        const rows = legs.rows
+        let keep = legs.count
+        while (keep > 0 && rows[(keep - 1) * ROW + START]! >= start) keep--
+        if (keep < legs.count) legs.truncate(keep)
     }
 
     /** Drops legs that ended before the one running at `now`. */
     private prune(now: number): void {
+        const legs = this.legs
+        const rows = legs.rows
         let running = -1
-        for (let i = 0; i < this.legs.length; i++)
-            if (this.legs[i]!.start <= now) running = i
-        if (running > 0) this.legs.splice(0, running)
+        for (let i = 0; i < legs.count; i++)
+            if (rows[i * ROW + START]! <= now) running = i
+        if (running > 0) legs.shift(running)
     }
 
-    private legAt(time: number): Leg | undefined {
-        let found: Leg | undefined
-        for (let i = 0; i < this.legs.length; i++) {
-            const leg = this.legs[i]!
-            if (leg.start > time) break
-            found = leg
+    /** The index of the leg running at `time`, or -1. */
+    private legAt(time: number): number {
+        const legs = this.legs
+        const rows = legs.rows
+        let found = -1
+        for (let i = 0; i < legs.count; i++) {
+            if (rows[i * ROW + START]! > time) break
+            found = i
         }
         return found
     }
