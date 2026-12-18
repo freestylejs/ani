@@ -15,6 +15,7 @@ import {
     type ChannelMotion,
     internalChannel,
     lazyTolerance,
+    quietChannel,
 } from '~/engine/channel'
 import {
     type Animatable,
@@ -33,6 +34,7 @@ import {
     writeOneDeclaration,
 } from '~/style/create_sheet'
 import { createStyleWriter, type StyleWriter } from '~/style/writer'
+import { filledArray } from '~/utils/array'
 import {
     addNotifier,
     clearNotifier,
@@ -254,15 +256,13 @@ class FollowerImpl<G extends Record<string, number>>
         this._channels = keys.map((key) =>
             internalChannel(parsed.value[key]!, tolerance, snapshot)
         )
-        const block: number[] = new Array(LANES * count + 3)
-        for (let i = 0; i < LANES * count; i++) block[i] = 0
+        // defined, not assigned (see `filledArray`): TIME and EPOCH 0
+        const block = filledArray(LANES * count + 3, 0)
         for (let i = 0; i < count; i++) {
             const value = parsed.value[keys[i]!]!
             block[VALUES * count + i] = value
             block[TARGETS * count + i] = value
         }
-        block[LANES * count + TIME] = 0
-        block[LANES * count + EPOCH] = 0
         block[LANES * count + FRESH] = -1
         this._block = block
         this._valueRecord = parsed.value
@@ -494,11 +494,13 @@ class FollowerImpl<G extends Record<string, number>>
         block[scalars + EPOCH] = block[scalars + EPOCH]! + 1
         const time = block[scalars + TIME]! + delta
         block[scalars + TIME] = time
-        // with a pure spring no other code runs until the loop ends, so the
-        // lanes it completes are every channel's value at `time`; a user
-        // spring may update this follower from `at`, so each lane it writes
-        // takes back the mark such an update left
-        const pure = pureAt((this._motion as { spring: Spring }).spring)
+        // with a pure spring and quiet channels no other code runs until
+        // the loop ends, so the lanes it completes are every channel's value
+        // at `time`; a user spring may update this follower from `at`, so
+        // each lane it writes takes back the mark such an update left
+        const pure =
+            pureAt((this._motion as { spring: Spring }).spring) &&
+            quietChannels(channels)
         let settled = true
         for (let i = 0; i < count; i++) {
             const c = channels[i]!
@@ -569,7 +571,10 @@ class FollowerImpl<G extends Record<string, number>>
             const to = block[TARGETS * count + i]!
             if (!given && to === c.target) continue
             from.value =
-                fresh && block[scalars + EPOCH] === epoch && pureAt(spring)
+                fresh &&
+                block[scalars + EPOCH] === epoch &&
+                pureAt(spring) &&
+                quietChannel(c)
                     ? block[VALUES * count + i]!
                     : c.valueAt(time)
             from.velocity = given
@@ -701,6 +706,13 @@ class FollowerImpl<G extends Record<string, number>>
             record[this._keys[i]!] = block[lanes * count + i]!
         return Object.freeze(record) as Readonly<G>
     }
+}
+
+/** Whether every channel is quiet (`quietChannel`). */
+function quietChannels(channels: readonly Channel[]): boolean {
+    for (let i = 0; i < channels.length; i++)
+        if (!quietChannel(channels[i]!)) return false
+    return true
 }
 
 /** Whether `count` lanes at `a` and at `b` of `block` are equal. */

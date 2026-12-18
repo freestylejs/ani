@@ -1,0 +1,56 @@
+/*
+ * Plain arrays that stand in for a typed array, a `Set` or a `Map` must not
+ * reach `Array.prototype` or `Object.prototype` where the structure they
+ * replace did not: user code may define a property there for an index
+ * (`Object.defineProperty(Object.prototype, '0', { get, set })`). Reading a
+ * hole or an index past the end reads it, and assigning an index the array
+ * does not hold (`push` included) calls its setter or fails on a getter
+ * alone. These arrays are therefore only read below their length, never
+ * have holes, and gain elements only by being defined (`defineAt`).
+ */
+
+const define = Object.defineProperty
+
+/**
+ * The descriptor `defineAt` defines with: without a prototype, since
+ * `defineProperty` reads its fields (an inherited `get` would make it an
+ * accessor's). Holds a value only during a call, which runs no user code.
+ */
+const ELEMENT = Object.create(null) as PropertyDescriptor
+ELEMENT.writable = true
+ELEMENT.enumerable = true
+ELEMENT.configurable = true
+
+/**
+ * Defines `value` at `index` of `array` (an index the array holds or its
+ * length), as `push` and an array literal define an element but without an
+ * assignment: no setter `Array.prototype` or `Object.prototype` holds for
+ * the index runs, and nothing else of either is read (`concat` reads
+ * `constructor` and `Symbol.isConcatSpreadable`).
+ */
+export function defineAt<T>(array: T[], index: number, value: T): void {
+    ELEMENT.value = value
+    define(array, index, ELEMENT)
+    ELEMENT.value = undefined
+}
+
+/** `length` elements, each `value`, defined on the array (`defineAt`). */
+export function filledArray<T>(length: number, value: T): T[] {
+    const array: T[] = []
+    for (let i = 0; i < length; i++) defineAt(array, i, value)
+    return array
+}
+
+/** Appends `value` to `list`, as `push` does but by `defineAt`. */
+export function appendOwn<T>(list: T[], value: T): void {
+    defineAt(list, list.length, value)
+}
+
+/**
+ * Whether an array holds no element at `index` would reach a property of
+ * `Array.prototype` or of `Object.prototype` there, through a read or an
+ * assignment. Looks only (`in`): no getter or setter runs.
+ */
+export function inheritsIndex(index: number | string): boolean {
+    return index in Array.prototype
+}

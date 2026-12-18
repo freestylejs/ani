@@ -1,3 +1,5 @@
+import { inheritsIndex } from '~/utils/array'
+
 const TransformFunctionMap = {
     // deg
     rotate: { fn: 'rotate', unit: 'deg' },
@@ -129,13 +131,20 @@ const PLAN_LIMIT = 256
 /**
  * Compiles the declarations `createStyleSheet` would build for a `from`
  * layout, in the same insertion order. Interned by signature, unless a key
- * holds the separator: such a layout could alias another one.
+ * holds the separator (such a layout could alias another one), or unless
+ * the compile's `push`es would reach an index property of `Array.prototype`
+ * or `Object.prototype` (a setter runs, a getter alone throws): it then
+ * compiles every time, as before.
  */
 export function createValueStylePlan(keys: readonly string[]): ValueStylePlan {
     const signature = keys.join('\u0000')
     for (let i = 0; i < keys.length; i++) {
         if (keys[i]!.includes('\u0000'))
             return compileValueStylePlan(keys, signature)
+    }
+    // at most one declaration per key, and a transform
+    for (let i = 0; i <= keys.length; i++) {
+        if (inheritsIndex(i)) return compileValueStylePlan(keys, signature)
     }
     let plan = PLANS.get(signature)
     if (plan === undefined) {

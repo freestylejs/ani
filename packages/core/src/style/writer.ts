@@ -1,5 +1,6 @@
 import { noteOwnedWrite, noteWriter, releaseWriter } from '~/dev'
 import { createAniError } from '~/error'
+import { defineAt, filledArray } from '~/utils/array'
 import {
     quantize,
     VALUE_NUMBER,
@@ -254,12 +255,13 @@ class Writer implements StyleWriter {
             written.entries[at + 1] = stored
             return
         }
+        // a copy of exact size, its elements defined (see `defineAt`)
         const entries = written.entries
         const n = entries.length
-        const grown: unknown[] = new Array(n + 2)
-        for (let i = 0; i < n; i++) grown[i] = entries[i]
-        grown[n] = key
-        grown[n + 1] = stored
+        const grown: unknown[] = []
+        for (let i = 0; i < n; i++) defineAt(grown, i, entries[i])
+        defineAt(grown, n, key)
+        defineAt(grown, n + 1, stored)
         written.entries = grown
     }
 
@@ -279,9 +281,7 @@ class Writer implements StyleWriter {
                     const lanes = this.lanes
                     for (let i = 0; i < count; i++) lanes[count + i] = 0
                 } else {
-                    const lanes: number[] = new Array(2 * count)
-                    for (let i = 0; i < 2 * count; i++) lanes[i] = 0
-                    this.lanes = lanes
+                    this.lanes = filledArray(2 * count, 0)
                     this.width = count
                 }
             }

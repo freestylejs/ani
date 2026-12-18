@@ -2,6 +2,7 @@ import { createAniError } from '~/error'
 import { numericError } from '~/error/numeric'
 import { springOf } from '~/physics/registry'
 import type { Spring, SpringOptions } from '~/physics/spring'
+import { filledArray } from '~/utils/array'
 
 declare const __ANI_DEV__: boolean
 
@@ -254,8 +255,7 @@ export function validateFollowRecord(
 ): Record<string, number> {
     const count = keys.length
     // the values, then whether each was given
-    const lanes: number[] = new Array(2 * count)
-    for (let i = 0; i < 2 * count; i++) lanes[i] = 0
+    const lanes = filledArray(2 * count, 0)
     readFollowRecord(input, keys, method, what, owner, lanes, 0, count)
     const changes = Object.create(null) as Record<string, number>
     for (let i = 0; i < count; i++) {

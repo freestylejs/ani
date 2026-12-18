@@ -15,6 +15,7 @@ import {
     type SpringOptions,
     solveSettle,
 } from '../physics/spring'
+import { appendOwn, defineAt, inheritsIndex } from '../utils/array'
 
 declare const __ANI_DEV__: boolean
 
@@ -113,6 +114,22 @@ export function internalChannel(
     // the members it had
     c['legs'].lazy = snapshot
     return c
+}
+
+/**
+ * Whether the readings of a channel `internalChannel` made (`valueAt`,
+ * `velocityAt`, `settledAt`, `target`) read only its rows and call only its
+ * springs: its legs never met an index property of `Array.prototype` or
+ * `Object.prototype` (`LegRows`), and with no leg planned, none is there for
+ * the empty array's reads. With springs that evaluate purely (`pureAt`),
+ * they then run no user code.
+ */
+export function quietChannel(c: Channel): boolean {
+    const legs = (c as SpringChannel)['legs']
+    return (
+        legs.list === null &&
+        (legs.count > 0 || (!inheritsIndex(0) && !inheritsIndex(-1)))
+    )
 }
 
 /**
@@ -287,9 +304,65 @@ const NO_ROWS: number[] = []
 const NO_SPRINGS: (Spring | null)[] = []
 
 /**
+ * A copy of `array` with `extra` more elements, each `value`: every element
+ * defined (`defineAt`), the shared empty arrays never stored to.
+ */
+function grown<T>(array: readonly T[], extra: number, value: T): T[] {
+    const copy: T[] = []
+    const n = array.length
+    for (let i = 0; i < n; i++) defineAt(copy, i, array[i]!)
+    for (let i = 0; i < extra; i++) defineAt(copy, n + i, value)
+    return copy
+}
+
+/**
+ * A leg as an object, as the channel held its legs before rows: the form
+ * the legs take once an index property of `Array.prototype` or
+ * `Object.prototype` is in play (`LegRows.list`).
+ */
+interface Leg {
+    readonly start: number
+    readonly from: number
+    readonly velocity: number
+    readonly to: number
+    readonly spring: Spring | null
+    readonly tween: number
+    readonly end: number
+}
+
+/** The value of `leg` at `time`, its fields read as they are needed. */
+function listLegValueAt(leg: Leg, time: number): number {
+    if (time >= leg.end) return leg.to
+    const dt = time - leg.start
+    if (leg.spring !== null)
+        return leg.to + leg.spring.at(dt, leg.from - leg.to, leg.velocity)
+    if (dt <= 0) return leg.from
+    return leg.from + (leg.to - leg.from) * smoother(dt / leg.tween)
+}
+
+/** The velocity of `leg` at `time`, its fields read as they are needed. */
+function listLegVelocityAt(leg: Leg, time: number): number {
+    if (time >= leg.end) return 0
+    const dt = time - leg.start
+    if (leg.spring !== null)
+        return leg.spring.velocity(dt, leg.from - leg.to, leg.velocity)
+    if (dt <= 0) return 0
+    return ((leg.to - leg.from) * smootherSlope(dt / leg.tween)) / leg.tween
+}
+
+/**
  * The planned legs of a channel, `[0, count)`, in order of start: no object
- * per leg. The arrays grow to the largest plan and are reused; a slot past
- * `count` holds no spring, so a dropped leg keeps none alive.
+ * per leg. The arrays grow to the largest plan; a slot past `count` holds no
+ * spring, so a dropped leg keeps none alive. They are only read below
+ * their length and grow by copies whose elements are defined, so they
+ * reach nothing user code put on `Array.prototype` for an index.
+ *
+ * The array of leg objects the rows replace did reach such a property: its
+ * `push` assigns the index past its end, and a read of the last leg of an
+ * empty array reads index -1, of its first leg index 0. Before the first
+ * such step that would meet one (`inheritsIndex`), the legs become that
+ * array (`list`), and the channel runs on it as it ran on that array, until
+ * it is disposed of (`jump` gives it a new, empty one).
  */
 class LegRows {
     count = 0
@@ -297,6 +370,8 @@ class LegRows {
     springs: (Spring | null)[] = NO_SPRINGS
     /** The tolerances of a lazy channel (`internalChannel`), else `null`. */
     lazy: LazyTolerance | null = null
+    /** The legs as objects once they meet an index property, else `null`. */
+    list: Leg[] | null = null
 
     /** Appends a leg. */
     push(
@@ -313,12 +388,8 @@ class LegRows {
         let rows = this.rows
         if (rows.length < r + ROW) {
             // exact size: a plan rarely holds more than a carry and a turn
-            const grown: number[] = new Array(r + ROW)
-            for (let k = 0; k < r; k++) grown[k] = rows[k]!
-            this.rows = rows = grown
-            const springs: (Spring | null)[] = new Array(i + 1)
-            for (let k = 0; k < i; k++) springs[k] = this.springs[k]!
-            this.springs = springs
+            this.rows = rows = grown(rows, ROW, 0)
+            this.springs = grown(this.springs, 1, null)
         }
         rows[r + START] = start
         rows[r + FROM] = from
@@ -328,6 +399,36 @@ class LegRows {
         rows[r + END] = end
         this.springs[i] = spring
         this.count = i + 1
+    }
+
+    /**
+     * The legs as leg objects (a lazy leg's settle time solved: what its
+     * `settleTime` returned when it was built), held as `list` from now on.
+     * Each leg is defined on the array, as `push` defined it while no index
+     * property was in play. Returns the array made, which is not `list` if
+     * a proxy refused the assignments (the rows are then kept).
+     */
+    toList(): Leg[] {
+        const list: Leg[] = []
+        const rows = this.rows
+        for (let i = 0; i < this.count; i++) {
+            const r = i * ROW
+            const end = this.endOf(i)
+            appendOwn(list, {
+                start: rows[r + START]!,
+                from: rows[r + FROM]!,
+                velocity: rows[r + VELOCITY]!,
+                to: rows[r + TO]!,
+                spring: this.springs[i]!,
+                tween: rows[r + TWEEN]!,
+                end,
+            })
+        }
+        this.truncate(0)
+        this.rows = NO_ROWS
+        this.springs = NO_SPRINGS
+        this.list = list
+        return list
     }
 
     /**
@@ -496,30 +597,48 @@ class SpringChannel implements Channel {
     get target(): number {
         const legs = this.legs
         const n = legs.count
-        return n > 0 ? legs.rows[(n - 1) * ROW + TO]! : this.resting
+        if (n > 0) return legs.rows[(n - 1) * ROW + TO]!
+        // an empty array's last leg is at index -1
+        if (legs.list === null && !inheritsIndex(-1)) return this.resting
+        const list = legs.list ?? legs.toList()
+        const last = list[list.length - 1]
+        return last ? last.to : this.resting
     }
 
     get settlesAt(): number {
         const legs = this.legs
         const n = legs.count
-        return n > 0 ? legs.endOf(n - 1) : Number.NEGATIVE_INFINITY
+        if (n > 0) return legs.endOf(n - 1)
+        if (legs.list === null && !inheritsIndex(-1))
+            return Number.NEGATIVE_INFINITY
+        const list = legs.list ?? legs.toList()
+        const last = list[list.length - 1]
+        return last ? last.end : Number.NEGATIVE_INFINITY
     }
 
     settledAt(time: number): boolean {
         const legs = this.legs
-        return legs.lazy === null
-            ? time >= this.settlesAt
-            : legs.settledAt(time)
+        if (legs.lazy !== null && legs.list === null) {
+            if (legs.count > 0 || !inheritsIndex(-1))
+                return legs.settledAt(time)
+        }
+        return time >= this.settlesAt
     }
 
     valueAt(time: number): number {
         const legs = this.legs
+        if (legs.list !== null) return this.listValueAt(time)
         const i = this.legAt(time)
-        if (i === -1) return legs.count === 0 ? this.resting : legs.rows[FROM]!
-        return legs.valueAt(i, time)
+        if (i !== -1) return legs.valueAt(i, time)
+        if (legs.count > 0) return legs.rows[FROM]!
+        // an empty array's first leg is at index 0
+        if (!inheritsIndex(0)) return this.resting
+        const first = legs.toList()[0]
+        return first === undefined ? this.resting : first.from
     }
 
     velocityAt(time: number): number {
+        if (this.legs.list !== null) return this.listVelocityAt(time)
         const i = this.legAt(time)
         return i === -1 ? 0 : this.legs.velocityAt(i, time)
     }
@@ -580,7 +699,10 @@ class SpringChannel implements Channel {
         let cTween = 0
         let cSpan = cTween
         if (spring !== null) {
-            const bound = this.bound(spring, cFrom, cVelocity, cTo)
+            const bound =
+                this.legs.list === null
+                    ? this.bound(spring, cFrom, cVelocity, cTo)
+                    : -1
             if (bound >= 0) {
                 cSpan = bound
                 cTween = LAZY
@@ -641,6 +763,7 @@ class SpringChannel implements Channel {
         const legs = this.legs
         const next = new LegRows()
         next.lazy = legs.lazy
+        if (legs.list !== null) next.list = []
         this.legs = next
         this.resting = value
     }
@@ -691,7 +814,10 @@ class SpringChannel implements Channel {
         // an optimized join of two sums may make it the canonical NaN
         let span = tween
         if (spring !== null) {
-            const bound = this.bound(spring, from, velocity, to)
+            const bound =
+                this.legs.list === null
+                    ? this.bound(spring, from, velocity, to)
+                    : -1
             if (bound >= 0) {
                 span = bound
                 tween = LAZY
@@ -700,7 +826,7 @@ class SpringChannel implements Channel {
         const end = start + span
         if (carry !== null) {
             this.drop(now)
-            this.legs.push(
+            this.pushLeg(
                 now,
                 carry.from,
                 carry.velocity,
@@ -726,7 +852,7 @@ class SpringChannel implements Channel {
     ): void {
         this.drop(start)
         this.prune(now)
-        this.legs.push(start, from, velocity, to, spring, tween, end)
+        this.pushLeg(start, from, velocity, to, spring, tween, end)
     }
 
     /** The bound of a leg whose settle time this channel defers, or -1. */
@@ -745,9 +871,52 @@ class SpringChannel implements Channel {
         )
     }
 
+    /** Appends a leg, as the array's `push` (an index property in play). */
+    private pushLeg(
+        start: number,
+        from: number,
+        velocity: number,
+        to: number,
+        spring: Spring | null,
+        tween: number,
+        end: number
+    ): void {
+        const legs = this.legs
+        if (legs.list === null && !inheritsIndex(legs.count))
+            legs.push(start, from, velocity, to, spring, tween, end)
+        else {
+            // as built eagerly: a lazy leg's solve is its settle time
+            if (tween < 0) {
+                tween = 0
+                end = solveLeg(legs.lazy!, start, from, velocity, to, spring!)
+            }
+            if (legs.list === null) legs.toList()
+            // read again: a proxy of the channel that refuses assignments
+            // (a Vue `readonly()`) kept the rows, as it kept the array
+            // unchanged
+            this.legs.list?.push({
+                start,
+                from,
+                velocity,
+                to,
+                spring,
+                tween,
+                end,
+            })
+        }
+    }
+
     /** Drops the legs planned to start at or after `start`. */
     private drop(start: number): void {
         const legs = this.legs
+        if (legs.list !== null) {
+            // the list read again at each step, as the array field was
+            let keep = this.legs.list!.length
+            while (keep > 0 && this.legs.list![keep - 1]!.start >= start)
+                keep--
+            if (keep < this.legs.list!.length) this.legs.list!.length = keep
+            return
+        }
         const rows = legs.rows
         let keep = legs.count
         while (keep > 0 && rows[(keep - 1) * ROW + START]! >= start) keep--
@@ -757,6 +926,13 @@ class SpringChannel implements Channel {
     /** Drops legs that ended before the one running at `now`. */
     private prune(now: number): void {
         const legs = this.legs
+        if (legs.list !== null) {
+            let running = -1
+            for (let i = 0; i < this.legs.list!.length; i++)
+                if (this.legs.list![i]!.start <= now) running = i
+            if (running > 0) this.legs.list!.splice(0, running)
+            return
+        }
         const rows = legs.rows
         let running = -1
         for (let i = 0; i < legs.count; i++)
@@ -772,6 +948,33 @@ class SpringChannel implements Channel {
         for (let i = 0; i < legs.count; i++) {
             if (rows[i * ROW + START]! > time) break
             found = i
+        }
+        return found
+    }
+
+    /** `valueAt` on the list. */
+    private listValueAt(time: number): number {
+        const leg = this.listLegAt(time)
+        if (leg === undefined) {
+            const first = this.legs.list![0]
+            return first === undefined ? this.resting : first.from
+        }
+        return listLegValueAt(leg, time)
+    }
+
+    /** `velocityAt` on the list. */
+    private listVelocityAt(time: number): number {
+        const leg = this.listLegAt(time)
+        return leg === undefined ? 0 : listLegVelocityAt(leg, time)
+    }
+
+    /** The leg of the list running at `time`. */
+    private listLegAt(time: number): Leg | undefined {
+        let found: Leg | undefined
+        for (let i = 0; i < this.legs.list!.length; i++) {
+            const leg = this.legs.list![i]!
+            if (leg.start > time) break
+            found = leg
         }
         return found
     }
