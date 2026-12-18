@@ -150,6 +150,16 @@ interface Binding {
     readonly resolver: Resolver<Record<string, number>> | undefined
 }
 
+/**
+ * Bits of a timeline's boolean state that no method reads first (those stay
+ * fields of their own, so a call on a foreign receiver fails naming the same
+ * private member as before).
+ */
+const DISPOSED = 1
+const ADVANCED = 2
+const MOVED = 4
+const SNAPSHOT_DIRTY = 8
+
 /** The empty sheet slot: no resolver is this value. */
 const NO_SHEET: unique symbol = Symbol('no sheet')
 
@@ -242,7 +252,9 @@ export class RafAniTimeline<G extends Groupable>
     #masterTime = 0
     #delay = 0
     #status: TimelineStatus = 'IDLE'
-    #disposed = false
+    // Flags: DISPOSED, ADVANCED, MOVED, SNAPSHOT_DIRTY. Named for its first
+    // reader, so a foreign receiver fails naming `#disposed`, as it did.
+    #disposed = SNAPSHOT_DIRTY
     readonly #runTracker = new RunTracker()
     #currentConfig: RafTimelineConfig<G> | null = null
 
@@ -328,7 +340,14 @@ export class RafAniTimeline<G extends Groupable>
     #sheetPass = 0
 
     #lastDt = 0
-    #advanced = false
+    get #advanced(): boolean {
+        return (this.#disposed & ADVANCED) !== 0
+    }
+    set #advanced(on: boolean) {
+        this.#disposed = on
+            ? this.#disposed | ADVANCED
+            : this.#disposed & ~ADVANCED
+    }
 
     // progress source of a driven run, `null` when not driven
     #progress: (() => number) | null = null
@@ -337,7 +356,12 @@ export class RafAniTimeline<G extends Groupable>
     #sample = 0
     #badProgress = false
     // the driven time changed in the last frame
-    #moved = false
+    get #moved(): boolean {
+        return (this.#disposed & MOVED) !== 0
+    }
+    set #moved(on: boolean) {
+        this.#disposed = on ? this.#disposed | MOVED : this.#disposed & ~MOVED
+    }
 
     // Cached group, shared with the onUpdate subscribers of one notification
     // and referentially stable for `value` until the next frame.
@@ -345,7 +369,14 @@ export class RafAniTimeline<G extends Groupable>
     #groupDirty = true
     // frozen copy handed out by `value`
     #snapshot: AniGroup<G> | null = null
-    #snapshotDirty = true
+    get #snapshotDirty(): boolean {
+        return (this.#disposed & SNAPSHOT_DIRTY) !== 0
+    }
+    set #snapshotDirty(on: boolean) {
+        this.#disposed = on
+            ? this.#disposed | SNAPSHOT_DIRTY
+            : this.#disposed & ~SNAPSHOT_DIRTY
+    }
 
     constructor(rootNode: AnimationNode<G>, options?: RafTimelineOptions) {
         super(rootNode)
@@ -766,7 +797,7 @@ export class RafAniTimeline<G extends Groupable>
             )
         }
         assertConfigKeys(config)
-        if (this.#disposed) {
+        if (this.#disposed & DISPOSED) {
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'play')
             return Promise.resolve('disposed')
         }
@@ -898,7 +929,7 @@ export class RafAniTimeline<G extends Groupable>
         if (config.velocity !== undefined && config.velocity !== null) {
             readVelocitySeed(config.velocity, keys, values.length, 'Timeline')
         }
-        if (this.#disposed) {
+        if (this.#disposed & DISPOSED) {
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'drive')
             return () => undefined
         }
@@ -981,7 +1012,7 @@ export class RafAniTimeline<G extends Groupable>
      * Pauses a `PLAYING` timeline (no-op in any other status).
      */
     public pause(): void {
-        if (this.#disposed) {
+        if (this.#disposed & DISPOSED) {
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'pause')
             return
         }
@@ -995,7 +1026,7 @@ export class RafAniTimeline<G extends Groupable>
      * Resumes a `PAUSED` timeline (no-op in any other status).
      */
     public resume(): void {
-        if (this.#disposed) {
+        if (this.#disposed & DISPOSED) {
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'resume')
             return
         }
@@ -1025,7 +1056,9 @@ export class RafAniTimeline<G extends Groupable>
     }
 
     private _reset(notify: boolean): void {
-        this.#runTracker.settle(this.#disposed ? 'disposed' : 'reset')
+        this.#runTracker.settle(
+            this.#disposed & DISPOSED ? 'disposed' : 'reset'
+        )
         this.#progress = null
         this.#runTracker.bump()
         // no notifier, no emit in progress to invalidate
@@ -1051,7 +1084,7 @@ export class RafAniTimeline<G extends Groupable>
 
     /** `true` once `dispose()` ran. */
     public get disposed(): boolean {
-        return this.#disposed
+        return (this.#disposed & DISPOSED) !== 0
     }
 
     /**
@@ -1059,8 +1092,8 @@ export class RafAniTimeline<G extends Groupable>
      * callback and turns `play()` / `resume()` into no-ops. Idempotent.
      */
     public dispose(): void {
-        if (this.#disposed) return
-        this.#disposed = true
+        if (this.#disposed & DISPOSED) return
+        this.#disposed |= DISPOSED
         this._reset(false)
         if (this.#notifier !== null) clearNotifier(this.#notifier)
         const bindings = this.#bindings
@@ -1080,7 +1113,7 @@ export class RafAniTimeline<G extends Groupable>
      * so the result is deterministic. No-op before the first `play()`.
      */
     public seek(targetTime: number): void {
-        if (this.#disposed) {
+        if (this.#disposed & DISPOSED) {
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'seek')
             return
         }
@@ -1140,7 +1173,7 @@ export class RafAniTimeline<G extends Groupable>
         target: { style: CSSStyleDeclaration } | HTMLElement,
         options?: BindOptions
     ): () => void {
-        if (this.#disposed) {
+        if (this.#disposed & DISPOSED) {
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'bind')
             return () => undefined
         }
@@ -1172,7 +1205,7 @@ export class RafAniTimeline<G extends Groupable>
      * @returns Unsubscribe.
      */
     public onUpdate(callback: OnUpdateCallback<G>): () => void {
-        if (this.#disposed) {
+        if (this.#disposed & DISPOSED) {
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'onUpdate')
             return () => undefined
         }
