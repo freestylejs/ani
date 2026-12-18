@@ -627,7 +627,7 @@ class SpringChannel implements Channel {
 
     valueAt(time: number): number {
         const legs = this.legs
-        if (legs.list !== null) return this.listValueAt(time)
+        if (legs.list !== null) return listValueAt(this, time)
         const i = this.legAt(time)
         if (i !== -1) return legs.valueAt(i, time)
         if (legs.count > 0) return legs.rows[FROM]!
@@ -638,7 +638,7 @@ class SpringChannel implements Channel {
     }
 
     velocityAt(time: number): number {
-        if (this.legs.list !== null) return this.listVelocityAt(time)
+        if (this.legs.list !== null) return listVelocityAt(this, time)
         const i = this.legAt(time)
         return i === -1 ? 0 : this.legs.velocityAt(i, time)
     }
@@ -699,9 +699,16 @@ class SpringChannel implements Channel {
         let cTween = 0
         let cSpan = cTween
         if (spring !== null) {
+            const legs = this.legs
             const bound =
-                this.legs.list === null
-                    ? this.bound(spring, cFrom, cVelocity, cTo)
+                legs.list === null
+                    ? deferredBound(
+                          legs,
+                          this.tolerance,
+                          spring,
+                          cFrom - cTo,
+                          cVelocity
+                      )
                     : -1
             if (bound >= 0) {
                 cSpan = bound
@@ -768,6 +775,22 @@ class SpringChannel implements Channel {
         this.resting = value
     }
 
+    /** Replaces the legs from the leg's start onward with it. */
+    private install(
+        start: number,
+        from: number,
+        velocity: number,
+        to: number,
+        spring: Spring | null,
+        tween: number,
+        end: number,
+        now: number
+    ): void {
+        this.drop(start)
+        this.prune(now)
+        pushLeg(this, start, from, velocity, to, spring, tween, end)
+    }
+
     /** Builds the leg of `motion` and installs it (see `makeLeg`). */
     private motionLeg(
         to: number,
@@ -814,9 +837,16 @@ class SpringChannel implements Channel {
         // an optimized join of two sums may make it the canonical NaN
         let span = tween
         if (spring !== null) {
+            const legs = this.legs
             const bound =
-                this.legs.list === null
-                    ? this.bound(spring, from, velocity, to)
+                legs.list === null
+                    ? deferredBound(
+                          legs,
+                          this.tolerance,
+                          spring,
+                          from - to,
+                          velocity
+                      )
                     : -1
             if (bound >= 0) {
                 span = bound
@@ -826,7 +856,8 @@ class SpringChannel implements Channel {
         const end = start + span
         if (carry !== null) {
             this.drop(now)
-            this.pushLeg(
+            pushLeg(
+                this,
                 now,
                 carry.from,
                 carry.velocity,
@@ -837,73 +868,6 @@ class SpringChannel implements Channel {
             )
         }
         this.install(start, from, velocity, to, spring, tween, end, now)
-    }
-
-    /** Replaces the legs from the leg's start onward with it. */
-    private install(
-        start: number,
-        from: number,
-        velocity: number,
-        to: number,
-        spring: Spring | null,
-        tween: number,
-        end: number,
-        now: number
-    ): void {
-        this.drop(start)
-        this.prune(now)
-        this.pushLeg(start, from, velocity, to, spring, tween, end)
-    }
-
-    /** The bound of a leg whose settle time this channel defers, or -1. */
-    private bound(
-        spring: Spring,
-        from: number,
-        velocity: number,
-        to: number
-    ): number {
-        return deferredBound(
-            this.legs,
-            this.tolerance,
-            spring,
-            from - to,
-            velocity
-        )
-    }
-
-    /** Appends a leg, as the array's `push` (an index property in play). */
-    private pushLeg(
-        start: number,
-        from: number,
-        velocity: number,
-        to: number,
-        spring: Spring | null,
-        tween: number,
-        end: number
-    ): void {
-        const legs = this.legs
-        if (legs.list === null && !inheritsIndex(legs.count))
-            legs.push(start, from, velocity, to, spring, tween, end)
-        else {
-            // as built eagerly: a lazy leg's solve is its settle time
-            if (tween < 0) {
-                tween = 0
-                end = solveLeg(legs.lazy!, start, from, velocity, to, spring!)
-            }
-            if (legs.list === null) legs.toList()
-            // read again: a proxy of the channel that refuses assignments
-            // (a Vue `readonly()`) kept the rows, as it kept the array
-            // unchanged
-            this.legs.list?.push({
-                start,
-                from,
-                velocity,
-                to,
-                spring,
-                tween,
-                end,
-            })
-        }
     }
 
     /** Drops the legs planned to start at or after `start`. */
@@ -951,31 +915,70 @@ class SpringChannel implements Channel {
         }
         return found
     }
+}
 
-    /** `valueAt` on the list. */
-    private listValueAt(time: number): number {
-        const leg = this.listLegAt(time)
-        if (leg === undefined) {
-            const first = this.legs.list![0]
-            return first === undefined ? this.resting : first.from
+/**
+ * Appends a leg to `channel`, as the array's `push` (an index property in
+ * play). A module function, as the list readings below: a channel's
+ * prototype keeps base's members.
+ */
+function pushLeg(
+    channel: SpringChannel,
+    start: number,
+    from: number,
+    velocity: number,
+    to: number,
+    spring: Spring | null,
+    tween: number,
+    end: number
+): void {
+    const legs = channel['legs']
+    if (legs.list === null && !inheritsIndex(legs.count))
+        legs.push(start, from, velocity, to, spring, tween, end)
+    else {
+        // as built eagerly: a lazy leg's solve is its settle time
+        if (tween < 0) {
+            tween = 0
+            end = solveLeg(legs.lazy!, start, from, velocity, to, spring!)
         }
-        return listLegValueAt(leg, time)
+        if (legs.list === null) legs.toList()
+        // read again: a proxy of the channel that refuses assignments (a
+        // Vue `readonly()`) kept the rows, as it kept the array unchanged
+        channel['legs'].list?.push({
+            start,
+            from,
+            velocity,
+            to,
+            spring,
+            tween,
+            end,
+        })
     }
+}
 
-    /** `velocityAt` on the list. */
-    private listVelocityAt(time: number): number {
-        const leg = this.listLegAt(time)
-        return leg === undefined ? 0 : listLegVelocityAt(leg, time)
+/** `valueAt` of `channel` on its list. */
+function listValueAt(channel: SpringChannel, time: number): number {
+    const leg = listLegAt(channel, time)
+    if (leg === undefined) {
+        const first = channel['legs'].list![0]
+        return first === undefined ? channel['resting'] : first.from
     }
+    return listLegValueAt(leg, time)
+}
 
-    /** The leg of the list running at `time`. */
-    private listLegAt(time: number): Leg | undefined {
-        let found: Leg | undefined
-        for (let i = 0; i < this.legs.list!.length; i++) {
-            const leg = this.legs.list![i]!
-            if (leg.start > time) break
-            found = leg
-        }
-        return found
+/** `velocityAt` of `channel` on its list. */
+function listVelocityAt(channel: SpringChannel, time: number): number {
+    const leg = listLegAt(channel, time)
+    return leg === undefined ? 0 : listLegVelocityAt(leg, time)
+}
+
+/** The leg of `channel`'s list running at `time`. */
+function listLegAt(channel: SpringChannel, time: number): Leg | undefined {
+    let found: Leg | undefined
+    for (let i = 0; i < channel['legs'].list!.length; i++) {
+        const leg = channel['legs'].list![i]!
+        if (leg.start > time) break
+        found = leg
     }
+    return found
 }
