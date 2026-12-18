@@ -150,6 +150,9 @@ interface Binding {
     readonly resolver: Resolver<Record<string, number>> | undefined
 }
 
+/** The empty sheet slot: no resolver is this value. */
+const NO_SHEET: unique symbol = Symbol('no sheet')
+
 function clamp01(value: number): number {
     return value < 0 ? 0 : value > 1 ? 1 : value
 }
@@ -315,8 +318,14 @@ export class RafAniTimeline<G extends Groupable>
 
     #bindings: Bindings<Binding> | null = null
     // sheets of the notification being written, shared by the bindings of
-    // one resolver
-    #resolvedSheets: Map<object, Record<string, unknown>> | null = null
+    // one resolver: the first resolver's in a slot, others in a map made
+    // for a second one. Dropped after each write pass (`#dropSheets`); a
+    // sheet built across a drop (a re-entered pass) is not kept, as base's
+    // map then held it in a map no longer in use.
+    #sheetResolver: unknown = NO_SHEET
+    #sheet: Record<string, unknown> | null = null
+    #resolvedSheets: Map<unknown, Record<string, unknown>> | null = null
+    #sheetPass = 0
 
     #lastDt = 0
     #advanced = false
@@ -407,16 +416,37 @@ export class RafAniTimeline<G extends Groupable>
     private _resolvedSheet(
         resolver: Resolver<Record<string, number>>
     ): Record<string, unknown> {
-        const sheets = (this.#resolvedSheets ??= new Map())
-        let sheet = sheets.get(resolver)
-        if (sheet === undefined) {
-            sheet = createStyleSheet(
-                this._group() as Record<string, number>,
-                resolver
-            )
-            sheets.set(resolver, sheet)
+        const held = this.#sheetResolver
+        // SameValueZero, as a map's keys
+        if (held === resolver || (held !== held && resolver !== resolver))
+            return this.#sheet!
+        const sheets = this.#resolvedSheets
+        if (sheets !== null) {
+            const found = sheets.get(resolver)
+            if (found !== undefined) return found
+        }
+        const pass = this.#sheetPass
+        const sheet = createStyleSheet(
+            this._group() as Record<string, number>,
+            resolver
+        )
+        if (this.#sheetPass === pass) {
+            if (this.#sheetResolver === NO_SHEET) {
+                this.#sheetResolver = resolver
+                this.#sheet = sheet
+            } else {
+                ;(this.#resolvedSheets ??= new Map()).set(resolver, sheet)
+            }
         }
         return sheet
+    }
+
+    /** Drops the sheets of the write pass that ends. */
+    #dropSheets(): void {
+        this.#sheetResolver = NO_SHEET
+        this.#sheet = null
+        this.#resolvedSheets = null
+        this.#sheetPass++
     }
 
     /**
@@ -454,7 +484,7 @@ export class RafAniTimeline<G extends Groupable>
         const runtime = this.#runtime
         if (!runtime || runtime.values.length === 0) return
         this.#bindings!.forEach(writeBinding, this, runtime)
-        this.#resolvedSheets = null
+        this.#dropSheets()
     }
 
     /** Writes the bound targets, then calls the listeners. */
@@ -1122,7 +1152,7 @@ export class RafAniTimeline<G extends Groupable>
         const runtime = this.#runtime
         if (runtime && runtime.values.length > 0) {
             this._writeBinding(binding, runtime)
-            this.#resolvedSheets = null
+            this.#dropSheets()
         }
         return () => {
             this.#bindings!.delete(binding)

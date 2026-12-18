@@ -27,8 +27,10 @@ import { pureAt, type Spring, type SpringOptions } from '~/physics/spring'
 import {
     createStyleSheet,
     createValueStylePlan,
+    isPlainKey,
     type Resolver,
     type ValueStylePlan,
+    writeOneDeclaration,
 } from '~/style/create_sheet'
 import { createStyleWriter, type StyleWriter } from '~/style/writer'
 import { Bindings } from './bindings'
@@ -618,10 +620,16 @@ class FollowerImpl<G extends Record<string, number>>
         this._notify()
     }
 
+    /** A brand: `#isFollower in x` holds for an instance, not a Proxy. */
+    #isFollower(): void {}
+
     /**
      * Writes one binding. Without a resolver it takes the frame-clock value
      * path (C-12.1); a resolver maps a value to any declaration and text, so
-     * it keeps the sheet path.
+     * it keeps the sheet path. The record is read as before (`value` makes
+     * it once a frame); with one own plain key, its one declaration is
+     * written without the sheet. A Proxy of the follower, or a `value` that
+     * is not the follower's own record, takes the sheet as before.
      */
     private _write(binding: Binding): void {
         try {
@@ -629,12 +637,31 @@ class FollowerImpl<G extends Record<string, number>>
                 // the value lanes come first in the block
                 binding.writer.writeValues(this._plan, this._block)
             } else {
-                binding.writer.write(
-                    createStyleSheet(
-                        this.value as Record<string, number>,
+                const record = this.value as Record<string, number>
+                // one own plain key of the follower's own record: the sheet
+                // would hold one declaration, so it is written without it
+                const key =
+                    #isFollower in this &&
+                    record === this._valueRecord &&
+                    this._keys.length === 1
+                        ? this._keys[0]!
+                        : null
+                if (
+                    key !== null &&
+                    isPlainKey(key) &&
+                    Object.hasOwn(record, key)
+                ) {
+                    writeOneDeclaration(
+                        binding.writer,
+                        key,
+                        record[key]!,
                         binding.resolver
                     )
-                )
+                } else {
+                    binding.writer.write(
+                        createStyleSheet(record, binding.resolver)
+                    )
+                }
             }
         } catch (error) {
             reportAsync(error)
