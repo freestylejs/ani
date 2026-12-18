@@ -1,4 +1,4 @@
-import { inheritsIndex } from '~/utils/array'
+import { inheritsIndex } from '../utils/array'
 
 const TransformFunctionMap = {
     // deg
