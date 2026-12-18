@@ -125,7 +125,7 @@ interface MutableDeclaration {
  * Compiled plans by signature: a plan is immutable, so every driver of one
  * key layout shares it. Bounded: a table that reaches the limit starts over.
  */
-const PLANS = new Map<string, ValueStylePlan>()
+const PLANS = /*@__PURE__*/ new Map<string, ValueStylePlan>()
 const PLAN_LIMIT = 256
 
 /**

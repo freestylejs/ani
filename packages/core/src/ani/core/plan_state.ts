@@ -61,7 +61,7 @@ export function loopEnd(loop: PlanLoop): number {
     return loop.startTime + loop.period * loop.count
 }
 
-const NO_ENDS = new Map<PlanLoop, number>()
+const NO_ENDS = /*@__PURE__*/ new Map<PlanLoop, number>()
 
 /**
  * Where each loop really ends. Normally that is {@link loopEnd}; a `durations`

@@ -128,8 +128,9 @@ const EMPTY_TABLE: readonly number[] = []
 /** Lane counts up to this share their fold tables. */
 const SHARED_LANES = 64
 // by lane count; no prototype, so an index-like key reads nothing inherited
-const NO_FOLDS = Object.create(null) as Record<number, readonly number[]>
-const NO_FIRST_END = Object.create(null) as Record<number, readonly number[]>
+type TablesByLanes = Record<number, readonly number[]>
+const NO_FOLDS = /*@__PURE__*/ Object.create(null) as TablesByLanes
+const NO_FIRST_END = /*@__PURE__*/ Object.create(null) as TablesByLanes
 
 /** `foldOff` of a plan without folds: `laneCount + 1` zeros. */
 function noFolds(laneCount: number): readonly number[] {
@@ -148,8 +149,9 @@ function noFirstEnd(laneCount: number): readonly number[] {
  * plan, all dropped when a fifth comes). The first layout is held alone, a
  * map is made for a second one.
  */
-const compiledOne = new WeakMap<object, CompiledPlan>()
-const compiledMany = new WeakMap<object, Map<string, CompiledPlan>>()
+type Layouts = Map<string, CompiledPlan>
+const compiledOne = /*@__PURE__*/ new WeakMap<object, CompiledPlan>()
+const compiledMany = /*@__PURE__*/ new WeakMap<object, Layouts>()
 
 function isTimingFunction(value: unknown): value is TimingFunction {
     return (

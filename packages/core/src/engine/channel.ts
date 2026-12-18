@@ -15,7 +15,7 @@ import {
     type SpringOptions,
     solveSettle,
 } from '../physics/spring'
-import { appendOwn, defineAt, inheritsIndex } from '../utils/array'
+import { appendOwn, defineAt, getterOf, inheritsIndex } from '../utils/array'
 
 declare const __ANI_DEV__: boolean
 
@@ -533,15 +533,6 @@ class LegRows {
 }
 
 const hasOwn = Object.hasOwn
-// `Object.prototype.__lookupGetter__`, bound at load: the getter of an
-// accessor, `undefined` for a data property, never running either
-const getterOf = Function.prototype.call.bind(
-    (
-        Object.prototype as unknown as {
-            __lookupGetter__(this: object, key: string): unknown
-        }
-    ).__lookupGetter__
-) as unknown as (o: object, key: string) => unknown
 
 /**
  * Whether `tolerance` holds `position` and `speed` as own data properties,

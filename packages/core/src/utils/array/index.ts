@@ -22,10 +22,33 @@ const OBJECT_PROTOTYPE = Object.prototype
  * `defineProperty` reads its fields (an inherited `get` would make it an
  * accessor's). Holds a value only during a call, which runs no user code.
  */
-const ELEMENT = Object.create(null) as PropertyDescriptor
-ELEMENT.writable = true
-ELEMENT.enumerable = true
-ELEMENT.configurable = true
+const ELEMENT = /*@__PURE__*/ elementDescriptor()
+
+function elementDescriptor(): PropertyDescriptor {
+    const descriptor = Object.create(null) as PropertyDescriptor
+    descriptor.writable = true
+    descriptor.enumerable = true
+    descriptor.configurable = true
+    return descriptor
+}
+
+/**
+ * `Object.prototype.__lookupGetter__`, bound at load: `getterOf(o, key)` is
+ * the getter of `o`'s own accessor `key`, `undefined` for a data property,
+ * running neither. Only called where `o` holds `key` itself (an inherited
+ * one is looked for up the prototype chain, which may hold a proxy).
+ */
+export const getterOf = /*@__PURE__*/ lookupGetter()
+
+function lookupGetter(): (o: object, key: string) => unknown {
+    return Function.prototype.call.bind(
+        (
+            Object.prototype as unknown as {
+                __lookupGetter__(this: object, key: string): unknown
+            }
+        ).__lookupGetter__
+    ) as unknown as (o: object, key: string) => unknown
+}
 
 /**
  * Defines `value` at `index` of `array` (an index the array holds or its

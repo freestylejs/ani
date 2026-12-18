@@ -4,6 +4,7 @@
  */
 import { createAniError } from '../error'
 import { numericError } from '../error/numeric'
+import { getterOf } from '../utils/array'
 import {
     CriticalRegime,
     type DampingRegime,
@@ -133,20 +134,6 @@ function invalidTolerance(tolerance: SettleTolerance): Error {
 const hasOwn = Object.hasOwn
 const prototypeOf = Object.getPrototypeOf
 /**
- * `o.__lookupGetter__(key)`, bound at load: the getter of `o`'s own accessor
- * `key`, or `undefined` for a data property, without running the getter.
- * Only called where `o` holds `key` itself (an inherited one is looked for
- * up the prototype chain, which may hold a proxy).
- */
-const getterOf = Function.prototype.call.bind(
-    (
-        Object.prototype as unknown as {
-            __lookupGetter__(this: object, key: string): unknown
-        }
-    ).__lookupGetter__
-) as unknown as (o: object, key: string) => unknown
-
-/**
  * Whether `o` (an ordinary object) holds `value` as its own data property
  * `key`, looked at without running user code: an accessor there, whatever
  * its getter would return, counts as a change (reading it runs the getter,
@@ -161,59 +148,25 @@ function holds(o: object, key: string, value: unknown): boolean {
 }
 
 /**
- * The lazy settle certificate's access to a `PhysicalSpring`'s private
- * state, set by its static block: module functions, not static members, so
- * the class (reachable as `spring.constructor`) has the members it had.
+ * What the lazy settle certificate reads of a `PhysicalSpring`, by instance,
+ * copied at construction: the public fields are writable at runtime and the
+ * solver never reads them, so a certificate must not either. Held apart from
+ * the instance so it has the fields it had; `CORES.get` of a Proxy runs no
+ * trap and finds nothing.
  */
-let isBranded: (s: unknown) => s is PhysicalSpring
-let certifyBranded: (s: PhysicalSpring) => boolean
-let untouched: (s: PhysicalSpring) => boolean
-let evaluatesPurely: (s: PhysicalSpring) => boolean
-let solveBranded: (
-    s: PhysicalSpring,
-    x0: number,
-    v0: number,
-    P: number,
-    V: number
-) => number
+interface SpringCore {
+    readonly omega: number
+    readonly zeta: number
+    readonly regime: DampingRegime
+}
+const CORES = /*@__PURE__*/ new WeakMap<object, SpringCore>()
+
+/** The core of a spring this module built, `undefined` for anything else. */
+function coreOf(s: unknown): SpringCore | undefined {
+    return typeof s === 'object' && s !== null ? CORES.get(s) : undefined
+}
 
 class PhysicalSpring implements Spring {
-    // Private copies for the lazy settle certificate: the public fields are
-    // writable at runtime and the solver never reads them, so a certificate
-    // must not either.
-    readonly #omega: number
-    readonly #zeta: number
-    readonly #regime: DampingRegime
-
-    static {
-        // a branded instance (a Proxy fails without running a trap)
-        isBranded = (s): s is PhysicalSpring =>
-            typeof s === 'object' && s !== null && #omega in s
-        certifyBranded = (s) => certify(s.#omega, s.#zeta)
-        // `s.settleTime(...)` would run this module's own solver on the
-        // regime built at construction: the exact prototype, no own
-        // override, the prototype's own method and the original regime,
-        // each a data property (no getter runs, and no trap: a branded
-        // instance is not a Proxy, its prototype an ordinary object)
-        untouched = (s) => settlesOwn(s) && holds(s, 'regime', s.#regime)
-        // `s.at(...)` would run this module's own `at` on the regime built
-        // at construction (looked at as above)
-        evaluatesPurely = (s) =>
-            prototypeOf(s) === PhysicalSpring.prototype &&
-            !hasOwn(s, 'at') &&
-            holds(PhysicalSpring.prototype, 'at', ORIGINAL_AT) &&
-            holds(s, 'regime', s.#regime)
-        // `settleTime` of the construction regime, for finite `x0`, `v0`
-        // and valid tolerances
-        solveBranded = (s, x0, v0, P, V) => {
-            QUERY[QUERY_X0] = x0
-            QUERY[QUERY_V0] = v0
-            QUERY[QUERY_POSITION] = P
-            QUERY[QUERY_SPEED] = V
-            return s.#regime.settleTime()
-        }
-    }
-
     public readonly duration: number
     public readonly bounce: number
     public readonly omega: number
@@ -234,9 +187,11 @@ class PhysicalSpring implements Spring {
                 : g2 === 0
                   ? new CriticalRegime(alpha, duration)
                   : new OverdampedRegime(alpha, omega2, g2, duration)
-        this.#omega = this.omega
-        this.#zeta = this.zeta
-        this.#regime = this.regime
+        CORES.set(this, {
+            omega: this.omega,
+            zeta: this.zeta,
+            regime: this.regime,
+        })
     }
 
     public at(t: number, x0: number, v0: number): number {
@@ -290,8 +245,37 @@ class PhysicalSpring implements Spring {
     }
 }
 
-const ORIGINAL_SETTLE = PhysicalSpring.prototype.settleTime
-const ORIGINAL_AT = PhysicalSpring.prototype.at
+const ORIGINAL_SETTLE = /*@__PURE__*/ ownMethod('settleTime')
+const ORIGINAL_AT = /*@__PURE__*/ ownMethod('at')
+
+/** `PhysicalSpring.prototype[key]` as the class defined it (read at load). */
+function ownMethod(key: 'at' | 'settleTime'): unknown {
+    return PhysicalSpring.prototype[key]
+}
+
+/**
+ * Whether `s.settleTime(...)` would run this module's own solver on the
+ * regime built at construction: the exact prototype, no own override, the
+ * prototype's own method and the original regime, each a data property (no
+ * getter runs, and no trap: `s` is no Proxy, its prototype an ordinary
+ * object).
+ */
+function untouched(s: PhysicalSpring, core: SpringCore): boolean {
+    return settlesOwn(s) && holds(s, 'regime', core.regime)
+}
+
+/**
+ * Whether `s.at(...)` would run this module's own `at` on the regime built
+ * at construction (looked at as above).
+ */
+function evaluatesPurely(s: PhysicalSpring, core: SpringCore): boolean {
+    return (
+        prototypeOf(s) === PhysicalSpring.prototype &&
+        !hasOwn(s, 'at') &&
+        holds(PhysicalSpring.prototype, 'at', ORIGINAL_AT) &&
+        holds(s, 'regime', core.regime)
+    )
+}
 
 /**
  * Whether `s.settleTime(...)` runs this module's `settleTime` (on whatever
@@ -376,7 +360,10 @@ export function settleLowerBound(
     CERT[1] = v0
     CERT[2] = P
     CERT[3] = V
-    return isBranded(s) && certifyBranded(s) ? CERT[CERT_L]! : 0
+    const core = coreOf(s)
+    return core !== undefined && certify(core.omega, core.zeta)
+        ? CERT[CERT_L]!
+        : 0
 }
 
 /**
@@ -388,12 +375,13 @@ export function settleLowerBound(
  * caller calls `settleTime` as usual.
  */
 export function deferrableSettle(s: Spring): boolean {
-    if (!isBranded(s) || !certifyBranded(s)) return false
+    const core = coreOf(s)
+    if (core === undefined || !certify(core.omega, core.zeta)) return false
     // the untouched check reads `s.regime`, which user code may have made
     // an accessor that drives another channel (a certificate of its own):
     // the bound is put back once it has returned
     const L = CERT[CERT_L]!
-    if (!untouched(s)) return false
+    if (!untouched(s as PhysicalSpring, core)) return false
     CERT[CERT_L] = L
     return true
 }
@@ -405,7 +393,8 @@ export function deferrableSettle(s: Spring): boolean {
  * call with the same arguments.
  */
 export function pureAt(s: Spring): boolean {
-    return isBranded(s) && evaluatesPurely(s)
+    const core = coreOf(s)
+    return core !== undefined && evaluatesPurely(s as PhysicalSpring, core)
 }
 
 /** The deferred settle time of a spring `deferrableSettle` certified. */
@@ -416,7 +405,11 @@ export function solveSettle(
     P: number,
     V: number
 ): number {
-    return solveBranded(s as PhysicalSpring, x0, v0, P, V)
+    QUERY[QUERY_X0] = x0
+    QUERY[QUERY_V0] = v0
+    QUERY[QUERY_POSITION] = P
+    QUERY[QUERY_SPEED] = V
+    return CORES.get(s)!.regime.settleTime()
 }
 
 /**
