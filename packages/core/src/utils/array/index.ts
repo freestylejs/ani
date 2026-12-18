@@ -6,10 +6,12 @@
  * hole or an index past the end reads it, and assigning an index the array
  * does not hold (`push` included) calls its setter or fails on a getter
  * alone. These arrays are therefore only read below their length, never
- * have holes, and gain elements only by being defined (`defineAt`).
+ * have holes once filled (an array made at its size is filled at once),
+ * and gain elements only by being defined (`defineAt`).
  */
 
 const define = Object.defineProperty
+const ArrayOf = Array
 
 /**
  * The descriptor `defineAt` defines with: without a prototype, since
@@ -34,9 +36,15 @@ export function defineAt<T>(array: T[], index: number, value: T): void {
     ELEMENT.value = undefined
 }
 
-/** `length` elements, each `value`, defined on the array (`defineAt`). */
-export function filledArray<T>(length: number, value: T): T[] {
-    const array: T[] = []
+/**
+ * `length` numbers, each `value`, defined on the array (`defineAt`), its
+ * store of that exact size. For numbers only: V8 lets the arrays of one
+ * allocation site share the most general kind of element any of them took,
+ * and an array of other values made here would box every number held in
+ * the others.
+ */
+export function filledArray(length: number, value: number): number[] {
+    const array: number[] = new ArrayOf(length)
     for (let i = 0; i < length; i++) defineAt(array, i, value)
     return array
 }

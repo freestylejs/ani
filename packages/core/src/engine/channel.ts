@@ -304,18 +304,6 @@ const NO_ROWS: number[] = []
 const NO_SPRINGS: (Spring | null)[] = []
 
 /**
- * A copy of `array` with `extra` more elements, each `value`: every element
- * defined (`defineAt`), the shared empty arrays never stored to.
- */
-function grown<T>(array: readonly T[], extra: number, value: T): T[] {
-    const copy: T[] = []
-    const n = array.length
-    for (let i = 0; i < n; i++) defineAt(copy, i, array[i]!)
-    for (let i = 0; i < extra; i++) defineAt(copy, n + i, value)
-    return copy
-}
-
-/**
  * A leg as an object, as the channel held its legs before rows: the form
  * the legs take once an index property of `Array.prototype` or
  * `Object.prototype` is in play (`LegRows.list`).
@@ -387,9 +375,18 @@ class LegRows {
         const r = i * ROW
         let rows = this.rows
         if (rows.length < r + ROW) {
-            // exact size: a plan rarely holds more than a carry and a turn
-            this.rows = rows = grown(rows, ROW, 0)
-            this.springs = grown(this.springs, 1, null)
+            // exact size: a plan rarely holds more than a carry and a turn.
+            // Copies defined element by element (`defineAt`); each array
+            // made where only its own kind is (a site's arrays share one
+            // kind of element: the rows stay doubles)
+            const grown: number[] = new Array(r + ROW)
+            for (let k = 0; k < r; k++) defineAt(grown, k, rows[k]!)
+            for (let k = r; k < r + ROW; k++) defineAt(grown, k, 0)
+            this.rows = rows = grown
+            const springs: (Spring | null)[] = new Array(i + 1)
+            for (let k = 0; k < i; k++) defineAt(springs, k, this.springs[k]!)
+            defineAt(springs, i, null)
+            this.springs = springs
         }
         rows[r + START] = start
         rows[r + FROM] = from
