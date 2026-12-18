@@ -376,16 +376,19 @@ class LegRows {
         let rows = this.rows
         if (rows.length < r + ROW) {
             // exact size: a plan rarely holds more than a carry and a turn.
-            // Copies defined element by element (`defineAt`); each array
-            // made where only its own kind is (a site's arrays share one
-            // kind of element: the rows stay doubles)
+            // Each element defined first (`defineAt`), then the old ones
+            // assigned over them: an engine may canonicalize a NaN it
+            // defines, and assigns its bits as they are. Each array is made
+            // where only its own kind is (a site's arrays share one kind of
+            // element): the rows are doubles from the start (-0, a double,
+            // never read: `push` writes a row whole)
             const grown: number[] = new Array(r + ROW)
-            for (let k = 0; k < r; k++) defineAt(grown, k, rows[k]!)
-            for (let k = r; k < r + ROW; k++) defineAt(grown, k, 0)
+            for (let k = 0; k < r + ROW; k++) defineAt(grown, k, -0)
+            for (let k = 0; k < r; k++) grown[k] = rows[k]!
             this.rows = rows = grown
             const springs: (Spring | null)[] = new Array(i + 1)
-            for (let k = 0; k < i; k++) defineAt(springs, k, this.springs[k]!)
-            defineAt(springs, i, null)
+            for (let k = 0; k <= i; k++) defineAt(springs, k, null)
+            for (let k = 0; k < i; k++) springs[k] = this.springs[k]!
             this.springs = springs
         }
         rows[r + START] = start

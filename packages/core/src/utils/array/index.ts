@@ -37,15 +37,19 @@ export function defineAt<T>(array: T[], index: number, value: T): void {
 }
 
 /**
- * `length` numbers, each `value`, defined on the array (`defineAt`), its
- * store of that exact size. For numbers only: V8 lets the arrays of one
- * allocation site share the most general kind of element any of them took,
- * and an array of other values made here would box every number held in
- * the others.
+ * `length` numbers, each `value`, its store of that exact size: each
+ * element defined (`defineAt`) as `-0`, a double, so the array holds
+ * doubles from the start, then `value` assigned over it (an own element
+ * now). An engine may canonicalize a NaN it stores while it changes an
+ * array's kind of element, so no number stored later meets such a change.
+ * For numbers only: V8 lets the arrays of one allocation site share the
+ * most general kind of element any of them took, and an array of other
+ * values made here would box every number held in the others.
  */
 export function filledArray(length: number, value: number): number[] {
     const array: number[] = new ArrayOf(length)
-    for (let i = 0; i < length; i++) defineAt(array, i, value)
+    for (let i = 0; i < length; i++) defineAt(array, i, -0)
+    for (let i = 0; i < length; i++) array[i] = value
     return array
 }
 
