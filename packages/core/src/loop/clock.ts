@@ -102,6 +102,12 @@ class AnimationClock implements Clock {
     readonly #failures: unknown[] = []
     // Consecutive failing ticks per subscriber; touched only on errors.
     readonly #strikes: Map<Animatable, number> = new Map()
+    // Monotonic counts of removed subscribers and of failure records. A tick
+    // compares them with their value at its snapshot: unchanged, every
+    // snapshot subscriber is still subscribed and no slot holds an error.
+    // Never reset, so a re-entrant tick only ever makes them differ.
+    #removals = 0
+    #failureCount = 0
 
     #isPaused = false
     readonly #time: TimeBase
@@ -290,7 +296,7 @@ class AnimationClock implements Clock {
     }
 
     public unsubscribe(animatable: Animatable): void {
-        this.#subscribers.delete(animatable)
+        if (this.#subscribers.delete(animatable)) this.#removals++
         this.#joinedAt.delete(animatable)
         this.#strikes.delete(animatable)
         // During a tick the loop decides after all updates ran, so that an
@@ -311,6 +317,7 @@ class AnimationClock implements Clock {
      */
     public dispose(): void {
         this.#subscribers.clear()
+        this.#removals++
         this.#joinedAt.clear()
         this.#strikes.clear()
         this.#isPaused = false
@@ -459,6 +466,9 @@ class AnimationClock implements Clock {
             updated[count++] = false
         }
 
+        const removals = this.#removals
+        const failureCount = this.#failureCount
+
         // Reads queued from now on belong to the next tick.
         const reads = this.#readQueue
         const readCount = this.#readCount
@@ -485,14 +495,21 @@ class AnimationClock implements Clock {
                     subscriber.read()
                 } catch (error) {
                     failures[i] = error
+                    this.#failureCount++
                     this.#report(error)
                 }
             }
 
             for (let i = 0; i < count; i++) {
                 const subscriber = snapshot[i]!
-                // unsubscribed by an earlier subscriber in this very tick
-                if (!this.#subscribers.has(subscriber)) continue
+                // unsubscribed by an earlier subscriber in this very tick (a
+                // slot a re-entrant tick cleared reads undefined)
+                if (
+                    (this.#removals !== removals || subscriber === undefined) &&
+                    !this.#subscribers.has(subscriber)
+                ) {
+                    continue
+                }
                 let delta = dt
                 if (this.#joinedAt.size > 0) {
                     const joined = this.#joinedAt.get(subscriber)
@@ -510,6 +527,7 @@ class AnimationClock implements Clock {
                     subscriber.update(delta)
                 } catch (error) {
                     failures[i] = error
+                    this.#failureCount++
                     this.#report(error)
                 }
             }
@@ -522,11 +540,15 @@ class AnimationClock implements Clock {
                     subscriber.commit()
                 } catch (error) {
                     failures[i] = error
+                    this.#failureCount++
                     this.#report(error)
                 }
             }
 
-            this.#settleStrikes(count)
+            // nothing failed and nobody holds a strike: nothing to settle
+            if (this.#failureCount !== failureCount || this.#strikes.size > 0) {
+                this.#settleStrikes(count)
+            }
         } finally {
             // Clear the slots (no retention) but keep the capacity:
             // `length = 0` drops the backing store, re-allocated every frame.
