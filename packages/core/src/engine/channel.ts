@@ -544,20 +544,24 @@ const getterOf = Function.prototype.call.bind(
 ) as unknown as (o: object, key: string) => unknown
 
 /**
- * Whether `tolerance[key]` is an own data property holding `value`, read
- * without running user code: `tolerance` is the engine's own object (an
- * ordinary one, never a Proxy), which user code may still have reached
- * (as a `settleTime` argument) and changed, or given accessors.
+ * Whether `tolerance` holds `position` and `speed` as own data properties,
+ * read without running user code: it is the engine's own object (an
+ * ordinary one, never a Proxy), which user code may still have reached (as
+ * a `settleTime` argument) and changed, or given accessors. Each field is
+ * read by name: a keyed read of a double field boxes it.
  */
 function holdsData(
     tolerance: ChannelTolerance,
-    key: 'position' | 'speed',
-    value: number
+    position: number,
+    speed: number
 ): boolean {
     return (
-        hasOwn(tolerance, key) &&
-        getterOf(tolerance, key) === undefined &&
-        tolerance[key] === value
+        hasOwn(tolerance, 'position') &&
+        getterOf(tolerance, 'position') === undefined &&
+        tolerance.position === position &&
+        hasOwn(tolerance, 'speed') &&
+        getterOf(tolerance, 'speed') === undefined &&
+        tolerance.speed === speed
     )
 }
 
@@ -585,8 +589,7 @@ function deferredBound(
     const speed = lazy.speed
     if (
         tolerance !== legs.owner ||
-        !holdsData(tolerance, 'position', position) ||
-        !holdsData(tolerance, 'speed', speed)
+        !holdsData(tolerance, position, speed)
     )
         return -1
     CERT[0] = x0
