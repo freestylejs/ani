@@ -33,7 +33,6 @@ import {
     writeOneDeclaration,
 } from '~/style/create_sheet'
 import { createStyleWriter, type StyleWriter } from '~/style/writer'
-import { Bindings } from './bindings'
 import {
     addNotifier,
     clearNotifier,
@@ -200,7 +199,10 @@ class FollowerImpl<G extends Record<string, number>>
     private readonly _channels: readonly Channel[]
     private readonly _motion: ChannelMotion
     private readonly _notifier = createNotifier<FollowFrame<G>>()
-    private readonly _bindings = new Bindings<Binding>()
+    // a `Set`: a follower held in reactive state (a Vue `reactive()`) binds
+    // and unbinds through the proxy, whose collection handlers keep the raw
+    // entries
+    private readonly _bindings = new Set<Binding>()
     /**
      * The lanes, `count` each (`VALUES` ... `INPUT_GIVEN`): the value per key
      * (of the last frame, landing or jump), where each key is heading, the
@@ -466,7 +468,7 @@ class FollowerImpl<G extends Record<string, number>>
         const block = this._block
         const count = this._keys.length
         for (let i = 0; i < count; i++) block[GIVEN * count + i] = 0
-        this._bindings.forEach(releaseBinding, null, null)
+        for (const binding of this._bindings) binding.writer.release()
         this._bindings.clear()
         clearNotifier(this._notifier)
         const run = this._run
@@ -529,7 +531,7 @@ class FollowerImpl<G extends Record<string, number>>
             for (let i = 0; i < count; i++)
                 this._channels[i]!.jump(block[VALUES * count + i]!)
         }
-        this._bindings.forEach(writeBinding, this, null)
+        for (const binding of this._bindings) this._write(binding)
         this._notify()
         if (!this._subscribed) this._resolve('ended')
     }
@@ -616,7 +618,7 @@ class FollowerImpl<G extends Record<string, number>>
             block[VALUES * count + i] = block[at + i]!
         this._valueRecord = null
         if (this._timed) this._valueAt = this._timed.now()
-        this._bindings.forEach(writeBinding, this, null)
+        for (const binding of this._bindings) this._write(binding)
         this._notify()
     }
 
@@ -699,18 +701,6 @@ class FollowerImpl<G extends Record<string, number>>
             record[this._keys[i]!] = block[lanes * count + i]!
         return Object.freeze(record) as Readonly<G>
     }
-}
-
-/** Writes `binding` (a `forEach` callback, so a pass allocates no closure). */
-function writeBinding<G extends Record<string, number>>(
-    owner: FollowerImpl<G>,
-    binding: Binding
-): void {
-    owner['_write'](binding)
-}
-
-function releaseBinding(_: null, binding: Binding): void {
-    binding.writer.release()
 }
 
 /** Whether `count` lanes at `a` and at `b` of `block` are equal. */

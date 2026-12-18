@@ -1,9 +1,9 @@
 /**
- * The bindings of one follower or timeline: an insertion-ordered list of
- * entries with the iteration semantics of the `Set` it replaces, without a
- * `Set`'s hash table. Every entry is a fresh object (each `bind()` creates
- * one), so `add` never meets an entry already held, and what `Set.add` would
- * deduplicate never arises.
+ * The bindings of one timeline: an insertion-ordered list of entries with
+ * the iteration semantics of the `Set` it replaces, without a `Set`'s hash
+ * table. Every entry is a fresh object (each `bind()` creates one), so `add`
+ * never meets an entry already held, and what `Set.add` would deduplicate
+ * never arises.
  *
  * One entry is held directly, more in an array. While a `forEach` runs, a
  * deleted entry leaves a `null` hole (the iteration skips it, as a `Set`
@@ -11,6 +11,10 @@
  * appended (the iteration visits it, as a `Set` iterator does, after a
  * `clear` too), and the holes are compacted once the outermost `forEach`
  * returns.
+ *
+ * Only for a `#private` field: through a reactive proxy (a Vue
+ * `reactive()`) its fields read as wrappers, where a `Set`'s collection
+ * handlers keep the raw entries.
  */
 export class Bindings<B extends object> {
     list: B | (B | null)[] | null = null
