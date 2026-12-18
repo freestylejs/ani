@@ -53,14 +53,20 @@ function joinParts(
         // the loop's one piece, without its template
         const part = parts[0]!
         const lane = part.lane
-        return part.open + (lane < width ? lanes[lane] : undefined) + part.close
+        // each branch its own concatenation: a value that is a number or
+        // `undefined` would be boxed to carry it to one
+        return lane < width
+            ? part.open + lanes[lane]! + part.close
+            : part.open + undefined + part.close
     }
     let text = ''
     for (let p = 0; p < parts.length; p++) {
         const part = parts[p]!
         const lane = part.lane
         const piece =
-            part.open + (lane < width ? lanes[lane] : undefined) + part.close
+            lane < width
+                ? part.open + lanes[lane]! + part.close
+                : part.open + undefined + part.close
         text = p === 0 ? piece : `${text} ${piece}`
     }
     return text
@@ -332,12 +338,22 @@ class Writer implements StyleWriter {
                 for (let p = 0; p < parts.length; p++) {
                     const part = parts[p]!
                     const lane = part.lane
+                    // whether the lane is known, then, after the rounding,
+                    // its rounded value, each read from the record as it is
+                    // then; past its width a lane reads as `undefined`, as
+                    // past the end of a typed array. Read here, not by a
+                    // helper: a double or `undefined` out of one is boxed.
+                    const known = this.width
+                    if (lane < known && this.lanes[known + lane] === 0) {
+                        changed = true
+                        break
+                    }
+                    const value = quantize(values[lane]!, part.steps)
+                    const width = this.width
                     if (
-                        this.seenAt(lane) === 0 ||
-                        !sameNumber(
-                            quantize(values[lane]!, part.steps),
-                            this.lastAt(lane)
-                        )
+                        lane < width
+                            ? !sameNumber(value, this.lanes[lane])
+                            : !sameNumber(value, undefined)
                     ) {
                         changed = true
                         break
@@ -363,8 +379,18 @@ class Writer implements StyleWriter {
 
             const lane = declaration.lane
             const value = quantize(values[lane]!, declaration.steps)
-            if (this.seenAt(lane) !== 0 && sameNumber(value, this.lastAt(lane)))
-                continue
+            // whether the lane is known, then its rounded value, as in the
+            // transform's check
+            const known = this.width
+            if (!(lane < known) || this.lanes[known + lane] !== 0) {
+                const width = this.width
+                if (
+                    lane < width
+                        ? sameNumber(value, this.lanes[lane])
+                        : sameNumber(value, undefined)
+                )
+                    continue
+            }
             if (__ANI_DEV__) noteWriter(target, this, key)
             if (declaration.kind === VALUE_OPACITY) {
                 assignable[key] = value
@@ -378,17 +404,6 @@ class Writer implements StyleWriter {
             if (__ANI_DEV__) noteOwnedWrite(target, key)
             this.store(lane, value)
         }
-    }
-
-    /** The rounded value of `lane`: `undefined` past the record's width. */
-    private lastAt(lane: number): number | undefined {
-        return lane < this.width ? this.lanes[lane] : undefined
-    }
-
-    /** Whether `lane` is known (0 or 1): `undefined` past the width. */
-    private seenAt(lane: number): number | undefined {
-        const width = this.width
-        return lane < width ? this.lanes[width + lane] : undefined
     }
 
     /**
