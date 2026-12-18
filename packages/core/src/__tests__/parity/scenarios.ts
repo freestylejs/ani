@@ -154,7 +154,9 @@ function rawClock(timed?: {
         get reducedMotion() {
             return false
         },
-        read() {},
+        read() {
+            // nothing to read
+        },
         ...timed,
         frame(dt: number, onError?: (error: unknown) => void) {
             const list = [...subscribers]
@@ -679,7 +681,9 @@ const scenarios: Record<string, Scenario> = {
                 )
                 this.wake()
             }
-            step() {}
+            step() {
+                // the source steps nothing itself
+            }
             moving(time: number) {
                 return !this.y.settledAt(time)
             }
@@ -1123,7 +1127,9 @@ const scenarios: Record<string, Scenario> = {
                 saved = cb
                 return 1
             },
-            cancelFrame() {},
+            cancelFrame() {
+                // frames are driven by hand
+            },
             now: () => t,
             onError: (e: unknown) => log.push(`onError ${errorText(e)}`),
         })

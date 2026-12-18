@@ -649,7 +649,9 @@ class FollowerImpl<G extends Record<string, number>>
     }
 
     /** A brand: `#isFollower in x` holds for an instance, not a Proxy. */
-    #isFollower(): void {}
+    #isFollower(): void {
+        // a brand only: never called
+    }
 
     /**
      * Writes one binding. Without a resolver it takes the frame-clock value

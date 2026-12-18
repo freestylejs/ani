@@ -578,10 +578,7 @@ function deferredBound(
         return -1
     const position = lazy.position
     const speed = lazy.speed
-    if (
-        tolerance !== legs.owner ||
-        !holdsData(tolerance, position, speed)
-    )
+    if (tolerance !== legs.owner || !holdsData(tolerance, position, speed))
         return -1
     CERT[0] = x0
     CERT[1] = velocity
@@ -765,14 +762,7 @@ class SpringChannel implements Channel {
         // a lazy carry solves only if the turn is at or past its bound
         if (start >= cEnd && cTween < 0) {
             cTween = 0
-            cEnd = solveLeg(
-                this.legs.lazy!,
-                at,
-                cFrom,
-                cVelocity,
-                cTo,
-                spring!
-            )
+            cEnd = solveLeg(this.legs.lazy!, at, cFrom, cVelocity, cTo, spring!)
         }
         this.motionLeg(
             to,
@@ -923,8 +913,7 @@ class SpringChannel implements Channel {
         if (legs.list !== null) {
             // the list read again at each step, as the array field was
             keep = this.legs.list!.length
-            while (keep > 0 && this.legs.list![keep - 1]!.start >= start)
-                keep--
+            while (keep > 0 && this.legs.list![keep - 1]!.start >= start) keep--
             if (keep < this.legs.list!.length) this.legs.list!.length = keep
             return
         }

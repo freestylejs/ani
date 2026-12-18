@@ -638,11 +638,10 @@ export class PlanRuntime {
                 const p = e - 1
                 const local =
                     eNum[ENTRY * e + E_START]! - eNum[ENTRY * p + E_START]!
-                from[F + e] = +(
-                    local >= eNum[ENTRY * p + E_DUR]! - END_TOLERANCE
-                        ? eNum[ENTRY * p + E_TO]!
-                        : this.sampleDetached(p, local, k)
-                )
+                from[F + e] = +(local >=
+                eNum[ENTRY * p + E_DUR]! - END_TOLERANCE
+                    ? eNum[ENTRY * p + E_TO]!
+                    : this.sampleDetached(p, local, k))
             }
         }
     }
