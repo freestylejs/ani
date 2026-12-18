@@ -99,6 +99,11 @@ export class Bindings<B extends object> {
     }
 
     /** Drops the holes: one entry is held directly, none as `null`. */
+    /** Leaves a pass that called `enter`: compacts once none is in progress. */
+    leave(): void {
+        if (--this.depth === 0) this.compact()
+    }
+
     private compact(): void {
         const list = this.list
         if (!Array.isArray(list)) return
