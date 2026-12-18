@@ -1,3 +1,5 @@
+import { inheritsIndex } from '../utils/array'
+
 const TransformFunctionMap = {
     // deg
     rotate: { fn: 'rotate', unit: 'deg' },
@@ -120,10 +122,43 @@ interface MutableDeclaration {
 }
 
 /**
+ * Compiled plans by signature: a plan is immutable, so every driver of one
+ * key layout shares it. Bounded: a table that reaches the limit starts over.
+ */
+const PLANS = /*@__PURE__*/ new Map<string, ValueStylePlan>()
+const PLAN_LIMIT = 256
+
+/**
  * Compiles the declarations `createStyleSheet` would build for a `from`
- * layout, in the same insertion order.
+ * layout, in the same insertion order. Interned by signature, unless a key
+ * holds the separator (such a layout could alias another one), or unless
+ * the compile's `push`es would reach an index property of `Array.prototype`
+ * or `Object.prototype` (a setter runs, a getter alone throws): it then
+ * compiles every time, as before.
  */
 export function createValueStylePlan(keys: readonly string[]): ValueStylePlan {
+    const signature = keys.join('\u0000')
+    for (let i = 0; i < keys.length; i++) {
+        if (keys[i]!.includes('\u0000'))
+            return compileValueStylePlan(keys, signature)
+    }
+    // at most one declaration per key, and a transform
+    for (let i = 0; i <= keys.length; i++) {
+        if (inheritsIndex(i)) return compileValueStylePlan(keys, signature)
+    }
+    let plan = PLANS.get(signature)
+    if (plan === undefined) {
+        if (PLANS.size >= PLAN_LIMIT) PLANS.clear()
+        plan = compileValueStylePlan(keys, signature)
+        PLANS.set(signature, plan)
+    }
+    return plan
+}
+
+function compileValueStylePlan(
+    keys: readonly string[],
+    signature: string
+): ValueStylePlan {
     const parts: ValueStylePart[] = []
     const declarations: MutableDeclaration[] = []
     let transform: MutableDeclaration | null = null
@@ -166,7 +201,7 @@ export function createValueStylePlan(keys: readonly string[]): ValueStylePlan {
     }
 
     return {
-        signature: keys.join('\u0000'),
+        signature,
         laneCount: keys.length,
         parts,
         declarations,
@@ -268,6 +303,74 @@ const EXACT = 4503599627370496
 export function quantize(value: number, steps: number): number {
     const scaled = value * steps
     return Math.abs(scaled) < EXACT ? Math.round(scaled) / steps : value
+}
+
+/**
+ * Whether a sheet built with `key` holds it as an own data property, as an
+ * assignment to a plain record does: `Object.prototype` has no property of
+ * that name (no inherited setter or read-only property, no `__proto__`).
+ */
+export function isPlainKey(key: string): boolean {
+    return !(key in Object.prototype)
+}
+
+/**
+ * Whether `for…in` over a plain record visits only its own keys: nothing
+ * enumerable was added to `Object.prototype`. A write straight from
+ * declarations skips the sheet, so it is exact only then.
+ */
+export function inheritsNoKeys(): boolean {
+    for (const _ in Object.prototype) return false
+    return true
+}
+
+/**
+ * Writes `createStyleSheet({ [key]: value }, resolver)` to `writer`, for a
+ * record of one own key (`key` plain, `value` a number), without the record
+ * or the sheet: the same reads of `resolver`, the same call, the same
+ * destructuring (a thrown error reads the same), then the one declaration
+ * through `writeOne`, which is `write` of a sheet holding only it. A resolved
+ * key that is not a plain string, or keys added to `Object.prototype`, take
+ * the sheet as before.
+ */
+export function writeOneDeclaration(
+    writer: {
+        write(style: Readonly<Record<string, unknown>>): void
+        writeOne(key: string, value: unknown): void
+    },
+    key: string,
+    value: number,
+    resolver: Resolver<StylesheetValueTarget> | undefined
+): void {
+    const styleResolver = resolver?.[key]
+    if (styleResolver) {
+        const { key: resolvedKey, value: resolvedValue } = styleResolver(value)
+        if (
+            typeof resolvedKey === 'string' &&
+            isPlainKey(resolvedKey) &&
+            inheritsNoKeys()
+        ) {
+            writer.writeOne(resolvedKey, resolvedValue)
+        } else {
+            const styleAccumulator: Record<string, any> = {}
+            styleAccumulator[resolvedKey] = resolvedValue
+            writer.write(styleAccumulator)
+        }
+        return
+    }
+    const kind = KEY_KIND[key]
+    if (kind !== undefined && kind !== PX) {
+        const transform = `${kind.open}${value}${kind.close}`
+        if (isPlainKey('transform') && inheritsNoKeys())
+            writer.writeOne('transform', transform)
+        else writer.write(createStyleSheet({ [key]: value }))
+    } else if (!inheritsNoKeys()) {
+        writer.write(createStyleSheet({ [key]: value }))
+    } else if (kind === PX) {
+        writer.writeOne(key, `${value}px`)
+    } else {
+        writer.writeOne(key, value)
+    }
 }
 
 export function createStyleSheet(

@@ -27,6 +27,7 @@ import {
 } from '~/style/create_sheet'
 import { createStyleWriter, type StyleWriter } from '~/style/writer'
 import { END_TOLERANCE } from '~/utils/time'
+import { Bindings } from './bindings'
 import { warnDisposed } from './guards'
 import { motionSpeed, scaleVelocitySeed, shouldJump } from './motion_policy'
 import {
@@ -35,6 +36,7 @@ import {
     createNotifier,
     emitNotifier,
     invalidateNotifier,
+    type Notifier,
     notifierSize,
 } from './notifier'
 import { RunTracker } from './run'
@@ -148,6 +150,21 @@ interface Binding {
     readonly resolver: Resolver<Record<string, number>> | undefined
 }
 
+/**
+ * Bits of a timeline's boolean state that no method reads first (those stay
+ * fields of their own, so a call on a foreign receiver fails naming the same
+ * private member as before). Read through private getters, set by bit
+ * operations in place: a private setter is a call that an instrumented build
+ * (coverage) does not inline, and its frame allocates.
+ */
+const DISPOSED = 1
+const ADVANCED = 2
+const MOVED = 4
+const SNAPSHOT_DIRTY = 8
+
+/** The empty sheet slot: no resolver is this value. */
+const NO_SHEET: unique symbol = /*@__PURE__*/ Symbol('no sheet')
+
 function clamp01(value: number): number {
     return value < 0 ? 0 : value > 1 ? 1 : value
 }
@@ -237,7 +254,9 @@ export class RafAniTimeline<G extends Groupable>
     #masterTime = 0
     #delay = 0
     #status: TimelineStatus = 'IDLE'
-    #disposed = false
+    // Flags: DISPOSED, ADVANCED, MOVED, SNAPSHOT_DIRTY. Named for its first
+    // reader, so a foreign receiver fails naming `#disposed`, as it did.
+    #disposed = SNAPSHOT_DIRTY
     readonly #runTracker = new RunTracker()
     #currentConfig: RafTimelineConfig<G> | null = null
 
@@ -258,7 +277,7 @@ export class RafAniTimeline<G extends Groupable>
             this.#snapshot = Object.freeze(
                 this._buildGroup(runtime.values)
             ) as AniGroup<G>
-            this.#snapshotDirty = false
+            this.#disposed &= ~SNAPSHOT_DIRTY
         }
         return this.#snapshot
     }
@@ -304,18 +323,28 @@ export class RafAniTimeline<G extends Groupable>
     // positional values, which have no style property
     #valuePlan: ValueStylePlan | null = null
     #remainingRepeats: number = 0
-    #notifier = createNotifier<{
+    // both created on first use: a timeline nobody binds or listens to
+    // holds neither
+    #notifier: Notifier<{
         state: AniGroup<G>
         status: TimelineStatus
-    }>()
+    }> | null = null
 
-    #bindings = new Set<Binding>()
+    #bindings: Bindings<Binding> | null = null
     // sheets of the notification being written, shared by the bindings of
-    // one resolver
-    #resolvedSheets: Map<object, Record<string, unknown>> | null = null
+    // one resolver: the first resolver's in a slot, others in a map made
+    // for a second one. Dropped after each write pass (`#dropSheets`); a
+    // sheet built across a drop (a re-entered pass) is not kept, as base's
+    // map then held it in a map no longer in use.
+    #sheetResolver: unknown = NO_SHEET
+    #sheet: Record<string, unknown> | null = null
+    #resolvedSheets: Map<unknown, Record<string, unknown>> | null = null
+    #sheetPass = 0
 
     #lastDt = 0
-    #advanced = false
+    get #advanced(): boolean {
+        return (this.#disposed & ADVANCED) !== 0
+    }
 
     // progress source of a driven run, `null` when not driven
     #progress: (() => number) | null = null
@@ -324,7 +353,9 @@ export class RafAniTimeline<G extends Groupable>
     #sample = 0
     #badProgress = false
     // the driven time changed in the last frame
-    #moved = false
+    get #moved(): boolean {
+        return (this.#disposed & MOVED) !== 0
+    }
 
     // Cached group, shared with the onUpdate subscribers of one notification
     // and referentially stable for `value` until the next frame.
@@ -332,7 +363,9 @@ export class RafAniTimeline<G extends Groupable>
     #groupDirty = true
     // frozen copy handed out by `value`
     #snapshot: AniGroup<G> | null = null
-    #snapshotDirty = true
+    get #snapshotDirty(): boolean {
+        return (this.#disposed & SNAPSHOT_DIRTY) !== 0
+    }
 
     constructor(rootNode: AnimationNode<G>, options?: RafTimelineOptions) {
         super(rootNode)
@@ -403,16 +436,39 @@ export class RafAniTimeline<G extends Groupable>
     private _resolvedSheet(
         resolver: Resolver<Record<string, number>>
     ): Record<string, unknown> {
-        const sheets = (this.#resolvedSheets ??= new Map())
-        let sheet = sheets.get(resolver)
-        if (sheet === undefined) {
-            sheet = createStyleSheet(
-                this._group() as Record<string, number>,
-                resolver
-            )
-            sheets.set(resolver, sheet)
+        // `#resolvedSheets` first, as base read it: a foreign receiver
+        // (a Proxy, `{}`) fails naming it
+        const sheets = this.#resolvedSheets
+        const held = this.#sheetResolver
+        // SameValueZero, as a map's keys
+        if (held === resolver || (held !== held && resolver !== resolver))
+            return this.#sheet!
+        if (sheets !== null) {
+            const found = sheets.get(resolver)
+            if (found !== undefined) return found
+        }
+        const pass = this.#sheetPass
+        const sheet = createStyleSheet(
+            this._group() as Record<string, number>,
+            resolver
+        )
+        if (this.#sheetPass === pass) {
+            if (this.#sheetResolver === NO_SHEET) {
+                this.#sheetResolver = resolver
+                this.#sheet = sheet
+            } else {
+                ;(this.#resolvedSheets ??= new Map()).set(resolver, sheet)
+            }
         }
         return sheet
+    }
+
+    /** Drops the sheets of the write pass that ends. */
+    #dropSheets(): void {
+        this.#sheetResolver = NO_SHEET
+        this.#sheet = null
+        this.#resolvedSheets = null
+        this.#sheetPass++
     }
 
     /**
@@ -425,7 +481,7 @@ export class RafAniTimeline<G extends Groupable>
         try {
             const plan = this.#valuePlan
             if (plan === null) {
-                this.#bindings.delete(binding)
+                this.#bindings!.delete(binding)
                 binding.writer.release()
                 throw createAniError(
                     TypeError,
@@ -449,17 +505,48 @@ export class RafAniTimeline<G extends Groupable>
     private _writeBindings(): void {
         const runtime = this.#runtime
         if (!runtime || runtime.values.length === 0) return
-        for (const binding of this.#bindings) {
-            this._writeBinding(binding, runtime)
+        // the pass of `Bindings.forEach`, in place: a method call per
+        // binding, not a callback through a helper, so an instrumented
+        // build (coverage) that does not inline the helper boxes nothing
+        const bindings = this.#bindings!
+        let list = bindings.list
+        if (list !== null) {
+            bindings.depth++
+            try {
+                let start = 0
+                if (!Array.isArray(list)) {
+                    this._writeBinding(list, runtime)
+                    list = bindings.list
+                    start = 1
+                }
+                if (Array.isArray(list)) {
+                    for (let i = start; i < list.length; i++) {
+                        const binding = list[i]
+                        if (binding !== null)
+                            this._writeBinding(binding!, runtime)
+                    }
+                }
+            } finally {
+                bindings.leave()
+            }
         }
-        this.#resolvedSheets = null
+        this.#dropSheets()
     }
 
     /** Writes the bound targets, then calls the listeners. */
     private _notify(): void {
-        const notifier = this.#notifier
-        if (this.#bindings.size > 0) this._writeBindings()
-        if (notifierSize(notifier) === 0) return
+        // `#notifier` first, as base read it: a foreign receiver (a Proxy,
+        // `{}`) fails naming it
+        let notifier = this.#notifier
+        const bindings = this.#bindings
+        if (bindings !== null && bindings.size > 0) {
+            this._writeBindings()
+            // read again after the writes: a style setter may have made it
+            // (the one notifier, created once, is the one base held from
+            // the start)
+            notifier = this.#notifier
+        }
+        if (notifier === null || notifierSize(notifier) === 0) return
         const payload = { state: this._group(), status: this.#status }
         emitNotifier(notifier, payload)
     }
@@ -530,23 +617,23 @@ export class RafAniTimeline<G extends Groupable>
         const p = this.#sample
         if (!isFiniteNumber(p)) {
             this._reportBadProgress(badProgressError(p))
-            this.#moved = false
-            this.#advanced = true
+            this.#disposed &= ~MOVED
+            this.#disposed |= ADVANCED
             return
         }
         this.#badProgress = false
         const time = clamp01(p) * this.duration
         this.#lastDt = dt
-        this.#advanced = true
+        this.#disposed |= ADVANCED
         if (time === this.#masterTime) {
-            this.#moved = false
+            this.#disposed &= ~MOVED
             return
         }
-        this.#moved = true
+        this.#disposed |= MOVED
         this.#masterTime = time
         this.#runtime!.evaluate(time, dt)
         this.#groupDirty = true
-        this.#snapshotDirty = true
+        this.#disposed |= SNAPSHOT_DIRTY
         this.#runTracker.markPending()
     }
 
@@ -563,9 +650,9 @@ export class RafAniTimeline<G extends Groupable>
 
         runtime.evaluate(time, dt)
         this.#lastDt = dt
-        if (dt > 0) this.#advanced = true
+        if (dt > 0) this.#disposed |= ADVANCED
         this.#groupDirty = true
-        this.#snapshotDirty = true
+        this.#disposed |= SNAPSHOT_DIRTY
         this.#runTracker.markPending()
 
         const reachedEnd = time >= duration - END_TOLERANCE
@@ -592,16 +679,16 @@ export class RafAniTimeline<G extends Groupable>
                 this.#clock.unsubscribe(this)
                 this.#runTracker.settle('ended')
                 this.#groupDirty = true
-                this.#snapshotDirty = true
+                this.#disposed |= SNAPSHOT_DIRTY
                 return
             }
             if (this.#remainingRepeats !== Infinity) this.#remainingRepeats -= 1
 
             runtime.reset()
             this.#masterTime = 0
-            this.#advanced = false
+            this.#disposed &= ~ADVANCED
             this.#groupDirty = true
-            this.#snapshotDirty = true
+            this.#disposed |= SNAPSHOT_DIRTY
 
             if (carry <= 0 || duration <= 0) return
             if (carry >= duration) {
@@ -731,7 +818,7 @@ export class RafAniTimeline<G extends Groupable>
             )
         }
         assertConfigKeys(config)
-        if (this.#disposed) {
+        if (this.#disposed & DISPOSED) {
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'play')
             return Promise.resolve('disposed')
         }
@@ -776,11 +863,11 @@ export class RafAniTimeline<G extends Groupable>
         this._useKeys(keys)
         this.#runtime = runtime
         this.#lastDt = 0
-        this.#advanced = false
+        this.#disposed &= ~ADVANCED
         this.#masterTime = 0
         this.#origin = null
         this.#groupDirty = true
-        this.#snapshotDirty = true
+        this.#disposed |= SNAPSHOT_DIRTY
         this.#speed = speed
         if (jump) {
             this._jumpToEnd(duration)
@@ -863,7 +950,7 @@ export class RafAniTimeline<G extends Groupable>
         if (config.velocity !== undefined && config.velocity !== null) {
             readVelocitySeed(config.velocity, keys, values.length, 'Timeline')
         }
-        if (this.#disposed) {
+        if (this.#disposed & DISPOSED) {
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'drive')
             return () => undefined
         }
@@ -881,9 +968,9 @@ export class RafAniTimeline<G extends Groupable>
         this._useKeys(keys)
         this.#runtime = runtime
         this.#lastDt = 0
-        this.#advanced = false
+        this.#disposed &= ~ADVANCED
         this.#speed = 1
-        this.#moved = false
+        this.#disposed &= ~MOVED
         this.#badProgress = false
         if (!isFiniteNumber(first)) {
             this._reportBadProgress(badProgressError(first))
@@ -893,7 +980,7 @@ export class RafAniTimeline<G extends Groupable>
         this.#masterTime = clamp01(first) * duration
         runtime.evaluate(this.#masterTime, 0)
         this.#groupDirty = true
-        this.#snapshotDirty = true
+        this.#disposed |= SNAPSHOT_DIRTY
         this.#progress = progress
         this.#origin = null
         const id = ++this.#driveId
@@ -946,7 +1033,7 @@ export class RafAniTimeline<G extends Groupable>
      * Pauses a `PLAYING` timeline (no-op in any other status).
      */
     public pause(): void {
-        if (this.#disposed) {
+        if (this.#disposed & DISPOSED) {
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'pause')
             return
         }
@@ -960,7 +1047,7 @@ export class RafAniTimeline<G extends Groupable>
      * Resumes a `PAUSED` timeline (no-op in any other status).
      */
     public resume(): void {
-        if (this.#disposed) {
+        if (this.#disposed & DISPOSED) {
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'resume')
             return
         }
@@ -990,10 +1077,13 @@ export class RafAniTimeline<G extends Groupable>
     }
 
     private _reset(notify: boolean): void {
-        this.#runTracker.settle(this.#disposed ? 'disposed' : 'reset')
+        this.#runTracker.settle(
+            this.#disposed & DISPOSED ? 'disposed' : 'reset'
+        )
         this.#progress = null
         this.#runTracker.bump()
-        invalidateNotifier(this.#notifier)
+        // no notifier, no emit in progress to invalidate
+        if (this.#notifier !== null) invalidateNotifier(this.#notifier)
         this.#status = 'IDLE'
         this.#currentConfig = null
         this.#masterTime = 0
@@ -1004,10 +1094,10 @@ export class RafAniTimeline<G extends Groupable>
         this._currentExecutionPlan = null
         this._restoreDuration()
         this.#lastDt = 0
-        this.#advanced = false
+        this.#disposed &= ~ADVANCED
         this.#cachedGroup = null
         this.#groupDirty = true
-        this.#snapshotDirty = true
+        this.#disposed |= SNAPSHOT_DIRTY
         this.#clock.unsubscribe(this)
         this.#remainingRepeats = 0
         if (notify) this._notify()
@@ -1015,7 +1105,7 @@ export class RafAniTimeline<G extends Groupable>
 
     /** `true` once `dispose()` ran. */
     public get disposed(): boolean {
-        return this.#disposed
+        return (this.#disposed & DISPOSED) !== 0
     }
 
     /**
@@ -1023,12 +1113,15 @@ export class RafAniTimeline<G extends Groupable>
      * callback and turns `play()` / `resume()` into no-ops. Idempotent.
      */
     public dispose(): void {
-        if (this.#disposed) return
-        this.#disposed = true
+        if (this.#disposed & DISPOSED) return
+        this.#disposed |= DISPOSED
         this._reset(false)
-        clearNotifier(this.#notifier)
-        for (const binding of this.#bindings) binding.writer.release()
-        this.#bindings.clear()
+        if (this.#notifier !== null) clearNotifier(this.#notifier)
+        const bindings = this.#bindings
+        if (bindings !== null) {
+            bindings.forEach(releaseBinding, null, null)
+            bindings.clear()
+        }
     }
 
     /**
@@ -1041,7 +1134,7 @@ export class RafAniTimeline<G extends Groupable>
      * so the result is deterministic. No-op before the first `play()`.
      */
     public seek(targetTime: number): void {
-        if (this.#disposed) {
+        if (this.#disposed & DISPOSED) {
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'seek')
             return
         }
@@ -1071,15 +1164,16 @@ export class RafAniTimeline<G extends Groupable>
         }
         this.#progress = null
         this.#runTracker.bump()
-        invalidateNotifier(this.#notifier)
+        // no notifier, no emit in progress to invalidate
+        if (this.#notifier !== null) invalidateNotifier(this.#notifier)
         const seekTime = Math.max(0, Math.min(targetTime, this.duration))
         this.#delay = 0
         this.#origin = null
         this.#masterTime = seekTime
         runtime.evaluate(seekTime, 0)
-        this.#advanced = false
+        this.#disposed &= ~ADVANCED
         this.#groupDirty = true
-        this.#snapshotDirty = true
+        this.#disposed |= SNAPSHOT_DIRTY
         this._notify()
     }
 
@@ -1100,7 +1194,7 @@ export class RafAniTimeline<G extends Groupable>
         target: { style: CSSStyleDeclaration } | HTMLElement,
         options?: BindOptions
     ): () => void {
-        if (this.#disposed) {
+        if (this.#disposed & DISPOSED) {
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'bind')
             return () => undefined
         }
@@ -1108,14 +1202,14 @@ export class RafAniTimeline<G extends Groupable>
             writer: createStyleWriter(target),
             resolver: options?.resolver,
         }
-        this.#bindings.add(binding)
+        ;(this.#bindings ??= new Bindings()).add(binding)
         const runtime = this.#runtime
         if (runtime && runtime.values.length > 0) {
             this._writeBinding(binding, runtime)
-            this.#resolvedSheets = null
+            this.#dropSheets()
         }
         return () => {
-            this.#bindings.delete(binding)
+            this.#bindings!.delete(binding)
             binding.writer.release()
         }
     }
@@ -1132,12 +1226,16 @@ export class RafAniTimeline<G extends Groupable>
      * @returns Unsubscribe.
      */
     public onUpdate(callback: OnUpdateCallback<G>): () => void {
-        if (this.#disposed) {
+        if (this.#disposed & DISPOSED) {
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'onUpdate')
             return () => undefined
         }
-        return addNotifier(this.#notifier, callback)
+        return addNotifier((this.#notifier ??= createNotifier()), callback)
     }
+}
+
+function releaseBinding(_: null, binding: Binding): void {
+    binding.writer.release()
 }
 
 /**

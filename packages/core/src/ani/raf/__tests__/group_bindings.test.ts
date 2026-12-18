@@ -30,6 +30,9 @@ function fakeWriter(name: string, order?: string[]): FakeWriter {
             order?.push(name)
             writer.sheets.push({ ...sheet })
         },
+        writeOne(key, value) {
+            writer.write({ [key]: value })
+        },
         writeValues(_plan, values) {
             order?.push(name)
             writer.values.push(Array.from(values))

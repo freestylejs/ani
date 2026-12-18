@@ -4,6 +4,7 @@
  */
 import { createAniError } from '../error'
 import { numericError } from '../error/numeric'
+import { getterOf } from '../utils/array'
 import {
     CriticalRegime,
     type DampingRegime,
@@ -130,6 +131,41 @@ function invalidTolerance(tolerance: SettleTolerance): Error {
     )
 }
 
+const hasOwn = Object.hasOwn
+const prototypeOf = Object.getPrototypeOf
+/**
+ * Whether `o` (an ordinary object) holds `value` as its own data property
+ * `key`, looked at without running user code: an accessor there, whatever
+ * its getter would return, counts as a change (reading it runs the getter,
+ * which `o[key]` would run where base did).
+ */
+function holds(o: object, key: string, value: unknown): boolean {
+    return (
+        hasOwn(o, key) &&
+        getterOf(o, key) === undefined &&
+        (o as Record<string, unknown>)[key] === value
+    )
+}
+
+/**
+ * What the lazy settle certificate reads of a `PhysicalSpring`, by instance,
+ * copied at construction: the public fields are writable at runtime and the
+ * solver never reads them, so a certificate must not either. Held apart from
+ * the instance so it has the fields it had; `CORES.get` of a Proxy runs no
+ * trap and finds nothing.
+ */
+interface SpringCore {
+    readonly omega: number
+    readonly zeta: number
+    readonly regime: DampingRegime
+}
+const CORES = /*@__PURE__*/ new WeakMap<object, SpringCore>()
+
+/** The core of a spring this module built, `undefined` for anything else. */
+function coreOf(s: unknown): SpringCore | undefined {
+    return typeof s === 'object' && s !== null ? CORES.get(s) : undefined
+}
+
 class PhysicalSpring implements Spring {
     public readonly duration: number
     public readonly bounce: number
@@ -151,6 +187,11 @@ class PhysicalSpring implements Spring {
                 : g2 === 0
                   ? new CriticalRegime(alpha, duration)
                   : new OverdampedRegime(alpha, omega2, g2, duration)
+        CORES.set(this, {
+            omega: this.omega,
+            zeta: this.zeta,
+            regime: this.regime,
+        })
     }
 
     public at(t: number, x0: number, v0: number): number {
@@ -202,6 +243,173 @@ class PhysicalSpring implements Spring {
         }
         return this.regime.settleTime()
     }
+}
+
+const ORIGINAL_SETTLE = /*@__PURE__*/ ownMethod('settleTime')
+const ORIGINAL_AT = /*@__PURE__*/ ownMethod('at')
+
+/** `PhysicalSpring.prototype[key]` as the class defined it (read at load). */
+function ownMethod(key: 'at' | 'settleTime'): unknown {
+    return PhysicalSpring.prototype[key]
+}
+
+/**
+ * Whether `s.settleTime(...)` would run this module's own solver on the
+ * regime built at construction: the exact prototype, no own override, the
+ * prototype's own method and the original regime, each a data property (no
+ * getter runs, and no trap: `s` is no Proxy, its prototype an ordinary
+ * object).
+ */
+function untouched(s: PhysicalSpring, core: SpringCore): boolean {
+    return settlesOwn(s) && holds(s, 'regime', core.regime)
+}
+
+/**
+ * Whether `s.at(...)` would run this module's own `at` on the regime built
+ * at construction (looked at as above).
+ */
+function evaluatesPurely(s: PhysicalSpring, core: SpringCore): boolean {
+    return (
+        prototypeOf(s) === PhysicalSpring.prototype &&
+        !hasOwn(s, 'at') &&
+        holds(PhysicalSpring.prototype, 'at', ORIGINAL_AT) &&
+        holds(s, 'regime', core.regime)
+    )
+}
+
+/**
+ * Whether `s.settleTime(...)` runs this module's `settleTime` (on whatever
+ * regime `s` holds): a branded spring of the exact prototype, without an
+ * own `settleTime`, whose prototype holds the original as a data property.
+ * Its arguments then reach no user code. Runs no user code itself.
+ */
+function settlesOwn(s: PhysicalSpring): boolean {
+    return (
+        prototypeOf(s) === PhysicalSpring.prototype &&
+        !hasOwn(s, 'settleTime') &&
+        holds(PhysicalSpring.prototype, 'settleTime', ORIGINAL_SETTLE)
+    )
+}
+
+// 2^20: the largest term magnitude per tolerance a certificate accepts
+const CERT_TERMS = 1048576
+// 1 - 1e-6: absorbs the bound's own rounding
+const CERT_SHRINK = 0.999999
+// 2^-960: below it an absolute ulp (2^-1074) is no longer far below the
+// margin, and the energy bound may underflow to 0 (L = Infinity)
+const CERT_FLOOR = 1.0261342003245941e-289
+
+/**
+ * The query of a certificate, `[x0, v0, P, V]`, and the bound `L` the last
+ * `certify` that returned `true` found, at `CERT_L` (read before any other
+ * certify runs): a scratch, so no double is boxed on the way into or out of
+ * a call.
+ */
+export const CERT = /*@__PURE__*/ new Float64Array(5)
+export const CERT_L = 4
+
+/**
+ * Finds a time `L > 0` such that `settleTime(x0, v0, { position: P, speed:
+ * V })` of a spring of private `omega`/`zeta` is certainly `> L`, into
+ * `CERT[CERT_L]`; `false` is no certificate. With the energy `E = v0² + ω²x0²` non-increasing,
+ * `|x'| <= M` and `|x''| <= (2ζ+1)ωM` for `M = |v0| + ω|x0| >= √E`: on
+ * `[0, L]` the true `|x|` stays `>= 2P` (or `|x'| >= 2V`) while the evaluated
+ * reading's error is far below `P` (`V`), so the solver, whose every finite
+ * exit is a time it evaluated as inside, cannot return a time in `[0, L]`.
+ */
+function certify(w: number, z: number): boolean {
+    const x0 = CERT[0]!
+    const v0 = CERT[1]!
+    const P = CERT[2]!
+    const V = CERT[3]!
+    if (!(w >= 9.5367431640625e-7 && w <= 1048576 && z <= 1048576)) return false
+    if (z > 1 && z < 1.0000000001) return false
+    const ax = Math.abs(x0)
+    const av = Math.abs(v0)
+    if (!(ax <= 1.2676506002282294e30 && av <= 1.2676506002282294e30))
+        return false
+    const M = av + w * ax
+    // subnormal state: the bound's own arithmetic may underflow
+    if (!(M >= CERT_FLOOR)) return false
+    const terms = (ax + av / w) * (2 + z)
+    let L = 0
+    if (ax > 2 * P && P >= CERT_FLOOR && terms <= CERT_TERMS * P)
+        L = ((ax - 2 * P) / M) * CERT_SHRINK
+    if (av > 2 * V && V >= CERT_FLOOR && terms * w <= CERT_TERMS * V) {
+        const Lv = ((av - 2 * V) / ((2 * z + 1) * w * M)) * CERT_SHRINK
+        if (Lv > L) L = Lv
+    }
+    if (!(L > 0)) return false
+    CERT[CERT_L] = L
+    return true
+}
+
+/**
+ * A certified lower bound `L` on the settle time of a `physics.spring`
+ * (0: none, and always 0 for any other spring), from its private state. For
+ * finite `x0`, `v0` and tolerances `P`, `V` > 0.
+ */
+export function settleLowerBound(
+    s: Spring,
+    x0: number,
+    v0: number,
+    P: number,
+    V: number
+): number {
+    CERT[0] = x0
+    CERT[1] = v0
+    CERT[2] = P
+    CERT[3] = V
+    const core = coreOf(s)
+    return core !== undefined && certify(core.omega, core.zeta)
+        ? CERT[CERT_L]!
+        : 0
+}
+
+/**
+ * Whether a channel may defer the settle time of the query in `CERT`
+ * (C-3.2, lazily): `true`, with its certified bound `L` in `CERT[CERT_L]`,
+ * when `s.settleTime(x0, v0, { position: P, speed: V })` would run this
+ * module's solver on the spring's construction regime, so that
+ * `solveSettle` later returns exactly what that call returns now; else the
+ * caller calls `settleTime` as usual.
+ */
+export function deferrableSettle(s: Spring): boolean {
+    const core = coreOf(s)
+    if (core === undefined || !certify(core.omega, core.zeta)) return false
+    // the untouched check reads `s.regime`, which user code may have made
+    // an accessor that drives another channel (a certificate of its own):
+    // the bound is put back once it has returned
+    const L = CERT[CERT_L]!
+    if (!untouched(s as PhysicalSpring, core)) return false
+    CERT[CERT_L] = L
+    return true
+}
+
+/**
+ * Whether `s.at(...)` runs no user code: a branded spring whose `at` is this
+ * module's, on the regime built at construction. Its value is then a pure
+ * function of the arguments, so a value computed earlier can stand for a
+ * call with the same arguments.
+ */
+export function pureAt(s: Spring): boolean {
+    const core = coreOf(s)
+    return core !== undefined && evaluatesPurely(s as PhysicalSpring, core)
+}
+
+/** The deferred settle time of a spring `deferrableSettle` certified. */
+export function solveSettle(
+    s: Spring,
+    x0: number,
+    v0: number,
+    P: number,
+    V: number
+): number {
+    QUERY[QUERY_X0] = x0
+    QUERY[QUERY_V0] = v0
+    QUERY[QUERY_POSITION] = P
+    QUERY[QUERY_SPEED] = V
+    return CORES.get(s)!.regime.settleTime()
 }
 
 /**

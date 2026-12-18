@@ -6,6 +6,7 @@ import {
     TimingFunction,
     type TimingFunctionContext,
 } from '~/timing'
+import { defineAt } from '~/utils/array'
 import { END_TOLERANCE, INSTANT_TOLERANCE } from '~/utils/time'
 import type {
     ExecutionPlan,
@@ -40,19 +41,35 @@ declare const __ANI_DEV__: boolean
 // a bundler may drop it with the runtime (C-1.4)
 const LINEAR = /*@__PURE__*/ new LinearTimingFunction()
 
+/**
+ * Stride of `CompiledPlan.eNum`: entry `e` holds its start at `ENTRY * e`,
+ * then its duration, its `to` and its flags (`E_STATEFUL`, kind above it).
+ */
+export const ENTRY = 4
+export const E_START = 0
+export const E_DUR = 1
+export const E_TO = 2
+export const E_FLAGS = 3
+/** Flag bit of an entry driven by a stateful timing. */
+const E_STATEFUL = 1
+/** Stride of `CompiledPlan.fNum`: start, end, period, origin, count. */
+const FOLD = 5
+
 export interface CompiledPlan {
+    /** The key layout this plan was compiled for (its cache key). */
+    readonly sig: string
     readonly laneCount: number
     /** lane -> property name (record timelines), `null` for array timelines */
     readonly keys: readonly string[] | null
     /** lane `k` owns entries `[laneOff[k], laneOff[k + 1])` in start order */
-    readonly laneOff: Int32Array
-    readonly eStart: Float64Array
-    readonly eDur: Float64Array
-    readonly eTo: Float64Array
+    readonly laneOff: readonly number[]
+    /**
+     * Per entry, `ENTRY` numbers: start, duration, `to`, and flags (bit 0:
+     * stateful; above it the kind, 0 = generic `step`, 1 = built-in linear,
+     * 2 = built-in bezier).
+     */
+    readonly eNum: readonly number[]
     readonly eTiming: TimingFunction[]
-    readonly eStateful: Uint8Array
-    /** 0 = generic `step`, 1 = built-in linear, 2 = built-in bezier */
-    readonly eKind: Uint8Array
     /**
      * Latest end of every segment that can not finish early. Only segments
      * driven exclusively by stateful timings (settling springs) may end before
@@ -61,25 +78,80 @@ export interface CompiledPlan {
     readonly hardEnd: number
     /**
      * Folds of lane `k` are `[foldOff[k], foldOff[k + 1])`, ordered by start.
-     * Times in `[fStart, fEnd)` map into `[fStart, fStart + fPeriod)`.
+     * Per fold, `FOLD` numbers: times in `[start, end)` map into
+     * `[start, start + period)`; the loop starts at `origin` (iteration `i`
+     * at `origin + i * period`) and runs `count` iterations (`Infinity` when
+     * endless).
      */
-    readonly foldOff: Int32Array
-    readonly fStart: Float64Array
-    readonly fEnd: Float64Array
-    readonly fPeriod: Float64Array
-    /** Start of the loop (iteration `i` starts at `fOrigin + i * fPeriod`). */
-    readonly fOrigin: Float64Array
-    /** Iteration count of the loop (`Infinity` when endless). */
-    readonly fCount: Float64Array
+    readonly foldOff: readonly number[]
+    readonly fNum: readonly number[]
     /** Enclosing fold of the same lane, `-1` for none. */
-    readonly fParent: Int32Array
+    readonly fParent: readonly number[]
     /** End of the first iteration of the endless loop on lane `k`, else `NaN`. */
-    readonly firstEnd: Float64Array
+    readonly firstEnd: readonly number[]
     /** Latest end of everything that is not an endless loop. */
     readonly finiteEnd: number
 }
 
-const compiledCache = new WeakMap<object, Map<string, CompiledPlan>>()
+/*
+ * Every table here is a plain array made at its exact size, never a typed
+ * array (a typed array costs a buffer object besides its elements). The
+ * typed arrays converted what was stored (ToNumber, ToInt32, ToUint8): each
+ * store of a value that may not be a number converts it with unary `+` at
+ * the point the typed array did (same ToNumber, same `valueOf` call, same
+ * error for a BigInt or a Symbol); every other store is a small integer or
+ * a number already. The tables are only read below their length, never hold
+ * a hole (an array made at its size is filled at once, by definition, see
+ * `defineAt`), and are never written after the compile: a plan whose lanes
+ * have no fold shares read-only fold tables with every plan of its lane
+ * count. Arrays of doubles are defined as `-0` first, so they hold doubles
+ * from the start (see `filledArray`), each kind at its own allocation site.
+ */
+const ArrayOf = Array
+
+/** `length` doubles, each `value`. */
+function doubleTable(length: number, value: number): number[] {
+    const table: number[] = new ArrayOf(length)
+    for (let i = 0; i < length; i++) defineAt(table, i, -0)
+    for (let i = 0; i < length; i++) table[i] = value
+    return table
+}
+
+/** `length` small integers, each `value`. */
+function intTable(length: number, value: number): number[] {
+    const table: number[] = new ArrayOf(length)
+    for (let i = 0; i < length; i++) defineAt(table, i, value)
+    return table
+}
+
+const EMPTY_TABLE: readonly number[] = []
+/** Lane counts up to this share their fold tables. */
+const SHARED_LANES = 64
+// by lane count; no prototype, so an index-like key reads nothing inherited
+type TablesByLanes = Record<number, readonly number[]>
+const NO_FOLDS = /*@__PURE__*/ Object.create(null) as TablesByLanes
+const NO_FIRST_END = /*@__PURE__*/ Object.create(null) as TablesByLanes
+
+/** `foldOff` of a plan without folds: `laneCount + 1` zeros. */
+function noFolds(laneCount: number): readonly number[] {
+    if (laneCount > SHARED_LANES) return intTable(laneCount + 1, 0)
+    return (NO_FOLDS[laneCount] ??= intTable(laneCount + 1, 0))
+}
+
+/** `firstEnd` of a plan without an endless loop: `laneCount` NaNs. */
+function noFirstEnd(laneCount: number): readonly number[] {
+    if (laneCount > SHARED_LANES) return doubleTable(laneCount, Number.NaN)
+    return (NO_FIRST_END[laneCount] ??= doubleTable(laneCount, Number.NaN))
+}
+
+/*
+ * Compiled plans by plan identity, then by key layout (at most 4 layouts per
+ * plan, all dropped when a fifth comes). The first layout is held alone, a
+ * map is made for a second one.
+ */
+type Layouts = Map<string, CompiledPlan>
+const compiledOne = /*@__PURE__*/ new WeakMap<object, CompiledPlan>()
+const compiledMany = /*@__PURE__*/ new WeakMap<object, Layouts>()
 
 function isTimingFunction(value: unknown): value is TimingFunction {
     return (
@@ -144,14 +216,7 @@ interface Fold {
 
 type FoldTables = Pick<
     CompiledPlan,
-    | 'foldOff'
-    | 'fStart'
-    | 'fEnd'
-    | 'fPeriod'
-    | 'fOrigin'
-    | 'fCount'
-    | 'fParent'
-    | 'firstEnd'
+    'foldOff' | 'fNum' | 'fParent' | 'firstEnd'
 >
 
 /** The folds of the plan's loops, per lane, and what they do to the ends. */
@@ -164,7 +229,8 @@ function compileLoops(
 ): { folds: FoldTables; hardEnd: number; finiteEnd: number } {
     const loops = planLoops(plan)
     const byLane: Fold[][] = Array.from({ length: laneCount }, () => [])
-    const firstEnd = new Float64Array(laneCount).fill(Number.NaN)
+    // made by the first endless loop
+    let firstEnd: number[] | null = null
     const endless = new Uint8Array(segments.length)
     let hardEnd = 0
     let finiteEnd = 0
@@ -200,7 +266,8 @@ function compileLoops(
             for (const lane of lanes) {
                 byLane[lane]!.push(fold)
                 if (end === Infinity) {
-                    firstEnd[lane] = loop.startTime + loop.period
+                    firstEnd ??= doubleTable(laneCount, Number.NaN)
+                    firstEnd[lane] = +(loop.startTime + loop.period)
                 }
             }
         }
@@ -222,13 +289,14 @@ function compileLoops(
 
     let total = 0
     for (const folds of byLane) total += folds.length
-    const foldOff = new Int32Array(laneCount + 1)
-    const fStart = new Float64Array(total)
-    const fEnd = new Float64Array(total)
-    const fPeriod = new Float64Array(total)
-    const fOrigin = new Float64Array(total)
-    const fCount = new Float64Array(total)
-    const fParent = new Int32Array(total).fill(-1)
+    // without a fold every table is the shared one of the lane count
+    const shared = total === 0
+    const foldOff = shared ? noFolds(laneCount) : intTable(laneCount + 1, 0)
+    // written only when not shared: a shared table holds no fold
+    const fNum = (
+        shared ? EMPTY_TABLE : doubleTable(FOLD * total, 0)
+    ) as number[]
+    const fParent = (shared ? EMPTY_TABLE : intTable(total, -1)) as number[]
     let next = 0
     for (let k = 0; k < laneCount; k++) {
         const folds = byLane[k]!.sort(
@@ -237,33 +305,31 @@ function compileLoops(
         const open: number[] = []
         for (const fold of folds) {
             const f = next++
-            fStart[f] = fold.start
-            fEnd[f] = fold.end
-            fPeriod[f] = fold.period
-            fOrigin[f] = fold.origin
-            fCount[f] = fold.count
+            const at = FOLD * f
+            fNum[at] = +fold.start
+            fNum[at + 1] = +fold.end
+            fNum[at + 2] = +fold.period
+            fNum[at + 3] = +fold.origin
+            fNum[at + 4] = +fold.count
             // folds of one lane nest or follow each other, they never cross
             while (open.length > 0) {
-                const top = open[open.length - 1]!
-                if (fold.start >= fStart[top]! && fold.end <= fEnd[top]!) break
+                const top = FOLD * open[open.length - 1]!
+                if (fold.start >= fNum[top]! && fold.end <= fNum[top + 1]!)
+                    break
                 open.pop()
             }
             fParent[f] = open.length > 0 ? open[open.length - 1]! : -1
             open.push(f)
         }
-        foldOff[k + 1] = next
+        if (!shared) (foldOff as number[])[k + 1] = next
     }
 
     return {
         folds: {
             foldOff,
-            fStart,
-            fEnd,
-            fPeriod,
-            fOrigin,
-            fCount,
+            fNum,
             fParent,
-            firstEnd,
+            firstEnd: firstEnd ?? noFirstEnd(laneCount),
         },
         hardEnd,
         finiteEnd,
@@ -284,9 +350,24 @@ export function compilePlan(
     laneCount: number
 ): CompiledPlan {
     const sig = keys ? keys.join('\u0000') : `#${laneCount}`
-    let bySig = compiledCache.get(plan)
-    const cached = bySig?.get(sig)
-    if (cached) return cached
+    // The container is captured before compiling, as a map per plan did: a
+    // compile re-entered from user code during this one adds to it, and a
+    // plan with nothing cached yet ends with this layout alone.
+    let many = compiledMany.get(plan)
+    if (many === undefined) {
+        const one = compiledOne.get(plan)
+        if (one !== undefined) {
+            if (one.sig === sig) return one
+            // a second layout of the plan: from now on in a map
+            many = new Map<string, CompiledPlan>()
+            many.set(one.sig, one)
+            compiledOne.delete(plan)
+            compiledMany.set(plan, many)
+        }
+    } else {
+        const cached = many.get(sig)
+        if (cached) return cached
+    }
 
     const segments = isSortedByStart(plan)
         ? plan
@@ -386,16 +467,13 @@ export function compilePlan(
         segTo.push(tos)
     }
 
-    const laneOff = new Int32Array(laneCount + 1)
+    const laneOff = intTable(laneCount + 1, 0)
     for (let k = 0; k < laneCount; k++) {
         laneOff[k + 1] = laneOff[k]! + counts[k]!
     }
-    const fill = laneOff.slice(0, laneCount)
-    const eStart = new Float64Array(entryCount)
-    const eDur = new Float64Array(entryCount)
-    const eTo = new Float64Array(entryCount)
-    const eStateful = new Uint8Array(entryCount)
-    const eKind = new Uint8Array(entryCount)
+    const fill = counts
+    for (let k = 0; k < laneCount; k++) fill[k] = laneOff[k]!
+    const eNum = doubleTable(ENTRY * entryCount, 0)
     const eTiming = new Array<TimingFunction>(entryCount)
     let hardEnd = 0
 
@@ -416,18 +494,20 @@ export function compilePlan(
                 lane,
                 s
             )
-            eStart[e] = startTime
-            eDur[e] = node.duration
-            eTo[e] = tos[j]!
+            const at = ENTRY * e
+            eNum[at + E_START] = +startTime
+            eNum[at + E_DUR] = +node.duration
+            eNum[at + E_TO] = tos[j]!
             eTiming[e] = fn
-            eStateful[e] = fn.stateful ? 1 : 0
+            const stateful = fn.stateful ? E_STATEFUL : 0
             // exact built-ins only: a subclass may override `step`
-            eKind[e] =
+            const kind =
                 fn.constructor === LinearTimingFunction
                     ? 1
                     : fn.constructor === BezierTimingFunction
                       ? 2
                       : 0
+            eNum[at + E_FLAGS] = stateful | (kind << 1)
             if (!fn.stateful) hard = true
         }
         segHard.push(hard)
@@ -439,25 +519,23 @@ export function compilePlan(
     if (looped.hardEnd > hardEnd) hardEnd = looped.hardEnd
 
     const compiled: CompiledPlan = {
+        sig,
         laneCount,
         keys,
         laneOff,
-        eStart,
-        eDur,
-        eTo,
+        eNum,
         eTiming,
-        eStateful,
-        eKind,
         hardEnd,
         ...looped.folds,
         finiteEnd: looped.finiteEnd,
     }
-    if (!bySig) {
-        bySig = new Map()
-        compiledCache.set(plan, bySig)
+    if (many === undefined) {
+        compiledMany.delete(plan)
+        compiledOne.set(plan, compiled)
+    } else {
+        if (many.size >= 4) many.clear()
+        many.set(sig, compiled)
     }
-    if (bySig.size >= 4) bySig.clear()
-    bySig.set(sig, compiled)
     return compiled
 }
 
@@ -482,15 +560,14 @@ export class PlanRuntime {
     private readonly c: CompiledPlan
     private readonly initial: number[]
     private readonly seed: number[]
-    private readonly eFrom: Float64Array
+    /**
+     * The cursor of every lane (the entry it last read, `laneOff[k] - 1`
+     * before its first), then the `from` of every entry: one array.
+     */
+    private readonly at: number[]
     private readonly eState: Array<Record<string, any> | null>
-    private readonly cursor: Int32Array
-    private readonly ctx: TimingFunctionContext = {
-        dt: 0,
-        from: 0,
-        to: 0,
-        duration: 0,
-    }
+    // made by the first stepped timing that runs
+    private ctx: TimingFunctionContext | null = null
 
     /**
      * @param initial Starting value of every lane.
@@ -514,25 +591,31 @@ export class PlanRuntime {
                 if (v !== undefined && v !== 0) this.seed[k] = v
             }
         }
-        const E = compiled.eStart.length
-        this.eFrom = new Float64Array(E)
+        const E = compiled.eTiming.length
+        this.at = doubleTable(L + E, 0)
         this.eState = new Array(E).fill(null)
-        this.cursor = new Int32Array(L)
         this.resolveFrom()
         this.reset()
     }
 
+    /** The context handed to stepped timings, made once. */
+    private context(): TimingFunctionContext {
+        return (this.ctx ??= { dt: 0, from: 0, to: 0, duration: 0 })
+    }
+
     /** Back to time zero: forgets integrator state and cursors. */
     public reset(): void {
-        const { laneCount, laneOff, eStateful } = this.c
+        const { laneCount, laneOff, eNum } = this.c
+        const at = this.at
         for (let k = 0; k < laneCount; k++) {
-            this.cursor[k] = laneOff[k]! - 1
+            at[k] = laneOff[k]! - 1
             this.values[k] = this.initial[k]!
             this.previous[k] = this.initial[k]!
             this.velocities[k] = Number.NaN
         }
-        for (let e = 0; e < eStateful.length; e++) {
-            this.eState[e] = eStateful[e] ? {} : null
+        const E = this.c.eTiming.length
+        for (let e = 0; e < E; e++) {
+            this.eState[e] = eNum[ENTRY * e + E_FLAGS]! & E_STATEFUL ? {} : null
         }
         this.finished = false
     }
@@ -540,21 +623,25 @@ export class PlanRuntime {
     /**
      * `from` of every lane entry = the lane's value at the entry's own start
      * (fixed snapshot). Entries finished by then simply hold their `to`.
+     * Stored as a number, as the typed array it once was converted it.
      */
     private resolveFrom(): void {
-        const { laneCount, laneOff, eStart, eDur, eTo } = this.c
+        const { laneCount, laneOff, eNum } = this.c
+        const from = this.at
+        const F = laneCount
         for (let k = 0; k < laneCount; k++) {
             for (let e = laneOff[k]!; e < laneOff[k + 1]!; e++) {
                 if (e === laneOff[k]) {
-                    this.eFrom[e] = this.initial[k]!
+                    from[F + e] = +this.initial[k]!
                     continue
                 }
                 const p = e - 1
-                const local = eStart[e]! - eStart[p]!
-                this.eFrom[e] =
-                    local >= eDur[p]! - END_TOLERANCE
-                        ? eTo[p]!
-                        : this.sampleDetached(p, local, k)
+                const local =
+                    eNum[ENTRY * e + E_START]! - eNum[ENTRY * p + E_START]!
+                from[F + e] = +(local >=
+                eNum[ENTRY * p + E_DUR]! - END_TOLERANCE
+                    ? eNum[ENTRY * p + E_TO]!
+                    : this.sampleDetached(p, local, k))
             }
         }
     }
@@ -564,24 +651,26 @@ export class PlanRuntime {
         e: number,
         local: number,
         lane: number,
-        duration = this.c.eDur[e]!
+        duration = this.c.eNum[ENTRY * e + E_DUR]!
     ): number {
-        const fn = this.c.eTiming[e]!
-        if (this.c.eKind[e] === 2) {
+        const { eNum, eTiming, laneCount } = this.c
+        const fn = eTiming[e]!
+        const flags = eNum[ENTRY * e + E_FLAGS]!
+        if (flags >> 1 === 2) {
             // same easing as `run`, so a snapshot continues the segment
-            const dur = this.c.eDur[e]!
-            const from = this.eFrom[e]!
-            const to = this.c.eTo[e]!
+            const dur = eNum[ENTRY * e + E_DUR]!
+            const from = this.at[laneCount + e]!
+            const to = eNum[ENTRY * e + E_TO]!
             if (!(local < dur)) return to
             const x = local < 0 ? 0 : local / dur
             return from + (to - from) * (fn as BezierTimingFunction).ease(x)
         }
-        const ctx = this.ctx
+        const ctx = this.context()
         ctx.dt = 0
-        ctx.from = this.eFrom[e]!
-        ctx.to = this.c.eTo[e]!
+        ctx.from = this.at[laneCount + e]!
+        ctx.to = eNum[ENTRY * e + E_TO]!
         ctx.duration = duration
-        ctx.state = this.c.eStateful[e] ? {} : undefined
+        ctx.state = flags & E_STATEFUL ? {} : undefined
         ctx.velocity = this.seedFor(e, lane)
         const r = fn.step(local, ctx)
         return r.endOfAnimation ? ctx.to : r.value
@@ -593,7 +682,9 @@ export class PlanRuntime {
      * later begin from rest.
      */
     private seedFor(e: number, lane: number): number {
-        return this.c.eStart[e]! <= END_TOLERANCE ? this.seed[lane]! : 0
+        return this.c.eNum[ENTRY * e + E_START]! <= END_TOLERANCE
+            ? this.seed[lane]!
+            : 0
     }
 
     /**
@@ -607,7 +698,7 @@ export class PlanRuntime {
 
     /** The winning entry for a lane at the last evaluated time. */
     entryAtLastRead(lane: number): number {
-        return this.cursor[lane]!
+        return this.at[lane]! | 0
     }
 
     /**
@@ -634,7 +725,7 @@ export class PlanRuntime {
      * the time lies before the last iteration of a fold.
      */
     private fold(lo: number, hi: number, time: number): number {
-        const { fStart, fEnd, fPeriod, fOrigin, fCount, fParent } = this.c
+        const { fNum, fParent } = this.c
         let t = time
         let applied = -1
         this.folded = false
@@ -644,15 +735,16 @@ export class PlanRuntime {
             let b = hi
             while (b - a > 1) {
                 const mid = (a + b) >> 1
-                if (fStart[mid]! <= t) a = mid
+                if (fNum[FOLD * mid]! <= t) a = mid
                 else b = mid
             }
             let f = a < lo ? -1 : a
-            while (f >= 0 && fEnd[f]! <= t) f = fParent[f]!
+            while (f >= 0 && fNum[FOLD * f + 1]! <= t) f = fParent[f]!
             if (f < 0 || f === applied) return t
             // the iteration `t` is in, by the same sums the plan was built with
-            const origin = fOrigin[f]!
-            const period = fPeriod[f]!
+            const origin = fNum[FOLD * f + 3]!
+            const period = fNum[FOLD * f + 2]!
+            const count = fNum[FOLD * f + 4]!
             let i = Math.floor((t - origin) / period)
             let local: number
             if (Number.isSafeInteger(i)) {
@@ -674,15 +766,15 @@ export class PlanRuntime {
                 ) {
                     i++
                 }
-                if (i > fCount[f]! - 1) i = fCount[f]! - 1
+                if (i > count - 1) i = count - 1
                 local = Math.min(Math.max(t - (origin + i * period), 0), period)
             } else {
                 // beyond 2^53 iterations neighbouring indices are not
                 // distinct: the remainder is all that is left to compute
                 local = (t - origin) % period
             }
-            if (i < fCount[f]! - 1) this.folded = true
-            t = fStart[f]! + local
+            if (i < count - 1) this.folded = true
+            t = fNum[FOLD * f]! + local
             applied = f
         }
     }
@@ -691,17 +783,17 @@ export class PlanRuntime {
         const {
             laneCount,
             laneOff,
-            eStart,
-            eDur,
-            eTo,
+            eNum,
             eTiming,
-            eStateful,
-            eKind,
             foldOff,
             firstEnd,
             finiteEnd,
         } = this.c
-        const { velocities, cursor, eFrom, eState, ctx } = this
+        const { velocities, eState } = this
+        // the lane cursors, then the `from` of every entry (at `laneCount`)
+        const cursor = this.at
+        const eFrom = this.at
+        const F = laneCount
         const values = this.previous
         this.previous = this.values
         this.values = values
@@ -736,19 +828,21 @@ export class PlanRuntime {
             // started: one instant (API.md, "Same-property overlap"), so a
             // zero-length one applies at its start
             const reach = t + INSTANT_TOLERANCE
-            let c = cursor[k]!
-            if (c >= lo && eStart[c]! > reach) {
+            // a cursor is an integer kept in a double array: `| 0` reads it
+            // back as one (a float64 index costs a heap number per frame)
+            let c = cursor[k]! | 0
+            if (c >= lo && eNum[ENTRY * c + E_START]! > reach) {
                 // seek backwards: re-locate the winner
                 let a = lo - 1
                 let b = c
                 while (b - a > 1) {
                     const mid = (a + b) >> 1
-                    if (eStart[mid]! <= reach) a = mid
+                    if (eNum[ENTRY * mid + E_START]! <= reach) a = mid
                     else b = mid
                 }
                 c = a
             }
-            while (c + 1 < hi && eStart[c + 1]! <= reach) c++
+            while (c + 1 < hi && eNum[ENTRY * (c + 1) + E_START]! <= reach) c++
             cursor[k] = c
 
             if (c < lo) {
@@ -758,16 +852,18 @@ export class PlanRuntime {
                 continue
             }
 
-            const local = Math.max(t - eStart[c]!, 0)
-            const dur = eDur[c]!
+            const entry = ENTRY * c
+            const local = Math.max(t - eNum[entry + E_START]!, 0)
+            const dur = eNum[entry + E_DUR]!
+            const flags = eNum[entry + E_FLAGS]!
             if (local >= dur - END_TOLERANCE) {
-                values[k] = eTo[c]!
-                velocities[k] = eStateful[c] ? 0 : Number.NaN
+                values[k] = eNum[entry + E_TO]!
+                velocities[k] = flags & E_STATEFUL ? 0 : Number.NaN
                 if (c !== hi - 1) allDone = false
                 continue
             }
 
-            const kind = eKind[c]!
+            const kind = flags >> 1
             if (kind !== 0) {
                 const fn = eTiming[c]!
                 if (fn !== memoFn || local !== memoLocal || dur !== memoDur) {
@@ -778,23 +874,24 @@ export class PlanRuntime {
                     memoEased =
                         kind === 1 ? x : (fn as BezierTimingFunction).ease(x)
                 }
-                const origin = eFrom[c]!
-                values[k] = origin + (eTo[c]! - origin) * memoEased
+                const origin = eFrom[F + c]!
+                values[k] = origin + (eNum[entry + E_TO]! - origin) * memoEased
                 velocities[k] = Number.NaN
                 allDone = false
                 continue
             }
 
+            const ctx = this.context()
             ctx.dt = dt
-            ctx.from = eFrom[c]!
-            ctx.to = eTo[c]!
+            ctx.from = eFrom[F + c]!
+            ctx.to = eNum[entry + E_TO]!
             ctx.duration = dur
             ctx.state = eState[c] ?? undefined
             ctx.velocity = this.seedFor(c, k)
             const r = eTiming[c]!.step(local, ctx)
             if (r.endOfAnimation) {
                 values[k] = ctx.to
-                if (eStateful[c]) {
+                if (flags & E_STATEFUL) {
                     velocities[k] = 0
                     if (c !== hi - 1) allDone = false
                 } else {
@@ -804,7 +901,7 @@ export class PlanRuntime {
             } else {
                 values[k] = r.value
                 allDone = false
-                if (eStateful[c]) {
+                if (flags & E_STATEFUL) {
                     const v = ctx.state?.velocity
                     velocities[k] = typeof v === 'number' ? v : Number.NaN
                 } else {

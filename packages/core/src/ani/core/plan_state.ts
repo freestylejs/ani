@@ -61,12 +61,16 @@ export function loopEnd(loop: PlanLoop): number {
     return loop.startTime + loop.period * loop.count
 }
 
+const NO_ENDS = /*@__PURE__*/ new Map<PlanLoop, number>()
+
 /**
  * Where each loop really ends. Normally that is {@link loopEnd}; a `durations`
  * override that shortens the child makes the last iteration end earlier, like
  * the written-out copies do. Nested loops count with their own end.
  */
 export function loopEnds(loops: readonly PlanLoop[]): Map<PlanLoop, number> {
+    // no loop, no end: one shared map, which nothing writes
+    if (loops.length === 0) return NO_ENDS
     const known = endsCache.get(loops)
     if (known !== undefined) return known
 

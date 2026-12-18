@@ -176,6 +176,14 @@ function unfoldable(
     return bad
 }
 
+/**
+ * What `walk`'s `expand` answers once its map is final, without the
+ * closure, its context and the map: every finite loop is written out
+ * (`expandAll`), or none is (an empty map).
+ */
+const EXPAND_ALL = (): boolean => true
+const EXPAND_NONE = (): boolean => false
+
 function walk<G extends Groupable>(
     root: AnimationNode<G>,
     expandAll: boolean,
@@ -199,8 +207,11 @@ export function buildPlan<G extends Groupable>(
     options: BuildOptions = {}
 ): BuiltPlan<G> {
     const expand = new Map<object, Set<number>>()
+    // whether `expand` holds an entry
+    let expanding = false
     for (const [node, starts] of options.expand ?? []) {
         expand.set(node, new Set(starts))
+        expanding = true
     }
 
     let built = walk(root, options.expandAll === true, expand)
@@ -213,6 +224,7 @@ export function buildPlan<G extends Groupable>(
             if (starts === undefined) {
                 starts = new Set()
                 expand.set(loop.node, starts)
+                expanding = true
             }
             starts.add(loop.startTime)
         }
@@ -220,6 +232,10 @@ export function buildPlan<G extends Groupable>(
     }
 
     const { plan, state } = built
+    // `expand` changes no more: the plan's state answers the same without
+    // holding it (only a loop's `construct` asks)
+    if (options.expandAll === true) state.expand = EXPAND_ALL
+    else if (!expanding) state.expand = EXPAND_NONE
     const slotCount = state.slot
     const order = Array.from({ length: slotCount }, (_, slot) => slot)
     order.sort(

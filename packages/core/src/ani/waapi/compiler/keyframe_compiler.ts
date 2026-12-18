@@ -4,7 +4,14 @@ import type {
     Groupable,
 } from '~/ani/core/interface/core_types'
 import { expandPlanLoops } from '~/ani/core/plan_builder'
-import { compilePlan, PlanRuntime } from '~/ani/core/plan_runtime'
+import {
+    compilePlan,
+    E_DUR,
+    E_START,
+    E_TO,
+    ENTRY,
+    PlanRuntime,
+} from '~/ani/core/plan_runtime'
 import { createAniError } from '~/error'
 import { createStyleSheet, type Resolver } from '~/style'
 import {
@@ -260,14 +267,14 @@ export function compileToKeyframes<G extends Groupable>(
                 customLanes.push(k)
                 continue
             }
-            const start = compiled.eStart[entry]!
-            const cap = compiled.eDur[entry]!
+            const start = compiled.eNum[ENTRY * entry + E_START]!
+            const cap = compiled.eNum[ENTRY * entry + E_DUR]!
             // Plan instants can be unified within END_TOLERANCE.
             if (Math.abs(start + cap - time) > END_TOLERANCE) continue
             // Check the cap with only the duration clamp disabled. The
             // spring's own settle time still applies.
             const atCap = runtime.sampleDetached(entry, cap, k, Infinity)
-            if (atCap !== compiled.eTo[entry]) {
+            if (atCap !== compiled.eNum[ENTRY * entry + E_TO]) {
                 before[k] = near[k]!
                 landed.add(k)
             }
