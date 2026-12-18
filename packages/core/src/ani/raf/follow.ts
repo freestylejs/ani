@@ -175,6 +175,18 @@ const EPOCH = 1
 const FRESH = 2
 
 /**
+ * The typed lanes the block replaced, as a receiver that holds no block
+ * meets them (a method called on `{}` or on the bare prototype): their
+ * first access fails there with the error it failed with in base.
+ */
+interface TypedLanes {
+    readonly _input: { set(lanes: unknown): void }
+    readonly _values: unknown
+    readonly _targets: unknown
+    readonly _given: { fill(value: number): void }
+}
+
+/**
  * The follower: one closed-form `Channel` per key (ARCHITECTURE C-6.2) on the
  * follower's own time, which advances only by the clock's frames. A `set`
  * between frames starts at the last frame's time, as a timeline's run does;
@@ -305,6 +317,10 @@ class FollowerImpl<G extends Record<string, number>>
 
     set(target: Partial<G>, options?: FollowSetOptions<G>): Promise<RunResult> {
         const block = this._block
+        if (block === undefined) {
+            const lanes = this as unknown as TypedLanes
+            lanes._input.set(lanes._targets)
+        }
         const count = this._keys.length
         const input = INPUT * count
         const targets = TARGETS * count
@@ -384,6 +400,10 @@ class FollowerImpl<G extends Record<string, number>>
 
     jump(value: Partial<G>): void {
         const block = this._block
+        if (block === undefined) {
+            const lanes = this as unknown as TypedLanes
+            lanes._input.set(lanes._values)
+        }
         const count = this._keys.length
         const input = INPUT * count
         for (let i = 0; i < count; i++)
@@ -466,6 +486,7 @@ class FollowerImpl<G extends Record<string, number>>
         this._unsubscribe()
         this._command = NO_COMMAND
         const block = this._block
+        if (block === undefined) (this as unknown as TypedLanes)._given.fill(0)
         const count = this._keys.length
         for (let i = 0; i < count; i++) block[GIVEN * count + i] = 0
         for (const binding of this._bindings) binding.writer.release()
