@@ -12,6 +12,10 @@
 
 const define = Object.defineProperty
 const ArrayOf = Array
+const hasOwn = Object.hasOwn
+const prototypeOf = Object.getPrototypeOf
+const ARRAY_PROTOTYPE = Array.prototype
+const OBJECT_PROTOTYPE = Object.prototype
 
 /**
  * The descriptor `defineAt` defines with: without a prototype, since
@@ -61,8 +65,16 @@ export function appendOwn<T>(list: T[], value: T): void {
 /**
  * Whether an array holds no element at `index` would reach a property of
  * `Array.prototype` or of `Object.prototype` there, through a read or an
- * assignment. Looks only (`in`): no getter or setter runs.
+ * assignment. Looks only at own properties of the two, which are ordinary
+ * objects, so nothing runs: no getter or setter, and no proxy trap. A chain
+ * with anything else between them (a proxy put there by user code is met
+ * by every read and assignment past an array's elements) answers `true`,
+ * so the caller takes the form that meets it where base's did.
  */
 export function inheritsIndex(index: number | string): boolean {
-    return index in Array.prototype
+    return (
+        prototypeOf(ARRAY_PROTOTYPE) !== OBJECT_PROTOTYPE ||
+        hasOwn(ARRAY_PROTOTYPE, index) ||
+        hasOwn(OBJECT_PROTOTYPE, index)
+    )
 }
