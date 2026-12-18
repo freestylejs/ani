@@ -23,7 +23,7 @@ import {
     isTimedClock,
     type TimedClock,
 } from '~/loop'
-import type { Spring, SpringOptions } from '~/physics/spring'
+import { pureAt, type Spring, type SpringOptions } from '~/physics/spring'
 import {
     createStyleSheet,
     createValueStylePlan,
@@ -145,6 +145,32 @@ const LAUNCH = 1
 /** Reduced motion: land on the target at the next commit (C-6.4). */
 const LAND = 2
 
+/*
+ * The lanes of a follower, `count` doubles each, in one block: the value of
+ * each key, its target, the velocity a command gave and whether it gave one,
+ * then the command being read (its values, velocities and given marks).
+ */
+const VALUES = 0
+const TARGETS = 1
+const VELOCITIES = 2
+const GIVEN = 3
+const INPUT = 4
+const INPUT_VELOCITIES = 5
+const INPUT_GIVEN = 6
+const LANES = 7
+/*
+ * After the lanes, at `LANES * count` plus: the follower's time (whatever
+ * the clock's `dt` made it, as the field it replaces held), a count of the
+ * updates and launches that moved the channels or the lanes, and the count
+ * at which an update whose spring evaluates purely (`pureAt`) completed the
+ * value lanes (-1 if none since): while the two are equal, the value lanes
+ * hold every channel's value at the follower's time. Writes to the block
+ * never throw, so a frozen follower throws where it did.
+ */
+const TIME = 0
+const EPOCH = 1
+const FRESH = 2
+
 /**
  * The follower: one closed-form `Channel` per key (ARCHITECTURE C-6.2) on the
  * follower's own time, which advances only by the clock's frames. A `set`
@@ -173,25 +199,23 @@ class FollowerImpl<G extends Record<string, number>>
     private readonly _motion: ChannelMotion
     private readonly _notifier = createNotifier<FollowFrame<G>>()
     private readonly _bindings = new Bindings<Binding>()
-    /** The value per key: of the last frame, landing or jump. */
-    private readonly _values: Float64Array
-    /** Where each key is heading. */
-    private readonly _targets: Float64Array
-    /** The velocity the commands since the last launch gave, where `_given` is 1. */
-    private readonly _velocities: Float64Array
-    private readonly _given: Uint8Array
-    /** Scratch of the command being read: nothing changes until it is whole. */
-    private readonly _input: Float64Array
-    private readonly _inputVelocities: Float64Array
-    private readonly _inputGiven: Uint8Array
+    /**
+     * The lanes, `count` each (`VALUES` ... `INPUT_GIVEN`): the value per key
+     * (of the last frame, landing or jump), where each key is heading, the
+     * velocity the commands since the last launch gave where given is 1,
+     * and the scratch of the command being read (nothing changes until it
+     * is whole). Then the follower's time (seconds, advanced only by
+     * frames) and the two counts that mark the value lanes fresh (`EPOCH`,
+     * `FRESH`). One plain array: the lanes of a follower sit together, and
+     * the writer reads the value lanes from its start.
+     */
+    private readonly _block: number[]
     /** The start state handed to `Channel.launch`, which copies it. */
     private readonly _from = { value: 0, velocity: 0 }
-    /** Frozen views of `_values` and `_targets`, built on first read. */
+    /** Frozen views of the value and target lanes, built on first read. */
     private _valueRecord: Readonly<G> | null
     private _targetRecord: Readonly<G> | null
     private _command = NO_COMMAND
-    /** The follower's time (seconds): advanced only by frames. */
-    private _time = 0
     private _subscribed = false
     /** Time origin (ms) the first update of a velocity-seeded run consumes. */
     private _origin: number | null = null
@@ -226,38 +250,44 @@ class FollowerImpl<G extends Record<string, number>>
         this._channels = keys.map((key) =>
             internalChannel(parsed.value[key]!, tolerance, snapshot)
         )
-        this._values = new Float64Array(count)
-        for (let i = 0; i < count; i++)
-            this._values[i] = parsed.value[keys[i]!]!
-        this._targets = this._values.slice()
-        this._velocities = new Float64Array(count)
-        this._given = new Uint8Array(count)
-        this._input = new Float64Array(count)
-        this._inputVelocities = new Float64Array(count)
-        this._inputGiven = new Uint8Array(count)
+        const block: number[] = new Array(LANES * count + 3)
+        for (let i = 0; i < LANES * count; i++) block[i] = 0
+        for (let i = 0; i < count; i++) {
+            const value = parsed.value[keys[i]!]!
+            block[VALUES * count + i] = value
+            block[TARGETS * count + i] = value
+        }
+        block[LANES * count + TIME] = 0
+        block[LANES * count + EPOCH] = 0
+        block[LANES * count + FRESH] = -1
+        this._block = block
         this._valueRecord = parsed.value
         this._targetRecord = parsed.value
         this._zeros = parsed.zeros
     }
 
     get value(): Readonly<G> {
-        return (this._valueRecord ??= this._record(this._values))
+        return (this._valueRecord ??= this._record(VALUES))
     }
 
     get velocity(): Readonly<G> {
         if (this.status === 'IDLE' || this._command === LAND) return this._zeros
         // a command not launched yet starts at this time with its velocity
         const velocity: Record<string, number> = {}
-        for (let i = 0; i < this._keys.length; i++)
+        const block = this._block
+        const count = this._keys.length
+        for (let i = 0; i < count; i++)
             velocity[this._keys[i]!] =
-                this._given[i] === 0
-                    ? this._channels[i]!.velocityAt(this._time)
-                    : this._velocities[i]!
+                block[GIVEN * count + i] === 0
+                    ? this._channels[i]!.velocityAt(
+                          block[LANES * count + TIME]!
+                      )
+                    : block[VELOCITIES * count + i]!
         return Object.freeze(velocity) as Readonly<G>
     }
 
     get target(): Readonly<G> {
-        return (this._targetRecord ??= this._record(this._targets))
+        return (this._targetRecord ??= this._record(TARGETS))
     }
 
     get status(): FollowStatus {
@@ -270,20 +300,24 @@ class FollowerImpl<G extends Record<string, number>>
     }
 
     set(target: Partial<G>, options?: FollowSetOptions<G>): Promise<RunResult> {
-        const input = this._input
-        input.set(this._targets)
+        const block = this._block
+        const count = this._keys.length
+        const input = INPUT * count
+        const targets = TARGETS * count
+        for (let i = 0; i < count; i++) block[input + i] = block[targets + i]!
         readFollowRecord(
             target,
             this._keys,
             'set',
             'value',
             'follow',
+            block,
             input,
-            null
+            -1
         )
         const velocity = options?.velocity
-        const inputGiven = this._inputGiven
-        inputGiven.fill(0)
+        const inputGiven = INPUT_GIVEN * count
+        for (let i = 0; i < count; i++) block[inputGiven + i] = 0
         if (velocity !== undefined) {
             readFollowRecord(
                 velocity,
@@ -291,7 +325,8 @@ class FollowerImpl<G extends Record<string, number>>
                 'set',
                 'velocity',
                 'follow',
-                this._inputVelocities,
+                block,
+                INPUT_VELOCITIES * count,
                 inputGiven
             )
         }
@@ -308,10 +343,10 @@ class FollowerImpl<G extends Record<string, number>>
         // from idle every key rests: the given velocities are the whole seed
         const fromIdle = this.status === 'IDLE'
         const seeded = this._inputSeeded()
-        if (fromIdle && !seeded && sameLanes(input, this._targets)) {
+        if (fromIdle && !seeded && sameLanes(block, input, targets, count)) {
             return Promise.resolve('ended')
         }
-        this._targets.set(input)
+        for (let i = 0; i < count; i++) block[targets + i] = block[input + i]!
         this._targetRecord = null
         this._interrupt()
         const promise = new Promise<RunResult>((resolve) => {
@@ -323,17 +358,17 @@ class FollowerImpl<G extends Record<string, number>>
             prefersReducedMotion(this._clock)
         ) {
             // the running spring stops where it is; the next commit lands
-            for (let i = 0; i < this._keys.length; i++)
-                this._channels[i]!.jump(this._values[i]!)
+            for (let i = 0; i < count; i++)
+                this._channels[i]!.jump(block[VALUES * count + i]!)
             this._command = LAND
-            this._given.fill(0)
+            for (let i = 0; i < count; i++) block[GIVEN * count + i] = 0
             this._subscribe()
             return promise
         }
-        for (let i = 0; i < inputGiven.length; i++) {
-            if (inputGiven[i] === 0) continue
-            this._velocities[i] = this._inputVelocities[i]!
-            this._given[i] = 1
+        for (let i = 0; i < count; i++) {
+            if (block[inputGiven + i] === 0) continue
+            block[VELOCITIES * count + i] = block[INPUT_VELOCITIES * count + i]!
+            block[GIVEN * count + i] = 1
         }
         this._command = LAUNCH
         // D9: a velocity from idle is the motion the value had when it became
@@ -344,16 +379,20 @@ class FollowerImpl<G extends Record<string, number>>
     }
 
     jump(value: Partial<G>): void {
-        const input = this._input
-        input.set(this._values)
+        const block = this._block
+        const count = this._keys.length
+        const input = INPUT * count
+        for (let i = 0; i < count; i++)
+            block[input + i] = block[VALUES * count + i]!
         readFollowRecord(
             value,
             this._keys,
             'jump',
             'value',
             'follow',
+            block,
             input,
-            null
+            -1
         )
         if (this._disposed) {
             if (__ANI_DEV__) {
@@ -367,13 +406,14 @@ class FollowerImpl<G extends Record<string, number>>
         }
         this._interrupt()
         this._command = NO_COMMAND
-        this._given.fill(0)
+        for (let i = 0; i < count; i++) block[GIVEN * count + i] = 0
         this._settling = false
         this._origin = null
-        this._targets.set(input)
+        for (let i = 0; i < count; i++)
+            block[TARGETS * count + i] = block[input + i]!
         this._targetRecord = null
         this._unsubscribe()
-        this._land(input)
+        this._land(INPUT)
     }
 
     bind(
@@ -421,7 +461,9 @@ class FollowerImpl<G extends Record<string, number>>
         this._disposed = true
         this._unsubscribe()
         this._command = NO_COMMAND
-        this._given.fill(0)
+        const block = this._block
+        const count = this._keys.length
+        for (let i = 0; i < count; i++) block[GIVEN * count + i] = 0
         this._bindings.forEach(releaseBinding, null, null)
         this._bindings.clear()
         clearNotifier(this._notifier)
@@ -435,21 +477,33 @@ class FollowerImpl<G extends Record<string, number>>
         if (this._disposed || !this._subscribed || this._command === LAND)
             return
         if (this._command === LAUNCH) this._launch()
+        const block = this._block
+        const channels = this._channels
+        const count = channels.length
+        const scalars = LANES * count
         let delta = dt
         if (this._origin !== null && this._timed) {
             delta = this._timed.startDelta(this._origin)
         }
         this._origin = null
-        this._time += delta
-        const time = this._time
-        const channels = this._channels
-        const values = this._values
+        // the lanes move from here: no longer the values of a pure update
+        block[scalars + EPOCH] = block[scalars + EPOCH]! + 1
+        const time = block[scalars + TIME]! + delta
+        block[scalars + TIME] = time
+        // with a pure spring no other code runs until the loop ends, so the
+        // lanes it completes are every channel's value at `time`; a user
+        // spring may update this follower from `at`, so each lane it writes
+        // takes back the mark such an update left
+        const pure = pureAt((this._motion as { spring: Spring }).spring)
         let settled = true
-        for (let i = 0; i < channels.length; i++) {
+        for (let i = 0; i < count; i++) {
             const c = channels[i]!
-            values[i] = c.valueAt(time)
+            // as the typed lane did: a user spring's `at` may give a string
+            block[VALUES * count + i] = +c.valueAt(time)
+            if (!pure) block[scalars + FRESH] = -1
             if (!c.settledAt(time)) settled = false
         }
+        if (pure) block[scalars + FRESH] = block[scalars + EPOCH]!
         this._valueRecord = null
         if (this._timed) this._valueAt = this._timed.now()
         this._settling = settled
@@ -461,15 +515,17 @@ class FollowerImpl<G extends Record<string, number>>
         if (this._command === LAND) {
             this._command = NO_COMMAND
             this._unsubscribe()
-            this._land(this._targets)
+            this._land(TARGETS)
             this._resolve('ended')
             return
         }
         if (this._settling) {
             this._settling = false
             this._unsubscribe()
-            for (let i = 0; i < this._channels.length; i++)
-                this._channels[i]!.jump(this._values[i]!)
+            const block = this._block
+            const count = this._channels.length
+            for (let i = 0; i < count; i++)
+                this._channels[i]!.jump(block[VALUES * count + i]!)
         }
         this._bindings.forEach(writeBinding, this, null)
         this._notify()
@@ -482,21 +538,45 @@ class FollowerImpl<G extends Record<string, number>>
      * velocity (C-6.2). A key with neither keeps its leg: a spring is
      * time-invariant, so the same target from the same state is the same
      * trajectory, and relaunching it would only re-round it.
+     *
+     * The value of a key is its lane when the last update computed every
+     * lane at this time with a spring that evaluates purely, nothing has
+     * moved a channel or a lane since (`FRESH`, the epoch unchanged) and the
+     * spring still evaluates purely (user code this loop runs may patch it):
+     * the call it saves would run no user code and return the lane. After a
+     * throw in that update, or with a user spring, it is computed as ever.
      */
     private _launch(): void {
         this._command = NO_COMMAND
-        const time = this._time
+        const block = this._block
+        const channels = this._channels
+        const count = channels.length
+        const scalars = LANES * count
+        const fresh = block[scalars + FRESH] === block[scalars + EPOCH]
+        const spring = (this._motion as { spring: Spring }).spring
+        // this launch moves the channels: a later update recomputes the lanes
+        const epoch = block[scalars + EPOCH]! + 1
+        block[scalars + EPOCH] = epoch
+        const time = block[scalars + TIME]!
         const from = this._from
-        for (let i = 0; i < this._channels.length; i++) {
-            const c = this._channels[i]!
-            const given = this._given[i] !== 0
-            const to = this._targets[i]!
+        for (let i = 0; i < count; i++) {
+            const c = channels[i]!
+            const given = block[GIVEN * count + i] !== 0
+            const to = block[TARGETS * count + i]!
             if (!given && to === c.target) continue
-            from.value = c.valueAt(time)
-            from.velocity = given ? this._velocities[i]! : c.velocityAt(time)
+            from.value =
+                fresh && block[scalars + EPOCH] === epoch && pureAt(spring)
+                    ? block[VALUES * count + i]!
+                    : c.valueAt(time)
+            from.velocity = given
+                ? block[VELOCITIES * count + i]!
+                : c.velocityAt(time)
             c.launch(to, time, this._motion, from)
+            // the channel moved once its user code had run: an update that
+            // code ran no longer holds this lane
+            block[scalars + FRESH] = -1
         }
-        this._given.fill(0)
+        for (let i = 0; i < count; i++) block[GIVEN * count + i] = 0
     }
 
     private _subscribe(): void {
@@ -524,11 +604,14 @@ class FollowerImpl<G extends Record<string, number>>
         run?.(result)
     }
 
-    /** Puts every key at `lanes` now: written and notified at once. */
-    private _land(lanes: Float64Array): void {
-        for (let i = 0; i < this._channels.length; i++)
-            this._channels[i]!.jump(lanes[i]!)
-        this._values.set(lanes)
+    /** Puts every key at its `lanes` lane now: written and notified at once. */
+    private _land(lanes: number): void {
+        const block = this._block
+        const count = this._channels.length
+        const at = lanes * count
+        for (let i = 0; i < count; i++) this._channels[i]!.jump(block[at + i]!)
+        for (let i = 0; i < count; i++)
+            block[VALUES * count + i] = block[at + i]!
         this._valueRecord = null
         if (this._timed) this._valueAt = this._timed.now()
         this._bindings.forEach(writeBinding, this, null)
@@ -543,7 +626,8 @@ class FollowerImpl<G extends Record<string, number>>
     private _write(binding: Binding): void {
         try {
             if (binding.resolver === undefined) {
-                binding.writer.writeValues(this._plan, this._values)
+                // the value lanes come first in the block
+                binding.writer.writeValues(this._plan, this._block)
             } else {
                 binding.writer.write(
                     createStyleSheet(
@@ -567,18 +651,25 @@ class FollowerImpl<G extends Record<string, number>>
 
     /** Whether the command being read gives a non-zero velocity. */
     private _inputSeeded(): boolean {
-        for (let i = 0; i < this._inputGiven.length; i++) {
-            if (this._inputGiven[i] !== 0 && this._inputVelocities[i] !== 0)
+        const block = this._block
+        const count = this._keys.length
+        for (let i = 0; i < count; i++) {
+            if (
+                block[INPUT_GIVEN * count + i] !== 0 &&
+                block[INPUT_VELOCITIES * count + i] !== 0
+            )
                 return true
         }
         return false
     }
 
-    /** A frozen record of `lanes` by key. */
-    private _record(lanes: Float64Array): Readonly<G> {
+    /** A frozen record of the `lanes` lane by key. */
+    private _record(lanes: number): Readonly<G> {
         const record: Record<string, number> = {}
-        for (let i = 0; i < this._keys.length; i++)
-            record[this._keys[i]!] = lanes[i]!
+        const block = this._block
+        const count = this._keys.length
+        for (let i = 0; i < count; i++)
+            record[this._keys[i]!] = block[lanes * count + i]!
         return Object.freeze(record) as Readonly<G>
     }
 }
@@ -595,7 +686,14 @@ function releaseBinding(_: null, binding: Binding): void {
     binding.writer.release()
 }
 
-function sameLanes(a: Float64Array, b: Float64Array): boolean {
-    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+/** Whether `count` lanes at `a` and at `b` of `block` are equal. */
+function sameLanes(
+    block: number[],
+    a: number,
+    b: number,
+    count: number
+): boolean {
+    for (let i = 0; i < count; i++)
+        if (block[a + i] !== block[b + i]) return false
     return true
 }

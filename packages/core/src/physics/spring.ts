@@ -138,6 +138,7 @@ function invalidTolerance(tolerance: SettleTolerance): Error {
 let isBranded: (s: unknown) => s is PhysicalSpring
 let certifyBranded: (s: PhysicalSpring) => boolean
 let untouched: (s: PhysicalSpring) => boolean
+let evaluatesPurely: (s: PhysicalSpring) => boolean
 let solveBranded: (
     s: PhysicalSpring,
     x0: number,
@@ -167,6 +168,13 @@ class PhysicalSpring implements Spring {
             Object.getPrototypeOf(s) === PhysicalSpring.prototype &&
             !Object.hasOwn(s, 'settleTime') &&
             PhysicalSpring.prototype.settleTime === ORIGINAL_SETTLE &&
+            s.regime === s.#regime
+        // `s.at(...)` would run this module's own `at` on the regime built
+        // at construction (no trap runs: a branded instance is not a Proxy)
+        evaluatesPurely = (s) =>
+            Object.getPrototypeOf(s) === PhysicalSpring.prototype &&
+            !Object.hasOwn(s, 'at') &&
+            PhysicalSpring.prototype.at === ORIGINAL_AT &&
             s.regime === s.#regime
         // `settleTime` of the construction regime, for finite `x0`, `v0`
         // and valid tolerances
@@ -256,6 +264,7 @@ class PhysicalSpring implements Spring {
 }
 
 const ORIGINAL_SETTLE = PhysicalSpring.prototype.settleTime
+const ORIGINAL_AT = PhysicalSpring.prototype.at
 
 // 2^20: the largest term magnitude per tolerance a certificate accepts
 const CERT_TERMS = 1048576
@@ -339,6 +348,16 @@ export function settleLowerBound(
  */
 export function deferrableSettle(s: Spring): boolean {
     return isBranded(s) && certifyBranded(s) && untouched(s)
+}
+
+/**
+ * Whether `s.at(...)` runs no user code: a branded spring whose `at` is this
+ * module's, on the regime built at construction. Its value is then a pure
+ * function of the arguments, so a value computed earlier can stand for a
+ * call with the same arguments.
+ */
+export function pureAt(s: Spring): boolean {
+    return isBranded(s) && evaluatesPurely(s)
 }
 
 /** The deferred settle time of a spring `deferrableSettle` certified. */

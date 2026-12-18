@@ -187,10 +187,11 @@ export function parseFollowInitial<G extends Record<string, number>>(
 /**
  * Reads a command's record (`set`'s target or velocity, `jump`'s value) into
  * lanes, after checking each key belongs to the follower: the finite number
- * of the key at `keys[i]` goes to `out[i]`, and `given[i]` becomes 1. Lanes of
- * keys the record does not give are left as they are. Throws on the first bad
- * entry, so a caller that reads into scratch lanes changes nothing on a throw.
- * Allocates nothing for a plain record.
+ * of the key at `keys[i]` goes to `out[at + i]`, and `out[givenAt + i]`
+ * becomes 1 unless `givenAt` is -1. Lanes of keys the record does not give
+ * are left as they are. Throws on the first bad entry, so a caller that reads
+ * into scratch lanes changes nothing on a throw. Allocates nothing for a
+ * plain record.
  */
 export function readFollowRecord(
     input: unknown,
@@ -198,8 +199,9 @@ export function readFollowRecord(
     method: string,
     what: string,
     owner: FollowOwner,
-    out: Float64Array,
-    given: Uint8Array | null
+    out: number[],
+    at: number,
+    givenAt: number
 ): void {
     if (typeof input !== 'object' || input === null || Array.isArray(input)) {
         throw createAniError(
@@ -234,8 +236,8 @@ export function readFollowRecord(
                 entry
             )
         }
-        out[index] = entry
-        if (given !== null) given[index] = 1
+        out[at + index] = entry
+        if (givenAt !== -1) out[givenAt + index] = 1
     }
 }
 
@@ -250,12 +252,14 @@ export function validateFollowRecord(
     what: string,
     owner: FollowOwner
 ): Record<string, number> {
-    const values = new Float64Array(keys.length)
-    const given = new Uint8Array(keys.length)
-    readFollowRecord(input, keys, method, what, owner, values, given)
+    const count = keys.length
+    // the values, then whether each was given
+    const lanes: number[] = new Array(2 * count)
+    for (let i = 0; i < 2 * count; i++) lanes[i] = 0
+    readFollowRecord(input, keys, method, what, owner, lanes, 0, count)
     const changes = Object.create(null) as Record<string, number>
-    for (let i = 0; i < keys.length; i++) {
-        if (given[i] !== 0) changes[keys[i]!] = values[i]!
+    for (let i = 0; i < count; i++) {
+        if (lanes[count + i] !== 0) changes[keys[i]!] = lanes[i]!
     }
     return changes
 }
