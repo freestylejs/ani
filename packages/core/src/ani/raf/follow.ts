@@ -10,7 +10,12 @@ import {
     resolveFollowTolerance,
 } from '~/ani/core/follow_input'
 import { devKey, devWarn } from '~/dev'
-import { type Channel, type ChannelMotion, channel } from '~/engine/channel'
+import {
+    type Channel,
+    type ChannelMotion,
+    internalChannel,
+    lazyTolerance,
+} from '~/engine/channel'
 import {
     type Animatable,
     type AnimationClockInterface,
@@ -217,8 +222,9 @@ class FollowerImpl<G extends Record<string, number>>
         this._keys = keys
         this._plan = createValueStylePlan(keys)
         this._motion = { kind: 'spring', spring }
+        const snapshot = lazyTolerance(tolerance)
         this._channels = keys.map((key) =>
-            channel(parsed.value[key]!, tolerance)
+            internalChannel(parsed.value[key]!, tolerance, snapshot)
         )
         this._values = new Float64Array(count)
         for (let i = 0; i < count; i++)

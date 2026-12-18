@@ -130,7 +130,55 @@ function invalidTolerance(tolerance: SettleTolerance): Error {
     )
 }
 
+/**
+ * The lazy settle certificate's access to a `PhysicalSpring`'s private
+ * state, set by its static block: module functions, not static members, so
+ * the class (reachable as `spring.constructor`) has the members it had.
+ */
+let isBranded: (s: unknown) => s is PhysicalSpring
+let certifyBranded: (s: PhysicalSpring) => boolean
+let untouched: (s: PhysicalSpring) => boolean
+let solveBranded: (
+    s: PhysicalSpring,
+    x0: number,
+    v0: number,
+    P: number,
+    V: number
+) => number
+
 class PhysicalSpring implements Spring {
+    // Private copies for the lazy settle certificate: the public fields are
+    // writable at runtime and the solver never reads them, so a certificate
+    // must not either.
+    readonly #omega: number
+    readonly #zeta: number
+    readonly #regime: DampingRegime
+
+    static {
+        // a branded instance (a Proxy fails without running a trap)
+        isBranded = (s): s is PhysicalSpring =>
+            typeof s === 'object' && s !== null && #omega in s
+        certifyBranded = (s) => certify(s.#omega, s.#zeta)
+        // `s.settleTime(...)` would run this module's own solver on the
+        // regime built at construction: the exact prototype, no own
+        // override, an unpatched prototype method and the original regime
+        // (no trap runs: a branded instance is not a Proxy)
+        untouched = (s) =>
+            Object.getPrototypeOf(s) === PhysicalSpring.prototype &&
+            !Object.hasOwn(s, 'settleTime') &&
+            PhysicalSpring.prototype.settleTime === ORIGINAL_SETTLE &&
+            s.regime === s.#regime
+        // `settleTime` of the construction regime, for finite `x0`, `v0`
+        // and valid tolerances
+        solveBranded = (s, x0, v0, P, V) => {
+            QUERY[QUERY_X0] = x0
+            QUERY[QUERY_V0] = v0
+            QUERY[QUERY_POSITION] = P
+            QUERY[QUERY_SPEED] = V
+            return s.#regime.settleTime()
+        }
+    }
+
     public readonly duration: number
     public readonly bounce: number
     public readonly omega: number
@@ -151,6 +199,9 @@ class PhysicalSpring implements Spring {
                 : g2 === 0
                   ? new CriticalRegime(alpha, duration)
                   : new OverdampedRegime(alpha, omega2, g2, duration)
+        this.#omega = this.omega
+        this.#zeta = this.zeta
+        this.#regime = this.regime
     }
 
     public at(t: number, x0: number, v0: number): number {
@@ -202,6 +253,103 @@ class PhysicalSpring implements Spring {
         }
         return this.regime.settleTime()
     }
+}
+
+const ORIGINAL_SETTLE = PhysicalSpring.prototype.settleTime
+
+// 2^20: the largest term magnitude per tolerance a certificate accepts
+const CERT_TERMS = 1048576
+// 1 - 1e-6: absorbs the bound's own rounding
+const CERT_SHRINK = 0.999999
+// 2^-960: below it an absolute ulp (2^-1074) is no longer far below the
+// margin, and the energy bound may underflow to 0 (L = Infinity)
+const CERT_FLOOR = 1.0261342003245941e-289
+
+/**
+ * The query of a certificate, `[x0, v0, P, V]`, and the bound `L` the last
+ * `certify` that returned `true` found, at `CERT_L` (read before any other
+ * certify runs): a scratch, so no double is boxed on the way into or out of
+ * a call.
+ */
+export const CERT = /*@__PURE__*/ new Float64Array(5)
+export const CERT_L = 4
+
+/**
+ * Finds a time `L > 0` such that `settleTime(x0, v0, { position: P, speed:
+ * V })` of a spring of private `omega`/`zeta` is certainly `> L`, into
+ * `CERT[CERT_L]`; `false` is no certificate. With the energy `E = v0² + ω²x0²` non-increasing,
+ * `|x'| <= M` and `|x''| <= (2ζ+1)ωM` for `M = |v0| + ω|x0| >= √E`: on
+ * `[0, L]` the true `|x|` stays `>= 2P` (or `|x'| >= 2V`) while the evaluated
+ * reading's error is far below `P` (`V`), so the solver, whose every finite
+ * exit is a time it evaluated as inside, cannot return a time in `[0, L]`.
+ */
+function certify(w: number, z: number): boolean {
+    const x0 = CERT[0]!
+    const v0 = CERT[1]!
+    const P = CERT[2]!
+    const V = CERT[3]!
+    if (!(w >= 9.5367431640625e-7 && w <= 1048576 && z <= 1048576)) return false
+    if (z > 1 && z < 1.0000000001) return false
+    const ax = Math.abs(x0)
+    const av = Math.abs(v0)
+    if (!(ax <= 1.2676506002282294e30 && av <= 1.2676506002282294e30))
+        return false
+    const M = av + w * ax
+    // subnormal state: the bound's own arithmetic may underflow
+    if (!(M >= CERT_FLOOR)) return false
+    const terms = (ax + av / w) * (2 + z)
+    let L = 0
+    if (ax > 2 * P && P >= CERT_FLOOR && terms <= CERT_TERMS * P)
+        L = ((ax - 2 * P) / M) * CERT_SHRINK
+    if (av > 2 * V && V >= CERT_FLOOR && terms * w <= CERT_TERMS * V) {
+        const Lv = ((av - 2 * V) / ((2 * z + 1) * w * M)) * CERT_SHRINK
+        if (Lv > L) L = Lv
+    }
+    if (!(L > 0)) return false
+    CERT[CERT_L] = L
+    return true
+}
+
+/**
+ * A certified lower bound `L` on the settle time of a `physics.spring`
+ * (0: none, and always 0 for any other spring), from its private state. For
+ * finite `x0`, `v0` and tolerances `P`, `V` > 0.
+ */
+export function settleLowerBound(
+    s: Spring,
+    x0: number,
+    v0: number,
+    P: number,
+    V: number
+): number {
+    CERT[0] = x0
+    CERT[1] = v0
+    CERT[2] = P
+    CERT[3] = V
+    return isBranded(s) && certifyBranded(s) ? CERT[CERT_L]! : 0
+}
+
+/**
+ * Whether a channel may defer the settle time of the query in `CERT`
+ * (C-3.2, lazily): `true`, with its certified bound `L` in `CERT[CERT_L]`,
+ * when `s.settleTime(x0, v0, { position: P, speed: V })` would run this
+ * module's solver on the spring's construction regime, so that
+ * `solveSettle` later returns exactly what that call returns now; else the
+ * caller calls `settleTime` as usual.
+ */
+export function deferrableSettle(s: Spring): boolean {
+    return isBranded(s) && certifyBranded(s) && untouched(s)
+}
+
+/** The deferred settle time of a spring `deferrableSettle` certified. */
+export function solveSettle(
+    s: Spring,
+    x0: number,
+    v0: number,
+    P: number,
+    V: number
+): number {
+    return solveBranded(s as PhysicalSpring, x0, v0, P, V)
 }
 
 /**

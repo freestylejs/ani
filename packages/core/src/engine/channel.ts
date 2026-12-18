@@ -7,7 +7,14 @@
 import { createAniError } from '../error'
 import { numericError } from '../error/numeric'
 import { springOf } from '../physics/registry'
-import type { Spring, SpringOptions } from '../physics/spring'
+import {
+    CERT,
+    CERT_L,
+    deferrableSettle,
+    type Spring,
+    type SpringOptions,
+    solveSettle,
+} from '../physics/spring'
 
 declare const __ANI_DEV__: boolean
 
@@ -90,6 +97,50 @@ export function channel(
     return new SpringChannel(initial, tolerance)
 }
 
+/**
+ * A channel whose tolerance object no user code holds (a follower's own),
+ * so a `physics.spring` leg may solve its settle time lazily: only once a
+ * query reaches a certified lower bound of it. Every reading is the one an
+ * eager `channel` gives.
+ */
+export function internalChannel(
+    initial: number,
+    tolerance: ChannelTolerance,
+    snapshot: LazyTolerance = lazyTolerance(tolerance)
+): Channel {
+    const c = new SpringChannel(initial, tolerance)
+    // through the field, not a method: a public channel's prototype keeps
+    // the members it had
+    c['legs'].lazy = snapshot
+    return c
+}
+
+/**
+ * The tolerances an internal channel solves a deferred settle time with: a
+ * copy taken at construction (one may serve every channel of a follower). A
+ * leg defers only while its channel's tolerance object still holds them.
+ */
+export interface LazyTolerance {
+    readonly position: number
+    readonly speed: number
+}
+
+// the last snapshot made: followers of equal tolerances share it (a frozen
+// pair of numbers, holding nothing of theirs)
+let lastSnapshot: LazyTolerance = /*@__PURE__*/ Object.freeze({
+    position: 0,
+    speed: 0,
+})
+
+/** The snapshot of `tolerance` for `internalChannel`. */
+export function lazyTolerance(tolerance: ChannelTolerance): LazyTolerance {
+    const position = tolerance.position
+    const speed = tolerance.speed
+    if (lastSnapshot.position !== position || lastSnapshot.speed !== speed)
+        lastSnapshot = Object.freeze({ position, speed })
+    return lastSnapshot
+}
+
 function invalid(message: string, ...subjects: readonly unknown[]): Error {
     return numericError(
         'ANI_INVALID_CONFIG',
@@ -165,11 +216,21 @@ const START = 0
 const FROM = 1
 const VELOCITY = 2
 const TO = 3
-/** A tween's duration in seconds; 0 for a spring or a jump. */
+/**
+ * A tween's duration in seconds; 0 for a spring or a jump, `LAZY` for a
+ * spring leg whose `END` is a bound, not yet its settle time.
+ */
 const TWEEN = 4
-/** When the leg is settled (absolute time). */
+/**
+ * When the leg is settled (absolute time). A lazy leg holds `start + L`
+ * instead, `L` a certified lower bound on its settle time `S`: `L < S` gives
+ * `fl(start + L) <= fl(start + S)`, so a time before it is before the end,
+ * and only a time at or past it needs the solve (`LegRows.solve`).
+ */
 const END = 5
 const ROW = 6
+/** The `TWEEN` of a lazy spring leg (a duration is never negative). */
+const LAZY = -1
 
 /** The value of a leg at `time`. */
 function legValueAt(
@@ -207,6 +268,21 @@ function legVelocityAt(
     return ((to - from) * smootherSlope(dt / tween)) / tween
 }
 
+/** The settle time (absolute) of a lazy leg, on the channel's snapshot. */
+function solveLeg(
+    lazy: LazyTolerance,
+    start: number,
+    from: number,
+    velocity: number,
+    to: number,
+    spring: Spring
+): number {
+    return (
+        start +
+        solveSettle(spring, from - to, velocity, lazy.position, lazy.speed)
+    )
+}
+
 const NO_ROWS: number[] = []
 const NO_SPRINGS: (Spring | null)[] = []
 
@@ -219,6 +295,8 @@ class LegRows {
     count = 0
     rows: number[] = NO_ROWS
     springs: (Spring | null)[] = NO_SPRINGS
+    /** The tolerances of a lazy channel (`internalChannel`), else `null`. */
+    lazy: LazyTolerance | null = null
 
     /** Appends a leg. */
     push(
@@ -252,6 +330,43 @@ class LegRows {
         this.count = i + 1
     }
 
+    /**
+     * Solves the settle time of lazy leg `i` and stores it: what
+     * `settleTime` returned when the leg was built (this module's pure
+     * solver on the spring's private state, the tolerances it read then).
+     */
+    solve(i: number): number {
+        const rows = this.rows
+        const r = i * ROW
+        rows[r + TWEEN] = 0
+        return (rows[r + END] = solveLeg(
+            this.lazy!,
+            rows[r + START]!,
+            rows[r + FROM]!,
+            rows[r + VELOCITY]!,
+            rows[r + TO]!,
+            this.springs[i]!
+        ))
+    }
+
+    /** `time >= ` the last leg's end (`-Infinity` with none), lazily. */
+    settledAt(time: number): boolean {
+        const n = this.count
+        if (n === 0) return time >= Number.NEGATIVE_INFINITY
+        const r = (n - 1) * ROW
+        // before its bound, a lazy leg is not settled: no solve
+        return (
+            time >= this.rows[r + END]! &&
+            (this.rows[r + TWEEN]! >= 0 || time >= this.solve(n - 1))
+        )
+    }
+
+    /** The settle time of leg `i`, solved if lazy. */
+    endOf(i: number): number {
+        const r = i * ROW
+        return this.rows[r + TWEEN]! < 0 ? this.solve(i) : this.rows[r + END]!
+    }
+
     /** Keeps the first `count` legs. */
     truncate(count: number): void {
         const springs = this.springs
@@ -273,6 +388,9 @@ class LegRows {
     valueAt(i: number, time: number): number {
         const rows = this.rows
         const r = i * ROW
+        let end = rows[r + END]!
+        // a lazy end compares as its bound until `time` reaches it
+        if (time >= end && rows[r + TWEEN]! < 0) end = this.solve(i)
         return legValueAt(
             rows[r + START]!,
             rows[r + FROM]!,
@@ -280,7 +398,7 @@ class LegRows {
             rows[r + TO]!,
             this.springs[i]!,
             rows[r + TWEEN]!,
-            rows[r + END]!,
+            end,
             time
         )
     }
@@ -289,6 +407,9 @@ class LegRows {
     velocityAt(i: number, time: number): number {
         const rows = this.rows
         const r = i * ROW
+        let end = rows[r + END]!
+        // a lazy end compares as its bound until `time` reaches it
+        if (time >= end && rows[r + TWEEN]! < 0) end = this.solve(i)
         return legVelocityAt(
             rows[r + START]!,
             rows[r + FROM]!,
@@ -296,10 +417,38 @@ class LegRows {
             rows[r + TO]!,
             this.springs[i]!,
             rows[r + TWEEN]!,
-            rows[r + END]!,
+            end,
             time
         )
     }
+}
+
+/**
+ * A lazy channel (rows `legs`, tolerance object `tolerance`) may defer a
+ * leg's settle time: the tolerance object still holds the snapshot's values
+ * and `deferrableSettle` certifies the spring and state (the bound in
+ * `CERT[CERT_L]`). A module function: a channel's prototype keeps its
+ * members.
+ */
+function defers(
+    legs: LegRows,
+    tolerance: ChannelTolerance,
+    spring: Spring,
+    x0: number,
+    velocity: number
+): boolean {
+    const lazy = legs.lazy
+    if (lazy === null || !Number.isFinite(x0) || !Number.isFinite(velocity))
+        return false
+    const position = lazy.position
+    const speed = lazy.speed
+    if (tolerance.position !== position || tolerance.speed !== speed)
+        return false
+    CERT[0] = x0
+    CERT[1] = velocity
+    CERT[2] = position
+    CERT[3] = speed
+    return deferrableSettle(spring)
 }
 
 /**
@@ -355,13 +504,14 @@ class SpringChannel implements Channel {
     get settlesAt(): number {
         const legs = this.legs
         const n = legs.count
-        return n > 0
-            ? legs.rows[(n - 1) * ROW + END]!
-            : Number.NEGATIVE_INFINITY
+        return n > 0 ? legs.endOf(n - 1) : Number.NEGATIVE_INFINITY
     }
 
     settledAt(time: number): boolean {
-        return time >= this.settlesAt
+        const legs = this.legs
+        return legs.lazy === null
+            ? time >= this.settlesAt
+            : legs.settledAt(time)
     }
 
     valueAt(time: number): number {
@@ -425,9 +575,21 @@ class SpringChannel implements Channel {
         const cVelocity = built[VELOCITY]!
         const cTo = built[TO]!
         const cSpring = takeBuiltSpring()
-        const cTween = built[TWEEN]!
-        const cEnd = built[END]!
+        let cTween = built[TWEEN]!
+        let cEnd = built[END]!
         const start = at + delay
+        // a lazy carry solves only if the turn is at or past its bound
+        if (start >= cEnd && cTween < 0) {
+            cTween = 0
+            cEnd = solveLeg(
+                this.legs.lazy!,
+                cStart,
+                cFrom,
+                cVelocity,
+                cTo,
+                cSpring!
+            )
+        }
         this.motionLeg(
             to,
             start,
@@ -509,12 +671,20 @@ class SpringChannel implements Channel {
         tween: number
     ): void {
         // a spring leg ends at its exact settle time (C-3.2); one that does
-        // not settle within 10^4 s never ends
-        const end =
-            start +
-            (spring === null
-                ? tween
-                : spring.settleTime(from - to, velocity, this.tolerance))
+        // not settle within 10^4 s never ends. A lazy leg holds a certified
+        // bound until a query reaches it (see `END`): its solve is this
+        // module's own pure code on the spring's private state, so it
+        // returns then what `settleTime` returns now, and no user code runs
+        // either way.
+        let end: number
+        if (spring === null) end = start + tween
+        else if (
+            defers(this.legs, this.tolerance, spring, from - to, velocity)
+        ) {
+            end = start + CERT[CERT_L]!
+            tween = LAZY
+        } else
+            end = start + spring.settleTime(from - to, velocity, this.tolerance)
         built[START] = start
         built[FROM] = from
         built[VELOCITY] = velocity
