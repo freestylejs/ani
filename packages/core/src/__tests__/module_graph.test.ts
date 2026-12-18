@@ -33,6 +33,7 @@ const TIER = new Map<string, number>([
     ['ani/raf/notifier.ts', 2],
     ['ani/raf/run.ts', 2],
     ['ani/raf/group_bindings.ts', 2],
+    ['ani/raf/bindings.ts', 1],
     ['ani/raf/guards.ts', 1],
     ['ani/raf/shared.ts', 1],
     ['ani/raf/velocity_seed.ts', 1],

@@ -79,8 +79,10 @@ export async function load(url, context, next) {
         const output = ts.transpileModule(readFileSync(path, 'utf8'), {
             compilerOptions: {
                 module: ts.ModuleKind.ESNext,
+                // as vitest and the build compile the sources (the repo's
+                // target es2021): native private members, fields assigned
                 target: ts.ScriptTarget.ES2022,
-                useDefineForClassFields: true,
+                useDefineForClassFields: false,
                 verbatimModuleSyntax: false,
                 isolatedModules: true,
             },
