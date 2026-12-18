@@ -426,46 +426,44 @@ class LegRows {
 /**
  * A lazy channel (rows `legs`, tolerance object `tolerance`) may defer a
  * leg's settle time: the tolerance object still holds the snapshot's values
- * and `deferrableSettle` certifies the spring and state (the bound in
- * `CERT[CERT_L]`). A module function: a channel's prototype keeps its
+ * and `deferrableSettle` certifies the spring and state. Returns the
+ * certified bound, read from `CERT` before anything else runs, or -1 (a
+ * bound is > 0). A module function: a channel's prototype keeps its
  * members.
  */
-function defers(
+function deferredBound(
     legs: LegRows,
     tolerance: ChannelTolerance,
     spring: Spring,
     x0: number,
     velocity: number
-): boolean {
+): number {
     const lazy = legs.lazy
     if (lazy === null || !Number.isFinite(x0) || !Number.isFinite(velocity))
-        return false
+        return -1
     const position = lazy.position
     const speed = lazy.speed
     if (tolerance.position !== position || tolerance.speed !== speed)
-        return false
+        return -1
     CERT[0] = x0
     CERT[1] = velocity
     CERT[2] = position
     CERT[3] = speed
-    return deferrableSettle(spring)
+    return deferrableSettle(spring) ? CERT[CERT_L]! : -1
 }
 
 /**
- * The leg `makeLeg` built last: filled once its spring's settle time (user
- * code) has returned, and read by the caller before any other user code
- * runs, so a re-entrant channel call cannot overwrite it half used. Until
- * the leg is installed nothing of the plan changes: a throwing settle time
- * leaves it intact.
+ * The carry of a delayed launch, built before the turn: installed with the
+ * turn once both are built (one object per delayed launch, as the leg
+ * object it was).
  */
-const built: number[] = [0, 0, 0, 0, 0, 0]
-let builtSpring: Spring | null = null
-
-/** Takes the spring of the leg `makeLeg` built (the scratch keeps none). */
-function takeBuiltSpring(): Spring | null {
-    const spring = builtSpring
-    builtSpring = null
-    return spring
+interface Carry {
+    readonly from: number
+    readonly velocity: number
+    readonly to: number
+    readonly spring: Spring | null
+    readonly tween: number
+    readonly end: number
 }
 
 class SpringChannel implements Channel {
@@ -534,8 +532,7 @@ class SpringChannel implements Channel {
         const spring = springOfMotion(motion)
         const value = this.valueAt(start)
         const velocity = this.velocityAt(start)
-        this.motionLeg(to, start, motion, spring, value, velocity)
-        this.install(at)
+        this.motionLeg(to, start, motion, spring, value, velocity, at, null)
     }
 
     launch(
@@ -559,35 +556,53 @@ class SpringChannel implements Channel {
         const delay = delayOf(motion)
         const spring = springOfMotion(motion)
         if (delay === 0) {
-            this.motionLeg(to, at, motion, spring, from.value, from.velocity)
-            this.install(at)
+            this.motionLeg(
+                to,
+                at,
+                motion,
+                spring,
+                from.value,
+                from.velocity,
+                at,
+                null
+            )
             return
         }
         // Delayed: carry on from `from` toward the previous heading until the
         // delay (J-002). A spring carries its velocity; a tween or a jump
         // holds the value (a substitute is not physical).
-        if (spring === null)
-            this.makeLeg(at, from.value, 0, from.value, null, 0)
-        else this.makeLeg(at, from.value, from.velocity, this.target, spring, 0)
-        // the carry, held here: its spring runs user code below
-        const cStart = built[START]!
-        const cFrom = built[FROM]!
-        const cVelocity = built[VELOCITY]!
-        const cTo = built[TO]!
-        const cSpring = takeBuiltSpring()
-        let cTween = built[TWEEN]!
-        let cEnd = built[END]!
+        // read as the carry's leg was built: `from.value` twice without a
+        // spring, then `from.velocity` and the heading with one
+        const cFrom = from.value
+        const cVelocity = spring === null ? 0 : from.velocity
+        const cTo = spring === null ? from.value : this.target
+        // its settle time added once (see `makeLeg`)
+        let cTween = 0
+        let cSpan = cTween
+        if (spring !== null) {
+            const bound = this.bound(spring, cFrom, cVelocity, cTo)
+            if (bound >= 0) {
+                cSpan = bound
+                cTween = LAZY
+            } else
+                cSpan = spring.settleTime(
+                    cFrom - cTo,
+                    cVelocity,
+                    this.tolerance
+                )
+        }
+        let cEnd = at + cSpan
         const start = at + delay
         // a lazy carry solves only if the turn is at or past its bound
         if (start >= cEnd && cTween < 0) {
             cTween = 0
             cEnd = solveLeg(
                 this.legs.lazy!,
-                cStart,
+                at,
                 cFrom,
                 cVelocity,
                 cTo,
-                cSpring!
+                spring!
             )
         }
         this.motionLeg(
@@ -595,103 +610,139 @@ class SpringChannel implements Channel {
             start,
             motion,
             spring,
-            legValueAt(
-                cStart,
+            legValueAt(at, cFrom, cVelocity, cTo, spring, cTween, cEnd, start),
+            legVelocityAt(
+                at,
                 cFrom,
                 cVelocity,
                 cTo,
-                cSpring,
+                spring,
                 cTween,
                 cEnd,
                 start
             ),
-            legVelocityAt(
-                cStart,
-                cFrom,
-                cVelocity,
-                cTo,
-                cSpring,
-                cTween,
-                cEnd,
-                start
-            )
+            at,
+            {
+                from: cFrom,
+                velocity: cVelocity,
+                to: cTo,
+                spring,
+                tween: cTween,
+                end: cEnd,
+            }
         )
-        // Either spring leg can reject its initial state while computing
-        // settle time. The original plan stays intact until both are ready.
-        this.drop(at)
-        this.legs.push(cStart, cFrom, cVelocity, cTo, cSpring, cTween, cEnd)
-        this.install(at)
     }
 
     jump(value: number): void {
         assertFinite('a channel jump value', value)
-        // assigned as base assigned a new list (a frozen channel throws
-        // here, before anything changes); the rows are kept for reuse
+        // a new plan, as base assigned a new array (a frozen channel throws
+        // here, before anything changes; a proxy that ignores the
+        // assignment keeps the plan)
         const legs = this.legs
-        this.legs = legs
-        legs.truncate(0)
+        const next = new LegRows()
+        next.lazy = legs.lazy
+        this.legs = next
         this.resting = value
     }
 
-    /** Replaces the legs from the built leg's start onward. */
-    private install(now: number): void {
-        const start = built[START]!
-        const from = built[FROM]!
-        const velocity = built[VELOCITY]!
-        const to = built[TO]!
-        const spring = takeBuiltSpring()
-        const tween = built[TWEEN]!
-        const end = built[END]!
-        this.drop(start)
-        this.prune(now)
-        this.legs.push(start, from, velocity, to, spring, tween, end)
-    }
-
+    /** Builds the leg of `motion` and installs it (see `makeLeg`). */
     private motionLeg(
         to: number,
         start: number,
         motion: ChannelMotion,
         spring: Spring | null,
         value: number,
-        velocity: number
+        velocity: number,
+        now: number,
+        carry: Carry | null
     ): void {
-        if (motion.kind === 'jump') this.makeLeg(start, to, 0, to, null, 0)
+        if (motion.kind === 'jump')
+            this.makeLeg(start, to, 0, to, null, 0, now, carry)
         else if (motion.kind === 'tween')
-            this.makeLeg(start, value, 0, to, null, motion.duration)
-        else this.makeLeg(start, value, velocity, to, spring, 0)
+            this.makeLeg(start, value, 0, to, null, motion.duration, now, carry)
+        else this.makeLeg(start, value, velocity, to, spring, 0, now, carry)
     }
 
-    /** Builds a leg into `built`, the plan untouched. */
+    /**
+     * Builds a leg (its spring's settle time is user code), then installs
+     * it at `now`, after the carry of a delayed launch: the plan changes
+     * only once both are built, so a throwing settle time leaves it intact.
+     * The leg's fields stay in this call's arguments: nothing a re-entrant
+     * call (another channel's, or this one's) could overwrite holds them.
+     *
+     * A spring leg ends at its exact settle time (C-3.2); one that does not
+     * settle within 10^4 s never ends. A lazy leg holds a certified bound
+     * until a query reaches it (see `END`): its solve is this module's own
+     * pure code on the spring's private state, so it returns then what
+     * `settleTime` returns now, and no user code runs either way.
+     */
     private makeLeg(
         start: number,
         from: number,
         velocity: number,
         to: number,
         spring: Spring | null,
-        tween: number
+        tween: number,
+        now: number,
+        carry: Carry | null
     ): void {
-        // a spring leg ends at its exact settle time (C-3.2); one that does
-        // not settle within 10^4 s never ends. A lazy leg holds a certified
-        // bound until a query reaches it (see `END`): its solve is this
-        // module's own pure code on the spring's private state, so it
-        // returns then what `settleTime` returns now, and no user code runs
-        // either way.
-        let end: number
-        if (spring === null) end = start + tween
-        else if (
-            defers(this.legs, this.tolerance, spring, from - to, velocity)
-        ) {
-            end = start + CERT[CERT_L]!
-            tween = LAZY
-        } else
-            end = start + spring.settleTime(from - to, velocity, this.tolerance)
-        built[START] = start
-        built[FROM] = from
-        built[VELOCITY] = velocity
-        built[TO] = to
-        built[TWEEN] = tween
-        built[END] = end
-        builtSpring = spring
+        // the settle time (or its bound) is added once, as base added it:
+        // a NaN a user spring returned keeps its bits through the sum, where
+        // an optimized join of two sums may make it the canonical NaN
+        let span = tween
+        if (spring !== null) {
+            const bound = this.bound(spring, from, velocity, to)
+            if (bound >= 0) {
+                span = bound
+                tween = LAZY
+            } else span = spring.settleTime(from - to, velocity, this.tolerance)
+        }
+        const end = start + span
+        if (carry !== null) {
+            this.drop(now)
+            this.legs.push(
+                now,
+                carry.from,
+                carry.velocity,
+                carry.to,
+                carry.spring,
+                carry.tween,
+                carry.end
+            )
+        }
+        this.install(start, from, velocity, to, spring, tween, end, now)
+    }
+
+    /** Replaces the legs from the leg's start onward with it. */
+    private install(
+        start: number,
+        from: number,
+        velocity: number,
+        to: number,
+        spring: Spring | null,
+        tween: number,
+        end: number,
+        now: number
+    ): void {
+        this.drop(start)
+        this.prune(now)
+        this.legs.push(start, from, velocity, to, spring, tween, end)
+    }
+
+    /** The bound of a leg whose settle time this channel defers, or -1. */
+    private bound(
+        spring: Spring,
+        from: number,
+        velocity: number,
+        to: number
+    ): number {
+        return deferredBound(
+            this.legs,
+            this.tolerance,
+            spring,
+            from - to,
+            velocity
+        )
     }
 
     /** Drops the legs planned to start at or after `start`. */

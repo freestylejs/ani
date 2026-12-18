@@ -347,7 +347,14 @@ export function settleLowerBound(
  * caller calls `settleTime` as usual.
  */
 export function deferrableSettle(s: Spring): boolean {
-    return isBranded(s) && certifyBranded(s) && untouched(s)
+    if (!isBranded(s) || !certifyBranded(s)) return false
+    // the untouched check reads `s.regime`, which user code may have made
+    // an accessor that drives another channel (a certificate of its own):
+    // the bound is put back once it has returned
+    const L = CERT[CERT_L]!
+    if (!untouched(s)) return false
+    CERT[CERT_L] = L
+    return true
 }
 
 /**
