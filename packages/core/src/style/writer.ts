@@ -212,10 +212,13 @@ class Writer implements StyleWriter {
     /** Writes one declaration unless `written` holds the same text for it. */
     private declare(written: Written, key: string, value: unknown): void {
         // a number is compared as a number: its text is built only to be
-        // written by `setProperty` (`String` of a number runs no user code)
+        // written by `setProperty` (`String` of a number runs no user code).
+        // Anything else is converted first, as base did before it looked the
+        // key up: its `toString` may re-enter this writer and write the key.
         let text: string | undefined
-        let at = entryOf(written.entries, key)
+        let at: number
         if (typeof value === 'number') {
+            at = entryOf(written.entries, key)
             if (at !== -1) {
                 const last = written.entries[at + 1]
                 if (typeof last === 'number') {
@@ -228,6 +231,7 @@ class Writer implements StyleWriter {
             }
         } else {
             text = String(value)
+            at = entryOf(written.entries, key)
             if (at !== -1) {
                 const last = written.entries[at + 1]
                 if (
