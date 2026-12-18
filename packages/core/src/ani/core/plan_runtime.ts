@@ -348,11 +348,22 @@ export function compilePlan(
     laneCount: number
 ): CompiledPlan {
     const sig = keys ? keys.join('\u0000') : `#${laneCount}`
-    const one = compiledOne.get(plan)
-    if (one !== undefined) {
-        if (one.sig === sig) return one
+    // The container is captured before compiling, as a map per plan did: a
+    // compile re-entered from user code during this one adds to it, and a
+    // plan with nothing cached yet ends with this layout alone.
+    let many = compiledMany.get(plan)
+    if (many === undefined) {
+        const one = compiledOne.get(plan)
+        if (one !== undefined) {
+            if (one.sig === sig) return one
+            // a second layout of the plan: from now on in a map
+            many = new Map<string, CompiledPlan>()
+            many.set(one.sig, one)
+            compiledOne.delete(plan)
+            compiledMany.set(plan, many)
+        }
     } else {
-        const cached = compiledMany.get(plan)?.get(sig)
+        const cached = many.get(sig)
         if (cached) return cached
     }
 
@@ -516,22 +527,12 @@ export function compilePlan(
         ...looped.folds,
         finiteEnd: looped.finiteEnd,
     }
-    if (one === undefined) {
-        const many = compiledMany.get(plan)
-        if (many === undefined) {
-            compiledOne.set(plan, compiled)
-        } else {
-            if (many.size >= 4) many.clear()
-            many.set(sig, compiled)
-        }
+    if (many === undefined) {
+        compiledMany.delete(plan)
+        compiledOne.set(plan, compiled)
     } else {
-        // a second layout of the plan: from now on in a map
-        const many = new Map<string, CompiledPlan>()
-        many.set(one.sig, one)
         if (many.size >= 4) many.clear()
         many.set(sig, compiled)
-        compiledOne.delete(plan)
-        compiledMany.set(plan, many)
     }
     return compiled
 }

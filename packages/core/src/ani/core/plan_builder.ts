@@ -1,7 +1,6 @@
 import { type AniErrorCode, createAniError } from '~/error'
 import type { AnimationNode } from '~/nodes'
 import { propertiesOf } from '~/nodes/footprint'
-import { defineAt } from '~/utils/array'
 import { END_TOLERANCE } from '~/utils/time'
 import type {
     ExecutionPlan,
@@ -185,22 +184,6 @@ function unfoldable(
 const EXPAND_ALL = (): boolean => true
 const EXPAND_NONE = (): boolean => false
 
-const ArrayOf = Array
-const hasOwn = Object.hasOwn
-
-/**
- * `list` in an array of its exact size, holes where it has holes: an array
- * grown one index at a time keeps spare room. Reads only what `list` holds
- * (`hasOwn` runs nothing), so nothing inherited is read or set.
- */
-function exactCopy<T>(list: readonly T[]): T[] {
-    const copy: T[] = new ArrayOf(list.length)
-    for (let i = 0; i < list.length; i++) {
-        if (hasOwn(list, i)) defineAt(copy, i, list[i]!)
-    }
-    return copy
-}
-
 function walk<G extends Groupable>(
     root: AnimationNode<G>,
     expandAll: boolean,
@@ -262,8 +245,6 @@ export function buildPlan<G extends Groupable>(
     order.forEach((slot, rank) => {
         rankOf[slot] = rank
     })
-    // read by `expandPlanLoops` only, as a copy: at its size from now on
-    state.slotStart = exactCopy(state.slotStart)
 
     unifyInstants(plan)
     // stable: one instant keeps its declaration order (the later one wins)
