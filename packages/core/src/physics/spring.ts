@@ -130,6 +130,36 @@ function invalidTolerance(tolerance: SettleTolerance): Error {
     )
 }
 
+const hasOwn = Object.hasOwn
+const prototypeOf = Object.getPrototypeOf
+/**
+ * `o.__lookupGetter__(key)`, bound at load: the getter of `o`'s own accessor
+ * `key`, or `undefined` for a data property, without running the getter.
+ * Only called where `o` holds `key` itself (an inherited one is looked for
+ * up the prototype chain, which may hold a proxy).
+ */
+const getterOf = Function.prototype.call.bind(
+    (
+        Object.prototype as unknown as {
+            __lookupGetter__(this: object, key: string): unknown
+        }
+    ).__lookupGetter__
+) as unknown as (o: object, key: string) => unknown
+
+/**
+ * Whether `o` (an ordinary object) holds `value` as its own data property
+ * `key`, looked at without running user code: an accessor there, whatever
+ * its getter would return, counts as a change (reading it runs the getter,
+ * which `o[key]` would run where base did).
+ */
+function holds(o: object, key: string, value: unknown): boolean {
+    return (
+        hasOwn(o, key) &&
+        getterOf(o, key) === undefined &&
+        (o as Record<string, unknown>)[key] === value
+    )
+}
+
 /**
  * The lazy settle certificate's access to a `PhysicalSpring`'s private
  * state, set by its static block: module functions, not static members, so
@@ -162,20 +192,17 @@ class PhysicalSpring implements Spring {
         certifyBranded = (s) => certify(s.#omega, s.#zeta)
         // `s.settleTime(...)` would run this module's own solver on the
         // regime built at construction: the exact prototype, no own
-        // override, an unpatched prototype method and the original regime
-        // (no trap runs: a branded instance is not a Proxy)
-        untouched = (s) =>
-            Object.getPrototypeOf(s) === PhysicalSpring.prototype &&
-            !Object.hasOwn(s, 'settleTime') &&
-            PhysicalSpring.prototype.settleTime === ORIGINAL_SETTLE &&
-            s.regime === s.#regime
+        // override, the prototype's own method and the original regime,
+        // each a data property (no getter runs, and no trap: a branded
+        // instance is not a Proxy, its prototype an ordinary object)
+        untouched = (s) => settlesOwn(s) && holds(s, 'regime', s.#regime)
         // `s.at(...)` would run this module's own `at` on the regime built
-        // at construction (no trap runs: a branded instance is not a Proxy)
+        // at construction (looked at as above)
         evaluatesPurely = (s) =>
-            Object.getPrototypeOf(s) === PhysicalSpring.prototype &&
-            !Object.hasOwn(s, 'at') &&
-            PhysicalSpring.prototype.at === ORIGINAL_AT &&
-            s.regime === s.#regime
+            prototypeOf(s) === PhysicalSpring.prototype &&
+            !hasOwn(s, 'at') &&
+            holds(PhysicalSpring.prototype, 'at', ORIGINAL_AT) &&
+            holds(s, 'regime', s.#regime)
         // `settleTime` of the construction regime, for finite `x0`, `v0`
         // and valid tolerances
         solveBranded = (s, x0, v0, P, V) => {
@@ -265,6 +292,20 @@ class PhysicalSpring implements Spring {
 
 const ORIGINAL_SETTLE = PhysicalSpring.prototype.settleTime
 const ORIGINAL_AT = PhysicalSpring.prototype.at
+
+/**
+ * Whether `s.settleTime(...)` runs this module's `settleTime` (on whatever
+ * regime `s` holds): a branded spring of the exact prototype, without an
+ * own `settleTime`, whose prototype holds the original as a data property.
+ * Its arguments then reach no user code. Runs no user code itself.
+ */
+function settlesOwn(s: PhysicalSpring): boolean {
+    return (
+        prototypeOf(s) === PhysicalSpring.prototype &&
+        !hasOwn(s, 'settleTime') &&
+        holds(PhysicalSpring.prototype, 'settleTime', ORIGINAL_SETTLE)
+    )
+}
 
 // 2^20: the largest term magnitude per tolerance a certificate accepts
 const CERT_TERMS = 1048576
