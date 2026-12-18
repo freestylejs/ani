@@ -13,7 +13,6 @@ import {
     deferrableSettle,
     type Spring,
     type SpringOptions,
-    settleKeepsTolerance,
     solveSettle,
 } from '../physics/spring'
 import { appendOwn, defineAt, inheritsIndex } from '../utils/array'
@@ -100,11 +99,11 @@ export function channel(
 }
 
 /**
- * A channel whose tolerance object the engine made (a follower's own, held
- * by no user code), so a `physics.spring` leg may solve its settle time
- * lazily: only once a query reaches a certified lower bound of it, and only
- * until a `settleTime` of user code is handed the object. Every reading is
- * the one an eager `channel` gives.
+ * A channel whose tolerance object the engine made (a follower's own), so
+ * a `physics.spring` leg may solve its settle time lazily: only once a
+ * query reaches a certified lower bound of it, and only while that object
+ * still holds the snapshot's values as plain data. Every reading is the
+ * one an eager `channel` gives.
  */
 export function internalChannel(
     initial: number,
@@ -112,9 +111,11 @@ export function internalChannel(
     snapshot: LazyTolerance = lazyTolerance(tolerance)
 ): Channel {
     const c = new SpringChannel(initial, tolerance)
-    // through the field, not a method: a public channel's prototype keeps
+    // through the fields, not a method: a public channel's prototype keeps
     // the members it had
-    c['legs'].lazy = snapshot
+    const legs = c['legs']
+    legs.lazy = snapshot
+    legs.owner = tolerance
     return c
 }
 
@@ -137,8 +138,8 @@ export function quietChannel(c: Channel): boolean {
 /**
  * The tolerances an internal channel solves a deferred settle time with: a
  * copy taken at construction (one may serve every channel of a follower). A
- * leg defers only while no user code has received its channel's tolerance
- * object, which then still holds them as data properties.
+ * leg defers only while its channel's tolerance object still holds them,
+ * as plain data.
  */
 export interface LazyTolerance {
     readonly position: number
@@ -363,6 +364,8 @@ class LegRows {
     springs: (Spring | null)[] = NO_SPRINGS
     /** The tolerances of a lazy channel (`internalChannel`), else `null`. */
     lazy: LazyTolerance | null = null
+    /** The engine-made tolerance object `lazy` was taken from. */
+    owner: ChannelTolerance | null = null
     /** The legs as objects once they meet an index property, else `null`. */
     list: Leg[] | null = null
 
@@ -529,41 +532,44 @@ class LegRows {
     }
 }
 
-const WeakSetOf = WeakSet
-const weakHas = Function.prototype.call.bind(
-    WeakSet.prototype.has
-) as unknown as (set: WeakSet<object>, value: object) => boolean
-const weakAdd = Function.prototype.call.bind(
-    WeakSet.prototype.add
-) as unknown as (set: WeakSet<object>, value: object) => void
+const hasOwn = Object.hasOwn
+// `Object.prototype.__lookupGetter__`, bound at load: the getter of an
+// accessor, `undefined` for a data property, never running either
+const getterOf = Function.prototype.call.bind(
+    (
+        Object.prototype as unknown as {
+            __lookupGetter__(this: object, key: string): unknown
+        }
+    ).__lookupGetter__
+) as unknown as (o: object, key: string) => unknown
 
 /**
- * The tolerance objects of lazy channels that a spring's `settleTime` other
- * than this module's was handed (`null` until one is): user code may have
- * kept one and changed it, or made its fields accessors, so it no longer
- * stands for its snapshot. Never read by the certificate itself, which
- * reads only the snapshot: base read the object in `settleTime` alone.
+ * Whether `tolerance[key]` is an own data property holding `value`, read
+ * without running user code: `tolerance` is the engine's own object (an
+ * ordinary one, never a Proxy), which user code may still have reached
+ * (as a `settleTime` argument) and changed, or given accessors.
  */
-let exposedTolerances: WeakSet<object> | null = null
-
-/**
- * Notes that a lazy channel calls `spring.settleTime` with its tolerance
- * object, before the call: from then on, if user code receives it, no leg
- * of a channel holding that object defers. Runs no user code.
- */
-function noteSettleCall(tolerance: ChannelTolerance, spring: Spring): void {
-    if (!settleKeepsTolerance(spring))
-        weakAdd((exposedTolerances ??= new WeakSetOf()), tolerance)
+function holdsData(
+    tolerance: ChannelTolerance,
+    key: 'position' | 'speed',
+    value: number
+): boolean {
+    return (
+        hasOwn(tolerance, key) &&
+        getterOf(tolerance, key) === undefined &&
+        tolerance[key] === value
+    )
 }
 
 /**
  * A lazy channel (rows `legs`, tolerance object `tolerance`) may defer a
- * leg's settle time: no user code has received the tolerance object (an
- * engine-made one, so it still holds the snapshot's values as data) and
- * `deferrableSettle` certifies the spring and state. Returns the certified
- * bound, read from `CERT` before anything else runs, or -1 (a bound is
- * > 0). Reads nothing of the tolerance object. A module function: a
- * channel's prototype keeps its members.
+ * leg's settle time: `tolerance` is still the engine-made object the
+ * snapshot was taken from and holds its values as plain data (checked
+ * without running a getter: a user `settleTime` may have been handed it),
+ * and `deferrableSettle` certifies the spring and state. Returns the
+ * certified bound, read from `CERT` before anything else runs, or -1 (a
+ * bound is > 0). A module function: a channel's prototype keeps its
+ * members.
  */
 function deferredBound(
     legs: LegRows,
@@ -575,12 +581,18 @@ function deferredBound(
     const lazy = legs.lazy
     if (lazy === null || !Number.isFinite(x0) || !Number.isFinite(velocity))
         return -1
-    if (exposedTolerances !== null && weakHas(exposedTolerances, tolerance))
+    const position = lazy.position
+    const speed = lazy.speed
+    if (
+        tolerance !== legs.owner ||
+        !holdsData(tolerance, 'position', position) ||
+        !holdsData(tolerance, 'speed', speed)
+    )
         return -1
     CERT[0] = x0
     CERT[1] = velocity
-    CERT[2] = lazy.position
-    CERT[3] = lazy.speed
+    CERT[2] = position
+    CERT[3] = speed
     return deferrableSettle(spring) ? CERT[CERT_L]! : -1
 }
 
@@ -747,14 +759,12 @@ class SpringChannel implements Channel {
             if (bound >= 0) {
                 cSpan = bound
                 cTween = LAZY
-            } else {
-                if (legs.lazy !== null) noteSettleCall(this.tolerance, spring)
+            } else
                 cSpan = spring.settleTime(
                     cFrom - cTo,
                     cVelocity,
                     this.tolerance
                 )
-            }
         }
         let cEnd = at + cSpan
         const start = at + delay
@@ -808,6 +818,7 @@ class SpringChannel implements Channel {
         // a receiver without legs (`{}`) gets them, as base gave it an array
         if (legs !== undefined) {
             next.lazy = legs.lazy
+            next.owner = legs.owner
             if (legs.list !== null) next.list = []
         }
         this.legs = next
@@ -891,11 +902,7 @@ class SpringChannel implements Channel {
             if (bound >= 0) {
                 span = bound
                 tween = LAZY
-            } else {
-                if (legs !== undefined && legs.lazy !== null)
-                    noteSettleCall(this.tolerance, spring)
-                span = spring.settleTime(from - to, velocity, this.tolerance)
-            }
+            } else span = spring.settleTime(from - to, velocity, this.tolerance)
         }
         const end = start + span
         if (carry !== null) {

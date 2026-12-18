@@ -307,15 +307,6 @@ function settlesOwn(s: PhysicalSpring): boolean {
     )
 }
 
-/**
- * Whether `s.settleTime(x0, v0, tolerance)` hands `tolerance` to this
- * module's `settleTime` alone, which only reads its two fields: `false`
- * whenever user code would receive it (a user spring, a Proxy, an override).
- */
-export function settleKeepsTolerance(s: Spring): boolean {
-    return isBranded(s) && settlesOwn(s)
-}
-
 // 2^20: the largest term magnitude per tolerance a certificate accepts
 const CERT_TERMS = 1048576
 // 1 - 1e-6: absorbs the bound's own rounding
