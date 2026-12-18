@@ -49,6 +49,15 @@ function rng(seed: number): () => number {
     }
 }
 
+/**
+ * 10 to the power e. `**` and Math.pow round differently from one V8 release
+ * to the next (Node 22 and Node 24 disagree in the last digit), so the inputs
+ * come from Math.exp, which every release computes the same way.
+ */
+function pow10(e: number): number {
+    return Math.exp(e * Math.LN10)
+}
+
 /** A style object that logs every write, in order, as the browser receives it. */
 function element(log: string[], name: string) {
     const store: Record<string, unknown> = {}
@@ -218,14 +227,14 @@ const scenarios: Record<string, Scenario> = {
                 `spring ${text(options)} ω=${num(s.omega)} ζ=${num(s.zeta)}`
             )
             for (let i = 0; i < 160; i++) {
-                const x0 = (r() - 0.5) * 2 * 10 ** (r() * 4)
-                const v0 = i % 5 === 0 ? 0 : (r() - 0.5) * 2 * 10 ** (r() * 4)
+                const x0 = (r() - 0.5) * 2 * pow10(r() * 4)
+                const v0 = i % 5 === 0 ? 0 : (r() - 0.5) * 2 * pow10(r() * 4)
                 const tol =
                     i % 3 === 0
                         ? undefined
                         : {
-                              position: 10 ** (-3 + r() * 3),
-                              speed: 10 ** (-2 + r() * 3),
+                              position: pow10(-3 + r() * 3),
+                              speed: pow10(-2 + r() * 3),
                           }
                 const t = r() * 2
                 log.push(

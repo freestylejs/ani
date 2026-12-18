@@ -3,7 +3,7 @@
     "scenarios": {
         "physics.spring grid": {
             "lines": 833,
-            "sha256": "d79923122e86301a38291eed3a184e4b522a54e1bd7986a348b62d6fb57f6720"
+            "sha256": "7098e0d8257f77fb433848460719167a8d4e462c7012b6a16f9fa9464d1ce8ce"
         },
         "channel commands": {
             "lines": 2880,
