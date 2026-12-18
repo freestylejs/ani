@@ -113,7 +113,7 @@ export class TransformText {
     }
 }
 
-function sameNumber(a: number, b: number): boolean {
+function sameNumber(a: unknown, b: unknown): boolean {
     return a === b || (a !== a && b !== b)
 }
 
@@ -132,13 +132,6 @@ class Written {
 const NO_ENTRIES: unknown[] = []
 /** Shared until a writer first takes the value path: never stored to. */
 const NO_LANES: number[] = []
-
-/**
- * The rounded transform parts of the `writeValues` call in progress: filled
- * and read with no user code in between, so a re-entrant write (a style
- * setter that writes another element) cannot see it half done.
- */
-const rounding: number[] = []
 
 /** The index of `key` in `entries`, or -1. */
 function entryOf(entries: unknown[], key: string): number {
@@ -166,7 +159,10 @@ function entryOf(entries: unknown[], key: string): number {
  * re-enter the writer and replace it, so it is read from the writer after
  * each write. A lane past `width` (a plan of the same signature with more
  * lanes, as `['a\0b']` then `['a', 'b']`) is neither read nor stored, as
- * past the end of the fixed-length typed arrays the record replaces.
+ * past the end of the fixed-length typed arrays the record replaces. The
+ * value path keeps their order of reads, conversions and stores: a lane may
+ * hold what a user timing's `step` returned, whose conversion runs user
+ * code (`quantize`, and the store's `+`, as the `Float64Array` store did).
  */
 class Writer implements StyleWriter {
     readonly target: { style: CSSStyleDeclaration } | HTMLElement
@@ -323,34 +319,39 @@ class Writer implements StyleWriter {
                     }
                     continue
                 }
-                // each part rounded once: the value compared is the one
-                // written (quantize is pure, and no user code runs until
-                // the text is built)
-                const lanes = this.lanes
-                const width = this.width
+                // as the typed arrays did: compared up to the first change,
+                // each part rounded again when stored. A lane value that is
+                // not a number (a user timing's step) runs its `valueOf` in
+                // `quantize` and in the store's conversion, which may
+                // re-enter this writer: the record is read after each.
                 let changed = false
                 for (let p = 0; p < parts.length; p++) {
                     const part = parts[p]!
                     const lane = part.lane
-                    const value = quantize(values[lane]!, part.steps)
                     if (
-                        lane >= width ||
-                        lanes[width + lane] === 0 ||
-                        !sameNumber(value, lanes[lane]!)
-                    )
+                        this.seenAt(lane) === 0 ||
+                        !sameNumber(
+                            quantize(values[lane]!, part.steps),
+                            this.lastAt(lane)
+                        )
+                    ) {
                         changed = true
-                    rounding[p] = value
+                        break
+                    }
                 }
                 if (!changed) continue
                 for (let p = 0; p < parts.length; p++) {
-                    const lane = parts[p]!.lane
-                    if (lane < width) {
-                        lanes[lane] = rounding[p]!
-                        lanes[width + lane] = 1
-                    }
+                    const part = parts[p]!
+                    const lane = part.lane
+                    // the record the assignment targets is read first
+                    const lanes = this.lanes
+                    const width = this.width
+                    const number = +quantize(values[lane]!, part.steps)
+                    if (lane < width) lanes[lane] = number
+                    this.see(lane)
                 }
                 if (__ANI_DEV__) noteWriter(target, this, key)
-                css.transform = joinParts(parts, lanes, width)
+                css.transform = joinParts(parts, this.lanes, this.width)
                 if (__ANI_DEV__) noteOwnedWrite(target, key)
                 this.shared = null
                 continue
@@ -358,14 +359,8 @@ class Writer implements StyleWriter {
 
             const lane = declaration.lane
             const value = quantize(values[lane]!, declaration.steps)
-            const width = this.width
-            if (
-                lane < width &&
-                this.lanes[width + lane] !== 0 &&
-                sameNumber(value, this.lanes[lane]!)
-            ) {
+            if (this.seenAt(lane) !== 0 && sameNumber(value, this.lastAt(lane)))
                 continue
-            }
             if (__ANI_DEV__) noteWriter(target, this, key)
             if (declaration.kind === VALUE_OPACITY) {
                 assignable[key] = value
@@ -377,13 +372,39 @@ class Writer implements StyleWriter {
                 css.setProperty(key, String(value))
             }
             if (__ANI_DEV__) noteOwnedWrite(target, key)
-            // read again: a style setter may have replaced the record
-            const after = this.width
-            if (lane < after) {
-                this.lanes[lane] = value
-                this.lanes[after + lane] = 1
-            }
+            this.store(lane, value)
         }
+    }
+
+    /** The rounded value of `lane`: `undefined` past the record's width. */
+    private lastAt(lane: number): number | undefined {
+        return lane < this.width ? this.lanes[lane] : undefined
+    }
+
+    /** Whether `lane` is known (0 or 1): `undefined` past the width. */
+    private seenAt(lane: number): number | undefined {
+        const width = this.width
+        return lane < width ? this.lanes[width + lane] : undefined
+    }
+
+    /**
+     * Stores `value` as `lane`'s rounded value and marks it known, as the
+     * typed arrays did: the record is read before `value` is converted to a
+     * number (user code for an object), and a lane past the width converts
+     * and stores nothing.
+     */
+    private store(lane: number, value: number): void {
+        const lanes = this.lanes
+        const width = this.width
+        const number = +value
+        if (lane < width) lanes[lane] = number
+        this.see(lane)
+    }
+
+    /** Marks `lane` known in the record as it is now (none past its width). */
+    private see(lane: number): void {
+        const width = this.width
+        if (lane < width) this.lanes[width + lane] = 1
     }
 }
 
