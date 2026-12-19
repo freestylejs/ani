@@ -95,9 +95,67 @@ export function appendOwn<T>(list: T[], value: T): void {
  * so the caller takes the form that meets it where base's did.
  */
 export function inheritsIndex(index: number | string): boolean {
+    if (windowDepth > 0 && typeof index === 'number' && index >= -1) {
+        if (index <= MEMO_LAST) {
+            const k = index + 1
+            if (memoAt[k] === windowEpoch) return memoValue[k]!
+            const found = lookIndex(index === -1 ? MINUS_ONE : index)
+            memoAt[k] = windowEpoch
+            memoValue[k] = found
+            return found
+        }
+    }
+    return lookIndex(index === -1 ? MINUS_ONE : index)
+}
+
+/** `-1` as the property key it converts to, made once. */
+const MINUS_ONE = '-1'
+
+function lookIndex(index: number | string): boolean {
     return (
         prototypeOf(ARRAY_PROTOTYPE) !== OBJECT_PROTOTYPE ||
         hasOwn(ARRAY_PROTOTYPE, index) ||
         hasOwn(OBJECT_PROTOTYPE, index)
     )
+}
+
+/*
+ * A guard window: a stretch of engine code that the caller has shown runs no
+ * user code (every object it reads is the engine's own or was checked to
+ * hold plain data, every method it calls is this package's). Nothing can
+ * change `Array.prototype`, `Object.prototype` or a checked object inside
+ * it, so a guard asked twice in one window answers the same: the first
+ * answer is kept for the rest of the window (`windowEpoch` tells windows
+ * apart). Opened and closed in `try`/`finally` by its caller.
+ */
+let windowDepth = 0
+let windowEpoch = 0
+/** Indices -1 .. MEMO_LAST are kept, at `index + 1`. */
+const MEMO_LAST = 6
+const memoAt: number[] = /*@__PURE__*/ filledArray(MEMO_LAST + 2, -1)
+const memoValue: boolean[] = [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+]
+
+/** Opens a guard window (see above). */
+export function openGuardWindow(): void {
+    windowDepth++
+    windowEpoch++
+}
+
+/** Closes the window `openGuardWindow` opened. */
+export function closeGuardWindow(): void {
+    windowDepth--
+}
+
+/** The current window's epoch, or -1 outside a window. */
+export function guardEpoch(): number {
+    return windowDepth > 0 ? windowEpoch : -1
 }

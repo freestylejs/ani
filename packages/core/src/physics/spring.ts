@@ -4,7 +4,7 @@
  */
 import { createAniError } from '../error'
 import { numericError } from '../error/numeric'
-import { getterOf } from '../utils/array'
+import { getterOf, guardEpoch } from '../utils/array'
 import {
     CriticalRegime,
     type DampingRegime,
@@ -381,7 +381,19 @@ export function deferrableSettle(s: Spring): boolean {
     // an accessor that drives another channel (a certificate of its own):
     // the bound is put back once it has returned
     const L = CERT[CERT_L]!
-    if (!untouched(s as PhysicalSpring, core)) return false
+    const epoch = guardEpoch()
+    let clean: boolean
+    if (epoch !== -1 && epoch === untouchedEpoch && s === untouchedSpring) {
+        clean = untouchedKept
+    } else {
+        clean = untouched(s as PhysicalSpring, core)
+        if (epoch !== -1) {
+            untouchedEpoch = epoch
+            untouchedSpring = s
+            untouchedKept = clean
+        }
+    }
+    if (!clean) return false
     CERT[CERT_L] = L
     return true
 }
@@ -393,8 +405,57 @@ export function deferrableSettle(s: Spring): boolean {
  * call with the same arguments.
  */
 export function pureAt(s: Spring): boolean {
+    const epoch = guardEpoch()
+    if (epoch !== -1 && epoch === pureEpoch && s === pureSpring) return pureKept
     const core = coreOf(s)
-    return core !== undefined && evaluatesPurely(s as PhysicalSpring, core)
+    const pure =
+        core !== undefined && evaluatesPurely(s as PhysicalSpring, core)
+    if (epoch !== -1) {
+        pureEpoch = epoch
+        pureSpring = s
+        pureKept = pure
+    }
+    return pure
+}
+
+// `pureAt`'s answer kept for one guard window
+let pureEpoch = -1
+let pureSpring: unknown = null
+let pureKept = false
+// `untouched`'s answer kept for one guard window
+let untouchedEpoch = -1
+let untouchedSpring: unknown = null
+let untouchedKept = false
+
+const ORIGINAL_VELOCITY = /*@__PURE__*/ ownMethodVelocity()
+
+function ownMethodVelocity(): unknown {
+    return PhysicalSpring.prototype.velocity
+}
+
+/**
+ * Whether a channel command with `s` runs no user code in what it reads of
+ * the spring: a branded spring of the exact prototype, without own `at`,
+ * `velocity` or `settleTime`, whose prototype holds this module's three as
+ * data properties, on its construction regime (each looked at without
+ * running a getter). `springOf` reads the three methods, a leg evaluates
+ * `at` and `velocity` and solves with `settleTime`: all of it this
+ * module's code on private state.
+ */
+export function pristineSpring(s: Spring): boolean {
+    const core = coreOf(s)
+    if (core === undefined) return false
+    const p = PhysicalSpring.prototype
+    return (
+        prototypeOf(s) === p &&
+        !hasOwn(s, 'at') &&
+        !hasOwn(s, 'velocity') &&
+        !hasOwn(s, 'settleTime') &&
+        holds(p, 'at', ORIGINAL_AT) &&
+        holds(p, 'velocity', ORIGINAL_VELOCITY) &&
+        holds(p, 'settleTime', ORIGINAL_SETTLE) &&
+        holds(s, 'regime', core.regime)
+    )
 }
 
 /**

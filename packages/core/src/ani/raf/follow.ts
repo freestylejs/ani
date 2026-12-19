@@ -15,6 +15,7 @@ import {
     type ChannelMotion,
     internalChannel,
     lazyTolerance,
+    plainTolerance,
     quietChannel,
 } from '~/engine/channel'
 import {
@@ -24,7 +25,12 @@ import {
     isTimedClock,
     type TimedClock,
 } from '~/loop'
-import { pureAt, type Spring, type SpringOptions } from '~/physics/spring'
+import {
+    pristineSpring,
+    pureAt,
+    type Spring,
+    type SpringOptions,
+} from '~/physics/spring'
 import {
     createStyleSheet,
     createValueStylePlan,
@@ -34,7 +40,7 @@ import {
     writeOneDeclaration,
 } from '~/style/create_sheet'
 import { createStyleWriter, type StyleWriter } from '~/style/writer'
-import { filledArray } from '~/utils/array'
+import { closeGuardWindow, filledArray, openGuardWindow } from '~/utils/array'
 import {
     addNotifier,
     clearNotifier,
@@ -519,16 +525,30 @@ class FollowerImpl<G extends Record<string, number>>
         // the loop ends, so the lanes it completes are every channel's value
         // at `time`; a user spring may update this follower from `at`, so
         // each lane it writes takes back the mark such an update left
-        const pure =
-            pureAt((this._motion as { spring: Spring }).spring) &&
-            quietChannels(channels)
+        // A pure update runs no user code from this check to the loop's
+        // end, so it runs in a guard window: the index and purity guards
+        // its channels ask are answered once (utils/array). Otherwise the
+        // window closes before the loop, whose springs may run user code.
+        openGuardWindow()
+        let pure = false
+        try {
+            pure =
+                pureAt((this._motion as { spring: Spring }).spring) &&
+                quietChannels(channels)
+        } finally {
+            if (!pure) closeGuardWindow()
+        }
         let settled = true
-        for (let i = 0; i < count; i++) {
-            const c = channels[i]!
-            // as the typed lane did: a user spring's `at` may give a string
-            block[VALUES * count + i] = +c.valueAt(time)
-            if (!pure) block[scalars + FRESH] = -1
-            if (!c.settledAt(time)) settled = false
+        try {
+            for (let i = 0; i < count; i++) {
+                const c = channels[i]!
+                // as the typed lane did: a user spring's `at` may give a string
+                block[VALUES * count + i] = +c.valueAt(time)
+                if (!pure) block[scalars + FRESH] = -1
+                if (!c.settledAt(time)) settled = false
+            }
+        } finally {
+            if (pure) closeGuardWindow()
         }
         if (pure) block[scalars + FRESH] = block[scalars + EPOCH]!
         this._valueRecord = null
@@ -586,6 +606,47 @@ class FollowerImpl<G extends Record<string, number>>
         block[scalars + EPOCH] = epoch
         const time = block[scalars + TIME]!
         const from = this._from
+        // With a pristine spring, a tolerance of plain data and a motion
+        // without a delay to read, a launch runs no user code (C-4.6's
+        // validation reads only these), so the loop runs in a guard window.
+        const tolerance = (channels[0] as unknown as { tolerance?: unknown })
+            ?.tolerance as Parameters<typeof plainTolerance>[0] | undefined
+        const sealed =
+            count > 0 &&
+            pristineSpring(spring) &&
+            tolerance !== undefined &&
+            plainTolerance(tolerance) &&
+            !('delay' in this._motion)
+        if (sealed) openGuardWindow()
+        try {
+            this._launchKeys(
+                block,
+                channels,
+                count,
+                scalars,
+                fresh,
+                spring,
+                epoch,
+                time,
+                from
+            )
+        } finally {
+            if (sealed) closeGuardWindow()
+        }
+        for (let i = 0; i < count; i++) block[GIVEN * count + i] = 0
+    }
+
+    private _launchKeys(
+        block: number[],
+        channels: readonly Channel[],
+        count: number,
+        scalars: number,
+        fresh: boolean,
+        spring: Spring,
+        epoch: number,
+        time: number,
+        from: { value: number; velocity: number }
+    ): void {
         for (let i = 0; i < count; i++) {
             const c = channels[i]!
             const given = block[GIVEN * count + i] !== 0
@@ -606,7 +667,6 @@ class FollowerImpl<G extends Record<string, number>>
             // code ran no longer holds this lane
             block[scalars + FRESH] = -1
         }
-        for (let i = 0; i < count; i++) block[GIVEN * count + i] = 0
     }
 
     private _subscribe(): void {

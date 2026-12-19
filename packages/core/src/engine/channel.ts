@@ -16,7 +16,13 @@ import {
     type SpringOptions,
     solveSettle,
 } from '../physics/spring'
-import { appendOwn, defineAt, getterOf, inheritsIndex } from '../utils/array'
+import {
+    appendOwn,
+    defineAt,
+    getterOf,
+    guardEpoch,
+    inheritsIndex,
+} from '../utils/array'
 
 declare const __ANI_DEV__: boolean
 
@@ -585,6 +591,43 @@ function holdsData(
     )
 }
 
+// `holdsData`'s answer kept for one guard window, with what it was asked
+let dataEpoch = -1
+let dataTolerance: unknown = null
+let dataPosition = 0
+let dataSpeed = 0
+let dataKept = false
+
+function keepData(
+    epoch: number,
+    tolerance: ChannelTolerance,
+    position: number,
+    speed: number
+): boolean {
+    const held = holdsData(tolerance, position, speed)
+    if (epoch !== -1) {
+        dataEpoch = epoch
+        dataTolerance = tolerance
+        dataPosition = position
+        dataSpeed = speed
+        dataKept = held
+    }
+    return held
+}
+
+/**
+ * Whether reading `tolerance.position` and `tolerance.speed` runs no user
+ * code: both own data properties (looked at without running a getter).
+ */
+export function plainTolerance(tolerance: ChannelTolerance): boolean {
+    return (
+        hasOwn(tolerance, 'position') &&
+        getterOf(tolerance, 'position') === undefined &&
+        hasOwn(tolerance, 'speed') &&
+        getterOf(tolerance, 'speed') === undefined
+    )
+}
+
 /**
  * A lazy channel (rows `legs`, tolerance object `tolerance`) may defer a
  * leg's settle time: `tolerance` is still the engine-made object the
@@ -607,7 +650,17 @@ function deferredBound(
         return -1
     const position = lazy.position
     const speed = lazy.speed
-    if (tolerance !== legs.owner || !holdsData(tolerance, position, speed))
+    if (tolerance !== legs.owner) return -1
+    const epoch = guardEpoch()
+    if (
+        !(epoch !== -1 &&
+        epoch === dataEpoch &&
+        tolerance === dataTolerance &&
+        position === dataPosition &&
+        speed === dataSpeed
+            ? dataKept
+            : keepData(epoch, tolerance, position, speed))
+    )
         return -1
     CERT[0] = x0
     CERT[1] = velocity
