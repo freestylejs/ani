@@ -11,6 +11,7 @@ import {
     CERT,
     CERT_L,
     deferrableSettle,
+    extendSettleBound,
     type Spring,
     type SpringOptions,
     solveSettle,
@@ -458,6 +459,34 @@ class LegRows {
         ))
     }
 
+    /**
+     * The end of lazy leg `i` as a query at `time` (at or past its bound)
+     * sees it: a later certified bound when the readings at a time past
+     * `time` prove the leg still moving there (`extendSettleBound`), else
+     * its solved settle time. A bound is below the settle time, so every
+     * comparison with it answers as the settle time would; only a query
+     * at or past a bound looks again.
+     */
+    reach(i: number, time: number): number {
+        const rows = this.rows
+        const r = i * ROW
+        const start = rows[r + START]!
+        const lazy = this.lazy!
+        const c = extendSettleBound(
+            this.springs[i]!,
+            time - start,
+            rows[r + FROM]! - rows[r + TO]!,
+            rows[r + VELOCITY]!,
+            lazy.position,
+            lazy.speed
+        )
+        if (c > 0) {
+            const end = start + c
+            if (time < end) return (rows[r + END] = end)
+        }
+        return this.solve(i)
+    }
+
     /** `time >= ` the last leg's end (`-Infinity` with none), lazily. */
     settledAt(time: number): boolean {
         const n = this.length
@@ -466,7 +495,7 @@ class LegRows {
         // before its bound, a lazy leg is not settled: no solve
         return (
             time >= this.rows[r + END]! &&
-            (this.rows[r + TWEEN]! >= 0 || time >= this.solve(n - 1))
+            (this.rows[r + TWEEN]! >= 0 || time >= this.reach(n - 1, time))
         )
     }
 
@@ -499,7 +528,7 @@ class LegRows {
         const r = i * ROW
         let end = rows[r + END]!
         // a lazy end compares as its bound until `time` reaches it
-        if (time >= end && rows[r + TWEEN]! < 0) end = this.solve(i)
+        if (time >= end && rows[r + TWEEN]! < 0) end = this.reach(i, time)
         return legValueAt(
             rows[r + START]!,
             rows[r + FROM]!,
@@ -518,7 +547,7 @@ class LegRows {
         const r = i * ROW
         let end = rows[r + END]!
         // a lazy end compares as its bound until `time` reaches it
-        if (time >= end && rows[r + TWEEN]! < 0) end = this.solve(i)
+        if (time >= end && rows[r + TWEEN]! < 0) end = this.reach(i, time)
         return legVelocityAt(
             rows[r + START]!,
             rows[r + FROM]!,

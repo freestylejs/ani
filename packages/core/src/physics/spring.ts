@@ -397,6 +397,58 @@ export function pureAt(s: Spring): boolean {
     return core !== undefined && evaluatesPurely(s as PhysicalSpring, core)
 }
 
+/**
+ * Times past the elapsed `dt` a bound is extended to, tried in order: a
+ * reading there that is clearly outside a tolerance proves the settle time
+ * later still.
+ */
+const EXTEND_FIRST = 2
+const EXTEND_SECOND = 1.25
+
+/**
+ * A certified bound on the settle time of a spring `deferrableSettle`
+ * certified, past the elapsed time `dt`: `c > dt` such that the readings at
+ * `c` (`at` and `velocity`, evaluated exactly as the solver evaluates them,
+ * on the spring's construction regime) are outside twice a tolerance, or -1.
+ *
+ * Why `c` is below the settle time `S`: `S` is the settled end of the last
+ * exit on these readings, and after it every reading is inside both
+ * tolerances but within a few ulps of a level crossing, where a reading is
+ * near the tolerance, not twice it (C-3.2). The certified springs and states
+ * (`certify`) keep their phase steps far from the noise regime and their
+ * coefficients unscaled, so the readings here are the solver's. Runs no
+ * user code: the regime is the private one built at construction.
+ */
+export function extendSettleBound(
+    s: Spring,
+    dt: number,
+    x0: number,
+    v0: number,
+    P: number,
+    V: number
+): number {
+    const regime = CORES.get(s)!.regime
+    let c = EXTEND_FIRST * dt
+    if (clearlyMoving(regime, c, x0, v0, P, V)) return c
+    c = EXTEND_SECOND * dt
+    if (clearlyMoving(regime, c, x0, v0, P, V)) return c
+    return -1
+}
+
+/** Whether a reading at `t > 0` is outside twice a tolerance (NaN is not). */
+function clearlyMoving(
+    regime: DampingRegime,
+    t: number,
+    x0: number,
+    v0: number,
+    P: number,
+    V: number
+): boolean {
+    if (!(t > 0)) return false
+    if (Math.abs(regime.position(t, x0, v0)) >= 2 * P) return true
+    return Math.abs(regime.velocity(t, x0, v0)) >= 2 * V
+}
+
 /** The deferred settle time of a spring `deferrableSettle` certified. */
 export function solveSettle(
     s: Spring,
