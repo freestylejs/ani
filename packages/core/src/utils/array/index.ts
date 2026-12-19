@@ -170,7 +170,9 @@ let windowDepth = 0
 let windowEpoch = 0
 /** Indices -1 .. MEMO_LAST are kept, at `index + 1`. */
 const MEMO_LAST = 6
-const memoAt: number[] = /*@__PURE__*/ filledArray(MEMO_LAST + 2, -1)
+/** Slots for indices -1 .. MEMO_LAST (a literal: a bundler drops an unused call only on plain arguments, C-1.4). */
+const MEMO_SLOTS = 8
+const memoAt: number[] = /*@__PURE__*/ filledArray(MEMO_SLOTS, -1)
 const memoValue: boolean[] = [
     false,
     false,
