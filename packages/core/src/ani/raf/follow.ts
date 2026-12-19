@@ -40,7 +40,12 @@ import {
     writeOneDeclaration,
 } from '~/style/create_sheet'
 import { createStyleWriter, type StyleWriter } from '~/style/writer'
-import { closeGuardWindow, filledArray, openGuardWindow } from '~/utils/array'
+import {
+    closeGuardWindow,
+    filledArray,
+    openGuardWindow,
+    storesDefine,
+} from '~/utils/array'
 import {
     addNotifier,
     clearNotifier,
@@ -275,7 +280,7 @@ class FollowerImpl<G extends Record<string, number>>
             internalChannel(parsed.value[key]!, tolerance, snapshot)
         )
         // defined, not assigned (see `filledArray`): TIME and EPOCH 0
-        const block = filledArray(LANES * count + 3, 0)
+        const block = blockOf(LANES * count + 3)
         for (let i = 0; i < count; i++) {
             const value = parsed.value[keys[i]!]!
             block[VALUES * count + i] = value
@@ -808,4 +813,13 @@ function sameLanes(
     for (let i = 0; i < count; i++)
         if (block[a + i] !== block[b + i]) return false
     return true
+}
+
+/** The lane block: `length` zeros, stored (fast) where a store defines. */
+function blockOf(length: number): number[] {
+    if (!storesDefine(length)) return filledArray(length, 0)
+    const block: number[] = new Array(length)
+    for (let i = 0; i < length; i++) block[i] = -0
+    for (let i = 0; i < length; i++) block[i] = 0
+    return block
 }

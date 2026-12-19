@@ -4,7 +4,7 @@
  */
 import { createAniError } from '../error'
 import { numericError } from '../error/numeric'
-import { getterOf, guardEpoch } from '../utils/array'
+import { defineAt, getterOf, guardEpoch } from '../utils/array'
 import {
     CriticalRegime,
     type DampingRegime,
@@ -489,11 +489,71 @@ export function extendSettleBound(
     V: number
 ): number {
     const regime = CORES.get(s)!.regime
+    // a pure function of the regime and the six numbers: legs launched
+    // together on one spring toward one offset ask it in the same frame
+    const memo = (EXTENDED ??= new Float64Array(EXTENDED_SLOTS * EXTENDED_ROW))
+    const owners = (EXTENDED_OWNERS ??= emptyOwners(EXTENDED_SLOTS))
+    const slot = extendedSlot(dt, x0, v0, P, V)
+    const at = slot * EXTENDED_ROW
+    if (
+        owners[slot] === regime &&
+        sameBits(memo[at]!, dt) &&
+        sameBits(memo[at + 1]!, x0) &&
+        sameBits(memo[at + 2]!, v0) &&
+        memo[at + 3] === P &&
+        memo[at + 4] === V
+    )
+        return memo[at + 5]!
     let c = EXTEND_FIRST * dt
-    if (clearlyMoving(regime, c, x0, v0, P, V)) return c
-    c = EXTEND_SECOND * dt
-    if (clearlyMoving(regime, c, x0, v0, P, V)) return c
-    return -1
+    if (!clearlyMoving(regime, c, x0, v0, P, V)) {
+        c = EXTEND_SECOND * dt
+        if (!clearlyMoving(regime, c, x0, v0, P, V)) c = -1
+    }
+    owners[slot] = regime
+    memo[at] = dt
+    memo[at + 1] = x0
+    memo[at + 2] = v0
+    memo[at + 3] = P
+    memo[at + 4] = V
+    memo[at + 5] = c
+    return c
+}
+
+/*
+ * `extendSettleBound`'s answers by regime and its six numbers: a
+ * direct-mapped table made on first use, matched bit for bit.
+ */
+const EXTENDED_SLOTS = 256
+const EXTENDED_ROW = 6
+let EXTENDED: Float64Array | null = null
+let EXTENDED_OWNERS: (DampingRegime | null)[] | null = null
+const EXT_KEY = /*@__PURE__*/ new Float64Array(5)
+const EXT_WORDS = /*@__PURE__*/ new Int32Array(EXT_KEY.buffer)
+
+function emptyOwners(slots: number): (DampingRegime | null)[] {
+    const owners = new Array<DampingRegime | null>(slots)
+    for (let i = 0; i < slots; i++) defineAt(owners, i, null)
+    return owners
+}
+
+function extendedSlot(
+    dt: number,
+    x0: number,
+    v0: number,
+    P: number,
+    V: number
+): number {
+    EXT_KEY[0] = dt
+    EXT_KEY[1] = x0
+    EXT_KEY[2] = v0
+    EXT_KEY[3] = P
+    EXT_KEY[4] = V
+    let h = 0x811c9dc5
+    for (let i = 0; i < 10; i++) {
+        h = Math.imul(h ^ EXT_WORDS[i]!, 0x01000193)
+        h ^= h >>> 15
+    }
+    return (h >>> 0) & (EXTENDED_SLOTS - 1)
 }
 
 /** Whether a reading at `t > 0` is outside twice a tolerance (NaN is not). */
@@ -632,3 +692,11 @@ export function perceptual(t: number, duration: number): number {
  * consumer's bundler drops it when unused (C-1.4).
  */
 const PERCEPTUAL_END = 0.986399068534425
+
+/**
+ * `Object.is` for two finite numbers or two of anything else, inlined: a
+ * call of the builtin boxes its double arguments.
+ */
+function sameBits(a: number, b: number): boolean {
+    return a === b && (a !== 0 || 1 / a === 1 / b)
+}

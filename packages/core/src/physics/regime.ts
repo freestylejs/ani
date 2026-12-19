@@ -21,6 +21,7 @@
  * boxes at most its one result. Neither is re-entrant: no callback runs inside
  * one.
  */
+import { defineAt } from '../utils/array'
 
 /** Settle times beyond this many seconds are `Infinity` (C-3.2). */
 export const MAX_SETTLE = 1e4
@@ -56,6 +57,48 @@ export const QUERY_POSITION = 2
 export const QUERY_SPEED = 3
 
 /** Below this `|βt|` the underdamped `sin(βt)/β` is its two-term series (exact to 1e-13). */
+/*
+ * Settle times already solved, by regime and query: a direct-mapped table of
+ * SETTLED_SLOTS rows (x0, v0, position, speed, result), made on first use.
+ * Elements launched together on one spring, toward one offset (a list, a
+ * group, a follower's keys that share a change), ask the same query in the
+ * same frame; the first one solves it. Exact: the result is a pure function
+ * of the row, and a row matches only bit for bit (the sign of zero
+ * included; tolerances are positive).
+ */
+const SETTLED_SLOTS = 512
+const SETTLED_ROW = 5
+let SETTLED: Float64Array | null = null
+let SETTLED_OWNERS: (DampingRegime | null)[] | null = null
+const KEY = /*@__PURE__*/ new Float64Array(4)
+const KEY_WORDS = /*@__PURE__*/ new Int32Array(KEY.buffer)
+
+/** The owners column, each slot defined (`defineAt`: no index setter runs). */
+function emptyOwners(): (DampingRegime | null)[] {
+    const owners = new Array<DampingRegime | null>(SETTLED_SLOTS)
+    for (let i = 0; i < SETTLED_SLOTS; i++) defineAt(owners, i, null)
+    return owners
+}
+
+/** The table row of a query: a hash of its 256 bits. */
+function settledSlot(
+    x0: number,
+    v0: number,
+    position: number,
+    speed: number
+): number {
+    KEY[0] = x0
+    KEY[1] = v0
+    KEY[2] = position
+    KEY[3] = speed
+    let h = 0x811c9dc5
+    for (let i = 0; i < 8; i++) {
+        h = Math.imul(h ^ KEY_WORDS[i]!, 0x01000193)
+        h ^= h >>> 15
+    }
+    return (h >>> 0) & (SETTLED_SLOTS - 1)
+}
+
 const SERIES = 1e-3
 
 /** Newton steps on the crossing; it closes in a few (the ulp walk and bisection finish it). */
@@ -262,6 +305,36 @@ export abstract class DampingRegime {
      * work, whatever the input.
      */
     public settleTime(): number {
+        // a pure function of this regime (immutable once built) and the
+        // query: a query asked before returns the time it found then
+        const x0 = QUERY[QUERY_X0]!
+        const v0 = QUERY[QUERY_V0]!
+        const position = QUERY[QUERY_POSITION]!
+        const speed = QUERY[QUERY_SPEED]!
+        const memo = (SETTLED ??= new Float64Array(SETTLED_SLOTS * SETTLED_ROW))
+        const owners = (SETTLED_OWNERS ??= emptyOwners())
+        const slot = settledSlot(x0, v0, position, speed)
+        const at = slot * SETTLED_ROW
+        if (
+            owners[slot] === this &&
+            sameBits(memo[at]!, x0) &&
+            sameBits(memo[at + 1]!, v0) &&
+            memo[at + 2] === position &&
+            memo[at + 3] === speed
+        )
+            return memo[at + 4]!
+        const settled = this.solveSettleTime()
+        owners[slot] = this
+        memo[at] = x0
+        memo[at + 1] = v0
+        memo[at + 2] = position
+        memo[at + 3] = speed
+        memo[at + 4] = settled
+        return settled
+    }
+
+    /** `settleTime` as solved, without the memo. */
+    private solveSettleTime(): number {
         S[QX] = QUERY[QUERY_X0]!
         S[QV] = QUERY[QUERY_V0]!
         if (S[QX] === 0 && S[QV] === 0) return 0
@@ -921,4 +994,12 @@ export class OverdampedRegime extends NonOscillatingRegime {
         const peak = S[DA]! / (this.slowRate * slow)
         S[Z2] = peak > 0 ? Math.log1p(peak) / twoGamma : Number.NaN
     }
+}
+
+/**
+ * `Object.is` for two finite numbers or two of anything else, inlined: a
+ * call of the builtin boxes its double arguments.
+ */
+function sameBits(a: number, b: number): boolean {
+    return a === b && (a !== 0 || 1 / a === 1 / b)
 }
