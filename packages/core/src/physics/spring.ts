@@ -4,7 +4,7 @@
  */
 import { createAniError } from '../error'
 import { numericError } from '../error/numeric'
-import { defineAt, getterOf, guardEpoch } from '../utils/array'
+import { getterOf, guardEpoch } from '../utils/array'
 import {
     CriticalRegime,
     type DampingRegime,
@@ -493,49 +493,41 @@ export function extendSettleBound(
     // a pure function of the regime and the six numbers: legs launched
     // together on one spring toward one offset ask it in the same frame
     const memo = (EXTENDED ??= new Float64Array(EXTENDED_SLOTS * EXTENDED_ROW))
-    const owners = (EXTENDED_OWNERS ??= emptyOwners(EXTENDED_SLOTS))
-    const slot = extendedSlot(dt, x0, v0, P, V)
-    const at = slot * EXTENDED_ROW
+    const at = extendedSlot(dt, x0, v0, P, V) * EXTENDED_ROW
     if (
-        owners[slot] === regime &&
-        sameBits(memo[at]!, dt) &&
-        sameBits(memo[at + 1]!, x0) &&
-        sameBits(memo[at + 2]!, v0) &&
-        memo[at + 3] === P &&
-        memo[at + 4] === V
+        memo[at] === regime.id &&
+        sameBits(memo[at + 1]!, dt) &&
+        sameBits(memo[at + 2]!, x0) &&
+        sameBits(memo[at + 3]!, v0) &&
+        memo[at + 4] === P &&
+        memo[at + 5] === V
     )
-        return memo[at + 5]!
+        return memo[at + 6]!
     let c = EXTEND_FIRST * dt
     if (!clearlyMoving(regime, c, x0, v0, P, V)) {
         c = EXTEND_SECOND * dt
         if (!clearlyMoving(regime, c, x0, v0, P, V)) c = -1
     }
-    owners[slot] = regime
-    memo[at] = dt
-    memo[at + 1] = x0
-    memo[at + 2] = v0
-    memo[at + 3] = P
-    memo[at + 4] = V
-    memo[at + 5] = c
+    memo[at] = regime.id
+    memo[at + 1] = dt
+    memo[at + 2] = x0
+    memo[at + 3] = v0
+    memo[at + 4] = P
+    memo[at + 5] = V
+    memo[at + 6] = c
     return c
 }
 
 /*
  * `extendSettleBound`'s answers by regime and its six numbers: a
- * direct-mapped table made on first use, matched bit for bit.
+ * direct-mapped table (rows: regime id, the five numbers, the answer) made
+ * on first use, matched bit for bit.
  */
 const EXTENDED_SLOTS = 256
-const EXTENDED_ROW = 6
+const EXTENDED_ROW = 7
 let EXTENDED: Float64Array | null = null
-let EXTENDED_OWNERS: (DampingRegime | null)[] | null = null
 const EXT_KEY = /*@__PURE__*/ new Float64Array(5)
 const EXT_WORDS = /*@__PURE__*/ wordsOf(EXT_KEY)
-
-function emptyOwners(slots: number): (DampingRegime | null)[] {
-    const owners = new Array<DampingRegime | null>(slots)
-    for (let i = 0; i < slots; i++) defineAt(owners, i, null)
-    return owners
-}
 
 function extendedSlot(
     dt: number,
