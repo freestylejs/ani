@@ -18,6 +18,7 @@ import {
     SETTLE_POSITION,
     SETTLE_SPEED,
     UnderdampedRegime,
+    wordsOf,
 } from './regime'
 
 declare const __ANI_DEV__: boolean
@@ -528,7 +529,7 @@ const EXTENDED_ROW = 6
 let EXTENDED: Float64Array | null = null
 let EXTENDED_OWNERS: (DampingRegime | null)[] | null = null
 const EXT_KEY = /*@__PURE__*/ new Float64Array(5)
-const EXT_WORDS = /*@__PURE__*/ new Int32Array(EXT_KEY.buffer)
+const EXT_WORDS = /*@__PURE__*/ wordsOf(EXT_KEY)
 
 function emptyOwners(slots: number): (DampingRegime | null)[] {
     const owners = new Array<DampingRegime | null>(slots)

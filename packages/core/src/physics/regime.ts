@@ -71,7 +71,7 @@ const SETTLED_ROW = 5
 let SETTLED: Float64Array | null = null
 let SETTLED_OWNERS: (DampingRegime | null)[] | null = null
 const KEY = /*@__PURE__*/ new Float64Array(4)
-const KEY_WORDS = /*@__PURE__*/ new Int32Array(KEY.buffer)
+const KEY_WORDS = /*@__PURE__*/ wordsOf(KEY)
 
 /** The owners column, each slot defined (`defineAt`: no index setter runs). */
 function emptyOwners(): (DampingRegime | null)[] {
@@ -204,7 +204,8 @@ const WORDS = /*@__PURE__*/ wordsOf(BITS)
 const LOW = /*@__PURE__*/ lowWord()
 const HIGH = /*@__PURE__*/ highWord()
 
-function wordsOf(bits: Float64Array): Int32Array {
+/** The 32-bit words of `bits` (a call, so a bundler can drop an unused one). */
+export function wordsOf(bits: Float64Array): Int32Array {
     return new Int32Array(bits.buffer)
 }
 
