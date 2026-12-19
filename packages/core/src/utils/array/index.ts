@@ -15,7 +15,7 @@ const ArrayOf = Array
 const hasOwn = Object.hasOwn
 const prototypeOf = Object.getPrototypeOf
 const ARRAY_PROTOTYPE = Array.prototype
-const OBJECT_PROTOTYPE = Object.prototype
+export const OBJECT_PROTOTYPE = Object.prototype
 
 /**
  * The descriptor `defineAt` defines with: without a prototype, since
@@ -182,10 +182,14 @@ const memoValue: boolean[] = [
     false,
 ]
 
-/** Opens a guard window (see above). */
-export function openGuardWindow(): void {
+/**
+ * Opens a guard window (see above). With `carry`, the window continues the
+ * last one's epoch, so the answers kept there stand: the caller has shown
+ * that no user code ran since that window was opened (a quiet turn, below).
+ */
+export function openGuardWindow(carry = false): void {
     windowDepth++
-    windowEpoch++
+    if (!carry) windowEpoch++
 }
 
 /** Closes the window `openGuardWindow` opened. */
@@ -196,6 +200,11 @@ export function closeGuardWindow(): void {
 /** The current window's epoch, or -1 outside a window. */
 export function guardEpoch(): number {
     return windowDepth > 0 ? windowEpoch : -1
+}
+
+/** The epoch of the last window opened, inside a window or not. */
+export function lastGuardEpoch(): number {
+    return windowEpoch
 }
 
 /**

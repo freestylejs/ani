@@ -620,6 +620,24 @@ function keepData(
  * code: both own data properties (looked at without running a getter).
  */
 export function plainTolerance(tolerance: ChannelTolerance): boolean {
+    const epoch = guardEpoch()
+    if (epoch !== -1 && epoch === plainEpoch && tolerance === plainOf)
+        return plainKept
+    const plain = plainNow(tolerance)
+    if (epoch !== -1) {
+        plainEpoch = epoch
+        plainOf = tolerance
+        plainKept = plain
+    }
+    return plain
+}
+
+// `plainTolerance`'s answer kept for one guard window
+let plainEpoch = -1
+let plainOf: unknown = null
+let plainKept = false
+
+function plainNow(tolerance: ChannelTolerance): boolean {
     return (
         hasOwn(tolerance, 'position') &&
         getterOf(tolerance, 'position') === undefined &&

@@ -22,8 +22,11 @@ import {
     type Animatable,
     type AnimationClockInterface,
     defaultClock,
+    endQuiet,
     isTimedClock,
+    quietNow,
     type TimedClock,
+    takeQuiet,
 } from '~/loop'
 import {
     pristineSpring,
@@ -43,6 +46,8 @@ import { createStyleWriter, type StyleWriter } from '~/style/writer'
 import {
     closeGuardWindow,
     filledArray,
+    getterOf,
+    lastGuardEpoch,
     openGuardWindow,
     storesDefine,
 } from '~/utils/array'
@@ -512,7 +517,12 @@ class FollowerImpl<G extends Record<string, number>>
     update(dt: number): void {
         if (this._disposed || !this._subscribed || this._command === LAND)
             return
-        if (this._command === LAUNCH) this._launch()
+        // No user code has run since the last window opened when the clock
+        // passed this follower the turn from one that ended quiet, and the
+        // update it called is this one (utils/array: quiet turns). Each step
+        // below that may run user code ends the stretch.
+        let quiet = takeQuiet(this) && genuineUpdate(this)
+        if (this._command === LAUNCH) quiet = this._launch(quiet)
         const block = this._block
         const channels = this._channels
         const count = channels.length
@@ -520,6 +530,7 @@ class FollowerImpl<G extends Record<string, number>>
         let delta = dt
         if (this._origin !== null && this._timed) {
             delta = this._timed.startDelta(this._origin)
+            quiet = false
         }
         this._origin = null
         // the lanes move from here: no longer the values of a pure update
@@ -534,7 +545,7 @@ class FollowerImpl<G extends Record<string, number>>
         // end, so it runs in a guard window: the index and purity guards
         // its channels ask are answered once (utils/array). Otherwise the
         // window closes before the loop, whose springs may run user code.
-        openGuardWindow()
+        openGuardWindow(quiet)
         let pure = false
         try {
             pure =
@@ -544,6 +555,8 @@ class FollowerImpl<G extends Record<string, number>>
             if (!pure) closeGuardWindow()
         }
         let settled = true
+        // whether the clock read below runs no user code, asked in the window
+        let nowQuiet = false
         try {
             for (let i = 0; i < count; i++) {
                 const c = channels[i]!
@@ -552,6 +565,7 @@ class FollowerImpl<G extends Record<string, number>>
                 if (!pure) block[scalars + FRESH] = -1
                 if (!c.settledAt(time)) settled = false
             }
+            if (pure) nowQuiet = this._timed === null || quietNow(this._timed)
         } finally {
             if (pure) closeGuardWindow()
         }
@@ -559,6 +573,7 @@ class FollowerImpl<G extends Record<string, number>>
         this._valueRecord = null
         if (this._timed) this._valueAt = this._timed.now()
         this._settling = settled
+        if (nowQuiet) endQuiet(this)
     }
 
     /** @private The clock's commit phase: land, write and notify. */
@@ -598,7 +613,7 @@ class FollowerImpl<G extends Record<string, number>>
      * the call it saves would run no user code and return the lane. After a
      * throw in that update, or with a user spring, it is computed as ever.
      */
-    private _launch(): void {
+    private _launch(carry: boolean): boolean {
         this._command = NO_COMMAND
         const block = this._block
         const channels = this._channels
@@ -614,15 +629,23 @@ class FollowerImpl<G extends Record<string, number>>
         // With a pristine spring, a tolerance of plain data and a motion
         // without a delay to read, a launch runs no user code (C-4.6's
         // validation reads only these), so the loop runs in a guard window.
+        // The checks run no user code, so they are asked in the window
+        // (continuing the last one when `carry`), which closes before the
+        // keys if they fail.
         const tolerance = (channels[0] as unknown as { tolerance?: unknown })
             ?.tolerance as Parameters<typeof plainTolerance>[0] | undefined
-        const sealed =
-            count > 0 &&
-            pristineSpring(spring) &&
-            tolerance !== undefined &&
-            plainTolerance(tolerance) &&
-            !('delay' in this._motion)
-        if (sealed) openGuardWindow()
+        openGuardWindow(carry)
+        let sealed = false
+        try {
+            sealed =
+                count > 0 &&
+                pristineSpring(spring) &&
+                tolerance !== undefined &&
+                plainTolerance(tolerance) &&
+                !('delay' in this._motion)
+        } finally {
+            if (!sealed) closeGuardWindow()
+        }
         try {
             this._launchKeys(
                 block,
@@ -639,6 +662,7 @@ class FollowerImpl<G extends Record<string, number>>
             if (sealed) closeGuardWindow()
         }
         for (let i = 0; i < count; i++) block[GIVEN * count + i] = 0
+        return sealed
     }
 
     private _launchKeys(
@@ -822,4 +846,38 @@ function blockOf(length: number): number[] {
     for (let i = 0; i < length; i++) block[i] = -0
     for (let i = 0; i < length; i++) block[i] = 0
     return block
+}
+
+const hasOwn = Object.hasOwn
+const prototypeOf = Object.getPrototypeOf
+const ORIGINAL_UPDATE = /*@__PURE__*/ ownUpdate()
+
+function ownUpdate(): unknown {
+    return FollowerImpl.prototype.update
+}
+
+// `genuineUpdate`'s answer for the prototype, kept for one epoch
+let updateEpoch = -1
+let updateKept = false
+
+/**
+ * Whether the clock's `follower.update(dt)` ran this module's `update` and
+ * nothing before it: no own `update`, the exact prototype, which holds the
+ * original as a data property (looked at without running a getter). Asked
+ * only on a quiet turn, when no user code has run since the last window
+ * opened, so the prototype's answer stands for that window's epoch.
+ */
+function genuineUpdate(f: object): boolean {
+    if (hasOwn(f, 'update') || prototypeOf(f) !== FollowerImpl.prototype)
+        return false
+    const epoch = lastGuardEpoch()
+    if (epoch !== updateEpoch) {
+        const p = FollowerImpl.prototype as unknown as Record<string, unknown>
+        updateKept =
+            hasOwn(p, 'update') &&
+            getterOf(p, 'update') === undefined &&
+            p.update === ORIGINAL_UPDATE
+        updateEpoch = epoch
+    }
+    return updateKept
 }

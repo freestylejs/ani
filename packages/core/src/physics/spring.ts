@@ -444,6 +444,24 @@ function ownMethodVelocity(): unknown {
  * module's code on private state.
  */
 export function pristineSpring(s: Spring): boolean {
+    const epoch = guardEpoch()
+    if (epoch !== -1 && epoch === pristineEpoch && s === pristineOf)
+        return pristineKept
+    const pristine = pristineNow(s)
+    if (epoch !== -1) {
+        pristineEpoch = epoch
+        pristineOf = s
+        pristineKept = pristine
+    }
+    return pristine
+}
+
+// `pristineSpring`'s answer kept for one guard window
+let pristineEpoch = -1
+let pristineOf: unknown = null
+let pristineKept = false
+
+function pristineNow(s: Spring): boolean {
     const core = coreOf(s)
     if (core === undefined) return false
     const p = PhysicalSpring.prototype
