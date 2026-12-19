@@ -581,12 +581,11 @@ function holdsData(
     position: number,
     speed: number
 ): boolean {
+    // both own data properties (asked once a window, `plainTolerance`), so
+    // the reads run no getter
     return (
-        hasOwn(tolerance, 'position') &&
-        getterOf(tolerance, 'position') === undefined &&
+        plainTolerance(tolerance) &&
         tolerance.position === position &&
-        hasOwn(tolerance, 'speed') &&
-        getterOf(tolerance, 'speed') === undefined &&
         tolerance.speed === speed
     )
 }
