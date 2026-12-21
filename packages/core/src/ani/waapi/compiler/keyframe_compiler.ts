@@ -126,6 +126,111 @@ function easingForInterval(
     return null
 }
 
+// A sample may stray this far (in its own unit: px, deg, opacity) from the
+// line its interval's easing draws through it; the style grid is 1e-3 px.
+const LINEAR_SLACK = 1e-3
+const NUMBER = /[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi
+
+let linearSupport: boolean | null = null
+
+/** Whether the platform parses a `linear()` easing (CSS Easing Level 2). */
+function supportsLinearEasing(): boolean {
+    if (linearSupport === null) {
+        const css = (globalThis as { CSS?: { supports?: unknown } }).CSS
+        linearSupport =
+            typeof css?.supports === 'function' &&
+            (css.supports as (p: string, v: string) => boolean).call(
+                css,
+                'animation-timing-function',
+                'linear(0, 0.5 50%, 1)'
+            ) === true
+    }
+    return linearSupport
+}
+
+/** The numbers of a declaration and its text with each number blanked. */
+function numbersOf(value: unknown, into: number[]): string {
+    return String(value).replace(NUMBER, (token) => {
+        into.push(Number(token))
+        return '#'
+    })
+}
+
+/**
+ * The `linear()` easing that draws `samples` between `start` and `end`, or
+ * `null` when they do not lie on one curve.
+ *
+ * A sampled interval of one stateful timing moves every number of every
+ * declaration along the same progress curve, so its keyframes can be one
+ * opening keyframe whose easing holds that curve: the browser then draws
+ * `from + (to - from) * p` through each sample, the value the keyframe held.
+ * Every declaration must keep its shape (the same text between its numbers)
+ * and every number must sit within `LINEAR_SLACK` of that line; anything
+ * else (two timings in one interval, a resolver that is not linear) keeps
+ * its samples.
+ */
+function linearEasing(
+    start: WebAniKeyframe,
+    samples: WebAniKeyframe[],
+    end: Record<string, unknown>,
+    from: number,
+    until: number,
+    duration: number
+): string | null {
+    if (!supportsLinearEasing()) return null
+    const keys: string[] = []
+    for (const key in start) {
+        if (key !== 'offset' && key !== 'easing') keys.push(key)
+    }
+    for (const key in end) {
+        if (key !== 'offset' && key !== 'easing' && !Object.hasOwn(start, key))
+            return null
+    }
+    if (keys.length === 0) return null
+    const first: number[] = []
+    const last: number[] = []
+    const shapes: string[] = []
+    for (const key of keys) {
+        if (!Object.hasOwn(end, key)) return null
+        const shape = numbersOf(start[key], first)
+        if (numbersOf(end[key], last) !== shape) return null
+        shapes.push(shape)
+    }
+    if (first.length !== last.length) return null
+    // the number that moves most sets the progress
+    let lead = -1
+    let span = 0
+    for (let j = 0; j < first.length; j++) {
+        const delta = Math.abs(last[j]! - first[j]!)
+        if (delta > span) {
+            span = delta
+            lead = j
+        }
+    }
+    const length = until - from
+    let stops = '0 0%'
+    const row: number[] = []
+    for (const sample of samples) {
+        row.length = 0
+        for (let k = 0; k < keys.length; k++) {
+            if (numbersOf(sample[keys[k]!], row) !== shapes[k]) return null
+        }
+        if (row.length !== first.length) return null
+        const progress =
+            lead === -1
+                ? 0
+                : (row[lead]! - first[lead]!) / (last[lead]! - first[lead]!)
+        if (!Number.isFinite(progress)) return null
+        for (let j = 0; j < row.length; j++) {
+            const drawn = first[j]! + (last[j]! - first[j]!) * progress
+            if (!(Math.abs(drawn - row[j]!) <= LINEAR_SLACK)) return null
+        }
+        const at = ((sample.offset * duration - from) / length) * 100
+        stops += `, ${progress} ${at}%`
+    }
+    return lead === -1 ? 'linear' : `linear(${stops}, 1 100%)`
+}
+
 /**
  * Compiles an ExecutionPlan into WAAPI Keyframes.
  *
@@ -322,6 +427,28 @@ export function compileToKeyframes<G extends Groupable>(
 
     const keyframes: WebAniKeyframe[] = []
 
+    // The sampled interval before this time point: its opening keyframe and
+    // samples, kept back until its closing values are known (see `settle`).
+    let open: WebAniKeyframe | null = null
+    let openAt = 0
+    let openUntil = 0
+    let samples: WebAniKeyframe[] = []
+    const settle = (closing: Record<string, unknown>) => {
+        if (open === null) return
+        const easing = linearEasing(
+            open,
+            samples,
+            closing,
+            openAt,
+            openUntil,
+            duration
+        )
+        if (easing !== null) open.easing = easing
+        else for (const sample of samples) keyframes.push(sample)
+        open = null
+        samples = []
+    }
+
     for (let i = 0; i < sortedTimes.length; i++) {
         const currT = sortedTimes[i]!
         const offset = currT / duration
@@ -348,8 +475,13 @@ export function compileToKeyframes<G extends Groupable>(
                 jumps =
                     landed.size > 0 || !sameDeclarations(styleOf(before), style)
             }
-            if (jumps) keyframes.push({ offset, ...styleOf(before) })
+            if (jumps) {
+                const left: WebAniKeyframe = { offset, ...styleOf(before) }
+                settle(left)
+                keyframes.push(left)
+            }
         }
+        settle(keyframe)
         keyframes.push(keyframe)
 
         if (i < sortedTimes.length - 1) {
@@ -375,13 +507,18 @@ export function compileToKeyframes<G extends Groupable>(
                 for (let n = 1; ; n++) {
                     const sampleT = currT + n * SAMPLE_RATE
                     if (sampleT >= nextT) break
-                    keyframes.push({
+                    samples.push({
                         offset: sampleT / duration,
                         ...styleAt(sampleT),
                         easing: 'linear',
                     })
                 }
                 keyframe.easing = 'linear'
+                if (samples.length > 0) {
+                    open = keyframe
+                    openAt = currT
+                    openUntil = nextT
+                } else samples = []
             } else {
                 keyframe.easing = easing
             }
