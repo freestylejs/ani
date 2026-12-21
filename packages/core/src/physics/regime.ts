@@ -56,6 +56,43 @@ export const QUERY_POSITION = 2
 export const QUERY_SPEED = 3
 
 /** Below this `|βt|` the underdamped `sin(βt)/β` is its two-term series (exact to 1e-13). */
+/*
+ * Settle times already solved, by regime and query: a direct-mapped table of
+ * SETTLED_SLOTS rows (regime id, x0, v0, position, speed, result), made on
+ * first use; id 0 is no regime, so a fresh row matches nothing. Elements
+ * launched together on one spring, toward one offset (a list, a group, a
+ * follower's keys that share a change), ask the same query in the same
+ * frame; the first one solves it. Exact: the result is a pure function of
+ * the regime (immutable once built) and the query, and a row matches only
+ * bit for bit (the sign of zero included; tolerances are positive).
+ */
+const SETTLED_SLOTS = 512
+const SETTLED_ROW = 6
+let SETTLED: Float64Array | null = null
+const KEY = /*@__PURE__*/ new Float64Array(4)
+const KEY_WORDS = /*@__PURE__*/ wordsOf(KEY)
+/** The last regime id handed out (`DampingRegime.id`). */
+let regimes = 0
+
+/** The table row of a query: a hash of its 256 bits. */
+function settledSlot(
+    x0: number,
+    v0: number,
+    position: number,
+    speed: number
+): number {
+    KEY[0] = x0
+    KEY[1] = v0
+    KEY[2] = position
+    KEY[3] = speed
+    let h = 0x811c9dc5
+    for (let i = 0; i < 8; i++) {
+        h = Math.imul(h ^ KEY_WORDS[i]!, 0x01000193)
+        h ^= h >>> 15
+    }
+    return (h >>> 0) & (SETTLED_SLOTS - 1)
+}
+
 const SERIES = 1e-3
 
 /** Newton steps on the crossing; it closes in a few (the ulp walk and bisection finish it). */
@@ -143,12 +180,32 @@ const SPEED_SCALE = 26
 /** The phase `φ` of an underdamped response, and a peak index. */
 const PHI = 18
 const PEAK = 19
-/** The exponent `r` of a decay `e^(−r)`, and the two factors it is written as. */
+/** The exponent `r` of a decay `e^(−r)`, passed to `decay` (21 and 22 are free). */
 const RATE = 20
-const E1 = 21
-const E2 = 22
 
 const S = /*@__PURE__*/ new Float64Array(27)
+
+/*
+ * The basis of the last evaluation: its regime and time, and what `evaluate`
+ * computed from them alone (the trigonometric pair, the decay factors). A
+ * spring's readings at one time (a timing's velocity then position, a
+ * retarget's value and velocity, the channels of one shared spring
+ * launched together) share it, so the next evaluation at the same regime and
+ * time reads it back instead of computing it again: the same doubles, so the
+ * same results, bit for bit. Regimes are immutable, and the basis is keyed by
+ * the regime's identity and the time's bits.
+ */
+let basisOwner: DampingRegime | null = null
+const BASIS = /*@__PURE__*/ new Float64Array(8)
+const BT = 0
+const BU = 1
+const BW = 2
+const BE1 = 3
+const BE2 = 4
+const BF1 = 5
+const BF2 = 6
+/** Whether the basis is an overdamped one past `2γt ≥ 1` (two modes). */
+const FAR = 7
 
 // The bits of one double, read as signed 32-bit words (optimized code keeps
 // those unboxed; an unsigned word above 2³¹ would not be). The high word, the
@@ -161,7 +218,8 @@ const WORDS = /*@__PURE__*/ wordsOf(BITS)
 const LOW = /*@__PURE__*/ lowWord()
 const HIGH = /*@__PURE__*/ highWord()
 
-function wordsOf(bits: Float64Array): Int32Array {
+/** The 32-bit words of `bits` (a call, so a bundler can drop an unused one). */
+export function wordsOf(bits: Float64Array): Int32Array {
     return new Int32Array(bits.buffer)
 }
 
@@ -215,6 +273,8 @@ export abstract class DampingRegime {
     public readonly scale: number
     /** `⌊log₂ ω⌋`: the order of a velocity against a displacement. */
     private readonly omegaExponent: number
+    /** This regime's key in the answer tables, from 1. */
+    public readonly id: number
 
     protected constructor(
         alpha: number,
@@ -226,6 +286,7 @@ export abstract class DampingRegime {
         this.omega2 = omega2
         this.slowRate = slowRate
         this.scale = scale
+        this.id = ++regimes
         BITS[0] = Math.sqrt(omega2)
         this.omegaExponent = exponent()
     }
@@ -262,6 +323,34 @@ export abstract class DampingRegime {
      * work, whatever the input.
      */
     public settleTime(): number {
+        // a pure function of this regime (immutable once built) and the
+        // query: a query asked before returns the time it found then
+        const x0 = QUERY[QUERY_X0]!
+        const v0 = QUERY[QUERY_V0]!
+        const position = QUERY[QUERY_POSITION]!
+        const speed = QUERY[QUERY_SPEED]!
+        const memo = (SETTLED ??= new Float64Array(SETTLED_SLOTS * SETTLED_ROW))
+        const at = settledSlot(x0, v0, position, speed) * SETTLED_ROW
+        if (
+            memo[at] === this.id &&
+            sameBits(memo[at + 1]!, x0) &&
+            sameBits(memo[at + 2]!, v0) &&
+            memo[at + 3] === position &&
+            memo[at + 4] === speed
+        )
+            return memo[at + 5]!
+        const settled = this.solveSettleTime()
+        memo[at] = this.id
+        memo[at + 1] = x0
+        memo[at + 2] = v0
+        memo[at + 3] = position
+        memo[at + 4] = speed
+        memo[at + 5] = settled
+        return settled
+    }
+
+    /** `settleTime` as solved, without the memo. */
+    private solveSettleTime(): number {
         S[QX] = QUERY[QUERY_X0]!
         S[QV] = QUERY[QUERY_V0]!
         if (S[QX] === 0 && S[QV] === 0) return 0
@@ -433,21 +522,56 @@ export abstract class DampingRegime {
         S[DC] = -this.omega2 * S[A]! - this.alpha * S[DA]!
     }
 
-    /** Writes the loaded response's value and slope at `S[T]` to `S[F]`, `S[SLOPE]`. */
-    protected abstract evaluate(): void
+    /**
+     * Writes the loaded response's value and slope at `S[T]` to `S[F]`,
+     * `S[SLOPE]`, from the basis at that time (`BASIS`): computed by `basis`
+     * unless this regime's last evaluation was at the same time.
+     */
+    protected evaluate(): void {
+        // no number is passed to a call here (`sameBits` written out, the
+        // time read back from `BASIS`): one not inlined would box it
+        const t = S[T]!
+        const b = BASIS[BT]!
+        if (basisOwner !== this || !(t === b && (t !== 0 || 1 / t === 1 / b))) {
+            basisOwner = this
+            BASIS[BT] = t
+            this.basis()
+        }
+        this.respond()
+    }
 
     /**
-     * Writes `e^(−S[RATE])` as the product `S[E1]·S[E2]` of two factors, each
-     * a normal double as far as the product can be one (EXP_SPLIT).
+     * Writes the basis at `t = BASIS[BT]` to `BASIS`: a function of the
+     * regime and `t` alone.
      */
-    protected decay(): void {
-        const r = S[RATE]!
-        if (r <= EXP_SPLIT) {
-            S[E1] = Math.exp(-r)
-            S[E2] = 1
+    protected abstract basis(): void
+
+    /**
+     * The loaded response on the basis `u`, `w` and the decay `e1·e2`:
+     * `(a·u + c·w)·e1·e2` and its slope alike.
+     */
+    protected respond(): void {
+        const u = BASIS[BU]!
+        const w = BASIS[BW]!
+        const e1 = BASIS[BE1]!
+        const e2 = BASIS[BE2]!
+        S[F] = (S[A]! * u + S[C]! * w) * e1 * e2
+        S[SLOPE] = (S[DA]! * u + S[DC]! * w) * e1 * e2
+    }
+
+    /**
+     * Writes `e^(−S[RATE])` as the product `BASIS[at]·BASIS[at + 1]` of two
+     * factors, each a normal double as far as the product can be one
+     * (EXP_SPLIT).
+     */
+    protected decay(at: number): void {
+        const rate = S[RATE]!
+        if (rate <= EXP_SPLIT) {
+            BASIS[at] = Math.exp(-rate)
+            BASIS[at + 1] = 1
         } else {
-            S[E1] = Math.exp(-0.5 * r)
-            S[E2] = S[E1]!
+            BASIS[at] = Math.exp(-0.5 * rate)
+            BASIS[at + 1] = BASIS[at]!
         }
     }
 
@@ -596,19 +720,17 @@ export class UnderdampedRegime extends DampingRegime {
         this.logPeakRatio = Math.log(this.beta) - 0.5 * Math.log(omega2)
     }
 
-    protected override evaluate(): void {
-        const t = S[T]!
+    protected override basis(): void {
+        const t = BASIS[BT]!
         const beta = this.beta
         const bt = beta * t
-        const u = Math.cos(bt)
-        const w =
+        BASIS[BU] = Math.cos(bt)
+        BASIS[BW] =
             Math.abs(bt) < SERIES
                 ? t * (1 - (bt * bt) / 6)
                 : Math.sin(bt) / beta
         S[RATE] = this.alpha * t
-        this.decay()
-        S[F] = (S[A]! * u + S[C]! * w) * S[E1]! * S[E2]!
-        S[SLOPE] = (S[DA]! * u + S[DC]! * w) * S[E1]! * S[E2]!
+        this.decay(BE1)
     }
 
     protected override exit(): void {
@@ -810,12 +932,13 @@ export class CriticalRegime extends NonOscillatingRegime {
         super(alpha, alpha * alpha, alpha, scale)
     }
 
-    protected override evaluate(): void {
-        const t = S[T]!
+    protected override basis(): void {
+        const t = BASIS[BT]!
+        // (a + c·t)·e: `a·1` is `a`, bit for bit
+        BASIS[BU] = 1
+        BASIS[BW] = t
         S[RATE] = this.alpha * t
-        this.decay()
-        S[F] = (S[A]! + S[C]! * t) * S[E1]! * S[E2]!
-        S[SLOPE] = (S[DA]! + S[DC]! * t) * S[E1]! * S[E2]!
+        this.decay(BE1)
     }
 
     protected override zeros(): void {
@@ -882,24 +1005,32 @@ export class OverdampedRegime extends NonOscillatingRegime {
         return next > order ? next : order
     }
 
-    protected override evaluate(): void {
-        const t = S[T]!
+    protected override basis(): void {
+        const t = BASIS[BT]!
         const gamma = this.gamma
         S[RATE] = this.slowRate * t
-        this.decay()
+        this.decay(BE1)
         if (2 * gamma * t < 1) {
             // e^(−λ1·t) times the basis: (1 + e^(−2γt))/2 and (1 − e^(−2γt))/(2γ)
             const m = Math.expm1(-2 * gamma * t)
-            const u = 1 + m / 2
-            const w = -m / (2 * gamma)
-            S[F] = (S[A]! * u + S[C]! * w) * S[E1]! * S[E2]!
-            S[SLOPE] = (S[DA]! * u + S[DC]! * w) * S[E1]! * S[E2]!
+            BASIS[BU] = 1 + m / 2
+            BASIS[BW] = -m / (2 * gamma)
+            BASIS[FAR] = 0
+        } else {
+            S[RATE] = this.fast * t
+            this.decay(BF1)
+            BASIS[FAR] = 1
+        }
+    }
+
+    protected override respond(): void {
+        if (BASIS[FAR] === 0) {
+            super.respond()
             return
         }
-        const slow = S[SLOW]! * S[E1]! * S[E2]!
-        S[RATE] = this.fast * t
-        this.decay()
-        const fast = (S[A]! - S[SLOW]!) * S[E1]! * S[E2]!
+        // past 2γt ≥ 1 the two modes separately
+        const slow = S[SLOW]! * BASIS[BE1]! * BASIS[BE2]!
+        const fast = (S[A]! - S[SLOW]!) * BASIS[BF1]! * BASIS[BF2]!
         S[F] = slow + fast
         S[SLOPE] = -this.slowRate * slow - this.fast * fast
     }
@@ -921,4 +1052,12 @@ export class OverdampedRegime extends NonOscillatingRegime {
         const peak = S[DA]! / (this.slowRate * slow)
         S[Z2] = peak > 0 ? Math.log1p(peak) / twoGamma : Number.NaN
     }
+}
+
+/**
+ * `Object.is` for two finite numbers or two of anything else, inlined: a
+ * call of the builtin boxes its double arguments.
+ */
+function sameBits(a: number, b: number): boolean {
+    return a === b && (a !== 0 || 1 / a === 1 / b)
 }

@@ -11,11 +11,18 @@ import {
     CERT,
     CERT_L,
     deferrableSettle,
+    extendSettleBound,
     type Spring,
     type SpringOptions,
     solveSettle,
 } from '../physics/spring'
-import { appendOwn, defineAt, getterOf, inheritsIndex } from '../utils/array'
+import {
+    appendOwn,
+    defineAt,
+    getterOf,
+    guardEpoch,
+    inheritsIndex,
+} from '../utils/array'
 
 declare const __ANI_DEV__: boolean
 
@@ -458,6 +465,34 @@ class LegRows {
         ))
     }
 
+    /**
+     * The end of lazy leg `i` as a query at `time` (at or past its bound)
+     * sees it: a later certified bound when the readings at a time past
+     * `time` prove the leg still moving there (`extendSettleBound`), else
+     * its solved settle time. A bound is below the settle time, so every
+     * comparison with it answers as the settle time would; only a query
+     * at or past a bound looks again.
+     */
+    reach(i: number, time: number): number {
+        const rows = this.rows
+        const r = i * ROW
+        const start = rows[r + START]!
+        const lazy = this.lazy!
+        const c = extendSettleBound(
+            this.springs[i]!,
+            time - start,
+            rows[r + FROM]! - rows[r + TO]!,
+            rows[r + VELOCITY]!,
+            lazy.position,
+            lazy.speed
+        )
+        if (c > 0) {
+            const end = start + c
+            if (time < end) return (rows[r + END] = end)
+        }
+        return this.solve(i)
+    }
+
     /** `time >= ` the last leg's end (`-Infinity` with none), lazily. */
     settledAt(time: number): boolean {
         const n = this.length
@@ -466,7 +501,7 @@ class LegRows {
         // before its bound, a lazy leg is not settled: no solve
         return (
             time >= this.rows[r + END]! &&
-            (this.rows[r + TWEEN]! >= 0 || time >= this.solve(n - 1))
+            (this.rows[r + TWEEN]! >= 0 || time >= this.reach(n - 1, time))
         )
     }
 
@@ -499,7 +534,7 @@ class LegRows {
         const r = i * ROW
         let end = rows[r + END]!
         // a lazy end compares as its bound until `time` reaches it
-        if (time >= end && rows[r + TWEEN]! < 0) end = this.solve(i)
+        if (time >= end && rows[r + TWEEN]! < 0) end = this.reach(i, time)
         return legValueAt(
             rows[r + START]!,
             rows[r + FROM]!,
@@ -518,7 +553,7 @@ class LegRows {
         const r = i * ROW
         let end = rows[r + END]!
         // a lazy end compares as its bound until `time` reaches it
-        if (time >= end && rows[r + TWEEN]! < 0) end = this.solve(i)
+        if (time >= end && rows[r + TWEEN]! < 0) end = this.reach(i, time)
         return legVelocityAt(
             rows[r + START]!,
             rows[r + FROM]!,
@@ -546,13 +581,67 @@ function holdsData(
     position: number,
     speed: number
 ): boolean {
+    // both own data properties (asked once a window, `plainTolerance`), so
+    // the reads run no getter
+    return (
+        plainTolerance(tolerance) &&
+        tolerance.position === position &&
+        tolerance.speed === speed
+    )
+}
+
+// `holdsData`'s answer kept for one guard window, with what it was asked
+let dataEpoch = -1
+let dataTolerance: unknown = null
+let dataPosition = 0
+let dataSpeed = 0
+let dataKept = false
+
+function keepData(
+    epoch: number,
+    tolerance: ChannelTolerance,
+    position: number,
+    speed: number
+): boolean {
+    const held = holdsData(tolerance, position, speed)
+    if (epoch !== -1) {
+        dataEpoch = epoch
+        dataTolerance = tolerance
+        dataPosition = position
+        dataSpeed = speed
+        dataKept = held
+    }
+    return held
+}
+
+/**
+ * Whether reading `tolerance.position` and `tolerance.speed` runs no user
+ * code: both own data properties (looked at without running a getter).
+ */
+export function plainTolerance(tolerance: ChannelTolerance): boolean {
+    const epoch = guardEpoch()
+    if (epoch !== -1 && epoch === plainEpoch && tolerance === plainOf)
+        return plainKept
+    const plain = plainNow(tolerance)
+    if (epoch !== -1) {
+        plainEpoch = epoch
+        plainOf = tolerance
+        plainKept = plain
+    }
+    return plain
+}
+
+// `plainTolerance`'s answer kept for one guard window
+let plainEpoch = -1
+let plainOf: unknown = null
+let plainKept = false
+
+function plainNow(tolerance: ChannelTolerance): boolean {
     return (
         hasOwn(tolerance, 'position') &&
         getterOf(tolerance, 'position') === undefined &&
-        tolerance.position === position &&
         hasOwn(tolerance, 'speed') &&
-        getterOf(tolerance, 'speed') === undefined &&
-        tolerance.speed === speed
+        getterOf(tolerance, 'speed') === undefined
     )
 }
 
@@ -578,7 +667,17 @@ function deferredBound(
         return -1
     const position = lazy.position
     const speed = lazy.speed
-    if (tolerance !== legs.owner || !holdsData(tolerance, position, speed))
+    if (tolerance !== legs.owner) return -1
+    const epoch = guardEpoch()
+    if (
+        !(epoch !== -1 &&
+        epoch === dataEpoch &&
+        tolerance === dataTolerance &&
+        position === dataPosition &&
+        speed === dataSpeed
+            ? dataKept
+            : keepData(epoch, tolerance, position, speed))
+    )
         return -1
     CERT[0] = x0
     CERT[1] = velocity

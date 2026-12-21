@@ -4,7 +4,7 @@
  */
 import { createAniError } from '../error'
 import { numericError } from '../error/numeric'
-import { getterOf } from '../utils/array'
+import { getterOf, guardEpoch } from '../utils/array'
 import {
     CriticalRegime,
     type DampingRegime,
@@ -18,6 +18,7 @@ import {
     SETTLE_POSITION,
     SETTLE_SPEED,
     UnderdampedRegime,
+    wordsOf,
 } from './regime'
 
 declare const __ANI_DEV__: boolean
@@ -381,7 +382,19 @@ export function deferrableSettle(s: Spring): boolean {
     // an accessor that drives another channel (a certificate of its own):
     // the bound is put back once it has returned
     const L = CERT[CERT_L]!
-    if (!untouched(s as PhysicalSpring, core)) return false
+    const epoch = guardEpoch()
+    let clean: boolean
+    if (epoch !== -1 && epoch === untouchedEpoch && s === untouchedSpring) {
+        clean = untouchedKept
+    } else {
+        clean = untouched(s as PhysicalSpring, core)
+        if (epoch !== -1) {
+            untouchedEpoch = epoch
+            untouchedSpring = s
+            untouchedKept = clean
+        }
+    }
+    if (!clean) return false
     CERT[CERT_L] = L
     return true
 }
@@ -393,8 +406,179 @@ export function deferrableSettle(s: Spring): boolean {
  * call with the same arguments.
  */
 export function pureAt(s: Spring): boolean {
+    const epoch = guardEpoch()
+    if (epoch !== -1 && epoch === pureEpoch && s === pureSpring) return pureKept
     const core = coreOf(s)
-    return core !== undefined && evaluatesPurely(s as PhysicalSpring, core)
+    const pure =
+        core !== undefined && evaluatesPurely(s as PhysicalSpring, core)
+    if (epoch !== -1) {
+        pureEpoch = epoch
+        pureSpring = s
+        pureKept = pure
+    }
+    return pure
+}
+
+// `pureAt`'s answer kept for one guard window
+let pureEpoch = -1
+let pureSpring: unknown = null
+let pureKept = false
+// `untouched`'s answer kept for one guard window
+let untouchedEpoch = -1
+let untouchedSpring: unknown = null
+let untouchedKept = false
+
+const ORIGINAL_VELOCITY = /*@__PURE__*/ ownMethodVelocity()
+
+function ownMethodVelocity(): unknown {
+    return PhysicalSpring.prototype.velocity
+}
+
+/**
+ * Whether a channel command with `s` runs no user code in what it reads of
+ * the spring: a branded spring of the exact prototype, without own `at`,
+ * `velocity` or `settleTime`, whose prototype holds this module's three as
+ * data properties, on its construction regime (each looked at without
+ * running a getter). `springOf` reads the three methods, a leg evaluates
+ * `at` and `velocity` and solves with `settleTime`: all of it this
+ * module's code on private state.
+ */
+export function pristineSpring(s: Spring): boolean {
+    const epoch = guardEpoch()
+    if (epoch !== -1 && epoch === pristineEpoch && s === pristineOf)
+        return pristineKept
+    const pristine = pristineNow(s)
+    if (epoch !== -1) {
+        pristineEpoch = epoch
+        pristineOf = s
+        pristineKept = pristine
+    }
+    return pristine
+}
+
+// `pristineSpring`'s answer kept for one guard window
+let pristineEpoch = -1
+let pristineOf: unknown = null
+let pristineKept = false
+
+function pristineNow(s: Spring): boolean {
+    const core = coreOf(s)
+    if (core === undefined) return false
+    const p = PhysicalSpring.prototype
+    return (
+        prototypeOf(s) === p &&
+        !hasOwn(s, 'at') &&
+        !hasOwn(s, 'velocity') &&
+        !hasOwn(s, 'settleTime') &&
+        holds(p, 'at', ORIGINAL_AT) &&
+        holds(p, 'velocity', ORIGINAL_VELOCITY) &&
+        holds(p, 'settleTime', ORIGINAL_SETTLE) &&
+        holds(s, 'regime', core.regime)
+    )
+}
+
+/**
+ * Times past the elapsed `dt` a bound is extended to, tried in order: a
+ * reading there that is clearly outside a tolerance proves the settle time
+ * later still.
+ */
+const EXTEND_FIRST = 2
+const EXTEND_SECOND = 1.25
+
+/**
+ * A certified bound on the settle time of a spring `deferrableSettle`
+ * certified, past the elapsed time `dt`: `c > dt` such that the readings at
+ * `c` (`at` and `velocity`, evaluated exactly as the solver evaluates them,
+ * on the spring's construction regime) are outside twice a tolerance, or -1.
+ *
+ * Why `c` is below the settle time `S`: `S` is the settled end of the last
+ * exit on these readings, and after it every reading is inside both
+ * tolerances but within a few ulps of a level crossing, where a reading is
+ * near the tolerance, not twice it (C-3.2). The certified springs and states
+ * (`certify`) keep their phase steps far from the noise regime and their
+ * coefficients unscaled, so the readings here are the solver's. Runs no
+ * user code: the regime is the private one built at construction.
+ */
+export function extendSettleBound(
+    s: Spring,
+    dt: number,
+    x0: number,
+    v0: number,
+    P: number,
+    V: number
+): number {
+    const regime = CORES.get(s)!.regime
+    // a pure function of the regime and the six numbers: legs launched
+    // together on one spring toward one offset ask it in the same frame
+    const memo = (EXTENDED ??= new Float64Array(EXTENDED_SLOTS * EXTENDED_ROW))
+    const at = extendedSlot(dt, x0, v0, P, V) * EXTENDED_ROW
+    if (
+        memo[at] === regime.id &&
+        sameBits(memo[at + 1]!, dt) &&
+        sameBits(memo[at + 2]!, x0) &&
+        sameBits(memo[at + 3]!, v0) &&
+        memo[at + 4] === P &&
+        memo[at + 5] === V
+    )
+        return memo[at + 6]!
+    let c = EXTEND_FIRST * dt
+    if (!clearlyMoving(regime, c, x0, v0, P, V)) {
+        c = EXTEND_SECOND * dt
+        if (!clearlyMoving(regime, c, x0, v0, P, V)) c = -1
+    }
+    memo[at] = regime.id
+    memo[at + 1] = dt
+    memo[at + 2] = x0
+    memo[at + 3] = v0
+    memo[at + 4] = P
+    memo[at + 5] = V
+    memo[at + 6] = c
+    return c
+}
+
+/*
+ * `extendSettleBound`'s answers by regime and its six numbers: a
+ * direct-mapped table (rows: regime id, the five numbers, the answer) made
+ * on first use, matched bit for bit.
+ */
+const EXTENDED_SLOTS = 256
+const EXTENDED_ROW = 7
+let EXTENDED: Float64Array | null = null
+const EXT_KEY = /*@__PURE__*/ new Float64Array(5)
+const EXT_WORDS = /*@__PURE__*/ wordsOf(EXT_KEY)
+
+function extendedSlot(
+    dt: number,
+    x0: number,
+    v0: number,
+    P: number,
+    V: number
+): number {
+    EXT_KEY[0] = dt
+    EXT_KEY[1] = x0
+    EXT_KEY[2] = v0
+    EXT_KEY[3] = P
+    EXT_KEY[4] = V
+    let h = 0x811c9dc5
+    for (let i = 0; i < 10; i++) {
+        h = Math.imul(h ^ EXT_WORDS[i]!, 0x01000193)
+        h ^= h >>> 15
+    }
+    return (h >>> 0) & (EXTENDED_SLOTS - 1)
+}
+
+/** Whether a reading at `t > 0` is outside twice a tolerance (NaN is not). */
+function clearlyMoving(
+    regime: DampingRegime,
+    t: number,
+    x0: number,
+    v0: number,
+    P: number,
+    V: number
+): boolean {
+    if (!(t > 0)) return false
+    if (Math.abs(regime.position(t, x0, v0)) >= 2 * P) return true
+    return Math.abs(regime.velocity(t, x0, v0)) >= 2 * V
 }
 
 /** The deferred settle time of a spring `deferrableSettle` certified. */
@@ -519,3 +703,11 @@ export function perceptual(t: number, duration: number): number {
  * consumer's bundler drops it when unused (C-1.4).
  */
 const PERCEPTUAL_END = 0.986399068534425
+
+/**
+ * `Object.is` for two finite numbers or two of anything else, inlined: a
+ * call of the builtin boxes its double arguments.
+ */
+function sameBits(a: number, b: number): boolean {
+    return a === b && (a !== 0 || 1 / a === 1 / b)
+}

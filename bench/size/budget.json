@@ -12,14 +12,14 @@
     },
     "layout": {
         "measured": {
-            "gzip": 71503,
-            "brotli": 62367
+            "gzip": 73901,
+            "brotli": 64469
         },
         "budget": {
-            "gzip": 73649,
-            "brotli": 64239
+            "gzip": 76119,
+            "brotli": 66404
         },
-        "approvedBy": ".changeset/perf-native-grade-size.md"
+        "approvedBy": ".changeset/core-live-loop-size.md"
     },
     "react-layout": {
         "measured": {

@@ -15,7 +15,7 @@ const ArrayOf = Array
 const hasOwn = Object.hasOwn
 const prototypeOf = Object.getPrototypeOf
 const ARRAY_PROTOTYPE = Array.prototype
-const OBJECT_PROTOTYPE = Object.prototype
+export const OBJECT_PROTOTYPE = Object.prototype
 
 /**
  * The descriptor `defineAt` defines with: without a prototype, since
@@ -58,9 +58,39 @@ function lookupGetter(): (o: object, key: string) => unknown {
  * `constructor` and `Symbol.isConcatSpreadable`).
  */
 export function defineAt<T>(array: T[], index: number, value: T): void {
+    if (storesAsDefines(array, index)) {
+        array[index] = value
+        return
+    }
     ELEMENT.value = value
     define(array, index, ELEMENT)
     ELEMENT.value = undefined
+}
+
+const isExtensible = Object.isExtensible
+
+/**
+ * Whether `array[index] = value` defines exactly what `defineAt` defines:
+ * the array (an ordinary extensible array of this realm, never a proxy:
+ * the callers' own) does not hold `index`, so the assignment looks for a
+ * setter up its prototype chain and, finding none, defines a writable,
+ * enumerable, configurable data element on the array (OrdinarySet), the
+ * descriptor `defineAt` passes. No setter can be there: the chain is
+ * `Array.prototype` then `Object.prototype` (whose prototype is null), the
+ * former holds no array index (an array's every index is below its
+ * `length`, which is 0) and the latter not this one. Runs no user code: it
+ * reads only ordinary objects' own properties and `Array.prototype`'s
+ * `length`, a data property. Some 30 times cheaper than the definition.
+ */
+function storesAsDefines(array: unknown[], index: number): boolean {
+    return (
+        prototypeOf(array) === ARRAY_PROTOTYPE &&
+        prototypeOf(ARRAY_PROTOTYPE) === OBJECT_PROTOTYPE &&
+        (ARRAY_PROTOTYPE as unknown[]).length === 0 &&
+        isExtensible(array) &&
+        !hasOwn(array, index) &&
+        !hasOwn(OBJECT_PROTOTYPE, index)
+    )
 }
 
 /**
@@ -75,7 +105,15 @@ export function defineAt<T>(array: T[], index: number, value: T): void {
  */
 export function filledArray(length: number, value: number): number[] {
     const array: number[] = new ArrayOf(length)
-    for (let i = 0; i < length; i++) defineAt(array, i, -0)
+    // defined, never stored, whatever `defineAt` would do: a store here
+    // feeds this allocation site's element kind back to every array it
+    // makes, and a moving binding's frame then boxed a double (measured by
+    // the frame allocation test)
+    for (let i = 0; i < length; i++) {
+        ELEMENT.value = -0
+        define(array, i, ELEMENT)
+        ELEMENT.value = undefined
+    }
     for (let i = 0; i < length; i++) array[i] = value
     return array
 }
@@ -95,9 +133,93 @@ export function appendOwn<T>(list: T[], value: T): void {
  * so the caller takes the form that meets it where base's did.
  */
 export function inheritsIndex(index: number | string): boolean {
+    if (windowDepth > 0 && typeof index === 'number' && index >= -1) {
+        if (index <= MEMO_LAST) {
+            const k = index + 1
+            if (memoAt[k] === windowEpoch) return memoValue[k]!
+            const found = lookIndex(index === -1 ? MINUS_ONE : index)
+            memoAt[k] = windowEpoch
+            memoValue[k] = found
+            return found
+        }
+    }
+    return lookIndex(index === -1 ? MINUS_ONE : index)
+}
+
+/** `-1` as the property key it converts to, made once. */
+const MINUS_ONE = '-1'
+
+function lookIndex(index: number | string): boolean {
     return (
         prototypeOf(ARRAY_PROTOTYPE) !== OBJECT_PROTOTYPE ||
         hasOwn(ARRAY_PROTOTYPE, index) ||
         hasOwn(OBJECT_PROTOTYPE, index)
     )
+}
+
+/*
+ * A guard window: a stretch of engine code that the caller has shown runs no
+ * user code (every object it reads is the engine's own or was checked to
+ * hold plain data, every method it calls is this package's). Nothing can
+ * change `Array.prototype`, `Object.prototype` or a checked object inside
+ * it, so a guard asked twice in one window answers the same: the first
+ * answer is kept for the rest of the window (`windowEpoch` tells windows
+ * apart). Opened and closed in `try`/`finally` by its caller.
+ */
+let windowDepth = 0
+let windowEpoch = 0
+/** Indices -1 .. MEMO_LAST are kept, at `index + 1`. */
+const MEMO_LAST = 6
+/** Slots for indices -1 .. MEMO_LAST (a literal: a bundler drops an unused call only on plain arguments, C-1.4). */
+const MEMO_SLOTS = 8
+const memoAt: number[] = /*@__PURE__*/ filledArray(MEMO_SLOTS, -1)
+const memoValue: boolean[] = [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+]
+
+/**
+ * Opens a guard window (see above). With `carry`, the window continues the
+ * last one's epoch, so the answers kept there stand: the caller has shown
+ * that no user code ran since that window was opened (a quiet turn, below).
+ */
+export function openGuardWindow(carry = false): void {
+    windowDepth++
+    if (!carry) windowEpoch++
+}
+
+/** Closes the window `openGuardWindow` opened. */
+export function closeGuardWindow(): void {
+    windowDepth--
+}
+
+/** The current window's epoch, or -1 outside a window. */
+export function guardEpoch(): number {
+    return windowDepth > 0 ? windowEpoch : -1
+}
+
+/** The epoch of the last window opened, inside a window or not. */
+export function lastGuardEpoch(): number {
+    return windowEpoch
+}
+
+/**
+ * Whether storing indices `[0, length)` of a fresh array of this realm
+ * defines them (no setter on its prototype chain): see `storesAsDefines`.
+ */
+export function storesDefine(length: number): boolean {
+    if (
+        prototypeOf(ARRAY_PROTOTYPE) !== OBJECT_PROTOTYPE ||
+        (ARRAY_PROTOTYPE as unknown[]).length !== 0
+    )
+        return false
+    for (let i = 0; i < length; i++)
+        if (hasOwn(OBJECT_PROTOTYPE, i)) return false
+    return true
 }
