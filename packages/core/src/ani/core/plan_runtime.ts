@@ -6,6 +6,7 @@ import {
     TimingFunction,
     type TimingFunctionContext,
 } from '~/timing'
+import { intoStep, STEP_IO, stepInto } from '~/timing/step_into'
 import { defineAt } from '~/utils/array'
 import { END_TOLERANCE, INSTANT_TOLERANCE } from '~/utils/time'
 import type {
@@ -539,6 +540,22 @@ export function compilePlan(
     return compiled
 }
 
+/** `step.call(self, …)` without reading `call` (bound at load). */
+const callMethod = /*@__PURE__*/ boundCall()
+
+function boundCall(): (
+    method: unknown,
+    self: unknown,
+    time: number,
+    context: TimingFunctionContext
+) => { value: number; endOfAnimation: boolean } {
+    const call = Function.prototype.call
+    return call.bind(call) as never
+}
+
+/** The time and frame delta of the run being started (`evaluate`). */
+const RUN_AT = /*@__PURE__*/ new Float64Array(2)
+
 export class PlanRuntime {
     /** Current value of every lane (valid after `evaluate`). */
     public values: number[]
@@ -693,7 +710,11 @@ export class PlanRuntime {
      * @param dt Frame delta handed to each stepped timing as `TimingFunctionContext.dt`.
      */
     public evaluate(time: number, dt: number): void {
-        this.run(time, dt, false)
+        // the run reads both from RUN_AT: a double argument to a call that
+        // is not inlined is boxed at each call (two heap numbers a frame)
+        RUN_AT[0] = time
+        RUN_AT[1] = dt
+        this.run(false)
     }
 
     /** The winning entry for a lane at the last evaluated time. */
@@ -706,7 +727,9 @@ export class PlanRuntime {
      * loop at the end of its first iteration.
      */
     public settle(): void {
-        this.run(0, 0, true)
+        RUN_AT[0] = 0
+        RUN_AT[1] = 0
+        this.run(true)
     }
 
     /** The time up to which `settle()` plays everything. */
@@ -779,7 +802,10 @@ export class PlanRuntime {
         }
     }
 
-    private run(time: number, dt: number, settle: boolean): void {
+    private run(settle: boolean): void {
+        // read before any timing runs (one may evaluate another runtime)
+        const time = RUN_AT[0]!
+        const dt = RUN_AT[1]!
         const {
             laneCount,
             laneOff,
@@ -888,8 +914,27 @@ export class PlanRuntime {
             ctx.duration = dur
             ctx.state = eState[c] ?? undefined
             ctx.velocity = this.seedFor(c, k)
-            const r = eTiming[c]!.step(local, ctx)
-            if (r.endOfAnimation) {
+            // `eTiming[c].step(local, ctx)`: the method read once, then
+            // called; the built-in spring step leaves its result in STEP_IO
+            // in place of an object (timing/step_into.ts)
+            const fn = eTiming[c]!
+            const step = fn.step
+            let ended: boolean
+            let value: number
+            if (step === intoStep && stepInto !== null) {
+                STEP_IO[0] = local
+                stepInto(fn, ctx)
+                ended = STEP_IO[2] === 1
+                value = STEP_IO[1]!
+            } else {
+                const r =
+                    typeof step === 'function'
+                        ? callMethod(step, fn, local, ctx)
+                        : fn.step(local, ctx)
+                ended = r.endOfAnimation
+                value = ended ? 0 : r.value
+            }
+            if (ended) {
                 values[k] = ctx.to
                 if (flags & E_STATEFUL) {
                     velocities[k] = 0
@@ -899,7 +944,7 @@ export class PlanRuntime {
                     allDone = false
                 }
             } else {
-                values[k] = r.value
+                values[k] = value
                 allDone = false
                 if (flags & E_STATEFUL) {
                     const v = ctx.state?.velocity
