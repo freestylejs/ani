@@ -180,7 +180,8 @@ const SPEED_SCALE = 26
 /** The phase `φ` of an underdamped response, and a peak index. */
 const PHI = 18
 const PEAK = 19
-// 20 to 22 are free (a decay is written to `BASIS`)
+/** The exponent `r` of a decay `e^(−r)`, passed to `decay` (21 and 22 are free). */
+const RATE = 20
 
 const S = /*@__PURE__*/ new Float64Array(27)
 
@@ -527,17 +528,23 @@ export abstract class DampingRegime {
      * unless this regime's last evaluation was at the same time.
      */
     protected evaluate(): void {
+        // no number is passed to a call here (`sameBits` written out, the
+        // time read back from `BASIS`): one not inlined would box it
         const t = S[T]!
-        if (basisOwner !== this || !sameBits(t, BASIS[BT]!)) {
+        const b = BASIS[BT]!
+        if (basisOwner !== this || !(t === b && (t !== 0 || 1 / t === 1 / b))) {
             basisOwner = this
             BASIS[BT] = t
-            this.basis(t)
+            this.basis()
         }
         this.respond()
     }
 
-    /** Writes the basis at `t` to `BASIS`: a function of the regime and `t` alone. */
-    protected abstract basis(t: number): void
+    /**
+     * Writes the basis at `t = BASIS[BT]` to `BASIS`: a function of the
+     * regime and `t` alone.
+     */
+    protected abstract basis(): void
 
     /**
      * The loaded response on the basis `u`, `w` and the decay `e1·e2`:
@@ -553,11 +560,12 @@ export abstract class DampingRegime {
     }
 
     /**
-     * Writes `e^(−rate)` as the product `BASIS[at]·BASIS[at + 1]` of two
+     * Writes `e^(−S[RATE])` as the product `BASIS[at]·BASIS[at + 1]` of two
      * factors, each a normal double as far as the product can be one
      * (EXP_SPLIT).
      */
-    protected decay(rate: number, at: number): void {
+    protected decay(at: number): void {
+        const rate = S[RATE]!
         if (rate <= EXP_SPLIT) {
             BASIS[at] = Math.exp(-rate)
             BASIS[at + 1] = 1
@@ -712,7 +720,8 @@ export class UnderdampedRegime extends DampingRegime {
         this.logPeakRatio = Math.log(this.beta) - 0.5 * Math.log(omega2)
     }
 
-    protected override basis(t: number): void {
+    protected override basis(): void {
+        const t = BASIS[BT]!
         const beta = this.beta
         const bt = beta * t
         BASIS[BU] = Math.cos(bt)
@@ -720,7 +729,8 @@ export class UnderdampedRegime extends DampingRegime {
             Math.abs(bt) < SERIES
                 ? t * (1 - (bt * bt) / 6)
                 : Math.sin(bt) / beta
-        this.decay(this.alpha * t, BE1)
+        S[RATE] = this.alpha * t
+        this.decay(BE1)
     }
 
     protected override exit(): void {
@@ -922,11 +932,13 @@ export class CriticalRegime extends NonOscillatingRegime {
         super(alpha, alpha * alpha, alpha, scale)
     }
 
-    protected override basis(t: number): void {
+    protected override basis(): void {
+        const t = BASIS[BT]!
         // (a + c·t)·e: `a·1` is `a`, bit for bit
         BASIS[BU] = 1
         BASIS[BW] = t
-        this.decay(this.alpha * t, BE1)
+        S[RATE] = this.alpha * t
+        this.decay(BE1)
     }
 
     protected override zeros(): void {
@@ -993,9 +1005,11 @@ export class OverdampedRegime extends NonOscillatingRegime {
         return next > order ? next : order
     }
 
-    protected override basis(t: number): void {
+    protected override basis(): void {
+        const t = BASIS[BT]!
         const gamma = this.gamma
-        this.decay(this.slowRate * t, BE1)
+        S[RATE] = this.slowRate * t
+        this.decay(BE1)
         if (2 * gamma * t < 1) {
             // e^(−λ1·t) times the basis: (1 + e^(−2γt))/2 and (1 − e^(−2γt))/(2γ)
             const m = Math.expm1(-2 * gamma * t)
@@ -1003,7 +1017,8 @@ export class OverdampedRegime extends NonOscillatingRegime {
             BASIS[BW] = -m / (2 * gamma)
             BASIS[FAR] = 0
         } else {
-            this.decay(this.fast * t, BF1)
+            S[RATE] = this.fast * t
+            this.decay(BF1)
             BASIS[FAR] = 1
         }
     }
