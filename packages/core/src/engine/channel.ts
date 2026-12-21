@@ -112,10 +112,19 @@ export function channel(
  * still holds the snapshot's values as plain data. Every reading is the
  * one an eager `channel` gives.
  */
+/**
+ * The legs of channels whose spring legs never end (`internalChannel`'s
+ * `unbounded`): their owner decides when the motion is over, so no settle
+ * time is computed. A set, not a field: asking it reads nothing a receiver
+ * could define.
+ */
+const UNBOUNDED = /*@__PURE__*/ new WeakSet<object>()
+
 export function internalChannel(
     initial: number,
     tolerance: ChannelTolerance,
-    snapshot: LazyTolerance = lazyTolerance(tolerance)
+    snapshot: LazyTolerance = lazyTolerance(tolerance),
+    unbounded = false
 ): Channel {
     const c = new SpringChannel(initial, tolerance)
     // through the fields, not a method: a public channel's prototype keeps
@@ -123,6 +132,7 @@ export function internalChannel(
     const legs = c['legs']
     legs.lazy = snapshot
     legs.owner = tolerance
+    if (unbounded) UNBOUNDED.add(legs)
     return c
 }
 
@@ -834,7 +844,8 @@ class SpringChannel implements Channel {
         // its settle time added once (see `makeLeg`)
         let cTween = 0
         let cSpan = cTween
-        if (spring !== null) {
+        if (spring !== null && UNBOUNDED.has(this.legs)) cSpan = Infinity
+        else if (spring !== null) {
             const legs = this.legs
             const bound =
                 legs.list === null
@@ -902,6 +913,7 @@ class SpringChannel implements Channel {
         if (legs !== undefined) {
             next.lazy = legs.lazy
             next.owner = legs.owner
+            if (UNBOUNDED.has(legs)) UNBOUNDED.add(next)
             if (legs.list !== null) next.list = []
         }
         this.legs = next
@@ -969,7 +981,8 @@ class SpringChannel implements Channel {
         // a NaN a user spring returned keeps its bits through the sum, where
         // an optimized join of two sums may make it the canonical NaN
         let span = tween
-        if (spring !== null) {
+        if (spring !== null && UNBOUNDED.has(this.legs)) span = Infinity
+        else if (spring !== null) {
             // a receiver without legs (`{}`) reaches `settleTime`, as base did
             const legs = this.legs
             const bound =

@@ -332,7 +332,7 @@ interface FollowFrame<G extends Record<string, number>> { state: Readonly<G>; st
 *interface* · `import type { FollowOptions } from '@freestylejs/ani-core'`
 
 ```text
-interface FollowOptions { spring?: SpringOptions | Spring | undefined; tolerance?: FollowTolerance | undefined; clock?: AnimationClockInterface | undefined; reducedMotion?: 'jump' | 'ignore' | undefined; }
+interface FollowOptions { spring?: SpringOptions | Spring | undefined; tolerance?: FollowTolerance | undefined; clock?: AnimationClockInterface | undefined; reducedMotion?: 'jump' | 'ignore' | undefined; completion?: 'settled' | 'rest' | undefined; }
 ```
 
 ## `FollowSetOptions`

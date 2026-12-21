@@ -52,6 +52,25 @@ export function describe(value: unknown): string {
           : typeof value
 }
 
+/**
+ * The `completion` option of `follow`: `true` for `'rest'`, `false` for
+ * `'settled'` (the default).
+ */
+export function resolveFollowCompletion(
+    completion: unknown,
+    owner: FollowOwner
+): boolean {
+    if (completion === undefined || completion === 'settled') return false
+    if (completion === 'rest') return true
+    throw createAniError(
+        TypeError,
+        'ANI_INVALID_OPTIONS',
+        __ANI_DEV__
+            ? `[${owner}] \`completion\` must be 'settled' or 'rest', received ${String(completion)}.`
+            : ''
+    )
+}
+
 export function resolveFollowReducedMotion(
     policy: unknown,
     owner: FollowOwner
