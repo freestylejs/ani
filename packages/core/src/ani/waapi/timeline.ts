@@ -37,6 +37,91 @@ const MAX_CACHE_ENTRIES = 8
 // cached.
 const keyframeCache = new WeakMap<object, CachedKeyframes[]>()
 
+interface EffectTemplate {
+    duration: number
+    iterations: number
+    effect: KeyframeEffect
+}
+
+const MAX_TEMPLATES = 4
+// One parsed effect per (keyframes, duration, iterations): a browser parses a
+// keyframe list again for every `new KeyframeEffect(element, keyframes, ...)`,
+// a cost per element that grows with the list (a sampled spring holds dozens
+// of keyframes). A copy (`new KeyframeEffect(template)`) takes the parsed
+// keyframes, composite and timing as they are. The templates are never
+// handed out, and the keyframe lists they were parsed from are never changed
+// after they are compiled.
+const effectTemplates = new WeakMap<WebAniKeyframe[], EffectTemplate[]>()
+
+// The platform's constructor as the module found it: a copy is made only
+// while `KeyframeEffect` is still that function and it is native (a polyfill
+// or a stub may not copy an effect it is given).
+const PLATFORM_EFFECT: typeof KeyframeEffect | undefined =
+    typeof KeyframeEffect === 'function' ? KeyframeEffect : undefined
+const FUNCTION_TO_STRING = Function.prototype.toString
+// 0 not checked yet, 1 native, -1 not
+let platformEffectNative = 0
+
+/**
+ * The effect `new KeyframeEffect(element, keyframes, {duration, iterations,
+ * delay, fill: 'forwards'})` builds, copied from a template, or `null` when
+ * the element is not one (`null` lets the constructor throw its own error).
+ * Reads nothing a user wrote: the template's options are a literal, the
+ * keyframes are compiled, and the target setter only checks the element's
+ * brand.
+ */
+function cloneEffect(
+    keyframes: WebAniKeyframe[],
+    duration: number,
+    iterations: number,
+    delay: number,
+    element: Element
+): KeyframeEffect | null {
+    const Effect = PLATFORM_EFFECT!
+    if (platformEffectNative === 0) {
+        platformEffectNative = /\{\s*\[native code\]\s*\}\s*$/.test(
+            FUNCTION_TO_STRING.call(Effect)
+        )
+            ? 1
+            : -1
+    }
+    if (platformEffectNative < 0) return null
+    // any failure (a value the constructor rejects, an element that is not
+    // one) leaves it to the constructor, which throws its own error
+    try {
+        let templates = effectTemplates.get(keyframes)
+        let template: KeyframeEffect | undefined
+        if (templates) {
+            for (const entry of templates) {
+                if (
+                    Object.is(entry.duration, duration) &&
+                    Object.is(entry.iterations, iterations)
+                ) {
+                    template = entry.effect
+                    break
+                }
+            }
+        }
+        if (!template) {
+            template = new Effect(null, keyframes, {
+                duration,
+                iterations,
+                delay: 0,
+                fill: 'forwards',
+            })
+            if (!templates) effectTemplates.set(keyframes, (templates = []))
+            if (templates.length >= MAX_TEMPLATES) templates.shift()
+            templates.push({ duration, iterations, effect: template })
+        }
+        const effect = new Effect(template)
+        effect.target = element
+        if (!Object.is(delay, 0)) effect.updateTiming({ delay })
+        return effect
+    } catch {
+        return null
+    }
+}
+
 function sameFrom(entry: CachedKeyframes, from: Record<string, number>) {
     const keys = Object.keys(from)
     if (keys.length !== entry.keys.length) return false
@@ -598,13 +683,29 @@ export class WebAniTimeline<G extends Groupable>
         const delaysMs = offsets.map((offset) => (delay + offset) * 1000)
         // built before the old run is touched: a throwing option keeps it alive
         const animations = elements.map((element, i) => {
-            const effect = new KeyframeEffect(element, variants[i]!.keyframes, {
-                duration: durationMs,
-                iterations,
-                delay: delaysMs[i]!,
-                fill: 'forwards',
-                ...config.effect,
-            })
+            // read in the order `new KeyframeEffect(element, keyframes,
+            // {..., ...config.effect})` reads them
+            const Effect = KeyframeEffect
+            const keyframes = variants[i]!.keyframes
+            const extra = config.effect
+            const effect =
+                (extra === undefined &&
+                    Effect === PLATFORM_EFFECT &&
+                    Effect !== undefined &&
+                    cloneEffect(
+                        keyframes,
+                        durationMs,
+                        iterations,
+                        delaysMs[i]!,
+                        element
+                    )) ||
+                new Effect(element, keyframes, {
+                    duration: durationMs,
+                    iterations,
+                    delay: delaysMs[i]!,
+                    fill: 'forwards',
+                    ...extra,
+                })
             return new Animation(effect, document.timeline)
         })
 
