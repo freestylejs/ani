@@ -157,9 +157,9 @@ async function exerciseNativeSheet(
         expect(follower.velocity.translateY).toBeCloseTo(velocity, 8)
         expect(follower.target.translateY).toBe(0)
         const live = native.live()
-        expect(live).toHaveLength(2)
-        expect(live.filter((a) => a.effect.target === null)).toHaveLength(1)
-        expect(live.filter((a) => a.effect.target === element)).toHaveLength(1)
+        // bound: the element animation times the run, no targetless clock (C-11.5)
+        expect(live).toHaveLength(1)
+        expect(live[0]!.effect.target).toBe(element)
         expect(
             live.every((a) => a.playState === 'paused' && a.currentTime === 0)
         ).toBe(true)

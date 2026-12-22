@@ -752,6 +752,23 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             expect(f.value).toEqual({ translateX: 400 })
         })
 
+        it('dispose while running ends the run without handing it to a clock (C-11.5)', async () => {
+            const f = waapiFollow({ translateX: 0 })
+            const a = fakeElement()
+            f.bind(a.element)
+            const run = f.set({ translateX: 400 })
+            fake.frame()
+            fake.resolvePending()
+            fake.advance(90)
+            const value = f.value.translateX
+            const made = fake.animations.length
+            f.dispose()
+            expect(fake.animations).toHaveLength(made)
+            expect(fake.live()).toHaveLength(0)
+            expect(a.element.style.transform).toBe(`translateX(${value}px)`)
+            expect(await run).toBe('disposed')
+        })
+
         it('a foreign cancel of the animation the run times itself on hands it to the next one, else to a clock at the same start; the run still ends (C-11.5)', async () => {
             for (const count of [2, 1]) {
                 const f = waapiFollow({ translateX: 0 })
