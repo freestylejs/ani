@@ -5,6 +5,7 @@ import {
     type FollowTolerance,
     parseFollowInitial,
     readFollowRecord,
+    resolveFollowCompletion,
     resolveFollowReducedMotion,
     resolveFollowSpring,
     resolveFollowTolerance,
@@ -86,6 +87,18 @@ export interface FollowOptions {
      * @default 'jump'
      */
     reducedMotion?: 'jump' | 'ignore' | undefined
+    /**
+     * When a motion counts as over. `'settled'` waits for the exact time
+     * from which every key stays within `tolerance` for good. `'rest'` asks
+     * each frame instead: once every key is within `tolerance.position` of
+     * its target and slower than `tolerance.speed`, the value lands on the
+     * target and the motion ends. It ends sooner (a bouncy spring can
+     * still drift a little past the tolerance in its tail) and skips the
+     * settle computation each `set` makes, which is cheaper when targets
+     * change every frame.
+     * @default 'settled'
+     */
+    completion?: 'settled' | 'rest' | undefined
 }
 
 export interface FollowFrame<G extends Record<string, number>> {
@@ -222,6 +235,11 @@ class FollowerImpl<G extends Record<string, number>>
     /** The clock when it measures time, else `null`: no time origin (D9). */
     private readonly _timed: TimedClock | null
     private readonly _reducedMotion: 'jump' | 'ignore'
+    /** The rest tolerance when `completion` is `'rest'`, else `null`. */
+    private readonly _rest: {
+        readonly position: number
+        readonly speed: number
+    } | null
     private readonly _keys: readonly string[]
     /** The value path of the keys (C-12.1), compiled once: they are fixed for life. */
     private readonly _plan: ValueStylePlan
@@ -273,6 +291,7 @@ class FollowerImpl<G extends Record<string, number>>
             'follow'
         )
         this._clock = options.clock ?? defaultClock
+        const rest = resolveFollowCompletion(options.completion, 'follow')
         this._timed = isTimedClock(this._clock) ? this._clock : null
         this._valueAt = this._timed ? this._timed.now() : null
         const keys = parsed.keys
@@ -281,8 +300,9 @@ class FollowerImpl<G extends Record<string, number>>
         this._plan = createValueStylePlan(keys)
         this._motion = { kind: 'spring', spring }
         const snapshot = lazyTolerance(tolerance)
+        this._rest = rest ? snapshot : null
         this._channels = keys.map((key) =>
-            internalChannel(parsed.value[key]!, tolerance, snapshot)
+            internalChannel(parsed.value[key]!, tolerance, snapshot, rest)
         )
         // defined, not assigned (see `filledArray`): TIME and EPOCH 0
         const block = blockOf(LANES * count + 3)
@@ -555,21 +575,40 @@ class FollowerImpl<G extends Record<string, number>>
             if (!pure) closeGuardWindow()
         }
         let settled = true
+        const rest = this._rest
         // whether the clock read below runs no user code, asked in the window
         let nowQuiet = false
         try {
             for (let i = 0; i < count; i++) {
                 const c = channels[i]!
                 // as the typed lane did: a user spring's `at` may give a string
-                block[VALUES * count + i] = +c.valueAt(time)
+                const value = +c.valueAt(time)
+                block[VALUES * count + i] = value
                 if (!pure) block[scalars + FRESH] = -1
-                if (!c.settledAt(time)) settled = false
+                if (rest === null) {
+                    if (!c.settledAt(time)) settled = false
+                } else if (
+                    settled &&
+                    !(
+                        Math.abs(value - block[TARGETS * count + i]!) <
+                            rest.position &&
+                        Math.abs(c.velocityAt(time)) < rest.speed
+                    )
+                )
+                    settled = false
             }
             if (pure) nowQuiet = this._timed === null || quietNow(this._timed)
         } finally {
             if (pure) closeGuardWindow()
         }
         if (pure) block[scalars + FRESH] = block[scalars + EPOCH]!
+        // at rest the value lands on the target (no longer each channel's
+        // value at `time` until the commit lands the channels there too)
+        if (rest !== null && settled) {
+            for (let i = 0; i < count; i++)
+                block[VALUES * count + i] = block[TARGETS * count + i]!
+            block[scalars + FRESH] = -1
+        }
         this._valueRecord = null
         if (this._timed) this._valueAt = this._timed.now()
         this._settling = settled

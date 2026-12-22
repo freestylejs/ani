@@ -29,7 +29,8 @@ interface ChannelState { readonly value: number; readonly velocity: number; }
 interface ChannelTolerance { readonly position: number; readonly speed: number; }
 type Clock = AnimationClockInterface & { readonly size: number; readonly reducedMotion: boolean; read(fn: () => void): void; readonly inFrame: boolean; timeScale: number; readonly paused: boolean; readonly onDocumentTimeline: boolean; now(): number; startDelta(origin: number): number; configure(timing: ClockTimingOptions): void; pause(): void; resume(): void; dispose(): void; };
 interface ClockTimingOptions { lagThreshold?: number | undefined; maxDeltaTime?: number | undefined; }
-function compileToKeyframes<G extends Groupable>(plan: ExecutionPlan<G>, initialFrom: G, resolver?: Resolver<Record<string, number>> | undefined): WebAniKeyframe[]
+interface CompileKeyframesOptions { sampling?: 'keyframes' | 'linear'; }
+function compileToKeyframes<G extends Groupable>(plan: ExecutionPlan<G>, initialFrom: G, resolver?: Resolver<Record<string, number>> | undefined, options?: CompileKeyframesOptions | undefined): WebAniKeyframe[]
 type CompositionChildren = readonly AnimationNode$1<Groupable>[];
 type CompositionNode<Children extends CompositionChildren> = CompositionNode$1<Children>;
 interface Coord { x: number; y: number; }
@@ -45,7 +46,7 @@ type ExtractAnimationNode<AnimeNode> = AnimeNode extends AnimationNode<infer Gro
 function follow<G extends Record<string, number>>(initial: G, options?: FollowOptions | undefined): Follower<G>
 interface Follower<G extends Record<string, number>> { readonly value: Readonly<G>; readonly velocity: Readonly<G>; readonly target: Readonly<G>; readonly status: FollowStatus; set(target: Partial<G>, options?: FollowSetOptions<G>): Promise<RunResult>; jump(value: Partial<G>): void; bind(target: { style: CSSStyleDeclaration; } | HTMLElement, options?: { resolver?: Resolver<Record<string, number>>; }): () => void; onUpdate(listener: (frame: FollowFrame<G>) => void): () => void; dispose(): void; readonly disposed: boolean; }
 interface FollowFrame<G extends Record<string, number>> { state: Readonly<G>; status: FollowStatus; }
-interface FollowOptions { spring?: SpringOptions | Spring | undefined; tolerance?: FollowTolerance | undefined; clock?: AnimationClockInterface | undefined; reducedMotion?: 'jump' | 'ignore' | undefined; }
+interface FollowOptions { spring?: SpringOptions | Spring | undefined; tolerance?: FollowTolerance | undefined; clock?: AnimationClockInterface | undefined; reducedMotion?: 'jump' | 'ignore' | undefined; completion?: 'settled' | 'rest' | undefined; }
 interface FollowSetOptions<G extends Record<string, number>> { velocity?: Partial<G>; }
 type FollowStatus = 'IDLE' | 'PLAYING';
 interface FollowTolerance { readonly position?: number; readonly speed?: number; }
@@ -144,7 +145,7 @@ type WaapiFollowTarget = HTMLElement | SVGElement;
 interface WaapiPlayConfig<G extends Groupable> { from: G | ((index: number) => G); keyframes?: Array<G | 'keep'>; durations?: Array<number | 'keep'>; repeat?: number; delay?: number; stagger?: number | ((index: number, count: number) => number); resolver?: Resolver<Record<string, number>>; effect?: Omit<KeyframeEffectOptions, 'duration' | 'iterations' | 'delay'>; interrupt?: boolean; }
 function waapiTimeline<G extends Groupable>(rootNode: AnimationNode<G>, options?: WaapiTimelineOptions | undefined): WaapiTimeline<G>
 interface WaapiTimeline<G extends Groupable> { readonly status: TimelineStatus; readonly duration: number; readonly animations: readonly Animation[]; readonly value: Readonly<Record<string, number>> | null; valueAt(index: number): Readonly<Record<string, number>> | null; onStatus(listener: (status: TimelineStatus) => void): () => void; play(targets: Element | ArrayLike<Element>, config: WaapiPlayConfig<G>): Promise<RunResult>; pause(): void; resume(): void; seek(targetTime: number): void; finish(): void; cancel(): void; reset(): void; dispose(): void; readonly disposed: boolean; }
-interface WaapiTimelineOptions { reducedMotion?: ReducedMotionPolicy; clock?: { readonly reducedMotion: boolean; }; }
+interface WaapiTimelineOptions { reducedMotion?: ReducedMotionPolicy; clock?: { readonly reducedMotion: boolean; }; sampling?: 'keyframes' | 'linear'; }
 interface WebAniKeyframe extends Record<string, string | number | null | undefined> { offset: number; easing?: string; }
 reached abstract class AnimationNode<G extends Groupable>
   abstract readonly type: AnimationNodeType;
