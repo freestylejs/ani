@@ -1,6 +1,6 @@
 'use client'
 
-import { waapiFollow } from '@freestylejs/ani-core'
+import { physics, waapiFollow } from '@freestylejs/ani-core'
 import { useRef, useState } from 'react'
 
 /**
@@ -13,6 +13,14 @@ import { useRef, useState } from 'react'
  * - springs: the longest frame gap after one `waapiFollow.set`, every
  *   keyframe versus `keyframeTolerance: 0.1`, three interleaved rounds.
  * - many: the same for 150 elements set at once.
+ * - curves: the longest frame gap after starting 150 elements with the same
+ *   spring as 2 keyframes, as chords within 0.1 px, and as the chords and
+ *   curved segments (`cubic-bezier(1/3, y1, 2/3, y2)` per keyframe) of
+ *   ARCHITECTURE C-11.6, built here the way core's `fitRun` builds them;
+ *   three interleaved rounds.
+ * - block (its own button): three lanes run while the main thread is held
+ *   for 1.2 s; whether the curved lane keeps moving shows whether the engine
+ *   runs per-keyframe cubic-bezier easing off the main thread.
  */
 
 const SPRINGS = [
@@ -86,8 +94,110 @@ function keyframeCount(el: HTMLElement): number {
         )
 }
 
+/** Keyframe sets for one spring move: 2 keyframes, chords, chords and curves (C-11.6). */
+function springForms(
+    spring: { duration: number; bounce: number },
+    from: number,
+    to: number,
+    limit = 0.1
+) {
+    const sp = physics.spring(spring)
+    const x0 = from - to
+    const T = sp.settleTime(x0, 0, { position: limit, speed: 1 })
+    const n = Math.ceil(T * 120)
+    const t = (k: number) => Math.min(k / 120, T)
+    const val = (q: number) => to + sp.at(q, x0, 0)
+    const der = (q: number) => sp.velocity(q, x0, 0)
+    const frame = (k: number) => (k === n ? to : val(t(k)))
+    const hermite = (a: number, b: number) => {
+        const ta = t(a)
+        const dt = t(b) - ta
+        const span = frame(b) - frame(a)
+        if (Math.abs(span) <= limit) return null
+        const y1 = (der(ta) * dt) / (3 * span)
+        const y2 = 1 - (der(t(b)) * dt) / (3 * span)
+        const at = (q: number) => {
+            const u = (q - ta) / dt
+            const v = 1 - u
+            return frame(a) + span * (3 * u * v * (v * y1 + u * y2) + u * u * u)
+        }
+        for (let k = a; k < b; k++) {
+            if (k > a && Math.abs(at(t(k)) - frame(k)) > limit) return null
+            const mid = (t(k) + t(k + 1)) / 2
+            if (Math.abs(at(mid) - val(mid)) > limit) return null
+        }
+        return [y1, y2] as const
+    }
+    const chord = (a: number, b: number) => {
+        for (let k = a + 1; k < b; k++) {
+            const u = (t(k) - t(a)) / (t(b) - t(a))
+            const x = frame(a) + (frame(b) - frame(a)) * u
+            if (Math.abs(x - frame(k)) > limit) return false
+        }
+        return true
+    }
+    const thin = (curves: boolean) => {
+        const keep: number[] = [0]
+        const ease: string[] = []
+        let a = 0
+        while (a < n) {
+            let b = a + 1
+            let e = 'linear'
+            for (let c = a + 2; c <= n; c++) {
+                if (chord(a, c)) {
+                    b = c
+                    e = 'linear'
+                    continue
+                }
+                const fit = curves ? hermite(a, c) : null
+                if (fit === null) break
+                b = c
+                e = `cubic-bezier(${1 / 3}, ${fit[0]}, ${2 / 3}, ${fit[1]})`
+            }
+            ease.push(e)
+            keep.push(b)
+            a = b
+        }
+        ease.push('linear')
+        return {
+            transform: keep.map((k) => `translateX(${frame(k)}px)`),
+            offset: keep.map((k) => t(k) / T),
+            easing: ease,
+        }
+    }
+    return {
+        duration: T * 1000,
+        kf2: {
+            transform: [`translateX(${from}px)`, `translateX(${to}px)`],
+            easing: 'cubic-bezier(0.25, 0.1, 0.25, 1)',
+        },
+        chords: thin(false),
+        curves: thin(true),
+        linear: (() => {
+            // the same spring as one linear() easing on 2 keyframes
+            const stops: string[] = []
+            for (let k = 0; k <= n; k++)
+                stops.push(
+                    `${((frame(k) - from) / (to - from)).toFixed(5)} ${((100 * t(k)) / T).toFixed(3)}%`
+                )
+            return {
+                transform: [`translateX(${from}px)`, `translateX(${to}px)`],
+                easing: `linear(${stops.join(', ')})`,
+            }
+        })(),
+    }
+}
+
+function busy(ms: number): void {
+    const end = performance.now() + ms
+    while (performance.now() < end) {
+        // hold the main thread on purpose
+    }
+}
+
 export function EngineLab() {
     const stage = useRef<HTMLDivElement>(null)
+    const lanes = useRef<HTMLDivElement>(null)
     const [status, setStatus] = useState('')
     const [result, setResult] = useState('')
     const [running, setRunning] = useState(false)
@@ -235,13 +345,74 @@ export function EngineLab() {
         many.thin = (await runFollow(150, SPRINGS[1].spring, TOLERANCE)).gap
         out.many = many
 
+        const forms = springForms(SPRINGS[1].spring, 0, DISTANCE)
+        const curves: Record<string, number[] | number> = {
+            kf2: [],
+            chords: [],
+            curves: [],
+            keyframesChords: forms.chords.offset.length,
+            keyframesCurves: forms.curves.offset.length,
+        }
+        for (let round = 0; round < 3; round++) {
+            for (const name of ['kf2', 'chords', 'curves'] as const) {
+                setStatus(`Curves ${round + 1}/3: ${name}`)
+                const els = dots(150)
+                const keyframes = forms[name] as PropertyIndexedKeyframes
+                const gap = await gapAfter(() => {
+                    const template = new KeyframeEffect(null, keyframes, {
+                        duration: forms.duration,
+                        fill: 'forwards',
+                    })
+                    for (const el of els) {
+                        const effect = new KeyframeEffect(template)
+                        effect.target = el
+                        new Animation(effect, document.timeline).play()
+                    }
+                })
+                ;(curves[name] as number[]).push(gap)
+                clear()
+                await wait(300)
+            }
+        }
+        out.curves = curves
+
         setStatus('Done')
         setResult(JSON.stringify(out, null, 1))
         setRunning(false)
     }
 
+    const [seen, setSeen] = useState('')
+    const block = async () => {
+        setRunning(true)
+        setSeen('')
+        const box = lanes.current!
+        const forms = springForms({ duration: 2.4, bounce: 0 }, 0, DISTANCE)
+        for (const lane of box.children) {
+            const el = lane.firstElementChild as HTMLElement
+            for (const a of el.getAnimations()) a.cancel()
+            const name = (lane as HTMLElement).dataset.form as
+                | 'curves'
+                | 'linear'
+                | 'kf2'
+            el.animate(forms[name] as PropertyIndexedKeyframes, {
+                duration: forms.duration,
+                fill: 'forwards',
+            })
+        }
+        await wait(400)
+        busy(1200)
+        await wait(1600)
+        setRunning(false)
+    }
+
     const copy = () => {
-        navigator.clipboard.writeText(result).then(
+        const text = seen
+            ? result.replace(
+                  /\n}$/,
+                  `,\n "blockSeen": ${JSON.stringify(seen)}\n}`
+              )
+            : result
+        navigator.clipboard.writeText(text).then(
             () => setCopied('Copied'),
             () => setCopied('Copy failed: select the text below')
         )
@@ -257,13 +428,17 @@ export function EngineLab() {
                 .engine-lab button:disabled{opacity:.45}
                 .engine-lab-stage{position:relative;height:120px;overflow:hidden;border-radius:10px;background:#151a22;margin:12px 0}
                 .engine-lab-dot{position:absolute;left:0;width:6px;height:6px;border-radius:2px;background:#7aa7ff}
+                .engine-lab h2{font-size:20px;margin:28px 0 4px}
+                .engine-lab-lanes{margin:12px 0}
+                .engine-lab-lane{position:relative;height:44px;border-radius:10px;background:#151a22;margin:6px 0;overflow:hidden}
+                .engine-lab-lane i{position:absolute;left:8px;top:8px;width:28px;height:28px;border-radius:8px;background:#ff4d6d}
+                .engine-lab-lane span{position:absolute;right:10px;top:10px;font-size:13px;color:#9aa6b2}
                 .engine-lab textarea{width:100%;height:240px;font:12px ui-monospace,Menlo,monospace;background:#151a22;color:#eef2f6;border:1px solid #262e3a;border-radius:10px;padding:8px}
             `}</style>
             <h1>WAAPI engine device lab</h1>
             <p>
                 Open this page directly in Safari, press Run, and keep your
-                hands off the screen for about 1.5 minutes. Then copy the
-                result.
+                hands off the screen for about 2 minutes. Then copy the result.
             </p>
             <button type="button" onClick={run} disabled={running}>
                 Run
@@ -275,6 +450,44 @@ export function EngineLab() {
             <p>{status}</p>
             <div className="engine-lab-stage" ref={stage} />
             <textarea readOnly={true} value={result} />
+            <h2>Block test</h2>
+            <p>
+                After Run, press Block test and watch the three bars. The page
+                holds the main thread for 1.2 s while they move. Then tap what
+                the first bar did, and copy the result again.
+            </p>
+            <div className="engine-lab-lanes" ref={lanes}>
+                <div className="engine-lab-lane" data-form="curves">
+                    <i />
+                    <span>1 curved keyframes</span>
+                </div>
+                <div className="engine-lab-lane" data-form="linear">
+                    <i />
+                    <span>2 linear() easing</span>
+                </div>
+                <div className="engine-lab-lane" data-form="kf2">
+                    <i />
+                    <span>3 two keyframes</span>
+                </div>
+            </div>
+            <button type="button" onClick={block} disabled={running}>
+                Block test
+            </button>
+            <button
+                type="button"
+                onClick={() => setSeen('curves kept moving')}
+                disabled={running}
+            >
+                Bar 1 kept moving
+            </button>
+            <button
+                type="button"
+                onClick={() => setSeen('curves stopped')}
+                disabled={running}
+            >
+                Bar 1 stopped
+            </button>
+            <span>{seen}</span>
         </main>
     )
 }
