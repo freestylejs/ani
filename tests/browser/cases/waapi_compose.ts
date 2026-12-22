@@ -44,17 +44,24 @@ export const caseTimeouts: Record<string, number> = {
 type Slot = 'transform' | 'translate'
 type Follower = WaapiFollower<{ translateX: number }>
 
+// Both keep every 1/120 s keyframe (`keyframeTolerance: 0`): the cases
+// below read the legs' keyframes against the closed form.
 function composer(): Follower {
     return waapiFollow(
         { translateX: 0 },
-        { spring: SPRING, reducedMotion: 'ignore', retarget: 'compose' }
+        {
+            spring: SPRING,
+            reducedMotion: 'ignore',
+            retarget: 'compose',
+            keyframeTolerance: 0,
+        }
     )
 }
 
 function replacer(): Follower {
     return waapiFollow(
         { translateX: 0 },
-        { spring: SPRING, reducedMotion: 'ignore' }
+        { spring: SPRING, reducedMotion: 'ignore', keyframeTolerance: 0 }
     )
 }
 

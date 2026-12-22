@@ -215,6 +215,92 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             expect(f.target).toEqual({ translateX: 400 })
         })
 
+        it('keyframeTolerance (0.1 by default) thins the keyframes within the limit and leaves the run unchanged', () => {
+            const full = waapiFollow(
+                { translateX: 0 },
+                { spring: SPRING, keyframeTolerance: 0 }
+            )
+            full.bind(fakeElement().element)
+            void full.set({ translateX: 400 })
+            const all = fake.elements()[0]!.keyframes
+            full.dispose()
+            const thin = waapiFollow({ translateX: 0 }, { spring: SPRING })
+            thin.bind(fakeElement().element)
+            void thin.set({ translateX: 400 })
+            const [animation] = fake.elements()
+            const kept = animation!.keyframes
+            expect(kept.length).toBeLessThan(all.length / 2)
+            expect(kept[0]).toEqual(all[0])
+            expect(kept.at(-1)).toEqual(all.at(-1))
+            // every kept keyframe is one of the full run's, at its time
+            const at = new Map(all.map((k) => [k.offset, k.transform]))
+            for (const k of kept) expect(k.transform).toBe(at.get(k.offset))
+            // between kept keyframes, the chord stays within 0.1 px of every dropped one
+            let j = 0
+            for (const k of all) {
+                while (j < kept.length - 2 && kept[j + 1]!.offset! <= k.offset!)
+                    j++
+                const a = kept[j]!,
+                    b = kept[j + 1]!
+                const u = (k.offset! - a.offset!) / (b.offset! - a.offset!)
+                const x =
+                    xOf(a.transform) + (xOf(b.transform) - xOf(a.transform)) * u
+                expect(Math.abs(x - xOf(k.transform))).toBeLessThanOrEqual(
+                    0.1 + 1e-9
+                )
+            }
+            expect(animation!.effect.options.duration).toBe(
+                fake.clocks()[0]!.effect.options.duration
+            )
+            expect(thin.target).toEqual({ translateX: 400 })
+        })
+
+        it('keyframeTolerance omitted is 0.1; 0 keeps every 1/120 s keyframe; a bad value throws ANI_INVALID_OPTIONS', () => {
+            const a = waapiFollow({ translateX: 0 }, { spring: SPRING })
+            a.bind(fakeElement().element)
+            void a.set({ translateX: 400 })
+            const omitted = fake.elements()[0]!.keyframes
+            a.dispose()
+            const b = waapiFollow(
+                { translateX: 0 },
+                { spring: SPRING, keyframeTolerance: 0.1 }
+            )
+            b.bind(fakeElement().element)
+            void b.set({ translateX: 400 })
+            expect(fake.elements()[0]!.keyframes).toEqual(omitted)
+            b.dispose()
+            const c = waapiFollow(
+                { translateX: 0 },
+                { spring: SPRING, keyframeTolerance: 0 }
+            )
+            c.bind(fakeElement().element)
+            void c.set({ translateX: 400 })
+            const every = fake.elements()[0]!.keyframes
+            expect(every.length).toBeGreaterThan(omitted.length * 2)
+            // 0 keeps the 1/120 s grid: consecutive offsets are evenly spaced but for the last
+            const ms = fake.clocks()[0]!.effect.options.duration as number
+            for (let i = 1; i < every.length - 1; i++)
+                expect(
+                    (every[i]!.offset! - every[i - 1]!.offset!) * ms
+                ).toBeCloseTo(1000 / 120, 6)
+            for (const bad of [
+                -1,
+                Number.NaN,
+                Number.POSITIVE_INFINITY,
+                '0.1',
+            ]) {
+                expectAniError(
+                    () =>
+                        waapiFollow(
+                            { x: 0 },
+                            { keyframeTolerance: bad as never }
+                        ),
+                    TypeError,
+                    'ANI_INVALID_OPTIONS'
+                )
+            }
+        })
+
         it('C-12.2: keyframes keep the exact value; only the frame-clock writer rounds', () => {
             const f = waapiFollow({ translateX: 0 }, { spring: SPRING })
             f.bind(fakeElement().element)
@@ -230,7 +316,10 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
         })
 
         it('keyframes sit on the 1/120 s grid of τ, each the closed form to 1e-9, the last the target exactly', () => {
-            const f = waapiFollow({ translateX: 0 }, { spring: SPRING })
+            const f = waapiFollow(
+                { translateX: 0 },
+                { spring: SPRING, keyframeTolerance: 0 }
+            )
             f.bind(fakeElement().element)
             void f.set({ translateX: 400 }, { velocity: { translateX: -300 } })
             const [animation] = fake.elements()
@@ -830,7 +919,8 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
     })
     describe('trial 2: J-11…J-17 and the J-15 failure-path evidence', () => {
         it('J-11: the launch state and the first-frame origin share the command instant, however long prepare takes', () => {
-            const f = waapiFollow({ translateX: 0 })
+            // every keyframe, so the slow resolver makes prepare take > 10 ms
+            const f = waapiFollow({ translateX: 0 }, { keyframeTolerance: 0 })
             let slow = false
             f.bind(fakeElement().element, {
                 resolver: {

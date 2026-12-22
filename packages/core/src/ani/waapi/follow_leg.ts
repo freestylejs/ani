@@ -6,7 +6,7 @@ import {
     channel,
 } from '~/engine/channel'
 import type { FollowBinding } from './follow_binding'
-import { type SampledRun, sampleRun } from './sampler'
+import { type SampledRun, sampleRun, thinRun } from './sampler'
 import type { SlotFormat } from './slot_format'
 import type { Slot, StatefulLeg } from './slots'
 
@@ -40,14 +40,16 @@ export function planLeg(
     from: readonly ChannelState[],
     to: readonly number[],
     motion: ChannelMotion,
-    tolerance: ChannelTolerance
+    tolerance: ChannelTolerance,
+    limits?: readonly number[] | null
 ): LegPlan {
     const channels = from.map((state, i) => {
         const c = channel(state.value, tolerance)
         c.launch(to[i]!, 0, motion, state)
         return c
     })
-    return { channels, sampled: sampleRun(channels) }
+    const sampled = sampleRun(channels)
+    return { channels, sampled: limits ? thinRun(sampled, limits) : sampled }
 }
 
 /**
@@ -59,13 +61,15 @@ export function planStep(
     held: readonly number[],
     delta: readonly number[],
     motion: ChannelMotion,
-    tolerance: ChannelTolerance
+    tolerance: ChannelTolerance,
+    limits?: readonly number[] | null
 ): LegPlan {
     return planLeg(
         held.map((value) => ({ value, velocity: 0 })),
         held.map((value, i) => value + delta[i]!),
         motion,
-        tolerance
+        tolerance,
+        limits
     )
 }
 

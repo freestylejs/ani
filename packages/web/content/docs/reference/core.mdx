@@ -888,7 +888,7 @@ interface WaapiFollower<G extends Record<string, number>> { readonly value: Read
 *interface* · `import type { WaapiFollowOptions } from '@freestylejs/ani-core'`
 
 ```text
-interface WaapiFollowOptions { spring?: SpringOptions | Spring | undefined; tolerance?: FollowTolerance | undefined; reducedMotion?: 'jump' | 'ignore' | undefined; retarget?: WaapiFollowRetarget | undefined; }
+interface WaapiFollowOptions { spring?: SpringOptions | Spring | undefined; tolerance?: FollowTolerance | undefined; reducedMotion?: 'jump' | 'ignore' | undefined; retarget?: WaapiFollowRetarget | undefined; keyframeTolerance?: number | undefined; }
 ```
 
 ## `WaapiFollowRetarget`

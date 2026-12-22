@@ -73,6 +73,19 @@ export interface WaapiFollowOptions {
      * @default 'replace'
      */
     retarget?: WaapiFollowRetarget | undefined
+    /**
+     * Drops keyframes while the drawn path stays within this many CSS
+     * pixels of the full 1/120 s run on translation keys (one tenth of it in
+     * degrees on rotate and skew, a thousandth on scale, a hundredth on
+     * opacity). The kept keyframes keep their exact times and values, and the
+     * run's state, velocity and landing are unchanged. WebKit's cost to start
+     * a native animation grows faster than its keyframe count (measured on
+     * iPad Pro, Safari 27.4, standalone: a 694-keyframe spring held the next
+     * frame 330 ms, 9 ms once thinned at 0.1, against a 9 ms baseline), so a
+     * run starts sooner with fewer keyframes. `0` keeps every keyframe.
+     * @default 0.1
+     */
+    keyframeTolerance?: number | undefined
 }
 
 export interface WaapiFollower<G extends Record<string, number>> {
@@ -187,6 +200,7 @@ class WaapiFollowerImpl<G extends Record<string, number>>
     readonly #policy: RetargetPolicy
     readonly #compose: boolean
     readonly #translate: TranslateFormat
+    readonly #limits: readonly number[] | null
     readonly #bindings = new Set<FollowBinding>()
     #flight: Composition | null = null
     /** The value last written inline: the state whenever no run flies. */
@@ -215,6 +229,7 @@ class WaapiFollowerImpl<G extends Record<string, number>>
         this.#policy = resolveRetarget(options.retarget, this.#keys)
         this.#compose = options.retarget === 'compose'
         this.#translate = new TranslateFormat(this.#keys)
+        this.#limits = keyframeLimits(this.#keys, options.keyframeTolerance)
     }
 
     get value(): Readonly<G> {
@@ -318,7 +333,8 @@ class WaapiFollowerImpl<G extends Record<string, number>>
                 placement.held,
                 delta,
                 this.#motion,
-                this.#tolerance
+                this.#tolerance,
+                this.#limits
             )
             const leg = this.#leg(placement.slot, 'rest', plan, at)
             const finals = this.#finals(merged)
@@ -336,7 +352,8 @@ class WaapiFollowerImpl<G extends Record<string, number>>
             state,
             this.#keys.map((key) => merged[key]!),
             this.#motion,
-            this.#tolerance
+            this.#tolerance,
+            this.#limits
         )
         if (plan.sampled.horizon === 0) {
             // every Channel is already at rest on its target: land at once
@@ -554,4 +571,38 @@ class WaapiFollowerImpl<G extends Record<string, number>>
             )
         }
     }
+}
+
+/** `keyframeTolerance` when omitted (WaapiFollowOptions). */
+const DEFAULT_KEYFRAME_TOLERANCE = 0.1
+
+/** Per-key limits of `keyframeTolerance` (WaapiFollowOptions), or `null` to keep every keyframe. */
+function keyframeLimits(
+    keys: readonly string[],
+    tolerance: number | undefined
+): readonly number[] | null {
+    if (tolerance === undefined) tolerance = DEFAULT_KEYFRAME_TOLERANCE
+    if (tolerance === 0) return null
+    if (
+        typeof tolerance !== 'number' ||
+        !Number.isFinite(tolerance) ||
+        tolerance < 0
+    ) {
+        throw createAniError(
+            TypeError,
+            'ANI_INVALID_OPTIONS',
+            __ANI_DEV__
+                ? `[waapiFollow] keyframeTolerance must be a finite number >= 0; received ${String(tolerance)}.`
+                : ''
+        )
+    }
+    return keys.map((key) =>
+        /^(rotate|skew)/.test(key)
+            ? tolerance / 10
+            : /^scale/.test(key)
+              ? tolerance / 1000
+              : key === 'opacity'
+                ? tolerance / 100
+                : tolerance
+    )
 }
