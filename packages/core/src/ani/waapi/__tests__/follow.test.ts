@@ -191,7 +191,7 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
     })
 
     describe('C-11.2 / C-11.4 / C-11.6: a run', () => {
-        it('set prepares one animation per binding and a targetless clock, all paused at 0', () => {
+        it('set prepares one animation per binding, timed on the first with no targetless clock, all paused at 0', () => {
             const f = waapiFollow({ translateX: 0 }, { spring: SPRING })
             const a = fakeElement()
             const b = fakeElement()
@@ -199,17 +199,16 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             f.bind(b.element)
             void f.set({ translateX: 400 })
             expect(fake.elements()).toHaveLength(2)
-            expect(fake.clocks()).toHaveLength(1)
+            // a running targetless animation is not composited (C-11.5)
+            expect(fake.clocks()).toHaveLength(0)
             for (const animation of fake.live()) {
                 expect(animation.playState).toBe('paused')
                 expect(animation.currentTime).toBe(0)
             }
-            const [clock] = fake.clocks()
-            expect(clock!.effect.keyframes).toBeNull()
-            const [element] = fake.elements()
+            const [element, other] = fake.elements()
             expect(element!.effect.options.fill).toBe('forwards')
-            expect(element!.effect.options.duration).toBe(
-                clock!.effect.options.duration
+            expect(other!.effect.options.duration).toBe(
+                element!.effect.options.duration
             )
             expect(f.status).toBe('PLAYING')
             expect(f.target).toEqual({ translateX: 400 })
@@ -250,7 +249,7 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
                 )
             }
             expect(animation!.effect.options.duration).toBe(
-                fake.clocks()[0]!.effect.options.duration
+                fake.timer().effect.options.duration
             )
             expect(thin.target).toEqual({ translateX: 400 })
         })
@@ -278,7 +277,7 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             const every = fake.elements()[0]!.keyframes
             expect(every.length).toBeGreaterThan(omitted.length * 2)
             // 0 keeps the 1/120 s grid: consecutive offsets are evenly spaced but for the last
-            const ms = fake.clocks()[0]!.effect.options.duration as number
+            const ms = fake.timer().effect.options.duration as number
             for (let i = 1; i < every.length - 1; i++)
                 expect(
                     (every[i]!.offset! - every[i - 1]!.offset!) * ms
@@ -397,7 +396,7 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             expect(f.value.translateX).toBeCloseTo(path.x(0.005), 9)
             // Running: τ = now − startTime
             fake.resolvePending(fake.now)
-            const [clock] = fake.clocks()
+            const clock = fake.timer()
             for (const a of fake.live())
                 expect(a.startTime).toBe(clock!.startTime)
             fake.now += 100
@@ -663,7 +662,7 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             fake.now += 4
             fake.frame()
             fake.resolvePending()
-            const [clock] = fake.clocks()
+            const clock = fake.timer()
             expect(fake.elements()).toHaveLength(2)
             for (const a of fake.elements())
                 expect(a.startTime).toBe(clock!.startTime)
@@ -679,7 +678,7 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             fake.advance(120)
             const late = fakeElement()
             f.bind(late.element)
-            const [clock] = fake.clocks()
+            const clock = fake.timer()
             const [a, b] = fake.elements()
             expect(b!.startTime).toBe(clock!.startTime)
             expect(b!.playState).toBe('running')
@@ -700,7 +699,7 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             expect(late.currentTime).toBe(6)
             fake.resolvePending(fake.now + 10)
             await flush()
-            const [clock] = fake.clocks()
+            const clock = fake.timer()
             expect(late.startTime).toBe(clock!.startTime)
             expect(late.playState).toBe('running')
         })
@@ -729,6 +728,75 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             expect(b.style.transform).toBe(translate(400))
             // the unbound element is no longer written
             expect(xOf(a.style.transform)).toBeLessThan(400)
+        })
+
+        it('unbinding the last element hands the run to a clock at the same start; the run ends on time (C-11.5)', async () => {
+            const f = waapiFollow({ translateX: 0 })
+            const a = fakeElement()
+            const unbind = f.bind(a.element)
+            const run = f.set({ translateX: 400 })
+            fake.frame()
+            fake.resolvePending()
+            fake.advance(90)
+            const start = fake.elements()[0]!.startTime
+            const value = f.value.translateX
+            expect(fake.clocks()).toHaveLength(0)
+            unbind()
+            expect(fake.elements()).toHaveLength(0)
+            const [clock] = fake.clocks()
+            expect(clock!.startTime).toBe(start)
+            expect(f.value.translateX).toBeCloseTo(value, 9)
+            fake.advance(10_000)
+            await flush()
+            expect(await run).toBe('ended')
+            expect(f.value).toEqual({ translateX: 400 })
+        })
+
+        it('dispose while running ends the run without handing it to a clock (C-11.5)', async () => {
+            const f = waapiFollow({ translateX: 0 })
+            const a = fakeElement()
+            f.bind(a.element)
+            const run = f.set({ translateX: 400 })
+            fake.frame()
+            fake.resolvePending()
+            fake.advance(90)
+            const value = f.value.translateX
+            const made = fake.animations.length
+            f.dispose()
+            expect(fake.animations).toHaveLength(made)
+            expect(fake.live()).toHaveLength(0)
+            expect(a.element.style.transform).toBe(`translateX(${value}px)`)
+            expect(await run).toBe('disposed')
+        })
+
+        it('a foreign cancel of the animation the run times itself on hands it to the next one, else to a clock at the same start; the run still ends (C-11.5)', async () => {
+            for (const count of [2, 1]) {
+                const f = waapiFollow({ translateX: 0 })
+                const els = Array.from({ length: count }, () => fakeElement())
+                for (const el of els) f.bind(el.element)
+                const run = f.set({ translateX: 400 })
+                fake.frame()
+                fake.resolvePending()
+                fake.advance(60)
+                const [timer, other] = fake.elements()
+                const start = timer!.startTime
+                const value = f.value.translateX
+                timer!.cancel()
+                await flush()
+                expect(f.value.translateX).toBeCloseTo(value, 9)
+                if (count === 2) {
+                    expect(fake.clocks()).toHaveLength(0)
+                    expect(other!.playState).toBe('running')
+                } else {
+                    const [clock] = fake.clocks()
+                    expect(clock!.startTime).toBe(start)
+                }
+                fake.advance(10_000)
+                await flush()
+                expect(await run).toBe('ended')
+                expect(f.value).toEqual({ translateX: 400 })
+                f.dispose()
+            }
         })
 
         it('dispose writes the scheduled state, cancels everything, resolves disposed, and is idempotent', async () => {
@@ -827,7 +895,7 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             const { element, style } = fakeElement()
             f.bind(element)
             const result = f.set({ translateX: 1 })
-            const [clock] = fake.clocks()
+            const clock = fake.timer()
             const duration = Number(clock!.effect.options.duration)
             expect(duration).toBeGreaterThan(0)
             expect(duration).toBeLessThan(1000 / 60)
@@ -843,11 +911,11 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             const f = quick()
             f.bind(fakeElement().element)
             const exact = f.set({ translateX: 1 })
-            const duration = Number(fake.clocks()[0]!.effect.options.duration)
+            const duration = Number(fake.timer().effect.options.duration)
             fake.frame(fake.now + duration)
             expect(await exact).toBe('ended')
             const below = f.set({ translateX: 0 })
-            const d2 = Number(fake.clocks()[0]!.effect.options.duration)
+            const d2 = Number(fake.timer().effect.options.duration)
             fake.frame(fake.now + d2 / 2)
             for (const a of fake.live()) {
                 expect(a.pending).toBe(true)
@@ -1062,7 +1130,7 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             expect(fake.elements()).toHaveLength(1)
         })
 
-        it('J-15: a construction fault on a later binding or on the clock leaves the old run playing to its end', async () => {
+        it('J-15: a construction fault on the first or a later binding leaves the old run playing to its end', async () => {
             const f = waapiFollow({ translateX: 0 })
             const a = fakeElement()
             const b = fakeElement()
@@ -1078,7 +1146,7 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
                     KeyframeEffect: new (...args: never[]) => object
                 }
             ).KeyframeEffect
-            for (const failAt of [2, 3]) {
+            for (const failAt of [1, 2]) {
                 let made = 0
                 vi.stubGlobal(
                     'KeyframeEffect',
@@ -1160,7 +1228,7 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             fake.frame()
             fake.resolvePending()
             fake.advance(50)
-            const [clock] = fake.clocks()
+            const clock = fake.timer()
             fake.stall(120)
             const path = oracle(0, 0, 400)
             const tau = (fake.now - clock!.startTime!) / 1000

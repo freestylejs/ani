@@ -436,15 +436,16 @@ class WaapiFollowerImpl<G extends Record<string, number>>
         this.#disposed = true
         const value = this.value
         const flight = this.#flight
+        // the run ends before its elements are released, so no leg hands its
+        // time to a clock it would cancel at once (C-11.5); nothing renders
+        // in between: the task writes every element before the next frame
+        flight?.cancel()
         for (const binding of this.#bindings) this.#release(binding, value)
         this.#bindings.clear()
         this.#flight = null
         this.#rest = value
         this.#target = value
-        if (flight !== null) {
-            flight.cancel()
-            flight.settle('disposed')
-        }
+        flight?.settle('disposed')
     }
 
     /**

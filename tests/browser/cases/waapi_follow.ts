@@ -65,18 +65,21 @@ function isClock(animation: Animation): boolean {
 }
 
 /**
- * Document.getAnimations() only enumerates effects targeting the document's
- * elements on both tested engines. Observe construction during the synchronous
- * set as a fallback for the targetless clock. These are actual native
- * Animations, with no timing methods replaced or faked.
+ * The run's timer (C-11.5): the first element animation when the follower is
+ * bound, else the targetless clock. Document.getAnimations() only enumerates
+ * effects targeting the document's elements on both tested engines, so
+ * construction is observed during the synchronous set. These are actual
+ * native Animations, with no timing methods replaced or faked.
  */
 function launch(f: Follower, to: number, velocity = 0) {
     const NativeAnimation = window.Animation
     const clocks: Animation[] = []
+    const bound: Animation[] = []
     window.Animation = new Proxy(NativeAnimation, {
         construct(target, args) {
             const animation = Reflect.construct(target, args) as Animation
             if (isClock(animation)) clocks.push(animation)
+            else bound.push(animation)
             return animation
         },
     })
@@ -87,6 +90,11 @@ function launch(f: Follower, to: number, velocity = 0) {
             { velocity: { translateX: velocity } }
         )
         const after = performance.now()
+        if (bound.length > 0) {
+            // bound: the first element animation is the timer, no clock runs
+            expectEqual(clocks.length, 0, 'no targetless clock beside elements')
+            return { run, clock: bound[0]!, before, after }
+        }
         expectEqual(clocks.length, 1, 'one native targetless clock constructed')
         const listed = document.getAnimations().find(isClock)
         if (listed)

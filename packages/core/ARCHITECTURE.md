@@ -17,7 +17,8 @@ knows nothing about layout boxes or pointers. The only DOM it touches is the sty
   `rafGroup`, `createStates`, `follow`, `FrameEngine`) and the document timeline (`waapiTimeline`,
   `waapiFollow`). The caller chooses; core never hands one to the other. `waapiFollow` is a primitive on the
   document-timeline backend: it writes a jump inline in the calling task (as `follow.jump` does), realizes every
-  other motion as a run of one native animation per bound element plus a targetless run clock, uses one
+  other motion as a run of one native animation per bound element, timed on the first of them (a targetless run
+  clock only while no element animation can time it, C-11.5), uses one
   `requestAnimationFrame` per run only for the first-frame rule (C-11.7), and never subscribes to the frame
   clock (§11).
 - Developer warnings are measured facts (§9). A guess is never printed.
@@ -467,7 +468,7 @@ Entries are explicit (`exports`, no `"./*"`); an `/adapter` entry is stable only
 ## 11. waapiFollow: the native follower
 `waapiFollow` is the document-timeline counterpart of `follow` (§6): Ani owns the trajectory, the browser only plays
 it. Its terms: a **run** is what one `set` starts (its own Channels, its keyframes, one animation per bound element
-and one run clock); its local time **τ** is in seconds, `τ = 0` at the launch state; a binding's **footprint** is the
+and one run timer, C-11.5); its local time **τ** is in seconds, `τ = 0` at the launch state; a binding's **footprint** is the
 set of declarations it writes. The rule ids `WF-n` of the native-execution proposal (revision 2) are `C-11.n`.
 
 ### 11.1 Shape and state (C-11.1)
@@ -483,7 +484,7 @@ are frozen records. The current run's Channels, one per key, are the only motion
 composition's legs, C-11.16): the animations and the inline declarations are projections of them and are never
 read back for physics. Computed style, `commitStyles()`
 and a running animation's `currentTime` (frame time, frozen during a main-thread stall) are never read; the one
-animation time read is the run clock's hold while its play is pending (C-11.5, C-11.7).
+animation time read is the run timer's hold while its play is pending (C-11.5, C-11.7).
 
 ### 11.2 Phases (C-11.2)
 `jump(value)` merges `value` into the current value (C-11.5), writes it inline on every binding in the calling task
@@ -520,7 +521,7 @@ state at that instant (C-11.5) and it is the run's first-frame origin (C-11.7), 
 then builds the new run without touching the current one: for each key
 `channel(…).launch(to, 0, spring, state)` from the state at τ now (C-11.5), the given `velocity` replacing the
 carried one per key; then the keyframes, each binding's resolved values (its keyframes and its target declarations,
-kept for the landing) and every `KeyframeEffect` and `Animation`, the run clock included. A throw anywhere in prepare
+kept for the landing) and every `KeyframeEffect` and `Animation`, the run clock included when the run has no binding. A throw anywhere in prepare
 (a resolver, the horizon, construction) changes nothing. Commit runs no user code and constructs nothing: activate
 the new animations paused at 0, cancel the old run's animations, swap the run and settle the old run's promise as
 `'interrupted'`, in that order. Only activation can throw, and only on a platform fault: the follower then cancels the new
@@ -534,16 +535,23 @@ Three commands end in the target at once, with no run: a `set` from idle to the 
 horizon is 0), and a `set` under reduced motion (C-11.10). The last two write the target inline on every binding,
 end any current run as `'interrupted'` and resolve `'ended'`.
 
-### 11.5 Run clock and reading state (C-11.5)
-Each run's clock is a targetless animation (`new KeyframeEffect(null, null, { duration })`, the duration the
-run's horizon) started in the same callback as the run's element animations, so the browser gives them one start
-time. `value` and `velocity` evaluate the run's Channels at:
+### 11.5 Run timer and reading state (C-11.5)
+Each run's **timer** is the animation that maps wall time to τ. All of a run's animations are started in one callback,
+so the browser gives them one start time; the timer is the first bound element's animation. A targetless animation
+(`new KeyframeEffect(null, null, { duration })`, the duration the run's horizon), the **run clock**, is the timer only
+while no element animation can be: a run with no binding has one from its construction; the last binding's unbind
+makes one at the run's start time before it cancels that animation; an element animation that is the timer and that
+someone else cancels hands over to the next live element animation, else to a clock made at the run's start time
+(the start the browser reported, else the time the run played minus its hold). A running targetless animation is
+not composited: measured in Chromium 140, while one runs the compositor waits for a blocked main thread and drops one
+frame at the start of every main-thread block, so a bound run keeps none. Only a timer's end lands the run (C-11.8).
+`value` and `velocity` evaluate the run's Channels at:
 
 | Phase of the run | τ |
 |---|---|
 | Prepared (paused at 0, until the first frame; for a step leg, C-11.17's first frame) | 0 |
-| Pending (played, `startTime` null) | `clock.currentTime / 1000`, the hold the follower set (0 for a step leg, C-11.17) |
-| Running | `(performance.now() − clock.startTime) / 1000`, at least 0 |
+| Pending (played, `startTime` null) | `timer.currentTime / 1000`, the hold the follower set (0 for a step leg, C-11.17) |
+| Running | `(performance.now() − timer.startTime) / 1000`, at least 0 |
 | Settled (τ ≥ the horizon) | the target exactly, velocity 0 |
 
 With no run, `value` is the value last written inline and `velocity` is 0. A composition reads each leg this way
@@ -561,7 +569,7 @@ Channel. The error scales as D·(Δt/T)², so this is an acceptance level for th
 and it says nothing about a non-linear resolver or about what a display presents.
 
 ### 11.7 First frame and joining (C-11.7)
-A run's (a launch leg's, C-11.16) animations and clock are created paused at 0 in the command's task; a step leg
+A run's (a launch leg's, C-11.16) animations (and its clock, with no binding) are created paused at 0 in the command's task; a step leg
 starts as C-11.17 says instead. In one `requestAnimationFrame`
 callback the follower computes `h = min(max(0, ts − origin), 1000/60)` ms, where `origin` is the command instant (C-11.4;
 layout's §10 rule; layout's copy is not shared). When `h` reaches the run's duration the run lands in
@@ -649,7 +657,7 @@ or scale there would turn the `transform` slot and not the `translate` slot), an
 
 ### 11.16 Slots and legs (C-11.16)
 A **leg** is a run of Channels on one slot: its Channels, one animation per binding with `fill: 'forwards'` and its
-own targetless clock, started in one callback (C-11.5). Each binding has two slots: `transform` (absolute: it
+own timer, started in one callback (C-11.5). Each binding has two slots: `transform` (absolute: it
 carries the rest, written inline as today) and `translate` (an offset from 0, animated only, never inline). A slot's
 keyframes are the follower's keys mapped per axis: on `transform`, the declaration of C-11.3; on `translate`,
 `translate: <x>px <y>px` with `x = translate + translateX` and `y = translateY` (ani's `translate` key is CSS
@@ -685,7 +693,7 @@ A step leg is created paused at τ = 0 in the command task. It is `play()`ed at 
 callback whose timestamp is at or before `origin` asks for the next frame and plays nothing; the first callback whose
 timestamp is more than 1/60 s old does the same and moves `origin` to that callback's `performance.now()`; a second
 stale callback plays the leg, so a main thread late in every frame still starts it. The browser then gives the leg's
-animations and clock one start time when it commits them, and the model reads that start (C-11.5: τ = 0 until it is
+animations one start time when it commits them, and the model reads that start (C-11.5: τ = 0 until it is
 reported). Until then the step holds its slot's value `c` at velocity 0, what that slot already showed, so the drawn
 value moves by the flying leg alone: a main-thread block after the command, in the command's task or in the rest of
 the frame it ran in, delays the step and moves nothing back.
@@ -716,16 +724,16 @@ has no flying leg to superpose on, and the hold keeps its first frame where the 
 `value` and `velocity` are the sum over the composition's legs of each leg's C-11.5 state at the same wall instant
 (a settled leg contributes its target, velocity 0). `target` is the last `set`'s target. `status` is `PLAYING` from
 the composition's first `set` until it lands. A leg owns no promise: the composition's promise is the last `set`'s,
-and it resolves `'ended'` when the composition lands. The composition lands when every leg's clock has finished:
+and it resolves `'ended'` when the composition lands. The composition lands when every leg's timer has finished:
 the follower writes the target declarations inline and cancels every animation of every leg, in one task (C-11.8);
 each callback checks that its leg still belongs to the current composition. A leg that settles while another flies
 is held by its fill and does nothing; a launch leg whose first frame is already past its end (C-11.7) finishes
 paused at its end and is held the same way. `jump`, reduced motion, unbind and `dispose` act on the composition as C-11.2,
 C-11.10 and C-11.11 do on a run: unbind writes the composed state inline and cancels that binding's animations on
 both slots. A binding added during a composition takes the keyframes of every leg, settled legs included (a settled
-leg's animation joins at its clock's `startTime`, past its end, and is held by its fill; one that finished in its
+leg's animation joins at its timer's `startTime`, past its end, and is held by its fill; one that finished in its
 first frame joins paused at its end), each started with its own
-leg's clock as C-11.7 joins a run; its inline `transform` (the composed value, written by `bind`) is then covered by
+leg's timer as C-11.7 joins a run; its inline `transform` (the composed value, written by `bind`) is then covered by
 its `transform`-slot animation, so no offset counts twice.
 
 ### 11.19 Budget and fallback (C-11.19)
