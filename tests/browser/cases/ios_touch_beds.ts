@@ -2413,11 +2413,13 @@ async function nativeMapsFlick(s: Sheet, driver: Driver) {
     near(duration, horizon * 1000, 1e-3, 'seeded physical horizon')
     const valueAt = (seconds: number) =>
         seconds >= horizon ? 0 : spring.at(Math.max(0, seconds), from, velocity)
+    // the default keyframeTolerance keeps a subset of the 1/120 s grid
     const keys = effect.getKeyframes()
+    near((keys[0]!.computedOffset * duration) / 1000, 0, 1e-6, 'first key at 0')
     for (let i = 0; i < 4; i++) {
         const key = keys[i]!
         const time = (key.computedOffset * duration) / 1000
-        near(time, i / 120, 1e-6, 'native keyframe grid')
+        near(time, Math.round(time * 120) / 120, 1e-6, 'native keyframe grid')
         near(
             new DOMMatrixReadOnly(String(key.transform)).m42,
             valueAt(time),
