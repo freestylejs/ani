@@ -48,8 +48,59 @@ export function planLeg(
         c.launch(to[i]!, 0, motion, state)
         return c
     })
-    const sampled = sampleRun(channels)
-    return { channels, sampled: limits ? thinRun(sampled, limits) : sampled }
+    const key = runKey(from, to, motion, tolerance, limits)
+    const shared = key === null ? undefined : sampledRuns?.get(key)
+    if (shared !== undefined) return { channels, sampled: shared }
+    const full = sampleRun(channels)
+    const sampled = limits ? thinRun(full, limits) : full
+    if (key !== null) {
+        let runs = sampledRuns
+        if (runs === null) {
+            runs = sampledRuns = new Map()
+            queueMicrotask(() => {
+                sampledRuns = null
+            })
+        }
+        if (runs.size < MAX_SHARED_RUNS) runs.set(key, sampled)
+    }
+    return { channels, sampled }
+}
+
+// Sampled runs of this task, by everything a run is a pure function of: legs
+// launched together with the same start, target, spring and limits (a group
+// set at once) sample once. A run is never changed after it is sampled.
+let sampledRuns: Map<string, SampledRun> | null = null
+const MAX_SHARED_RUNS = 8
+const springIds = new WeakMap<object, number>()
+let nextSpringId = 1
+
+/** The key of a leg's sampled run, or `null` for a motion it does not cover. */
+function runKey(
+    from: readonly ChannelState[],
+    to: readonly number[],
+    motion: ChannelMotion,
+    tolerance: ChannelTolerance,
+    limits: readonly number[] | null | undefined
+): string | null {
+    // a spring leg with no delay and no substitute: a shared spring of the
+    // registry (C-3.4) or a user's Spring, told apart by identity
+    if (
+        motion.kind !== 'spring' ||
+        motion.delay !== undefined ||
+        motion.reduced !== undefined ||
+        typeof motion.spring !== 'object' ||
+        motion.spring === null
+    )
+        return null
+    let id = springIds.get(motion.spring)
+    if (id === undefined) {
+        id = nextSpringId++
+        springIds.set(motion.spring, id)
+    }
+    let key = `${id}|${tolerance.position}|${tolerance.speed}|${limits ? limits.join(',') : ''}`
+    for (let i = 0; i < from.length; i++)
+        key += `|${from[i]!.value},${from[i]!.velocity},${to[i]!}`
+    return key
 }
 
 /**
@@ -71,6 +122,77 @@ export function planStep(
         tolerance,
         limits
     )
+}
+
+// One parsed effect per keyframe content within a task: a browser parses a
+// keyframe list again for every `new KeyframeEffect(element, keyframes, ...)`,
+// a cost per element that grows with the list, while a copy
+// (`new KeyframeEffect(template)`) takes the parsed keyframes and timing as
+// they are. Followers that start the same run in one task (a group set
+// together) format the same keyframes; measured for 150 elements of 54
+// keyframes, the copies took 3.9 ms against 10.5 ms parsed (Chromium 140) and
+// 6 ms against 14 ms (WebKitGTK 2.52). The templates are never handed out and
+// are dropped at the end of the task.
+const PLATFORM_EFFECT: typeof KeyframeEffect | undefined =
+    typeof KeyframeEffect === 'function' ? KeyframeEffect : undefined
+// 0 not checked yet, 1 native, -1 not (a polyfill or a stub may not copy)
+let platformEffectNative = 0
+let effectTemplates: Map<string, KeyframeEffect> | null = null
+const MAX_TEMPLATES = 8
+
+/**
+ * The effect `new KeyframeEffect(element, keyframes, {duration, fill:
+ * 'forwards'})` builds; a copy of the first one built from the same content
+ * in this task when the platform's native constructor can copy one. The
+ * leg's effects are never changed after they are built (their animations
+ * are), so a copy takes exactly what the constructor would parse.
+ */
+function legEffect(
+    element: Element,
+    keyframes: PropertyIndexedKeyframes,
+    duration: number
+): KeyframeEffect {
+    const build = () =>
+        new KeyframeEffect(element, keyframes, {
+            duration,
+            // the end is held until the landing writes it inline (C-11.8)
+            fill: 'forwards',
+        })
+    const Effect = PLATFORM_EFFECT
+    if (Effect === undefined || KeyframeEffect !== Effect) return build()
+    if (platformEffectNative === 0) {
+        platformEffectNative = /\{\s*\[native code\]\s*\}\s*$/.test(
+            Function.prototype.toString.call(Effect)
+        )
+            ? 1
+            : -1
+    }
+    if (platformEffectNative < 0) return build()
+    let key = String(duration)
+    for (const property in keyframes) {
+        const list = keyframes[property]
+        key += `\n${property}:${Array.isArray(list) ? list.join(';') : String(list)}`
+    }
+    const template = effectTemplates?.get(key)
+    if (template !== undefined) {
+        try {
+            const effect = new Effect(template)
+            effect.target = element
+            return effect
+        } catch {
+            // any failure leaves it to the constructor, which reports its own
+        }
+    }
+    const effect = build()
+    let templates = effectTemplates
+    if (templates === null) {
+        templates = effectTemplates = new Map()
+        queueMicrotask(() => {
+            effectTemplates = null
+        })
+    }
+    if (templates.size < MAX_TEMPLATES) templates.set(key, effect)
+    return effect
 }
 
 /** What a leg calls back into: its composition, which owns the landing. */
@@ -326,11 +448,7 @@ export class FollowLeg<S extends Slot = Slot> implements StatefulLeg {
             this.#format(binding)
         )
         return new Animation(
-            new KeyframeEffect(binding.element, keyframes, {
-                duration: this.#durationMs,
-                // the end is held until the landing writes it inline (C-11.8)
-                fill: 'forwards',
-            }),
+            legEffect(binding.element, keyframes, this.#durationMs),
             document.timeline
         )
     }

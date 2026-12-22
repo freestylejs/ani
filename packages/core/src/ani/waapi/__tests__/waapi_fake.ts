@@ -11,6 +11,36 @@ import { vi } from 'vitest'
  * `currentTime` reads the sampled `timeline` time, which `stall()` leaves
  * behind wall time, as a busy main thread does.
  */
+
+/**
+ * The keyframe list a browser reads from either form: a property-indexed
+ * object becomes one keyframe per index, its properties in their order, the
+ * offset last, as `getKeyframes()` reports them.
+ */
+function toKeyframeList(
+    keyframes: Keyframe[] | PropertyIndexedKeyframes | null
+): Keyframe[] | null {
+    if (keyframes === null || Array.isArray(keyframes)) return keyframes
+    const lists = Object.entries(keyframes) as [string, unknown][]
+    const n = Math.max(
+        0,
+        ...lists.map(([, v]) => (Array.isArray(v) ? v.length : 1))
+    )
+    const out: Keyframe[] = []
+    for (let i = 0; i < n; i++) {
+        const frame: Record<string, unknown> = {}
+        let offset: unknown
+        for (const [property, value] of lists) {
+            const v = Array.isArray(value) ? value[i] : value
+            if (property === 'offset') offset = v
+            else frame[property] = v
+        }
+        if (offset !== undefined) frame.offset = offset
+        out.push(frame as Keyframe)
+    }
+    return out
+}
+
 export interface FakeEffect {
     readonly target: unknown
     readonly keyframes: Keyframe[] | null
@@ -181,11 +211,14 @@ export class WaapiFake {
     install(): void {
         FakeAnimation.env = this
         class KeyframeEffectFake implements FakeEffect {
+            readonly keyframes: Keyframe[] | null
             constructor(
                 readonly target: unknown,
-                readonly keyframes: Keyframe[] | null,
+                keyframes: Keyframe[] | PropertyIndexedKeyframes | null,
                 readonly options: KeyframeEffectOptions
-            ) {}
+            ) {
+                this.keyframes = toKeyframeList(keyframes)
+            }
         }
         vi.stubGlobal('KeyframeEffect', KeyframeEffectFake)
         vi.stubGlobal('Animation', FakeAnimation)
