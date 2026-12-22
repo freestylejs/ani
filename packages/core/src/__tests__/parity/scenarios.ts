@@ -743,7 +743,11 @@ const scenarios: Record<string, Scenario> = {
             dump()
             const fo = a.waapiFollow(
                 { translateY: 0 },
-                { spring: { duration: 0.45, bounce: 0.1 } }
+                // every 1/120 s keyframe, as at c403e7a (the default thins since)
+                {
+                    spring: { duration: 0.45, bounce: 0.1 },
+                    keyframeTolerance: 0,
+                }
             )
             const e2 = W.fakeElement()
             fo.bind(e2.element)
