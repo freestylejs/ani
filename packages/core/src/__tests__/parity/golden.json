@@ -42,8 +42,8 @@
             "sha256": "19251a2a90c74529d10fccbb18bf8b82111593a81a6bb2b482b9f24db2375d69"
         },
         "waapi timeline and follower keyframes": {
-            "lines": 6,
-            "sha256": "2a25c80421776173de407a4525f2ff3353aa2c1880edf4a0c24c884e505fea5f"
+            "lines": 4,
+            "sha256": "49a216529208165addbe9190a2518cf97d1db32bffdcabdbb79160adb62a1688"
         },
         "channel: mutated tolerance, spring fields and wrappers (T1-T3)": {
             "lines": 14,

@@ -218,8 +218,13 @@ const OVER = 3
 
 /**
  * One leg of a native follower's composition (ARCHITECTURE C-11.4 to C-11.8,
- * C-11.16): its Channels on one slot, one animation per bound element and a
- * targetless clock that maps wall time to the leg's local time τ.
+ * C-11.16): its Channels on one slot, one animation per bound element, and a
+ * timer that maps wall time to the leg's local time τ. The timer is the first
+ * bound element's animation; a targetless clock exists only while no element
+ * animation can be the timer (no binding, or the timer was cancelled by
+ * someone else), because a running animation that is not composited makes
+ * the compositor wait for a blocked main thread (Chromium drops a frame at
+ * the start of every main-thread block while one runs).
  */
 export class FollowLeg<S extends Slot = Slot> implements StatefulLeg {
     readonly slot: S
@@ -234,8 +239,18 @@ export class FollowLeg<S extends Slot = Slot> implements StatefulLeg {
     #origin: number
     /** Whether a `'rest'` leg already let one stale frame pass (C-11.17). */
     #passedStale = false
-    readonly #clock: Animation
+    /** The targetless clock; `null` while an element animation is the timer. */
+    #clock: Animation | null = null
     readonly #animations = new Map<FollowBinding, Animation>()
+    /** Whether `activate()` paused the leg's animations. */
+    #activated = false
+    /** The timer's start time once the browser resolved it (ms, timeline). */
+    #startMs: number | null = null
+    /** The timeline time when the leg played and the time it held then (ms). */
+    #playedAt: number | null = null
+    #hold = 0
+    /** The timers whose end is armed. */
+    readonly #armed = new WeakSet<Animation>()
     #phase = PREPARED
     #frame: number | null = null
     #host: LegHost | null = null
@@ -261,10 +276,7 @@ export class FollowLeg<S extends Slot = Slot> implements StatefulLeg {
         this.#origin = origin
         for (const binding of bindings)
             this.#animations.set(binding, this.#animate(binding))
-        this.#clock = new Animation(
-            new KeyframeEffect(null, null, { duration: this.#durationMs }),
-            document.timeline
-        )
+        if (this.#animations.size === 0) this.#clock = this.#newClock()
     }
 
     get #durationMs(): number {
@@ -288,6 +300,7 @@ export class FollowLeg<S extends Slot = Slot> implements StatefulLeg {
                 animation.pause()
                 activated.push(animation)
             }
+            this.#activated = true
         } catch (error) {
             for (const animation of activated) animation.cancel()
             throw error
@@ -297,13 +310,7 @@ export class FollowLeg<S extends Slot = Slot> implements StatefulLeg {
     /** Starts the leg (C-11.7 or C-11.17) and arms its end (C-11.8). */
     schedule(host: LegHost): void {
         this.#host = host
-        this.#clock.finished.then(
-            () => {
-                if (this.#phase === PLAYED) this.#finish()
-            },
-            // cancel() surfaces as a rejection; the canceller settles the run
-            () => undefined
-        )
+        this.#arm(this.#timer())
         this.#request()
     }
 
@@ -311,12 +318,14 @@ export class FollowLeg<S extends Slot = Slot> implements StatefulLeg {
     tauAt(at: number): number {
         if (this.#phase === FINISHED) return this.#plan.sampled.horizon
         if (this.#phase !== PLAYED) return 0
-        const start = msOf(this.#clock.startTime)
+        const timer = this.#timer()
+        const start = msOf(timer.startTime)
         if (start === null) {
             // pending: the browser holds the time the start set
-            const held = msOf(this.#clock.currentTime)
+            const held = msOf(timer.currentTime)
             return held === null ? 0 : held / 1000
         }
+        this.#startMs = start
         return Math.max(0, (at - start) / 1000)
     }
 
@@ -344,12 +353,13 @@ export class FollowLeg<S extends Slot = Slot> implements StatefulLeg {
         const animation = this.#animate(binding)
         animation.pause()
         if (this.#phase === PLAYED || this.#phase === FINISHED) {
-            const start = msOf(this.#clock.startTime)
+            const timer = this.#timer()
+            const start = msOf(timer.startTime)
             if (start === null) {
-                animation.currentTime = msOf(this.#clock.currentTime) ?? 0
-                this.#clock.ready.then(
+                animation.currentTime = msOf(timer.currentTime) ?? 0
+                timer.ready.then(
                     () => {
-                        const resolved = msOf(this.#clock.startTime)
+                        const resolved = msOf(timer.startTime)
                         if (
                             this.#phase === OVER ||
                             this.#animations.get(binding) !== animation ||
@@ -369,8 +379,20 @@ export class FollowLeg<S extends Slot = Slot> implements StatefulLeg {
 
     /** Cancels `binding`'s animation; the leg continues for the others (C-11.11). */
     detach(binding: FollowBinding): void {
-        this.#animations.get(binding)?.cancel()
+        const animation = this.#animations.get(binding)
+        if (animation === undefined) return
+        if (
+            this.#clock === null &&
+            this.#animations.size === 1 &&
+            this.#phase !== OVER
+        ) {
+            // the last element animation was the timer: a clock takes its
+            // time over before it goes
+            this.#clock = this.#clockAt(animation)
+            if (this.#host !== null) this.#arm(this.#clock)
+        }
         this.#animations.delete(binding)
+        animation.cancel()
     }
 
     /** Ends the leg: no frame, no end, every animation and the clock cancelled. */
@@ -417,6 +439,7 @@ export class FollowLeg<S extends Slot = Slot> implements StatefulLeg {
             }
             this.#phase = PLAYED
             for (const animation of this.#all()) animation.play()
+            this.#keepStart(0)
             return
         }
         const hold = Math.min(
@@ -439,6 +462,7 @@ export class FollowLeg<S extends Slot = Slot> implements StatefulLeg {
             animation.currentTime = hold
             animation.play()
         }
+        this.#keepStart(hold)
     }
 
     /** Builds `binding`'s animation of this leg; formats its keyframes, plays nothing. */
@@ -454,6 +478,94 @@ export class FollowLeg<S extends Slot = Slot> implements StatefulLeg {
     }
 
     #all(): Animation[] {
-        return [this.#clock, ...this.#animations.values()]
+        const all = [...this.#animations.values()]
+        if (this.#clock !== null) all.unshift(this.#clock)
+        return all
+    }
+
+    /**
+     * What maps wall time to τ: the clock while there is one, else the first
+     * element animation that nobody else cancelled; with none, a clock made
+     * now in the leg's state.
+     */
+    #timer(): Animation {
+        if (this.#clock !== null) return this.#clock
+        for (const animation of this.#animations.values())
+            if (animation.playState !== 'idle') return animation
+        this.#clock = this.#clockAt(null)
+        return this.#clock
+    }
+
+    #newClock(): Animation {
+        return new Animation(
+            new KeyframeEffect(null, null, { duration: this.#durationMs }),
+            document.timeline
+        )
+    }
+
+    /**
+     * A clock in the leg's state: paused at 0 before the first frame, at its
+     * end once finished, else running from the start of `timer` (still live)
+     * or the start the browser resolved for the leg.
+     */
+    #clockAt(timer: Animation | null): Animation {
+        const clock = this.#newClock()
+        if (this.#phase === PREPARED) {
+            if (this.#activated) clock.pause()
+            return clock
+        }
+        if (this.#phase === FINISHED) {
+            clock.pause()
+            clock.currentTime = this.#durationMs
+            return clock
+        }
+        const start =
+            (timer && msOf(timer.startTime)) ??
+            this.#startMs ??
+            // the browser had not resolved the start: it starts a pending
+            // play at the next frame's time, from the time it held
+            (this.#playedAt === null ? null : this.#playedAt - this.#hold)
+        if (start !== null) {
+            clock.startTime = start
+        } else {
+            // the start is still pending: hold at the leg's time and play
+            clock.currentTime = (timer && msOf(timer.currentTime)) ?? 0
+            clock.play()
+        }
+        return clock
+    }
+
+    /** Keeps the start the browser resolves for the leg once it plays. */
+    #keepStart(hold: number): void {
+        this.#playedAt = msOf(document.timeline.currentTime)
+        this.#hold = hold
+        const timer = this.#timer()
+        timer.ready.then(
+            () => {
+                const start = msOf(timer.startTime)
+                if (start !== null) this.#startMs = start
+            },
+            () => undefined
+        )
+    }
+
+    /**
+     * Arms the leg's end on `timer` (C-11.8). When `timer` is cancelled by
+     * a detach or by someone else, the next timer (another element animation,
+     * or a clock at the same start) is armed in its place.
+     */
+    #arm(timer: Animation): void {
+        if (this.#armed.has(timer)) return
+        this.#armed.add(timer)
+        timer.finished.then(
+            () => {
+                if (this.#phase === PLAYED && this.#timer() === timer)
+                    this.#finish()
+            },
+            // cancel() surfaces as a rejection; the canceller settles the run
+            () => {
+                if (this.#phase !== OVER) this.#arm(this.#timer())
+            }
+        )
     }
 }

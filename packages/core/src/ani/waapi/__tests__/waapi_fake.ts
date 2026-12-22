@@ -289,6 +289,22 @@ export class WaapiFake {
     clocks(): FakeAnimation[] {
         return this.live().filter((a) => a.effect.target === null)
     }
+
+    /**
+     * What each live leg times itself on (C-11.5), in creation order: the
+     * targetless clocks while there are any, else the element animations (a
+     * bound leg times itself on its first element animation; with one
+     * binding, one per leg).
+     */
+    timers(): FakeAnimation[] {
+        const clocks = this.clocks()
+        return clocks.length > 0 ? clocks : this.elements()
+    }
+
+    /** The one live leg's timer. */
+    timer(): FakeAnimation {
+        return this.timers()[0]!
+    }
 }
 
 /** Settles pending promise callbacks. */

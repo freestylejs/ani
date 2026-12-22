@@ -720,6 +720,10 @@ const scenarios: Record<string, Scenario> = {
         try {
             const dump = () => {
                 for (const anim of fake.animations.splice(0)) {
+                    // a targetless clock is internal timing, not output: the
+                    // follower's legs time themselves on their element
+                    // animations since c403e7a (C-11.5)
+                    if (anim.effect.target === null) continue
                     log.push(
                         `anim target=${anim.effect.target === null ? 'clock' : 'el'} opts=${text(anim.effect.options)} kf=${text(anim.effect.keyframes)}`
                     )

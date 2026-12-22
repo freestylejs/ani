@@ -212,7 +212,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
                 pending: a.pending,
             }))
             fake.resolvePending()
-            const [clock] = fake.clocks()
+            const clock = fake.timer()
             const end = clock!.startTime! + clock!.duration
             fake.advance(end - fake.now)
             await flush()
@@ -412,7 +412,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             expect(() => f.set({ translateY: 0 })).toThrow('platform fault')
             expect(launch!.playState).toBe('running')
             expect(onSlot('translate')).toEqual([])
-            expect(fake.clocks()).toHaveLength(1)
+            expect(fake.timers()).toHaveLength(1)
             expect(f.status).toBe('PLAYING')
             expect(f.target.translateY).toBe(600)
         })
@@ -627,7 +627,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
                 .elements()
                 .filter((a) => a.effect.target === late.element)
             expect(joined).toHaveLength(2)
-            const [clockA, clockB] = fake.clocks()
+            const [clockA, clockB] = fake.timers()
             expect(joined.map((a) => a.startTime).sort()).toEqual(
                 [clockA!.startTime, clockB!.startTime].sort()
             )
@@ -775,7 +775,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             const { f, el } = flying()
             const second = f.set({ translateY: 0 })
             startStep()
-            const ends = fake.clocks().map((c) => c.startTime! + c.duration)
+            const ends = fake.timers().map((c) => c.startTime! + c.duration)
             // both clocks finish; their callbacks wait for a microtask
             fake.advance(Math.max(...ends) + 1 - fake.now)
             f.jump({ translateY: 42 })
@@ -790,7 +790,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             const { f, el } = flying()
             void f.set({ translateY: 0 })
             startStep()
-            const ends = fake.clocks().map((c) => c.startTime! + c.duration)
+            const ends = fake.timers().map((c) => c.startTime! + c.duration)
             fake.advance(Math.max(...ends) + 1 - fake.now)
             // both legs ended on the wall clock, callbacks not yet run: a fold
             const third = f.set({ translateY: 100 })
@@ -841,7 +841,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
             fake.advance(1)
             const done = f.set({ translateY: 0.1 }) // Δ = −0.6; 0.7 − 0.6 ≠ 0.1
             startStep()
-            const ends = fake.clocks().map((c) => c.startTime! + c.duration)
+            const ends = fake.timers().map((c) => c.startTime! + c.duration)
             fake.stall(Math.max(...ends) + 1 - fake.now)
             expect(Math.abs(f.value.translateY - 0.1)).toBeLessThan(1e-12)
             fake.advance(0)
@@ -938,13 +938,14 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
                             value: f.value.translateY,
                             velocity: f.velocity.translateY,
                             live: fake.live().length,
+                            elements: fake.elements().length,
                             made: fake.animations.length,
                             prior: fake.live(),
                         }
                         void f.set({ translateY: next })
-                        const step = fake.animations
-                            .slice(before.made)
-                            .find((a) => a.effect.target === null)
+                        // a new leg made an animation: its clock when
+                        // nothing is bound, else its element animations
+                        const step = fake.animations.slice(before.made)[0]
                         if (
                             step !== undefined &&
                             before.prior.some((a) => a.playState !== 'idle')
@@ -952,9 +953,11 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
                             // a step: nothing cancelled but a settled leg,
                             // continuous at the command (C-11.15)
                             seen.step++
-                            expect(fake.live().length).toBeGreaterThanOrEqual(
-                                before.live
-                            )
+                            // (a leg that starts unbound has a clock, a
+                            // bound one none: count element animations)
+                            expect(
+                                fake.elements().length
+                            ).toBeGreaterThanOrEqual(before.elements)
                             expect(f.value.translateY).toBeCloseTo(
                                 before.value,
                                 6
@@ -1017,8 +1020,19 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
                     if (flushed) await flush()
                     const where = history.join(' ')
                     // at most one leg per slot; nothing outlives the composition
-                    const clocks = fake.clocks()
-                    expect(clocks.length, where).toBeLessThanOrEqual(2)
+                    // (a bound leg has one animation per element, an unbound
+                    // one its clock)
+                    const legs =
+                        bound.length > 0
+                            ? fake
+                                  .elements()
+                                  .filter(
+                                      (a) =>
+                                          a.effect.target ===
+                                          bound[0]!.el.element
+                                  ).length
+                            : fake.clocks().length
+                    expect(legs, where).toBeLessThanOrEqual(2)
                     if (f.status === 'IDLE')
                         expect(fake.live(), where).toEqual([])
                     for (const a of fake.elements())
@@ -1030,7 +1044,7 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
                         const mine = fake
                             .elements()
                             .filter((a) => a.effect.target === el.element)
-                        expect(mine.length, where).toBe(clocks.length)
+                        expect(mine.length, where).toBe(legs)
                         const onTransform = mine.find(
                             (a) => a.keyframes.at(-1)!.transform !== undefined
                         )
