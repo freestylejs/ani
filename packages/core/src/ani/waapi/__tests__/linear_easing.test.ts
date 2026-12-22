@@ -19,6 +19,9 @@ async function load(supports: boolean | null) {
     return { compileToKeyframes, ...nodes, timing }
 }
 
+/** The opt-in `sampling` this file tests (C-7.1). */
+const LINEAR = { sampling: 'linear' } as const
+
 const numbers = (text: unknown) =>
     String(text)
         .match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi)!
@@ -77,10 +80,15 @@ describe('compileToKeyframes linear() easing', () => {
             duration: 0.6,
             timing: timing.spring({ duration: 0.6, bounce: 0.3 }),
         })
-        const keyframes = compileToKeyframes(planOf(node), {
-            translateX: 0,
-            translateY: 0,
-        })
+        const keyframes = compileToKeyframes(
+            planOf(node),
+            {
+                translateX: 0,
+                translateY: 0,
+            },
+            undefined,
+            LINEAR
+        )
         expect(keyframes.length).toBeLessThan(5)
         expect(
             keyframes.filter((k) => String(k.easing).startsWith('linear('))
@@ -107,7 +115,9 @@ describe('compileToKeyframes linear() easing', () => {
             {
                 translateX: 0,
                 opacity: 0,
-            }
+            },
+            undefined,
+            LINEAR
         )
         const linearModule = await load(true)
         const collapsed = linearModule.compileToKeyframes(
@@ -115,7 +125,9 @@ describe('compileToKeyframes linear() easing', () => {
             {
                 translateX: 0,
                 opacity: 0,
-            }
+            },
+            undefined,
+            LINEAR
         )
         expect(collapsed.length).toBeLessThan(sampled.length / 10)
         // a jump holds two keyframes at one offset: compare between jumps
@@ -152,10 +164,15 @@ describe('compileToKeyframes linear() easing', () => {
                 timing: timing.spring({ duration: 0.4, bounce: 0 }),
             }),
         ])
-        const keyframes = compileToKeyframes(planOf(node), {
-            translateX: 0,
-            translateY: 0,
-        })
+        const keyframes = compileToKeyframes(
+            planOf(node),
+            {
+                translateX: 0,
+                translateY: 0,
+            },
+            undefined,
+            LINEAR
+        )
         expect(keyframes.length).toBeGreaterThan(50)
         expect(
             keyframes.some((k) => String(k.easing).startsWith('linear('))
@@ -170,10 +187,112 @@ describe('compileToKeyframes linear() easing', () => {
                 duration: 0.6,
                 timing: timing.spring({ duration: 0.6, bounce: 0.3 }),
             })
-            const keyframes = compileToKeyframes(planOf(node), {
-                translateX: 0,
-            })
+            const keyframes = compileToKeyframes(
+                planOf(node),
+                {
+                    translateX: 0,
+                },
+                undefined,
+                LINEAR
+            )
             expect(keyframes.length).toBeGreaterThan(50)
         }
+    })
+
+    it('keeps the samples by default, where the platform has linear()', async () => {
+        const { compileToKeyframes, ani, timing } = await load(true)
+        const node = ani({
+            to: { translateX: 100 },
+            duration: 0.6,
+            timing: timing.spring({ duration: 0.6, bounce: 0.3 }),
+        })
+        for (const options of [undefined, { sampling: 'keyframes' as const }]) {
+            const keyframes = compileToKeyframes(
+                planOf(node),
+                { translateX: 0 },
+                undefined,
+                options
+            )
+            expect(keyframes.length).toBeGreaterThan(50)
+            expect(
+                keyframes.some((k) => String(k.easing).startsWith('linear('))
+            ).toBe(false)
+        }
+    })
+})
+
+describe('waapiTimeline sampling option', () => {
+    async function timelineModule() {
+        const effects: Array<{ keyframes: Keyframe[] }> = []
+        vi.resetModules()
+        vi.stubGlobal('CSS', { supports: () => true })
+        vi.stubGlobal(
+            'KeyframeEffect',
+            class {
+                public constructor(
+                    public target: unknown,
+                    public keyframes: Keyframe[],
+                    public options: KeyframeEffectOptions
+                ) {
+                    effects.push(this)
+                }
+            }
+        )
+        vi.stubGlobal(
+            'Animation',
+            class {
+                public playState = 'running'
+                public currentTime: number | null = null
+                public finished = new Promise<void>(() => undefined)
+                public play = () => undefined
+                public pause = () => undefined
+                public cancel = () => undefined
+                public finish = () => undefined
+                public commitStyles = () => undefined
+                public constructor(public effect: unknown) {}
+            }
+        )
+        vi.stubGlobal('document', { timeline: {} })
+        const { waapiTimeline } = await import('../timeline')
+        const { ani } = await import('~/nodes')
+        const { timing } = await import('~/timing')
+        const node = ani({
+            to: { translateX: 100 },
+            duration: 0.6,
+            timing: timing.spring({ duration: 0.6, bounce: 0.3 }),
+        })
+        return { waapiTimeline, node, effects }
+    }
+
+    afterEach(() => {
+        vi.unstubAllGlobals()
+    })
+
+    it('plays sampled keyframes by default and linear() on opt-in', async () => {
+        const { waapiTimeline, node, effects } = await timelineModule()
+        waapiTimeline(node).play({} as Element, { from: { translateX: 0 } })
+        waapiTimeline(node, { sampling: 'linear' }).play({} as Element, {
+            from: { translateX: 0 },
+        })
+        const [sampled, linear] = effects
+        expect(sampled!.keyframes.length).toBeGreaterThan(50)
+        expect(
+            sampled!.keyframes.some((k) =>
+                String(k.easing).startsWith('linear(')
+            )
+        ).toBe(false)
+        expect(linear!.keyframes.length).toBeLessThan(5)
+        expect(
+            linear!.keyframes.some((k) =>
+                String(k.easing).startsWith('linear(')
+            )
+        ).toBe(true)
+    })
+
+    it('refuses another sampling', async () => {
+        const { waapiTimeline, node } = await timelineModule()
+        expect(() =>
+            waapiTimeline(node, { sampling: 'curve' as unknown as 'linear' })
+        ).toThrow(expect.objectContaining({ code: 'ANI_INVALID_OPTIONS' }))
     })
 })

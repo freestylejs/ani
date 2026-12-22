@@ -21,17 +21,30 @@ import { numericError } from '~/error/numeric'
 import { defaultClock } from '~/loop'
 import { type AnimationNode, LoopNode } from '~/nodes'
 import type { Resolver } from '~/style'
-import { compileToKeyframes, type WebAniKeyframe } from './compiler'
+import {
+    type CompileKeyframesOptions,
+    compileToKeyframes,
+    type WebAniKeyframe,
+} from './compiler'
 
 interface CachedKeyframes {
     keys: string[]
     values: number[]
     resolver: Resolver<Record<string, number>> | undefined
+    sampling: Sampling
     keyframes: WebAniKeyframe[]
 }
 
+type Sampling = NonNullable<CompileKeyframesOptions['sampling']>
+
+/**
+ * Timelines made with `sampling: 'linear'`, kept off the instance so a
+ * timeline's own properties stay what they were (the parity API snapshot).
+ */
+const LINEAR_SAMPLING = /*@__PURE__*/ new WeakSet<object>()
+
 const MAX_CACHE_ENTRIES = 8
-// Compiled keyframes depend only on (plan, from, resolver) and the plan is a
+// Compiled keyframes depend only on (plan, from, resolver, sampling) and the plan is a
 // pure function of the root node, so every timeline built over the same node
 // (e.g. one per element) shares the work. Plans with runtime overrides are not
 // cached.
@@ -148,6 +161,17 @@ export interface WaapiTimelineOptions {
      * @default defaultClock
      */
     clock?: { readonly reducedMotion: boolean }
+    /**
+     * How a sampled interval (a spring) is written to the keyframes:
+     * `'keyframes'`, a keyframe per sample, or `'linear'`, one keyframe with
+     * a CSS `linear()` easing through the same samples where the platform
+     * supports it ({@link CompileKeyframesOptions.sampling}). `'linear'`
+     * starts many elements several times faster; some engines do not run a
+     * `linear()` easing on their compositor (WebKit capped it at 60 Hz on
+     * 120 Hz displays), so it is opt-in.
+     * @default 'keyframes'
+     */
+    sampling?: 'keyframes' | 'linear'
 }
 
 export interface WaapiPlayConfig<G extends Groupable> {
@@ -228,6 +252,18 @@ function toElements(targets: Element | ArrayLike<Element>): Element[] {
         return [targets as Element]
     }
     return Array.from(list)
+}
+
+function resolveSampling(sampling: unknown): Sampling {
+    if (sampling === undefined || sampling === 'keyframes') return 'keyframes'
+    if (sampling === 'linear') return 'linear'
+    throw createAniError(
+        TypeError,
+        'ANI_INVALID_OPTIONS',
+        __ANI_DEV__
+            ? `[Timeline] \`sampling\` must be 'keyframes' or 'linear', received ${String(sampling)}.`
+            : ''
+    )
 }
 
 function validateFrom(from: unknown, name: string): Record<string, number> {
@@ -429,6 +465,8 @@ export class WebAniTimeline<G extends Groupable>
         this._endlessBody = body !== null
         this._reducedMotion = resolveReducedMotionPolicy(options.reducedMotion)
         this._preference = options.clock ?? defaultClock
+        if (resolveSampling(options.sampling) === 'linear')
+            LINEAR_SAMPLING.add(this)
 
         this.play = this.play.bind(this)
         this.cancel = this.cancel.bind(this)
@@ -775,15 +813,23 @@ export class WebAniTimeline<G extends Groupable>
         resolver: Resolver<Record<string, number>> | undefined,
         cacheable: boolean
     ): WebAniKeyframe[] {
+        const sampling: Sampling = LINEAR_SAMPLING.has(this)
+            ? 'linear'
+            : 'keyframes'
         if (cacheable) {
             const entries = keyframeCache.get(this.rootNode)
             const hit = entries?.find(
-                (entry) => entry.resolver === resolver && sameFrom(entry, from)
+                (entry) =>
+                    entry.resolver === resolver &&
+                    entry.sampling === sampling &&
+                    sameFrom(entry, from)
             )
             if (hit) return hit.keyframes
         }
 
-        const keyframes = compileToKeyframes(plan, from as G, resolver)
+        const keyframes = compileToKeyframes(plan, from as G, resolver, {
+            sampling,
+        })
 
         if (cacheable) {
             const entries = keyframeCache.get(this.rootNode) ?? []
@@ -792,6 +838,7 @@ export class WebAniTimeline<G extends Groupable>
                 keys: Object.keys(from),
                 values: Object.values(from),
                 resolver,
+                sampling,
                 keyframes,
             })
             keyframeCache.set(this.rootNode, entries)

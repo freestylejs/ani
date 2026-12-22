@@ -231,6 +231,25 @@ function linearEasing(
     return lead === -1 ? 'linear' : `linear(${stops}, 1 100%)`
 }
 
+/** Options of {@link compileToKeyframes}. */
+export interface CompileKeyframesOptions {
+    /**
+     * How an interval the compiler samples (a spring, or another timing
+     * that no keyframe easing draws exactly) is written. `'keyframes'`
+     * writes a keyframe per sample on `linear` easing. `'linear'` writes one
+     * opening keyframe whose easing is a CSS `linear()` through the same
+     * samples, where the platform parses `linear()` and every number of the
+     * interval follows one progress curve; otherwise it keeps the samples.
+     * The browser draws `linear()` within 1e-3 of the samples, and parses
+     * and resolves fewer keyframes per element. Some engines do not run a
+     * `linear()` easing on their compositor (WebKit before threaded
+     * animation resolution capped it at 60 Hz on 120 Hz displays), so it is
+     * not the default.
+     * @default 'keyframes'
+     */
+    sampling?: 'keyframes' | 'linear'
+}
+
 /**
  * Compiles an ExecutionPlan into WAAPI Keyframes.
  *
@@ -239,12 +258,15 @@ function linearEasing(
  *
  * @param plan The resolved execution plan (from TimelineBase).
  * @param initialFrom The initial state (values).
+ * @param options How a sampled interval is written (`sampling`).
  */
 export function compileToKeyframes<G extends Groupable>(
     plan: ExecutionPlan<G>,
     initialFrom: G,
-    resolver?: Resolver<Record<string, number>>
+    resolver?: Resolver<Record<string, number>>,
+    options?: CompileKeyframesOptions
 ): WebAniKeyframe[] {
+    const linearSampling = options?.sampling === 'linear'
     if (Array.isArray(initialFrom)) {
         throw createAniError(
             TypeError,
@@ -435,16 +457,12 @@ export function compileToKeyframes<G extends Groupable>(
     let samples: WebAniKeyframe[] = []
     const settle = (closing: Record<string, unknown>) => {
         if (open === null) return
-        const easing = linearEasing(
-            open,
-            samples,
-            closing,
-            openAt,
-            openUntil,
-            duration
-        )
-        if (easing !== null) open.easing = easing
-        else for (const sample of samples) keyframes.push(sample)
+        const easing = linearSampling
+            ? linearEasing(open, samples, closing, openAt, openUntil, duration)
+            : null
+        if (easing === null)
+            for (const sample of samples) keyframes.push(sample)
+        else open.easing = easing
         open = null
         samples = []
     }
