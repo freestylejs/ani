@@ -701,6 +701,65 @@ export async function F5T(): Promise<string> {
     return evidence.join('; ')
 }
 
+/**
+ * Followers that start the same run in one task share the parsed keyframes
+ * (a copied effect): each element's keyframes and drawn path are the same as
+ * an effect built on its own in a later task.
+ */
+export async function F5C(): Promise<string> {
+    const spring = { duration: 0.5, bounce: 0.2 }
+    const elements = [createContainer(), createContainer(), createContainer()]
+    const followers = elements.map((element) => {
+        const f = waapiFollow(
+            { translateX: 0 },
+            { spring, reducedMotion: 'ignore' }
+        )
+        f.bind(element)
+        return f
+    })
+    try {
+        // two in one task (the second is a copy), the third in a later task
+        followers[0]!.set({ translateX: 300 })
+        followers[1]!.set({ translateX: 300 })
+        await nextFrame()
+        followers[2]!.set({ translateX: 300 })
+        await nextFrame()
+        const animations = elements.map(only)
+        await Promise.all(animations.map((a) => a.ready))
+        const lists = animations.map((a) =>
+            JSON.stringify((a.effect as KeyframeEffect).getKeyframes())
+        )
+        expectEqual(lists[1], lists[0], 'copied keyframes')
+        expectEqual(lists[2], lists[0], 'keyframes built in a later task')
+        const timing = animations.map((a) =>
+            JSON.stringify(a.effect!.getTiming())
+        )
+        expectEqual(timing[1], timing[0], 'copied timing')
+        expectEqual(timing[2], timing[0], 'timing built in a later task')
+        for (const a of animations) a.pause()
+        const drawnX = (e: HTMLElement) =>
+            new DOMMatrix(getComputedStyle(e).transform).m41
+        let worst = 0
+        for (const t of [0, 40, 120, 250, 400]) {
+            for (const a of animations) a.currentTime = t
+            const x = elements.map(drawnX)
+            worst = Math.max(
+                worst,
+                Math.abs(x[1]! - x[0]!),
+                Math.abs(x[2]! - x[0]!)
+            )
+            expectClose(x[1]!, x[0]!, 1e-3, `copy at ${t} ms`)
+            expectClose(x[2]!, x[0]!, 1e-3, `later build at ${t} ms`)
+        }
+        const count = (animations[0]!.effect as KeyframeEffect).getKeyframes()
+            .length
+        return `3 followers, ${count} keyframes each: the copy and a later build match the first (keyframes, timing, 5 seeks within ${worst.toFixed(4)} px)`
+    } finally {
+        for (const f of followers) f.dispose()
+        for (const e of elements) e.remove()
+    }
+}
+
 /** Rounding between two engine clock readings of one instant, in ms. */
 const CLOCK_ROUNDING_MS = 1e-6
 

@@ -301,6 +301,41 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             }
         })
 
+        it('followers set together with the same run share it and write the keyframes each would write alone', async () => {
+            const alone = waapiFollow({ translateX: 0 }, { spring: SPRING })
+            alone.bind(fakeElement().element)
+            void alone.set(
+                { translateX: 400 },
+                { velocity: { translateX: 120 } }
+            )
+            const expected = fake.elements()[0]!.keyframes
+            alone.dispose()
+            await Promise.resolve()
+            const group = [0, 1, 2].map(() => {
+                const f = waapiFollow({ translateX: 0 }, { spring: SPRING })
+                f.bind(fakeElement().element)
+                return f
+            })
+            const other = waapiFollow({ translateX: 0 }, { spring: SPRING })
+            other.bind(fakeElement().element)
+            for (const f of group)
+                void f.set(
+                    { translateX: 400 },
+                    { velocity: { translateX: 120 } }
+                )
+            void other.set(
+                { translateX: 300 },
+                { velocity: { translateX: 120 } }
+            )
+            const [a, b, c, d] = fake.elements()
+            expect(a!.keyframes).toEqual(expected)
+            expect(b!.keyframes).toEqual(expected)
+            expect(c!.keyframes).toEqual(expected)
+            expect(d!.keyframes).not.toEqual(expected)
+            expect(xOf(d!.keyframes.at(-1)!.transform)).toBe(300)
+            for (const f of [...group, other]) f.dispose()
+        })
+
         it('C-12.2: keyframes keep the exact value; only the frame-clock writer rounds', () => {
             const f = waapiFollow({ translateX: 0 }, { spring: SPRING })
             f.bind(fakeElement().element)
