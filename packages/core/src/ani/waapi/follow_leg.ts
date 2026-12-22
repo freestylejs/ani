@@ -6,7 +6,7 @@ import {
     channel,
 } from '~/engine/channel'
 import type { FollowBinding } from './follow_binding'
-import { type SampledRun, sampleRun, thinRun } from './sampler'
+import { fitRun, type SampledRun, sampleRun } from './sampler'
 import type { SlotFormat } from './slot_format'
 import type { Slot, StatefulLeg } from './slots'
 
@@ -52,7 +52,7 @@ export function planLeg(
     const shared = key === null ? undefined : sampledRuns?.get(key)
     if (shared !== undefined) return { channels, sampled: shared }
     const full = sampleRun(channels)
-    const sampled = limits ? thinRun(full, limits) : full
+    const sampled = limits ? fitRun(full, limits, channels) : full
     if (key !== null) {
         let runs = sampledRuns
         if (runs === null) {

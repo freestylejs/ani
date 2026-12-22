@@ -568,6 +568,18 @@ mapped linearly to a declaration (a translation), the chord between consecutive 
 Channel. The error scales as D·(Δt/T)², so this is an acceptance level for that set, not a bound for every spring,
 and it says nothing about a non-linear resolver or about what a display presents.
 
+With `keyframeTolerance` above 0 (0.1 by default; per key, a tenth of it on rotate and skew, a thousandth on scale, a
+hundredth on opacity) the keyframes are thinned, extending each segment greedily from τ = 0. A kept segment is linear
+where its chord stays within the limits at every dropped sample. Otherwise it is curved: the keyframe that starts it
+takes the easing `cubic-bezier(1/3, y1, 2/3, y2)`, whose x is the segment's own time, so its y is the cubic Hermite in
+τ of the segment's end values and Channel velocities on the key that moves most across it; that one progress drives
+every key. A curved segment is kept only where it stays within the limits at every dropped sample and at the middle
+of every sampling step it spans, against the Channels. Keys whose paths are proportional over a segment (every key of
+a run launched from rest) take long curves; others take shorter segments. Kept keyframes keep their times and values,
+and τ, the state, the velocity and the landing come from the Channels, unchanged. The browser draws far fewer
+keyframes (a 0.6 s, bounce 0.25 spring over 400 px from rest: 135 samples, 57 chords, 10 curved keyframes), and its
+cost to start an animation grows with their count.
+
 ### 11.7 First frame and joining (C-11.7)
 A run's (a launch leg's, C-11.16) animations (and its clock, with no binding) are created paused at 0 in the command's task; a step leg
 starts as C-11.17 says instead. In one `requestAnimationFrame`

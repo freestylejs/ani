@@ -12,6 +12,10 @@ export type WaapiFollowTarget = HTMLElement | SVGElement
 /** The only declarations a native follower writes (ARCHITECTURE C-11.12). */
 const WRITABLE = new Set(['transform', 'opacity'])
 
+/** The x control points of a curved segment: its own time (C-11.6). */
+const THIRD = 1 / 3
+const TWO_THIRDS = 2 / 3
+
 type Sheet = Readonly<Record<string, string | number>>
 
 /** Whether `sheet` declares exactly the properties of `footprint`. */
@@ -119,7 +123,18 @@ export class FollowBinding implements SlotFormat {
                 list[i] = sheet[property]!
             }
         }
-        return { ...lists, offset: offsets } as PropertyIndexedKeyframes
+        const curves = run.curves
+        if (curves === undefined)
+            return { ...lists, offset: offsets } as PropertyIndexedKeyframes
+        // one easing per keyframe, for the segment it starts (C-11.6)
+        const easing: string[] = new Array(n)
+        for (let i = 0; i < n; i++) {
+            const curve = i < n - 1 ? curves[i] : null
+            easing[i] = curve
+                ? `cubic-bezier(${THIRD}, ${curve[0]}, ${TWO_THIRDS}, ${curve[1]})`
+                : 'linear'
+        }
+        return { ...lists, offset: offsets, easing } as PropertyIndexedKeyframes
     }
 
     /**

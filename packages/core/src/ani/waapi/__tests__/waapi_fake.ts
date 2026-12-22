@@ -330,3 +330,26 @@ export function fakeElement(): {
     const element = { style } as unknown as HTMLElement
     return { element, style: store, writes }
 }
+
+/**
+ * The progress a keyframe's `easing` gives at its segment's time fraction
+ * `u`: linear, or the `cubic-bezier(1/3, y1, 2/3, y2)` of a curved segment
+ * (C-11.6), whose x is `u` itself.
+ */
+export function eased(easing: unknown, u: number): number {
+    if (easing === undefined || easing === 'linear') return u
+    const m = /^cubic-bezier\(([^,]+), ([^,]+), ([^,]+), ([^)]+)\)$/.exec(
+        String(easing)
+    )
+    if (m === null) throw new Error(`unexpected easing ${String(easing)}`)
+    const [x1, y1, x2, y2] = m.slice(1).map(Number) as [
+        number,
+        number,
+        number,
+        number,
+    ]
+    if (Math.abs(x1 - 1 / 3) > 1e-12 || Math.abs(x2 - 2 / 3) > 1e-12)
+        throw new Error(`a curved segment's x is its time: ${String(easing)}`)
+    const v = 1 - u
+    return 3 * u * v * (v * y1 + u * y2) + u * u * u
+}
