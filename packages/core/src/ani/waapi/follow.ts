@@ -77,7 +77,10 @@ export interface WaapiFollowOptions {
      * Drops keyframes while the drawn path stays within this many CSS
      * pixels of the full 1/120 s run on translation keys (one tenth of it in
      * degrees on rotate and skew, a thousandth on scale, a hundredth on
-     * opacity). The kept keyframes keep their exact times and values, and the
+     * opacity). A kept segment is a chord, or a curve (a keyframe `easing`
+     * `cubic-bezier(1/3, y1, 2/3, y2)`, the spring's cubic Hermite in time)
+     * that also stays within the limit between samples (ARCHITECTURE C-11.6).
+     * The kept keyframes keep their exact times and values, and the
      * run's state, velocity and landing are unchanged. WebKit's cost to start
      * a native animation grows faster than its keyframe count (measured on
      * iPad Pro, Safari 27.4, standalone: a 694-keyframe spring held the next

@@ -5,7 +5,7 @@ import { physics } from '~/physics'
 import { waapiFollow } from '../follow'
 import { MAX_HORIZON } from '../sampler'
 import { SAMPLE_RATE } from '../sampling'
-import { fakeElement, flush, WaapiFake } from './waapi_fake'
+import { eased, fakeElement, flush, WaapiFake } from './waapi_fake'
 
 const SPRING = { duration: 0.5, bounce: 0 }
 /** The system preference `defaultClock` reads (cached by the clock on first read). */
@@ -228,13 +228,21 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             void thin.set({ translateX: 400 })
             const [animation] = fake.elements()
             const kept = animation!.keyframes
-            expect(kept.length).toBeLessThan(all.length / 2)
-            expect(kept[0]).toEqual(all[0])
-            expect(kept.at(-1)).toEqual(all.at(-1))
+            expect(kept.length).toBeLessThan(all.length / 4)
+            for (const [k, f] of [
+                [kept[0]!, all[0]!],
+                [kept.at(-1)!, all.at(-1)!],
+            ] as const) {
+                expect(k.transform).toBe(f.transform)
+                expect(k.offset).toBe(f.offset)
+            }
+            // a run from rest is one curve shape: its segments are curved
+            expect(kept.some((k) => k.easing !== 'linear')).toBe(true)
             // every kept keyframe is one of the full run's, at its time
             const at = new Map(all.map((k) => [k.offset, k.transform]))
             for (const k of kept) expect(k.transform).toBe(at.get(k.offset))
-            // between kept keyframes, the chord stays within 0.1 px of every dropped one
+            // between kept keyframes, the drawn segment (a chord or a curve)
+            // stays within 0.1 px of every dropped one
             let j = 0
             for (const k of all) {
                 while (j < kept.length - 2 && kept[j + 1]!.offset! <= k.offset!)
@@ -243,7 +251,8 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
                     b = kept[j + 1]!
                 const u = (k.offset! - a.offset!) / (b.offset! - a.offset!)
                 const x =
-                    xOf(a.transform) + (xOf(b.transform) - xOf(a.transform)) * u
+                    xOf(a.transform) +
+                    (xOf(b.transform) - xOf(a.transform)) * eased(a.easing, u)
                 expect(Math.abs(x - xOf(k.transform))).toBeLessThanOrEqual(
                     0.1 + 1e-9
                 )
@@ -516,10 +525,13 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
             const [next] = fake.elements()
             expect(xOf(next!.keyframes[0]!.transform)).toBeCloseTo(at, 9)
             const path = oracle(at, v, 0)
-            expect(xOf(next!.keyframes[3]!.transform)).toBeCloseTo(
-                path.x(3 * SAMPLE_RATE),
-                9
-            )
+            // every kept keyframe is the new path at its own time
+            const seconds = (next!.effect.options.duration as number) / 1000
+            for (const k of next!.keyframes.slice(0, -1))
+                expect(xOf(k.transform)).toBeCloseTo(
+                    path.x((k.offset as number) * seconds),
+                    9
+                )
             expect(f.velocity.translateX).toBeCloseTo(v, 9)
             void second
         })

@@ -3,7 +3,7 @@ import { channel } from '~/engine/channel'
 import { isAniError } from '~/error'
 import { waapiFollow } from '../follow'
 import { MAX_SLOT_OFFSET } from '../slots'
-import { fakeElement, flush, WaapiFake } from './waapi_fake'
+import { eased, fakeElement, flush, WaapiFake } from './waapi_fake'
 
 /** The research spring: a 0.35 s, bounce 0.3 reversal (core §11.17). */
 const SPRING = { duration: 0.35, bounce: 0.3 }
@@ -28,8 +28,9 @@ function prng(seed: number): () => number {
 }
 
 /**
- * What one animation draws now on one key: its keyframes interpolated
- * linearly at its current time, the end held by its fill (C-11.6).
+ * What one animation draws now on one key: its keyframes interpolated at
+ * its current time, linearly or along a segment's curve, the end held by its
+ * fill (C-11.6).
  */
 function drawnBy(
     animation: {
@@ -52,7 +53,7 @@ function drawnBy(
         const o1 = to.offset as number
         if (progress <= o1) {
             const u = o1 === o0 ? 1 : (progress - o0) / (o1 - o0)
-            return read(from) + (read(to) - read(from)) * u
+            return read(from) + (read(to) - read(from)) * eased(from.easing, u)
         }
     }
     return read(keyframes.at(-1)!)

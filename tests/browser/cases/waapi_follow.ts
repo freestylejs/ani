@@ -17,7 +17,8 @@ type Follower = WaapiFollower<{ translateX: number }>
 
 /**
  * A follower that keeps every 1/120 s keyframe (`keyframeTolerance: 0`), so
- * the grid cases below check the full run; F5T checks the default thinning.
+ * the grid cases below check the full run; F5T checks the default thinning,
+ * its chords and curves.
  */
 function follower(spring = SPRING, keyframeTolerance = 0): Follower {
     return waapiFollow(
@@ -661,9 +662,20 @@ export async function F5T(): Promise<string> {
             const horizon = duration(clock)
             const step = 1000 / 120
             const grid = Math.ceil(horizon / step - 1e-6)
-            const offsets = (visual.effect as KeyframeEffect)
-                .getKeyframes()
-                .map((frame) => frame.computedOffset)
+            const frames = (visual.effect as KeyframeEffect).getKeyframes()
+            const offsets = frames.map((frame) => frame.computedOffset)
+            // a segment is curved where its first keyframe has an easing (C-11.6)
+            const curved = (t: number): boolean => {
+                let i = 0
+                while (i < offsets.length - 2 && offsets[i + 1]! * horizon <= t)
+                    i++
+                return frames[i]!.easing !== 'linear'
+            }
+            const curves = frames.filter((f) => f.easing !== 'linear').length
+            if (curves === 0)
+                throw new Error(
+                    'no curved segment on a run launched along its move'
+                )
             if (offsets.length >= grid / 2)
                 throw new Error(
                     `${offsets.length} keyframes for a ${grid}-step grid: not thinned`
@@ -698,8 +710,18 @@ export async function F5T(): Promise<string> {
                 expectClose(drawn, expected, 0.1 + 1e-3, `grid instant ${t} ms`)
                 worst = Math.max(worst, Math.abs(drawn - expected))
             }
+            // a curve holds between samples too: every step's middle
+            let between = 0
+            for (let k = 0; (k + 0.5) * step < horizon - 1e-6; k++) {
+                const t = (k + 0.5) * step
+                if (!curved(t)) continue
+                const drawn = seek(t)
+                const expected = path.x(t / 1000)
+                expectClose(drawn, expected, 0.1 + 1e-3, `curve middle ${t} ms`)
+                between = Math.max(between, Math.abs(drawn - expected))
+            }
             evidence.push(
-                `${to}px/${spring.duration}s/bounce=${spring.bounce}/v=${velocity}: ${offsets.length} of ${grid + 1} keyframes (keys max ${keyError.toFixed(6)} px), ${grid} grid instants max ${worst.toFixed(4)} px`
+                `${to}px/${spring.duration}s/bounce=${spring.bounce}/v=${velocity}: ${offsets.length} of ${grid + 1} keyframes, ${curves} curved (keys max ${keyError.toFixed(6)} px), ${grid} grid instants max ${worst.toFixed(4)} px, curve middles max ${between.toFixed(4)} px`
             )
         } finally {
             f.dispose()

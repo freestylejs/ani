@@ -24,6 +24,25 @@ export interface SampledRun {
      * `Channel.valueAt` at its time; the last frame is the targets exactly.
      */
     readonly frames: readonly (readonly number[])[]
+    /**
+     * Per segment (keyframe `i` to `i + 1`), the easing the browser applies:
+     * `[y1, y2]` for `cubic-bezier(1/3, y1, 2/3, y2)`, `null` for linear.
+     * Absent when every segment is linear (C-11.6).
+     */
+    readonly curves?: readonly (Curve | null)[] | undefined
+}
+
+/**
+ * A segment's easing `cubic-bezier(1/3, y1, 2/3, y2)`. With those x control
+ * points the curve's x is the segment's own time, so its y is the cubic
+ * Hermite in τ of the segment's end values and end velocities (C-11.6).
+ */
+export type Curve = readonly [y1: number, y2: number]
+
+/** The progress of `cubic-bezier(1/3, y1, 2/3, y2)` at time fraction `u`. */
+export function curveAt(curve: Curve, u: number): number {
+    const v = 1 - u
+    return 3 * u * v * (v * curve[0] + u * curve[1]) + u * u * u
 }
 
 /**
@@ -135,4 +154,120 @@ export function thinRun(
     keepTimes.push(times[n - 1]!)
     keepFrames.push(frames[n - 1]!)
     return { horizon: run.horizon, times: keepTimes, frames: keepFrames }
+}
+
+/**
+ * Drops keyframes from `run` (sampled from `channels`) while the drawn path
+ * stays within `limits[i]` of Channel `i`: at every dropped sample and at
+ * the middle of every sampling step it spans (C-11.6). A kept segment is
+ * linear when its chord stays within the limits at the dropped samples (as
+ * `thinRun`), else a curve: the cubic Hermite in τ of the segment's ends on
+ * the Channel that moves most across it, applied to every Channel as one
+ * `cubic-bezier` progress. Channels whose paths are proportional over the
+ * segment (every Channel of a run launched from rest) take long curved
+ * segments; any other falls back to shorter ones. Segments are extended
+ * greedily from the first sample. Times and values of the kept samples are
+ * untouched, and the first and last are always kept.
+ */
+export function fitRun(
+    run: SampledRun,
+    limits: readonly number[],
+    channels: readonly Channel[]
+): SampledRun {
+    const { times, frames } = run
+    const n = times.length
+    if (n <= 2) return run
+    const lanes = limits.length
+    const mids: (readonly number[])[] = new Array(n - 1)
+    for (let k = 0; k < n - 1; k++) {
+        const t = (times[k]! + times[k + 1]!) / 2
+        mids[k] = channels.map((c) => c.valueAt(t))
+    }
+    const speeds: (readonly number[] | undefined)[] = new Array(n)
+    const speedAt = (k: number): readonly number[] =>
+        (speeds[k] ??= channels.map((c) => c.velocityAt(times[k]!)))
+    const chordFits = (a: number, b: number): boolean => {
+        const ta = times[a]!
+        const dt = times[b]! - ta
+        const fa = frames[a]!
+        const fb = frames[b]!
+        for (let k = a + 1; k < b; k++) {
+            const u = (times[k]! - ta) / dt
+            const fk = frames[k]!
+            for (let i = 0; i < lanes; i++) {
+                const drawn = fa[i]! + (fb[i]! - fa[i]!) * u
+                if (!(Math.abs(drawn - fk[i]!) <= limits[i]!)) return false
+            }
+        }
+        return true
+    }
+    const curveFits = (a: number, b: number): Curve | null => {
+        const ta = times[a]!
+        const dt = times[b]! - ta
+        const fa = frames[a]!
+        const fb = frames[b]!
+        let lane = -1
+        let reach = 1
+        for (let i = 0; i < lanes; i++) {
+            const r = Math.abs(fb[i]! - fa[i]!) / limits[i]!
+            if (r > reach) {
+                reach = r
+                lane = i
+            }
+        }
+        // a curve needs a progress: some Channel must cross its limit
+        if (lane < 0) return null
+        const span = fb[lane]! - fa[lane]!
+        const y1 = (speedAt(a)[lane]! * dt) / (3 * span)
+        const y2 = 1 - (speedAt(b)[lane]! * dt) / (3 * span)
+        if (!Number.isFinite(y1) || !Number.isFinite(y2)) return null
+        const curve: Curve = [y1, y2]
+        const fits = (u: number, want: readonly number[]): boolean => {
+            const p = curveAt(curve, u)
+            for (let i = 0; i < lanes; i++) {
+                const drawn = fa[i]! + (fb[i]! - fa[i]!) * p
+                if (!(Math.abs(drawn - want[i]!) <= limits[i]!)) return false
+            }
+            return true
+        }
+        for (let k = a; k < b; k++) {
+            if (k > a && !fits((times[k]! - ta) / dt, frames[k]!)) return null
+            const mid = (times[k]! + times[k + 1]!) / 2
+            if (!fits((mid - ta) / dt, mids[k]!)) return null
+        }
+        return curve
+    }
+    const keepTimes: number[] = [times[0]!]
+    const keepFrames: (readonly number[])[] = [frames[0]!]
+    const curves: (Curve | null)[] = []
+    let curved = false
+    let a = 0
+    while (a < n - 1) {
+        let b = a + 1
+        let curve: Curve | null = null
+        for (let c = a + 2; c < n; c++) {
+            if (chordFits(a, c)) {
+                b = c
+                curve = null
+                continue
+            }
+            const fit = curveFits(a, c)
+            if (fit === null) break
+            b = c
+            curve = fit
+        }
+        if (curve !== null) curved = true
+        curves.push(curve)
+        keepTimes.push(times[b]!)
+        keepFrames.push(frames[b]!)
+        a = b
+    }
+    return curved
+        ? {
+              horizon: run.horizon,
+              times: keepTimes,
+              frames: keepFrames,
+              curves,
+          }
+        : { horizon: run.horizon, times: keepTimes, frames: keepFrames }
 }
