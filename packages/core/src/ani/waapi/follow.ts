@@ -80,10 +80,10 @@ export interface WaapiFollowOptions {
      * opacity). The kept keyframes keep their exact times and values, and the
      * run's state, velocity and landing are unchanged. WebKit's cost to start
      * a native animation grows faster than its keyframe count (measured on
-     * iPad, Safari 27.4: a 694-keyframe spring held the next frame 341 ms,
-     * 31 ms once thinned at 0.1), so a run starts sooner with fewer
-     * keyframes. `0` or omitted keeps every keyframe.
-     * @default 0
+     * iPad Pro, Safari 27.4, standalone: a 694-keyframe spring held the next
+     * frame 330 ms, 9 ms once thinned at 0.1, against a 9 ms baseline), so a
+     * run starts sooner with fewer keyframes. `0` keeps every keyframe.
+     * @default 0.1
      */
     keyframeTolerance?: number | undefined
 }
@@ -573,12 +573,16 @@ class WaapiFollowerImpl<G extends Record<string, number>>
     }
 }
 
+/** `keyframeTolerance` when omitted (WaapiFollowOptions). */
+const DEFAULT_KEYFRAME_TOLERANCE = 0.1
+
 /** Per-key limits of `keyframeTolerance` (WaapiFollowOptions), or `null` to keep every keyframe. */
 function keyframeLimits(
     keys: readonly string[],
     tolerance: number | undefined
 ): readonly number[] | null {
-    if (tolerance === undefined || tolerance === 0) return null
+    if (tolerance === undefined) tolerance = DEFAULT_KEYFRAME_TOLERANCE
+    if (tolerance === 0) return null
     if (
         typeof tolerance !== 'number' ||
         !Number.isFinite(tolerance) ||

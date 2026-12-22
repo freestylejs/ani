@@ -15,8 +15,15 @@ const TIMEOUT_MS = 5000
 
 type Follower = WaapiFollower<{ translateX: number }>
 
-function follower(spring = SPRING): Follower {
-    return waapiFollow({ translateX: 0 }, { spring, reducedMotion: 'ignore' })
+/**
+ * A follower that keeps every 1/120 s keyframe (`keyframeTolerance: 0`), so
+ * the grid cases below check the full run; F5T checks the default thinning.
+ */
+function follower(spring = SPRING, keyframeTolerance = 0): Follower {
+    return waapiFollow(
+        { translateX: 0 },
+        { spring, reducedMotion: 'ignore', keyframeTolerance }
+    )
 }
 
 /** Independent displacement/velocity oracle, not a read of a Channel or follower. */
@@ -610,6 +617,85 @@ export async function F5(): Promise<string> {
             f.dispose()
             element.remove()
             fade.remove()
+        }
+    }
+    return evidence.join('; ')
+}
+
+/**
+ * The default `keyframeTolerance` (0.1 px): every kept keyframe sits on the
+ * 1/120 s grid at its closed-form value, and the drawn path stays within
+ * 0.1 px of the closed form at every grid instant, natively.
+ */
+export async function F5T(): Promise<string> {
+    const evidence: string[] = []
+    for (const { to, spring, velocity } of [
+        { to: 400, spring: SPRING, velocity: 0 },
+        { to: 400, spring: { duration: 0.5, bounce: 0.2 }, velocity: 2000 },
+        { to: 300, spring: { duration: 1, bounce: 0.6 }, velocity: 0 },
+    ]) {
+        const f = waapiFollow(
+            { translateX: 0 },
+            { spring, reducedMotion: 'ignore' }
+        )
+        const element = createContainer()
+        try {
+            const origin = element.getBoundingClientRect().left
+            f.bind(element)
+            const { clock } = launch(f, to, velocity)
+            const visual = only(element)
+            await nextFrame()
+            const animations = [clock, visual]
+            await Promise.all(animations.map((animation) => animation.ready))
+            for (const animation of animations) animation.pause()
+            await Promise.all(animations.map((animation) => animation.ready))
+            const path = oracle(0, to, velocity, spring)
+            const horizon = duration(clock)
+            const step = 1000 / 120
+            const grid = Math.ceil(horizon / step - 1e-6)
+            const offsets = (visual.effect as KeyframeEffect)
+                .getKeyframes()
+                .map((frame) => frame.computedOffset)
+            if (offsets.length >= grid / 2)
+                throw new Error(
+                    `${offsets.length} keyframes for a ${grid}-step grid: not thinned`
+                )
+            const seek = (time: number): number => {
+                for (const animation of animations) animation.currentTime = time
+                return element.getBoundingClientRect().left - origin
+            }
+            let keyError = 0
+            for (const offset of offsets) {
+                const t = offset * horizon
+                const terminal = offset === 1
+                if (!terminal) {
+                    const k = t / step
+                    expectClose(
+                        k,
+                        Math.round(k),
+                        1e-3,
+                        `offset on the grid at ${t} ms`
+                    )
+                }
+                const drawn = seek(t)
+                const expected = terminal ? to : path.x(t / 1000)
+                expectClose(drawn, expected, 1e-3, `kept key at ${t} ms`)
+                keyError = Math.max(keyError, Math.abs(drawn - expected))
+            }
+            let worst = 0
+            for (let k = 0; k * step < horizon - 1e-6; k++) {
+                const t = k * step
+                const drawn = seek(t)
+                const expected = path.x(t / 1000)
+                expectClose(drawn, expected, 0.1 + 1e-3, `grid instant ${t} ms`)
+                worst = Math.max(worst, Math.abs(drawn - expected))
+            }
+            evidence.push(
+                `${to}px/${spring.duration}s/bounce=${spring.bounce}/v=${velocity}: ${offsets.length} of ${grid + 1} keyframes (keys max ${keyError.toFixed(6)} px), ${grid} grid instants max ${worst.toFixed(4)} px`
+            )
+        } finally {
+            f.dispose()
+            element.remove()
         }
     }
     return evidence.join('; ')
