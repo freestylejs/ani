@@ -1,6 +1,7 @@
 'use client'
 
 import { physics, waapiFollow } from '@freestylejs/ani-core'
+import { animate } from 'motion'
 import { useRef, useState } from 'react'
 
 /**
@@ -21,6 +22,14 @@ import { useRef, useState } from 'react'
  * - block (its own button): three lanes run while the main thread is held
  *   for 1.2 s; whether the curved lane keeps moving shows whether the engine
  *   runs per-keyframe cubic-bezier easing off the main thread.
+ * - motion (its own button): Ani against Motion 15.0.3 with the same
+ *   physical spring (stiffness (2π/D)², damping 2(1−bounce)√k, mass 1).
+ *   Motion runs its WAAPI path when given a `transform` string and its JS
+ *   frame loop when given `x`; a plain 2-keyframe animation is the floor.
+ *   For 1 and 150 elements it records the longest frame gap after the
+ *   start and the time spent inside the start call; three rounds, the
+ *   order rotating each round. A second block test runs Ani and both Motion
+ *   paths while the main thread is held for 1.2 s.
  */
 
 const SPRINGS = [
@@ -188,6 +197,88 @@ function springForms(
     }
 }
 
+const RIVALS = ['kf2', 'ani', 'motionTransform', 'motionX'] as const
+type Rival = (typeof RIVALS)[number]
+
+/** Motion options for the same physical spring as Ani's. */
+function motionSpring({
+    duration,
+    bounce,
+}: {
+    duration: number
+    bounce: number
+}) {
+    const stiffness = ((2 * Math.PI) / duration) ** 2
+    return {
+        type: 'spring' as const,
+        stiffness,
+        damping: 2 * (1 - bounce) * Math.sqrt(stiffness),
+        mass: 1,
+    }
+}
+
+/** Prepares one contestant on `els`; `start` moves every element to `to(i)`. */
+function rival(
+    name: Rival,
+    els: HTMLElement[],
+    spring: { duration: number; bounce: number },
+    to: (i: number) => number
+) {
+    if (name === 'ani') {
+        const followers = els.map((el) => {
+            const f = waapiFollow({ translateX: 0 }, { spring })
+            f.bind(el)
+            return f
+        })
+        return {
+            start: () => {
+                for (const [i, f] of followers.entries())
+                    void f.set({ translateX: to(i) })
+            },
+            stop: () => {
+                for (const f of followers) f.dispose()
+            },
+        }
+    }
+    if (name === 'kf2') {
+        let anims: Animation[] = []
+        return {
+            start: () => {
+                anims = els.map((el, i) =>
+                    el.animate(
+                        [
+                            { transform: 'translateX(0px)' },
+                            { transform: `translateX(${to(i)}px)` },
+                        ],
+                        { duration: spring.duration * 1000, fill: 'forwards' }
+                    )
+                )
+            },
+            stop: () => {
+                for (const a of anims) a.cancel()
+            },
+        }
+    }
+    const options = motionSpring(spring)
+    let controls: { stop: () => void }[] = []
+    return {
+        start: () => {
+            controls = els.map((el, i) =>
+                name === 'motionX'
+                    ? animate(el, { x: to(i) }, options)
+                    : animate(
+                          el,
+                          { transform: `translateX(${to(i)}px)` },
+                          options
+                      )
+            )
+        },
+        stop: () => {
+            for (const c of controls) c.stop()
+        },
+    }
+}
+
 function busy(ms: number): void {
     const end = performance.now() + ms
     while (performance.now() < end) {
@@ -202,6 +293,25 @@ export function EngineLab() {
     const [result, setResult] = useState('')
     const [running, setRunning] = useState(false)
     const [copied, setCopied] = useState('')
+    const motionLanes = useRef<HTMLDivElement>(null)
+    const motionStop = useRef<(() => void) | null>(null)
+    const [motion, setMotion] = useState<Record<string, unknown> | null>(null)
+    const [motionSeen, setMotionSeen] = useState<Rival[]>([])
+
+    const header = (): Record<string, unknown> => ({
+        page: 'ani-engine-lab/1',
+        revision: process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA ?? null,
+        at: new Date().toString(),
+        env: {
+            ua: navigator.userAgent,
+            dpr: devicePixelRatio,
+            screen: [screen.width, screen.height],
+            inIframe: window.self !== window.top,
+            reducedMotion: matchMedia('(prefers-reduced-motion: reduce)')
+                .matches,
+            cores: navigator.hardwareConcurrency ?? null,
+        },
+    })
 
     const dots = (count: number): HTMLElement[] => {
         const box = stage.current!
@@ -252,20 +362,7 @@ export function EngineLab() {
         setRunning(true)
         setResult('')
         setCopied('')
-        const out: Record<string, unknown> = {
-            page: 'ani-engine-lab/1',
-            revision: process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA ?? null,
-            at: new Date().toString(),
-            env: {
-                ua: navigator.userAgent,
-                dpr: devicePixelRatio,
-                screen: [screen.width, screen.height],
-                inIframe: window.self !== window.top,
-                reducedMotion: matchMedia('(prefers-reduced-motion: reduce)')
-                    .matches,
-                cores: navigator.hardwareConcurrency ?? null,
-            },
-        }
+        const out: Record<string, unknown> = header()
 
         setStatus('Refresh rate (5 s)')
         {
@@ -405,13 +502,95 @@ export function EngineLab() {
         setRunning(false)
     }
 
+    const runMotion = async () => {
+        setRunning(true)
+        setCopied('')
+        const spring = SPRINGS[1].spring
+        const gaps: Record<string, Record<Rival, number[]>> = {}
+        const handler: Record<string, Record<Rival, number[]>> = {}
+        for (let round = 0; round < 3; round++) {
+            const order = RIVALS.map(
+                (_, i) => RIVALS[(i + round) % RIVALS.length]!
+            )
+            for (const count of [1, 150]) {
+                const key = count === 1 ? 'one' : 'many'
+                for (const name of order) {
+                    setStatus(`Motion ${round + 1}/3: ${count} × ${name}`)
+                    const els = dots(count)
+                    const r = rival(
+                        name,
+                        els,
+                        spring,
+                        (i) => DISTANCE + (i % 7)
+                    )
+                    let spent = 0
+                    const gap = await gapAfter(() => {
+                        const t = performance.now()
+                        r.start()
+                        spent = performance.now() - t
+                    })
+                    ;((gaps[key] ??= {} as Record<Rival, number[]>)[name] ??=
+                        []).push(gap)
+                    ;((handler[key] ??= {} as Record<Rival, number[]>)[name] ??=
+                        []).push(Math.round(spent * 10) / 10)
+                    r.stop()
+                    clear()
+                    await wait(300)
+                }
+            }
+        }
+        setMotion({ version: '15.0.3', spring, gaps, handler })
+        setStatus('Done')
+        setRunning(false)
+    }
+
+    const motionBlock = async () => {
+        setRunning(true)
+        setMotionSeen([])
+        motionStop.current?.()
+        const lanesEls = [...motionLanes.current!.children] as HTMLElement[]
+        const stops = lanesEls.map((lane) => {
+            const el = document.createElement('i')
+            lane.firstElementChild!.replaceWith(el)
+            const r = rival(
+                lane.dataset.rival as Rival,
+                [el],
+                { duration: 2.4, bounce: 0 },
+                () => DISTANCE
+            )
+            r.start()
+            return r.stop
+        })
+        motionStop.current = () => {
+            for (const stop of stops) stop()
+        }
+        await wait(400)
+        busy(1200)
+        await wait(1600)
+        setRunning(false)
+    }
+
+    const toggleSeen = (name: Rival) =>
+        setMotionSeen((list) =>
+            list.includes(name)
+                ? list.filter((n) => n !== name)
+                : [...list, name]
+        )
+
+    const merged = (): string => {
+        if (!result && !motion) return ''
+        const base = result
+            ? (JSON.parse(result) as Record<string, unknown>)
+            : header()
+        if (seen) base.blockSeen = seen
+        if (motion) base.motion = motion
+        if (motion || motionSeen.length > 0)
+            base.motionBlockKeptMoving = motionSeen
+        return JSON.stringify(base, null, 1)
+    }
+
     const copy = () => {
-        const text = seen
-            ? result.replace(
-                  /\n}$/,
-                  `,\n "blockSeen": ${JSON.stringify(seen)}\n}`
-              )
-            : result
+        const text = merged()
         navigator.clipboard.writeText(text).then(
             () => setCopied('Copied'),
             () => setCopied('Copy failed: select the text below')
@@ -426,6 +605,8 @@ export function EngineLab() {
                 .engine-lab p{color:#9aa6b2;margin:8px 0}
                 .engine-lab button{font:600 16px system-ui;min-height:44px;padding:0 18px;border-radius:10px;border:0;background:#ff4d6d;color:#fff;margin:8px 8px 8px 0}
                 .engine-lab button:disabled{opacity:.45}
+                .engine-lab button.engine-lab-toggle{background:#262e3a}
+                .engine-lab button.engine-lab-toggle[aria-pressed=true]{background:#2fbf71}
                 .engine-lab-stage{position:relative;height:120px;overflow:hidden;border-radius:10px;background:#151a22;margin:12px 0}
                 .engine-lab-dot{position:absolute;left:0;width:6px;height:6px;border-radius:2px;background:#7aa7ff}
                 .engine-lab h2{font-size:20px;margin:28px 0 4px}
@@ -443,13 +624,13 @@ export function EngineLab() {
             <button type="button" onClick={run} disabled={running}>
                 Run
             </button>
-            <button type="button" onClick={copy} disabled={!result}>
+            <button type="button" onClick={copy} disabled={!result && !motion}>
                 Copy result
             </button>
             <span>{copied}</span>
             <p>{status}</p>
             <div className="engine-lab-stage" ref={stage} />
-            <textarea readOnly={true} value={result} />
+            <textarea readOnly={true} value={merged()} />
             <h2>Block test</h2>
             <p>
                 After Run, press Block test and watch the three bars. The page
@@ -488,6 +669,50 @@ export function EngineLab() {
                 Bar 1 stopped
             </button>
             <span>{seen}</span>
+            <h2>Motion comparison</h2>
+            <p>
+                Press Run Motion comparison and keep your hands off the screen
+                for about 1 minute. It starts the same spring on 1 and on 150
+                elements with Ani, with Motion, and as a plain 2-keyframe
+                animation.
+            </p>
+            <button type="button" onClick={runMotion} disabled={running}>
+                Run Motion comparison
+            </button>
+            <p>
+                Then press Motion block test and watch the three bars while the
+                page holds the main thread for 1.2 s. Tap each bar that kept
+                moving the whole time, and copy the result.
+            </p>
+            <div className="engine-lab-lanes" ref={motionLanes}>
+                <div className="engine-lab-lane" data-rival="ani">
+                    <i />
+                    <span>1 Ani</span>
+                </div>
+                <div className="engine-lab-lane" data-rival="motionTransform">
+                    <i />
+                    <span>2 Motion transform</span>
+                </div>
+                <div className="engine-lab-lane" data-rival="motionX">
+                    <i />
+                    <span>3 Motion x</span>
+                </div>
+            </div>
+            <button type="button" onClick={motionBlock} disabled={running}>
+                Motion block test
+            </button>
+            {(['ani', 'motionTransform', 'motionX'] as const).map((name, i) => (
+                <button
+                    key={name}
+                    type="button"
+                    className="engine-lab-toggle"
+                    aria-pressed={motionSeen.includes(name)}
+                    onClick={() => toggleSeen(name)}
+                    disabled={running}
+                >
+                    Bar {i + 1} kept moving
+                </button>
+            ))}
         </main>
     )
 }
