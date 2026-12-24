@@ -14,6 +14,7 @@
             "@freestylejs/ani-core/testing": [
                 "packages/core/src/testing/index.ts"
             ],
+            "@freestylejs/ani-core/next": ["packages/core/src/next.ts"],
             "@freestylejs/ani-layout": ["packages/layout/src/index.ts"],
             "@freestylejs/ani-gesture": ["packages/gesture/src/index.ts"],
             "@freestylejs/ani-react": ["packages/react/src/index.ts"],
