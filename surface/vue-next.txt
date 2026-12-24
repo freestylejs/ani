@@ -1,0 +1,13 @@
+interface AniElement { readonly ref: (element: ElementRef) => void; readonly style: StyleValue; }
+interface AniItems<P extends string = never> { ref(index: number): (element: ElementRef) => void; style(index: number): StyleValue; part(name: P, index: number): AniElement; }
+type Said<T> = (() => T) | Readonly<Ref<T>>;
+function useAni<const I extends Initial, P extends string = never>(initial: I, options?: UseAniOptions<ValuesOf<I>, P> | undefined): AniValue<ValuesOf<I>> & AniElement & { part(name: P): AniElement; }
+function useAniEngine<T extends { dispose(): void; }>(factory: () => T): T
+function useAniList<const I extends Initial, P extends string = never>(initial: I | ((index: number) => I), options?: UseAniListOptions<ValuesOf<I>, P> | undefined): AniList<ValuesOf<I>> & AniItems<P>
+interface UseAniListOptions<G, P extends string = never> extends Options<G>, Shown<G, P> { readonly to?: Said<Goal<G> | EachMotion<G> | ((index: number, count: number) => Goal<G>) | undefined> | Goal<G> | EachMotion<G> | undefined; readonly count?: number | undefined; }
+interface UseAniOptions<G, P extends string = never> extends Options<G>, Shown<G, P> { readonly to?: Said<Goal<G> | undefined> | Goal<G> | undefined; }
+function useAniValue<G>(value: AniValue<G>): ComputedRef<Readonly<G>>
+function useAniValue<G, T>(value: AniValue<G>, select: (value: Readonly<G>) => T): ComputedRef<T>
+function useAniValue<G>(list: AniList<G>): ComputedRef<readonly Readonly<G>[]>
+function useAniValue<G, T>(list: AniList<G>, select: (values: readonly Readonly<G>[]) => T): ComputedRef<T>
+reached type ElementRef = Element | ComponentPublicInstance | null;

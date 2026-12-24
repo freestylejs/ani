@@ -3,6 +3,7 @@ import { defineConfig } from 'tsup'
 export default defineConfig((options) => ({
     entry: {
         index: 'src/index.ts',
+        next: 'src/next/index.ts',
     },
     watch: options.watch ? ['src/**/*'] : false,
     clean: false,
