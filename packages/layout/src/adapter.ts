@@ -11,4 +11,6 @@ export {
     validateMotion,
     validateMotionLayers,
 } from './motion'
+export { enteringStyle } from './presence_next'
 export { reconcilePresence, settlePresence } from './presence_state'
+export { motioned as layoutMotioned } from './transition'

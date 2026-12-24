@@ -58,6 +58,26 @@
                 "types": "./dist/adapter.d.cts",
                 "default": "./dist/adapter.cjs"
             }
+        },
+        "./next": {
+            "development": {
+                "import": {
+                    "types": "./dist/next.d.ts",
+                    "default": "./dist/dev/next.js"
+                },
+                "require": {
+                    "types": "./dist/next.d.cts",
+                    "default": "./dist/dev/next.cjs"
+                }
+            },
+            "import": {
+                "types": "./dist/next.d.ts",
+                "default": "./dist/next.js"
+            },
+            "require": {
+                "types": "./dist/next.d.cts",
+                "default": "./dist/next.cjs"
+            }
         }
     },
     "scripts": {

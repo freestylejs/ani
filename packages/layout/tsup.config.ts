@@ -3,6 +3,7 @@ import { defineConfig } from 'tsup'
 const entry = {
     index: 'src/index.ts',
     adapter: 'src/adapter.ts',
+    next: 'src/next.ts',
 }
 
 export default defineConfig((options) => [
