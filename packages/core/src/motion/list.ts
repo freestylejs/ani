@@ -1,0 +1,178 @@
+import { Core, type CoreOptions, unstyledError } from './core'
+import { fail, report, shown } from './fault'
+import { STRAIGHT } from './how'
+import { alike } from './lane'
+import type { Painter, Render, Target } from './look'
+import type { Run } from './run'
+import type { Item } from './shape'
+import type { AniList, Initial, Options, ValuesOf } from './types'
+
+declare const __ANI_DEV__: boolean
+
+/**
+ * Items that move by one definition. Those that move exactly alike are worked
+ * out once and drawn from one look: a group costs what one item does, and a
+ * write an element.
+ */
+class List extends Core {
+    /** Whether some item is drawn from another. */
+    private paired = false
+    /** Elements bound to items there are not yet. */
+    private readonly early = new Set<Painter>()
+
+    get count(): number {
+        return this.items.length
+    }
+
+    resize(count: number): void {
+        assertCount(count)
+        this.open()
+        const { items, early } = this
+        while (items.length > count) {
+            const item = items.pop()!
+            // it stays as it is
+            this.show(item)
+            this.stage?.land(item)
+            for (const lane of item.lanes) this.free(lane)
+            // an item that comes back finds its elements again
+            for (const painter of item.painters) early.add(painter)
+        }
+        this.grow(count)
+        for (const painter of early) {
+            const item = items[painter.index]
+            if (item === undefined) continue
+            early.delete(painter)
+            item.painters = [...item.painters, painter]
+            const { unstyled } = item.shape
+            if (unstyled !== undefined && painter.render === null)
+                report(unstyledError(unstyled.name))
+            this.touch(item)
+        }
+        this.settle()
+    }
+
+    protected override attach(painter: Painter): void {
+        if (painter.index < this.count) super.attach(painter)
+        else this.early.add(painter)
+    }
+
+    protected override unbind(painter: Painter): void {
+        if (this.early.delete(painter)) painter.release()
+        else super.unbind(painter)
+    }
+
+    override dispose(): void {
+        super.dispose()
+        this.early.clear()
+    }
+
+    timeline(motion: unknown, how?: unknown): Run {
+        return this.prepare(motion, how)
+    }
+
+    scrub(motion: unknown, progress: () => number): Run {
+        return this.prepare(motion, STRAIGHT).scrub(progress)
+    }
+
+    bind(targets: ArrayLike<Target>, render?: Render): () => void {
+        const { length } = targets
+        if (length > this.count) this.resize(length)
+        const undo = Array.from(targets, (target, i) =>
+            this.bindAt(i, target, render)
+        )
+        return () => {
+            for (const one of undo) one()
+        }
+    }
+
+    /** One item, as a value of its own. */
+    at(index: number): unknown {
+        this.assertItem(index)
+        const list = this
+        const one = (of: unknown) => (of as readonly unknown[])[index]
+        return {
+            to: (goal: unknown, how?: unknown) => list.to(goal, how, index),
+            timeline: (motion: unknown, how?: unknown) =>
+                list.prepare(motion, how, index),
+            scrub: (motion: unknown, progress: () => number) =>
+                list.prepare(motion, STRAIGHT, index).scrub(progress),
+            set: (values: unknown) => list.set(values, index),
+            get value() {
+                return one(list.value)
+            },
+            get velocity() {
+                return one(list.velocity)
+            },
+            get target() {
+                return one(list.target)
+            },
+        }
+    }
+
+    protected override open(): void {
+        super.open()
+        if (!this.paired) return
+        this.paired = false
+        for (const item of this.items) {
+            const { lead } = item
+            if (lead === null) continue
+            // its own numbers again: the ones on the screen
+            const { count } = item.shape
+            for (let i = 0; i < count; i++) item.block[i] = lead.block[i]!
+            item.snapshot = lead.snapshot
+            if (lead.dirty) this.touch(item)
+            item.lead = null
+            lead.twins = null
+        }
+    }
+
+    override sort(): void {
+        // until lanes go other ways, what moves alike goes on doing so
+        if (!this.paired) this.pair()
+        super.sort()
+    }
+
+    private pair(): void {
+        let lead: Item | null = null
+        for (const item of this.items) {
+            if (item.moving === 0) continue
+            if (lead === null || !movesLike(item, lead)) {
+                lead = item
+                continue
+            }
+            item.lead = lead
+            lead.twins ??= []
+            lead.twins.push(item)
+            this.paired = true
+        }
+    }
+}
+
+function assertCount(count: number): number {
+    if (Number.isInteger(count) && count >= 0) return count
+    fail(
+        'ANI_INVALID_OPTIONS',
+        __ANI_DEV__
+            ? `a list has 0 or more items, received ${shown(count)}.`
+            : '',
+        RangeError
+    )
+}
+
+const movesLike = (a: Item, b: Item): boolean =>
+    a.shape === b.shape &&
+    a.moving === b.moving &&
+    a.lanes.every((lane, i) => alike(lane, b.lanes[i]!))
+
+/** Values that move by one definition, each in its turn. */
+export function list<const I extends Initial>(
+    initial: I | ((index: number) => I),
+    options: Options<ValuesOf<I>> & { readonly count?: number } = {}
+): AniList<ValuesOf<I>> {
+    return new List(
+        initial,
+        assertCount(options.count ?? 0),
+        options as CoreOptions,
+        false
+    ) as unknown as AniList<ValuesOf<I>>
+}

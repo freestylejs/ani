@@ -104,6 +104,46 @@
                 "types": "./dist/adapter.d.cts",
                 "default": "./dist/adapter.cjs"
             }
+        },
+        "./next": {
+            "development": {
+                "import": {
+                    "types": "./dist/next.d.ts",
+                    "default": "./dist/dev/next.js"
+                },
+                "require": {
+                    "types": "./dist/next.d.cts",
+                    "default": "./dist/dev/next.cjs"
+                }
+            },
+            "import": {
+                "types": "./dist/next.d.ts",
+                "default": "./dist/next.js"
+            },
+            "require": {
+                "types": "./dist/next.d.cts",
+                "default": "./dist/next.cjs"
+            }
+        },
+        "./ani": {
+            "development": {
+                "import": {
+                    "types": "./dist/ani.d.ts",
+                    "default": "./dist/dev/ani.js"
+                },
+                "require": {
+                    "types": "./dist/ani.d.cts",
+                    "default": "./dist/dev/ani.cjs"
+                }
+            },
+            "import": {
+                "types": "./dist/ani.d.ts",
+                "default": "./dist/ani.js"
+            },
+            "require": {
+                "types": "./dist/ani.d.cts",
+                "default": "./dist/ani.cjs"
+            }
         }
     },
     "scripts": {

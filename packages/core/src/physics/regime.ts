@@ -1061,3 +1061,17 @@ export class OverdampedRegime extends NonOscillatingRegime {
 function sameBits(a: number, b: number): boolean {
     return a === b && (a !== 0 || 1 / a === 1 / b)
 }
+
+/** The regime of the spring `{ duration, bounce }` (C-3.1), its numbers already checked. */
+export function regimeOf(duration: number, bounce: number): DampingRegime {
+    const omega = (2 * Math.PI) / duration
+    const zeta = bounce >= 0 ? 1 - bounce : 1 / (1 + bounce)
+    const alpha = zeta * omega
+    const omega2 = omega * omega
+    const g2 = dampingGap(bounce, omega2)
+    return g2 < 0
+        ? new UnderdampedRegime(alpha, omega2, g2, duration)
+        : g2 === 0
+          ? new CriticalRegime(alpha, duration)
+          : new OverdampedRegime(alpha, omega2, g2, duration)
+}

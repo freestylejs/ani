@@ -1,0 +1,237 @@
+// The motion engine of `@freestylejs/ani-core/next` (core ARCHITECTURE.md §14)
+// in a real browser, drawn by the frame clock and by the browser itself. A
+// picture is compared while its timelines are held, where a late frame changes
+// nothing; what goes on by itself is compared within what one late frame can
+// change.
+import { ani, type Engine, type Timeline } from '@freestylejs/ani-core/next'
+import { createContainer, expectClose, expectEqual, frames } from './assert'
+
+const ENGINES: [string, { engine?: Engine }][] = [
+    ['frame', {}],
+    ['browser', { engine: ani.browser }],
+]
+const linear = ani.curve({ duration: 0.6, ease: 'linear' })
+const soft = ani.spring({ duration: 0.4, bounce: 0.3 })
+const inOut = ani.curve({ duration: 0.25, ease: 'inOut' })
+
+const sleep = (ms: number): Promise<void> =>
+    new Promise((resolve) => setTimeout(resolve, ms))
+
+function box(): HTMLElement {
+    const element = document.createElement('div')
+    element.style.cssText = 'position: absolute; width: 40px; height: 40px;'
+    createContainer().append(element)
+    return element
+}
+
+/** What the browser shows: the declarations and nothing Ani says about them. */
+function seen(element: HTMLElement) {
+    const style = getComputedStyle(element)
+    const matrix = new DOMMatrixReadOnly(
+        style.transform === 'none' ? '' : style.transform
+    )
+    return {
+        translateX: matrix.e,
+        translateY: matrix.f,
+        scale: matrix.a,
+        opacity: Number(style.opacity),
+    }
+}
+type Seen = ReturnType<typeof seen>
+/** How far a picture may be from its value: a tenth of a pixel, and what the text rounds. */
+const WITHIN: Seen = {
+    translateX: 0.15,
+    translateY: 0.15,
+    scale: 0.001,
+    opacity: 0.002,
+}
+
+function same(value: Partial<Seen>, element: HTMLElement, name: string): void {
+    const picture = seen(element)
+    for (const [key, x] of Object.entries(value) as [keyof Seen, number][])
+        expectClose(picture[key], x, WITHIN[key], `${name}: ${key}`)
+}
+
+/** Holds `line`, compares, and lets it go on. */
+async function heldSame(
+    line: Timeline,
+    value: { value: Partial<Seen> },
+    element: HTMLElement,
+    name: string
+): Promise<void> {
+    line.pause()
+    await frames(2)
+    same(value.value, element, name)
+    line.play()
+}
+
+/** A sequence, interrupted: the picture is the value all along, and the speed goes on. */
+export async function M1(): Promise<string> {
+    for (const [name, options] of ENGINES) {
+        const element = box()
+        const value = ani.value({ translateX: 0, opacity: 0 }, options)
+        value.bind(element)
+        const first = value.to(
+            ani.sequence([
+                ani.to({ translateX: 100, opacity: 1 }, linear),
+                ani.to({ translateX: 30 }, soft),
+            ])
+        )
+        for (let i = 0; i < 6; i++) {
+            await sleep(110)
+            await heldSame(first, value, element, `${name} sequence`)
+        }
+        const before = value.velocity.translateX
+        const second = value.to({ translateX: -50 }, soft)
+        // one read later: what a spring changes in a few milliseconds
+        expectClose(value.velocity.translateX, before, 60, `${name} velocity`)
+        expectEqual(await first.finished, 'interrupted', `${name} first`)
+        for (let i = 0; i < 4; i++) {
+            await sleep(60)
+            await heldSame(second, value, element, `${name} spring`)
+        }
+        expectEqual(await second.finished, 'ended', `${name} second`)
+        await frames(2)
+        expectEqual(seen(element).translateX, -50, `${name} landed`)
+        value.dispose()
+    }
+    return 'held at 20 points'
+}
+
+/** Two timelines on one element: one is held, sought and played again, the other goes on. */
+export async function M2(): Promise<string> {
+    for (const [name, options] of ENGINES) {
+        const element = box()
+        const value = ani.value({ translateX: 0, scale: 1 }, options)
+        value.bind(element)
+        const x = value.to({ translateX: 100 }, linear)
+        const scale = value.to({ scale: 2 }, linear)
+        await sleep(200)
+        x.pause()
+        await frames(2)
+        const a = seen(element)
+        await sleep(150)
+        const b = seen(element)
+        expectClose(b.translateX, a.translateX, 0.01, `${name} held`)
+        expectEqual(b.scale > a.scale + 0.1, true, `${name} the other goes on`)
+        expectEqual(x.status, 'PAUSED')
+        expectEqual(scale.status, 'PLAYING')
+        x.seek(0.3)
+        await frames(2)
+        expectClose(seen(element).translateX, 50, 0.01, `${name} seek`)
+        x.play()
+        expectEqual(
+            await Promise.all([x.finished, scale.finished]),
+            ['ended', 'ended'],
+            `${name} results`
+        )
+        await frames(2)
+        expectEqual(seen(element).translateX, 100, `${name} end`)
+        expectEqual(seen(element).scale, 2, `${name} end`)
+        x.seek(0)
+        await frames(2)
+        expectClose(seen(element).translateX, 0, 0.01, `${name} sought back`)
+        const at = performance.now()
+        x.play()
+        expectEqual(await x.finished, 'ended', `${name} replay`)
+        const took = performance.now() - at
+        expectEqual(took > 560 && took < 1500, true, `${name} took ${took} ms`)
+        value.dispose()
+    }
+    return 'both engines'
+}
+
+/** Loops, one that waits its turn, and a staggered list: held anywhere, the picture is the value. */
+export async function M3(): Promise<string> {
+    const pulse = ani.loop(
+        ani.sequence([
+            ani.to({ translateX: 60 }, inOut),
+            ani.to({ translateX: 0 }, inOut),
+        ])
+    )
+    for (const [name, options] of ENGINES) {
+        const element = box()
+        const boxes = [box(), box(), box()]
+        const value = ani.value({ translateX: 0, opacity: 0 }, options)
+        const list = ani.list({ translateX: 0 }, options)
+        value.bind(element)
+        list.bind(boxes)
+        const one = value.to(ani.delay(0.13, pulse))
+        const all = list.to(ani.stagger(pulse, 0.1))
+        for (let i = 0; i < 8; i++) {
+            await sleep(130)
+            if (i === 3) value.to({ opacity: 1 }, linear)
+            one.pause()
+            all.pause()
+            await frames(2)
+            same(
+                { translateX: value.value.translateX },
+                element,
+                `${name} loop`
+            )
+            boxes.forEach((item, k) => {
+                same(list.value[k]!, item, `${name} item ${k}`)
+            })
+            one.play()
+            all.play()
+        }
+        if (options.engine) {
+            await frames(3)
+            for (const item of [element, ...boxes]) {
+                const endless = item
+                    .getAnimations()
+                    .some(
+                        (animation) =>
+                            animation.playState === 'running' &&
+                            animation.effect?.getTiming().iterations ===
+                                Number.POSITIVE_INFINITY
+                    )
+                expectEqual(endless, true, 'the browser repeats by itself')
+            }
+        }
+        value.dispose()
+        list.dispose()
+        for (const item of [element, ...boxes])
+            expectEqual(item.getAnimations().length, 0, `${name} left behind`)
+    }
+    return 'eight holds on each engine'
+}
+
+/** The page is busy for 300 ms: the browser's animation is not, and the value knows. */
+export async function M4(): Promise<string> {
+    const element = box()
+    const value = ani.value({ translateX: 0 }, { engine: ani.browser })
+    value.bind(element)
+    const line = value.to({ translateX: 100 }, linear)
+    await sleep(80)
+    const [animation] = element.getAnimations()
+    const from = Number(animation!.currentTime)
+    const start = performance.now()
+    while (performance.now() - start < 300);
+    await frames(2)
+    const moved = Number(animation!.currentTime) - from
+    expectEqual(moved > 290, true, `the animation moved ${moved} ms`)
+    await heldSame(line, value, element, 'after the block')
+    value.dispose()
+    return `${moved.toFixed(0)} ms`
+}
+
+/** Scrubbed by a number of the page, then let go. */
+export async function M5(): Promise<string> {
+    const element = box()
+    const value = ani.value({ translateY: 0 })
+    value.bind(element)
+    let progress = 0
+    const line = value.scrub({ translateY: 200 }, () => progress)
+    for (const at of [0.25, 0.75, 0.5]) {
+        progress = at
+        await frames(3)
+        expectClose(seen(element).translateY, 200 * at, 0.01, `at ${at}`)
+    }
+    line.play()
+    expectEqual(await line.finished, 'ended')
+    await frames(2)
+    expectEqual(seen(element).translateY, 200, 'end')
+    value.dispose()
+    return 'three points and the end'
+}

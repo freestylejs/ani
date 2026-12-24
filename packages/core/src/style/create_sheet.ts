@@ -291,6 +291,27 @@ export function stepsOf(key: string): number {
     return key === 'opacity' ? STEPS_OPACITY : STEPS_NUMBER
 }
 
+/**
+ * How a frame writes the number of `key`: `open`, the number on the grid of
+ * `steps`, `close`; `transform` when it is one function of a transform.
+ */
+export function formOf(key: string): {
+    readonly open: string
+    readonly close: string
+    readonly steps: number
+    readonly transform: boolean
+} {
+    const kind = KEY_KIND[key]
+    return kind !== undefined && kind !== PX
+        ? { ...kind, transform: true }
+        : {
+              open: '',
+              close: kind === PX ? 'px' : '',
+              steps: stepsOf(key),
+              transform: false,
+          }
+}
+
 /** 2^52: from there on every double is an integer, already on any grid. */
 const EXACT = 4503599627370496
 

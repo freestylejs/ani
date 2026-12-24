@@ -62,6 +62,8 @@ export const PACKAGES: readonly PackedPackage[] = [
             dual('/values', 'values'),
             dual('/testing', 'testing'),
             dual('/adapter', 'adapter'),
+            dual('/next', 'next'),
+            dual('/ani', 'ani'),
         ],
         peers: {},
         dev: true,

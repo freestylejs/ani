@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import * as adapter from '~/adapter'
 import * as core from '~/index'
 import * as a from '~/index'
+import * as namespace from '~/motion/namespace'
+import * as next from '~/next'
 import * as testing from '~/testing'
 import * as values from '~/values'
 
@@ -14,7 +16,7 @@ const snapshot = (name: string): string[] => {
     )
     const names = new Set<string>()
     for (const match of text.matchAll(
-        /^(?:abstract )?(?:class|function|const) ([\w$]+)/gm
+        /^(?:abstract )?(?:class|function|const|declare namespace) ([\w$]+)/gm
     )) {
         names.add(match[1] as string)
     }
@@ -26,6 +28,9 @@ describe('public api surface', () => {
         expect(Object.keys(core).sort()).toEqual(snapshot('core'))
         expect(Object.keys(values).sort()).toEqual(snapshot('core-values'))
         expect(Object.keys(testing).sort()).toEqual(snapshot('core-testing'))
+        expect(Object.keys(namespace).sort()).toEqual(snapshot('core-ani'))
+        expect(Object.keys(next).sort()).toEqual(snapshot('core-next'))
+        expect(Object.keys(next.ani).sort()).toEqual(snapshot('core-ani'))
     })
 
     it('the adapter entry holds what sibling packages need and the root does not export it', () => {

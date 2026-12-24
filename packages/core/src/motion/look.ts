@@ -1,0 +1,224 @@
+/** What a value looks like, and what writes it on an element. */
+import { noteOwnedWrite, noteWriter, releaseWriter } from '~/dev'
+import { formOf, quantize } from '~/style/create_sheet'
+import type { Key, Shape, Values } from './shape'
+
+declare const __ANI_DEV__: boolean
+
+/** Styles by camelCase name, or by custom property. */
+export type Style = Readonly<Record<string, string | number>>
+
+/** One number of a declaration, and what is written around it. */
+export interface Part {
+    readonly lane: number
+    readonly open: string
+    readonly close: string
+    /** Its grid, in steps per unit; 0: it is not rounded. */
+    readonly steps: number
+}
+
+/** One declaration, and the numbers it is made of. */
+export interface Declaration {
+    readonly name: string
+    /** The numbers of a transform; of any other, the first is the value. */
+    readonly parts: readonly Part[]
+    /** Whether its one number is written as it is. */
+    readonly bare: boolean
+    /** What turns numbers into text, for a value written as text. */
+    readonly decode: ((numbers: readonly number[]) => string) | null
+}
+
+/** The declarations of a value whose keys are written as styles: transform functions join into one, written last. */
+export function compile(keys: readonly Key[]): readonly Declaration[] {
+    const out: Declaration[] = []
+    const transform: Part[] = []
+    for (const { name, first, size, text } of keys) {
+        if (text !== null) {
+            const parts = Array.from({ length: size }, (_, i) => ({
+                lane: first + i,
+                steps: 0,
+                open: '',
+                close: '',
+            }))
+            const decode = (values: readonly number[]) => text.decode(values)
+            out.push({ name, parts, bare: false, decode })
+            continue
+        }
+        const { open, close, steps, transform: joins } = formOf(name)
+        const part = { lane: first, open, close, steps }
+        if (joins) transform.push(part)
+        else
+            out.push({
+                name,
+                parts: [part],
+                bare: close === '',
+                decode: null,
+            })
+    }
+    if (transform.length > 0)
+        out.push({
+            name: 'transform',
+            parts: transform,
+            bare: false,
+            decode: null,
+        })
+    return out
+}
+
+/** A declaration's text from numbers already on their grid. */
+export function textOf(
+    d: Declaration,
+    values: ArrayLike<number>
+): string | number {
+    const { parts } = d
+    const first = parts[0]!
+    if (d.decode !== null)
+        return d.decode(parts.map((part) => values[part.lane]!))
+    if (d.bare) return values[first.lane]!
+    let text = first.open + values[first.lane]! + first.close
+    for (let i = 1; i < parts.length; i++) {
+        const part = parts[i]!
+        text += ` ${part.open}${values[part.lane]!}${part.close}`
+    }
+    return text
+}
+
+/** Shared by the elements that were not drawn yet: never written to. */
+const NO_NUMBERS: number[] = []
+const NO_TEXTS: unknown[] = []
+
+/** What an element is asked to have: an object with a `style`. */
+export interface Target {
+    readonly style: object
+}
+
+/** The styles an application draws from the values, in place of one a key. */
+export type Render = (value: Values, index: number) => Style
+
+interface Assignable {
+    transform: unknown
+    opacity: unknown
+    [name: string]: unknown
+    setProperty(name: string, value: string): void
+}
+
+/**
+ * An element that shows an item. It is written only where a number moved on
+ * its grid, and several that show the same numbers take the texts of one.
+ */
+export class Painter {
+    readonly target: Target
+    /** Which item of a list it shows. */
+    readonly index: number
+    readonly render: Render | null
+    /** The numbers it shows, on their grids. */
+    private seen: number[] = NO_NUMBERS
+    /** What it wrote: a text a declaration. */
+    private texts: unknown[] = NO_TEXTS
+    /** Whether its texts came from another: its own numbers are behind. */
+    private copied = false
+    /** What it wrote of the styles `render` gave, by name. */
+    private sheeted: Record<string, unknown> | null = null
+
+    constructor(target: Target, index: number, render: Render | null) {
+        this.target = target
+        this.index = index
+        this.render = render
+    }
+
+    /** Shows `values`. */
+    draw(shape: Shape, values: readonly number[]): void {
+        const { declarations } = shape
+        if (this.seen === NO_NUMBERS)
+            this.seen = new Array<number>(shape.count).fill(Number.NaN)
+        if (this.texts === NO_TEXTS)
+            this.texts = new Array<unknown>(declarations.length).fill(undefined)
+        const { seen, texts } = this
+        for (let i = 0; i < declarations.length; i++) {
+            const d = declarations[i]!
+            const { parts } = d
+            let text: string | number
+            if (parts.length === 1 && d.decode === null) {
+                // most have one number
+                const { lane, steps, open, close } = parts[0]!
+                const near = quantize(values[lane]!, steps)
+                if (near === seen[lane]) continue
+                seen[lane] = near
+                text = d.bare ? near : open + near + close
+            } else {
+                let changed = false
+                for (let p = 0; p < parts.length; p++) {
+                    const { lane, steps } = parts[p]!
+                    const value = values[lane]!
+                    const near = steps === 0 ? value : quantize(value, steps)
+                    if (near === seen[lane]) continue
+                    seen[lane] = near
+                    changed = true
+                }
+                if (!changed) continue
+                text = textOf(d, seen)
+            }
+            if (this.copied && text === texts[i]) continue
+            texts[i] = text
+            write(this, d.name, text)
+        }
+        this.copied = false
+    }
+
+    /** Shows what another shows. */
+    copy(shape: Shape, from: Painter): void {
+        const { declarations } = shape
+        if (this.texts === NO_TEXTS)
+            this.texts = new Array<unknown>(declarations.length).fill(undefined)
+        const { texts } = this
+        for (let i = 0; i < declarations.length; i++) {
+            const text = from.texts[i]
+            if (texts[i] === text) continue
+            texts[i] = text
+            write(this, declarations[i]!.name, text)
+        }
+        this.copied = true
+        this.seen = NO_NUMBERS
+    }
+
+    /** Shows styles the application drew. */
+    sheet(style: Style): void {
+        this.sheeted ??= {}
+        for (const name in style) {
+            const value = style[name]
+            if (this.sheeted[name] === value) continue
+            this.sheeted[name] = value
+            write(this, name, value)
+        }
+    }
+
+    /** The element is no longer its own to write. */
+    release(): void {
+        if (__ANI_DEV__) releaseWriter(this.target, this)
+    }
+}
+
+function write(painter: Painter, name: string, value: unknown): void {
+    const { target } = painter
+    const style = target.style as Assignable
+    if (__ANI_DEV__) noteWriter(target, painter, name)
+    // the two nearly every motion writes, each at a store of its own
+    if (name === 'transform') style.transform = value
+    else if (name === 'opacity') style.opacity = value
+    // assigning a custom property does nothing
+    else if (name.includes('-')) style.setProperty(name, String(value))
+    else style[name] = value
+    if (__ANI_DEV__) noteOwnedWrite(target, name)
+}
+
+/** The texts of `values`, a declaration each. */
+export function textsOf(
+    declarations: readonly Declaration[],
+    values: readonly number[]
+): (string | number)[] {
+    const near = values.slice()
+    for (const { parts } of declarations)
+        for (const { lane, steps } of parts)
+            if (steps !== 0) near[lane] = quantize(near[lane]!, steps)
+    return declarations.map((d) => textOf(d, near))
+}

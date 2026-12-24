@@ -10,6 +10,26 @@
         },
         "approvedBy": ".changeset/core-engine-efficiency-size.md"
     },
+    "motion": {
+        "measured": {
+            "gzip": 16049,
+            "brotli": 14577
+        },
+        "budget": {
+            "gzip": 16531,
+            "brotli": 15015
+        }
+    },
+    "motion-browser": {
+        "measured": {
+            "gzip": 19925,
+            "brotli": 18125
+        },
+        "budget": {
+            "gzip": 20523,
+            "brotli": 18669
+        }
+    },
     "layout": {
         "measured": {
             "gzip": 73901,

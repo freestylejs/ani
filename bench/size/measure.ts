@@ -30,6 +30,16 @@ export const SCENARIOS: readonly SizeScenario[] = [
         entry: use('ani, rafTimeline', '@freestylejs/ani-core'),
     },
     {
+        name: 'motion',
+        description: 'value from @freestylejs/ani-core/ani',
+        entry: `import * as ani from '@freestylejs/ani-core/ani'\nglobalThis.__size_bench__ = [ani.value]\n`,
+    },
+    {
+        name: 'motion-browser',
+        description: 'value and the browser engine from ani-core/ani',
+        entry: `import * as ani from '@freestylejs/ani-core/ani'\nglobalThis.__size_bench__ = [ani.value, ani.browser]\n`,
+    },
+    {
         name: 'layout',
         description: 'createLayoutGroup, createPresence from ani-layout',
         entry: use(
@@ -245,6 +255,8 @@ export const PURE_ENTRIES: readonly string[] = [
     'packages/core/dist/values.js',
     'packages/core/dist/testing.js',
     'packages/core/dist/adapter.js',
+    'packages/core/dist/next.js',
+    'packages/core/dist/ani.js',
     'packages/gesture/dist/index.js',
     'packages/gesture/dist/testing.js',
     'packages/react/dist/index.js',
