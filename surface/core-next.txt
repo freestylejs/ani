@@ -14,7 +14,6 @@ type Offset = number | ((index: number, count: number) => number);
 interface Options<G> { readonly transition?: Transition; readonly engine?: Engine; readonly reducedMotion?: ReducedMotion; readonly tolerance?: Tolerance | { readonly [K in keyof G]?: Tolerance; }; readonly clock?: Clock; }
 type ReducedMotion = 'jump' | 'ignore' | { readonly maxDuration: number; };
 type RunResult = 'ended' | 'interrupted' | 'disposed';
-function same(a: unknown, b: unknown): boolean
 type Status = 'IDLE' | 'PLAYING';
 type Style = Readonly<Record<string, string | number>>;
 interface Timeline { readonly time: number; readonly duration: number; readonly status: TimelineStatus; readonly finished: Promise<RunResult>; play(): Timeline; pause(): Timeline; seek(seconds: number): Timeline; scrub(progress: () => number): Timeline; finish(): Timeline; }
@@ -23,6 +22,7 @@ interface Tolerance { readonly position?: number; readonly speed?: number; }
 interface Transition { readonly [HOW]: true; readonly type: 'spring' | 'curve'; readonly duration: number; }
 reached interface Animatable { read?(): void; update(dt: number): void; commit?(): void; }
 reached interface AnimationClockInterface { subscribe(animatable: Animatable): void; unsubscribe(animatable: Animatable): void; }
+reached type Clock = AnimationClockInterface;
 reached type Each<V> = V | ((index: number, count: number) => V);
 reached interface Live<V> { readonly value: V; readonly target: V; readonly velocity: unknown; readonly status: Status; stop(): void; redraw(): void; onUpdate(listener: (frame: { readonly value: V; readonly status: Status; }) => void): () => void; dispose(): void; readonly disposed: boolean; }
 reached interface Movable<G> { to(goal: Goal<G>, how?: Transition | Leaving<Speed<G>>): Timeline; timeline(motion: Goal<G>, how?: Transition | Leaving<Speed<G>>): Timeline; scrub(motion: Goal<G>, progress: () => number): Timeline; set(value: { readonly [K in keyof G]?: G[K]; }): void; }

@@ -1,5 +1,6 @@
 import { describe, it } from 'vitest'
-import { ani, same, type Transition } from '..'
+import { ani, type Transition } from '..'
+import { same } from '../node'
 import {
     bench,
     box,

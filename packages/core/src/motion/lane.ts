@@ -80,12 +80,12 @@ export class Lane {
     /** Whether a frame has to work it out. */
     moving = false
 
+    /** It has the numbers `block` has for it: `hold` gives it its first. */
     constructor(block: number[], slot: number, base: number, rest: Rest) {
         this.block = block
         this.slot = slot
         this.base = base
         this.rest = rest
-        this.hold(block[slot]!, 0)
     }
 
     /** At rest at `x`; `speed` is what a step to come leaves with. */
@@ -126,6 +126,15 @@ export class Lane {
     settled(t: number): boolean {
         const { block, base } = this
         return block[base + DUE] === Number.POSITIVE_INFINITY && this.over(t)
+    }
+
+    /** Until when it stands where it is, waiting for its next step; `-Infinity` where it moves. */
+    waits(): number {
+        if (this.how !== null || this.run?.drive !== null)
+            return Number.NEGATIVE_INFINITY
+        const due = this.block[this.base + DUE]!
+        // no step to come: the next frame sees that it is over
+        return due === Number.POSITIVE_INFINITY ? -due : due
     }
 
     /** Whether its leg already is this step. */

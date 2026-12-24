@@ -15,10 +15,11 @@ import {
     isTimedClock,
     type TimedClock,
 } from '~/loop'
-import { Aims } from './aims'
+import { Aims, firstOf } from './aims'
 import { fail, report, SET, shown } from './fault'
 import { DEFAULT, type How, isHow } from './how'
 import { EPSILON, type Lane, type Rest, speedOf } from './lane'
+import type { Said } from './link'
 import { Painter, type Render, type Style, type Target } from './look'
 import { copied, isFields } from './node'
 import type { Plan } from './read'
@@ -52,6 +53,13 @@ export interface Stage {
     land(item: Item): void
     /** Nothing moves any more. */
     rest(): void
+    /** Whether what moves would look the same, drawn by what a component says now. */
+    looksLike(
+        before: Said,
+        now: Said,
+        count: number,
+        same: (a: unknown, b: unknown) => boolean
+    ): boolean
 }
 
 /** Options as checked at construction. */
@@ -85,22 +93,27 @@ const PASSES = 100
 /** Shared by every value until it has its own: never written to. */
 const NO_RUNS: Run[] = []
 const NO_ITEMS: readonly Item[] = []
+const NO_PAINTERS: readonly Painter[] = []
 
 /** When a spring has settled, in a key's units, unless `tolerance` says. */
-const REST: Rest = { position: 1e-3, speed: 1e-3 }
+export const REST: Rest = { position: 1e-3, speed: 1e-3 }
 
 /** The one at hand; taken while in use, since a function of the app may move something itself. */
 let spare: Aims | null = null
 
 export class Core {
-    readonly initial: unknown
+    /** What an item starts with. */
+    initial: unknown
     /** One set of keys, not a list. */
     readonly one: boolean
     readonly clock: AnimationClockInterface & {
         readonly reducedMotion?: boolean
     }
-    readonly how: How
+    /** The way of a motion that names none. */
+    how: How
     readonly items: Item[] = []
+    /** What the items of a list are copies of, when they all start alike. */
+    private seed: Item | undefined = undefined
     disposed = false
     private readonly reducedMotion: ReducedMotion
     private readonly tolerance: Readonly<Record<string, unknown>> | undefined
@@ -135,7 +148,9 @@ export class Core {
     private arrived: Run[] = NO_RUNS
     /** Timelines someone waits for. */
     private awaited: Set<Run> | null = null
-    private listeners: readonly Listener[] = []
+    protected listeners: readonly Listener[] = []
+    /** Told when anything was sent another way, or put in place. */
+    heard: (() => void) | null = null
     private telling = false
 
     constructor(
@@ -147,16 +162,9 @@ export class Core {
         this.initial = initial
         this.one = one
         const { clock, transition, reducedMotion, tolerance, engine } = options
-        if (transition !== undefined && !isHow(transition))
-            fail(
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? '`transition` is ani.spring(...) or ani.curve(...).'
-                    : ''
-            )
+        this.how = wayOf(transition)
         this.clock = clock ?? defaultClock
         this.timed = isTimedClock(this.clock) ? this.clock : null
-        this.how = (transition as How | undefined) ?? DEFAULT
         this.reducedMotion = reducedMotion ?? 'jump'
         this.tolerance = tolerance as typeof this.tolerance
         assertOptions(options, this.reducedMotion)
@@ -175,15 +183,15 @@ export class Core {
     protected grow(count: number): void {
         const { items, initial } = this
         const restOf = (key: string) => this.restOf(key)
-        while (items.length < count)
-            items.push(
-                new Item(
-                    typeof initial === 'function'
-                        ? initial(items.length)
-                        : initial,
-                    restOf
-                )
-            )
+        while (items.length < count) {
+            if (typeof initial === 'function')
+                items.push(new Item(initial(items.length), restOf))
+            else if (this.one) items.push(new Item(initial, restOf))
+            else {
+                this.seed ??= new Item(initial, restOf)
+                items.push(new Item(initial, restOf, this.seed))
+            }
+        }
     }
 
     /** One object a key: items that move alike are told by it. */
@@ -224,7 +232,8 @@ export class Core {
     /** The items a timeline moves. */
     private itemsOf(run: Run): readonly Item[] {
         const { only } = run
-        return only < 0 ? this.items : this.items.slice(only, only + 1)
+        if (only === -1) return this.items
+        return this.items.slice(firstOf(only), only < 0 ? undefined : only + 1)
     }
 
     assertItem(index: number): void {
@@ -581,7 +590,10 @@ export class Core {
         }
         if (this.timed !== null) this.since = this.timed.now()
         if (lost) this.settle()
-        else this.paint()
+        else {
+            this.paint()
+            this.heard?.()
+        }
     }
 
     /** Everything stays where it is. */
@@ -650,6 +662,7 @@ export class Core {
         else this.halt()
         this.draw()
         this.paint()
+        this.heard?.()
     }
 
     /** Lets another engine draw from the state things have now. */
@@ -701,7 +714,8 @@ export class Core {
         let still = false
         for (let i = 0; i < movers.length; i++) {
             const item = movers[i]!
-            const { block, lanes } = item
+            const { block, lanes, wakes } = item
+            if (item.sleeper!.at < wakes - EPSILON) continue
             for (let k = 0; k < lanes.length; k++) {
                 const lane = lanes[k]!
                 if (!lane.moving) continue
@@ -749,6 +763,7 @@ export class Core {
         this.movers = all
             ? items
             : items.filter((item) => item.moving > 0 && item.lead === null)
+        for (const item of this.movers) item.rest()
     }
 
     /** What ended is told before the application's functions run: one of them may play it again, or throw. */
@@ -946,7 +961,9 @@ export class Core {
     protected attach(painter: Painter): void {
         this.sync()
         const item = this.items[painter.index]!
-        item.painters = [...item.painters, painter]
+        const { painters } = item
+        item.painters =
+            painters.length === 0 ? [painter] : [...painters, painter]
         this.show(item.lead ?? item)
         item.changed = true
         this.draw()
@@ -962,21 +979,28 @@ export class Core {
             this.stage.land(item.lead ?? item)
             item.changed = true
         }
-        item.painters = item.painters.filter((one) => one !== painter)
+        item.painters =
+            item.painters.length === 1
+                ? NO_PAINTERS
+                : item.painters.filter((one) => one !== painter)
         this.draw()
         painter.release()
     }
 
-    /** Draws everything once more. */
+    /** Draws everything once more. No value changed, so nobody is told. */
     redraw(): void {
         if (this.disposed) return
         this.sync()
         for (const item of this.items) {
             item.changed = true
-            this.touch(item.lead ?? item)
+            const from = item.lead ?? item
+            const { snapshot } = from
+            this.touch(from)
+            // no value changed: whoever compares them by identity finds the same
+            from.snapshot = snapshot
         }
         this.draw()
-        this.paint()
+        this.paint(false)
     }
 
     dispose(): void {
@@ -1019,6 +1043,19 @@ export class Core {
                 devKey(this, 'disposed')
             )
     }
+}
+
+/** The way a value moves by default, as an option gives it. */
+export function wayOf(transition: unknown): How {
+    if (transition === undefined) return DEFAULT
+    if (!isHow(transition))
+        fail(
+            'ANI_INVALID_CONFIG',
+            __ANI_DEV__
+                ? '`transition` is ani.spring(...) or ani.curve(...).'
+                : ''
+        )
+    return transition
 }
 
 function readInputs(this: Core): void {

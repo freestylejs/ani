@@ -18,7 +18,7 @@ type Kind =
     | 'loop'
     | 'each'
 
-type Dealer = (node: Node, count: number, how: How) => unknown[]
+type Dealer = (node: Node, count: number, how: How, from?: number) => unknown[]
 
 /**
  * A definition as the engine reads it. `body` is what it holds (values, a
@@ -175,17 +175,33 @@ export function alone(value: Node): Node {
     return value
 }
 
-/** Whether two definitions are written alike (a binding asks on every render). */
+/** What a function of a definition answered, by index. */
+export class Answers {
+    readonly given: readonly unknown[]
+    /** They say when, not where. */
+    readonly turns: boolean
+
+    constructor(given: readonly unknown[], turns: boolean) {
+        this.given = given
+        this.turns = turns
+    }
+}
+
+/**
+ * Whether two definitions are written alike (a binding asks on every render).
+ * What is no definition, like a `Date`, is only like itself.
+ */
 export function same(a: unknown, b: unknown): boolean {
     if (Object.is(a, b)) return true
     if (
         typeof a !== 'object' ||
         typeof b !== 'object' ||
         a === null ||
-        b === null ||
-        a.constructor !== b.constructor
+        b === null
     )
         return false
+    const type = Object.getPrototypeOf(a)
+    if (type !== Object.getPrototypeOf(b)) return false
     if (a instanceof Node) {
         const other = b as Node
         return (
@@ -204,13 +220,93 @@ export function same(a: unknown, b: unknown): boolean {
             same(a.shape, other.shape)
         )
     }
+    if (a instanceof Answers) {
+        const { given } = b as Answers
+        // for another number of items: those there are in both, and their turns are new anyway
+        return a.given.length === given.length
+            ? a.given.every((one, i) => same(one, given[i]))
+            : a.turns ||
+                  a.given.every(
+                      (one, i) => i >= given.length || same(one, given[i])
+                  )
+    }
+    if (type !== Object.prototype && type !== null && !Array.isArray(a))
+        return false
     const one = a as { readonly [key: string]: unknown }
     const two = b as { readonly [key: string]: unknown }
-    const names = Object.keys(one)
-    return (
-        names.length === Object.keys(two).length &&
-        names.every((name) => same(one[name], two[name]))
-    )
+    let more = 0
+    for (const name in one) {
+        if (!same(one[name], two[name])) return false
+        more++
+    }
+    for (const _ in two) more--
+    return more === 0
+}
+
+/** Where an ease of the application is asked what it is. */
+const PROBES = [0.07, 0.21, 0.35, 0.5, 0.65, 0.79, 0.93]
+
+/** A way of moving: one of the application's own by what it answers. */
+function answeredHow(how: unknown): unknown {
+    if (!(how instanceof How) || typeof how.shape !== 'function') return how
+    const { type, duration } = how
+    const ease = how.shape as (t: number) => unknown
+    try {
+        return { type, duration, shape: PROBES.map((t) => ease(t)) }
+    } catch {
+        // told where it is played
+        return how
+    }
+}
+
+/**
+ * A definition with what its functions answer for `count` items in their
+ * place. Two are the same when they answer the same: one written in a render
+ * is a new function every time, and one that reads state answers anew.
+ * `live`: the values may be changed in place, so they are read, and kept.
+ */
+export function answered(
+    value: unknown,
+    count: number,
+    live: boolean,
+    turns = false
+): unknown {
+    if (typeof value === 'function')
+        return new Answers(
+            Array.from({ length: count }, (_, i) =>
+                answered(value(i, count), count, live)
+            ),
+            turns
+        )
+    if (value instanceof Node) {
+        const { kind } = value
+        const how = answeredHow(value.how)
+        const body = answered(value.body, count, false)
+        // the offset of some motions is asked for each of them
+        const amount = answered(
+            value.amount,
+            Array.isArray(value.body) ? value.body.length : count,
+            false,
+            kind === 'each'
+        )
+        return how === value.how &&
+            body === value.body &&
+            amount === value.amount
+            ? value
+            : { kind, how, body, amount }
+    }
+    const own = live && isFields(value) ? copied(value) : value
+    if (!Array.isArray(own) && !isFields(own)) return own
+    let out: Record<string, unknown> | null = null
+    for (const key in own) {
+        const field = (own as Record<string, unknown>)[key]
+        const now =
+            typeof field === 'object' ? answered(field, count, false) : field
+        if (now === field) continue
+        out ??= { ...own } as Record<string, unknown>
+        out[key] = now
+    }
+    return out ?? own
 }
 
 /** The key of a motion that names none: `ani.sequence([1.1, 1])`, used as a field. */

@@ -12,10 +12,12 @@
 import type { Core, Engine, Stage, Staging } from './core'
 import { report } from './fault'
 import { EPSILON } from './lane'
+import type { Said } from './link'
 import type { Render } from './look'
 import { type Plan, samePlan } from './read'
 import type { Item, Shape } from './shape'
 import { type Frames, framesOf, paceOf, timeOf } from './trace'
+import { draw, viewsOf } from './views'
 
 /** The most a first frame advances, in ms: work after a call does not eat its motion. */
 const FIRST_FRAME = 1000 / 60
@@ -440,6 +442,17 @@ class BrowserStage implements Stage {
     land(item: Item): void {
         this.leave(item)
         if (item.twins !== null) for (const twin of item.twins) this.leave(twin)
+    }
+
+    looksLike(
+        before: Said,
+        now: Said,
+        count: number,
+        same: (a: unknown, b: unknown) => boolean
+    ): boolean {
+        const { core } = this
+        const views = viewsOf(core, count)
+        return same(draw(before, views, same), draw(now, views, same))
     }
 
     rest(): void {

@@ -4,6 +4,7 @@ import { LANE_SIZE, Lane, type Rest } from './lane'
 import { compile, type Declaration, type Painter } from './look'
 import { isFields } from './node'
 import type { Plan, Step } from './read'
+import type { Run } from './run'
 
 declare const __ANI_DEV__: boolean
 
@@ -43,6 +44,8 @@ export class Shape {
     readonly byName: ReadonlyMap<string, Key>
     /** How many numbers all its keys take. */
     readonly count: number
+    /** The numbers an element shows before it was drawn. */
+    readonly unseen: readonly number[]
     /** Every key is one number. */
     readonly plain: boolean
     /** How it is written when nobody says: each key as the style of its name. */
@@ -70,6 +73,7 @@ export class Shape {
         })
         this.byName = new Map(this.keys.map((key) => [key.name, key]))
         this.count = count
+        this.unseen = Array.from({ length: count }, () => Number.NaN)
         this.plain = plain
         this.declarations = compile(this.keys)
         this.fitted = this.keys.every(
@@ -127,6 +131,9 @@ export class Item {
     painters: readonly Painter[] = NONE
     /** How many of its lanes move. */
     moving = 0
+    /** Until when nothing of it changes, on the time of `sleeper`: a frame passes it by. */
+    wakes = Number.NEGATIVE_INFINITY
+    sleeper: Run | null = null
     /** Whether it changed since the last paint. */
     dirty = false
     /** Whether its lanes went other ways since an engine last drew it. */
@@ -140,7 +147,8 @@ export class Item {
     /** The item this one is drawn from. */
     lead: Item | null = null
 
-    constructor(initial: unknown, restOf: (key: string) => Rest) {
+    /** `like`: an item that starts from the very same values, and never moved. */
+    constructor(initial: unknown, restOf: (key: string) => Rest, like?: Item) {
         if (!isFields(initial))
             fail(
                 'ANI_INVALID_CONFIG',
@@ -148,38 +156,51 @@ export class Item {
                     ? `a value starts from an object like { opacity: 0 }, received ${shown(initial)}.`
                     : ''
             )
+        if (like !== undefined) {
+            const block = like.block.slice()
+            this.shape = like.shape
+            this.block = block
+            this.lanes = like.lanes.map(
+                ({ slot, base, rest }) => new Lane(block, slot, base, rest)
+            )
+            return
+        }
         const shape = shapeOf(initial)
         const { count } = shape
         const block = new Array<number>(count * (1 + LANE_SIZE)).fill(0.5)
         const lanes: Lane[] = new Array(count)
-        for (const { name, first, size, text, single } of shape.keys) {
+        const own = (slot: number, n: unknown, name: string) => {
+            if (typeof n !== 'number' || !Number.isFinite(n))
+                fail(
+                    'ANI_INVALID_CONFIG',
+                    __ANI_DEV__
+                        ? `"${name}" must start from a finite number, ani.color(...) or ani.length(...), received ${shown(initial[name])}.`
+                        : '',
+                    typeof n === 'number' ? RangeError : TypeError
+                )
+            block[slot] = n
+            const lane = new Lane(
+                block,
+                slot,
+                count + slot * LANE_SIZE,
+                restOf(name)
+            )
+            lane.hold(n, 0)
+            lanes[slot] = lane
+        }
+        const { keys } = shape
+        for (let k = 0; k < keys.length; k++) {
+            const { name, first, size, text, single } = keys[k]!
             const value = initial[name]
+            if (single) {
+                own(first, value, name)
+                continue
+            }
             const numbers =
                 text === null
-                    ? single
-                        ? [value]
-                        : (value as readonly unknown[])
+                    ? (value as readonly unknown[])
                     : text.encode((value as Written).value)
-            const rest = restOf(name)
-            for (let i = 0; i < size; i++) {
-                const n = numbers[i]
-                if (typeof n !== 'number' || !Number.isFinite(n))
-                    fail(
-                        'ANI_INVALID_CONFIG',
-                        __ANI_DEV__
-                            ? `"${name}" must start from a finite number, ani.color(...) or ani.length(...), received ${shown(value)}.`
-                            : '',
-                        typeof n === 'number' ? RangeError : TypeError
-                    )
-                const slot = first + i
-                block[slot] = n
-                lanes[slot] = new Lane(
-                    block,
-                    slot,
-                    count + slot * LANE_SIZE,
-                    rest
-                )
-            }
+            for (let i = 0; i < size; i++) own(first + i, numbers[i], name)
         }
         this.shape = shape
         this.lanes = lanes
@@ -235,6 +256,20 @@ export class Item {
                 ? `"${key.name}" is ${key.text === null ? (key.single ? 'a number' : `${key.size} numbers`) : 'text'} here, ${what} gives ${shown(value)}${key.single && typeof value === 'string' ? ': declare it with ani.color(...) or ani.length(...) to write it as text' : ''}.`
                 : ''
         )
+    }
+
+    /** Finds until when it stands still. */
+    rest(): void {
+        let run: Run | null = null
+        let until = Number.POSITIVE_INFINITY
+        for (const lane of this.lanes) {
+            if (!lane.moving) continue
+            run ??= lane.run
+            until = lane.run === run ? Math.min(until, lane.waits()) : -until
+            if (until < 0) break
+        }
+        this.wakes = until
+        this.sleeper = run
     }
 
     /** A plan as this key's numbers. */

@@ -110,15 +110,17 @@ export class Painter {
     readonly target: Target
     /** Which item of a list it shows. */
     readonly index: number
-    readonly render: Render | null
+    render: Render | null
     /** The numbers it shows, on their grids. */
     private seen: number[] = NO_NUMBERS
     /** What it wrote: a text a declaration. */
-    private texts: unknown[] = NO_TEXTS
+    texts: unknown[] = NO_TEXTS
     /** Whether its texts came from another: its own numbers are behind. */
     private copied = false
     /** What it wrote of the styles `render` gave, by name. */
-    private sheeted: Record<string, unknown> | null = null
+    sheeted: Record<string, unknown> | null = null
+    /** How many those are. */
+    names = 0
 
     constructor(target: Target, index: number, render: Render | null) {
         this.target = target
@@ -129,8 +131,7 @@ export class Painter {
     /** Shows `values`. */
     draw(shape: Shape, values: readonly number[]): void {
         const { declarations } = shape
-        if (this.seen === NO_NUMBERS)
-            this.seen = new Array<number>(shape.count).fill(Number.NaN)
+        if (this.seen === NO_NUMBERS) this.seen = shape.unseen.slice()
         if (this.texts === NO_TEXTS)
             this.texts = new Array<unknown>(declarations.length).fill(undefined)
         const { seen, texts } = this
@@ -184,11 +185,24 @@ export class Painter {
     /** Shows styles the application drew. */
     sheet(style: Style): void {
         this.sheeted ??= {}
+        const { sheeted } = this
+        let given = 0
         for (const name in style) {
             const value = style[name]
-            if (this.sheeted[name] === value) continue
-            this.sheeted[name] = value
+            if (value === undefined) continue
+            given++
+            if (sheeted[name] === value) continue
+            if (!(name in sheeted)) this.names++
+            sheeted[name] = value
             write(this, name, value)
+        }
+        if (given === this.names) return
+        // what it no longer says is the page's again
+        for (const name in sheeted) {
+            if (style[name] !== undefined) continue
+            delete sheeted[name]
+            this.names--
+            write(this, name, '')
         }
     }
 
@@ -217,8 +231,12 @@ export function textsOf(
     values: readonly number[]
 ): (string | number)[] {
     const near = values.slice()
-    for (const { parts } of declarations)
-        for (const { lane, steps } of parts)
+    const texts = new Array<string | number>(declarations.length)
+    for (let i = 0; i < declarations.length; i++) {
+        const d = declarations[i]!
+        for (const { lane, steps } of d.parts)
             if (steps !== 0) near[lane] = quantize(near[lane]!, steps)
-    return declarations.map((d) => textOf(d, near))
+        texts[i] = textOf(d, near)
+    }
+    return texts
 }

@@ -275,9 +275,15 @@ export function read(value: Node, how: How): Read {
 
 /**
  * A definition that staggers a list somewhere inside, as one definition an
- * item: each waits its turn, and at the end for the others.
+ * item: each waits its turn, and at the end for the others. Items before
+ * `from` take no part: the first of the rest waits for no one.
  */
-export function deal(value: unknown, count: number, how: How): unknown[] {
+export function deal(
+    value: unknown,
+    count: number,
+    how: How,
+    from = 0
+): unknown[] {
     const items = <T>(make: (index: number) => T): T[] =>
         Array.from({ length: count }, (_, i) => make(i))
     if (!(value instanceof Node) || value.deal === null)
@@ -292,11 +298,13 @@ export function deal(value: unknown, count: number, how: How): unknown[] {
                 ? alone(stepOf(body(i, count), 'stagger()'))
                 : (body as Node)
         )
-        const starts = items((i) => offsetOf(amount, i, count))
+        const turns = items((i) => offsetOf(amount, i, count))
+        const first = from > 0 ? Math.min(...turns.slice(from)) : 0
+        const starts = turns.map((turn) => turn - first)
         const ends = motions.map(
             (motion, i) => starts[i]! + spanOf(motion, way)
         )
-        const total = Math.max(0, ...ends)
+        const total = Math.max(0, ...ends.slice(from))
         return items((i) =>
             node(
                 'sequence',
@@ -307,10 +315,10 @@ export function deal(value: unknown, count: number, how: How): unknown[] {
         )
     }
     if (!Array.isArray(body)) {
-        const dealt = deal(body, count, way)
+        const dealt = deal(body, count, way, from)
         return items((i) => node(kind, dealt[i], value.how, amount))
     }
-    const children = body.map((child) => deal(child, count, way))
+    const children = body.map((child) => deal(child, count, way, from))
     return items((i) => {
         const mine = children.map((child) => child[i])
         if (kind === 'sequence') assertReachable(mine)
