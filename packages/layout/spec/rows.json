@@ -4649,6 +4649,90 @@
         "fit": "direct"
     },
     {
+        "id": "§7.7-01",
+        "section": "7.7",
+        "quote": "stand where `motion` does, and `motion` throws",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/transition.test.ts",
+                "name": "rejects `motion`, and what is no way of moving"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/transition.test.ts",
+                "name": "springs, with their delay"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
+        "id": "§7.7-02",
+        "section": "7.7",
+        "quote": "take `ani.curve(...)` only: the browser plays them",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/transition.test.ts",
+                "name": "rejects `motion`, and what is no way of moving"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
+        "id": "§7.7-03",
+        "section": "7.7",
+        "quote": "It comes in from where `exit` ends,\n  or from `initial`",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/presence_next.test.ts",
+                "name": "comes in from where the exit ends, and leaves from where the enter does"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/presence_next.test.ts",
+                "name": "`initial`, sequences and a key only one of them moves"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
+        "id": "§7.7-04",
+        "section": "7.7",
+        "quote": "one it leaves out throws\n  `ANI_INVALID_CONFIG`",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/presence_next.test.ts",
+                "name": "has to bring back what goes"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
+        "id": "§7.7-05",
+        "section": "7.7",
+        "quote": "An exit turned back goes on from where the element is",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/presence_next.test.ts",
+                "name": "an exit that is turned back goes on from where it is"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
+        "id": "§7.7-06",
+        "section": "7.7",
+        "quote": "and an exit that never ends has 10 seconds",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/presence_next.test.ts",
+                "name": "an exit that does not end is let go after its limit"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/presence_next.test.ts",
+                "name": "`maxExit`, reduced motion and dispose"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
         "id": "§8-01",
         "section": "8",
         "quote": "Layout never changes DOM order, never moves focus, and never owns `tabindex`, roles or ARIA. A keyed reorder",

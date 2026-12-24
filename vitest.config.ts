@@ -96,6 +96,12 @@ export default defineConfig({
             '@freestylejs/ani-core/testing': fileURLToPath(
                 new URL('./packages/core/src/testing/index.ts', import.meta.url)
             ),
+            '@freestylejs/ani-core/next': fileURLToPath(
+                new URL('./packages/core/src/next.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-core/ani': fileURLToPath(
+                new URL('./packages/core/src/motion/namespace.ts', import.meta.url)
+            ),
             '@freestylejs/ani-core/values': fileURLToPath(
                 new URL('./packages/core/src/values/index.ts', import.meta.url)
             ),
@@ -113,6 +119,9 @@ export default defineConfig({
             ),
             '@freestylejs/ani-react/layout': fileURLToPath(
                 new URL('./packages/react/src/layout/index.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-layout/next': fileURLToPath(
+                new URL('./packages/layout/src/next.ts', import.meta.url)
             ),
             '@freestylejs/ani-layout/adapter': fileURLToPath(
                 new URL('./packages/layout/src/adapter.ts', import.meta.url)
@@ -149,6 +158,12 @@ export default defineConfig({
             // the more specific aliases first: a string alias matches by prefix
             'solid-js/h': fileURLToPath(
                 new URL('./node_modules/solid-js/h/dist/h.js', import.meta.url)
+            ),
+            'solid-js/store': fileURLToPath(
+                new URL(
+                    './node_modules/solid-js/store/dist/store.js',
+                    import.meta.url
+                )
             ),
             'solid-js/web': fileURLToPath(
                 new URL(

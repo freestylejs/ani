@@ -150,3 +150,14 @@ export interface AniList<G> extends Live<readonly Readonly<G>[]> {
         render?: (value: Readonly<G>, index: number) => Style
     ): () => void
 }
+
+/** Draws an element from the values. */
+export type Draw<V> = (value: Readonly<V>, index: number) => Style
+
+/** What a component says of a value beside its options. */
+export interface Shown<V, P extends string = never> {
+    /** Draws the element; without it, each key is the style of its name. */
+    readonly render?: Draw<V> | undefined
+    /** Draws several elements, each by its name. */
+    readonly parts?: { readonly [K in P]?: Draw<V> | undefined } | undefined
+}

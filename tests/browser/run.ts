@@ -61,6 +61,7 @@ const MODULES = [
     'waapi_follow',
     'waapi_compose',
     'motion',
+    'motion_bindings',
     'final_gate',
     'ios_beds',
     'ios_touch_beds',

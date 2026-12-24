@@ -78,6 +78,46 @@
                 "types": "./dist/gesture.d.cts",
                 "default": "./dist/gesture.cjs"
             }
+        },
+        "./next": {
+            "development": {
+                "import": {
+                    "types": "./dist/next.d.ts",
+                    "default": "./dist/dev/next.js"
+                },
+                "require": {
+                    "types": "./dist/next.d.cts",
+                    "default": "./dist/dev/next.cjs"
+                }
+            },
+            "import": {
+                "types": "./dist/next.d.ts",
+                "default": "./dist/next.js"
+            },
+            "require": {
+                "types": "./dist/next.d.cts",
+                "default": "./dist/next.cjs"
+            }
+        },
+        "./next/layout": {
+            "development": {
+                "import": {
+                    "types": "./dist/next-layout.d.ts",
+                    "default": "./dist/dev/next-layout.js"
+                },
+                "require": {
+                    "types": "./dist/next-layout.d.cts",
+                    "default": "./dist/dev/next-layout.cjs"
+                }
+            },
+            "import": {
+                "types": "./dist/next-layout.d.ts",
+                "default": "./dist/next-layout.js"
+            },
+            "require": {
+                "types": "./dist/next-layout.d.cts",
+                "default": "./dist/next-layout.cjs"
+            }
         }
     },
     "scripts": {

@@ -877,8 +877,8 @@ of a step and of a launch and reads `value` before the start is reported, gating
 the session C rows `opt_follow_retarget_*` extended with that block placement.
 
 ## 14. Motion: Ani 3
-`src/motion` is the engine behind `ani`. It stands beside §4 to §12 until the bindings and layout use it; nothing
-there depends on it.
+`src/motion` is the engine behind `ani`. It stands beside §4 to §12, with its own entries of the bindings and
+of layout (`/next`), until the package roots take them over; nothing in §4 to §12 depends on it.
 
 ### 14.1 Three nouns (C-14.1)
 - A **definition** (`ani.to`, `set`, `delay`, `sequence`, `parallel`, `stagger`, `loop`, `spring`, `curve`) is a plain
@@ -913,13 +913,14 @@ the tree once and kept on it; a pose needs none, so an app that only sends poses
 - Sending a value again to where it already goes, the same way, is the timeline that does it.
 - Items of a list whose lanes hold the same numbers are worked out once and drawn from one look, until one of them is
   sent another way.
+- An item whose every lane still waits (a staggered row before its turn) is not read until the first of them starts.
 - Ways of moving are interned: "the same way" is one comparison.
 
 ### 14.4 Drawing (C-14.4)
 Without a `render` function each key is the style of its name, transform functions joined in one, on the grids of
 C-12.2; a number that did not move on its grid writes nothing. `render(value)` is called once for elements that show
 the same numbers; one that names a second parameter is called for each, with its index. What a `render` moves of its
-own value is drawn after it. An array of numbers is not a style: it needs a `render`.
+own value is drawn after it. A style it no longer returns is the page's again. An array of numbers is not a style: it needs a `render`.
 
 ### 14.5 The browser's engine (C-14.5)
 `engine: ani.browser` draws with Web Animations on the document timeline. It reads the same lanes, so a value, a
@@ -939,8 +940,35 @@ velocity and a status are the frame engine's to 1e-7.
   to rest is written inline as its animation is taken away.
 - `onUpdate` is called when it starts, when everything stopped, and on `set`. `scrub` needs the frame engine.
 
-### 14.6 Evidence (C-14.6)
+### 14.6 Components (C-14.6)
+A binding says what a component wants of a value after each of its commits; it holds no motion of its own. `Link` and
+`ListLink` (`@freestylejs/ani-core/adapter`) are that, once for React, Vue, Svelte and Solid. What a framework adds is
+when to say it, and how an element arrives and leaves.
+1. `useAni(initial, options)` gives the value itself (§14.1) with `ref`, `style` and `part(name)`; `useAniList` the
+   list, with the same three by index. Everything `ani.value` can do is there without another name. A `ref` is one
+   element's; several elements that show one value are its `parts`.
+2. `to` is the goal of the component as it stands, a definition or numbers. The same goal said again does nothing, and
+   a goal where everything already rests starts nothing: no clock runs for a component that only mounted. Goals are
+   compared by content. A function in one is compared by its answers, an ease of the application by seven of its
+   values, so a function written in line is as good as one kept.
+3. What `card.to(...)` started goes on until the component says something new.
+4. `style` is what the initial numbers draw, for the first paint and the server. After that the engine owns the
+   properties. A framework that writes a style again as elements are made or patched (Vue, Svelte, Solid) is given the
+   style of now.
+5. A list has as many items as elements were given to it, unless `count` says; items at the end leave with their
+   elements. Items that come later go where the others were sent, by the same way, each in its turn among those that
+   came with it. Functions of an index are asked for the items there are, never for one that left. When `to` is a
+   function of the index, only the items it says something else of are sent.
+6. `render` and `parts` are the component's last ones, whether they come, change or go. New ones that draw something
+   else are drawn at once, without a motion, and nobody is told: no value changed. `transition` follows the component
+   where it renders again (React) and is read once elsewhere. `engine`, `clock` and `tolerance` are read once.
+7. Where a framework watches what a function reads (Vue, Svelte, Solid), `to`, `render` and `parts` may read state, and
+   a goal may be a proxy that is changed in place: it is read, and kept, each time it is asked.
+8. A value lives as long as its component: it stops, and is disposed, with it. React's StrictMode sees one value.
+
+### 14.7 Evidence (C-14.7)
 `src/motion/__tests__/agreement.test.ts` runs random motions in two engines at once: `follow` and `rafTimeline`
 against this one (values to 1e-9), a list against its items as values of their own, and the browser's drawing against
-the frame clock's, item by item. `tests/browser/cases/motion.ts` holds and compares real pictures.
-`bench/size` measures `motion` and `motion-browser`.
+the frame clock's, item by item. `tests/browser/cases/motion.ts` holds and compares real pictures, and
+`motion_bindings.ts` does with every binding and both engines.
+`bench/size` measures `motion`, `motion-browser` and the three `motion-react` entries.

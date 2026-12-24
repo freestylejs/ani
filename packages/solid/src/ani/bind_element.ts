@@ -18,13 +18,19 @@ export function createInitialStyle(
     resolver: Resolver<Record<string, number>> | undefined
 ): JSX.CSSProperties | undefined {
     if (initialValue === undefined) return undefined
-    const sheet = createStyleSheet(initialValue, resolver)
+    return toCssNames(createStyleSheet(initialValue, resolver))
+}
+
+/** Styles by camelCase name or custom property, by the names Solid writes. */
+export function toCssNames(
+    sheet: Readonly<Record<string, string | number>>
+): JSX.CSSProperties {
     const style: Record<string, string | number> = {}
     for (const key of Object.keys(sheet)) {
         const solidKey = key.includes('-')
             ? key
             : key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
-        style[solidKey] = sheet[key]
+        style[solidKey] = sheet[key]!
     }
     return style as JSX.CSSProperties
 }

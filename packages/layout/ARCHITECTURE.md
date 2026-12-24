@@ -1662,6 +1662,26 @@ because nothing remains to measure.
   foreign code both write that opacity in a batch, the ledger cannot distinguish them, so that batch
   does not support a warning for the property.
 
+### 7.7 Beside it: the entries of Ani 3
+
+`@freestylejs/ani-layout/next` and `@freestylejs/ani-react/next/layout` are this package said in the
+definitions of `ani` (core C-14.1). They take the roots over in a later release; until then both work, on one
+engine, in one page.
+
+- **Layout.** The group, its reads, drives and reports are §3 to §6's own. `transition` (`ani.spring(...)` or
+  `ani.curve(...)`) and `delay` stand where `motion` does, and `motion` throws. They are turned into the motion of
+  §5.1 where they are given, once; a frame does no more work than before. Without them the defaults of §5.1 hold.
+- **View transitions** take `ani.curve(...)` only: the browser plays them.
+- **Presence** is `{ enter, exit, initial? }`, each any definition, on the engine of core C-14.3 or
+  `ani.browser`. It comes in from where `exit` ends,
+  or from `initial`. So `enter` names every key that `exit` or `initial` moves; one it leaves out throws
+  `ANI_INVALID_CONFIG`. `enter` ends as the page has the element anyway: React gives the styles back to the page
+  then, the vanilla handle leaves them written. An exit turned back goes on from where the element is, with its speed.
+- An element that is there and rests has no animation and no subscription to a clock.
+- The watchdog of §9.6, the retention of §9.5 and the ownership of §6 hold as written. `maxExit` counts from the
+  exit's own length, `Infinity` turns it off, and an exit that never ends has 10 seconds.
+- `presence_next.ts` and `transition.ts` are the shell of it, `next.ts` the entry.
+
 ## 8. Accessibility contract
 
 - Layout never changes DOM order, never moves focus, and never owns `tabindex`, roles or ARIA. A

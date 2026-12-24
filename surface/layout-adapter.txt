@@ -1,3 +1,4 @@
+function enteringStyle(motion: PresenceMotion<any>, options?: PresenceOptions<any> | undefined): Readonly<Record<string, string | number>>
 class ExitWatchdog implements Animatable
   constructor(clock: AnimationClockInterface);
   get armed(): boolean;
@@ -5,6 +6,7 @@ class ExitWatchdog implements Animatable
   disarm(): void;
   update(dt: number): void;
 function hasDOM(): boolean
+function layoutMotioned<T extends object>(options: T & Moving): Omit<T, "transition" | "delay"> & { readonly motion?: LayoutMotion | undefined; }
 function mergeLayoutMotion(layers: readonly (LayoutMotion | undefined)[]): LayoutMotion
 function reconcilePresence<T>(previous: readonly PresenceEntry<T>[], next: Iterable<readonly [key: PresenceKey, item: T]>): readonly PresenceEntry<T>[]
 function resolveMaxExit(value: unknown, owner: string): number | undefined
@@ -12,8 +14,12 @@ function sameLayoutMotion(a: LayoutMotion | undefined, b: LayoutMotion | undefin
 function settlePresence<T>(entries: readonly PresenceEntry<T>[], key: PresenceKey, token: number): readonly PresenceEntry<T>[]
 function validateMotion(value: unknown, label?: string | undefined): void
 function validateMotionLayers(layers: readonly (LayoutMotion | undefined)[]): void
+reached type Known<G> = [G][G extends unknown ? 0 : never];
 reached type LayoutMotion = LayoutTimingMotion | LayoutSpringMotion;
 reached interface LayoutSpringMotion { readonly type: 'spring'; readonly duration?: number | undefined; readonly delay?: number | undefined; readonly bounce?: number | undefined; readonly timing?: never; }
 reached interface LayoutTimingMotion { readonly type?: 'timing' | undefined; readonly duration?: number | undefined; readonly delay?: number | undefined; readonly timing?: TimingFunction | undefined; readonly bounce?: never; }
+reached interface Moving { readonly transition?: Transition | undefined; readonly delay?: number | undefined; }
 reached interface PresenceEntry<T> { readonly key: PresenceKey; readonly item: T; readonly present: boolean; readonly token: number; }
 reached type PresenceKey = string | number;
+reached interface PresenceMotion<G = any> { readonly enter: Goal<G>; readonly exit: Goal<Known<G>>; readonly initial?: { readonly [K in keyof Known<G>]?: unknown; }; }
+reached interface PresenceOptions<G = any> extends Options<G> { readonly render?: ((value: G) => Style) | undefined; readonly maxExit?: number | undefined; }

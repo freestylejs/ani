@@ -2,6 +2,7 @@ import {
     type DependencyList,
     type RefObject,
     useEffect,
+    useInsertionEffect,
     useLayoutEffect,
     useRef,
     useState,
@@ -10,6 +11,10 @@ import {
 // `useLayoutEffect` warns during SSR (React 18); effects never run there anyway.
 export const useIsoLayoutEffect =
     typeof window === 'undefined' ? useEffect : useLayoutEffect
+
+/** Runs before the refs of the commit are given. */
+export const useIsoInsertionEffect =
+    typeof window === 'undefined' ? useEffect : useInsertionEffect
 
 export interface OwnedSlot<T> {
     readonly value: T

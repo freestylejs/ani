@@ -26,9 +26,13 @@ export const SOURCE_ENTRIES = {
     '@freestylejs/ani-gesture/testing': 'packages/gesture/src/testing/index.ts',
     '@freestylejs/ani-layout': 'packages/layout/src/index.ts',
     '@freestylejs/ani-layout/adapter': 'packages/layout/src/adapter.ts',
+    '@freestylejs/ani-layout/next': 'packages/layout/src/next.ts',
     '@freestylejs/ani-react': 'packages/react/src/index.ts',
     '@freestylejs/ani-react/gesture': 'packages/react/src/gesture/index.ts',
     '@freestylejs/ani-react/layout': 'packages/react/src/layout/index.ts',
+    '@freestylejs/ani-react/next': 'packages/react/src/next/index.ts',
+    '@freestylejs/ani-react/next/layout':
+        'packages/react/src/next/layout/index.ts',
 }
 
 /**

@@ -2,8 +2,10 @@
 
 Decision O4: size gates real consumer bundles, ratchet-only.
 
-Fifteen entries (`measure.ts`): `core-raf-minimal` (`ani`, `rafTimeline`), `motion` (`ani.value` of
-`@freestylejs/ani-core/ani`), `motion-browser` (`ani.value` and `ani.browser`), `layout`
+Eighteen entries (`measure.ts`): `core-raf-minimal` (`ani`, `rafTimeline`), `motion` (`ani.value` of
+`@freestylejs/ani-core/ani`), `motion-browser` (`ani.value` and `ani.browser`), `motion-react`
+(`useAni` of `@freestylejs/ani-react/next`), `motion-react-all` (all of it, and all of `ani`),
+`motion-react-layout` (`@freestylejs/ani-react/next/layout`), `layout`
 (`createLayoutGroup`, `createPresence`), `react-layout` (`@freestylejs/ani-react/layout`),
 `adapter-react` (`useAni`, `useTimeline`), `adapter-vue` and `adapter-svelte` (`useAni`, `useTimeline`),
 `adapter-solid` (`createAni`, `createTimeline`), `gesture-pan` (a Pan-only consumer), `gesture` (`Pan`,

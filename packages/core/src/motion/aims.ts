@@ -35,6 +35,7 @@ export class Aims {
         const count = items.length
         const how = run.how ?? core.how
         if (only >= 0) core.assertItem(only)
+        const from = firstOf(only)
         this.size = 0
         this.written = 0
         this.pose = true
@@ -43,16 +44,17 @@ export class Aims {
         let target = motion
         if (motion instanceof Node && motion.deal !== null) {
             if (one || only >= 0) rejectEach()
-            if (motion.kind === 'each') {
+            // a stagger over all of them needs no dealing
+            if (motion.kind === 'each' && from === 0) {
                 staggered = motion
                 target = motion.body
             } else
                 dealt = once(run, 3 * count, () =>
-                    motion.deal!(motion, count, how)
+                    motion.deal!(motion, count, how, from)
                 )
         }
         const until = only < 0 ? count : only + 1
-        for (let i = only < 0 ? 0 : only; i < until; i++) {
+        for (let i = from; i < until; i++) {
             const wait =
                 staggered === null
                     ? 0
@@ -216,7 +218,10 @@ export class Aims {
     }
 }
 
-function rejectEach(): never {
+/** Which item `only` names first: one of 0 or more is that item, `-1 - n` every item from `n` on. */
+export const firstOf = (only: number): number => (only < 0 ? -1 - only : only)
+
+export function rejectEach(): never {
     fail(
         'ANI_INVALID_CONFIG',
         __ANI_DEV__

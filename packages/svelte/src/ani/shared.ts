@@ -26,7 +26,15 @@ export function toStyleString(
     values: object,
     resolver: StyleResolver | undefined
 ): string {
-    const sheet = createStyleSheet(values as Record<string, number>, resolver)
+    return toDeclarations(
+        createStyleSheet(values as Record<string, number>, resolver)
+    )
+}
+
+/** Styles by camelCase name or custom property, as the text of a `style` attribute. */
+export function toDeclarations(
+    sheet: Readonly<Record<string, string | number>>
+): string {
     const declarations: string[] = []
     for (const key in sheet) {
         const name = key.includes('-')

@@ -1,6 +1,6 @@
 import { defineConfig } from 'tsup'
 
-const entry = { index: 'src/index.ts' }
+const entry = { index: 'src/index.ts', next: 'src/next/index.ts' }
 
 // Two builds, as in core, gesture and react: production (`dist`) folds
 // `__ANI_DEV__` to false and drops every development message; development

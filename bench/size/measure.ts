@@ -40,6 +40,30 @@ export const SCENARIOS: readonly SizeScenario[] = [
         entry: `import * as ani from '@freestylejs/ani-core/ani'\nglobalThis.__size_bench__ = [ani.value, ani.browser]\n`,
     },
     {
+        name: 'motion-react',
+        description: 'useAni from ani-react/next',
+        entry: use('useAni', '@freestylejs/ani-react/next'),
+    },
+    {
+        name: 'motion-react-all',
+        description: 'import * from ani-react/next and ani-core/ani',
+        entry: [
+            "import * as react from '@freestylejs/ani-react/next'",
+            "import * as ani from '@freestylejs/ani-core/ani'",
+            'globalThis.__size_bench__ = [react, ani]',
+            '',
+        ].join('\n'),
+    },
+    {
+        name: 'motion-react-layout',
+        description:
+            'LayoutGroup, useLayout, AnimatePresence, usePresence from ani-react/next/layout',
+        entry: use(
+            'LayoutGroup, useLayout, AnimatePresence, usePresence',
+            '@freestylejs/ani-react/next/layout'
+        ),
+    },
+    {
         name: 'layout',
         description: 'createLayoutGroup, createPresence from ani-layout',
         entry: use(
@@ -177,6 +201,15 @@ function ownDist(): Plugin {
                 })
             )
             builder.onResolve(
+                { filter: /^@freestylejs\/ani-react\/next(\/layout)?$/ },
+                (args) => ({
+                    path: join(
+                        REPO_ROOT,
+                        `packages/react/dist/next${args.path.endsWith('/layout') ? '-layout' : ''}.js`
+                    ),
+                })
+            )
+            builder.onResolve(
                 { filter: /^@freestylejs\/ani-react\/gesture$/ },
                 () => ({
                     path: join(REPO_ROOT, 'packages/react/dist/gesture.js'),
@@ -261,9 +294,13 @@ export const PURE_ENTRIES: readonly string[] = [
     'packages/gesture/dist/testing.js',
     'packages/react/dist/index.js',
     'packages/react/dist/gesture.js',
+    'packages/react/dist/next.js',
     'packages/vue/dist/index.js',
+    'packages/vue/dist/next.js',
     'packages/solid/dist/index.js',
+    'packages/solid/dist/next.js',
     'packages/svelte/dist/index.js',
+    'packages/svelte/dist/next.js',
 ]
 
 /**

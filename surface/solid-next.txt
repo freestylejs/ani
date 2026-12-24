@@ -1,0 +1,12 @@
+interface AniElement { readonly ref: (element: HTMLElement) => void; readonly style: JSX.CSSProperties; }
+interface AniItems<P extends string = never> { ref(index: Index): (element: HTMLElement) => void; style(index: Index): JSX.CSSProperties; part(name: P, index: Index): AniElement; }
+function createAni<const I extends Initial, P extends string = never>(initial: I, options?: CreateAniOptions<ValuesOf<I>, P> | undefined): AniValue<ValuesOf<I>> & AniElement & { part(name: P): AniElement; }
+function createAniEngine<T extends { dispose(): void; }>(factory: () => T): T
+function createAniList<const I extends Initial, P extends string = never>(initial: I | ((index: number) => I), options?: CreateAniListOptions<ValuesOf<I>, P> | undefined): AniList<ValuesOf<I>> & AniItems<P>
+interface CreateAniListOptions<G, P extends string = never> extends Options<G>, Shown<G, P> { readonly to?: Accessor<Goal<G> | EachMotion<G> | ((index: number, count: number) => Goal<G>) | undefined> | Goal<G> | EachMotion<G> | undefined; readonly count?: number | undefined; }
+interface CreateAniOptions<G, P extends string = never> extends Options<G>, Shown<G, P> { readonly to?: Accessor<Goal<G> | undefined> | Goal<G> | undefined; }
+function createAniValue<G>(value: AniValue<G>): Accessor<Readonly<G>>
+function createAniValue<G, T>(value: AniValue<G>, select: (value: Readonly<G>) => T): Accessor<T>
+function createAniValue<G>(list: AniList<G>): Accessor<readonly Readonly<G>[]>
+function createAniValue<G, T>(list: AniList<G>, select: (values: readonly Readonly<G>[]) => T): Accessor<T>
+reached type Index = number | Accessor<number>;

@@ -14,7 +14,7 @@ declare const __ANI_DEV__: boolean
  * out once and drawn from one look: a group costs what one item does, and a
  * write an element.
  */
-class List extends Core {
+export class List extends Core {
     /** Whether some item is drawn from another. */
     private paired = false
     /** Elements bound to items there are not yet. */
@@ -26,8 +26,16 @@ class List extends Core {
 
     resize(count: number): void {
         assertCount(count)
-        this.open()
         const { items, early } = this
+        // it rests, and nobody asks: the items are all there is to it
+        if (
+            count > items.length &&
+            early.size === 0 &&
+            this.runs.length === 0 &&
+            this.listeners.length === 0
+        )
+            return this.grow(count)
+        this.open()
         while (items.length > count) {
             const item = items.pop()!
             // it stays as it is

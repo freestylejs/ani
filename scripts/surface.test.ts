@@ -101,12 +101,18 @@ test('every public entry of every published package has a snapshot', () => {
         'gesture/testing',
         'layout',
         'layout/adapter',
+        'layout/next',
         'react',
         'react/gesture',
         'react/layout',
+        'react/next',
+        'react/next/layout',
         'solid',
+        'solid/next',
         'svelte',
+        'svelte/next',
         'vue',
+        'vue/next',
     ])
 })
 

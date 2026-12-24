@@ -174,6 +174,10 @@ const NAMED: { readonly [name: string]: readonly [Bezier, string] } = {
 const isBezier = (value: unknown): value is Bezier =>
     Array.isArray(value) && value.length === 4
 
+/** The control points of an ease as written, `null` for the straight one. */
+export const pointsOf = (ease: unknown): Bezier | null =>
+    isBezier(ease) ? ease : (NAMED[ease as string]?.[0] ?? null)
+
 function bezier(points: Bezier): Curve {
     const curve = new BezierTimingFunction({
         p2: { x: points[0], y: points[1] },
