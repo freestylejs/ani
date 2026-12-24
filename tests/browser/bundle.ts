@@ -20,10 +20,18 @@ function aliases(root: string): Record<string, string> {
             'packages/core/src/adapter.ts'
         ),
         '@freestylejs/ani-core/next': join(root, 'packages/core/src/next.ts'),
+        '@freestylejs/ani-core/ani': join(
+            root,
+            'packages/core/src/motion/namespace.ts'
+        ),
         '@freestylejs/ani-core': join(root, 'packages/core/src/index.ts'),
         '@freestylejs/ani-layout/adapter': join(
             root,
             'packages/layout/src/adapter.ts'
+        ),
+        '@freestylejs/ani-layout/next': join(
+            root,
+            'packages/layout/src/next.ts'
         ),
         '@freestylejs/ani-layout': join(root, 'packages/layout/src/index.ts'),
         '@freestylejs/ani-gesture/testing': join(
@@ -39,6 +47,26 @@ function aliases(root: string): Record<string, string> {
         '@freestylejs/ani-react/gesture': join(
             root,
             'packages/react/src/gesture/index.ts'
+        ),
+        '@freestylejs/ani-react/next': join(
+            root,
+            'packages/react/src/next/index.ts'
+        ),
+        '@freestylejs/ani-react/next/layout': join(
+            root,
+            'packages/react/src/next/layout/index.ts'
+        ),
+        '@freestylejs/ani-vue/next': join(
+            root,
+            'packages/vue/src/next/index.ts'
+        ),
+        '@freestylejs/ani-solid/next': join(
+            root,
+            'packages/solid/src/next/index.ts'
+        ),
+        '@freestylejs/ani-svelte/next': join(
+            root,
+            'packages/svelte/src/next/index.ts'
         ),
         '@freestylejs/ani-vue': join(root, 'packages/vue/src/index.ts'),
         '@freestylejs/ani-solid': join(root, 'packages/solid/src/index.ts'),

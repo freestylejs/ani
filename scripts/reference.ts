@@ -28,6 +28,17 @@ const PROSE: Record<string, string> = {
         'the same names as `ani` of `@freestylejs/ani-core/next`, one by one',
     layout: '[Layout](/en/docs/guides/layout) and `packages/layout/README.md`',
     'layout-adapter': '[Layout](/en/docs/guides/layout)',
+    'layout-next':
+        'layout and presence on the motion engine, `packages/layout/ARCHITECTURE.md` §7.7',
+    'react-next':
+        'the bindings of the motion engine, `packages/core/ARCHITECTURE.md` §14.6',
+    'react-next-layout': '`packages/layout/ARCHITECTURE.md` §7.7',
+    'vue-next':
+        'the bindings of the motion engine, `packages/core/ARCHITECTURE.md` §14.6',
+    'svelte-next':
+        'the bindings of the motion engine, `packages/core/ARCHITECTURE.md` §14.6',
+    'solid-next':
+        'the bindings of the motion engine, `packages/core/ARCHITECTURE.md` §14.6',
     react: '[React hooks](/en/docs/react/use-ani) and `packages/react/src/API.md`',
     'react-layout': '[Layout](/en/docs/guides/layout)',
     'react-gesture':

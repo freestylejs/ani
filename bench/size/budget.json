@@ -30,6 +30,36 @@
             "brotli": 18669
         }
     },
+    "motion-react": {
+        "measured": {
+            "gzip": 18680,
+            "brotli": 17043
+        },
+        "budget": {
+            "gzip": 19241,
+            "brotli": 17555
+        }
+    },
+    "motion-react-all": {
+        "measured": {
+            "gzip": 31781,
+            "brotli": 28259
+        },
+        "budget": {
+            "gzip": 32735,
+            "brotli": 29107
+        }
+    },
+    "motion-react-layout": {
+        "measured": {
+            "gzip": 79217,
+            "brotli": 69198
+        },
+        "budget": {
+            "gzip": 81594,
+            "brotli": 71274
+        }
+    },
     "layout": {
         "measured": {
             "gzip": 73901,

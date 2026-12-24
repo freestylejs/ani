@@ -212,13 +212,15 @@ export function checkSsr(
 /** F-09 (ARCHITECTURE §7.3): the 'use client' directive heads the layout entry, in every build. */
 export function checkUseClient(consumer: string): string[] {
     const failures: string[] = []
-    // the hook entries (`/layout`, `/gesture`) are client modules
-    for (const file of ['layout', 'gesture'].flatMap((stem) => [
-        `${stem}.js`,
-        `${stem}.cjs`,
-        `dev/${stem}.js`,
-        `dev/${stem}.cjs`,
-    ])) {
+    // the hook entries are client modules
+    for (const file of ['layout', 'gesture', 'next', 'next-layout'].flatMap(
+        (stem) => [
+            `${stem}.js`,
+            `${stem}.cjs`,
+            `dev/${stem}.js`,
+            `dev/${stem}.cjs`,
+        ]
+    )) {
         const path = join(
             consumer,
             'node_modules/@freestylejs/ani-react/dist',

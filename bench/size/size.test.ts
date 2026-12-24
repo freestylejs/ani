@@ -50,6 +50,9 @@ test('the real-consumer entries (O4) and the gesture entries (4.A) are budgeted'
         'layout',
         'motion',
         'motion-browser',
+        'motion-react',
+        'motion-react-all',
+        'motion-react-layout',
         'react-gesture',
         'react-layout',
     ])

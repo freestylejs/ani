@@ -9,12 +9,18 @@
         "core-ani",
         "layout",
         "layout-adapter",
+        "layout-next",
         "react",
         "react-layout",
         "react-gesture",
+        "react-next",
+        "react-next-layout",
         "vue",
+        "vue-next",
         "svelte",
+        "svelte-next",
         "solid",
+        "solid-next",
         "gesture",
         "gesture-testing"
     ]
