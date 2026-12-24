@@ -1,0 +1,30 @@
+declare namespace ani { export { namespace_browser as browser, defaultClock as clock, namespace_color as color, namespace_curve as curve, namespace_delay as delay, namespace_keyframes as keyframes, namespace_length as length, namespace_list as list, namespace_loop as loop, namespace_parallel as parallel, namespace_sequence as sequence, namespace_set as set, namespace_spring as spring, namespace_stagger as stagger, namespace_to as to, namespace_value as value }; } /* declared as namespace */
+interface AniList<G> extends Live<readonly Readonly<G>[]> { readonly velocity: readonly Required<Speed<G>>[]; readonly count: number; to(goal: Each<Goal<G>> | EachMotion<G>, how?: Transition | Leaving<Each<Speed<G>>>): Timeline; timeline(motion: Each<Goal<G>> | EachMotion<G>, how?: Transition | Leaving<Each<Speed<G>>>): Timeline; scrub(motion: Each<Goal<G>> | EachMotion<G>, progress: () => number): Timeline; set(value: Each<{ readonly [K in keyof G]?: G[K]; }>): void; at(index: number): Movable<G> & Pick<AniValue<G>, 'value' | 'velocity' | 'target'>; resize(count: number): void; bind(targets: ArrayLike<Target>, render?: (value: Readonly<G>, index: number) => Style): () => void; bindAt(index: number, target: Target, render?: (value: Readonly<G>, index: number) => Style): () => void; }
+interface AniText { readonly [TEXT]: true; }
+interface AniValue<G> extends Live<Readonly<G>>, Movable<G> { readonly velocity: Required<Speed<G>>; bind(target: Target, render?: (value: Readonly<G>) => Style): () => void; }
+type Clock = AnimationClockInterface;
+type Curve = (progress: number) => number;
+interface EachMotion<V> { readonly [EACH]: (value: V) => void; }
+type Ease = 'linear' | 'ease' | 'in' | 'out' | 'inOut' | readonly [x1: number, y1: number, x2: number, y2: number] | Curve;
+interface Engine { readonly [ENGINE]: true; }
+type Goal<G> = { readonly [K in keyof G]?: G[K] | Motion<G[K]>; } | Motion<G>;
+interface Leaving<V> { readonly transition?: Transition; readonly velocity?: V; }
+interface Motion<V> { readonly [MOVES]: (value: V) => void; }
+type Offset = number | ((index: number, count: number) => number);
+interface Options<G> { readonly transition?: Transition; readonly engine?: Engine; readonly reducedMotion?: ReducedMotion; readonly tolerance?: Tolerance | { readonly [K in keyof G]?: Tolerance; }; readonly clock?: Clock; }
+type ReducedMotion = 'jump' | 'ignore' | { readonly maxDuration: number; };
+type RunResult = 'ended' | 'interrupted' | 'disposed';
+function same(a: unknown, b: unknown): boolean
+type Status = 'IDLE' | 'PLAYING';
+type Style = Readonly<Record<string, string | number>>;
+interface Timeline { readonly time: number; readonly duration: number; readonly status: TimelineStatus; readonly finished: Promise<RunResult>; play(): Timeline; pause(): Timeline; seek(seconds: number): Timeline; scrub(progress: () => number): Timeline; finish(): Timeline; }
+type TimelineStatus = 'IDLE' | 'PLAYING' | 'PAUSED' | 'ENDED';
+interface Tolerance { readonly position?: number; readonly speed?: number; }
+interface Transition { readonly [HOW]: true; readonly type: 'spring' | 'curve'; readonly duration: number; }
+reached interface Animatable { read?(): void; update(dt: number): void; commit?(): void; }
+reached interface AnimationClockInterface { subscribe(animatable: Animatable): void; unsubscribe(animatable: Animatable): void; }
+reached type Each<V> = V | ((index: number, count: number) => V);
+reached interface Live<V> { readonly value: V; readonly target: V; readonly velocity: unknown; readonly status: Status; stop(): void; redraw(): void; onUpdate(listener: (frame: { readonly value: V; readonly status: Status; }) => void): () => void; dispose(): void; readonly disposed: boolean; }
+reached interface Movable<G> { to(goal: Goal<G>, how?: Transition | Leaving<Speed<G>>): Timeline; timeline(motion: Goal<G>, how?: Transition | Leaving<Speed<G>>): Timeline; scrub(motion: Goal<G>, progress: () => number): Timeline; set(value: { readonly [K in keyof G]?: G[K]; }): void; }
+reached type Speed<G> = { readonly [K in keyof G]?: G[K] extends number ? number : readonly number[]; };
+reached interface Target { readonly style: object; }

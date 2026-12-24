@@ -93,6 +93,8 @@ test('every public entry of every published package has a snapshot', () => {
     assert.deepEqual(entries, [
         'core',
         'core/adapter',
+        'core/ani',
+        'core/next',
         'core/testing',
         'core/values',
         'gesture',

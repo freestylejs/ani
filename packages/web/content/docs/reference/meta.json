@@ -5,6 +5,8 @@
         "core-values",
         "core-testing",
         "core-adapter",
+        "core-next",
+        "core-ani",
         "layout",
         "layout-adapter",
         "react",

@@ -47,6 +47,8 @@ export const ENTRIES: readonly SurfaceEntry[] = [
     entry('core', '/values', 'values', 'core-values'),
     entry('core', '/testing', 'testing', 'core-testing'),
     entry('core', '/adapter', 'adapter', 'core-adapter'),
+    entry('core', '/next', 'next', 'core-next'),
+    entry('core', '/ani', 'ani', 'core-ani'),
     entry('layout', '', 'index', 'layout'),
     entry('layout', '/adapter', 'adapter', 'layout-adapter'),
     entry('react', '', 'index', 'react'),
@@ -291,7 +293,7 @@ export function valueNames(snapshot: string): string[] {
     const names: string[] = []
     for (const line of snapshot.split('\n')) {
         const match =
-            /^(?:abstract )?(?:class|function|const) ([A-Za-z0-9_$]+)/.exec(
+            /^(?:abstract )?(?:class|function|const|declare namespace) ([A-Za-z0-9_$]+)/.exec(
                 line
             )
         if (match?.[1] && !names.includes(match[1])) names.push(match[1])

@@ -20,6 +20,8 @@ export const SOURCE_ENTRIES = {
     '@freestylejs/ani-core/values': 'packages/core/src/values/index.ts',
     '@freestylejs/ani-core/testing': 'packages/core/src/testing/index.ts',
     '@freestylejs/ani-core/adapter': 'packages/core/src/adapter.ts',
+    '@freestylejs/ani-core/next': 'packages/core/src/next.ts',
+    '@freestylejs/ani-core/ani': 'packages/core/src/motion/namespace.ts',
     '@freestylejs/ani-gesture': 'packages/gesture/src/index.ts',
     '@freestylejs/ani-gesture/testing': 'packages/gesture/src/testing/index.ts',
     '@freestylejs/ani-layout': 'packages/layout/src/index.ts',

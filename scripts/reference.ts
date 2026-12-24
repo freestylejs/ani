@@ -23,6 +23,9 @@ const PROSE: Record<string, string> = {
     'core-testing': '[Testing](/en/docs/guides/testing)',
     'core-adapter':
         '[Building bindings](/en/docs/core-api/advanced/building-bindings)',
+    'core-next': 'the motion engine, `packages/core/ARCHITECTURE.md` §14',
+    'core-ani':
+        'the same names as `ani` of `@freestylejs/ani-core/next`, one by one',
     layout: '[Layout](/en/docs/guides/layout) and `packages/layout/README.md`',
     'layout-adapter': '[Layout](/en/docs/guides/layout)',
     react: '[React hooks](/en/docs/react/use-ani) and `packages/react/src/API.md`',
@@ -98,9 +101,10 @@ export function pageOf(target: SurfaceEntry, snapshot: string): string {
         '',
     ]
     for (const entry of names) {
-        const valueKind = /^(abstract class|class|function|const)$/.test(
-            entry.keyword
-        )
+        const valueKind =
+            /^(abstract class|class|function|const|namespace)$/.test(
+                entry.keyword
+            )
         const typeOnly =
             entry.lines[0]?.startsWith('type ') && entry.keyword !== 'type'
         const how = valueKind && !typeOnly ? 'import' : 'import type'
