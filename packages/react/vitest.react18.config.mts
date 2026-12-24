@@ -32,12 +32,24 @@ export default defineConfig({
                 replacement: resolve(here, '../core/src/adapter.ts'),
             },
             {
+                find: '@freestylejs/ani-core/next',
+                replacement: resolve(here, '../core/src/next.ts'),
+            },
+            {
+                find: '@freestylejs/ani-core/ani',
+                replacement: resolve(here, '../core/src/motion/namespace.ts'),
+            },
+            {
                 find: '@freestylejs/ani-core/testing',
                 replacement: resolve(here, '../core/src/testing/index.ts'),
             },
             {
                 find: '@freestylejs/ani-core/values',
                 replacement: resolve(here, '../core/src/values/index.ts'),
+            },
+            {
+                find: '@freestylejs/ani-layout/next',
+                replacement: resolve(here, '../layout/src/next.ts'),
             },
             {
                 find: '@freestylejs/ani-layout/adapter',

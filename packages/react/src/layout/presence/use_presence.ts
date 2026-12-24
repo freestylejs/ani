@@ -1,4 +1,8 @@
-import { defaultClock, type GroupableRecord } from '@freestylejs/ani-core'
+import {
+    type AnimationClockInterface,
+    defaultClock,
+    type GroupableRecord,
+} from '@freestylejs/ani-core'
 import { createStyleSheet, noteOwnedWrite } from '@freestylejs/ani-core/adapter'
 import {
     createPresence,
@@ -38,6 +42,37 @@ export interface UsePresenceResult<E extends HTMLElement> {
     custom: unknown
 }
 
+/** What {@link usePresenceOf} needs of the engine that moves the element. */
+export interface PresenceEngine<M, O> {
+    create(element: HTMLElement, motion: M, options: O): PresenceHandle
+    /** The style of an element that is about to enter, `undefined` where nothing says. */
+    entering(motion: M, options: O | undefined): CSSProperties | undefined
+    /** What the entering style is worked out from: it is again when one changes. */
+    enteringOf(motion: M, options: O | undefined): readonly [unknown, unknown]
+}
+
+interface AnyPresenceOptions {
+    readonly clock?: AnimationClockInterface | undefined
+    readonly maxExit?: number | undefined
+}
+
+const ENGINE: PresenceEngine<
+    PresenceMotion<GroupableRecord>,
+    PresenceOptions
+> = {
+    create: (element, motion, options) =>
+        createPresence(element, motion, options),
+    // the same resolver the enter writes with, so the first painted frame
+    // (and SSR markup) carries the declarations the enter animates from
+    entering: (motion, options) =>
+        motion.initial &&
+        (createStyleSheet(
+            motion.initial as Record<string, number>,
+            options?.resolver
+        ) as CSSProperties),
+    enteringOf: (motion, options) => [motion.initial, options?.resolver],
+}
+
 /**
  * Creates a per-element presence handle bound to the surrounding
  * AnimatePresence. The returned style is undefined at rest; it carries
@@ -47,6 +82,19 @@ export function usePresence<
     G extends GroupableRecord,
     E extends HTMLElement = HTMLElement,
 >(motion: PresenceMotion<G>, options?: PresenceOptions): UsePresenceResult<E> {
+    return usePresenceOf(ENGINE, motion as never, options)
+}
+
+/** `usePresence`, whatever engine moves the element. */
+export function usePresenceOf<
+    M,
+    O extends AnyPresenceOptions,
+    E extends HTMLElement = HTMLElement,
+>(
+    engine: PresenceEngine<M, O>,
+    motion: M,
+    options: O | undefined
+): UsePresenceResult<E> {
     resolveMaxExit(options?.maxExit, 'usePresence')
     const context = useContext(PresenceContext)
     const contextRef = useRef(context)
@@ -157,16 +205,16 @@ export function usePresence<
             binding.current = {
                 element,
                 phaseClock,
-                handle: createPresence(element, motionRef.current, {
+                handle: engine.create(element, motionRef.current, {
                     ...options,
                     clock,
-                }),
+                } as O),
             }
             registration.current = current.register(element.ownerDocument)
             bindingGeneration.current += 1
             startPhase()
         },
-        [release, startPhase]
+        [engine, release, startPhase]
     )
 
     const ref = useMemo<RefCallback<E>>(
@@ -192,18 +240,10 @@ export function usePresence<
         startPhase()
     }, [startPhase, context?.present, context?.willEnter, context?.token])
 
-    // the same resolver the enter writes with, so the first painted frame
-    // (and SSR markup) carries the declarations the enter animates from
-    const resolver = options?.resolver
     const initialStyle = useMemo(
         () =>
-            context?.willEnter && motion.initial
-                ? (createStyleSheet(
-                      motion.initial as Record<string, number>,
-                      resolver
-                  ) as CSSProperties)
-                : undefined,
-        [context?.willEnter, motion.initial, resolver]
+            context?.willEnter ? engine.entering(motion, options) : undefined,
+        [context?.willEnter, ...engine.enteringOf(motion, options)]
     )
     // measured in the render that exits, before React mutates the DOM
     const popping = context !== null && !context.present && context.popLayout

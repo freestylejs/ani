@@ -4,6 +4,8 @@ const entries = [
     { index: 'src/index.ts' },
     { layout: 'src/layout/index.ts' },
     { gesture: 'src/gesture/index.ts' },
+    { next: 'src/next/index.ts' },
+    { 'next-layout': 'src/next/layout/index.ts' },
 ]
 
 // production (`dist`) folds `__ANI_DEV__` to false and drops every development
