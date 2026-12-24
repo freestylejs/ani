@@ -30,6 +30,8 @@ knows nothing about layout boxes or pointers. The only DOM it touches is the sty
 | `@freestylejs/ani-core/values` | value codecs | semver; snapshot |
 | `@freestylejs/ani-core/testing` | `createManualClock`, `resetDefaultClock` | semver; snapshot |
 | `@freestylejs/ani-core/adapter` | what sibling `@freestylejs/*` packages need (`devWarn`, `devKey`, `noteOwnedWrite`, `ownedWritesOf`, `createAniError`, `createTimelineController`, `createStyleSheet`, `normalizeRepeatCount`, `toIterationCount`, and for layout's settle bounds `sharedSpring`, `dampingGap`, `SETTLE_POSITION`, `SETTLE_SPEED`, `MAX_SETTLE`) | stable within one release of the lockstep group only; not an application API |
+| `@freestylejs/ani-core/next` | Ani 3 beside the API it replaces (§14): `ani`, one name for everything, and `same` | semver; snapshot; goes away when the package root takes it over |
+| `@freestylejs/ani-core/ani` | the names of `ani` one by one, for `import * as ani` where a bundler does not shake the members of a re-exported namespace (esbuild) | as `/next` |
 
 `package.json` lists every entry explicitly; there is no wildcard subpath. Every other module is private.
 
@@ -42,10 +44,12 @@ FrameEngine         a numbers-first renderer on a Clock (abstract)    subscribes
 follow              keyed followers: one Channel per key on the follower’s frame time
 waapiFollow         keyed native followers: one run of Channels per command on the document timeline
 timelines           rafTimeline / rafGroup / states (frame clock), waapiTimeline (document timeline)
+motion              ani.value / ani.list and their timelines on either backend (§14)
 ```
 Imports point downward only. `Channel` depends on physics, and `FrameEngine` and `follow` each depend on the
 clock and `Channel`. `waapiFollow` depends on `Channel`, the style writer and the Web Animations API; it reads
-only the reduced-motion preference of a clock and never subscribes to one.
+only the reduced-motion preference of a clock and never subscribes to one. `motion` depends on the clock, the closed
+forms and settling of §3 and the style forms of `createStyleSheet`, and on nothing else of the API it stands beside.
 
 ### 1.4 Module scope (C-1.4)
 Importing a module runs nothing a bundler must keep. A module-level binding is a literal, numeric arithmetic, or a
@@ -871,3 +875,72 @@ specification; a wrong estimate moves every pending read by a frame.
 **What closes it.** A browser case in Chromium and WebKit that blocks the main thread right after the commit frame
 of a step and of a launch and reads `value` before the start is reported, gating it against the drawn chords, and
 the session C rows `opt_follow_retarget_*` extended with that block placement.
+
+## 14. Motion: Ani 3
+`src/motion` is the engine behind `ani`. It stands beside §4 to §12 until the bindings and layout use it; nothing
+there depends on it.
+
+### 14.1 Three nouns (C-14.1)
+- A **definition** (`ani.to`, `set`, `delay`, `sequence`, `parallel`, `stagger`, `loop`, `spring`, `curve`) is a plain
+  value: checked and copied where it is written, frozen, and used any number of times, by anything. It knows no
+  element, no clock and no playing. Values stand where a motion is expected: `{ x: 1 }` is `ani.to({ x: 1 })`.
+- A **value** (`ani.value`, `ani.list`) is state: numbers, their speeds, and what draws them.
+- A **timeline** (what `to`, `timeline` and `scrub` return) is time: one passage of a definition through a value, on a
+  time of its own that starts at 0.
+
+### 14.2 The laws of a timeline (C-14.2)
+1. A key belongs to one timeline, the last that took it. One that lost a key is cut: `finished` is `'interrupted'`,
+   and its other keys go on to their end, their remaining steps and loops included.
+2. A timeline starts from the state its keys have then, position and velocity. `velocity` in `to` takes the place of
+   the velocity they have.
+3. A step takes up the `duration` it says. A spring goes on settling until the next step takes its key, and hands its
+   velocity over; a curve is at its end.
+4. A timeline is over when its last written step is and every key has settled. `duration` says when, before it plays.
+5. The same time of a timeline is the same picture, however it was reached: played, sought, scrubbed or read back.
+   Functions of a definition are asked once a start.
+6. A rejected call changes nothing: everything is checked before the first number moves.
+7. A function of the application (an ease, a `render`, a listener, an input, a style's setter) that throws is told as
+   an uncaught error, and every motion and every other function goes on. An ease that gives no finite number counts as
+   one that threw: the step goes straight there.
+
+### 14.3 What moves (C-14.3)
+A **lane** is one moving number: a leg (§3.2's closed form, or a curve) and its place in a plan, as a pure function of
+its timeline's time in both directions. So `pause`, `seek` and `scrub` copy nothing and store nothing. An item's values
+and its lanes' numbers live in one array of doubles. A **plan** is what a definition says about one key, read out of
+the tree once and kept on it; a pose needs none, so an app that only sends poses ships no reader.
+- A frame advances every playing timeline's time, then reads each lane that moves, once. A lane that settled is not
+  read again. Nothing is allocated but the text of the styles that changed.
+- Sending a value again to where it already goes, the same way, is the timeline that does it.
+- Items of a list whose lanes hold the same numbers are worked out once and drawn from one look, until one of them is
+  sent another way.
+- Ways of moving are interned: "the same way" is one comparison.
+
+### 14.4 Drawing (C-14.4)
+Without a `render` function each key is the style of its name, transform functions joined in one, on the grids of
+C-12.2; a number that did not move on its grid writes nothing. `render(value)` is called once for elements that show
+the same numbers; one that names a second parameter is called for each, with its index. What a `render` moves of its
+own value is drawn after it. An array of numbers is not a style: it needs a `render`.
+
+### 14.5 The browser's engine (C-14.5)
+`engine: ani.browser` draws with Web Animations on the document timeline. It reads the same lanes, so a value, a
+velocity and a status are the frame engine's to 1e-7.
+- A call bakes nothing. The next frame draws every item that changed by then, once; until then the browser goes on
+  with what it had. An item no call touched keeps its animations.
+- A motion that starts while nothing else moves stands until its first frame, which advances it by at most one 60 Hz
+  frame. One that joins others keeps their time; a key that goes on loses none to one that starts.
+- A CSS easing is handed over as it is. Any other movement becomes the fewest `cubic-bezier` pieces that stay within
+  0.1 px, 0.01 deg, 0.0001 of a scale and 0.001 of an opacity of it. A number the browser does not take (an opacity
+  above 1, a width below 0) is drawn as the nearest it does. What `render` draws, colors, lengths and custom
+  properties are sampled at 1/120 s. A jump is two keyframes at one offset.
+- An endless loop becomes one animation with `iterations: Infinity` once its keys repeat with one period, however long
+  it waits. Loops of different periods on one element, and movements longer than 60 s (10 s where sampled), are drawn
+  piece by piece, each worked out before the one before it ends.
+- A timer, not a frame, tells the end of a timeline, so `finished` resolves in a page that draws no frames. What came
+  to rest is written inline as its animation is taken away.
+- `onUpdate` is called when it starts, when everything stopped, and on `set`. `scrub` needs the frame engine.
+
+### 14.6 Evidence (C-14.6)
+`src/motion/__tests__/agreement.test.ts` runs random motions in two engines at once: `follow` and `rafTimeline`
+against this one (values to 1e-9), a list against its items as values of their own, and the browser's drawing against
+the frame clock's, item by item. `tests/browser/cases/motion.ts` holds and compares real pictures.
+`bench/size` measures `motion` and `motion-browser`.

@@ -6,18 +6,15 @@ import { createAniError } from '../error'
 import { numericError } from '../error/numeric'
 import { getterOf, guardEpoch } from '../utils/array'
 import {
-    CriticalRegime,
     type DampingRegime,
-    dampingGap,
-    OverdampedRegime,
     QUERY,
     QUERY_POSITION,
     QUERY_SPEED,
     QUERY_V0,
     QUERY_X0,
+    regimeOf,
     SETTLE_POSITION,
     SETTLE_SPEED,
-    UnderdampedRegime,
     wordsOf,
 } from './regime'
 
@@ -179,15 +176,7 @@ class PhysicalSpring implements Spring {
         this.bounce = bounce
         this.omega = (2 * Math.PI) / duration
         this.zeta = bounce >= 0 ? 1 - bounce : 1 / (1 + bounce)
-        const alpha = this.zeta * this.omega
-        const omega2 = this.omega * this.omega
-        const g2 = dampingGap(bounce, omega2)
-        this.regime =
-            g2 < 0
-                ? new UnderdampedRegime(alpha, omega2, g2, duration)
-                : g2 === 0
-                  ? new CriticalRegime(alpha, duration)
-                  : new OverdampedRegime(alpha, omega2, g2, duration)
+        this.regime = regimeOf(duration, bounce)
         CORES.set(this, {
             omega: this.omega,
             zeta: this.zeta,

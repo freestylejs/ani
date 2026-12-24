@@ -1,15 +1,36 @@
-import { defineConfig } from 'tsup'
+import { defineConfig, type Options } from 'tsup'
+
+type Plugin = NonNullable<Options['esbuildPlugins']>[number]
 
 const entry = {
     index: 'src/index.ts',
     values: 'src/values/index.ts',
     testing: 'src/testing/index.ts',
     adapter: 'src/adapter.ts',
+    next: 'src/next.ts',
+    ani: 'src/motion/namespace.ts',
+}
+
+/**
+ * Leaves `export * as ani from './ani.js'` as it is. Bundled, the namespace
+ * becomes one object of getters, which no bundler of an application can drop
+ * the unused names of.
+ */
+const namespace: Plugin = {
+    name: 'ani-namespace',
+    setup(build) {
+        const extension = build.initialOptions.outExtension?.['.js'] ?? '.js'
+        build.onResolve({ filter: /\/namespace$/ }, () => ({
+            path: `./ani${extension}`,
+            external: true,
+        }))
+    },
 }
 
 export default defineConfig((options) => [
     {
         entry,
+        esbuildPlugins: [namespace],
         watch: options.watch ? ['src/**/*'] : false,
         clean: true,
         // one shared chunk per format, so `AniError` is a single class in cjs too
@@ -27,6 +48,7 @@ export default defineConfig((options) => [
     },
     {
         entry,
+        esbuildPlugins: [namespace],
         watch: options.watch ? ['src/**/*'] : false,
         clean: false,
         splitting: true,
