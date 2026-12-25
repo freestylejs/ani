@@ -53,37 +53,6 @@ export function bindTo(
     return (node) => ({ destroy: source.bind(node, bindOptions(resolver)) })
 }
 
-/**
- * Keeps one binding to `source`, or to each that a store holds in turn.
- * `again` binds anew, `stop` lets go.
- */
-export function bindEach<S>(
-    source: S | Readable<S>,
-    bind: (source: S) => () => void
-): { again(): void; stop(): void } {
-    let current: S
-    let unbind: (() => void) | undefined
-    const again = (): void => {
-        unbind?.()
-        unbind = bind(current)
-    }
-    const follow = (next: S): void => {
-        current = next
-        again()
-    }
-    const unsubscribe = isReadable<S>(source)
-        ? source.subscribe(follow)
-        : follow(source)
-    return {
-        again,
-        stop() {
-            unsubscribe?.()
-            unbind?.()
-            unbind = undefined
-        },
-    }
-}
-
 /** Styles by camelCase name or custom property, as the text of a `style` attribute. */
 export function toDeclarations(
     sheet: Readonly<Record<string, string | number>>
