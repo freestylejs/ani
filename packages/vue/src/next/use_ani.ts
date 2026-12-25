@@ -19,10 +19,8 @@ import type {
 } from '@freestylejs/ani-core/next'
 import {
     getCurrentInstance,
-    getCurrentScope,
     markRaw,
     onMounted,
-    onScopeDispose,
     type Ref,
     type StyleValue,
     shallowRef,
@@ -32,6 +30,7 @@ import {
 } from 'vue'
 import {
     type ElementRef,
+    onDispose,
     resolveTarget,
     type StyleTarget,
 } from '../ani/element'
@@ -91,9 +90,10 @@ const isPlain = (value: unknown): boolean =>
     Object.getPrototypeOf(value) === Object.prototype
 
 /** Follows the component: `to`, and whatever its functions read. */
-function follow(link: ComponentLink, options: { to?: unknown }): void {
-    const { to, ...rest } = options
-    const { render, parts } = rest as Shown<unknown, string>
+function follow(
+    link: ComponentLink,
+    { to, render, parts }: { to?: unknown } & Shown<any, any>
+): void {
     const counted = shallowRef(0)
     link.again = () => counted.value++
     const asked = () => {
@@ -128,11 +128,10 @@ function follow(link: ComponentLink, options: { to?: unknown }): void {
     // once the elements are there; never on a server
     if (getCurrentInstance()) onMounted(start)
     else start()
-    if (getCurrentScope())
-        onScopeDispose(() => {
-            for (const stop of stops) stop()
-            link.dispose()
-        })
+    onDispose(() => {
+        for (const stop of stops) stop()
+        link.dispose()
+    })
 }
 
 /**

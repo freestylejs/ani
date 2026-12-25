@@ -3,8 +3,6 @@ import { createAniError } from '@freestylejs/ani-core/adapter'
 import {
     type ComputedRef,
     computed,
-    getCurrentScope,
-    onScopeDispose,
     type Ref,
     type StyleValue,
     toRaw,
@@ -13,10 +11,9 @@ import {
 } from 'vue'
 import { DEV } from '../env'
 import {
-    createElementBinder,
     createInitialStyle,
-    type ElementBinder,
     type ElementRef,
+    onDispose,
     resolveTarget,
     type StyleTarget,
     withResolver,
@@ -26,14 +23,13 @@ import type { VueAniRefOptions } from './use_ani_ref'
 /** Largest index `group.bindAt` accepts (largest array index). */
 const MAX_INDEX = 2 ** 32 - 2
 
-interface Attachment {
-    target: StyleTarget | null
-}
-
-interface ElementOwner {
+/** One index of the group and the element it writes, if any. */
+interface Slot {
     readonly index: number
-    readonly target: StyleTarget
-    readonly attachment: Attachment
+    target: StyleTarget | null
+    /** The callback that gave it its element last: only that one takes it back. */
+    by: object | null
+    unbind: (() => void) | undefined
 }
 
 /**
@@ -52,116 +48,79 @@ export function useAniGroup<G extends Groupable>(
     style: ComputedRef<StyleValue | undefined>
 } {
     const current = computed(() => toRaw(unref(group)))
-    const binders = new Map<number, ElementBinder>()
-    const ownersByIndex = new Map<number, ElementOwner>()
-    const ownersByElement = new Map<StyleTarget, ElementOwner>()
+    const slots = new Map<number, Slot>()
+    const shown = new Map<StyleTarget, Slot>()
 
-    const binderAt = (index: number): ElementBinder => {
-        let binder = binders.get(index)
-        if (!binder) {
-            binder = createElementBinder((target) =>
-                current.value.bindAt(
-                    index,
-                    target,
-                    withResolver(options.resolver)
-                )
-            )
-            binders.set(index, binder)
-        }
-        return binder
+    const release = (slot: Slot): void => {
+        if (slot.target) shown.delete(slot.target)
+        slot.target = null
+        slot.by = null
+        slot.unbind?.()
+        slot.unbind = undefined
     }
 
-    const releaseOwner = (owner: ElementOwner): void => {
-        if (ownersByIndex.get(owner.index) !== owner) return
-        binders.get(owner.index)?.set(null)
-        ownersByIndex.delete(owner.index)
-        if (ownersByElement.get(owner.target) === owner)
-            ownersByElement.delete(owner.target)
-        owner.attachment.target = null
+    const bind = (slot: Slot): void => {
+        slot.unbind?.()
+        slot.unbind =
+            slot.target === null
+                ? undefined
+                : current.value.bindAt(
+                      slot.index,
+                      slot.target,
+                      withResolver(options.resolver)
+                  )
     }
 
     const refAt = (index: number) => {
-        // errors.mdx: a wrong type is a TypeError, a number out of range a
-        // RangeError (as core `bindAt`)
-        if (
-            typeof index !== 'number' ||
-            !Number.isInteger(index) ||
-            index < 0 ||
-            index > MAX_INDEX
-        ) {
+        if (!Number.isInteger(index) || index < 0 || index > MAX_INDEX) {
             throw createAniError(
-                typeof index === 'number' ? RangeError : TypeError,
+                RangeError,
                 'ANI_INVALID_OPTIONS',
                 DEV
                     ? `[useAniGroup] \`index\` must be a non-negative integer, received ${String(index)}.`
                     : ''
             )
         }
-        const binder = binderAt(index)
-        const attachment: Attachment = { target: null }
+        let slot = slots.get(index)
+        if (!slot) {
+            slot = { index, target: null, by: null, unbind: undefined }
+            slots.set(index, slot)
+        }
+        const mine = slot
+        const by = {}
         return (value: ElementRef) => {
             const target = resolveTarget(value)
-            if (!target) {
-                const owner = ownersByIndex.get(index)
-                if (
-                    owner?.attachment === attachment &&
-                    owner.target === attachment.target
-                )
-                    releaseOwner(owner)
-                attachment.target = null
+            if (target === null) {
+                if (mine.by === by) release(mine)
                 return
             }
-
-            const atIndex = ownersByIndex.get(index)
-            if (
-                attachment.target === target &&
-                atIndex?.attachment === attachment &&
-                atIndex.target === target
-            )
-                return
-
-            if (atIndex?.attachment === attachment) releaseOwner(atIndex)
-
-            const atElement = ownersByElement.get(target)
-            if (atElement) {
-                if (atElement.index === index) {
-                    // A new callback for the same element/index takes over
-                    // without releasing the binding between Vue patches.
-                    ownersByIndex.delete(index)
-                    ownersByElement.delete(target)
-                    atElement.attachment.target = null
-                } else {
-                    // A keyed item moved: its old index must stop writing
-                    // before the new index binds the same element.
-                    releaseOwner(atElement)
-                }
+            if (mine.target !== target) {
+                if (mine.by === by) release(mine)
+                // A keyed item moved: its old index must stop writing before
+                // the new index binds the same element.
+                const old = shown.get(target)
+                if (old) release(old)
+                release(mine)
+                mine.target = target
+                shown.set(target, mine)
+                bind(mine)
             }
-
-            const remainingAtIndex = ownersByIndex.get(index)
-            if (remainingAtIndex) releaseOwner(remainingAtIndex)
-
-            const owner: ElementOwner = { index, target, attachment }
-            binder.set(value)
-            ownersByIndex.set(index, owner)
-            ownersByElement.set(target, owner)
-            attachment.target = target
+            // A new callback for the same element takes over without
+            // releasing the binding between Vue patches.
+            mine.by = by
         }
     }
 
     watch(
         current,
         () => {
-            for (const binder of binders.values()) binder.rebind()
+            for (const slot of slots.values()) bind(slot)
         },
         { flush: 'sync' }
     )
-    if (getCurrentScope()) {
-        onScopeDispose(() => {
-            for (const binder of binders.values()) binder.dispose()
-            ownersByIndex.clear()
-            ownersByElement.clear()
-        })
-    }
+    onDispose(() => {
+        for (const slot of slots.values()) release(slot)
+    })
 
     return { ref: refAt, style: createInitialStyle(options) }
 }
