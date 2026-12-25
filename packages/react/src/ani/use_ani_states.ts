@@ -5,14 +5,12 @@ import type {
 } from '@freestylejs/ani-core'
 import { createStates } from '@freestylejs/ani-core'
 import type { CSSProperties } from 'react'
-import { useCallback, useMemo, useRef, useSyncExternalStore } from 'react'
+import { useCallback, useRef, useSyncExternalStore } from 'react'
 import {
-    bindOptions,
-    createElementRef,
     type ElementRef,
     type StyleResolver,
     useInitialStyle,
-    useLatest,
+    useOwnedRef,
 } from './bind_ref'
 import { useOwned } from './owned'
 
@@ -39,30 +37,15 @@ export function useAniStates<const S extends AnimationStateShape>(
     machine: StateController<S>
 } {
     const first = useRef(config)
-    const {
-        value: machine,
-        slot,
-        committed,
-    } = useOwned(() => {
+    const owned = useOwned(() => {
         const { resolver: _resolver, ...props } = first.current
         return createStates<S>(props as StateProps<S>)
     }, [])
-    const resolver = useLatest(config.resolver)
-
+    const { value: machine, committed } = owned
+    const ref = useOwnedRef(owned, config.resolver)
     const style = useInitialStyle(
-        first.current.initialValue as Record<string, number>,
-        first.current.resolver
-    )
-
-    const ref = useMemo(
-        () =>
-            createElementRef((element) => {
-                // this render's machine, disposed by a hide that outlasted
-                // the microtask: the reveal's re-created one binds instead
-                if (slot.disposed) return () => undefined
-                return machine.bind(element, bindOptions(resolver.current))
-            }),
-        [machine, resolver, slot]
+        config.initialValue as Record<string, number>,
+        config.resolver
     )
 
     const subscribe = useCallback(

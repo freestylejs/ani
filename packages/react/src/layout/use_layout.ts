@@ -26,35 +26,34 @@ export interface UseLayoutOptions<E extends HTMLElement> extends LayoutOptions {
     ref?: Ref<E>
 }
 
-/** The options given to layout, each only where the participant set it. */
-const PLAIN = [
-    'layout',
-    'layoutAnchor',
-    'layoutCrossfade',
-    'radius',
-    'promote',
-] as const
-/** `undefined` is a value of these: they count when they are there. */
-const IDENTITY = ['layoutDependency', 'layoutKey'] as const
-
-/** The participant's options with its groups' namespace and `motion` applied. */
+/**
+ * The participant's options with its groups' namespace and `motion` applied:
+ * what it left out stays out. `layoutDependency` and `layoutKey` count when
+ * they are there, as `undefined` too.
+ */
 function resolve(
     options: LayoutOptions,
     context: LayoutContextValue | null
 ): LayoutOptions {
-    const resolved: Record<string, unknown> = {}
-    for (const name of PLAIN)
-        if (options[name] !== undefined) resolved[name] = options[name]
-    for (const name of IDENTITY)
-        if (name in options) resolved[name] = options[name]
-    if (options.layoutId !== undefined)
-        resolved.layoutId =
+    const to: { -readonly [K in keyof LayoutOptions]: LayoutOptions[K] } = {}
+    const { layout, layoutId, layoutAnchor, layoutCrossfade } = options
+    const { radius, promote } = options
+    if (layout !== undefined) to.layout = layout
+    if (layoutId !== undefined)
+        to.layoutId =
             context?.namespace === undefined
-                ? options.layoutId
-                : `${context.namespace}/${options.layoutId}`
+                ? layoutId
+                : `${context.namespace}/${layoutId}`
+    if (layoutAnchor !== undefined) to.layoutAnchor = layoutAnchor
+    if (layoutCrossfade !== undefined) to.layoutCrossfade = layoutCrossfade
+    if ('layoutDependency' in options)
+        to.layoutDependency = options.layoutDependency
+    if ('layoutKey' in options) to.layoutKey = options.layoutKey
+    if (radius !== undefined) to.radius = radius
+    if (promote !== undefined) to.promote = promote
     const motion = mergeMotion(context?.motion, options.motion)
-    if (motion !== undefined) resolved.motion = motion
-    return resolved
+    if (motion !== undefined) to.motion = motion
+    return to
 }
 
 /** Whether {@link resolve} would answer the same for both. */
@@ -67,10 +66,15 @@ function resolvesAlike(
     return (
         a.layoutId === b.layoutId &&
         a.motion === b.motion &&
-        PLAIN.every((name) => a[name] === b[name]) &&
-        IDENTITY.every(
-            (name) => name in a === name in b && Object.is(a[name], b[name])
-        ) &&
+        a.layout === b.layout &&
+        a.layoutAnchor === b.layoutAnchor &&
+        a.layoutCrossfade === b.layoutCrossfade &&
+        a.radius === b.radius &&
+        a.promote === b.promote &&
+        Object.is(a.layoutDependency, b.layoutDependency) &&
+        'layoutDependency' in a === 'layoutDependency' in b &&
+        Object.is(a.layoutKey, b.layoutKey) &&
+        'layoutKey' in a === 'layoutKey' in b &&
         inA?.namespace === inB?.namespace &&
         inA?.motion === inB?.motion
     )
@@ -101,19 +105,19 @@ class Participant<E extends HTMLElement> {
     #takeBack: (() => void) | null = null
     #ref: Ref<E> | undefined
     #touched: readonly LayoutScope[] = []
-
-    constructor(
-        private options: UseLayoutOptions<E>,
-        private context: LayoutContextValue | null,
-        private resolved = resolve(options, context)
-    ) {}
+    #options: UseLayoutOptions<E> = {}
+    #context: LayoutContextValue | null = null
+    #resolved: LayoutOptions | null = null
 
     /** Render: the before-boxes of the whole scope (§4.1). */
     render(options: UseLayoutOptions<E>, context: LayoutContextValue | null) {
-        if (!resolvesAlike(this.options, this.context, options, context))
-            this.resolved = resolve(options, context)
-        this.options = options
-        this.context = context
+        if (
+            !this.#resolved ||
+            !resolvesAlike(this.#options, this.#context, options, context)
+        )
+            this.#resolved = resolve(options, context)
+        this.#options = options
+        this.#context = context
         // a first render knows no document yet and touches every implicit root
         this.#touched = existingScopes(
             context,
@@ -126,20 +130,21 @@ class Participant<E extends HTMLElement> {
         const element = this.#element
         const scope = this.#scope
         if (element && scope) {
-            if (!sameOptions(this.#registered, this.resolved)) {
-                this.#registered = this.resolved
-                scope.set(element, this.resolved)
+            const resolved = this.#resolved!
+            if (!sameOptions(this.#registered, resolved)) {
+                this.#registered = resolved
+                scope.set(element, resolved)
             }
             scope.captureAdded(element)
             scope.commit()
         }
         for (const touched of this.#touched) touched.commit()
-        if (this.#ref !== this.options.ref && element) this.#give(element)
+        if (this.#ref !== this.#options.ref && element) this.#give(element)
     }
 
     #give(element: E): void {
         this.#takeBack?.()
-        this.#ref = this.options.ref
+        this.#ref = this.#options.ref
         this.#takeBack = giveRef(this.#ref, element)
     }
 
@@ -149,9 +154,9 @@ class Participant<E extends HTMLElement> {
         this.#element = element
         this.#give(element)
         // the namespace and motion reach a registration through `set`
-        this.#scope = scopeOf(this.context, element)
-        this.#registered = this.resolved
-        this.#remove = this.#scope.add(element, this.resolved)
+        this.#scope = scopeOf(this.#context, element)
+        this.#registered = this.#resolved!
+        this.#remove = this.#scope.add(element, this.#registered)
     }
 
     detach(element: E | null = this.#element): void {
@@ -175,7 +180,7 @@ export function useLayout<E extends HTMLElement = HTMLElement>(
     options: UseLayoutOptions<E> = {}
 ): RefCallback<E> {
     const context = useContext(LayoutContext)
-    const [participant] = useState(() => new Participant(options, context))
+    const [participant] = useState(() => new Participant<E>())
     participant.render(options, context)
     useIsoLayoutEffect(() => participant.commit())
     return useMemo<RefCallback<E>>(
