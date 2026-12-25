@@ -1,5 +1,3 @@
-import { appendOwn } from '~/utils/array'
-
 /**
  * The bindings of one timeline: an insertion-ordered list of entries with
  * the iteration semantics of the `Set` it replaces, without a `Set`'s hash
@@ -30,7 +28,7 @@ export class Bindings<B extends object> {
     add(entry: B): void {
         const list = this.list
         if (list === null) this.list = this.depth > 0 ? [entry] : entry
-        else if (Array.isArray(list)) appendOwn(list, entry)
+        else if (Array.isArray(list)) list.push(entry)
         else this.list = [list, entry]
         this.size++
     }

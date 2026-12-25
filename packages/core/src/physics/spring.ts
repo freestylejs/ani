@@ -4,7 +4,6 @@
  */
 import { createAniError } from '../error'
 import { numericError } from '../error/numeric'
-import { getterOf, guardEpoch } from '../utils/array'
 import {
     type DampingRegime,
     QUERY,
@@ -76,7 +75,7 @@ export function invalid(
 }
 
 function assertInitialState(x0: number, v0: number): void {
-    if (typeof x0 !== 'number' || !Number.isFinite(x0)) {
+    if (!Number.isFinite(x0)) {
         throw invalid(
             __ANI_DEV__
                 ? `spring initial displacement x0 must be finite, received ${String(x0)}.`
@@ -84,7 +83,7 @@ function assertInitialState(x0: number, v0: number): void {
             x0
         )
     }
-    if (typeof v0 !== 'number' || !Number.isFinite(v0)) {
+    if (!Number.isFinite(v0)) {
         throw invalid(
             __ANI_DEV__
                 ? `spring initial velocity v0 must be finite, received ${String(v0)}.`
@@ -95,7 +94,7 @@ function assertInitialState(x0: number, v0: number): void {
 }
 
 function assertEvalArgs(t: number, x0: number, v0: number): void {
-    if (typeof t !== 'number' || !Number.isFinite(t)) {
+    if (!Number.isFinite(t)) {
         throw invalid(
             __ANI_DEV__
                 ? `spring time must be a finite number of seconds, received ${String(t)}.`
@@ -129,47 +128,13 @@ function invalidTolerance(tolerance: SettleTolerance): Error {
     )
 }
 
-const hasOwn = Object.hasOwn
-const prototypeOf = Object.getPrototypeOf
-/**
- * Whether `o` (an ordinary object) holds `value` as its own data property
- * `key`, looked at without running user code: an accessor there, whatever
- * its getter would return, counts as a change (reading it runs the getter,
- * which `o[key]` would run where base did).
- */
-function holds(o: object, key: string, value: unknown): boolean {
-    return (
-        hasOwn(o, key) &&
-        getterOf(o, key) === undefined &&
-        (o as Record<string, unknown>)[key] === value
-    )
-}
-
-/**
- * What the lazy settle certificate reads of a `PhysicalSpring`, by instance,
- * copied at construction: the public fields are writable at runtime and the
- * solver never reads them, so a certificate must not either. Held apart from
- * the instance so it has the fields it had; `CORES.get` of a Proxy runs no
- * trap and finds nothing.
- */
-interface SpringCore {
-    readonly omega: number
-    readonly zeta: number
-    readonly regime: DampingRegime
-}
-const CORES = /*@__PURE__*/ new WeakMap<object, SpringCore>()
-
-/** The core of a spring this module built, `undefined` for anything else. */
-function coreOf(s: unknown): SpringCore | undefined {
-    return typeof s === 'object' && s !== null ? CORES.get(s) : undefined
-}
-
 class PhysicalSpring implements Spring {
     public readonly duration: number
     public readonly bounce: number
     public readonly omega: number
     public readonly zeta: number
-    private readonly regime: DampingRegime
+    /** @internal Its solver, asked directly by the legs that defer their settle time. */
+    readonly regime: DampingRegime
 
     public constructor(duration: number, bounce: number) {
         this.duration = duration
@@ -177,11 +142,6 @@ class PhysicalSpring implements Spring {
         this.omega = (2 * Math.PI) / duration
         this.zeta = bounce >= 0 ? 1 - bounce : 1 / (1 + bounce)
         this.regime = regimeOf(duration, bounce)
-        CORES.set(this, {
-            omega: this.omega,
-            zeta: this.zeta,
-            regime: this.regime,
-        })
     }
 
     public at(t: number, x0: number, v0: number): number {
@@ -233,52 +193,6 @@ class PhysicalSpring implements Spring {
         }
         return this.regime.settleTime()
     }
-}
-
-const ORIGINAL_SETTLE = /*@__PURE__*/ ownMethod('settleTime')
-const ORIGINAL_AT = /*@__PURE__*/ ownMethod('at')
-
-/** `PhysicalSpring.prototype[key]` as the class defined it (read at load). */
-function ownMethod(key: 'at' | 'settleTime'): unknown {
-    return PhysicalSpring.prototype[key]
-}
-
-/**
- * Whether `s.settleTime(...)` would run this module's own solver on the
- * regime built at construction: the exact prototype, no own override, the
- * prototype's own method and the original regime, each a data property (no
- * getter runs, and no trap: `s` is no Proxy, its prototype an ordinary
- * object).
- */
-function untouched(s: PhysicalSpring, core: SpringCore): boolean {
-    return settlesOwn(s) && holds(s, 'regime', core.regime)
-}
-
-/**
- * Whether `s.at(...)` would run this module's own `at` on the regime built
- * at construction (looked at as above).
- */
-function evaluatesPurely(s: PhysicalSpring, core: SpringCore): boolean {
-    return (
-        prototypeOf(s) === PhysicalSpring.prototype &&
-        !hasOwn(s, 'at') &&
-        holds(PhysicalSpring.prototype, 'at', ORIGINAL_AT) &&
-        holds(s, 'regime', core.regime)
-    )
-}
-
-/**
- * Whether `s.settleTime(...)` runs this module's `settleTime` (on whatever
- * regime `s` holds): a branded spring of the exact prototype, without an
- * own `settleTime`, whose prototype holds the original as a data property.
- * Its arguments then reach no user code. Runs no user code itself.
- */
-function settlesOwn(s: PhysicalSpring): boolean {
-    return (
-        prototypeOf(s) === PhysicalSpring.prototype &&
-        !hasOwn(s, 'settleTime') &&
-        holds(PhysicalSpring.prototype, 'settleTime', ORIGINAL_SETTLE)
-    )
 }
 
 // 2^20: the largest term magnitude per tolerance a certificate accepts
@@ -335,28 +249,6 @@ function certify(w: number, z: number): boolean {
 }
 
 /**
- * A certified lower bound `L` on the settle time of a `physics.spring`
- * (0: none, and always 0 for any other spring), from its private state. For
- * finite `x0`, `v0` and tolerances `P`, `V` > 0.
- */
-export function settleLowerBound(
-    s: Spring,
-    x0: number,
-    v0: number,
-    P: number,
-    V: number
-): number {
-    CERT[0] = x0
-    CERT[1] = v0
-    CERT[2] = P
-    CERT[3] = V
-    const core = coreOf(s)
-    return core !== undefined && certify(core.omega, core.zeta)
-        ? CERT[CERT_L]!
-        : 0
-}
-
-/**
  * Whether a channel may defer the settle time of the query in `CERT`
  * (C-3.2, lazily): `true`, with its certified bound `L` in `CERT[CERT_L]`,
  * when `s.settleTime(x0, v0, { position: P, speed: V })` would run this
@@ -365,105 +257,12 @@ export function settleLowerBound(
  * caller calls `settleTime` as usual.
  */
 export function deferrableSettle(s: Spring): boolean {
-    const core = coreOf(s)
-    if (core === undefined || !certify(core.omega, core.zeta)) return false
-    // the untouched check reads `s.regime`, which user code may have made
-    // an accessor that drives another channel (a certificate of its own):
-    // the bound is put back once it has returned
-    const L = CERT[CERT_L]!
-    const epoch = guardEpoch()
-    let clean: boolean
-    if (epoch !== -1 && epoch === untouchedEpoch && s === untouchedSpring) {
-        clean = untouchedKept
-    } else {
-        clean = untouched(s as PhysicalSpring, core)
-        if (epoch !== -1) {
-            untouchedEpoch = epoch
-            untouchedSpring = s
-            untouchedKept = clean
-        }
-    }
-    if (!clean) return false
-    CERT[CERT_L] = L
-    return true
+    return s instanceof PhysicalSpring && certify(s.omega, s.zeta)
 }
 
-/**
- * Whether `s.at(...)` runs no user code: a branded spring whose `at` is this
- * module's, on the regime built at construction. Its value is then a pure
- * function of the arguments, so a value computed earlier can stand for a
- * call with the same arguments.
- */
-export function pureAt(s: Spring): boolean {
-    const epoch = guardEpoch()
-    if (epoch !== -1 && epoch === pureEpoch && s === pureSpring) return pureKept
-    const core = coreOf(s)
-    const pure =
-        core !== undefined && evaluatesPurely(s as PhysicalSpring, core)
-    if (epoch !== -1) {
-        pureEpoch = epoch
-        pureSpring = s
-        pureKept = pure
-    }
-    return pure
-}
-
-// `pureAt`'s answer kept for one guard window
-let pureEpoch = -1
-let pureSpring: unknown = null
-let pureKept = false
-// `untouched`'s answer kept for one guard window
-let untouchedEpoch = -1
-let untouchedSpring: unknown = null
-let untouchedKept = false
-
-const ORIGINAL_VELOCITY = /*@__PURE__*/ ownMethodVelocity()
-
-function ownMethodVelocity(): unknown {
-    return PhysicalSpring.prototype.velocity
-}
-
-/**
- * Whether a channel command with `s` runs no user code in what it reads of
- * the spring: a branded spring of the exact prototype, without own `at`,
- * `velocity` or `settleTime`, whose prototype holds this module's three as
- * data properties, on its construction regime (each looked at without
- * running a getter). `springOf` reads the three methods, a leg evaluates
- * `at` and `velocity` and solves with `settleTime`: all of it this
- * module's code on private state.
- */
-export function pristineSpring(s: Spring): boolean {
-    const epoch = guardEpoch()
-    if (epoch !== -1 && epoch === pristineEpoch && s === pristineOf)
-        return pristineKept
-    const pristine = pristineNow(s)
-    if (epoch !== -1) {
-        pristineEpoch = epoch
-        pristineOf = s
-        pristineKept = pristine
-    }
-    return pristine
-}
-
-// `pristineSpring`'s answer kept for one guard window
-let pristineEpoch = -1
-let pristineOf: unknown = null
-let pristineKept = false
-
-function pristineNow(s: Spring): boolean {
-    const core = coreOf(s)
-    if (core === undefined) return false
-    const p = PhysicalSpring.prototype
-    return (
-        prototypeOf(s) === p &&
-        !hasOwn(s, 'at') &&
-        !hasOwn(s, 'velocity') &&
-        !hasOwn(s, 'settleTime') &&
-        holds(p, 'at', ORIGINAL_AT) &&
-        holds(p, 'velocity', ORIGINAL_VELOCITY) &&
-        holds(p, 'settleTime', ORIGINAL_SETTLE) &&
-        holds(s, 'regime', core.regime)
-    )
+/** Whether `s` is a spring of this module (a user's own `Spring` is called as it is given). */
+export function ownSpring(s: Spring): boolean {
+    return s instanceof PhysicalSpring
 }
 
 /**
@@ -496,7 +295,7 @@ export function extendSettleBound(
     P: number,
     V: number
 ): number {
-    const regime = CORES.get(s)!.regime
+    const regime = (s as PhysicalSpring).regime
     // a pure function of the regime and the six numbers: legs launched
     // together on one spring toward one offset ask it in the same frame
     const memo = (EXTENDED ??= new Float64Array(EXTENDED_SLOTS * EXTENDED_ROW))
@@ -582,7 +381,7 @@ export function solveSettle(
     QUERY[QUERY_V0] = v0
     QUERY[QUERY_POSITION] = P
     QUERY[QUERY_SPEED] = V
-    return CORES.get(s)!.regime.settleTime()
+    return (s as PhysicalSpring).regime.settleTime()
 }
 
 /**
@@ -614,12 +413,7 @@ export function spring(options: SpringOptions): Spring {
             duration
         )
     }
-    if (
-        typeof bounce !== 'number' ||
-        !Number.isFinite(bounce) ||
-        bounce <= -1 ||
-        bounce >= 1
-    ) {
+    if (!Number.isFinite(bounce) || bounce <= -1 || bounce >= 1) {
         throw invalid(
             __ANI_DEV__
                 ? `spring bounce must be a finite number strictly inside (-1, 1), received ${String(bounce)}.`
@@ -659,7 +453,7 @@ export function settleTime(
  * at `t = D`, independent of bounce.
  */
 export function perceptual(t: number, duration: number): number {
-    if (typeof t !== 'number' || !Number.isFinite(t)) {
+    if (!Number.isFinite(t)) {
         throw invalid(
             __ANI_DEV__
                 ? `perceptual time must be a finite number of seconds, received ${String(t)}.`
@@ -667,11 +461,7 @@ export function perceptual(t: number, duration: number): number {
             t
         )
     }
-    if (
-        typeof duration !== 'number' ||
-        !Number.isFinite(duration) ||
-        duration <= 0
-    ) {
+    if (!Number.isFinite(duration) || duration <= 0) {
         throw invalid(
             __ANI_DEV__
                 ? `perceptual duration must be a finite number of seconds > 0, received ${String(duration)}.`

@@ -57,12 +57,7 @@ export class BezierTimingFunction extends TimingFunction {
         }
         const y2: unknown = this.opt.p2.y
         const y3: unknown = this.opt.p3.y
-        if (
-            typeof y2 !== 'number' ||
-            !Number.isFinite(y2) ||
-            typeof y3 !== 'number' ||
-            !Number.isFinite(y3)
-        ) {
+        if (!Number.isFinite(y2) || !Number.isFinite(y3)) {
             throw numericError(
                 'ANI_INVALID_NODE',
                 __ANI_DEV__

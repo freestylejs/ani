@@ -1,5 +1,3 @@
-import { inheritsIndex } from '../utils/array'
-
 const TransformFunctionMap = {
     // deg
     rotate: { fn: 'rotate', unit: 'deg' },
@@ -141,10 +139,6 @@ export function createValueStylePlan(keys: readonly string[]): ValueStylePlan {
     for (let i = 0; i < keys.length; i++) {
         if (keys[i]!.includes('\u0000'))
             return compileValueStylePlan(keys, signature)
-    }
-    // at most one declaration per key, and a transform
-    for (let i = 0; i <= keys.length; i++) {
-        if (inheritsIndex(i)) return compileValueStylePlan(keys, signature)
     }
     let plan = PLANS.get(signature)
     if (plan === undefined) {

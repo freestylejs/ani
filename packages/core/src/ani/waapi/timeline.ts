@@ -279,7 +279,7 @@ function validateFrom(from: unknown, name: string): Record<string, number> {
     const record = from as Record<string, unknown>
     for (const key of Object.keys(record)) {
         const value = record[key]
-        if (typeof value !== 'number' || !Number.isFinite(value)) {
+        if (!Number.isFinite(value)) {
             throw numericError(
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__
@@ -298,10 +298,7 @@ function resolveOffsets(
 ): number[] {
     const offsets = new Array<number>(count).fill(0)
     if (stagger === undefined) return offsets
-    if (
-        typeof stagger !== 'function' &&
-        (typeof stagger !== 'number' || !Number.isFinite(stagger))
-    ) {
+    if (typeof stagger !== 'function' && !Number.isFinite(stagger)) {
         throw numericError(
             'ANI_INVALID_CONFIG',
             __ANI_DEV__
@@ -313,11 +310,7 @@ function resolveOffsets(
     for (let i = 0; i < count; i++) {
         const offset =
             typeof stagger === 'function' ? stagger(i, count) : i * stagger
-        if (
-            typeof offset !== 'number' ||
-            !Number.isFinite(offset) ||
-            offset < 0
-        ) {
+        if (!Number.isFinite(offset) || offset < 0) {
             throw numericError(
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__
@@ -638,7 +631,7 @@ export class WebAniTimeline<G extends Groupable>
             )
         }
         const delay = config.delay ?? 0
-        if (typeof delay !== 'number' || !Number.isFinite(delay) || delay < 0) {
+        if (!Number.isFinite(delay) || delay < 0) {
             throw numericError(
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__

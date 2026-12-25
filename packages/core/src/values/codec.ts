@@ -30,7 +30,7 @@ export const NUMBER_SOURCE =
     '[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?'
 
 function assertFiniteNumber(value: unknown): asserts value is number {
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
+    if (!Number.isFinite(value)) {
         throw mismatch(
             __ANI_DEV__
                 ? `A codec vector member must be a finite number, received ${String(value)}.`

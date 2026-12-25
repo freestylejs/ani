@@ -15,12 +15,21 @@ import { follow } from '../follow'
 
 const TOLERANCE = { position: 1e-3, speed: 1e-3 }
 
-/** A spring whose settle queries are counted: one per launched key (C-4.1). */
+/** An application's own spring whose settle queries are counted: one per launched key (C-4.1). */
 function countedSpring(bounce = 0.2) {
-    const spring = physics.spring({ duration: 0.5, bounce })
-    const settle = vi.spyOn(spring, 'settleTime')
+    const inner = physics.spring({ duration: 0.5, bounce })
+    const settle = vi.fn(inner.settleTime.bind(inner))
+    const { duration, omega, zeta } = inner
     return {
-        spring,
+        spring: {
+            duration,
+            bounce,
+            omega,
+            zeta,
+            at: inner.at.bind(inner),
+            velocity: inner.velocity.bind(inner),
+            settleTime: settle,
+        },
         launches: () => settle.mock.calls.length,
         reset: () => settle.mockClear(),
     }

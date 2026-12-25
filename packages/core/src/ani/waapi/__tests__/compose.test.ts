@@ -549,9 +549,9 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
                 for (const a of fake.elements()) {
                     const end = a.keyframes.at(-1)!
                     const slot =
-                        end.transform !== undefined
-                            ? yOfTransform(end.transform)
-                            : yOfTranslate(end.translate)
+                        end.transform === undefined
+                            ? yOfTranslate(end.translate)
+                            : yOfTransform(end.transform)
                     worst = Math.max(
                         worst,
                         Math.abs(slot) - Math.abs(f.target.translateY)

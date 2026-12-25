@@ -1241,7 +1241,7 @@ const scenarios: Record<string, Scenario> = {
         await flush()
     },
 
-    async 'follow: mutated, wrapped and overridden springs'(a, log) {
+    async "follow: wrapped springs and an application's own"(a, log) {
         const run = async (spring: unknown, label: string) => {
             const clock = rawClock()
             const fo = a.follow(
@@ -1269,31 +1269,27 @@ const scenarios: Record<string, Scenario> = {
             )
             fo.dispose()
         }
-        const s1 = a.physics.spring({ duration: 0.5 })
-        s1.omega = 1e-3
-        await run(s1, 'mutatedOmega')
-        const s1b = a.physics.spring({ duration: 0.5, bounce: 0.3 })
-        s1b.zeta = 5
-        await run(s1b, 'mutatedZeta')
-        const traps: string[] = []
-        const s2 = new Proxy(a.physics.spring({ duration: 0.5 }), {
+        const wrapped = new Proxy(a.physics.spring({ duration: 0.5 }), {
             get(t, k) {
-                traps.push(String(k))
                 const v = Reflect.get(t, k)
                 return typeof v === 'function' ? v.bind(t) : v
             },
         })
-        await run(s2, 'proxy')
-        log.push(`proxy traps ${traps.length} ${traps.slice(0, 12).join(',')}`)
-        const s3 = a.physics.spring({ duration: 0.5 })
+        await run(wrapped, 'proxy')
+        // a spring the application wrote: each of its methods is called
+        const inner = a.physics.spring({ duration: 0.5 })
         let calls = 0
-        const own = s3.settleTime.bind(s3)
-        s3.settleTime = (...args: unknown[]) => {
-            calls++
-            return own(...args)
+        const own = {
+            ...inner,
+            at: (...args: unknown[]) => inner.at(...args),
+            velocity: (...args: unknown[]) => inner.velocity(...args),
+            settleTime: (...args: unknown[]) => {
+                calls++
+                return inner.settleTime(...args)
+            },
         }
-        await run(s3, 'ownOverride')
-        log.push(`ownOverride calls ${calls}`)
+        await run(own, 'ownSpring')
+        log.push(`ownSpring calls ${calls}`)
     },
 
     async 'bind and unbind inside a style setter'(a, log) {

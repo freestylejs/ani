@@ -587,11 +587,7 @@ function keyframeLimits(
 ): readonly number[] | null {
     if (tolerance === undefined) tolerance = DEFAULT_KEYFRAME_TOLERANCE
     if (tolerance === 0) return null
-    if (
-        typeof tolerance !== 'number' ||
-        !Number.isFinite(tolerance) ||
-        tolerance < 0
-    ) {
+    if (!Number.isFinite(tolerance) || tolerance < 0) {
         throw createAniError(
             TypeError,
             'ANI_INVALID_OPTIONS',

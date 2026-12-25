@@ -1,5 +1,5 @@
 {
-    "engine": "c403e7a",
+    "engine": "1f31d387",
     "scenarios": {
         "physics.spring grid": {
             "lines": 833,
@@ -65,9 +65,9 @@
             "lines": 24,
             "sha256": "874d156745a5eea9e5f64c9c17e1ad30b99f5dec7ad8666735e7152d2d00ff86"
         },
-        "follow: mutated, wrapped and overridden springs": {
-            "lines": 10,
-            "sha256": "326e7f866f5a13dc2aa3c5739a0f9a5dbfe3d7f51ab84dfcc3fb0ec077b59b69"
+        "follow: wrapped springs and an application's own": {
+            "lines": 5,
+            "sha256": "1a4ed421e2c54518960b5f3f8b8f4a42ed6523642e4ec5a391b4fe74d5e2e9a5"
         },
         "bind and unbind inside a style setter": {
             "lines": 711,

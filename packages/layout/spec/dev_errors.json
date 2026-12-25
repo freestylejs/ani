@@ -40,19 +40,7 @@
         "fragment": "take: no layout scope owns the element. Register it with useLayout first."
     },
     {
-        "package": "react",
-        "fragment": "take: there is no DOM to drive."
-    },
-    {
         "package": "vue",
         "fragment": "must be a non-negative integer, received"
-    },
-    {
-        "package": "svelte",
-        "fragment": "must be a function, received"
-    },
-    {
-        "package": "svelte",
-        "fragment": "must return an object with a"
     }
 ]

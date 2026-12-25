@@ -17,7 +17,7 @@ export function badTargetMember(
     target: object
 ): { readonly value: unknown } | null {
     for (const value of Object.values(target)) {
-        if (typeof value !== 'number' || !Number.isFinite(value)) {
+        if (!Number.isFinite(value)) {
             return { value }
         }
     }

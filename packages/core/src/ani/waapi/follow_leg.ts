@@ -525,12 +525,12 @@ export class FollowLeg<S extends Slot = Slot> implements StatefulLeg {
             // the browser had not resolved the start: it starts a pending
             // play at the next frame's time, from the time it held
             (this.#playedAt === null ? null : this.#playedAt - this.#hold)
-        if (start !== null) {
-            clock.startTime = start
-        } else {
+        if (start === null) {
             // the start is still pending: hold at the leg's time and play
             clock.currentTime = (timer && msOf(timer.currentTime)) ?? 0
             clock.play()
+        } else {
+            clock.startTime = start
         }
         return clock
     }

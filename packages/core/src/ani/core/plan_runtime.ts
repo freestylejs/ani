@@ -7,7 +7,6 @@ import {
     type TimingFunctionContext,
 } from '~/timing'
 import { intoStep, STEP_IO, stepInto } from '~/timing/step_into'
-import { defineAt } from '~/utils/array'
 import { END_TOLERANCE, INSTANT_TOLERANCE } from '~/utils/time'
 import type {
     ExecutionPlan,
@@ -113,7 +112,7 @@ const ArrayOf = Array
 /** `length` doubles, each `value`. */
 function doubleTable(length: number, value: number): number[] {
     const table: number[] = new ArrayOf(length)
-    for (let i = 0; i < length; i++) defineAt(table, i, -0)
+    for (let i = 0; i < length; i++) table[i] = -0
     for (let i = 0; i < length; i++) table[i] = value
     return table
 }
@@ -121,7 +120,7 @@ function doubleTable(length: number, value: number): number[] {
 /** `length` small integers, each `value`. */
 function intTable(length: number, value: number): number[] {
     const table: number[] = new ArrayOf(length)
-    for (let i = 0; i < length; i++) defineAt(table, i, value)
+    for (let i = 0; i < length; i++) table[i] = value
     return table
 }
 

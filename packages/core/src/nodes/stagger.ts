@@ -55,7 +55,7 @@ function parseStaggerOptions(options: StaggerOptions): {
         }
     }
     const { offset } = options
-    if (typeof offset !== 'number' || !Number.isFinite(offset) || offset < 0) {
+    if (!Number.isFinite(offset) || offset < 0) {
         throw numericError(
             'ANI_INVALID_NODE',
             __ANI_DEV__
