@@ -71,19 +71,19 @@ export class PlanInput {
         const { list, index } = this.#entry.topology
         const ids = this.#ids
         ids.clear()
-        if (this.#ports.roots.sharedCount === 0) return ids
+        const { roots, history } = this.#ports
+        if (roots.sharedCount === 0) return ids
         for (const p of list) {
             const id = p.options.layoutId
             if (id === undefined || ids.has(id)) continue
-            const previous = this.#ports.history.lead(id)
+            const previous = history.lead(id)
             const lead =
-                previous && !previous.removed ? index.get(previous) : undefined
-            const kept =
-                lead === undefined
-                    ? this.#ports.history.retained(id)
-                    : undefined
+                previous && !previous.removed
+                    ? (index.get(previous) ?? null)
+                    : null
+            const kept = lead === null ? history.retained(id) : undefined
             ids.set(id, {
-                lead: lead ?? null,
+                lead,
                 retained: kept?.box ?? null,
                 retainedVelocity: kept?.velocity ?? null,
             })
@@ -123,8 +123,14 @@ export class PlanInput {
             skipsKeeps,
             anyHold,
         } = this.#view
+        const { config } = this.#ports
+        const { waapi } = config
+        /** The scope has shared ids. */
+        const shared = this.#ports.roots.sharedCount > 0
         return list.map((p, i) => {
             const g = geometry[i]
+            const { options } = p
+            const parent = parents[i]!
             const a = g?.a ?? rects[i]!
             const d = p.drive
             // B is a measurement of what was presented, driven or not
@@ -138,9 +144,9 @@ export class PlanInput {
              * the index-aligned list, so the shape is unchanged.
              */
             if (
-                this.#ports.roots.sharedCount === 0 &&
+                !shared &&
                 d === null &&
-                parents[i]! < 0 &&
+                parent < 0 &&
                 !hasChild[i] &&
                 !subtreeDriven[i] &&
                 !p.keyChanged &&
@@ -148,12 +154,12 @@ export class PlanInput {
                 p.hold === null &&
                 !scrollActive[i] &&
                 unowned[i] === null &&
-                (g === null || g === undefined || g.unsupported === null) &&
+                !g?.unsupported &&
                 before !== null &&
-                Math.abs(before.x - a.x) < this.#ports.config.threshold &&
-                Math.abs(before.y - a.y) < this.#ports.config.threshold &&
-                Math.abs(before.w - a.w) < this.#ports.config.threshold &&
-                Math.abs(before.h - a.h) < this.#ports.config.threshold
+                Math.abs(before.x - a.x) < config.threshold &&
+                Math.abs(before.y - a.y) < config.threshold &&
+                Math.abs(before.w - a.w) < config.threshold &&
+                Math.abs(before.h - a.h) < config.threshold
             ) {
                 why[i] = null
                 return null
@@ -161,11 +167,10 @@ export class PlanInput {
             const moving = runs(d)
             const holding =
                 moving && !d!.timeline && d!.elapsed < d!.track!.delay
-            const options = p.options
             // the node's own classified cause names the failure first
             let unsupported = g?.unsupported ?? unowned[i] ?? null
-            if (this.#ports.config.waapi && !unsupported) {
-                if (parents[i]! >= 0 || hasChild[i])
+            if (waapi && !unsupported) {
+                if (parent >= 0 || hasChild[i])
                     unsupported = DEV
                         ? "a nested participant (the 'waapi' engine)"
                         : 'unsupported'
@@ -190,28 +195,22 @@ export class PlanInput {
                         : 'unsupported'
                 }
             }
-            const hasDependency = 'layoutDependency' in options
-            const presence =
-                this.#ports.roots.sharedCount === 0
-                    ? undefined
-                    : presenceOf(p.element)
             let underHold = p.hold !== null
             if (anyHold && !underHold) {
                 for (let a = p.parent; a && !underHold; a = a.parent) {
-                    const h = a.hold
-                    underHold = h !== null && isLiveHold(h)
+                    underHold = isLiveHold(a.hold)
                 }
             }
             why[i] = unsupported
             const node = (p.planNode ??= {} as PlanNode) as Mutable<PlanNode>
-            node.parent = parents[i]!
+            node.parent = parent
             node.order = p.order
             node.a = a
             node.fx = g?.fx ?? 0.5
             node.fy = g?.fy ?? 0.5
             node.before = before
             node.velocity = carriesDrawnVelocity({
-                waapi: this.#ports.config.waapi,
+                waapi: waapi,
                 ownTrack: moving,
                 delayed: holding,
                 underHold,
@@ -222,32 +221,29 @@ export class PlanInput {
             node.moving = moving
             node.track = moving ? d!.track : null
             node.trackTarget = moving ? d!.target : null
-            node.planned = moving ? (planned[i]?.own ?? null) : null
-            node.parentPlanned = moving ? (planned[i]?.parent ?? null) : null
-            node.presented = moving ? (planned[i]?.presented ?? null) : null
-            node.parentPresented = moving
-                ? (planned[i]?.parentPresented ?? null)
-                : null
+            const boxes = moving ? planned[i] : null
+            node.planned = boxes?.own ?? null
+            node.parentPlanned = boxes?.parent ?? null
+            node.presented = boxes?.presented ?? null
+            node.parentPresented = boxes?.parentPresented ?? null
             node.path = moving
-                ? skipsKeeps
-                    ? 'retarget'
-                    : (reexpress[i]?.path ?? 'retarget')
+                ? ((skipsKeeps ? null : reexpress[i]?.path) ?? 'retarget')
                 : null
             node.mode = options.layout ?? true
             node.anchor = options.layoutAnchor ?? null
-            node.motion = this.#ports.config.motionOf(p, reduced)
+            node.motion = config.motionOf(p, reduced)
             node.layoutId = p.keyChanged ? null : (options.layoutId ?? null)
             node.crossfade = options.layoutCrossfade ?? true
-            node.exiting =
-                this.#ports.roots.sharedCount === 0 ? false : this.exiting(p)
-            node.presenceOpacity = presence?.opacity ?? false
+            node.exiting = shared && this.exiting(p)
+            node.presenceOpacity =
+                (shared && presenceOf(p.element)?.opacity) ?? false
             node.focusInside = focusChain?.has(p.element) ?? false
             node.unsupported = unsupported !== null
             node.skip =
                 p.keyChanged ||
                 p.hold !== null ||
                 underHold ||
-                (hasDependency &&
+                ('layoutDependency' in options &&
                     p.dependency !== null &&
                     Object.is(p.dependency.value, options.layoutDependency))
             // a changed reduced-motion mode re-plans a running track

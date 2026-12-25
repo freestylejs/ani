@@ -106,6 +106,7 @@ export function recoverPresented(
     velocity: Map<Participant, BoxVelocity>
 ): FlushEntry['scratch']['presented'] {
     const { list, parents } = entry.topology
+    const { fresh } = entry
     const { geometry } = entry.scratch
     /**
      * `L_k` per node with a fresh B (§4.2): the capture's rect with the
@@ -117,76 +118,73 @@ export function recoverPresented(
      * about its own origin (§5.7), not about A's.
      */
     const presented = resetNulls(entry.scratch.presented, list.length)
-    if (entry.fresh && frame.nodes.length > 0 && !skipsKeeps) {
-        const nodes: PresentedNode[] = []
-        const of: number[] = []
-        const slot = new Map<number, number>()
-        /** Each node's total scale at capture, top-down (origin-free). */
-        const scales: { x: number; y: number }[] = []
-        list.forEach((p, i) => {
-            const g = geometry[i]
-            const rect = entry.fresh!.rects.get(p)
-            const parent = parents[i]!
-            if (!g || !rect || (parent >= 0 && !slot.has(parent))) return
-            const css = mapBox(invert(g.inner), g.box)
-            const pose = engine.poses.get(p) ?? IDENTITY_POSE
-            const inner = innerPose(g.authored, g.matrix)
-            const above = parent >= 0 ? scales[slot.get(parent)!]! : null
-            const kx = (above ? above.x : 1) * pose.sx * inner.sx
-            const ky = (above ? above.y : 1) * pose.sy * inner.sy
-            // the pose last written was applied about the origin of the
-            // box presented at capture (§4.2): its fractions (a driven
-            // node's as its pose was planned) of that box, not A's offset
-            const f = frozen.get(p)?.geometry ?? g
-            const w = rect.w / kx
-            const h = rect.h / ky
-            const origin: readonly [number, number] = [
-                Number.isFinite(w) ? f.fx * w : g.ox - css.x,
-                Number.isFinite(h) ? f.fy * h : g.oy - css.y,
-            ]
-            slot.set(i, nodes.length)
-            of.push(i)
-            scales.push({ x: kx, y: ky })
-            nodes.push({
-                parent: parent >= 0 ? slot.get(parent)! : -1,
-                rect,
-                pose,
-                inner,
-                origin,
-            })
+    if (!fresh || frame.nodes.length === 0 || skipsKeeps) return presented
+    const nodes: PresentedNode[] = []
+    const of: number[] = []
+    /** Each listed node's position in `nodes`. */
+    const slot: (number | undefined)[] = []
+    /** Each node's total scale at capture, top-down (origin-free). */
+    const scales: { x: number; y: number }[] = []
+    list.forEach((p, i) => {
+        const g = geometry[i]
+        const rect = fresh.rects.get(p)
+        const parent = parents[i]! >= 0 ? slot[parents[i]!] : -1
+        if (!g || !rect || parent === undefined) return
+        const css = mapBox(invert(g.inner), g.box)
+        const pose = engine.poses.get(p) ?? IDENTITY_POSE
+        const inner = innerPose(g.authored, g.matrix)
+        const above = parent >= 0 ? scales[parent]! : null
+        const kx = (above ? above.x : 1) * pose.sx * inner.sx
+        const ky = (above ? above.y : 1) * pose.sy * inner.sy
+        // the pose last written was applied about the origin of the
+        // box presented at capture (§4.2): its fractions (a driven
+        // node's as its pose was planned) of that box, not A's offset
+        const f = frozen.get(p)?.geometry ?? g
+        const w = rect.w / kx
+        const h = rect.h / ky
+        const origin = [
+            Number.isFinite(w) ? f.fx * w : g.ox - css.x,
+            Number.isFinite(h) ? f.fy * h : g.oy - css.y,
+        ] as const
+        slot[i] = nodes.length
+        of.push(i)
+        scales.push({ x: kx, y: ky })
+        nodes.push({
+            parent,
+            rect,
+            pose,
+            inner,
+            origin,
         })
-        // L_k = R_parent ∘ Q about L_k's origin: divide the inner maps
-        // back out top-down to recover each L_k's CSS box
-        const rests: Map2[] = []
-        presentedLayoutBoxes(nodes).forEach((box, k) => {
-            const node = nodes[k]!
-            const parentRest =
-                node.parent >= 0 ? rests[node.parent]! : IDENTITY_MAP
-            const [ox, oy] = node.origin
-            const q = node.inner
-            const css = unmapOwn(mapBox(invert(parentRest), box), {
-                kx: q.sx,
-                ky: q.sy,
-                tx: q.tx,
-                ty: q.ty,
-                ox,
-                oy,
-            })
-            rests.push(
-                compose(parentRest, aboutOrigin(q, css.x + ox, css.y + oy))
-            )
-            presented[of[k]!] = { css, origin: node.origin }
+    })
+    // L_k = R_parent ∘ Q about L_k's origin: divide the inner maps
+    // back out top-down to recover each L_k's CSS box
+    const rests: Map2[] = []
+    presentedLayoutBoxes(nodes).forEach((box, k) => {
+        const node = nodes[k]!
+        const parentRest = node.parent >= 0 ? rests[node.parent]! : IDENTITY_MAP
+        const [ox, oy] = node.origin
+        const q = node.inner
+        const css = unmapOwn(mapBox(invert(parentRest), box), {
+            kx: q.sx,
+            ky: q.sy,
+            tx: q.tx,
+            ty: q.ty,
+            ox,
+            oy,
         })
-        // v is the presented box's true velocity: the product rule
-        // through every presented parent map, applied to the presented
-        // CSS box (§4.2 Velocity), not the track's own box alone; each
-        // map about the origin applied at capture, as for L_k
-        presentedVelocities(
-            nodes,
-            of.map((i) => engine.poseRates.get(list[i]!) ?? null)
-        ).forEach((v, k) => {
-            velocity.set(list[of[k]!]!, v)
-        })
-    }
+        rests.push(compose(parentRest, aboutOrigin(q, css.x + ox, css.y + oy)))
+        presented[of[k]!] = { css, origin: node.origin }
+    })
+    // v is the presented box's true velocity: the product rule
+    // through every presented parent map, applied to the presented
+    // CSS box (§4.2 Velocity), not the track's own box alone; each
+    // map about the origin applied at capture, as for L_k
+    presentedVelocities(
+        nodes,
+        of.map((i) => engine.poseRates.get(list[i]!) ?? null)
+    ).forEach((v, k) => {
+        velocity.set(list[of[k]!]!, v)
+    })
     return presented
 }

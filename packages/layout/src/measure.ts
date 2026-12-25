@@ -342,42 +342,42 @@ export interface PresentedNode {
     readonly origin: readonly [number, number]
 }
 
+/** A presented node's CSS box in its parent's frame, and its full map there. */
+function presentedCss(
+    { rect, pose, inner, origin }: PresentedNode,
+    parentFull: Map2
+): { css: Box; map: Map2 } {
+    const own: OwnTransform = {
+        kx: pose.sx * inner.sx,
+        ky: pose.sy * inner.sy,
+        tx: pose.tx + pose.sx * inner.tx,
+        ty: pose.ty + pose.sy * inner.ty,
+        ox: origin[0],
+        oy: origin[1],
+    }
+    const css = unmapOwn(mapBox(invert(parentFull), rect), own)
+    return { css, map: ownMap(css, own) }
+}
+
 /**
  * §3.2, §4.2: L_k per node — the rest visual box in view space with every
  * engine pose divided out top-down while keeping inner maps Q.
  */
 export function presentedLayoutBoxes(nodes: readonly PresentedNode[]): Box[] {
-    const fullMaps: Map2[] = []
-    const restMaps: Map2[] = []
-    const boxes: Box[] = []
-
-    for (const node of nodes) {
-        const parentFull =
-            node.parent >= 0 ? fullMaps[node.parent]! : IDENTITY_MAP
-        const parentRest =
-            node.parent >= 0 ? restMaps[node.parent]! : IDENTITY_MAP
-
-        const local = mapBox(invert(parentFull), node.rect)
-        const [ox, oy] = node.origin
-        const own: OwnTransform = {
-            kx: node.pose.sx * node.inner.sx,
-            ky: node.pose.sy * node.inner.sy,
-            tx: node.pose.tx + node.pose.sx * node.inner.tx,
-            ty: node.pose.ty + node.pose.sy * node.inner.ty,
-            ox,
-            oy,
-        }
-        const css = unmapOwn(local, own)
-        const full = compose(parentFull, ownMap(css, own))
-        const innerMap = aboutOrigin(node.inner, css.x + ox, css.y + oy)
-        const rest = compose(parentRest, innerMap)
-
-        fullMaps.push(full)
-        restMaps.push(rest)
-        boxes.push(mapBox(rest, css))
-    }
-
-    return boxes
+    const fulls: Map2[] = []
+    const rests: Map2[] = []
+    return nodes.map((node) => {
+        const { parent, inner, origin } = node
+        const parentFull = parent >= 0 ? fulls[parent]! : IDENTITY_MAP
+        const { css, map } = presentedCss(node, parentFull)
+        const rest = compose(
+            parent >= 0 ? rests[parent]! : IDENTITY_MAP,
+            aboutOrigin(inner, css.x + origin[0], css.y + origin[1])
+        )
+        fulls.push(compose(parentFull, map))
+        rests.push(rest)
+        return mapBox(rest, css)
+    })
 }
 
 const ZERO_BOX: Box = { x: 0, y: 0, w: 0, h: 0 }
@@ -397,42 +397,26 @@ export function presentedVelocities(
     rates: readonly (Pose | null)[]
 ): Box[] {
     const fulls: MovingMap[] = []
-    const velocities: Box[] = []
-    nodes.forEach((node, k) => {
+    return nodes.map((node, k) => {
         const parent = node.parent >= 0 ? fulls[node.parent]! : STILL_IDENTITY
-        const local = mapBox(invert(parent.map), node.rect)
-        const p = node.pose
-        const q = node.inner
-        const [ox, oy] = node.origin
-        const own: OwnTransform = {
-            kx: p.sx * q.sx,
-            ky: p.sy * q.sy,
-            tx: p.tx + p.sx * q.tx,
-            ty: p.ty + p.sy * q.ty,
-            ox,
-            oy,
-        }
-        const css = unmapOwn(local, own)
-        const r = rates[k] ?? null
+        const { css, map } = presentedCss(node, parent.map)
+        const { inner: q, origin } = node
         // x ↦ k·(x − O) + O + t about the origin O, and its derivative
+        const r = rates[k]
         const kx = r ? r.sx * q.sx : 0
         const ky = r ? r.sy * q.sy : 0
         const tx = r ? r.tx + r.sx * q.tx : 0
         const ty = r ? r.ty + r.sy * q.ty : 0
-        const Ox = css.x + ox
-        const Oy = css.y + oy
-        const moving: MovingMap = {
-            map: ownMap(css, own),
+        const full = composeMoving(parent, {
+            map,
             rate: {
-                x: { k: kx, b: tx - kx * Ox },
-                y: { k: ky, b: ty - ky * Oy },
+                x: { k: kx, b: tx - kx * (css.x + origin[0]) },
+                y: { k: ky, b: ty - ky * (css.y + origin[1]) },
             },
-        }
-        const full = composeMoving(parent, moving)
+        })
         fulls.push(full)
-        velocities.push(carry(full, css, ZERO_BOX).velocity)
+        return carry(full, css, ZERO_BOX).velocity
     })
-    return velocities
 }
 
 export type KeepPath = 'unchanged' | 'translate' | 'retarget'
