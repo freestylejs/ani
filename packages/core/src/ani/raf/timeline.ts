@@ -477,17 +477,10 @@ export class RafAniTimeline<G extends Groupable>
 
     /** Writes the bound targets, then calls the listeners. */
     private _notify(): void {
-        // `#notifier` first, as base read it: a foreign receiver (a Proxy,
-        // `{}`) fails naming it
-        let notifier = this.#notifier
         const bindings = this.#bindings
-        if (bindings !== null && bindings.size > 0) {
-            this._writeBindings()
-            // read again after the writes: a style setter may have made it
-            // (the one notifier, created once, is the one base held from
-            // the start)
-            notifier = this.#notifier
-        }
+        if (bindings !== null && bindings.size > 0) this._writeBindings()
+        // read after the writes: a style setter may have made it
+        const notifier = this.#notifier
         if (notifier === null || notifierSize(notifier) === 0) return
         const payload = { state: this._group(), status: this.#status }
         emitNotifier(notifier, payload)
