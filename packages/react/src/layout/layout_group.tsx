@@ -1,5 +1,5 @@
 import { devKey, devWarn } from '@freestylejs/ani-core/adapter'
-import type { LayoutGroupOptions } from '@freestylejs/ani-layout'
+import type { LayoutGroupOptions, SnapReason } from '@freestylejs/ani-layout'
 import {
     createElement,
     type ReactNode,
@@ -15,9 +15,6 @@ import {
     type LayoutContextValue,
     type LayoutScope,
     mergeMotion,
-    sameValue,
-    validateMotion,
-    validateMotionLayers,
 } from './context'
 import { DEV } from './env'
 
@@ -64,9 +61,21 @@ const SCOPE_OPTIONS = [
 
 interface Owned {
     readonly scope: LayoutScope
-    /** The scope options it was created with (`onSnap` excluded). */
+    /** What it was created with, by {@link keyOf}. */
     key: readonly unknown[]
     disposing: boolean
+}
+
+/** The values that re-create the scope when one changes: `onSnap` is read when it is called. */
+function keyOf(props: LayoutGroupProps): readonly unknown[] {
+    return SCOPE_OPTIONS.map((name) => {
+        if (name === 'onSnap') return null
+        const value = props[name]
+        // by value: an inline `{ maxDuration }` is a new object every render
+        return name === 'reducedMotion' && typeof value === 'object'
+            ? (value as { maxDuration: number }).maxDuration
+            : value
+    })
 }
 
 /**
@@ -77,40 +86,24 @@ interface Owned {
 export function LayoutGroup(props: LayoutGroupProps): ReactNode {
     const parent = useContext(LayoutContext)
     const presenceClock = parent ? parent.presenceClock : props.clock
-    validateMotion(props.motion)
-    validateMotionLayers([parent?.motion, props.motion])
+    const motion = mergeMotion(parent?.motion, props.motion)
     const onSnap = useRef(props.onSnap)
     onSnap.current = props.onSnap
     const owned = useRef<Owned | null>(null)
-    const key = [
-        props.clock,
-        props.reducedMotion,
-        props.threshold,
-        props.maxNodes,
-        props.maxParticipants,
-        props.retain,
-        props.engine,
-    ]
 
-    const options = (): LayoutGroupOptions => ({
-        ...(props.clock !== undefined && { clock: props.clock }),
-        ...(props.reducedMotion !== undefined && {
-            reducedMotion: props.reducedMotion,
-        }),
-        ...(props.threshold !== undefined && { threshold: props.threshold }),
-        ...(props.maxNodes !== undefined && { maxNodes: props.maxNodes }),
-        ...(props.maxParticipants !== undefined && {
-            maxParticipants: props.maxParticipants,
-        }),
-        ...(props.retain !== undefined && { retain: props.retain }),
-        ...(props.engine !== undefined && { engine: props.engine }),
-        onSnap: (element, reason) => onSnap.current?.(element, reason),
-    })
+    const options = (): LayoutGroupOptions => {
+        const given: Record<string, unknown> = {}
+        for (const name of SCOPE_OPTIONS)
+            if (props[name] !== undefined) given[name] = props[name]
+        given.onSnap = (element: HTMLElement, reason: SnapReason) =>
+            onSnap.current?.(element, reason)
+        return given
+    }
 
     if (!parent && !owned.current) {
         owned.current = {
             scope: createLayoutScope(options()),
-            key,
+            key: keyOf(props),
             disposing: false,
         }
     }
@@ -130,16 +123,13 @@ export function LayoutGroup(props: LayoutGroupProps): ReactNode {
 
     useIsoLayoutEffect(() => {
         const current = owned.current
-        if (parent || !current) return
-        // by value: an inline `reducedMotion={{ maxDuration }}` is a new
-        // object every render and must not dispose a running scope
-        if (!key.every((value, i) => sameValue(value, current.key[i]))) {
-            current.key = key
-            current.scope.recreate(options())
+        if (!parent && current) {
+            const key = keyOf(props)
+            if (!key.every((value, i) => Object.is(value, current.key[i]))) {
+                current.key = key
+                scope.recreate(options())
+            }
         }
-    })
-
-    useIsoLayoutEffect(() => {
         scope.commit()
     })
 
@@ -162,7 +152,6 @@ export function LayoutGroup(props: LayoutGroupProps): ReactNode {
             : parent?.namespace === undefined
               ? props.id
               : `${parent.namespace}/${props.id}`
-    const motion = mergeMotion(parent?.motion, props.motion)
     const value = useMemo<LayoutContextValue>(
         () => ({ scope, namespace, motion, presenceClock }),
         // `motion` by value: an inline object is new every render

@@ -42,6 +42,12 @@ export class FlushSchedule {
     #recapture = false
     /** Bumped when the scope's group is replaced or gone: a queued run is void. */
     #generation = 0
+    /**
+     * A render of this task captured, and nothing has flushed since: the
+     * capture is live until the end of the task, so the other participants'
+     * renders share it without asking the group again.
+     */
+    #captured = false
 
     constructor(private readonly scope: ScheduledScope) {}
 
@@ -66,8 +72,12 @@ export class FlushSchedule {
         // open capture holds that commit's before-boxes. Capturing now would
         // refresh it (a time-sliced render took it in an earlier task) with
         // the after-boxes; the flush captures for this render instead (K14)
-        if (queued) return
+        if (queued || this.#captured) return
         this.scope.live().capture()
+        this.#captured = true
+        queueMicrotask(() => {
+            this.#captured = false
+        })
     }
 
     /** A commit's layout effect: queues the scope's one flush. */
@@ -86,9 +96,14 @@ export class FlushSchedule {
      */
     update(fn: () => void): Promise<LayoutReport> {
         this.#run(this.#generation)
-        const report = this.scope.live().update(fn)
-        this.#settle(false)
-        return report
+        try {
+            const report = this.scope.live().update(fn)
+            this.#settle(false)
+            return report
+        } finally {
+            // a throwing update dropped its capture
+            this.#captured = false
+        }
     }
 
     /**
@@ -102,6 +117,7 @@ export class FlushSchedule {
 
     #settle(owesCapture: boolean): void {
         this.#recapture = false
+        this.#captured = false
         this.#owesCapture = owesCapture
         this.#phase = owesCapture ? 'mount-pending' : 'idle'
     }
@@ -114,6 +130,7 @@ export class FlushSchedule {
             return
         }
         this.#phase = 'flushing'
+        this.#captured = false
         try {
             if (this.#owesCapture) {
                 this.#owesCapture = false
