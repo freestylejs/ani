@@ -156,9 +156,10 @@ underdamped phase by a sizeable angle (`β·t` beyond about 10¹³: picosecond d
 readings are noise: the result is then a one-ulp bracket of an exit on them, and they may be outside again after it for
 as long as their envelope is above the tolerance. The later exit is checked on both tolerances there, and where the
 earlier quantity is outside again, the search strides on from it to a time inside both (the cap the last it tries) and
-bisects that bracket to one ulp. Every loop is bounded: at most about 1,550 evaluations in all, typically 10 to 40 for
-an interface's springs and tolerances, up to about 50 where an exit grazes its tolerance, and some hundreds where the
-readings are noise. `Infinity` is returned when the exit is beyond 10⁴ s (a peak or a piece already there needs no
+bisects that bracket to one ulp. Where the first exit found leaves the other quantity under a falling envelope inside
+its tolerance, that quantity's own exit is earlier and is not searched. Every loop is bounded: at most about 1,550
+evaluations in all, typically 10 to 25 for an interface's springs and tolerances, up to about 50 where an exit grazes
+its tolerance, and some hundreds where the readings are noise. `Infinity` is returned when the exit is beyond 10⁴ s (a peak or a piece already there needs no
 search), or when a scaled exit's tolerance underflows to 0. A query allocates no object (C-4.5): it reads its inputs
 from a module-wide `Float64Array` written by `Spring.settleTime`, its intermediate numbers live in one module-wide
 typed scratch used by one query at a time, and no internal call takes or returns a computed number, so the engine
@@ -168,13 +169,12 @@ boxes at most the one result.
 Core has no release projection. The one formula is `@freestylejs/ani-gesture`'s `project(velocity, rate)`.
 
 ### 3.4 Shared springs (C-3.4)
-`springOf(source, owner)` (`physics/registry.ts`) is the one authority that turns a public `spring` option into a
-`Spring`, for timelines, followers, channels and timing alike: a `Spring` passes as given (validated as one), the
-removed `{ m, k, c }` form and half a `Spring` throw, and `{ duration, bounce }` is the shared spring of its numeric
-pair. `sharedSpring(duration, bounce)` (adapter entry) reaches the same store for the sibling packages (layout), so one
+`springOf(source)` (`physics/registry.ts`) is the one authority that turns a public `spring` option into a `Spring`,
+for timelines, followers, channels and timing alike: a `Spring` passes as given, and `{ duration, bounce }` is the
+shared spring of its numeric pair. `sharedSpring(duration, bounce)` (adapter entry) reaches the same store for the sibling packages (layout), so one
 pair is one `Spring` across the process. The store keeps two generations of 256 springs: a spring used again before a
 full generation of others has passed through is never rebuilt, and at most 512 are held whatever streams through. An
-omitted, `null` or −0 bounce is the pair of 0. Only a pair `spring()` accepts is stored, so a pair is accepted or
+omitted or −0 bounce is the pair of 0. Only a pair `spring()` accepts is stored, so a pair is accepted or
 rejected the same way whatever ran before (C-4.6). No package keeps a spring cache of its own.
 
 ## 4. Channel
@@ -245,11 +245,10 @@ garbage-free apart from the one result number the compiler may box. `target` is 
 `settledAt(t)` is `t ≥ settlesAt`.
 
 ### 4.6 Validation (C-4.6)
-A command is validated whole before the plan changes: target, time, motion kind, delay, tween duration, `from`, and
-the spring through `springOf` (C-3.1). A non-finite value, target, time, delay or duration throws a `RangeError`
-(`ANI_INVALID_CONFIG`); a motion of an unknown kind throws a `TypeError`; an invalid spring throws as `springOf` does
-(the removed `{ m, k, c }` form a `TypeError` `ANI_REMOVED_API`). A rejected command changes nothing: every leg,
-queued ones included, stays as it was. Springs are shared per numeric `{ duration, bounce }` pair through the one bounded
+A command is validated whole before the plan changes: target, time, delay, tween duration, `from`, and the spring
+through `springOf` (C-3.1). A non-finite value, target, time, delay or duration throws a `RangeError`
+(`ANI_INVALID_CONFIG`), and so does a spring out of range. A rejected command changes nothing: every leg, queued ones
+included, stays as it was. Springs are shared per numeric `{ duration, bounce }` pair through the one bounded
 cache (C-3.4), and a call is accepted or rejected the same way whatever ran before it.
 
 ## 5. FrameEngine
@@ -413,7 +412,7 @@ spring ends there, its evaluation at the cap with the duration clamp disabled de
 If that value differs from the target, the compiler writes the lane's value `2 × END_TOLERANCE` before the cap
 as the left keyframe, regardless of the lane's magnitude. A spring that settled before the cap reads its target
 at the cap even with the clamp disabled. There is no second spring timing (`timing.dynamicSpring` is removed) and no
-`{ m, k, c }` input (`ANI_REMOVED_API`). Layout's `type: 'timing'` takes stateless curves only; its physical spring is
+`{ m, k, c }` input. Layout's `type: 'timing'` takes stateless curves only; its physical spring is
 `type: 'spring'` with the same `{ duration, bounce }`.
 
 ## 8. Reduced motion (C-8.1)

@@ -45,13 +45,13 @@
             "lines": 4,
             "sha256": "49a216529208165addbe9190a2518cf97d1db32bffdcabdbb79160adb62a1688"
         },
-        "channel: mutated tolerance, spring fields and wrappers (T1-T3)": {
-            "lines": 14,
-            "sha256": "cdde65a4ed903fe30d3ea960666dac54a427b593cb31640b8fe75e08e2d47bb5"
+        "channel: tolerances and subnormal states": {
+            "lines": 4,
+            "sha256": "e1f336dec3a1f3101b67f865a4159ea8325c82f0a620428aa5cf82102414abfe"
         },
-        "channel: getters, re-entrant and odd user springs": {
-            "lines": 45,
-            "sha256": "d69dec612cd7172eef5fef55a5dd931764aed1c915c12a8437679f8d9efb99fa"
+        "channel: every motion, re-entrant and odd user springs": {
+            "lines": 42,
+            "sha256": "1449b42360fa56d565b01b9eba08a33f19d6e0c49168634a5b630b0380828792"
         },
         "follow: spring at() throws once mid-update (T4)": {
             "lines": 142,
@@ -61,9 +61,9 @@
             "lines": 22,
             "sha256": "4257ca98e05a3c232dfa70063f132fe6ba459aed167b36d4caf2659b941a75e6"
         },
-        "follow: resolver under a polluted Object.prototype (S1, S2)": {
-            "lines": 24,
-            "sha256": "874d156745a5eea9e5f64c9c17e1ad30b99f5dec7ad8666735e7152d2d00ff86"
+        "follow: one key with a resolver, beside a timeline": {
+            "lines": 21,
+            "sha256": "67068f63d0e4a849727b7ef60b0d18597ba873cecb9b4f049d3dd2adfbe1a889"
         },
         "follow: wrapped springs and an application's own": {
             "lines": 5,

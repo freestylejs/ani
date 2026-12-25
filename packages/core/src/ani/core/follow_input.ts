@@ -100,13 +100,9 @@ export function resolveFollowReducedMotion(
 }
 
 export function resolveFollowSpring(
-    source: unknown,
-    owner: FollowOwner
+    source: SpringOptions | Spring | undefined
 ): Spring {
-    return springOf(
-        (source ?? DEFAULT_FOLLOW_SPRING) as SpringOptions | Spring,
-        owner
-    )
+    return springOf(source ?? DEFAULT_FOLLOW_SPRING)
 }
 
 export function resolveFollowTolerance(

@@ -69,7 +69,7 @@ export class SpringTimingFunction extends TimingFunction {
     ) {
         super()
         noteStepInto(ORIGINAL_STEP, stepFromIO)
-        this.spring = springOf(spring, 'timing.spring')
+        this.spring = springOf(spring)
         if (typeof options !== 'object' || options === null) {
             throw createAniError(
                 TypeError,

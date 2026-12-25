@@ -2,7 +2,6 @@
  * The physical spring of perceptual duration and bounce (Apple's model: mass
  * 1, stiffness `(2π/D)²`). Pure closed forms: stateless, no clock, no DOM.
  */
-import { createAniError } from '../error'
 import { numericError } from '../error/numeric'
 import {
     type DampingRegime,
@@ -14,7 +13,6 @@ import {
     regimeOf,
     SETTLE_POSITION,
     SETTLE_SPEED,
-    wordsOf,
 } from './regime'
 
 declare const __ANI_DEV__: boolean
@@ -62,11 +60,7 @@ export interface Spring {
     settleTime(x0: number, v0: number, tolerance?: SettleTolerance): number
 }
 
-/** A rejected input: `TypeError` for a wrong type, `RangeError` for a bad number (`numericError`). */
-export function invalid(
-    message: string,
-    ...subjects: readonly unknown[]
-): Error {
+function invalid(message: string, ...subjects: readonly unknown[]): Error {
     return numericError(
         'ANI_INVALID_CONFIG',
         __ANI_DEV__ ? `[ani] ${message}` : '',
@@ -74,35 +68,33 @@ export function invalid(
     )
 }
 
-function assertInitialState(x0: number, v0: number): void {
-    if (!Number.isFinite(x0)) {
-        throw invalid(
-            __ANI_DEV__
-                ? `spring initial displacement x0 must be finite, received ${String(x0)}.`
-                : '',
-            x0
-        )
-    }
-    if (!Number.isFinite(v0)) {
-        throw invalid(
-            __ANI_DEV__
-                ? `spring initial velocity v0 must be finite, received ${String(v0)}.`
-                : '',
-            v0
-        )
-    }
-}
-
-function assertEvalArgs(t: number, x0: number, v0: number): void {
-    if (!Number.isFinite(t)) {
-        throw invalid(
+/** The error of a reading or a query given a number that is not finite. */
+function notFinite(t: number, x0: number, v0: number): Error {
+    if (!Number.isFinite(t))
+        return invalid(
             __ANI_DEV__
                 ? `spring time must be a finite number of seconds, received ${String(t)}.`
                 : '',
             t
         )
-    }
-    assertInitialState(x0, v0)
+    if (!Number.isFinite(x0))
+        return invalid(
+            __ANI_DEV__
+                ? `spring initial displacement x0 must be finite, received ${String(x0)}.`
+                : '',
+            x0
+        )
+    return invalid(
+        __ANI_DEV__
+            ? `spring initial velocity v0 must be finite, received ${String(v0)}.`
+            : '',
+        v0
+    )
+}
+
+/** Whether all three are finite. */
+function finite(t: number, x0: number, v0: number): boolean {
+    return Number.isFinite(t) && Number.isFinite(x0) && Number.isFinite(v0)
 }
 
 /**
@@ -115,25 +107,20 @@ function assertEvalArgs(t: number, x0: number, v0: number): void {
 export const MIN_DURATION = 5.421010862427522e-20
 export const MAX_DURATION = 1.8446744073709552e19
 
-/** A settle tolerance: a finite number > 0. */
-function isTolerance(value: unknown): boolean {
-    return typeof value === 'number' && Number.isFinite(value) && value > 0
+function assertTolerance(value: number): void {
+    if (!(value > 0 && value < Infinity))
+        throw invalid(
+            __ANI_DEV__ ? 'settle tolerances must be finite numbers > 0.' : '',
+            value
+        )
 }
 
-function invalidTolerance(tolerance: SettleTolerance): Error {
-    return invalid(
-        __ANI_DEV__ ? 'settle tolerances must be finite numbers > 0.' : '',
-        tolerance.position ?? SETTLE_POSITION,
-        tolerance.speed ?? SETTLE_SPEED
-    )
-}
-
-class PhysicalSpring implements Spring {
+export class PhysicalSpring implements Spring {
     public readonly duration: number
     public readonly bounce: number
     public readonly omega: number
     public readonly zeta: number
-    /** @internal Its solver, asked directly by the legs that defer their settle time. */
+    /** @internal */
     readonly regime: DampingRegime
 
     public constructor(duration: number, bounce: number) {
@@ -145,12 +132,12 @@ class PhysicalSpring implements Spring {
     }
 
     public at(t: number, x0: number, v0: number): number {
-        assertEvalArgs(t, x0, v0)
+        if (!finite(t, x0, v0)) throw notFinite(t, x0, v0)
         return t <= 0 ? x0 : this.regime.position(t, x0, v0)
     }
 
     public velocity(t: number, x0: number, v0: number): number {
-        assertEvalArgs(t, x0, v0)
+        if (!finite(t, x0, v0)) throw notFinite(t, x0, v0)
         return t <= 0 ? v0 : this.regime.velocity(t, x0, v0)
     }
 
@@ -159,20 +146,7 @@ class PhysicalSpring implements Spring {
         v0: number,
         tolerance?: SettleTolerance
     ): number {
-        assertInitialState(x0, v0)
-        if (
-            tolerance !== undefined &&
-            (typeof tolerance !== 'object' || tolerance === null)
-        ) {
-            // a container that is not an object is a wrong type, whatever it is
-            throw createAniError(
-                TypeError,
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? `[ani] settle tolerance must be an object, received ${String(tolerance)}.`
-                    : ''
-            )
-        }
+        if (!finite(0, x0, v0)) throw notFinite(0, x0, v0)
         // the tolerances go straight from their fields to the query: a
         // default merged into a read would make the compiler box both
         QUERY[QUERY_X0] = x0
@@ -181,13 +155,13 @@ class PhysicalSpring implements Spring {
         QUERY[QUERY_SPEED] = SETTLE_SPEED
         if (tolerance !== undefined) {
             const position = tolerance.position
-            if (position !== undefined && position !== null) {
-                if (!isTolerance(position)) throw invalidTolerance(tolerance)
+            if (position !== undefined) {
+                assertTolerance(position)
                 QUERY[QUERY_POSITION] = position
             }
             const speed = tolerance.speed
-            if (speed !== undefined && speed !== null) {
-                if (!isTolerance(speed)) throw invalidTolerance(tolerance)
+            if (speed !== undefined) {
+                assertTolerance(speed)
                 QUERY[QUERY_SPEED] = speed
             }
         }
@@ -195,193 +169,84 @@ class PhysicalSpring implements Spring {
     }
 }
 
-// 2^20: the largest term magnitude per tolerance a certificate accepts
-const CERT_TERMS = 1048576
-// 1 - 1e-6: absorbs the bound's own rounding
-const CERT_SHRINK = 0.999999
-// 2^-960: below it an absolute ulp (2^-1074) is no longer far below the
-// margin, and the energy bound may underflow to 0 (L = Infinity)
-const CERT_FLOOR = 1.0261342003245941e-289
-
-/**
- * The query of a certificate, `[x0, v0, P, V]`, and the bound `L` the last
- * `certify` that returned `true` found, at `CERT_L` (read before any other
- * certify runs): a scratch, so no double is boxed on the way into or out of
- * a call.
- */
-export const CERT = /*@__PURE__*/ new Float64Array(5)
-export const CERT_L = 4
-
-/**
- * Finds a time `L > 0` such that `settleTime(x0, v0, { position: P, speed:
- * V })` of a spring of private `omega`/`zeta` is certainly `> L`, into
- * `CERT[CERT_L]`; `false` is no certificate. With the energy `E = v0² + ω²x0²` non-increasing,
- * `|x'| <= M` and `|x''| <= (2ζ+1)ωM` for `M = |v0| + ω|x0| >= √E`: on
- * `[0, L]` the true `|x|` stays `>= 2P` (or `|x'| >= 2V`) while the evaluated
- * reading's error is far below `P` (`V`), so the solver, whose every finite
- * exit is a time it evaluated as inside, cannot return a time in `[0, L]`.
- */
-function certify(w: number, z: number): boolean {
-    const x0 = CERT[0]!
-    const v0 = CERT[1]!
-    const P = CERT[2]!
-    const V = CERT[3]!
-    if (!(w >= 9.5367431640625e-7 && w <= 1048576 && z <= 1048576)) return false
-    if (z > 1 && z < 1.0000000001) return false
-    const ax = Math.abs(x0)
-    const av = Math.abs(v0)
-    if (!(ax <= 1.2676506002282294e30 && av <= 1.2676506002282294e30))
-        return false
-    const M = av + w * ax
-    // subnormal state: the bound's own arithmetic may underflow
-    if (!(M >= CERT_FLOOR)) return false
-    const terms = (ax + av / w) * (2 + z)
-    let L = 0
-    if (ax > 2 * P && P >= CERT_FLOOR && terms <= CERT_TERMS * P)
-        L = ((ax - 2 * P) / M) * CERT_SHRINK
-    if (av > 2 * V && V >= CERT_FLOOR && terms * w <= CERT_TERMS * V) {
-        const Lv = ((av - 2 * V) / ((2 * z + 1) * w * M)) * CERT_SHRINK
-        if (Lv > L) L = Lv
-    }
-    if (!(L > 0)) return false
-    CERT[CERT_L] = L
-    return true
-}
-
-/**
- * Whether a channel may defer the settle time of the query in `CERT`
- * (C-3.2, lazily): `true`, with its certified bound `L` in `CERT[CERT_L]`,
- * when `s.settleTime(x0, v0, { position: P, speed: V })` would run this
- * module's solver on the spring's construction regime, so that
- * `solveSettle` later returns exactly what that call returns now; else the
- * caller calls `settleTime` as usual.
- */
-export function deferrableSettle(s: Spring): boolean {
-    return s instanceof PhysicalSpring && certify(s.omega, s.zeta)
-}
-
 /** Whether `s` is a spring of this module (a user's own `Spring` is called as it is given). */
-export function ownSpring(s: Spring): boolean {
+export function ownSpring(s: Spring): s is PhysicalSpring {
     return s instanceof PhysicalSpring
 }
 
-/**
- * Times past the elapsed `dt` a bound is extended to, tried in order: a
- * reading there that is clearly outside a tolerance proves the settle time
- * later still.
- */
-const EXTEND_FIRST = 2
-const EXTEND_SECOND = 1.25
-
-/**
- * A certified bound on the settle time of a spring `deferrableSettle`
- * certified, past the elapsed time `dt`: `c > dt` such that the readings at
- * `c` (`at` and `velocity`, evaluated exactly as the solver evaluates them,
- * on the spring's construction regime) are outside twice a tolerance, or -1.
- *
- * Why `c` is below the settle time `S`: `S` is the settled end of the last
- * exit on these readings, and after it every reading is inside both
- * tolerances but within a few ulps of a level crossing, where a reading is
- * near the tolerance, not twice it (C-3.2). The certified springs and states
- * (`certify`) keep their phase steps far from the noise regime and their
- * coefficients unscaled, so the readings here are the solver's. Runs no
- * user code: the regime is the private one built at construction.
- */
-export function extendSettleBound(
-    s: Spring,
-    dt: number,
-    x0: number,
-    v0: number,
-    P: number,
-    V: number
-): number {
-    const regime = (s as PhysicalSpring).regime
-    // a pure function of the regime and the six numbers: legs launched
-    // together on one spring toward one offset ask it in the same frame
-    const memo = (EXTENDED ??= new Float64Array(EXTENDED_SLOTS * EXTENDED_ROW))
-    const at = extendedSlot(dt, x0, v0, P, V) * EXTENDED_ROW
-    if (
-        memo[at] === regime.id &&
-        sameBits(memo[at + 1]!, dt) &&
-        sameBits(memo[at + 2]!, x0) &&
-        sameBits(memo[at + 3]!, v0) &&
-        memo[at + 4] === P &&
-        memo[at + 5] === V
-    )
-        return memo[at + 6]!
-    let c = EXTEND_FIRST * dt
-    if (!clearlyMoving(regime, c, x0, v0, P, V)) {
-        c = EXTEND_SECOND * dt
-        if (!clearlyMoving(regime, c, x0, v0, P, V)) c = -1
-    }
-    memo[at] = regime.id
-    memo[at + 1] = dt
-    memo[at + 2] = x0
-    memo[at + 3] = v0
-    memo[at + 4] = P
-    memo[at + 5] = V
-    memo[at + 6] = c
-    return c
-}
-
 /*
- * `extendSettleBound`'s answers by regime and its six numbers: a
- * direct-mapped table (rows: regime id, the five numbers, the answer) made
- * on first use, matched bit for bit.
+ * A settle time put off (C-3.2, lazily). A reading outside twice a tolerance
+ * proves the settle time later, as long as the readings are far more exact
+ * than the tolerance: the bounds below keep their rounding under a hundredth
+ * of it, for the solver as for the reading. Outside them the settle time is
+ * solved at once.
  */
-const EXTENDED_SLOTS = 256
-const EXTENDED_ROW = 7
-let EXTENDED: Float64Array | null = null
-const EXT_KEY = /*@__PURE__*/ new Float64Array(5)
-const EXT_WORDS = /*@__PURE__*/ wordsOf(EXT_KEY)
+/** 2^28: the largest term of a reading, per tolerance. */
+const LARGEST_TERM = 268435456
+/** The furthest phase (`ω·t`, radians): past it one ulp of time may turn it visibly. */
+const LARGEST_PHASE = 4096
+/** 2^-960: a tolerance below it is near the subnormal numbers. */
+const LEAST_TOLERANCE = 1.0261342003245941e-289
+/** 2^-48: sixteen ulps of a time, relative to it. */
+const TIME_NOISE = 3.552713678800501e-15
 
-function extendedSlot(
-    dt: number,
-    x0: number,
-    v0: number,
-    P: number,
-    V: number
-): number {
-    EXT_KEY[0] = dt
-    EXT_KEY[1] = x0
-    EXT_KEY[2] = v0
-    EXT_KEY[3] = P
-    EXT_KEY[4] = V
-    let h = 0x811c9dc5
-    for (let i = 0; i < 10; i++) {
-        h = Math.imul(h ^ EXT_WORDS[i]!, 0x01000193)
-        h ^= h >>> 15
-    }
-    return (h >>> 0) & (EXTENDED_SLOTS - 1)
-}
-
-/** Whether a reading at `t > 0` is outside twice a tolerance (NaN is not). */
-function clearlyMoving(
-    regime: DampingRegime,
-    t: number,
-    x0: number,
-    v0: number,
-    P: number,
-    V: number
-): boolean {
-    if (!(t > 0)) return false
-    if (Math.abs(regime.position(t, x0, v0)) >= 2 * P) return true
-    return Math.abs(regime.velocity(t, x0, v0)) >= 2 * V
-}
-
-/** The deferred settle time of a spring `deferrableSettle` certified. */
-export function solveSettle(
+/**
+ * Whether the settle time of a leg from `x0` and `v0` at `start` may be put
+ * off until `stillMoving` stops proving that it lies ahead.
+ */
+export function defersSettle(
     s: Spring,
     x0: number,
     v0: number,
-    P: number,
-    V: number
-): number {
-    QUERY[QUERY_X0] = x0
-    QUERY[QUERY_V0] = v0
-    QUERY[QUERY_POSITION] = P
-    QUERY[QUERY_SPEED] = V
-    return (s as PhysicalSpring).regime.settleTime()
+    position: number,
+    speed: number,
+    start: number
+): boolean {
+    if (!ownSpring(s)) return false
+    const w = s.omega
+    const z = s.zeta
+    const term = (Math.abs(x0) + Math.abs(v0) / w) * (2 + z)
+    return (
+        w >= 9.5367431640625e-7 &&
+        w <= 1048576 &&
+        z <= 1024 &&
+        // near-critical modes nearly cancel
+        !(z > 1 && z < 1.0000000001) &&
+        term <= 1.2676506002282294e30 &&
+        position >= LEAST_TOLERANCE &&
+        speed >= LEAST_TOLERANCE &&
+        term <= LARGEST_TERM * position &&
+        term * w <= LARGEST_TERM * speed &&
+        stillMoving(s, start, start, x0, v0, position, speed)
+    )
+}
+
+/**
+ * Whether the readings at `time` prove that a leg `defersSettle` put off is
+ * not settled then: one of them is outside twice its tolerance, and too far
+ * out for the leg to settle before the next double after `time` (its energy
+ * only falls, which bounds how fast a reading moves). `false` proves nothing.
+ */
+export function stillMoving(
+    s: PhysicalSpring,
+    time: number,
+    start: number,
+    x0: number,
+    v0: number,
+    position: number,
+    speed: number
+): boolean {
+    const w = s.omega
+    const t = time - start
+    if (!(t * w <= LARGEST_PHASE)) return false
+    const reach =
+        (Math.abs(v0) + w * Math.abs(x0)) *
+        (Math.abs(time) + Math.abs(start)) *
+        TIME_NOISE
+    const x = Math.abs(t > 0 ? s.regime.position(t, x0, v0) : x0)
+    if (x >= 2 * position && x >= reach) return true
+    const v = Math.abs(t > 0 ? s.regime.velocity(t, x0, v0) : v0)
+    return v >= 2 * speed && v >= (2 * s.zeta + 1) * w * reach
 }
 
 /**
@@ -389,23 +254,9 @@ export function solveSettle(
  * `ANI_INVALID_CONFIG` for a non-finite or out-of-range parameter.
  */
 export function spring(options: SpringOptions): Spring {
-    if (typeof options !== 'object' || options === null) {
-        // a container that is not an object is a wrong type, whatever it is
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_CONFIG',
-            __ANI_DEV__
-                ? `[ani] spring options must be an object, received ${String(options)}.`
-                : ''
-        )
-    }
     const duration = options.duration
     const bounce = options.bounce ?? 0
-    if (
-        typeof duration !== 'number' ||
-        !(duration >= MIN_DURATION) ||
-        !(duration <= MAX_DURATION)
-    ) {
+    if (!(duration >= MIN_DURATION && duration <= MAX_DURATION)) {
         throw invalid(
             __ANI_DEV__
                 ? `spring duration must be a number of seconds in [2^-64, 2^64], received ${String(duration)}.`
@@ -413,7 +264,7 @@ export function spring(options: SpringOptions): Spring {
             duration
         )
     }
-    if (!Number.isFinite(bounce) || bounce <= -1 || bounce >= 1) {
+    if (!(bounce > -1 && bounce < 1)) {
         throw invalid(
             __ANI_DEV__
                 ? `spring bounce must be a finite number strictly inside (-1, 1), received ${String(bounce)}.`
@@ -431,19 +282,6 @@ export function settleTime(
     v0: number,
     tolerance?: SettleTolerance
 ): number {
-    if (
-        typeof s !== 'object' ||
-        s === null ||
-        typeof s.settleTime !== 'function'
-    ) {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_CONFIG',
-            __ANI_DEV__
-                ? `[ani] settleTime requires a Spring from physics.spring(), received ${String(s)}.`
-                : ''
-        )
-    }
     return s.settleTime(x0, v0, tolerance)
 }
 
@@ -482,11 +320,3 @@ export function perceptual(t: number, duration: number): number {
  * consumer's bundler drops it when unused (C-1.4).
  */
 const PERCEPTUAL_END = 0.986399068534425
-
-/**
- * `Object.is` for two finite numbers or two of anything else, inlined: a
- * call of the builtin boxes its double arguments.
- */
-function sameBits(a: number, b: number): boolean {
-    return a === b && (a !== 0 || 1 / a === 1 / b)
-}

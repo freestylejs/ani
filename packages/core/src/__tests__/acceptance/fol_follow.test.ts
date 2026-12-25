@@ -358,25 +358,6 @@ describe('FOL: follow()', () => {
                 expect(m.clock.size).toBe(0)
             })
         }
-
-        it('A7: the removed `{ m, k, c }` spring throws ANI_REMOVED_API', () => {
-            const m = createManualClock()
-            let error: unknown
-            try {
-                follow<Y>(
-                    { y: 0 },
-                    {
-                        clock: m.clock,
-                        spring: { m: 1, k: 170, c: 26 } as never,
-                    }
-                )
-            } catch (caught) {
-                error = caught
-            }
-            expect(error).toBeInstanceOf(TypeError)
-            expect((error as { code?: string }).code).toBe('ANI_REMOVED_API')
-            expect(m.clock.size).toBe(0)
-        })
     })
 
     it('A8: bind writes the initial value at once and follows the motion', async () => {

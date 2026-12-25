@@ -774,7 +774,7 @@ const scenarios: Record<string, Scenario> = {
             a.__vi?.unstubAllGlobals()
         }
     },
-    'channel: mutated tolerance, spring fields and wrappers (T1-T3)'(a, log) {
+    'channel: tolerances and subnormal states'(a, log) {
         const T = Array.from({ length: 40 }, (_, i) => i * 0.1)
         const grid = (c: Core) =>
             T.map(
@@ -791,83 +791,6 @@ const scenarios: Record<string, Scenario> = {
             log.push(`T1 ${grid(c)} at=${num(c.settlesAt)}`)
             c.retarget(40, 0.3, { kind: 'spring', spring: { duration: 0.5 } })
             log.push(`T1 relaunch ${grid(c)} at=${num(c.settlesAt)}`)
-        }
-        // T1b: a tolerance with getters: reads per launch and per query
-        {
-            let reads = 0
-            const tol = {
-                get position() {
-                    reads++
-                    return 0.01
-                },
-                get speed() {
-                    reads++
-                    return 0.5
-                },
-            }
-            const c = a.channel(0, tol)
-            log.push(`T1b construct ${reads}`)
-            reads = 0
-            for (let i = 0; i < 10; i++)
-                c.retarget(100 + i, i * 0.016, {
-                    kind: 'spring',
-                    spring: { duration: 0.5 },
-                })
-            const atLaunch = reads
-            grid(c)
-            log.push(
-                `T1b launch ${atLaunch} total ${reads} at=${num(c.settlesAt)}`
-            )
-        }
-        // T2: public fields of a physics spring, mutated (the solver ignores them)
-        for (const [field, value] of [
-            ['omega', 1e-3],
-            ['zeta', 50],
-            ['zeta', 0.001],
-        ] as const) {
-            const s = a.physics.spring({ duration: 0.5 })
-            s[field] = value
-            const c = a.channel(0)
-            c.retarget(100, 0, { kind: 'spring', spring: s })
-            log.push(`T2 ${field}=${value} ${grid(c)} at=${num(c.settlesAt)}`)
-        }
-        // T3: a Proxy-wrapped spring: the trap log is observable
-        {
-            const traps: string[] = []
-            const s = new Proxy(a.physics.spring({ duration: 0.5 }), {
-                get(t, k) {
-                    traps.push(String(k))
-                    const v = Reflect.get(t, k)
-                    return typeof v === 'function' ? v.bind(t) : v
-                },
-                getPrototypeOf(t) {
-                    traps.push('getPrototypeOf')
-                    return Reflect.getPrototypeOf(t)
-                },
-                has(t, k) {
-                    traps.push(`has ${String(k)}`)
-                    return Reflect.has(t, k)
-                },
-            })
-            const c = a.channel(0)
-            c.retarget(100, 0, { kind: 'spring', spring: s })
-            log.push(`T3 launch ${traps.join(',')}`)
-            log.push(`T3 ${grid(c)}`)
-            log.push(`T3 total ${traps.length}`)
-        }
-        // T3b: an own settleTime on a genuine instance
-        {
-            const calls: string[] = []
-            const s = a.physics.spring({ duration: 0.5 })
-            const own = s.settleTime.bind(s)
-            s.settleTime = (x: number, v: number, t: unknown) => {
-                calls.push(`${num(x)},${num(v)}`)
-                return own(x, v, t)
-            }
-            const c = a.channel(0)
-            c.retarget(100, 0, { kind: 'spring', spring: s })
-            log.push(`T3b launch ${calls.join(' ')}`)
-            log.push(`T3b ${grid(c)} calls ${calls.length}`)
         }
         // subnormal state and tolerance (no early end, no endless leg)
         {
@@ -896,23 +819,14 @@ const scenarios: Record<string, Scenario> = {
         }
     },
 
-    'channel: getters, re-entrant and odd user springs'(a, log) {
+    'channel: every motion, re-entrant and odd user springs'(a, log) {
         const T = [-0.1, 0, 0.05, 0.1, 0.2, 0.35, 0.5, 0.8, 1.2, 3]
         const grid = (c: Core) =>
             T.map(
                 (t) =>
                     `${num(c.valueAt(t))}/${num(c.velocityAt(t))}/${String(c.settledAt(t))}`
             ).join(' ')
-        // every property read of a motion and a launch state, in order
         {
-            const reads: string[] = []
-            const watch = <O extends object>(name: string, o: O): O =>
-                new Proxy(o, {
-                    get(t, k) {
-                        reads.push(`${name}.${String(k)}`)
-                        return Reflect.get(t, k)
-                    },
-                })
             const c = a.channel(5)
             for (const [kind, delay] of [
                 ['spring', 0],
@@ -931,18 +845,11 @@ const scenarios: Record<string, Scenario> = {
                         : kind === 'tween'
                           ? { kind, duration: 0.3, delay }
                           : { kind }
-                reads.length = 0
-                c.launch(
-                    30,
-                    0.05,
-                    watch('motion', motion),
-                    watch('from', { value: 3, velocity: -40 })
-                )
-                log.push(`launch ${kind}/${delay} ${reads.join(' ')}`)
+                c.launch(30, 0.05, motion, { value: 3, velocity: -40 })
+                log.push(`launch ${kind}/${delay}`)
                 log.push(`  ${grid(c)} at=${num(c.settlesAt)}`)
-                reads.length = 0
-                c.retarget(-10, 0.2, watch('motion', motion))
-                log.push(`retarget ${kind}/${delay} ${reads.join(' ')}`)
+                c.retarget(-10, 0.2, motion)
+                log.push(`retarget ${kind}/${delay}`)
                 log.push(`  ${grid(c)} at=${num(c.settlesAt)}`)
             }
         }
@@ -1025,15 +932,8 @@ const scenarios: Record<string, Scenario> = {
             c.retarget(20, 0.1, { kind: 'spring', spring: s })
             log.push(`reenter at ${grid(c)} to=${num(c.target)}`)
         }
-        // settle times a user spring may return: NaN, a string, an object, -1
-        for (const settle of [
-            Number.NaN,
-            '0.25',
-            { valueOf: () => 0.3 },
-            -1,
-            Number.POSITIVE_INFINITY,
-            undefined,
-        ]) {
+        // settle times a user spring may return: NaN, -1
+        for (const settle of [Number.NaN, -1, Number.POSITIVE_INFINITY]) {
             const base = a.physics.spring({ duration: 0.3 })
             const s = {
                 at: (t: number, x: number, v: number) => base.at(t, x, v),
@@ -1197,47 +1097,32 @@ const scenarios: Record<string, Scenario> = {
         }
     },
 
-    async 'follow: resolver under a polluted Object.prototype (S1, S2)'(
-        a,
-        log
-    ) {
+    async 'follow: one key with a resolver, beside a timeline'(a, log) {
         const clock = rawClock()
-        try {
-            a.follow(JSON.parse('{"__proto__": 0}'), { clock })
-            log.push('S1 constructed')
-        } catch (error) {
-            log.push(`S1 ${errorText(error)}`)
-        }
-        const proto = Object.prototype as Record<string, unknown>
-        proto.polyfilled = 'zz'
-        try {
-            const fo = a.follow({ x: 0 }, { clock })
-            fo.bind(element(log, 'S2'), {
-                resolver: {
-                    x: (v: number) => ({
-                        key: 'transform',
-                        value: `translateX(${v}px)`,
-                    }),
-                },
-            })
-            fo.set({ x: 10 })
-            for (let i = 0; i < 3; i++) clock.frame(1 / 60)
-            const plain = a.follow({ translateX: 0 }, { clock })
-            plain.bind(element(log, 'S2p'))
-            plain.set({ translateX: 10 })
-            clock.frame(1 / 60)
-            const tl = a.rafTimeline(
-                a.ani({ to: { x: 10, opacity: 1 }, duration: 0.1 }),
-                { clock }
-            )
-            tl.bind(element(log, 'S2t'), {
-                resolver: { x: (v: number) => ({ key: 'left', value: v }) },
-            })
-            tl.play({ from: { x: 0, opacity: 0 } })
-            for (let i = 0; i < 3; i++) clock.frame(1 / 60)
-        } finally {
-            delete proto.polyfilled
-        }
+        const fo = a.follow({ x: 0 }, { clock })
+        fo.bind(element(log, 'S2'), {
+            resolver: {
+                x: (v: number) => ({
+                    key: 'transform',
+                    value: `translateX(${v}px)`,
+                }),
+            },
+        })
+        fo.set({ x: 10 })
+        for (let i = 0; i < 3; i++) clock.frame(1 / 60)
+        const plain = a.follow({ translateX: 0 }, { clock })
+        plain.bind(element(log, 'S2p'))
+        plain.set({ translateX: 10 })
+        clock.frame(1 / 60)
+        const tl = a.rafTimeline(
+            a.ani({ to: { x: 10, opacity: 1 }, duration: 0.1 }),
+            { clock }
+        )
+        tl.bind(element(log, 'S2t'), {
+            resolver: { x: (v: number) => ({ key: 'left', value: v }) },
+        })
+        tl.play({ from: { x: 0, opacity: 0 } })
+        for (let i = 0; i < 3; i++) clock.frame(1 / 60)
         await flush()
     },
 

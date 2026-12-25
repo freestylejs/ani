@@ -219,7 +219,7 @@ class WaapiFollowerImpl<G extends Record<string, number>>
         this.#target = parsed.value
         this.#motion = {
             kind: 'spring',
-            spring: resolveFollowSpring(options.spring, 'waapiFollow'),
+            spring: resolveFollowSpring(options.spring),
         }
         this.#tolerance = resolveFollowTolerance(
             options.tolerance,

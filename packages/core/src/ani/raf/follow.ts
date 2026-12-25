@@ -14,8 +14,7 @@ import { devKey, devWarn } from '~/dev'
 import {
     type Channel,
     type ChannelMotion,
-    internalChannel,
-    lazyTolerance,
+    followerChannel,
 } from '~/engine/channel'
 import {
     type Animatable,
@@ -28,7 +27,6 @@ import { ownSpring, type Spring, type SpringOptions } from '~/physics/spring'
 import {
     createStyleSheet,
     createValueStylePlan,
-    isPlainKey,
     type Resolver,
     type ValueStylePlan,
     writeOneDeclaration,
@@ -173,19 +171,6 @@ const INPUT = 4
 const INPUT_VELOCITIES = 5
 const INPUT_GIVEN = 6
 const LANES = 7
-/*
- * After the lanes, at `LANES * count` plus: the follower's time (whatever
- * the clock's `dt` made it, as the field it replaces held), a count of the
- * updates and launches that moved the channels or the lanes, and the count
- * at which an update whose spring evaluates purely (`pureAt`) completed the
- * value lanes (-1 if none since): while the two are equal, the value lanes
- * hold every channel's value at the follower's time. Writes to the block
- * never throw, so a frozen follower throws where it did.
- */
-const TIME = 0
-const EPOCH = 1
-const FRESH = 2
-
 /**
  * The follower: one closed-form `Channel` per key (ARCHITECTURE C-6.2) on the
  * follower's own time, which advances only by the clock's frames. A `set`
@@ -228,11 +213,12 @@ class FollowerImpl<G extends Record<string, number>>
      * velocity the commands since the last launch gave where given is 1,
      * and the scratch of the command being read (nothing changes until it
      * is whole). Then the follower's time (seconds, advanced only by
-     * frames) and the two counts that mark the value lanes fresh (`EPOCH`,
-     * `FRESH`). One plain array: the lanes of a follower sit together, and
+     * frames). One plain array: the lanes of a follower sit together, and
      * the writer reads the value lanes from its start.
      */
     private readonly _block: number[]
+    /** Whether the value lanes hold every channel's value at this time. */
+    private _fresh = false
     /** The start state handed to `Channel.launch`, which copies it. */
     private readonly _from = { value: 0, velocity: 0 }
     /** Frozen views of the value and target lanes, built on first read. */
@@ -255,7 +241,7 @@ class FollowerImpl<G extends Record<string, number>>
 
     constructor(initial: G, options: FollowOptions) {
         const parsed = parseFollowInitial<G>(initial, 'follow')
-        const spring = resolveFollowSpring(options.spring, 'follow')
+        const spring = resolveFollowSpring(options.spring)
         const tolerance = resolveFollowTolerance(options.tolerance, 'follow')
         this._reducedMotion = resolveFollowReducedMotion(
             options.reducedMotion,
@@ -270,19 +256,16 @@ class FollowerImpl<G extends Record<string, number>>
         this._keys = keys
         this._plan = createValueStylePlan(keys)
         this._motion = { kind: 'spring', spring }
-        const snapshot = lazyTolerance(tolerance)
-        this._rest = rest ? snapshot : null
+        this._rest = rest ? tolerance : null
         this._channels = keys.map((key) =>
-            internalChannel(parsed.value[key]!, tolerance, snapshot, rest)
+            followerChannel(parsed.value[key]!, rest ? null : tolerance)
         )
-        // defined, not assigned (see `filledArray`): TIME and EPOCH 0
-        const block = filledArray(LANES * count + 3, 0)
+        const block = filledArray(LANES * count + 1, 0)
         for (let i = 0; i < count; i++) {
             const value = parsed.value[keys[i]!]!
             block[VALUES * count + i] = value
             block[TARGETS * count + i] = value
         }
-        block[LANES * count + FRESH] = -1
         this._block = block
         this._valueRecord = parsed.value
         this._targetRecord = parsed.value
@@ -302,9 +285,7 @@ class FollowerImpl<G extends Record<string, number>>
         for (let i = 0; i < count; i++)
             velocity[this._keys[i]!] =
                 block[GIVEN * count + i] === 0
-                    ? this._channels[i]!.velocityAt(
-                          block[LANES * count + TIME]!
-                      )
+                    ? this._channels[i]!.velocityAt(block[LANES * count]!)
                     : block[VELOCITIES * count + i]!
         return Object.freeze(velocity) as Readonly<G>
     }
@@ -503,22 +484,18 @@ class FollowerImpl<G extends Record<string, number>>
         const block = this._block
         const channels = this._channels
         const count = channels.length
-        const scalars = LANES * count
         let delta = dt
         if (this._origin !== null && this._timed) {
             delta = this._timed.startDelta(this._origin)
         }
         this._origin = null
-        // the lanes move from here: no longer the values of a pure update
-        block[scalars + EPOCH] = block[scalars + EPOCH]! + 1
-        const time = block[scalars + TIME]! + delta
-        block[scalars + TIME] = time
-        const own = ownSpring((this._motion as { spring: Spring }).spring)
+        const time = block[LANES * count]! + delta
+        block[LANES * count] = time
         let settled = true
         const rest = this._rest
         for (let i = 0; i < count; i++) {
             const c = channels[i]!
-            const value = +c.valueAt(time)
+            const value = c.valueAt(time)
             block[VALUES * count + i] = value
             if (rest === null) {
                 if (!c.settledAt(time)) settled = false
@@ -533,13 +510,13 @@ class FollowerImpl<G extends Record<string, number>>
                 settled = false
         }
         // a user's spring may have called this follower back
-        block[scalars + FRESH] = own ? block[scalars + EPOCH]! : -1
+        this._fresh = ownSpring((this._motion as { spring: Spring }).spring)
         // at rest the value lands on the target (no longer each channel's
         // value at `time` until the commit lands the channels there too)
         if (rest !== null && settled) {
             for (let i = 0; i < count; i++)
                 block[VALUES * count + i] = block[TARGETS * count + i]!
-            block[scalars + FRESH] = -1
+            this._fresh = false
         }
         this._valueRecord = null
         if (this._timed) this._valueAt = this._timed.now()
@@ -573,17 +550,15 @@ class FollowerImpl<G extends Record<string, number>>
      * Launches, at the follower's current time, every key whose target
      * changed or whose velocity a command gave, from its current value and
      * velocity (C-6.2). The value is the lane the last update computed when
-     * nothing has moved since (`FRESH`).
+     * nothing has moved since (`_fresh`).
      */
     private _launch(): void {
         this._command = NO_COMMAND
         const block = this._block
         const channels = this._channels
         const count = channels.length
-        const scalars = LANES * count
-        const fresh = block[scalars + FRESH] === block[scalars + EPOCH]
-        block[scalars + EPOCH] = block[scalars + EPOCH]! + 1
-        const time = block[scalars + TIME]!
+        const fresh = this._fresh
+        const time = block[LANES * count]!
         const from = this._from
         for (let i = 0; i < count; i++) {
             const c = channels[i]!
@@ -596,7 +571,7 @@ class FollowerImpl<G extends Record<string, number>>
                 : c.velocityAt(time)
             c.launch(to, time, this._motion, from)
         }
-        block[scalars + FRESH] = -1
+        this._fresh = false
         for (let i = 0; i < count; i++) block[GIVEN * count + i] = 0
     }
 
@@ -639,50 +614,26 @@ class FollowerImpl<G extends Record<string, number>>
         this._notify()
     }
 
-    /** A brand: `#isFollower in x` holds for an instance, not a Proxy. */
-    #isFollower(): void {
-        // a brand only: never called
-    }
-
     /**
      * Writes one binding. Without a resolver it takes the frame-clock value
      * path (C-12.1); a resolver maps a value to any declaration and text, so
-     * it keeps the sheet path. The record is read as before (`value` makes
-     * it once a frame); with one own plain key, its one declaration is
-     * written without the sheet. A Proxy of the follower, or a `value` that
-     * is not the follower's own record, takes the sheet as before.
+     * it keeps the sheet path.
      */
     private _write(binding: Binding): void {
+        const { writer, resolver } = binding
         try {
-            if (binding.resolver === undefined) {
+            if (resolver === undefined) {
                 // the value lanes come first in the block
-                binding.writer.writeValues(this._plan, this._block)
+                writer.writeValues(this._plan, this._block)
+            } else if (this._keys.length === 1) {
+                writeOneDeclaration(
+                    writer,
+                    this._keys[0]!,
+                    this._block[VALUES]!,
+                    resolver
+                )
             } else {
-                const record = this.value as Record<string, number>
-                // one own plain key of the follower's own record: the sheet
-                // would hold one declaration, so it is written without it
-                const key =
-                    #isFollower in this &&
-                    record === this._valueRecord &&
-                    this._keys.length === 1
-                        ? this._keys[0]!
-                        : null
-                if (
-                    key !== null &&
-                    isPlainKey(key) &&
-                    Object.hasOwn(record, key)
-                ) {
-                    writeOneDeclaration(
-                        binding.writer,
-                        key,
-                        record[key]!,
-                        binding.resolver
-                    )
-                } else {
-                    binding.writer.write(
-                        createStyleSheet(record, binding.resolver)
-                    )
-                }
+                writer.write(createStyleSheet(this.value, resolver))
             }
         } catch (error) {
             reportAsync(error)
