@@ -76,24 +76,19 @@ export function rebuildFrame(
                   read.nodes[i]?.planned ?? kept.geometry.a
               )
             : geometry[i]!
-        const reused = p.frameNode
-        if (reused) {
-            reused.parent = parent >= 0 ? list[parent]!.frameIndex : -1
-            reused.geometry = frameGeometry
-            reused.ancestry = ancestry
-            next.push(reused)
-        } else {
-            const node: FrameNode = {
-                p,
-                parent: parent >= 0 ? list[parent]!.frameIndex : -1,
-                geometry: frameGeometry,
-                ancestry,
-                solveNode: null,
-                solved: null,
-            }
-            p.frameNode = node
-            next.push(node)
-        }
+        const above = parent >= 0 ? list[parent]!.frameIndex : -1
+        const node: FrameNode = (p.frameNode ??= {
+            p,
+            parent: above,
+            geometry: frameGeometry,
+            ancestry,
+            solveNode: null,
+            solved: null,
+        })
+        node.parent = above
+        node.geometry = frameGeometry
+        node.ancestry = ancestry
+        next.push(node)
     })
     frame.replace(next)
 }

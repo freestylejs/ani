@@ -1274,7 +1274,7 @@ function sameLayoutMotion(a: LayoutMotion | undefined, b: LayoutMotion | undefin
   `@freestylejs/ani-layout/adapter` carries what a framework adapter needs and an application does
   not: `mergeLayoutMotion`, `sameLayoutMotion`, `validateMotion`, `validateMotionLayers`,
   `reconcilePresence`, `settlePresence` and `hasDOM`. A helper that no entry needs
-  (`isActiveViewTransition`, `reducedLayoutMotion`, `cssEasing`) is not exported.
+  (`activeViewTransition`, `reducedLayoutMotion`, `cssEasing`) is not exported.
 - **The surface is pinned.** The declaration snapshot of each entry is built from the packed
   declarations by `scripts/surface.ts` and committed (`surface/layout.txt`,
   `surface/layout-adapter.txt`). The release rule (the basis, the bump floor with its additive-union

@@ -170,13 +170,11 @@ export class ActionApplier {
      */
     releaseFollowers(): void {
         const { list } = this.#entry.topology
-        for (let i = 0; i < this.#decision.actions.length; i++) {
-            const action = this.#decision.actions[i]!
-            if (action.kind !== 'follow' || !action.start) continue
+        this.#decision.actions.forEach((action, i) => {
+            if (action.kind !== 'follow' || !action.start) return
             const p = list[i]!
-            if (!isLiveHold(p.hold)) continue
-            this.#ports.settling.invalidateHold(p)
-        }
+            if (isLiveHold(p.hold)) this.#ports.settling.invalidateHold(p)
+        })
     }
 
     apply(): void {

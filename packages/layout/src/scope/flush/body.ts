@@ -1,7 +1,7 @@
 import type { LayoutDevChecks } from '../../dev'
 import { adoptAuthored } from '../../dom'
 import { hasDOM } from '../../feature'
-import { resolveLayoutStatus } from '../../plan'
+import type { SnapReason } from '../../plan'
 import type { LayoutReport } from '../../types'
 import type { FrameList } from '../execution/frame_list'
 import type { Settling } from '../execution/settling'
@@ -44,11 +44,21 @@ export class FlushBody {
     }
 
     run(id: number): Promise<LayoutReport> {
-        if (this.#ports.participants.closed) return resolved('disposed')
-        const flushScratch = this.#ports.scratch.flush
+        const {
+            captures,
+            config,
+            dev,
+            diagnostics,
+            frame,
+            participants,
+            runs,
+            settling,
+        } = this.#ports
+        if (participants.closed) return resolved('disposed')
+        const { flush: scratch } = this.#ports.scratch
         this.#ports.evict()
-        const cap = this.#ports.captures.consume()
-        this.#ports.dev?.flushStart()
+        const cap = captures.consume()
+        dev?.flushStart()
         if (!hasDOM()) return resolved('no-change')
         /**
          * Only a fresh capture is a valid measurement of what was presented
@@ -60,8 +70,8 @@ export class FlushBody {
          * The frame as it is drawn at t_k, before any drive changes: a nested
          * kept track reads its pose timeline from it (§5.7 path 1, §4.4).
          */
-        const drawnFrame = this.#ports.frame.nodes
-        const drawnState = this.#ports.frame.nodes.map((node) => {
+        const drawnFrame = frame.nodes
+        const drawnState = frame.nodes.map((node) => {
             const d = node.p.drive
             return {
                 origin: d ? d.origin : null,
@@ -72,18 +82,18 @@ export class FlushBody {
         // drives of participants that left the document end here (their
         // restores are written with the others, after every read); the author's
         // inline changes to owned properties are taken in (§6)
-        if (this.#ports.frame.nodes.length > 0)
-            for (const p of this.#ports.participants.values()) {
+        if (frame.nodes.length > 0)
+            for (const p of participants.values()) {
                 if (!p.drive) continue
                 if (p.element.isConnected) {
                     adoptAuthored(p.element, p.drive.saved, p.drive.written)
-                } else this.#ports.settling.settle(p, true)
+                } else settling.settle(p, true)
             }
         const topology = this.#ports.tree.pass(cap?.tree)
         const { list } = topology
-        this.#ports.diagnostics.setParticipants(list.length)
+        diagnostics.setParticipants(list.length)
         if (list.length === 0) {
-            this.#ports.frame.clear()
+            frame.clear()
             this.#ports.writes.commit()
             this.#ports.realizer.stop()
             this.#ports.stats.tracks = 0
@@ -92,14 +102,13 @@ export class FlushBody {
         // §4.3 gate 1, §9.1: a capture that counted over the participant cap
         // latches, even if the scope shrank before the flush; read nothing
         // and snap the whole scope (N3)
-        if (cap?.capped || list.length > this.#ports.config.maxParticipants) {
-            if (this.#ports.runs.touching)
-                for (const p of list) this.#ports.runs.touch(p)
+        if (cap?.capped || list.length > config.maxParticipants) {
+            if (runs.touching) for (const p of list) runs.touch(p)
             return cappedFlush(list, this.#ports)
         }
         const entry: FlushEntry = {
             id,
-            scratch: flushScratch,
+            scratch,
             cap,
             fresh,
             drawnFrame,
@@ -109,24 +118,24 @@ export class FlushBody {
         const read = this.#ports.reads.readAndPlan(entry)
         if (read === null) return resolved('no-change')
         const decision = this.#ports.outcome.evaluate(entry, read)
-        const capped = read.result.status === 'capped' && !decision.disabled
+        const capped = read.result.status === 'capped'
         const promise = this.#ports.apply.run(entry, read, decision)
+        if (promise) return promise
         // no track ran (§9.3): the first status that applies, in order
-        return (
-            promise ??
-            resolved(
-                resolveLayoutStatus([
-                    ...(decision.disabled ? (['disabled'] as const) : []),
-                    ...(capped ? (['capped'] as const) : []),
-                    ...(decision.snapped.some((s) => s.reason === 'reduced')
-                        ? (['reduced'] as const)
-                        : []),
-                    ...(decision.snapped.some((s) => s.reason === 'stale')
-                        ? (['stale'] as const)
-                        : []),
-                ]) ?? 'no-change',
-                decision.snapped
-            )
+        const { snapped } = decision
+        const has = (reason: SnapReason) =>
+            snapped.some((s) => s.reason === reason)
+        return resolved(
+            decision.disabled
+                ? 'disabled'
+                : capped
+                  ? 'capped'
+                  : has('reduced')
+                    ? 'reduced'
+                    : has('stale')
+                      ? 'stale'
+                      : 'no-change',
+            snapped
         )
     }
 }

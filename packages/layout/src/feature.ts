@@ -121,10 +121,6 @@ export function activeViewTransition(): object | null {
     return null
 }
 
-export function isActiveViewTransition(): boolean {
-    return activeViewTransition() !== null
-}
-
 export type ReducedLayoutMotion = 'none' | 'clamp' | 'skip'
 
 export function reducedLayoutMotion(

@@ -6,16 +6,14 @@ export function replannedAncestors(
     topology: Pick<ParticipantTree, 'list' | 'parents'>,
     decision: Pick<FlushDecision, 'actions'>
 ): boolean[] {
-    const { list, parents } = topology
-    const replanned = list.map(() => false)
-    list.forEach((_, i) => {
-        const parent = parents[i]!
-        replanned[i] =
+    const replanned: boolean[] = []
+    for (const parent of topology.parents)
+        replanned.push(
             parent >= 0 &&
-            (replanned[parent] === true ||
-                decision.actions[parent]!.kind === 'track' ||
-                decision.actions[parent]!.kind === 'follow')
-    })
+                (replanned[parent]! ||
+                    decision.actions[parent]!.kind === 'track' ||
+                    decision.actions[parent]!.kind === 'follow')
+        )
     return replanned
 }
 
