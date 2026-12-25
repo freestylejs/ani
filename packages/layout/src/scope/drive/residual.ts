@@ -67,15 +67,9 @@ export class ResidualPlanner {
     ): void {
         const d = p.drive
         const g = p.geometry
-        if (!d || !g) return
-        const a = g.a
-        if (!drawn || !velocity) return
-        const before: Box = {
-            x: drawn.x - h.x,
-            y: drawn.y - h.y,
-            w: drawn.w,
-            h: drawn.h,
-        }
+        if (!d || !g || !drawn || !velocity) return
+        const { a } = g
+        const before: Box = { ...drawn, x: drawn.x - h.x, y: drawn.y - h.y }
         if (reduced === 'jump') {
             // P4-C8/H13-10R: the jump policy settles a residual at its own A;
             // it stays a rider, so h still carries it with the parent
@@ -84,10 +78,9 @@ export class ResidualPlanner {
             return
         }
         const residual: BoxVelocity = {
+            ...velocity,
             x: velocity.x - dh.x,
             y: velocity.y - dh.y,
-            w: velocity.w,
-            h: velocity.h,
         }
         // §4.5 l.491: a residual no frame has drawn since it was planned from
         // rest (its time origin is still pending and its track is not a
@@ -97,13 +90,12 @@ export class ResidualPlanner {
         // passes the state it took before the caught landing settled
         const pendingRest =
             restOrigin === undefined
-                ? d.origin !== null && !(d.track?.moving ?? false)
-                    ? d.origin
-                    : null
+                ? d.track?.moving
+                    ? null
+                    : d.origin
                 : restOrigin
-        const undrawnFromRest = pendingRest !== null
         const moving =
-            !undrawnFromRest &&
+            pendingRest === null &&
             (Math.abs(residual.x) > 1e-6 ||
                 Math.abs(residual.y) > 1e-6 ||
                 Math.abs(residual.w) > 1e-6 ||
@@ -113,20 +105,20 @@ export class ResidualPlanner {
         // residual frame; the solve then rides the parent's drawn anchor
         const anchor = p.options.layoutAnchor
         const pg = anchor && anchorParent ? anchorParent.geometry : null
-        let path: AnchorPath | null = null
-        if (anchor && pg) {
-            path = residualAnchorPath(
-                anchor,
-                pg,
-                before,
-                a,
-                dh,
-                parentVelocity,
-                parentDrawn,
-                residual,
-                moving
-            )
-        }
+        const path =
+            anchor && pg
+                ? residualAnchorPath(
+                      anchor,
+                      pg,
+                      before,
+                      a,
+                      dh,
+                      parentVelocity,
+                      parentDrawn,
+                      residual,
+                      moving
+                  )
+                : null
         const refusal: TrackRefusalDetail = { settle: null }
         const track = createTrack(
             before,
@@ -159,9 +151,7 @@ export class ResidualPlanner {
         // rest starts from rest now
         const origin: TimeOrigin = moving
             ? d.origin
-            : undrawnFromRest
-              ? pendingRest
-              : this.#config.clock.now()
+            : (pendingRest ?? this.#config.clock.now())
         leaveRun(this.#runs, p)
         d.kind = 'track'
         d.track = track
@@ -190,10 +180,9 @@ function residualAnchorPath(
 ): AnchorPath {
     const parentResidualV = parentVelocity
         ? {
+              ...parentVelocity,
               x: parentVelocity.x - dh.x,
               y: parentVelocity.y - dh.y,
-              w: parentVelocity.w,
-              h: parentVelocity.h,
           }
         : ZERO_VELOCITY
     const point = (box: Box) => ({

@@ -291,53 +291,36 @@ export class HeldReads {
     ensureFrameFor(p: Participant): void {
         if (p.drive === null || p.geometry === null) return
         if (this.#frame.nodes.some((node) => node.p === p)) return
-        const wanted = new Set<Participant>([
-            ...this.#frame.nodes.map((n) => n.p),
-        ])
+        const wanted = new Set(this.#frame.nodes.map((n) => n.p))
         for (const q of [p, ...chainOf(p)]) {
             if (q.geometry !== null && !q.removed) wanted.add(q)
         }
         const depth = new Map<Participant, number>()
         const depthOf = (q: Participant): number => {
-            const known = depth.get(q)
-            if (known !== undefined) return known
-            const value =
-                q.parent && wanted.has(q.parent) ? depthOf(q.parent) + 1 : 0
-            depth.set(q, value)
-            return value
+            let known = depth.get(q)
+            if (known === undefined) {
+                known =
+                    q.parent && wanted.has(q.parent) ? depthOf(q.parent) + 1 : 0
+                depth.set(q, known)
+            }
+            return known
         }
-        const nodes = [...wanted].map((q) => ({ q, depth: depthOf(q) }))
-        nodes.sort((a, b) => a.depth - b.depth || a.q.order - b.q.order)
-        const index = new Map<Participant, number>()
-        nodes.forEach(({ q }, i) => index.set(q, i))
+        const list = [...wanted].sort(
+            (a, b) => depthOf(a) - depthOf(b) || a.order - b.order
+        )
+        const index = new Map(list.map((q, i) => [q, i]))
         const kept = new Map(this.#frame.nodes.map((node) => [node.p, node]))
         this.#frame.replace(
-            nodes.map(({ q }) => {
+            list.map((q) => {
+                const parent = (q.parent && index.get(q.parent)) ?? -1
                 const was = kept.get(q)
-                if (was) {
-                    return {
-                        p: q,
-                        parent:
-                            q.parent && index.has(q.parent)
-                                ? index.get(q.parent)!
-                                : -1,
-                        geometry: was.geometry,
-                        ancestry: was.ancestry,
-                        solveNode: was.solveNode,
-                        solved: was.solved,
-                    }
-                }
+                if (was) return { ...was, parent }
                 const ancestry = new Map<Participant, Matrix>()
-                for (const a of chainOf(q)) {
-                    const g = a.geometry
-                    if (g) ancestry.set(a, g.matrix)
-                }
+                for (const a of chainOf(q))
+                    if (a.geometry) ancestry.set(a, a.geometry.matrix)
                 return {
                     p: q,
-                    parent:
-                        q.parent && index.has(q.parent)
-                            ? index.get(q.parent)!
-                            : -1,
+                    parent,
                     geometry: q.geometry!,
                     ancestry: ancestry.size > 0 ? ancestry : NO_ANCESTRY,
                     solveNode: null,

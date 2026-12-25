@@ -35,11 +35,6 @@ export interface RefreshHoldsPorts {
     readonly diagnostics: HoldDiagnostics
 }
 
-function liveHoldOf(p: Participant): DriveHold | null {
-    const h = p.hold
-    return isLiveHold(h) ? h : null
-}
-
 /**
  * §5.10: a held node and every descendant participant riding its
  * inherited displacement stay outside the normal plan. Their origin
@@ -62,7 +57,7 @@ export function refreshHolds(
     const { geometry } = entry.scratch
     if (runtime.mode === 'snap') {
         for (const p of list) {
-            if (!liveHoldOf(p)) continue
+            if (!isLiveHold(p.hold)) continue
             diagnostics.diagnose('runtime-disabled', 'snap', {
                 element: p.element,
                 reason: 'disabled',
@@ -75,8 +70,8 @@ export function refreshHolds(
     // released path is re-expressed by the fresh capture below
     if (read.anyHold)
         for (const p of list) {
-            const hold = liveHoldOf(p)
-            if (!hold) continue
+            const { hold } = p
+            if (!isLiveHold(hold)) continue
             hold.shiftX = 0
             hold.shiftY = 0
             // H18-C/F: the flush's A read is the support proof and the
@@ -340,9 +335,9 @@ export function sampleDisplacements(
     const holdDisplacements = new Map<DriveHold, HoldDisplacement>()
     if (read.anyHold)
         for (const p of list) {
-            const hold = liveHoldOf(p)
+            const { hold } = p
             const g = geometry[index.get(p)!]
-            if (!hold || !g) continue
+            if (!isLiveHold(hold) || !g) continue
             const originX = g.a.x + g.fx * g.a.w
             const originY = g.a.y + g.fy * g.a.h
             const drawn = entry.fresh?.rects.get(p) ?? null
