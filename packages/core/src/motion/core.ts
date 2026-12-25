@@ -24,7 +24,7 @@ import { Painter, type Render, type Style, type Target } from './look'
 import { copied, isFields } from './node'
 import type { Plan } from './read'
 import { type Drive, Run, type Speeds, type TimelineStatus } from './run'
-import { Item, type Values } from './shape'
+import { Item, itemOf, type Values } from './shape'
 
 declare const __ANI_DEV__: boolean
 
@@ -104,7 +104,9 @@ export class Core {
     how: How
     readonly items: Item[] = []
     /** What the items of a list are copies of, when they all start alike. */
-    private seed: Item | undefined = undefined
+    seed: Item | undefined = undefined
+    /** Nothing moved yet: its items have no lanes. */
+    still = true
     disposed = false
     private readonly reducedMotion: ReducedMotion
     private readonly tolerance: Readonly<Record<string, unknown>> | undefined
@@ -174,20 +176,29 @@ export class Core {
     protected grow(count: number): void {
         const { items } = this
         const initial = this.initial as Values | ((index: number) => Values)
-        const restOf = (key: string) => this.restOf(key)
         while (items.length < count) {
+            let item: Item
             if (typeof initial === 'function')
-                items.push(new Item(initial(items.length), restOf))
-            else if (this.one) items.push(new Item(initial, restOf))
+                item = itemOf(initial(items.length))
+            else if (this.one) item = itemOf(initial)
             else {
-                this.seed ??= new Item(initial, restOf)
-                items.push(new Item(initial, restOf, this.seed))
+                this.seed ??= itemOf(initial)
+                item = new Item(this.seed.shape, this.seed.block)
             }
+            if (!this.still) item.wake(this.restOf)
+            items.push(item)
         }
     }
 
+    /** Something is to move, or to be read as if it might. */
+    private wake(): void {
+        if (!this.still) return
+        this.still = false
+        for (const item of this.items) item.wake(this.restOf)
+    }
+
     /** One object a key: items that move alike are told by it. */
-    private restOf(key: string): Rest {
+    private readonly restOf = (key: string): Rest => {
         const { tolerance } = this
         if (tolerance === undefined) return REST
         this.rests ??= new Map()
@@ -302,7 +313,7 @@ export class Core {
 
     /** The timeline that is already doing exactly this. */
     private doing(aims: Aims): Run | null {
-        if (!aims.pose) return null
+        if (!aims.pose || this.still) return null
         const run = aims.items[0]!.lanes[aims.keys[0]!.first]!.run
         if (
             run === null ||
@@ -595,6 +606,7 @@ export class Core {
 
     /** Before lanes go other ways: every item has its own numbers, as they are now. */
     protected open(): void {
+        this.wake()
         this.sync()
         this.stale = true
     }
@@ -870,6 +882,7 @@ export class Core {
     }
 
     get velocity(): unknown {
+        this.wake()
         this.sync()
         return this.shape((item) => {
             const { lanes } = item.lead ?? item
@@ -883,6 +896,7 @@ export class Core {
     }
 
     get target(): unknown {
+        this.wake()
         return this.shape((item) =>
             item.record((slot) => item.lanes[slot]!.last())
         )

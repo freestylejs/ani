@@ -4,16 +4,10 @@
  * again whenever its state may have changed; only what differs does anything.
  */
 import { firstOf } from './aims'
-import { type Core, REST, wayOf } from './core'
-import {
-    type Painter,
-    type Render,
-    type Style,
-    type Target,
-    textsOf,
-} from './look'
+import { type Core, wayOf } from './core'
+import type { Painter, Render, Style, Target } from './look'
 import { Answers, answered, isFields, Node, same } from './node'
-import { Item, type Shape } from './shape'
+import { type Item, itemOf, type Shape } from './shape'
 
 declare const __ANI_DEV__: boolean
 
@@ -66,8 +60,14 @@ const NOTHING: Style = /*@__PURE__*/ Object.freeze({})
 /** Whether the items `only` names stand where `asked` says and nothing holds them: most components start like that. */
 function standsAt(core: Core, { goal, answers }: Asked, only: number): boolean {
     if (core.runs.length > 0) return false
-    const { items } = core
-    for (let i = firstOf(only); i < items.length; i++) {
+    const { items, still, seed } = core
+    const from = firstOf(only)
+    // items that start alike and never moved stand where the first does
+    const until =
+        still && seed !== undefined && !(answers instanceof Answers)
+            ? Math.min(from + 1, items.length)
+            : items.length
+    for (let i = from; i < until; i++) {
         let there = answers instanceof Answers ? answers.given[i] : goal
         while (
             there instanceof Node &&
@@ -84,7 +84,7 @@ function standsAt(core: Core, { goal, answers }: Asked, only: number): boolean {
             const { first, size } = key
             const is = key.single ? item.block[first] : item.value[name]
             if (goes !== is && !same(goes, is)) return false
-            for (let lane = first; lane < first + size; lane++) {
+            for (let lane = first; !still && lane < first + size; lane++) {
                 const run = item.lanes[lane]!.run
                 if (run !== null && run.state !== 'ENDED') return false
             }
@@ -96,21 +96,14 @@ function standsAt(core: Core, { goal, answers }: Asked, only: number): boolean {
 /** What an item looks like: as `render` says, or each key as the style of its name. */
 export function lookOf(item: Item, render: Drawer, index: number): Style {
     if (render !== null) return Object.freeze({ ...render(item.value, index) })
-    const { unstyled, declarations } = item.shape
+    const { shape } = item
     // it is only drawn by its parts
-    if (unstyled !== undefined) return NOTHING
-    const texts = textsOf(declarations, (item.lead ?? item).block)
-    const style: Record<string, string | number> = {}
-    for (let i = 0; i < declarations.length; i++)
-        style[declarations[i]!.name] = texts[i]!
-    return Object.freeze(style)
+    if (shape.unstyled !== undefined) return NOTHING
+    return shape.look((item.lead ?? item).block).style
 }
 
 const startOf = (initial: unknown, index: number): Item =>
-    new Item(
-        typeof initial === 'function' ? initial(index) : initial,
-        () => REST
-    )
+    itemOf(typeof initial === 'function' ? initial(index) : initial)
 
 /** What a value that starts from `initial` looks like. */
 export const styleOf = (

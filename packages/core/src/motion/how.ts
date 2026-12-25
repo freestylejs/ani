@@ -226,7 +226,10 @@ export function curve(
 /** How a step moves when nothing says. */
 export const DEFAULT = /*@__PURE__*/ spring() as unknown as How
 /** Straight: how `scrub` follows a step that names no way of moving. */
-export const STRAIGHT = /*@__PURE__*/ curve({
-    duration: 1,
-    ease: 'linear',
-}) as unknown as How
+export const STRAIGHT = /*@__PURE__*/ new How(
+    1,
+    null,
+    'linear',
+    straight,
+    'linear'
+)

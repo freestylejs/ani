@@ -85,7 +85,7 @@ export function textOf(
 
 /** Shared by the elements that were not drawn yet: never written to. */
 const NO_NUMBERS: number[] = []
-const NO_TEXTS: unknown[] = []
+const NO_TEXTS: readonly unknown[] = []
 
 /** What an element is asked to have: an object with a `style`. */
 export interface Target {
@@ -108,14 +108,18 @@ interface Assignable {
  */
 export class Painter {
     readonly target: Target
+    /** Its style: the same object as long as the element lives, and asking costs. */
+    readonly style: Assignable
     /** Which item of a list it shows. */
     readonly index: number
     render: Render | null
     /** The numbers it shows, on their grids. */
     private seen: number[] = NO_NUMBERS
     /** What it wrote: a text a declaration. */
-    texts: unknown[] = NO_TEXTS
-    /** Whether its texts came from another: its own numbers are behind. */
+    texts: readonly unknown[] = NO_TEXTS
+    /** Whether its texts are the ones the shape keeps for everyone. */
+    private shared = false
+    /** Whether its texts are another's: its own numbers are behind. */
     private copied = false
     /** What it wrote of the styles `render` gave, by name. */
     sheeted: Record<string, unknown> | null = null
@@ -124,17 +128,19 @@ export class Painter {
 
     constructor(target: Target, index: number, render: Render | null) {
         this.target = target
+        this.style = target.style as Assignable
         this.index = index
         this.render = render
     }
 
     /** Shows `values`. */
     draw(shape: Shape, values: readonly number[]): void {
-        const { declarations } = shape
+        if (this.texts === NO_TEXTS) return this.open(shape, values)
         if (this.seen === NO_NUMBERS) this.seen = shape.unseen.slice()
-        if (this.texts === NO_TEXTS)
-            this.texts = new Array<unknown>(declarations.length).fill(undefined)
-        const { seen, texts } = this
+        if (this.shared) this.own()
+        const { declarations } = shape
+        const { seen } = this
+        const texts = this.texts as unknown[]
         for (let i = 0; i < declarations.length; i++) {
             const d = declarations[i]!
             const { parts } = d
@@ -166,12 +172,41 @@ export class Painter {
         this.copied = false
     }
 
+    /** Shows `values` first: what many elements start with is worked out once. */
+    private open(shape: Shape, values: readonly number[]): void {
+        const { declarations } = shape
+        const { texts } = shape.look(values)
+        this.texts = texts
+        this.shared = true
+        this.copied = true
+        const { style } = this
+        for (let i = 0; i < declarations.length; i++) {
+            const { name } = declarations[i]!
+            const text = texts[i]!
+            // a component's page starts with it, and asking costs less than writing
+            const there =
+                (name === 'transform' && style.transform === text) ||
+                (name === 'opacity' && style.opacity === String(text))
+            if (!there) write(this, name, text)
+            else if (__ANI_DEV__) {
+                noteWriter(this.target, this, name)
+                noteOwnedWrite(this.target, name)
+            }
+        }
+    }
+
+    private own(): void {
+        this.shared = false
+        this.texts = this.texts.slice()
+    }
+
     /** Shows what another shows. */
     copy(shape: Shape, from: Painter): void {
         const { declarations } = shape
         if (this.texts === NO_TEXTS)
             this.texts = new Array<unknown>(declarations.length).fill(undefined)
-        const { texts } = this
+        else if (this.shared) this.own()
+        const texts = this.texts as unknown[]
         for (let i = 0; i < declarations.length; i++) {
             const text = from.texts[i]
             if (texts[i] === text) continue
@@ -213,16 +248,15 @@ export class Painter {
 }
 
 function write(painter: Painter, name: string, value: unknown): void {
-    const { target } = painter
-    const style = target.style as Assignable
-    if (__ANI_DEV__) noteWriter(target, painter, name)
+    const { style } = painter
+    if (__ANI_DEV__) noteWriter(painter.target, painter, name)
     // the two nearly every motion writes, each at a store of its own
     if (name === 'transform') style.transform = value
     else if (name === 'opacity') style.opacity = value
     // assigning a custom property does nothing
     else if (name.includes('-')) style.setProperty(name, String(value))
     else style[name] = value
-    if (__ANI_DEV__) noteOwnedWrite(target, name)
+    if (__ANI_DEV__) noteOwnedWrite(painter.target, name)
 }
 
 /** The texts of `values`, a declaration each. */
