@@ -92,6 +92,15 @@ export interface Target {
     readonly style: object
 }
 
+/** What some values look like. */
+export interface Look {
+    readonly values: readonly number[]
+    /** The values on their grids. */
+    readonly near: number[]
+    readonly texts: readonly (string | number)[]
+    readonly style: Style
+}
+
 /** The styles an application draws from the values, in place of one a key. */
 export type Render = (value: Values, index: number) => Style
 
@@ -117,8 +126,8 @@ export class Painter {
     private seen: number[] = NO_NUMBERS
     /** What it wrote: a text a declaration. */
     texts: readonly unknown[] = NO_TEXTS
-    /** Whether its texts are the ones the shape keeps for everyone. */
-    private shared = false
+    /** The look it opened with, until it shows another: its texts are everyone's. */
+    private first: Look | null = null
     /** Whether its texts are another's: its own numbers are behind. */
     private copied = false
     /** What it wrote of the styles `render` gave, by name. */
@@ -136,8 +145,16 @@ export class Painter {
     /** Shows `values`. */
     draw(shape: Shape, values: readonly number[]): void {
         if (this.texts === NO_TEXTS) return this.open(shape, values)
-        if (this.seen === NO_NUMBERS) this.seen = shape.unseen.slice()
-        if (this.shared) this.own()
+        const { first } = this
+        if (first !== null) {
+            let i = 0
+            while (i < shape.count && values[i] === first.values[i]) i++
+            // one that waits for its turn
+            if (i === shape.count) return
+            this.seen = first.near.slice()
+            this.own()
+        } else if (this.seen === NO_NUMBERS)
+            this.seen = new Array<number>(shape.count).fill(Number.NaN)
         const { declarations } = shape
         const { seen } = this
         const texts = this.texts as unknown[]
@@ -175,10 +192,10 @@ export class Painter {
     /** Shows `values` first: what many elements start with is worked out once. */
     private open(shape: Shape, values: readonly number[]): void {
         const { declarations } = shape
-        const { texts } = shape.look(values)
+        const look = shape.look(values)
+        const { texts } = look
         this.texts = texts
-        this.shared = true
-        this.copied = true
+        this.first = look
         const { style } = this
         for (let i = 0; i < declarations.length; i++) {
             const { name } = declarations[i]!
@@ -196,7 +213,7 @@ export class Painter {
     }
 
     private own(): void {
-        this.shared = false
+        this.first = null
         this.texts = this.texts.slice()
     }
 
@@ -205,7 +222,7 @@ export class Painter {
         const { declarations } = shape
         if (this.texts === NO_TEXTS)
             this.texts = new Array<unknown>(declarations.length).fill(undefined)
-        else if (this.shared) this.own()
+        else if (this.first !== null) this.own()
         const texts = this.texts as unknown[]
         for (let i = 0; i < declarations.length; i++) {
             const text = from.texts[i]
@@ -259,12 +276,12 @@ function write(painter: Painter, name: string, value: unknown): void {
     if (__ANI_DEV__) noteOwnedWrite(painter.target, name)
 }
 
-/** The texts of `values`, a declaration each. */
+/** The texts of `values`, a declaration each; `near` takes them on their grids. */
 export function textsOf(
     declarations: readonly Declaration[],
-    values: readonly number[]
+    values: readonly number[],
+    near = values.slice()
 ): (string | number)[] {
-    const near = values.slice()
     const texts = new Array<string | number>(declarations.length)
     for (let i = 0; i < declarations.length; i++) {
         const d = declarations[i]!

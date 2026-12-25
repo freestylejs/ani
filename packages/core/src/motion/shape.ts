@@ -4,8 +4,8 @@ import { LANE_SIZE, Lane, type Rest } from './lane'
 import {
     compile,
     type Declaration,
+    type Look,
     type Painter,
-    type Style,
     textsOf,
 } from './look'
 import type { Plan, Step } from './read'
@@ -43,21 +43,12 @@ export interface Key {
     readonly single: boolean
 }
 
-/** What an element shows of the keys it is styled by. */
-interface Look {
-    readonly values: readonly number[]
-    readonly texts: readonly (string | number)[]
-    readonly style: Style
-}
-
 /** The keys of a value. Values that start with the same keys share one. */
 export class Shape {
     readonly keys: readonly Key[]
     readonly byName: ReadonlyMap<string, Key>
     /** How many numbers all its keys take. */
     readonly count: number
-    /** The numbers an element shows before it was drawn. */
-    readonly unseen: readonly number[]
     /** Every key is one number. */
     readonly plain: boolean
     /** How it is written when nobody says: each key as the style of its name. */
@@ -86,7 +77,6 @@ export class Shape {
         })
         this.byName = new Map(this.keys.map((key) => [key.name, key]))
         this.count = count
-        this.unseen = Array.from({ length: count }, () => Number.NaN)
         this.plain = plain
         this.declarations = compile(this.keys)
         this.fitted = this.keys.every(
@@ -102,12 +92,14 @@ export class Shape {
             while (i < count && last.values[i] === values[i]) i++
             if (i === count) return last
         }
-        const texts = textsOf(declarations, values)
+        const near = values.slice(0, count)
+        const texts = textsOf(declarations, values, near)
         const style: Record<string, string | number> = {}
         for (let i = 0; i < declarations.length; i++)
             style[declarations[i]!.name] = texts[i]!
         this.last = {
             values: values.slice(0, count),
+            near,
             texts,
             style: Object.freeze(style),
         }
@@ -215,30 +207,33 @@ export class Item {
         this.block = block
     }
 
-    /** Gives it numbers and lanes of its own: something is to move. */
-    wake(restOf: (key: string) => Rest): void {
-        const { shape, block: starts } = this
-        const { keys, count } = shape
+    /** Gives it numbers and lanes of its own: something is to move. `like`: one that woke, and started alike. */
+    wake(restOf: (key: string) => Rest, like?: Item): void {
+        if (like !== undefined) {
+            const block = like.block.slice()
+            this.block = block
+            this.lanes = like.lanes.map(
+                ({ slot, base, rest }) => new Lane(block, slot, base, rest)
+            )
+            return
+        }
+        const { keys, count } = this.shape
         const block = new Array<number>(count * (1 + LANE_SIZE)).fill(0.5)
-        const lanes: Lane[] = new Array(count)
-        for (let k = 0; k < keys.length; k++) {
-            const { name, first, size } = keys[k]!
-            const rest = restOf(name)
-            for (let slot = first; slot < first + size; slot++) {
-                const x = starts[slot]!
-                block[slot] = x
+        this.lanes = keys.flatMap(({ name, first, size }) =>
+            Array.from({ length: size }, (_, i) => {
+                const slot = first + i
                 const lane = new Lane(
                     block,
                     slot,
                     count + slot * LANE_SIZE,
-                    rest
+                    restOf(name)
                 )
-                lane.hold(x, 0)
-                lanes[slot] = lane
-            }
-        }
+                block[slot] = this.block[slot]!
+                lane.hold(block[slot]!, 0)
+                return lane
+            })
+        )
         this.block = block
-        this.lanes = lanes
     }
 
     /** Its values, as they are now. */

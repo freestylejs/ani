@@ -194,7 +194,12 @@ export class Core {
     private wake(): void {
         if (!this.still) return
         this.still = false
-        for (const item of this.items) item.wake(this.restOf)
+        let like: Item | undefined
+        for (const item of this.items) {
+            item.wake(this.restOf, like)
+            // they all start as the seed does
+            if (this.seed !== undefined) like = item
+        }
     }
 
     /** One object a key: items that move alike are told by it. */

@@ -4651,7 +4651,7 @@
         "rows": [
             {
                 "vitest": "packages/layout/src/__tests__/transition.test.ts",
-                "name": "rejects `motion`, and what is no way of moving"
+                "name": "rejects `motion`, and a spring where a duration is needed"
             },
             {
                 "vitest": "packages/layout/src/__tests__/transition.test.ts",
@@ -4667,7 +4667,7 @@
         "rows": [
             {
                 "vitest": "packages/layout/src/__tests__/transition.test.ts",
-                "name": "rejects `motion`, and what is no way of moving"
+                "name": "rejects `motion`, and a spring where a duration is needed"
             }
         ],
         "fit": "direct"

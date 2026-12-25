@@ -909,6 +909,8 @@ and its lanes' numbers live in one array of doubles. A **plan** is what a defini
 the tree once and kept on it; a pose needs none, so an app that only sends poses ships no reader.
 - A frame advances every playing timeline's time, then reads each lane that moves, once. A lane that settled is not
   read again. Nothing is allocated but the text of the styles that changed.
+- A value that never moved has no lanes: they are made when something is to move. Items that start alike share their
+  numbers and one look until then.
 - Sending a value again to where it already goes, the same way, is the timeline that does it.
 - Items of a list whose lanes hold the same numbers are worked out once and drawn from one look, until one of them is
   sent another way.
@@ -917,7 +919,8 @@ the tree once and kept on it; a pose needs none, so an app that only sends poses
 
 ### 14.4 Drawing (C-14.4)
 Without a `render` function each key is the style of its name, transform functions joined in one, on the grids of
-C-12.2; a number that did not move on its grid writes nothing. `render(value)` is called once for elements that show
+C-12.2; a number that did not move on its grid writes nothing,
+and neither does the first look of an element whose page already shows it. `render(value)` is called once for elements that show
 the same numbers; one that names a second parameter is called for each, with its index. What a `render` moves of its
 own value is drawn after it. A style it no longer returns is the page's again. An array of numbers is not a style: it needs a `render`.
 
