@@ -4,19 +4,17 @@
  * the fingers have travelled `slop` px relative to each other across their
  * line (`distance · |rotation|`), the tangential twin of Pinch's radial slop.
  */
-import type { TrackedPointer } from '../tracker/pointer'
 import type { RotationEvent } from '../types'
 import type { RotationOptions } from './options'
 import { Recognizer } from './recognizer'
 import { TwoPointerCore } from './two_pointer'
 
 class RotationCore extends TwoPointerCore<RotationEvent, RotationOptions> {
-    protected evaluate(_pointer: TrackedPointer): void {
-        if (!this.measuring) return
-        if (this.distance * Math.abs(this.rotation) >= this.slop) this.meet()
+    protected travelled(): number {
+        return this.distance * Math.abs(this.rotation)
     }
 
-    protected event(time: number): RotationEvent {
+    protected override event(): RotationEvent {
         const point = this.point()
         const translation = this.translationOf(point)
         return Object.freeze({
@@ -24,14 +22,14 @@ class RotationCore extends TwoPointerCore<RotationEvent, RotationOptions> {
             press: this.press,
             translation,
             travel: this.travelOf(translation),
-            velocity: this.velocityAt(time),
+            velocity: this.velocity(),
             pointerType: this.kind,
             pointers: this.pointerCount(),
             target: this.pressTarget(),
-            time,
+            time: this.lastTime,
             rotation: this.rotation,
             turn: this.rotation - this.rotationAtBegin,
-            rotationVelocity: this.rotationVelocity(time),
+            rotationVelocity: this.rate(this.rotations),
             focal: point,
         })
     }

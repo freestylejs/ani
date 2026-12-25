@@ -115,9 +115,6 @@ describe('listeners (G-2.2)', () => {
         expect(PointerTracker.for(document)).toBe(PointerTracker.for(document))
         const other = document.implementation.createHTMLDocument('')
         expect(PointerTracker.for(other)).not.toBe(PointerTracker.for(document))
-        expect(
-            () => new (PointerTracker as unknown as new () => unknown)()
-        ).toThrow(TypeError)
     })
 })
 

@@ -41,14 +41,22 @@ export interface ScrollModelOptions {
 class Deceleration {
     /** When its speed falls to {@link REST_SPEED}. */
     readonly restAt: number
+    /** The exact time it reaches `bound`, or `Infinity` when it rests first. */
+    readonly crossesAt: number
 
     constructor(
-        readonly t0: number,
+        private readonly t0: number,
         private readonly x0: number,
         private readonly v0: number,
-        private readonly lnRate: number
+        private readonly lnRate: number,
+        /** The bound ahead: `x0` is not past it. */
+        readonly bound: number
     ) {
         this.restAt = t0 + Math.log(REST_SPEED / Math.abs(v0)) / lnRate
+        // r^t = 1 + (bound − x0)·1000·ln r / v0
+        const power = 1 + ((bound - x0) * 1000 * lnRate) / v0
+        const at = power > 0 ? t0 + Math.log(power) / lnRate : this.restAt
+        this.crossesAt = at < this.restAt ? at : Number.POSITIVE_INFINITY
     }
 
     position(now: number): number {
@@ -62,17 +70,6 @@ class Deceleration {
     velocity(now: number): number {
         return this.v0 * Math.exp(Math.max(0, now - this.t0) * this.lnRate)
     }
-
-    /** The exact time it reaches `bound`, or `Infinity` when it rests first. */
-    crossing(bound: number): number {
-        const ahead = (bound - this.x0) * Math.sign(this.v0)
-        if (ahead < 0) return Number.POSITIVE_INFINITY
-        // r^t = 1 + (bound − x0)·1000·ln r / v0
-        const power = 1 + ((bound - this.x0) * 1000 * this.lnRate) / this.v0
-        if (power <= 0) return Number.POSITIVE_INFINITY
-        const at = this.t0 + Math.log(power) / this.lnRate
-        return at < this.restAt ? at : Number.POSITIVE_INFINITY
-    }
 }
 
 /**
@@ -83,7 +80,7 @@ class Bounce {
     private readonly w0: number
 
     constructor(
-        readonly t0: number,
+        private readonly t0: number,
         readonly bound: number,
         private readonly y0: number,
         velocity: number,
@@ -123,8 +120,6 @@ class Bounce {
     }
 }
 
-type Motion = Deceleration | Bounce
-
 /** One scroll axis: drag with a rubber band, release, decelerate and bounce (G-7.1). */
 export class ScrollModel {
     private min: number
@@ -136,7 +131,7 @@ export class ScrollModel {
     /** The finger's unresisted position while dragging (D-G47). */
     private raw: number
     private dragging = false
-    private motion: Motion | null = null
+    private motion: Deceleration | Bounce | null = null
 
     constructor(options: ScrollModelOptions) {
         const { min, max, size } = options
@@ -181,7 +176,7 @@ export class ScrollModel {
         }
         const target = this.raw + delta
         let next = target
-        if (options?.overscroll !== true) {
+        if (!options?.overscroll) {
             // an offset past a bound may move back toward it, never further out
             const low = Math.min(this.min, this.raw)
             const high = Math.max(this.max, this.raw)
@@ -211,13 +206,13 @@ export class ScrollModel {
         assertFinite(now, 'now')
         let motion = this.motion
         if (motion instanceof Deceleration) {
-            const crossing = this.crossingOf(motion)
-            if (now >= crossing.at) {
+            const { bound, crossesAt } = motion
+            if (now >= crossesAt) {
                 motion = this.bounceAt(
-                    crossing.at,
-                    crossing.bound,
+                    crossesAt,
+                    bound,
                     0,
-                    motion.velocity(crossing.at)
+                    motion.velocity(crossesAt)
                 )
             } else if (now >= motion.restAt) {
                 this.current = motion.position(motion.restAt)
@@ -277,7 +272,14 @@ export class ScrollModel {
         else if (offset < this.min)
             this.bounceAt(now, this.min, offset - this.min, velocity)
         else if (Math.abs(velocity) <= REST_SPEED) this.motion = null
-        else this.motion = new Deceleration(now, offset, velocity, this.lnRate)
+        else
+            this.motion = new Deceleration(
+                now,
+                offset,
+                velocity,
+                this.lnRate,
+                velocity > 0 ? this.max : this.min
+            )
     }
 
     private bounceAt(
@@ -289,11 +291,6 @@ export class ScrollModel {
         const bounce = new Bounce(t0, bound, past, velocity, this.omega)
         this.motion = bounce
         return bounce
-    }
-
-    private crossingOf(motion: Deceleration): { at: number; bound: number } {
-        const bound = motion.velocity(motion.t0) > 0 ? this.max : this.min
-        return { at: motion.crossing(bound), bound }
     }
 
     // Rubber band (G-6.4) ---------------------------------------------------
@@ -327,7 +324,7 @@ export class ScrollModel {
     }
 }
 
-function assertBounds(min: unknown, max: unknown): void {
+function assertBounds(min: number, max: number): void {
     assertFinite(min, 'min')
     assertFinite(max, 'max')
     if (min > max) throw invalidOptions('min must not exceed max.')
