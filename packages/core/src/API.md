@@ -8,7 +8,7 @@ Timelines and state machines are **owned by whoever creates them**: call `dispos
 
 **Imports.** The recommended import is the namespace, `import * as a from '@freestylejs/ani-core'`: every builder and engine is reachable as `a.<name>` (`a.ani`, `a.sequence`, `a.rafTimeline`, `a.waapiTimeline`, `a.waapiFollow`, `a.timing`, `a.createClock`, ...). The same names are also named exports of the root entry: the node builders `ani`, `delay`, `loop`, `parallel`, `sequence`, `stagger` (with their public types), `waapiTimeline` and `timing`. Engines and nodes are used through their interfaces (`RafTimeline`, `WaapiTimeline`, `RafGroup`, `Follower`, `WaapiFollower`, `StateController`, `Clock`) and node types; the classes behind them are not exported.
 
-**Options objects.** Node modifiers take one options object: `sequence(children, { timing, id })`, `parallel(children, { timing, id })`, `loop(child, count, { timing, id })`, `stagger(children, { offset, timing, id })`, `delay(seconds, { id })` and `ani({ ..., id })`. A positional argument (or any extra argument) throws a `TypeError` that names the options form, as does a clock in place of the options of `rafTimeline(node, { clock })`.
+**Options objects.** Node modifiers take one options object: `sequence(children, { timing, id })`, `parallel(children, { timing, id })`, `loop(child, count, { timing, id })`, `stagger(children, { offset, timing, id })`, `delay(seconds, { id })` and `ani({ ..., id })`.
 
 **Units.** Every duration, delay and offset in the API is in **seconds**, including the RAF `delay` of `play()` / `transitionTo()`.
 
@@ -95,7 +95,7 @@ myTimeline.play({
 -   `play()` **throws synchronously** for malformed configs (missing `from` key for an animated property, array/record mismatch, record `timing` missing a property, non-finite `from` / `to` / `velocity`, negative or non-finite `delay` / duration). The timeline stays untouched.
 -   `play()` over a `PLAYING` timeline interrupts it and **inherits its velocity** unless `velocity` is given (pass `velocity: { x: 0 }` to start from rest).
 -   `value` is a frozen snapshot (or `null`); `velocity` is the per-property velocity (zeros unless `PLAYING`, `null` before the first advanced frame).
--   `play()` takes the config only (`interrupt` is a config key; the style mapping is `bind(target, { resolver })`). An extra argument throws a `TypeError` before anything changes.
+-   `play()` takes the config only (`interrupt` is a config key; the style mapping is `bind(target, { resolver })`).
 -   The clock runs each frame in phases. `update` only computes; bound styles are written and `onUpdate` callbacks run in the **commit** phase, after every timeline on the clock has computed. A frame notifies **once**: the frame a run ends notifies once with `ENDED` and the final value, and a frame that wraps a repeat notifies once with the post-wrap value. `play()`, `seek()` and `reset()` still notify synchronously.
 -   `bind(target, [{ resolver }])` writes the value to `target.style` (via `createStyleSheet` of `@freestylejs/ani-core/adapter`; `resolver` maps the animated values to style declarations) before the listeners of the same notification run, and only the declarations that changed since that binding's previous write. Without a `resolver`, each value is rounded before that comparison to a grid finer than anything drawn (0.001px for lengths and translations, 1e-6 for `scale`, 1e-5deg for angles, 1e-4 for `opacity`, 1e-6 for other numbers), so a settling tail that no longer moves a pixel writes nothing; `createStyleSheet`, a `resolver`'s input and `onUpdate` states stay exact. A timeline that already has a value writes it immediately. An invalid `target` (not an element or an object with a `style` object) throws a `TypeError` synchronously. The returned function unbinds (idempotent, styles are kept). Positional (array) values cannot be styled: the first write reports a `TypeError` asynchronously and drops the binding. A failing write is isolated per binding and reported asynchronously.
 -   All `onUpdate` callbacks of one notification receive the **same** `state` object (read-only). Errors thrown by callbacks are rethrown asynchronously and do not affect other callbacks.
@@ -288,7 +288,7 @@ window.addEventListener('keydown', () => void scroll.set({ y: scroll.target.y + 
 -   `status` is `PLAYING` while moving, else `IDLE`. One clock subscription while moving, none while idle.
 -   `bind` writes in the commit phase (changed declarations only, rounded as the timelines' `bind`) and writes the current value at once. `onUpdate` gets one `{ state, status }` frame per clock frame while moving, plus `jump`'s synchronous notification.
 -   `dispose()` stops the motion and drops bindings and listeners; later `set` resolves `'disposed'`, `jump` does nothing. The read-only `disposed` is `true` from then on.
--   Reduced motion: `reducedMotion` option (`'jump'` default, `'ignore'`). While the clock reports `reducedMotion` and policy is `'jump'`, each `set()` lands at the target on the next frame with velocity 0 and settles. `{ maxDuration }` is rejected (`TypeError`, code `ANI_INVALID_OPTIONS`).
+-   Reduced motion: `reducedMotion` option (`'jump'` default, `'ignore'`). While the clock reports `reducedMotion` and policy is `'jump'`, each `set()` lands at the target on the next frame with velocity 0 and settles.
 
 ### API Reference
 
@@ -682,7 +682,7 @@ The `ani` function is the fundamental building block of the entire animation sys
 | :--- | :--- | :--- | :--- |
 | `props` | `SegmentNodeProps<G> & { id?: AnimationId }` | An object containing the animation's properties and optional `id`. | — |
 
-A second argument throws a `TypeError`: the `id` is part of `props`.
+The `id` is part of `props`.
 
 #### Type Definitions
 
@@ -747,7 +747,7 @@ myTimeline.play({ from: { opacity: 0, x: 0 } });
 | Name | Type | Description | Default |
 | :--- | :--- | :--- | :--- |
 | `duration` | `number` | The duration of the delay in seconds. | — |
-| `options` | `DelayOptions` | (Optional) Options object `{ id?: AnimationId }`. A string or any extra argument throws a `TypeError`. | `undefined` |
+| `options` | `DelayOptions` | (Optional) Options object `{ id?: AnimationId }`. | `undefined` |
 
 #### Type Definitions
 
@@ -816,7 +816,7 @@ myTimeline.play({ from: { opacity: 0, x: 50 } });
 | Name | Type | Description | Default |
 | :--- | :--- | :--- | :--- |
 | `children` | `readonly AnimationNode<Groupable>[]` | An array of animation nodes to play in order. | — |
-| `options` | `NodeOptions` | (Optional) Options object `{ timing?: TimingFunction, id?: AnimationId }`. A timing function or any extra argument throws a `TypeError`. | `undefined` |
+| `options` | `NodeOptions` | (Optional) Options object `{ timing?: TimingFunction, id?: AnimationId }`. | `undefined` |
 
 #### Type Definitions
 
@@ -889,7 +889,7 @@ When two children animate the same property, the later child wins. Record-shaped
 | Name | Type | Description | Default |
 | :--- | :--- | :--- | :--- |
 | `children` | `readonly AnimationNode<Groupable>[]` | An array of animation nodes to play simultaneously. | — |
-| `options` | `NodeOptions` | (Optional) Options object `{ timing?: TimingFunction, id?: AnimationId }`. A timing function or any extra argument throws a `TypeError`. | `undefined` |
+| `options` | `NodeOptions` | (Optional) Options object `{ timing?: TimingFunction, id?: AnimationId }`. | `undefined` |
 
 #### Type Definitions
 
@@ -957,7 +957,7 @@ myTimeline.play({ from: { opacity: 0, y: 20 } });
 | Name | Type | Description | Default |
 | :--- | :--- | :--- | :--- |
 | `children` | `readonly AnimationNode<Groupable>[]` | An array of animation nodes to play. | — |
-| `options` | `StaggerOptions` | Options object `{ offset, timing?, id? }`: `offset` is the seconds between child starts, `timing` is inherited by child segments without their own. A number or any extra argument throws a `TypeError`. | — |
+| `options` | `StaggerOptions` | Options object `{ offset, timing?, id? }`: `offset` is the seconds between child starts, `timing` is inherited by child segments without their own. | — |
 
 #### Type Definitions
 
@@ -1044,7 +1044,7 @@ A finite loop that shares a property with another segment running while the loop
 | :--- | :--- | :--- | :--- |
 | `child` | `AnimationNode<G>` | The animation node to repeat. | — |
 | `loopCount` | `number` | The number of times to repeat the child node: an integer `>= 0`, or `Infinity`. | — |
-| `options` | `NodeOptions` | (Optional) Options object `{ timing?: TimingFunction, id?: AnimationId }`. A timing function or any extra argument throws a `TypeError`. | `undefined` |
+| `options` | `NodeOptions` | (Optional) Options object `{ timing?: TimingFunction, id?: AnimationId }`. | `undefined` |
 
 #### Type Definitions
 
@@ -1205,7 +1205,6 @@ The new state's `from` is, in order: `timelineConfig.from`, the current timeline
 
 -   **Atomic:** an unknown state name throws a `RangeError` before anything changes. An invalid `timelineConfig` is rolled back (previous state and timeline are kept) and the error is rethrown.
 -   **`interrupt: false`** (in the config): if the current timeline is `PLAYING`, the transition is rejected, nothing changes and the promise resolves `'skipped'`.
--   **One config only:** a third argument throws a `TypeError` before anything changes.
 -   **The promise** never rejects: `'ended'`, `'interrupted'` (another transition replaced it), `'skipped'`, `'reset'` or `'disposed'` (also after `dispose()`).
 -   **Reduced motion:** `createStates` takes `reducedMotion?: ReducedMotionPolicy` (default `'jump'`), forwarded to every state's timeline.
 -   **Replaced timelines are disposed**, with the bindings and listeners attached through the machine. Do not keep references across transitions; use `bind`, `onUpdate` or `onTransition`.
@@ -1330,11 +1329,11 @@ By default timelines share one process-wide clock with a **single** `requestAnim
 -   A callback that throws (in any phase) does not stop the others or the next frame. The error goes to `onError` or is rethrown asynchronously.
 -   Supplied `requestFrame`, `cancelFrame`, `now` and `onError` options must be functions. A non-function (other than `undefined`) throws `ANI_INVALID_OPTIONS` synchronously from `createClock`; omit a callback or pass `undefined` to use its default.
 -   Quarantine: a subscriber whose `read`, `update` or `commit` throws in **3 consecutive ticks** is unsubscribed. Each error is still reported, then one extra `AniError('ANI_SUBSCRIBER_QUARANTINED')` whose `cause` is the last error. A tick without a throw (or an `unsubscribe`) resets the count.
--   `timeScale` (default 1, finite and >= 0) multiplies every delta handed to `update`, including a new subscriber's first one, after lag smoothing and `maxDeltaTime`. `0` freezes animation time: frames keep running and timelines stay `PLAYING` with `dt = 0`. A change applies from the next frame and never alters lag detection. An invalid number throws a `RangeError`, a value that is not a number a `TypeError` (also from `createClock`), and changes nothing.
+-   `timeScale` (default 1, finite and >= 0) multiplies every delta handed to `update`, including a new subscriber's first one, after lag smoothing and `maxDeltaTime`. `0` freezes animation time: frames keep running and timelines stay `PLAYING` with `dt = 0`. A change applies from the next frame and never alters lag detection. An invalid number throws a `RangeError` (also from `createClock`), and changes nothing.
 -   `pause()` cancels the pending frame and keeps every subscriber; while paused, `subscribe` and `read(fn)` retain their work but request no frame. `resume()` re-arms with a restarted time base, so the paused gap is never applied (the first frame advances by the time since `resume()`). Both are idempotent; `dispose()` also clears `paused`.
 -   `subscribe` re-arms the loop if the environment dropped the pending frame (a pending frame older than 1 s is treated as lost).
 -   Without a frame source (SSR, plain workers) `subscribe` is a silent no-op and nothing is retained.
--   Lag smoothing: a frame gap up to `lagThreshold` (default 0.5 s) advances animations by the real elapsed time (no slow motion under jank); a longer gap (hidden tab, debugger, sleep) advances by one ordinary frame. `lagThreshold: Infinity` follows the wall clock exactly. `maxDeltaTime` (unlimited by default) is an optional hard cap. An invalid number throws a `RangeError`, a value that is not a number a `TypeError`.
+-   Lag smoothing: a frame gap up to `lagThreshold` (default 0.5 s) advances animations by the real elapsed time (no slow motion under jank); a longer gap (hidden tab, debugger, sleep) advances by one ordinary frame. `lagThreshold: Infinity` follows the wall clock exactly. `maxDeltaTime` (unlimited by default) is an optional hard cap. An invalid number throws a `RangeError`.
 -   Visibility (default on): a frame gap during which the page became hidden (`visibilitychange` fired while `hidden` was `true`) is a suspension **whatever its length**, so a tab hidden for less than `lagThreshold` no longer jumps on return. Only events suspend: a `hidden` value read at frame time does not. The listener exists only while the loop is armed (an idle clock holds none). `visibility: false` disables detection and attaches nothing, an object injects a `VisibilitySource` (tests, custom hosts), and without a usable `document` it is a silent no-op (SSR, workers). Invalid values throw a `TypeError`.
 
 ### API Reference
@@ -1352,8 +1351,8 @@ By default timelines share one process-wide clock with a **single** `requestAnim
 | `clock.now()` | The clock's current time in ms, in the domain of its frame timestamps (the injected `now` for `createClock`, the manual time for `createManualClock`). |
 | `clock.startDelta(origin)` | The first-update delta of a track whose start state was true at `origin` (ms, from `now()`): the time since `origin`, at most one ordinary frame, lag-smoothed, `maxDeltaTime`-capped and time-scaled like `dt`. Inside a frame it measures to that frame's timestamp; outside a frame, to `now()`. A non-finite `origin` throws a `RangeError`, one that is not a number a `TypeError` (`ANI_INVALID_OPTIONS`). It is the layout engine's from-rest rule (ARCHITECTURE §4.5). |
 | `clock.inFrame` | Read-only: `true` while the clock runs a frame (its read callbacks, read, update and commit phases), `false` otherwise. A layout engine uses it to tell a capture made inside a rendering callback from one made in an ordinary task. |
-| `clock.configure({ lagThreshold?, maxDeltaTime? })` | Reconfigures the timing of any clock (`defaultClock`, `createClock()`, `createManualClock().clock`) with the same validation as the constructor options. Atomic: an invalid number throws a `RangeError`, a value that is not a number a `TypeError`, and nothing changes. |
-| `clock.timeScale` | Get / set the delta multiplier (finite, >= 0, default 1). Throws `RangeError` for another number, `TypeError` for a value that is not a number. |
+| `clock.configure({ lagThreshold?, maxDeltaTime? })` | Reconfigures the timing of any clock (`defaultClock`, `createClock()`, `createManualClock().clock`) with the same validation as the constructor options. Atomic: an invalid number throws a `RangeError`, and nothing changes. |
+| `clock.timeScale` | Get / set the delta multiplier (finite, >= 0, default 1). Throws `RangeError` for another number. |
 | `clock.onDocumentTimeline` | Read-only: `true` when the clock's time is the document timeline's: the window's frames and `performance.now()` (nothing injected), `timeScale` 1, not paused, no `maxDeltaTime`. A `FrameEngine` plays its sheet natively only then (ARCHITECTURE C-5.8). |
 | `clock.pause()` / `clock.resume()` / `clock.paused` | Stop the frame loop keeping subscribers / restart it without the paused gap / whether it is paused. |
 | `AniError` code `ANI_SUBSCRIBER_QUARANTINED` | Reported when a subscriber is unsubscribed after 3 consecutive failing ticks; `cause` is its last error. |
@@ -1415,7 +1414,7 @@ const capped = a.rafTimeline(node, { reducedMotion: { maxDuration: 0.2 } });
 const essential = a.rafTimeline(node, { reducedMotion: "ignore" });
 ```
 
--   `reducedMotion` on a clock: `'system'` (default; lazily follows `matchMedia('(prefers-reduced-motion: reduce)')`, `false` without `matchMedia`), a boolean to force it, or an object with a boolean `matches` (a `MediaQueryList`) as an injected live source. Anything else throws a `TypeError`. `resetDefaultClock()` keeps the source.
+-   `reducedMotion` on a clock: `'system'` (default; lazily follows `matchMedia('(prefers-reduced-motion: reduce)')`, `false` without `matchMedia`), a boolean to force it, or an object with a boolean `matches` (a `MediaQueryList`) as an injected live source. `resetDefaultClock()` keeps the source.
 -   Policy `ReducedMotionPolicy = 'jump' | 'ignore' | { maxDuration: number }`, per timeline, validated at construction (`maxDuration` must be finite and > 0: another number is a `RangeError`, a value that is not a number a `TypeError`).
 -   The preference is read **once at the start of each `play()`**: a change affects the next run, never a running one.
 -   RAF `'jump'` (default): `play()` validates as usual, then the run completes at once. The value is the end state (the plan at its duration; with `repeat`, the end of the last run; `repeat: Infinity` ends after one run), the status is `ENDED`, bound targets are written, listeners are notified once with `ENDED` and the promise resolves `'ended'`. The clock is not subscribed.
@@ -1423,7 +1422,7 @@ const essential = a.rafTimeline(node, { reducedMotion: "ignore" });
 -   A run of infinite duration (a tree with `loop(child, Infinity)`) never ends: RAF `'jump'` shows every finite part completed and each endless loop at the end of its first iteration, then holds that state `PAUSED` (no `ENDED`; the promise stays pending until `reset()` / `dispose()` / the next `play()`); `{ maxDuration }` does not apply and the run plays unchanged.
 -   WAAPI (`waapiTimeline(node, { reducedMotion, clock })`; `clock` only provides the preference, default `defaultClock`): `'jump'` creates the animations and `finish()`es them at once (`ENDED`, `'ended'`; a `repeat: Infinity` run ends after one; a root `loop(child, Infinity)` shows the end of its first iteration and holds `PAUSED` with the promise pending, like RAF), `{ maxDuration }` sets `playbackRate` to `duration / maxDuration` when longer.
 -   `rafGroup(node, { reducedMotion })`: honors the policy across all targets; `'jump'` completes the whole group run (stagger included) in one frame at its final values, `{ maxDuration }` compresses the whole group run.
--   `follow(initial, { reducedMotion })`: takes `'jump'` (default) or `'ignore'`; under `'jump'`, `set()` reaches the target on the next frame with velocity 0. `{ maxDuration }` throws a `TypeError` (`ANI_INVALID_OPTIONS`).
+-   `follow(initial, { reducedMotion })`: takes `'jump'` (default) or `'ignore'`; under `'jump'`, `set()` reaches the target on the next frame with velocity 0.
 -   `createStates({ reducedMotion })`: forwards the policy to each state's timeline (default `'jump'`).
 -   `'ignore'` keeps the normal behavior; use it for essential motion (progress indicators).
 -   Tests: `createManualClock({ reducedMotion })` and `setReducedMotion(on)` flip the preference.
@@ -1493,7 +1492,7 @@ function createTimelineController<G extends Groupable>(
 
 > **Every error ani throws or reports is an ani error: a stable `code` and a docs URL.**
 
--   Errors stay native: a wrong type is a `TypeError`, a value out of range a `RangeError`. A numeric string (`'1'`) is a wrong type, never coerced; a non-finite number (`NaN`, `Infinity` where it is not allowed) is a value out of range. A number where an object belongs (`physics.spring(5)`) is a wrong type. A count that differs (a `keyframes` / `durations` list or a group `from` array against its nodes or targets) is a `RangeError`; a structure that differs (an array against a record, another key set, another lane count between a segment and `from`) is a `TypeError`. Each carries `code` and `docs` (`https://ani.freestylejs.dev/docs/errors#<code in lowercase>`), and its message starts with `[CODE] `.
+-   Errors stay native: a wrong type is a `TypeError`, a value out of range a `RangeError`. A non-finite number (`NaN`, `Infinity` where it is not allowed) is a value out of range. What the types reject (another type, an unknown option, an extra argument) is not checked again at run time. A count that differs (a `keyframes` / `durations` list or a group `from` array against its nodes or targets) is a `RangeError`; a structure that differs (an array against a record, another key set, another lane count between a segment and `from`) is a `TypeError`. Each carries `code` and `docs` (`https://ani.freestylejs.dev/docs/errors#<code in lowercase>`), and its message starts with `[CODE] `.
 -   `error instanceof AniError` is true for every ani error, including those native instances. `isAniError(value)` is the type guard `value is Error & { code: AniErrorCode; docs: string }`; it is false for plain errors, non-errors and look-alikes with an unknown code.
 -   `createAniError(Kind, code, message, options?)` (from `@freestylejs/ani-core/adapter`) makes such an error (`Kind` is `TypeError`, `RangeError` or `Error`). It is for binding authors; application code does not need it.
 -   Invalid input throws synchronously and changes nothing. Failures inside a frame are reported to the clock, never thrown into it.
@@ -1505,7 +1504,7 @@ function createTimelineController<G extends Groupable>(
 | `ANI_INVALID_CONFIG` | `TypeError` / `RangeError` | A wrong `play` / `drive` / `seek` / group `play` config or argument (`from`, shape, non-finite number, `delay`, `count`, `keyframes`, `durations`, `velocity`, seek time). |
 | `ANI_UNKNOWN_STATE` | `RangeError` | `transitionTo` with a name that is not a state; `createStates` with an `initial` that is not a state. |
 | `ANI_INVALID_OPTIONS` | `TypeError` / `RangeError` | Wrong factory or clock options, `reducedMotion` policy, `bind` / `bindAt` target or index, or binding primitive arguments. |
-| `ANI_REMOVED_API` | `TypeError` | A removed call shape (a 1.x form); the message names the current form. |
+| `ANI_REMOVED_API` | `TypeError` | No longer thrown: the types reject every 1.x form. |
 | `ANI_CODEC_MISMATCH` | `AniError` | A value codec can not parse or encode its input. |
 | `ANI_SUBSCRIBER_QUARANTINED` | `AniError` | Reported once a clock subscriber failed in 3 consecutive ticks. |
 

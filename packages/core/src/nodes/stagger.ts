@@ -1,11 +1,5 @@
-import { createAniError } from '~/error'
 import { numericError } from '~/error/numeric'
-import type { TimingFunction } from '~/timing'
-import {
-    type AnimationId,
-    assertNoExtraArguments,
-    type NodeOptions,
-} from './base'
+import type { NodeOptions } from './base'
 import {
     type CompositionChildren,
     CompositionNode,
@@ -27,46 +21,6 @@ export interface StaggerOptions extends NodeOptions {
     offset: number
 }
 
-const STAGGER_FORM = '`stagger(children, { offset, timing, id })`'
-
-function parseStaggerOptions(options: StaggerOptions): {
-    offset: number
-    timing?: TimingFunction | undefined
-    id?: AnimationId | undefined
-} {
-    if (typeof options !== 'object' || options === null) {
-        throw createAniError(
-            TypeError,
-            'ANI_REMOVED_API',
-            __ANI_DEV__
-                ? `[stagger] Expected an options object, received ${typeof options}. Use ${STAGGER_FORM}.`
-                : ''
-        )
-    }
-    for (const key of Object.keys(options)) {
-        if (key !== 'offset' && key !== 'timing' && key !== 'id') {
-            throw createAniError(
-                TypeError,
-                'ANI_INVALID_NODE',
-                __ANI_DEV__
-                    ? `[stagger] Unknown option "${key}". Allowed options are "offset", "timing", and "id".`
-                    : ''
-            )
-        }
-    }
-    const { offset } = options
-    if (!Number.isFinite(offset) || offset < 0) {
-        throw numericError(
-            'ANI_INVALID_NODE',
-            __ANI_DEV__
-                ? `[stagger] offset must be a finite number >= 0 (seconds), received ${offset}.`
-                : '',
-            offset
-        )
-    }
-    return { offset, timing: options.timing, id: options.id }
-}
-
 /**
  * Composition node that runs its children with a fixed delay between each start time.
  */
@@ -79,28 +33,32 @@ export class StaggerNode<
     readonly footprint: Footprint
 
     constructor(children: Children, options: StaggerOptions) {
-        const {
-            offset: resolvedOffset,
-            timing: resolvedTiming,
-            id: resolvedId,
-        } = parseStaggerOptions(options)
+        const { offset } = options
+        if (!Number.isFinite(offset) || offset < 0) {
+            throw numericError(
+                'ANI_INVALID_NODE',
+                __ANI_DEV__
+                    ? `[stagger] offset must be a finite number >= 0 (seconds), received ${offset}.`
+                    : '',
+                offset
+            )
+        }
+        super(children, options.timing, options.id)
 
-        super(children, resolvedTiming, resolvedId)
-
-        this.offset = resolvedOffset
+        this.offset = offset
         // True temporal coverage: each child ends at (i * offset + duration).
         // Plain loop: spreading into Math.max overflows the stack for large
         // child counts.
         let duration = 0
         for (let i = 0; i < children.length; i++) {
-            const end = i * resolvedOffset + children[i]!.duration
+            const end = i * offset + children[i]!.duration
             if (end > duration) duration = end
         }
         this.duration = duration
 
         const placed = this.children.map((child, i) => ({
             footprint: child.footprint,
-            offset: i * resolvedOffset,
+            offset: i * offset,
         }))
         assertNoEndlessOverlap('stagger', placed)
         this.footprint = mergeFootprints(placed)
@@ -123,12 +81,6 @@ export class StaggerNode<
 export function stagger<const Children extends CompositionChildren>(
     children: Children,
     options: StaggerOptions
-): StaggerNode<Children>
-export function stagger<const Children extends CompositionChildren>(
-    children: Children,
-    options: StaggerOptions,
-    ...extra: unknown[]
 ): StaggerNode<Children> {
-    assertNoExtraArguments('stagger', STAGGER_FORM, extra)
     return new StaggerNode(children, options)
 }

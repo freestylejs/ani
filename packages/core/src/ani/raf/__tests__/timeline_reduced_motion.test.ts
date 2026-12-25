@@ -187,19 +187,4 @@ describe('rafTimeline reduced motion', () => {
         expect(t.status).toBe('PLAYING')
         expect(subscribed).toEqual([t])
     })
-
-    it('rejects a malformed policy at construction', () => {
-        for (const bad of ['always', 3, null, {}, { maxDuration: '1' }]) {
-            const make = () =>
-                rafTimeline<{ x: number }>(node(), {
-                    reducedMotion: bad as never,
-                })
-            expect(make).toThrow(/reducedMotion/)
-        }
-        expect(() =>
-            rafTimeline<{ x: number }>(node(), {
-                reducedMotion: 'always' as never,
-            })
-        ).toThrow(TypeError)
-    })
 })

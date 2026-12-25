@@ -1,11 +1,6 @@
 import type { Groupable, GroupableRecord } from '~/ani/core'
 
-import {
-    type AnimationNode,
-    assertNoExtraArguments,
-    type NodeOptions,
-    parseNodeOptions,
-} from './base'
+import type { AnimationNode, NodeOptions } from './base'
 import {
     type CompositionChildren,
     CompositionNode,
@@ -18,8 +13,6 @@ import {
 } from './footprint'
 import { SegmentNode } from './segment'
 
-const PARALLEL_FORM = '`parallel(children, { timing, id })`'
-
 /**
  * Composition node that runs all of its children at the same time.
  */
@@ -31,11 +24,6 @@ export class ParallelNode<
     readonly footprint: Footprint
 
     constructor(children: Children, options?: NodeOptions) {
-        const { timing: resolvedTiming, id: resolvedId } = parseNodeOptions(
-            options,
-            'parallel',
-            PARALLEL_FORM
-        )
         // Record-shaped direct segments: when several write the same key the
         // later declaration wins (all start together). Overridden keys are
         // stripped from earlier segments. A segment that ends up with no key
@@ -53,7 +41,7 @@ export class ParallelNode<
                 const propsTo = segment.props.to
 
                 // record shape
-                if (propsTo && !Array.isArray(propsTo)) {
+                if (!Array.isArray(propsTo)) {
                     const propsToAnimate = Object.keys(propsTo)
                     if (propsToAnimate.length > 0) {
                         const finalConstructedTo: Record<string, number> = {}
@@ -106,8 +94,8 @@ export class ParallelNode<
 
         super(
             resolvedChildren as unknown as Children,
-            resolvedTiming,
-            resolvedId
+            options?.timing,
+            options?.id
         )
 
         // Plain loop: spreading into Math.max overflows the stack for large
@@ -141,12 +129,6 @@ export class ParallelNode<
 export function parallel<const Children extends CompositionChildren>(
     children: Children,
     options?: NodeOptions
-): ParallelNode<Children>
-export function parallel<const Children extends CompositionChildren>(
-    children: Children,
-    options?: NodeOptions,
-    ...extra: unknown[]
 ): ParallelNode<Children> {
-    assertNoExtraArguments('parallel', PARALLEL_FORM, extra)
     return new ParallelNode(children, options)
 }

@@ -5,8 +5,6 @@ import {
     type FollowTolerance,
     parseFollowInitial,
     readFollowRecord,
-    resolveFollowCompletion,
-    resolveFollowReducedMotion,
     resolveFollowSpring,
     resolveFollowTolerance,
 } from '~/ani/core/follow_input'
@@ -243,12 +241,9 @@ class FollowerImpl<G extends Record<string, number>>
         const parsed = parseFollowInitial<G>(initial, 'follow')
         const spring = resolveFollowSpring(options.spring)
         const tolerance = resolveFollowTolerance(options.tolerance, 'follow')
-        this._reducedMotion = resolveFollowReducedMotion(
-            options.reducedMotion,
-            'follow'
-        )
+        this._reducedMotion = options.reducedMotion ?? 'jump'
         this._clock = options.clock ?? defaultClock
-        const rest = resolveFollowCompletion(options.completion, 'follow')
+        const rest = options.completion === 'rest'
         this._timed = isTimedClock(this._clock) ? this._clock : null
         this._valueAt = this._timed ? this._timed.now() : null
         const keys = parsed.keys

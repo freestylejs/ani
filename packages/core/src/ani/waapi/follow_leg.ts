@@ -87,9 +87,7 @@ function runKey(
     if (
         motion.kind !== 'spring' ||
         motion.delay !== undefined ||
-        motion.reduced !== undefined ||
-        typeof motion.spring !== 'object' ||
-        motion.spring === null
+        motion.reduced !== undefined
     )
         return null
     let id = springIds.get(motion.spring)

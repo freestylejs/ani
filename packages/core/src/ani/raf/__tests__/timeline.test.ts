@@ -838,31 +838,17 @@ describe('rafTimeline: error classes and play overrides', () => {
             clock: new ManualClock(),
         })
 
-    it('rejects a string seek time with a TypeError and changes nothing', () => {
-        const t = make()
-        t.play({ from: { x: 0 } })
-        const before = t.value
-        expect(thrown(() => t.seek('1' as never))).toEqual([
-            'TypeError',
-            'ANI_INVALID_CONFIG',
-        ])
-        expect(t.status).toBe('PLAYING')
-        expect(t.value).toEqual(before)
-    })
-
     it.each([
         ['durations: [-1]', { durations: [-1] }, 'RangeError'],
         ['durations: [NaN]', { durations: [Number.NaN] }, 'RangeError'],
         ['durations: ["1"]', { durations: ['1'] }, 'TypeError'],
         ['durations: [1, 1] (length)', { durations: [1, 1] }, 'RangeError'],
-        ['durations: 1 (not an array)', { durations: 1 }, 'TypeError'],
         [
             'keyframes: [{ x: NaN }]',
             { keyframes: [{ x: Number.NaN }] },
             'RangeError',
         ],
         ['keyframes: [{ x: "1" }]', { keyframes: [{ x: '1' }] }, 'TypeError'],
-        ['keyframes: [5]', { keyframes: [5] }, 'TypeError'],
         ['keyframes: [] (length)', { keyframes: [] }, 'RangeError'],
     ])('rejects play({ %s }) as ANI_INVALID_CONFIG and changes nothing', (_, override, kind) => {
         const t = make()

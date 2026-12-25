@@ -101,7 +101,7 @@ Malformed input **throws synchronously from `play()`** and leaves the timeline u
 
 #### Interrupting a running animation
 
-Calling `play()` on a `PLAYING` timeline interrupts it. Pass `interrupt: false` in the config to ignore the call instead; the returned promise then resolves `'skipped'`. `play()` takes the config only: an extra argument throws a `TypeError`.
+Calling `play()` on a `PLAYING` timeline interrupts it. Pass `interrupt: false` in the config to ignore the call instead; the returned promise then resolves `'skipped'`.
 
 -   **Velocity carries over.** Without `config.velocity`, the new run starts from the current [velocity](#values-and-velocity), so springs retarget without a visible kink.
 -   Pass `velocity: { x: 0 }` (same shape as `from`, partial for records) to start from rest.

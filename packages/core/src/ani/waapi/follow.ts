@@ -7,7 +7,6 @@ import {
     type FollowTolerance,
     mergeFollowRecord,
     parseFollowInitial,
-    resolveFollowReducedMotion,
     resolveFollowSpring,
     resolveFollowTolerance,
     validateFollowRecord,
@@ -225,10 +224,7 @@ class WaapiFollowerImpl<G extends Record<string, number>>
             options.tolerance,
             'waapiFollow'
         )
-        this.#reducedMotion = resolveFollowReducedMotion(
-            options.reducedMotion,
-            'waapiFollow'
-        )
+        this.#reducedMotion = options.reducedMotion ?? 'jump'
         this.#policy = resolveRetarget(options.retarget, this.#keys)
         this.#compose = options.retarget === 'compose'
         this.#translate = new TranslateFormat(this.#keys)

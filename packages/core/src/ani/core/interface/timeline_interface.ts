@@ -48,34 +48,20 @@ export type ReducedMotionPolicy = 'jump' | 'ignore' | { maxDuration: number }
  * Validates a policy at construction; `undefined` is the default `'jump'`.
  */
 export function resolveReducedMotionPolicy(
-    policy: unknown
+    policy: ReducedMotionPolicy = 'jump'
 ): ReducedMotionPolicy {
-    if (policy === undefined || policy === 'jump') return 'jump'
-    if (policy === 'ignore') return 'ignore'
-    if (typeof policy === 'object' && policy !== null) {
-        const maxDuration = (policy as { maxDuration?: unknown }).maxDuration
-        if (
-            typeof maxDuration !== 'number' ||
-            !Number.isFinite(maxDuration) ||
-            maxDuration <= 0
-        ) {
-            throw numericError(
-                'ANI_INVALID_OPTIONS',
-                __ANI_DEV__
-                    ? `[Timeline] \`reducedMotion.maxDuration\` must be a finite number > 0 (seconds), received ${String(maxDuration)}.`
-                    : '',
-                maxDuration
-            )
-        }
-        return { maxDuration }
+    if (typeof policy === 'string') return policy
+    const { maxDuration } = policy
+    if (!Number.isFinite(maxDuration) || maxDuration <= 0) {
+        throw numericError(
+            'ANI_INVALID_OPTIONS',
+            __ANI_DEV__
+                ? `[Timeline] \`reducedMotion.maxDuration\` must be a finite number > 0 (seconds), received ${String(maxDuration)}.`
+                : '',
+            maxDuration
+        )
     }
-    throw createAniError(
-        TypeError,
-        'ANI_INVALID_OPTIONS',
-        __ANI_DEV__
-            ? `[Timeline] \`reducedMotion\` must be 'jump', 'ignore' or { maxDuration }, received ${String(policy)}.`
-            : ''
-    )
+    return { maxDuration }
 }
 
 /**
@@ -206,24 +192,6 @@ export abstract class TimelineBase<G extends Groupable> {
         // Validated at the config boundary (E1 (3)): a bad entry is a `play()`
         // config fault (`ANI_INVALID_CONFIG`), never a node fault, and no node
         // is built before every entry passed.
-        if (keyframes !== undefined && !Array.isArray(keyframes)) {
-            throw createAniError(
-                TypeError,
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? `[Timeline] \`keyframes\` must be an array, received ${typeof keyframes}.`
-                    : ''
-            )
-        }
-        if (durations !== undefined && !Array.isArray(durations)) {
-            throw createAniError(
-                TypeError,
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? `[Timeline] \`durations\` must be an array, received ${typeof durations}.`
-                    : ''
-            )
-        }
         if (keyframes && keyframes.length !== slotCount) {
             throw createAniError(
                 RangeError,
@@ -242,17 +210,8 @@ export abstract class TimelineBase<G extends Groupable> {
                     : ''
             )
         }
-        keyframes?.forEach((entry: unknown, index) => {
+        keyframes?.forEach((entry, index) => {
             if (entry === 'keep') return
-            if (typeof entry !== 'object' || entry === null) {
-                throw createAniError(
-                    TypeError,
-                    'ANI_INVALID_CONFIG',
-                    __ANI_DEV__
-                        ? `[Timeline] \`keyframes[${index}]\` must be 'keep' or an array or a record of finite numbers, received ${entry === null ? 'null' : typeof entry}.`
-                        : ''
-                )
-            }
             const bad = badTargetMember(entry)
             if (bad !== null) {
                 throw numericError(
@@ -264,13 +223,9 @@ export abstract class TimelineBase<G extends Groupable> {
                 )
             }
         })
-        durations?.forEach((entry: unknown, index) => {
+        durations?.forEach((entry, index) => {
             if (entry === 'keep') return
-            if (
-                typeof entry !== 'number' ||
-                !Number.isFinite(entry) ||
-                entry < 0
-            ) {
+            if (!Number.isFinite(entry) || entry < 0) {
                 throw numericError(
                     'ANI_INVALID_CONFIG',
                     __ANI_DEV__

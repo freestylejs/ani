@@ -254,20 +254,11 @@ function toElements(targets: Element | ArrayLike<Element>): Element[] {
     return Array.from(list)
 }
 
-function resolveSampling(sampling: unknown): Sampling {
-    if (sampling === undefined || sampling === 'keyframes') return 'keyframes'
-    if (sampling === 'linear') return 'linear'
-    throw createAniError(
-        TypeError,
-        'ANI_INVALID_OPTIONS',
-        __ANI_DEV__
-            ? `[Timeline] \`sampling\` must be 'keyframes' or 'linear', received ${String(sampling)}.`
-            : ''
-    )
-}
-
-function validateFrom(from: unknown, name: string): Record<string, number> {
-    if (typeof from !== 'object' || from === null || Array.isArray(from)) {
+function validateFrom<G extends Groupable>(
+    from: G,
+    name: string
+): Record<string, number> {
+    if (Array.isArray(from)) {
         throw createAniError(
             TypeError,
             'ANI_INVALID_CONFIG',
@@ -276,7 +267,7 @@ function validateFrom(from: unknown, name: string): Record<string, number> {
                 : ''
         )
     }
-    const record = from as Record<string, unknown>
+    const record = from as Record<string, number>
     for (const key of Object.keys(record)) {
         const value = record[key]
         if (!Number.isFinite(value)) {
@@ -289,7 +280,7 @@ function validateFrom(from: unknown, name: string): Record<string, number> {
             )
         }
     }
-    return record as Record<string, number>
+    return record
 }
 
 function resolveOffsets(
@@ -458,8 +449,7 @@ export class WebAniTimeline<G extends Groupable>
         this._endlessBody = body !== null
         this._reducedMotion = resolveReducedMotionPolicy(options.reducedMotion)
         this._preference = options.clock ?? defaultClock
-        if (resolveSampling(options.sampling) === 'linear')
-            LINEAR_SAMPLING.add(this)
+        if (options.sampling === 'linear') LINEAR_SAMPLING.add(this)
 
         this.play = this.play.bind(this)
         this.cancel = this.cancel.bind(this)
@@ -641,21 +631,13 @@ export class WebAniTimeline<G extends Groupable>
             )
         }
         const offsets = resolveOffsets(config.stagger, count)
-        const fromOf = config.from as unknown
-        const fromIsFunction = typeof fromOf === 'function'
+        const { from: source } = config
         const froms: Array<Record<string, number>> = []
         for (let i = 0; i < count; i++) {
-            if (!fromIsFunction && i > 0) {
-                froms.push(froms[0]!)
-                continue
-            }
             froms.push(
-                fromIsFunction
-                    ? validateFrom(
-                          (fromOf as (index: number) => unknown)(i),
-                          `from(${i})`
-                      )
-                    : validateFrom(fromOf, 'from')
+                typeof source === 'function'
+                    ? validateFrom(source(i), `from(${i})`)
+                    : (froms[0] ?? validateFrom(source, 'from'))
             )
         }
 
@@ -902,7 +884,7 @@ export class WebAniTimeline<G extends Groupable>
         }
         const run = this._run
         if (!run) return
-        if (typeof targetTime !== 'number' || Number.isNaN(targetTime)) {
+        if (Number.isNaN(targetTime)) {
             throw numericError(
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__

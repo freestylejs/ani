@@ -288,11 +288,4 @@ describe('waapiTimeline sampling option', () => {
             )
         ).toBe(true)
     })
-
-    it('refuses another sampling', async () => {
-        const { waapiTimeline, node } = await timelineModule()
-        expect(() =>
-            waapiTimeline(node, { sampling: 'curve' as unknown as 'linear' })
-        ).toThrow(expect.objectContaining({ code: 'ANI_INVALID_OPTIONS' }))
-    })
 })

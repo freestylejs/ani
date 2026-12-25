@@ -5,7 +5,7 @@ description: Every error ANI throws or reports carries a stable code and a link 
 
 Every error ANI throws or reports is an ANI error: it has a stable `code`, a `docs` URL that points at the section of this page for that code, and a message that starts with `[CODE] `. A production build keeps the class, `code`, `docs` URL and synchronous timing, but replaces the long human text with the docs URL: the message is `[CODE] <docs url>`. The full text exists only in a development build. Development builds also print the `ANI_DEV_*` warnings below, as `[CODE] message <docs url>`, once per code and subject (the element, handle or object the warning concerns). Production builds print no warning at all.
 
-ANI errors stay native. A wrong type is a `TypeError`, a value out of range is a `RangeError` (a numeric string such as `'1'` is a wrong type and is never coerced; `NaN` or a disallowed `Infinity` is a value out of range; a count that differs, such as a `keyframes` list against its nodes, is a `RangeError`, a structure that differs, such as an array against a record, a `TypeError`), so `instanceof TypeError` and `instanceof RangeError` checks keep working. The code is carried on the error object.
+ANI errors stay native. A wrong type is a `TypeError`, a value out of range is a `RangeError` (`NaN` or a disallowed `Infinity` is a value out of range; a count that differs, such as a `keyframes` list against its nodes, is a `RangeError`, a structure that differs, such as an array against a record, a `TypeError`), so `instanceof TypeError` and `instanceof RangeError` checks keep working. What the types reject (another type, an unknown option, an extra argument) is not checked again at run time. The code is carried on the error object.
 
 ```typescript
 import * as a from "@freestylejs/ani-core";
@@ -36,7 +36,7 @@ Binding authors can make an ANI error of a native class with `createAniError(Kin
 
 ## ANI_INVALID_NODE
 
-Thrown while building a node: a bad `duration`, `offset` or loop `count`, a `to` that is not an array or a record of finite numbers, an invalid timing function, an unknown option key, or an options value that can not be used.
+Thrown while building a node: a bad `duration`, `offset` or loop `count`, a `to` with a member that is not a finite number.
 
 Fix the value the message names. Durations and offsets are finite numbers `>= 0` in seconds; a loop count is a non-negative integer or `Infinity`.
 
@@ -62,7 +62,7 @@ a.sequence([a.loop(node, Infinity), other]); // RangeError: [ANI_UNREACHABLE_NOD
 
 ## ANI_INVALID_CONFIG
 
-Thrown by `play`, `drive`, `seek` and group `play` when the config or an argument is wrong: a missing or mismatched `from`, a shape that does not match the nodes, a non-finite number, a bad `delay`, `count`, `keyframes`, `durations`, `stagger` or `velocity`, or a seek time that is not a number.
+Thrown by `play`, `drive`, `seek` and group `play` when the config or an argument is wrong: a missing or mismatched `from`, a shape that does not match the nodes, a non-finite number, a bad `delay`, `count`, `keyframes`, `durations`, `stagger` or `velocity`, or a `NaN` seek time.
 
 Nothing changes when it is thrown. Correct the config and call again.
 
@@ -106,22 +106,11 @@ a.createClock({ lagThreshold: -1 }); // RangeError: [ANI_INVALID_OPTIONS] ...
 
 ## ANI_REMOVED_API
 
-Thrown for a 1.x call shape that no longer exists: positional node arguments, a clock in place of the options object, extra arguments to `play`, `reset` or `transitionTo`, `initialFrom`, `context` and `propertyResolver`.
-
-The message names the 2.0 form. See the [migration guide](/en/docs/guides/migration-v2).
-
-```typescript throws
-import * as a from "@freestylejs/ani-core";
-
-const node = a.ani({ to: { x: 1 }, duration: 1 });
-const timing = a.timing.linear();
-// @ts-expect-error intentional 1.x positional timing argument
-a.sequence([node], timing); // TypeError: [ANI_REMOVED_API] ... use { timing } instead
-```
+No longer thrown. It named a 1.x call shape at run time (a positional node argument, a clock in place of the options object, `initialFrom`); the types reject every one of them. The [migration guide](/en/docs/guides/migration-v2) lists the forms that replace them.
 
 ## ANI_CODEC_MISMATCH
 
-Thrown by a value codec given input it can not parse or encode: a malformed color, an unknown color space or unit, or a vector of the wrong length.
+Thrown by a value codec given input it can not parse or encode: a malformed color or length, or a vector of the wrong length or with a number that is not finite.
 
 Pass a value in the format the codec describes. The message shows the offending value.
 

@@ -93,18 +93,6 @@ interface GroupPrelude<G extends Groupable> {
     readonly laneCount: number
 }
 
-export function assertGroupPlayConfig(
-    config: unknown
-): asserts config is GroupPrepareConfig<Groupable> {
-    if (typeof config !== 'object' || config === null) {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_CONFIG',
-            __ANI_DEV__ ? '[Group] `play()` needs a config object.' : ''
-        )
-    }
-}
-
 export function resolveGroupCount(
     requested: number | undefined,
     bound: number
@@ -133,8 +121,8 @@ export function resolveGroupCount(
     return bound
 }
 
-export function checkGroupOffset(offset: unknown, index: number): number {
-    if (!isFiniteNumber(offset) || offset < 0) {
+export function checkGroupOffset(offset: number, index: number): number {
+    if (!Number.isFinite(offset) || offset < 0) {
         throw numericError(
             'ANI_INVALID_CONFIG',
             __ANI_DEV__
@@ -166,20 +154,11 @@ function resolveGroupOffsets(
  * array of `laneCount` values), validating shape and finiteness.
  */
 function readGroupFrom(
-    from: unknown,
+    from: Groupable,
     keys: readonly string[] | null,
     laneCount: number,
     index: number
 ): number[] {
-    if (typeof from !== 'object' || from === null) {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_CONFIG',
-            __ANI_DEV__
-                ? `[Group] \`from\` must be an array or a record of numbers (target ${index}).`
-                : ''
-        )
-    }
     const values = new Array<number>(laneCount)
     if (keys === null) {
         if (!Array.isArray(from)) {
@@ -263,20 +242,10 @@ export function prepareGroupPrelude<G extends Groupable>(
     }
     const offsets = resolveGroupOffsets(count, stagger)
 
-    const source = config.from as unknown
-    const fromOf =
-        typeof source === 'function' ? (source as (index: number) => G) : null
-    const first = fromOf ? fromOf(0) : source
-    if (typeof first !== 'object' || first === null) {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_CONFIG',
-            __ANI_DEV__
-                ? '[Group] `from` must be an array or a record of numbers (or a function returning one).'
-                : ''
-        )
-    }
-    const { keyMap, values: firstValues } = resolveGroup(first as Groupable)
+    const source = config.from
+    const fromOf = typeof source === 'function' ? source : null
+    const first = typeof source === 'function' ? source(0) : source
+    const { keyMap, values: firstValues } = resolveGroup(first)
     const keys = keyMap ? [...keyMap.keys()] : null
     if (keys?.includes('__proto__')) {
         throw createAniError(

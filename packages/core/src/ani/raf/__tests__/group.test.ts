@@ -239,22 +239,6 @@ describe('rafGroup', () => {
         expect(finite.status).toBe('PAUSED')
     })
 
-    it('rejects malformed reducedMotion at construction', () => {
-        const clock = new ManualClock()
-        for (const bad of [
-            'always',
-            3,
-            null,
-            {},
-            { maxDuration: '1' },
-            { maxDuration: -1 },
-        ]) {
-            expect(() =>
-                rafGroup(tree(), { clock, reducedMotion: bad as never })
-            ).toThrow(/reducedMotion/)
-        }
-    })
-
     it('jump drops a pending start delay and notifies once with ENDED', async () => {
         const clock = Object.assign(new ManualClock(), { reducedMotion: true })
         const group = rafGroup(tree(), { clock })
@@ -409,7 +393,6 @@ describe('rafGroup', () => {
             unknown,
             ErrorConstructor,
         ][] = [
-            ['a config that is not an object', record, null, TypeError],
             [
                 'a from() that returns a non-object for a later target',
                 record,
@@ -450,12 +433,6 @@ describe('rafGroup', () => {
                 array,
                 { from: [Number.NaN], count: 1 },
                 RangeError,
-            ],
-            [
-                'a velocity that is not an array or record',
-                record,
-                { from: { x: 0 }, count: 1, velocity: 5 },
-                TypeError,
             ],
             [
                 'a record velocity for an array from',
@@ -529,21 +506,6 @@ describe('rafGroup: a wrong-typed argument is a TypeError', () => {
         group.play({ from: { x: 0 }, count: 1 })
         return group
     }
-
-    it('rejects a string seek time and changes nothing', () => {
-        const group = make()
-        const before = group.valueAt(0)
-        let error: unknown
-        try {
-            group.seek('1' as never)
-        } catch (caught) {
-            error = caught
-        }
-        expect(error).toBeInstanceOf(TypeError)
-        expect((error as { code?: string }).code).toBe('ANI_INVALID_CONFIG')
-        expect(group.status).toBe('PLAYING')
-        expect(group.valueAt(0)).toEqual(before)
-    })
 
     it('routes play() overrides through the same ANI_INVALID_CONFIG check', () => {
         const group = rafGroup(

@@ -53,7 +53,7 @@ Properties of a segment driven by `spring`:
 -   **Velocity.** With `rafTimeline`, playing over a running spring keeps its velocity, so retargeting is smooth, and `velocity` passed to `play()` seeds it explicitly, for example the pointer velocity after a drag. A `waapiTimeline` run starts from rest: it keeps only the position across an interruption.
 -   **The segment ends at the first of two times and lands on `to` there.** The exact settle time, from `Spring.settleTime`: the spring's displacement and speed are within the `tolerance`, so the landing is a step of at most the tolerance. Or the segment's `duration`, a hard cap: the landing is a jump of whatever the spring had left. Choose a segment `duration` at or above the settle time for a landing within the tolerance. A spring never speeds up or slows down to fit the segment: change the spring's own `duration` to change its speed. A timeline made only of springs may therefore end **before** its nominal `duration`.
 -   **State lives inside the timeline** (per segment and property), so one `spring` instance can be shared by many segments, properties and timelines.
--   Invalid input throws: a number out of range is a `RangeError`, a value that is not a number (also a numeric string) a `TypeError`. The `{ m, k, c }` form of earlier versions is removed and throws `ANI_REMOVED_API`; see the [migration guide](/en/docs/guides/migration-v2#springs).
+-   Invalid input throws: a number out of range is a `RangeError`. The `{ m, k, c }` form of earlier versions is removed; see the [migration guide](/en/docs/guides/migration-v2#springs).
 
 ```typescript
 import * as a from "@freestylejs/ani-core";

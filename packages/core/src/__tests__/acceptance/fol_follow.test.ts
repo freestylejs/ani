@@ -285,9 +285,7 @@ describe('FOL: follow()', () => {
             ['NaN', { y: Number.NaN }, RangeError],
             ['Infinity', { y: Number.POSITIVE_INFINITY }, RangeError],
             ['string value', { y: '5' }, TypeError],
-            ['null', null, TypeError],
             ['array', [5], TypeError],
-            ['number', 5, TypeError],
             ['valid key next to an unknown one', { y: 5, z: 1 }, TypeError],
         ]
 

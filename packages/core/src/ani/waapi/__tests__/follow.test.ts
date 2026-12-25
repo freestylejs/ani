@@ -91,22 +91,8 @@ describe('waapiFollow (ARCHITECTURE §11)', () => {
 
         it('validates its input at construction as follow does (C-11.1)', () => {
             expectAniError(
-                () => waapiFollow(null as never),
-                TypeError,
-                'ANI_INVALID_OPTIONS'
-            )
-            expectAniError(
                 () => waapiFollow({ x: Number.NaN }),
                 RangeError,
-                'ANI_INVALID_OPTIONS'
-            )
-            expectAniError(
-                () =>
-                    waapiFollow(
-                        { x: 0 },
-                        { reducedMotion: { maxDuration: 1 } as never }
-                    ),
-                TypeError,
                 'ANI_INVALID_OPTIONS'
             )
             expectAniError(

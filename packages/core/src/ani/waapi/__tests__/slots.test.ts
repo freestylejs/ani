@@ -257,13 +257,7 @@ describe('C-11.1 / C-11.15: retarget validation', () => {
         ).toBeInstanceOf(ComposePolicy)
     })
 
-    it('rejects any other value and non-translation keys under compose', () => {
-        expect(code(() => resolveRetarget('add', ['translateX']))).toBe(
-            'ANI_INVALID_OPTIONS'
-        )
-        expect(code(() => resolveRetarget(1, ['translateX']))).toBe(
-            'ANI_INVALID_OPTIONS'
-        )
+    it('rejects non-translation keys under compose', () => {
         expect(
             code(() => resolveRetarget('compose', ['translateX', 'scale']))
         ).toBe('ANI_INVALID_OPTIONS')

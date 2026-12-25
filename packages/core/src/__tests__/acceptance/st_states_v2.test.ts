@@ -155,18 +155,6 @@ describe('ST: createStates V2 surface', () => {
         expect(machine.timeline().value).toEqual({ translateX: 60 })
     })
 
-    it('A1: initialFrom throws a TypeError naming initialValue', () => {
-        const { clock } = setup()
-        expect(() => make(clock, { initialFrom: { translateX: 0 } })).toThrow(
-            /initialValue/
-        )
-    })
-
-    it('A1: a missing initialValue throws a TypeError', () => {
-        const { clock } = setup()
-        expect(() => make(clock, {})).toThrow(TypeError)
-    })
-
     it('A2: transitionTo resolves "ended" after the run', async () => {
         const { clock, frame, finish } = setup()
         const machine = make(clock)

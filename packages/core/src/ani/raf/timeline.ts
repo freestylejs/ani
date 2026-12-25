@@ -151,19 +151,14 @@ interface Binding {
 }
 
 /**
- * Bits of a timeline's boolean state that no method reads first (those stay
- * fields of their own, so a call on a foreign receiver fails naming the same
- * private member as before). Read through private getters, set by bit
- * operations in place: a private setter is a call that an instrumented build
- * (coverage) does not inline, and its frame allocates.
+ * Bits of a timeline's boolean state. Read through private getters, set by
+ * bit operations in place: a private setter is a call that an instrumented
+ * build (coverage) does not inline, and its frame allocates.
  */
 const DISPOSED = 1
 const ADVANCED = 2
 const MOVED = 4
 const SNAPSHOT_DIRTY = 8
-
-/** The empty sheet slot: no resolver is this value. */
-const NO_SHEET: unique symbol = /*@__PURE__*/ Symbol('no sheet')
 
 function clamp01(value: number): number {
     return value < 0 ? 0 : value > 1 ? 1 : value
@@ -207,29 +202,6 @@ export function isRafTimeline(value: unknown): value is RafTimeline<Groupable> {
     )
 }
 
-/** Config keys of 1.x that no longer exist: they would be silently ignored. */
-export function assertConfigKeys(config: object): void {
-    const keys = config as { context?: unknown; propertyResolver?: unknown }
-    if (keys.context !== undefined) {
-        throw createAniError(
-            TypeError,
-            'ANI_REMOVED_API',
-            __ANI_DEV__
-                ? '[Timeline] `context` was removed: it was never read. Pass values through the timeline or its nodes.'
-                : ''
-        )
-    }
-    if (keys.propertyResolver !== undefined) {
-        throw createAniError(
-            TypeError,
-            'ANI_REMOVED_API',
-            __ANI_DEV__
-                ? '[Timeline] `propertyResolver` was removed from the play config. Pass it to `bind`: `timeline.bind(element, { resolver })`.'
-                : ''
-        )
-    }
-}
-
 /**
  * @private The class behind {@link rafTimeline}; the public type is
  * {@link RafTimeline}.
@@ -254,9 +226,8 @@ export class RafAniTimeline<G extends Groupable>
     #masterTime = 0
     #delay = 0
     #status: TimelineStatus = 'IDLE'
-    // Flags: DISPOSED, ADVANCED, MOVED, SNAPSHOT_DIRTY. Named for its first
-    // reader, so a foreign receiver fails naming `#disposed`, as it did.
-    #disposed = SNAPSHOT_DIRTY
+    // DISPOSED, ADVANCED, MOVED, SNAPSHOT_DIRTY
+    #flags = SNAPSHOT_DIRTY
     readonly #runTracker = new RunTracker()
     #currentConfig: RafTimelineConfig<G> | null = null
 
@@ -277,7 +248,7 @@ export class RafAniTimeline<G extends Groupable>
             this.#snapshot = Object.freeze(
                 this._buildGroup(runtime.values)
             ) as AniGroup<G>
-            this.#disposed &= ~SNAPSHOT_DIRTY
+            this.#flags &= ~SNAPSHOT_DIRTY
         }
         return this.#snapshot
     }
@@ -334,16 +305,15 @@ export class RafAniTimeline<G extends Groupable>
     // sheets of the notification being written, shared by the bindings of
     // one resolver: the first resolver's in a slot, others in a map made
     // for a second one. Dropped after each write pass (`#dropSheets`); a
-    // sheet built across a drop (a re-entered pass) is not kept, as base's
-    // map then held it in a map no longer in use.
-    #sheetResolver: unknown = NO_SHEET
+    // sheet built across a drop (a re-entered pass) is not kept.
+    #sheetResolver: Resolver<Record<string, number>> | null = null
     #sheet: Record<string, unknown> | null = null
     #resolvedSheets: Map<unknown, Record<string, unknown>> | null = null
     #sheetPass = 0
 
     #lastDt = 0
     get #advanced(): boolean {
-        return (this.#disposed & ADVANCED) !== 0
+        return (this.#flags & ADVANCED) !== 0
     }
 
     // progress source of a driven run, `null` when not driven
@@ -354,7 +324,7 @@ export class RafAniTimeline<G extends Groupable>
     #badProgress = false
     // the driven time changed in the last frame
     get #moved(): boolean {
-        return (this.#disposed & MOVED) !== 0
+        return (this.#flags & MOVED) !== 0
     }
 
     // Cached group, shared with the onUpdate subscribers of one notification
@@ -364,31 +334,11 @@ export class RafAniTimeline<G extends Groupable>
     // frozen copy handed out by `value`
     #snapshot: AniGroup<G> | null = null
     get #snapshotDirty(): boolean {
-        return (this.#disposed & SNAPSHOT_DIRTY) !== 0
+        return (this.#flags & SNAPSHOT_DIRTY) !== 0
     }
 
     constructor(rootNode: AnimationNode<G>, options?: RafTimelineOptions) {
         super(rootNode)
-        if (options !== undefined) {
-            if (typeof options !== 'object' || options === null) {
-                throw createAniError(
-                    TypeError,
-                    'ANI_REMOVED_API',
-                    __ANI_DEV__
-                        ? `[rafTimeline] Expected an options object, received ${typeof options}. Use \`rafTimeline(node, { clock })\`.`
-                        : ''
-                )
-            }
-            if ('subscribe' in options) {
-                throw createAniError(
-                    TypeError,
-                    'ANI_REMOVED_API',
-                    __ANI_DEV__
-                        ? '[rafTimeline] The second argument is an options object, not a clock. Use `rafTimeline(node, { clock })`.'
-                        : ''
-                )
-            }
-        }
         this.#reducedMotion = resolveReducedMotionPolicy(options?.reducedMotion)
         this.#clock = options?.clock ?? defaultClock
         this.#timed = isTimedClock(this.#clock) ? this.#clock : null
@@ -436,24 +386,16 @@ export class RafAniTimeline<G extends Groupable>
     private _resolvedSheet(
         resolver: Resolver<Record<string, number>>
     ): Record<string, unknown> {
-        // `#resolvedSheets` first, as base read it: a foreign receiver
-        // (a Proxy, `{}`) fails naming it
-        const sheets = this.#resolvedSheets
-        const held = this.#sheetResolver
-        // SameValueZero, as a map's keys
-        if (held === resolver || (held !== held && resolver !== resolver))
-            return this.#sheet!
-        if (sheets !== null) {
-            const found = sheets.get(resolver)
-            if (found !== undefined) return found
-        }
+        if (this.#sheetResolver === resolver) return this.#sheet!
+        const found = this.#resolvedSheets?.get(resolver)
+        if (found !== undefined) return found
         const pass = this.#sheetPass
         const sheet = createStyleSheet(
             this._group() as Record<string, number>,
             resolver
         )
         if (this.#sheetPass === pass) {
-            if (this.#sheetResolver === NO_SHEET) {
+            if (this.#sheetResolver === null) {
                 this.#sheetResolver = resolver
                 this.#sheet = sheet
             } else {
@@ -465,7 +407,7 @@ export class RafAniTimeline<G extends Groupable>
 
     /** Drops the sheets of the write pass that ends. */
     #dropSheets(): void {
-        this.#sheetResolver = NO_SHEET
+        this.#sheetResolver = null
         this.#sheet = null
         this.#resolvedSheets = null
         this.#sheetPass++
@@ -617,23 +559,23 @@ export class RafAniTimeline<G extends Groupable>
         const p = this.#sample
         if (!isFiniteNumber(p)) {
             this._reportBadProgress(badProgressError(p))
-            this.#disposed &= ~MOVED
-            this.#disposed |= ADVANCED
+            this.#flags &= ~MOVED
+            this.#flags |= ADVANCED
             return
         }
         this.#badProgress = false
         const time = clamp01(p) * this.duration
         this.#lastDt = dt
-        this.#disposed |= ADVANCED
+        this.#flags |= ADVANCED
         if (time === this.#masterTime) {
-            this.#disposed &= ~MOVED
+            this.#flags &= ~MOVED
             return
         }
-        this.#disposed |= MOVED
+        this.#flags |= MOVED
         this.#masterTime = time
         this.#runtime!.evaluate(time, dt)
         this.#groupDirty = true
-        this.#disposed |= SNAPSHOT_DIRTY
+        this.#flags |= SNAPSHOT_DIRTY
         this.#runTracker.markPending()
     }
 
@@ -650,9 +592,9 @@ export class RafAniTimeline<G extends Groupable>
 
         runtime.evaluate(time, dt)
         this.#lastDt = dt
-        if (dt > 0) this.#disposed |= ADVANCED
+        if (dt > 0) this.#flags |= ADVANCED
         this.#groupDirty = true
-        this.#disposed |= SNAPSHOT_DIRTY
+        this.#flags |= SNAPSHOT_DIRTY
         this.#runTracker.markPending()
 
         const reachedEnd = time >= duration - END_TOLERANCE
@@ -679,16 +621,16 @@ export class RafAniTimeline<G extends Groupable>
                 this.#clock.unsubscribe(this)
                 this.#runTracker.settle('ended')
                 this.#groupDirty = true
-                this.#disposed |= SNAPSHOT_DIRTY
+                this.#flags |= SNAPSHOT_DIRTY
                 return
             }
             if (this.#remainingRepeats !== Infinity) this.#remainingRepeats -= 1
 
             runtime.reset()
             this.#masterTime = 0
-            this.#disposed &= ~ADVANCED
+            this.#flags &= ~ADVANCED
             this.#groupDirty = true
-            this.#disposed |= SNAPSHOT_DIRTY
+            this.#flags |= SNAPSHOT_DIRTY
 
             if (carry <= 0 || duration <= 0) return
             if (carry >= duration) {
@@ -730,16 +672,6 @@ export class RafAniTimeline<G extends Groupable>
 
     /** Validates `config` and builds its plan; touches no state. */
     private _prepare(config: RafTimelineConfig<G>) {
-        const from = config.from as unknown
-        if (typeof from !== 'object' || from === null) {
-            throw createAniError(
-                TypeError,
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? '[Timeline] `from` must be an array or a record of numbers.'
-                    : ''
-            )
-        }
         const { keyMap, values } = resolveGroup(config.from)
         for (let i = 0; i < values.length; i++) {
             if (!isFiniteNumber(values[i])) {
@@ -796,29 +728,13 @@ export class RafAniTimeline<G extends Groupable>
      * dynamic springs that have settled (segments with a non-physics timing,
      * and `delay()`, always run to their scheduled end).
      *
-     * Throws a `TypeError` for more than one argument, or for a `context` /
-     * `propertyResolver` in the config (removed), before anything changes.
-     *
      * @param config {@link https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFrame RequestAnimationFrame API} based config.
      * @returns Never rejects. Resolves once per run: `'ended'`, `'interrupted'`
      * (replaced by another `play()`), `'skipped'` (`interrupt: false`),
      * `'reset'` or `'disposed'`.
      */
-    public play(
-        config: RafTimelineConfig<G>,
-        ...extra: unknown[]
-    ): Promise<RunResult> {
-        if (extra.length > 0) {
-            throw createAniError(
-                TypeError,
-                'ANI_REMOVED_API',
-                __ANI_DEV__
-                    ? '[Timeline] `play()` takes one argument. Pass `interrupt` in the config: `play({ ...config, interrupt })`.'
-                    : ''
-            )
-        }
-        assertConfigKeys(config)
-        if (this.#disposed & DISPOSED) {
+    public play(config: RafTimelineConfig<G>): Promise<RunResult> {
+        if (this.#flags & DISPOSED) {
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'play')
             return Promise.resolve('disposed')
         }
@@ -836,14 +752,12 @@ export class RafAniTimeline<G extends Groupable>
         const seed =
             config.velocity === undefined
                 ? this._inheritVelocity(keys, values.length)
-                : config.velocity === null
-                  ? null
-                  : readVelocitySeed(
-                        config.velocity,
-                        keys,
-                        values.length,
-                        'Timeline'
-                    )
+                : readVelocitySeed(
+                      config.velocity,
+                      keys,
+                      values.length,
+                      'Timeline'
+                  )
         // seeds are units per clock second, the runtime counts plan seconds
         if (seed !== null && speed !== 1) {
             scaleVelocitySeed(seed, speed, false)
@@ -863,11 +777,11 @@ export class RafAniTimeline<G extends Groupable>
         this._useKeys(keys)
         this.#runtime = runtime
         this.#lastDt = 0
-        this.#disposed &= ~ADVANCED
+        this.#flags &= ~ADVANCED
         this.#masterTime = 0
         this.#origin = null
         this.#groupDirty = true
-        this.#disposed |= SNAPSHOT_DIRTY
+        this.#flags |= SNAPSHOT_DIRTY
         this.#speed = speed
         if (jump) {
             this._jumpToEnd(duration)
@@ -916,8 +830,8 @@ export class RafAniTimeline<G extends Groupable>
      * the previous time and is reported once, asynchronously. Reduced motion
      * does not apply: the user controls the motion.
      *
-     * `config` is validated like in `play()`; invalid input, or a `progress`
-     * that is not a function, throws synchronously and changes nothing.
+     * `config` is validated like in `play()`; invalid input throws
+     * synchronously and changes nothing.
      * `play()`, `seek()`, `reset()` and `dispose()` also stop driving.
      * @returns Stop (idempotent): leaves the clock and pauses at the current
      * time; `resume()` then plays forward from there.
@@ -926,16 +840,6 @@ export class RafAniTimeline<G extends Groupable>
         progress: () => number,
         config: RafTimelineConfig<G>
     ): () => void {
-        assertConfigKeys(config)
-        if (typeof progress !== 'function') {
-            throw createAniError(
-                TypeError,
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? `[Timeline] \`progress\` must be a function, received ${typeof progress}.`
-                    : ''
-            )
-        }
         const { keys, values, plan, duration, compiled } = this._prepare(config)
         if (!Number.isFinite(duration)) {
             throw createAniError(
@@ -950,7 +854,7 @@ export class RafAniTimeline<G extends Groupable>
         if (config.velocity !== undefined && config.velocity !== null) {
             readVelocitySeed(config.velocity, keys, values.length, 'Timeline')
         }
-        if (this.#disposed & DISPOSED) {
+        if (this.#flags & DISPOSED) {
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'drive')
             return () => undefined
         }
@@ -968,9 +872,9 @@ export class RafAniTimeline<G extends Groupable>
         this._useKeys(keys)
         this.#runtime = runtime
         this.#lastDt = 0
-        this.#disposed &= ~ADVANCED
+        this.#flags &= ~ADVANCED
         this.#speed = 1
-        this.#disposed &= ~MOVED
+        this.#flags &= ~MOVED
         this.#badProgress = false
         if (!isFiniteNumber(first)) {
             this._reportBadProgress(badProgressError(first))
@@ -980,7 +884,7 @@ export class RafAniTimeline<G extends Groupable>
         this.#masterTime = clamp01(first) * duration
         runtime.evaluate(this.#masterTime, 0)
         this.#groupDirty = true
-        this.#disposed |= SNAPSHOT_DIRTY
+        this.#flags |= SNAPSHOT_DIRTY
         this.#progress = progress
         this.#origin = null
         const id = ++this.#driveId
@@ -1033,7 +937,7 @@ export class RafAniTimeline<G extends Groupable>
      * Pauses a `PLAYING` timeline (no-op in any other status).
      */
     public pause(): void {
-        if (this.#disposed & DISPOSED) {
+        if (this.#flags & DISPOSED) {
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'pause')
             return
         }
@@ -1047,7 +951,7 @@ export class RafAniTimeline<G extends Groupable>
      * Resumes a `PAUSED` timeline (no-op in any other status).
      */
     public resume(): void {
-        if (this.#disposed & DISPOSED) {
+        if (this.#flags & DISPOSED) {
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'resume')
             return
         }
@@ -1060,26 +964,14 @@ export class RafAniTimeline<G extends Groupable>
 
     /**
      * Back to `IDLE`: stops the run, clears the value and drops `durations`
-     * overrides (`duration` returns to the node's own). Throws a `TypeError`
-     * when given an argument.
+     * overrides (`duration` returns to the node's own).
      */
-    public reset(...extra: unknown[]): void {
-        if (extra.length > 0) {
-            throw createAniError(
-                TypeError,
-                'ANI_REMOVED_API',
-                __ANI_DEV__
-                    ? '[Timeline] `reset()` takes no arguments. To drop the subscribers too, use `dispose()`.'
-                    : ''
-            )
-        }
+    public reset(): void {
         this._reset(true)
     }
 
     private _reset(notify: boolean): void {
-        this.#runTracker.settle(
-            this.#disposed & DISPOSED ? 'disposed' : 'reset'
-        )
+        this.#runTracker.settle(this.#flags & DISPOSED ? 'disposed' : 'reset')
         this.#progress = null
         this.#runTracker.bump()
         // no notifier, no emit in progress to invalidate
@@ -1094,10 +986,10 @@ export class RafAniTimeline<G extends Groupable>
         this._currentExecutionPlan = null
         this._restoreDuration()
         this.#lastDt = 0
-        this.#disposed &= ~ADVANCED
+        this.#flags &= ~ADVANCED
         this.#cachedGroup = null
         this.#groupDirty = true
-        this.#disposed |= SNAPSHOT_DIRTY
+        this.#flags |= SNAPSHOT_DIRTY
         this.#clock.unsubscribe(this)
         this.#remainingRepeats = 0
         if (notify) this._notify()
@@ -1105,7 +997,7 @@ export class RafAniTimeline<G extends Groupable>
 
     /** `true` once `dispose()` ran. */
     public get disposed(): boolean {
-        return (this.#disposed & DISPOSED) !== 0
+        return (this.#flags & DISPOSED) !== 0
     }
 
     /**
@@ -1113,8 +1005,8 @@ export class RafAniTimeline<G extends Groupable>
      * callback and turns `play()` / `resume()` into no-ops. Idempotent.
      */
     public dispose(): void {
-        if (this.#disposed & DISPOSED) return
-        this.#disposed |= DISPOSED
+        if (this.#flags & DISPOSED) return
+        this.#flags |= DISPOSED
         this._reset(false)
         if (this.#notifier !== null) clearNotifier(this.#notifier)
         const bindings = this.#bindings
@@ -1134,13 +1026,13 @@ export class RafAniTimeline<G extends Groupable>
      * so the result is deterministic. No-op before the first `play()`.
      */
     public seek(targetTime: number): void {
-        if (this.#disposed & DISPOSED) {
+        if (this.#flags & DISPOSED) {
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'seek')
             return
         }
         const runtime = this.#runtime
         if (!runtime) return
-        if (typeof targetTime !== 'number' || Number.isNaN(targetTime)) {
+        if (Number.isNaN(targetTime)) {
             throw numericError(
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__
@@ -1171,9 +1063,9 @@ export class RafAniTimeline<G extends Groupable>
         this.#origin = null
         this.#masterTime = seekTime
         runtime.evaluate(seekTime, 0)
-        this.#disposed &= ~ADVANCED
+        this.#flags &= ~ADVANCED
         this.#groupDirty = true
-        this.#disposed |= SNAPSHOT_DIRTY
+        this.#flags |= SNAPSHOT_DIRTY
         this._notify()
     }
 
@@ -1194,7 +1086,7 @@ export class RafAniTimeline<G extends Groupable>
         target: { style: CSSStyleDeclaration } | HTMLElement,
         options?: BindOptions
     ): () => void {
-        if (this.#disposed & DISPOSED) {
+        if (this.#flags & DISPOSED) {
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'bind')
             return () => undefined
         }
@@ -1226,7 +1118,7 @@ export class RafAniTimeline<G extends Groupable>
      * @returns Unsubscribe.
      */
     public onUpdate(callback: OnUpdateCallback<G>): () => void {
-        if (this.#disposed & DISPOSED) {
+        if (this.#flags & DISPOSED) {
             if (__ANI_DEV__) warnDisposed(this, 'Timeline', 'onUpdate')
             return () => undefined
         }
@@ -1241,7 +1133,7 @@ function releaseBinding(_: null, binding: Binding): void {
 /**
  * Create dynamic timeline. {@link https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFrame RequestAnimationFrame API} based.
  * @param rootNode Root animation node.
- * @param options Clock and reduced-motion policy. A clock in place of the options throws a `TypeError`: pass `{ clock }`.
+ * @param options Clock and reduced-motion policy.
  */
 export function rafTimeline<G extends Groupable>(
     rootNode: AnimationNode<G>,

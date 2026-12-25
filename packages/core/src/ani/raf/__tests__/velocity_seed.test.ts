@@ -30,19 +30,6 @@ describe('readVelocitySeed', () => {
     it.each([
         'Timeline',
         'Group',
-    ] as const)('reports the exact %s primitive-shape error', (label) => {
-        const error = thrown(() => readVelocitySeed('bad', ['x'], 1, label))
-
-        expect(error).toBeInstanceOf(TypeError)
-        expect(error.code).toBe('ANI_INVALID_CONFIG')
-        expect(error.message).toBe(
-            `[ANI_INVALID_CONFIG] [${label}] \`velocity\` must be an array or record shaped like \`from\`.`
-        )
-    })
-
-    it.each([
-        'Timeline',
-        'Group',
     ] as const)('rejects a record seed for an array-shaped %s run', (label) => {
         const error = thrown(() => readVelocitySeed({ 0: 1 }, null, 1, label))
 

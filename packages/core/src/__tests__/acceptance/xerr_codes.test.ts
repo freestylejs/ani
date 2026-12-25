@@ -20,12 +20,6 @@ const cases: Array<[string, string, Kind, () => unknown]> = [
         RangeError,
         () => a.ani({ to: { x: 1 }, duration: -1 }),
     ],
-    [
-        'node to',
-        'ANI_INVALID_NODE',
-        TypeError,
-        () => a.ani({ to: null as never, duration: 1 }),
-    ],
     ['loop count', 'ANI_INVALID_NODE', RangeError, () => a.loop(n(), -1)],
     [
         'stagger offset',
@@ -44,12 +38,6 @@ const cases: Array<[string, string, Kind, () => unknown]> = [
         'ANI_UNREACHABLE_NODE',
         RangeError,
         () => a.sequence([a.loop(n(), Number.POSITIVE_INFINITY), n()]),
-    ],
-    [
-        'play without from',
-        'ANI_INVALID_CONFIG',
-        TypeError,
-        () => line().play({} as never),
     ],
     [
         'play shape',
@@ -130,39 +118,6 @@ const cases: Array<[string, string, Kind, () => unknown]> = [
         'ANI_INVALID_OPTIONS',
         RangeError,
         () => a.follow({ x: Number.NaN }),
-    ],
-    [
-        'reducedMotion policy',
-        'ANI_INVALID_OPTIONS',
-        TypeError,
-        () =>
-            a.rafTimeline(n(), {
-                clock: clock(),
-                reducedMotion: 'bogus' as never,
-            }),
-    ],
-    [
-        'positional timing',
-        'ANI_REMOVED_API',
-        TypeError,
-        () => loose(a.sequence)([n()], lin),
-    ],
-    [
-        'clock in place of options',
-        'ANI_REMOVED_API',
-        TypeError,
-        () => loose(a.rafTimeline)(n(), clock()),
-    ],
-    [
-        'initialFrom',
-        'ANI_REMOVED_API',
-        TypeError,
-        () =>
-            loose(a.createStates)({
-                initial: 'idle',
-                initialFrom: { x: 0 },
-                states: { idle: n() },
-            }),
     ],
 ]
 
