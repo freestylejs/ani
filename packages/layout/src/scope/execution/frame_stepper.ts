@@ -1,6 +1,7 @@
 import type { Clock } from '@freestylejs/ani-core'
 import { ANCHOR_PROPERTY, RADIUS_PROPERTIES } from '../../dom'
 import { DEV } from '../../env'
+import type { Box } from '../../geometry'
 import type { TimeOrigin } from '../../held_size'
 import type { Realizer } from '../../realize/raf'
 import {
@@ -17,7 +18,7 @@ import type { Diagnostics, warn } from '../ledger/diagnostics'
 import type { ReadCounts } from '../ledger/read_stats'
 import type { RunLedger } from '../ledger/runs'
 import type { OwnedWrites } from '../ledger/writes'
-import type { DriveHold, FrameNode, Ghost, Participant } from '../model'
+import type { Drive, DriveHold, FrameNode, Ghost, Participant } from '../model'
 import {
     collectGhosts,
     fadeEnded,
@@ -99,22 +100,23 @@ export class FrameStepper {
     }
 
     #queuePose(node: FrameNode, solved: Solved): void {
+        const { writes, promotion } = this.#ports
         const d = node.p.drive!
         const { pose } = solved
         const a = d.authored
         const element = node.p.element
         // in the same mutation as its first pose write (§11.4 S2)
         if (d.saved.has(ANCHOR_PROPERTY)) {
-            this.#ports.writes.writeValue(element, d, ANCHOR_PROPERTY, 'none')
+            writes.writeValue(element, d, ANCHOR_PROPERTY, 'none')
         }
-        this.#ports.promotion.write(node.p, d)
-        this.#ports.writes.writeValue(
+        promotion.write(node.p, d)
+        writes.writeValue(
             element,
             d,
             'translate',
             `${format(pose.tx + pose.sx * a.tx)}px ${format(pose.ty + pose.sy * a.ty)}px`
         )
-        this.#ports.writes.writeValue(
+        writes.writeValue(
             element,
             d,
             'scale',
@@ -122,22 +124,16 @@ export class FrameStepper {
         )
         // only while it owns a fade: a lead gives its opacity back at the end
         if (solved.opacity !== null && d.fade !== null) {
-            this.#ports.writes.writeValue(
-                element,
-                d,
-                'opacity',
-                format(solved.opacity)
-            )
+            writes.writeValue(element, d, 'opacity', format(solved.opacity))
         }
         if (solved.radius) {
-            RADIUS_PROPERTIES.forEach((property, corner) => {
-                this.#ports.writes.writeValue(
+            for (let corner = 0; corner < 4; corner++)
+                writes.writeValue(
                     element,
                     d,
-                    property,
-                    `${format(solved.radius![corner * 2]!)}px ${format(solved.radius![corner * 2 + 1]!)}px`
+                    RADIUS_PROPERTIES[corner]!,
+                    `${format(solved.radius[corner * 2]!)}px ${format(solved.radius[corner * 2 + 1]!)}px`
                 )
-            })
         }
     }
 
@@ -190,46 +186,44 @@ export class FrameStepper {
         return origin === null ? dt : this.#ports.clock.startDelta(origin)
     }
 
-    /**
-     * Solves the current frame; `dt === null` writes the current time without
-     * advancing (the flush's t = 0 pose). Returns whether anything animates.
-     */
-    step(dt: number | null): boolean {
-        // a clock frame re-solves every presented box (5.A R6)
-        if (dt !== null) this.#ports.frame.clearKeyRestored()
-        /** A drive settled in this step: its node leaves the frame after it (L3). */
+    /** Runs the event rule of every hold a held read (or a lifecycle event) invalidated. */
+    #endInvalidated(): boolean {
+        const { frame, settling, diagnostics, warn } = this.#ports
         let settled = false
-        // a held read (or a lifecycle event) invalidated a hold: its event
-        // rule runs now, after every read of this frame
-        for (const p of this.#ports.frame.holding) {
+        for (const p of frame.holding) {
             const hold = p.hold
-            if (!hold || hold.state !== 'invalidated') continue
+            if (hold?.state !== 'invalidated') continue
+            const { element } = p
             if (hold.invalidReason === 'unsupported') {
                 if (DEV)
-                    this.#ports.warn(
+                    warn(
                         'ANI_DEV_DRIVE_HOLD_UNSUPPORTED',
-                        p.element,
+                        element,
                         'a held element cannot be drawn exactly any more (a map the engine does not own or a box resize); the hold ends and the element snaps to its layout.'
                     )
-                this.#ports.diagnostics.diagnose(
-                    'unsupported-geometry',
-                    'snap',
-                    {
-                        element: p.element,
-                        reason: 'unsupported',
-                    }
-                )
+                diagnostics.diagnose('unsupported-geometry', 'snap', {
+                    element,
+                    reason: 'unsupported',
+                })
             }
-            this.#ports.settling.invalidateHold(p)
+            settling.invalidateHold(p)
             if (p.drive) {
-                this.#ports.settling.settle(p)
+                settling.settle(p)
                 settled = true
             }
         }
-        if (dt !== null) {
-            for (const node of this.#ports.frame.nodes) {
-                const d = node.p.drive
-                if (!d || d.kind === 'held') continue
+        return settled
+    }
+
+    /** Advances every clock of the frame by one clock update. */
+    #advance(dt: number): void {
+        // every ghost a kept pose timeline reads runs on the same clock,
+        // each node by its own rule, as its frame would have
+        // (a frame without a kept pose timeline allocates no set)
+        let ghosts: Set<Ghost> | null = null
+        for (const { p } of this.#ports.frame.nodes) {
+            const { drive: d, hold } = p
+            if (d && d.kind !== 'held') {
                 d.elapsed += this.#advanceOf(d.origin, dt)
                 d.origin = null
                 // a fade kept across a retarget stays in step with its pair
@@ -238,191 +232,132 @@ export class FrameStepper {
                     d.fade.origin = null
                 }
             }
+            if (d?.timeline) collectGhosts(d.timeline, (ghosts ??= new Set()))
+            if (!hold) continue
+            hold.painted = true
             // a held node's size continuation has its own clock, because the
             // release replaces the drive's origin track while the size goes on
-            for (const node of this.#ports.frame.nodes) {
-                const hold = node.p.hold
-                if (!hold) continue
-                hold.painted = true
-                if (hold.size.track) {
-                    hold.size.elapsed += this.#advanceOf(hold.size.origin, dt)
-                    hold.size.origin = null
-                }
-                if (hold.releaseTrack) {
-                    hold.releaseElapsed += this.#advanceOf(
-                        hold.releaseOrigin,
-                        dt
-                    )
-                    hold.releaseOrigin = null
-                    hold.releaseDrawn = true
-                }
+            if (hold.size.track) {
+                hold.size.elapsed += this.#advanceOf(hold.size.origin, dt)
+                hold.size.origin = null
             }
-            // every ghost a kept pose timeline reads runs on the same clock,
-            // each node by its own rule, as its frame would have
-            // (a frame without a kept pose timeline allocates no set)
-            let ghosts: Set<Ghost> | null = null
-            for (const node of this.#ports.frame.nodes) {
-                const t = node.p.drive?.timeline
-                if (t) collectGhosts(t, (ghosts ??= new Set<Ghost>()))
+            if (hold.releaseTrack) {
+                hold.releaseElapsed += this.#advanceOf(hold.releaseOrigin, dt)
+                hold.releaseOrigin = null
+                hold.releaseDrawn = true
             }
-            if (ghosts !== null) {
-                for (const ghost of ghosts) {
-                    ghost.origins.forEach((origin, j) => {
-                        ghost.elapsed[j] =
-                            ghost.elapsed[j]! + this.#advanceOf(origin, dt)
-                        ghost.origins[j] = null
-                    })
-                }
-            }
-            this.#ports.frame.advanceTick()
         }
-        for (const node of this.#ports.frame.nodes) {
-            const hold = node.p.hold
+        if (ghosts === null) return
+        for (const { elapsed, origins } of ghosts) {
+            for (let j = 0; j < origins.length; j++) {
+                elapsed[j] = elapsed[j]! + this.#advanceOf(origins[j]!, dt)
+                origins[j] = null
+            }
+        }
+    }
+
+    /**
+     * Freezes a follower whose lead left the frame. The DOM already draws it
+     * at its last box, so that box keeps a valid map for its subtree, in view
+     * space (§5.8, §5.10). F5: the pair has no track any more, so its fade
+     * completes: it is not a partially visible ghost until presence unmounts it.
+     */
+    #freeze({ p, solved, geometry }: FrameNode, d: Drive): void {
+        const box = solved?.drawn ?? geometry?.a
+        if (box) d.frozen ??= { box: { ...box }, velocity: ZERO_VELOCITY }
+        if (d.fade?.role === 'follower') this.#ports.fades.endFade(p)
+        d.kind = 'held'
+        d.release?.()
+        d.release = null
+    }
+
+    /**
+     * Solves the current frame; `dt === null` writes the current time without
+     * advancing (the flush's t = 0 pose). Returns whether anything animates.
+     */
+    step(dt: number | null): boolean {
+        const { frame, settling, fades, stats } = this.#ports
+        // a clock frame re-solves every presented box (5.A R6)
+        if (dt !== null) frame.clearKeyRestored()
+        /** A drive settled in this step: its node leaves the frame after it (L3). */
+        let settled = this.#endInvalidated()
+        if (dt !== null) {
+            this.#advance(dt)
+            frame.advanceTick()
+        }
+        const { nodes } = frame
+        for (const node of nodes) {
+            const { drive: d, hold } = node.p
             if (hold) hold.size.sample()
+            if (d?.kind === 'follow' && (!d.lead || d.lead.removed))
+                this.#freeze(node, d)
         }
-        // a follower whose lead left the frame stays where it is
-        for (const node of this.#ports.frame.nodes) {
-            const d = node.p.drive
-            if (d?.kind === 'follow' && (!d.lead || d.lead.removed)) {
-                // The DOM already draws the follower at its last box; freeze
-                // that box in view space so its subtree keeps a valid map
-                // (§5.8, §5.10).
-                const box = node.solved?.drawn ?? node.geometry?.a ?? null
-                if (box) {
-                    d.frozen ??= {
-                        box: { ...box },
-                        velocity: ZERO_VELOCITY,
-                    }
-                }
-                // F5: the pair has no track any more. Complete the fade so
-                // the follower is not a partially visible ghost until
-                // presence unmounts it; it stays held at that frozen box.
-                if (d.fade?.role === 'follower')
-                    this.#ports.fades.endFade(node.p)
-                d.kind = 'held'
-                d.release?.()
-                d.release = null
-            }
-        }
-        const nodes = this.#ports.frame.nodes
-        const solveInput = this.#ports.frame.solveNodes(nodes, this.#input)
+        const count = nodes.length
+        const solveInput = frame.solveNodes(nodes, this.#input)
         // each node's record, rewritten in place: written by index, so a
         // steady frame neither grows nor drops the array's storage
         const solved = this.#solved ?? []
         this.#solved = null
-        for (let i = 0; i < nodes.length; i++) solved[i] = nodes[i]!.solved
-        if (solved.length !== nodes.length) solved.length = nodes.length
+        for (let i = 0; i < count; i++) solved[i] = nodes[i]!.solved
+        if (solved.length !== count) solved.length = count
         solve(solveInput, solved)
-        for (let i = 0; i < nodes.length; i++) nodes[i]!.solved = solved[i]!
-        // the held read compares its next rect with the box this solve wrote:
-        // a copy, because a held node's drawn box is its reused override
-        // object, which the next solve (a take's, a held read's) rewrites
-        this.#ports.frame.nodes.forEach((node, i) => {
-            const hold = node.p.hold
-            const g = node.geometry
-            if (!hold || !g) return
-            if (!isLiveHold(hold)) return
-            const drawn = solved[i]!.drawn
-            hold.lastDrawn = { x: drawn.x, y: drawn.y, w: drawn.w, h: drawn.h }
-            if (dt !== null) hold.paintedBox = hold.lastDrawn
-            hold.lastHX =
-                solved[i]!.drawn.x +
-                g.fx * solved[i]!.drawn.w -
-                (g.a.x + g.fx * g.a.w)
-            hold.lastHY =
-                solved[i]!.drawn.y +
-                g.fy * solved[i]!.drawn.h -
-                (g.a.y + g.fy * g.a.h)
-        })
-        const count = this.#ports.frame.nodes.length
         let flags = this.#flags
         this.#flags = EMPTY_FLAGS
         if (flags.length < count) flags = new Uint8Array(2 * count)
-        // a parent's flags are set before its children's
-        let running = false
         for (let i = 0; i < count; i++) {
-            const node = this.#ports.frame.nodes[i]!
-            const own = ownLive(node.p)
-            const latch = fadeLatched(node.p)
+            const node = nodes[i]!
+            const { p, geometry: g } = node
+            const record = solved[i]!
+            node.solved = record
+            const { hold } = p
+            if (isLiveHold(hold) && g) {
+                // the held read compares its next rect with the box this solve
+                // wrote: a copy, because a held node's drawn box is its reused
+                // override object, which the next solve (a take's, a held
+                // read's) rewrites
+                const { x, y, w, h } = record.drawn
+                hold.lastDrawn = { x, y, w, h }
+                if (dt !== null) hold.paintedBox = hold.lastDrawn
+                hold.lastHX = x + g.fx * w - (g.a.x + g.fx * g.a.w)
+                hold.lastHY = y + g.fy * h - (g.a.y + g.fy * g.a.h)
+            }
+            // a parent's flags are set before its children's
+            const own = ownLive(p)
+            const latch = fadeLatched(p)
             const parent = node.parent >= 0 ? flags[node.parent]! : 0
             flags[i] =
                 (own || latch || (parent & ANIMATING) !== 0 ? ANIMATING : 0) |
                 (latch || (parent & LATCHED) !== 0 ? LATCHED : 0) |
                 (own ? LIVE : 0)
         }
-        this.#ports.frame.nodes.forEach((node, i) => {
-            const p = node.p
-            if (!p.drive || p.drive.kind === 'held') return
+        let running = false
+        for (let i = 0; i < count; i++) {
+            const node = nodes[i]!
+            const { p } = node
+            let d = p.drive
+            if (!d || d.kind === 'held') continue
+            const record = solved[i]!
             // a lead gives its opacity back; a follower is drawn at the lead
             // one last time, then stays invisible at the lead's track
-            if (p.drive.fade && fadeEnded(p.drive.fade)) {
-                if (p.drive.fade.role === 'follower') {
-                    this.#queuePose(node, solved[i]!)
-                    this.#ports.fades.endFade(p)
-                    return
-                }
-                this.#ports.fades.endFade(p)
+            if (d.fade && fadeEnded(d.fade)) {
+                const follower = d.fade.role === 'follower'
+                if (follower) this.#queuePose(node, record)
+                fades.endFade(p)
+                if (follower) continue
+                d = p.drive
+                if (!d || d.kind === 'held') continue
             }
-            const d = p.drive
-            if (d.kind === 'held') return
-            const hold = p.hold
+            const flag = flags[i]!
+            const { hold, ride } = p
             if (hold) {
-                // direct manipulation owns the origin; it never settles from
-                // the frame's own track because its size keeps going
-                if (hold.state === 'held') {
-                    // normalize a sub-threshold size so release can finish
-                    const target = node.geometry.a
-                    if (hold.size.near(target.w, target.h)) {
-                        hold.size.settleAt(target.w, target.h)
-                    }
-                    this.#queuePose(node, solved[i]!)
-                    running = true
-                    return
-                }
-                // released: h and the residuals have to settle, and no
-                // ancestor may still animate (the pose is counter-projected)
-                const g = node.geometry
-                const target = g.a
-                const releaseEnded =
-                    !hold.releaseTrack ||
-                    trackEnded(hold.releaseTrack, hold.releaseElapsed)
-                // one hold size tolerance: snap a sub-threshold difference and
-                // let the same value decide the finish, so the clock can stop
-                if (hold.size.near(target.w, target.h)) {
-                    hold.size.settleAt(target.w, target.h)
-                }
-                const sizeEnded =
-                    !hold.size.track ||
-                    trackEnded(hold.size.track, hold.size.elapsed)
-                const hx =
-                    solved[i]!.drawn.x +
-                    g.fx * solved[i]!.drawn.w -
-                    (target.x + g.fx * target.w)
-                const hy =
-                    solved[i]!.drawn.y +
-                    g.fy * solved[i]!.drawn.h -
-                    (target.y + g.fy * target.h)
                 const ancestor =
                     node.parent >= 0 && (flags[node.parent]! & ANIMATING) !== 0
-                if (
-                    releaseEnded &&
-                    sizeEnded &&
-                    Math.abs(hx) <= HOLD_ORIGIN_TOL &&
-                    Math.abs(hy) <= HOLD_ORIGIN_TOL &&
-                    Math.abs(hold.size.w - target.w) <= HOLD_ORIGIN_TOL &&
-                    Math.abs(hold.size.h - target.h) <= HOLD_ORIGIN_TOL &&
-                    !ancestor &&
-                    !hasLiveResiduals(hold)
-                ) {
+                if (this.#landed(hold, node.geometry.a, ancestor)) {
                     this.finishHold(hold, 'ended')
-                    return
+                    continue
                 }
-                this.#queuePose(node, solved[i]!)
                 running = true
-                return
-            }
-            const ride = p.ride
-            if (isLiveHold(ride)) {
+            } else if (isLiveHold(ride)) {
                 // a residual that ended first stays at A + h until h settles.
                 // An anchored residual keeps its track so it stays on the
                 // parent's drawn anchor while the parent is still resizing
@@ -437,26 +372,45 @@ export class FrameStepper {
                     d.target = null
                     d.kind = 'static'
                 }
-                this.#queuePose(node, solved[i]!)
                 running = true
-                return
-            }
-            if ((flags[i]! & ANIMATING) === 0) {
-                this.#ports.settling.settle(p)
+            } else if ((flag & ANIMATING) === 0) {
+                settling.settle(p)
                 settled = true
-                return
-            }
-            this.#queuePose(node, solved[i]!)
-            if ((flags[i]! & (LATCHED | LIVE)) !== LATCHED) running = true
-        })
+                continue
+            } else if ((flag & (LATCHED | LIVE)) !== LATCHED) running = true
+            this.#queuePose(node, record)
+        }
         this.#flags = flags
         this.#solved = solved
         // A settled node costs a solve every frame until it leaves the frame,
         // and a node settles for good: its next motion is a new flush. Pruning
         // re-indexes the frame and drops the layer memo of the old array, so
         // it runs once per step in which something settled, not every frame.
-        if (settled) this.#ports.frame.prune()
-        this.#ports.stats.tracks = this.#ports.frame.tracks
+        if (settled) frame.prune()
+        stats.tracks = frame.tracks
         return running
+    }
+
+    /**
+     * Whether a released hold has landed on `a`: h and the residuals are
+     * settled, and no ancestor still animates (the pose is counter-projected).
+     * Direct manipulation owns the origin, so a held node never has.
+     */
+    #landed(hold: DriveHold, a: Box, underMotion: boolean): boolean {
+        const { size, releaseTrack } = hold
+        // one hold size tolerance: snap a sub-threshold difference and let the
+        // same value decide the finish, so the clock can stop
+        if (size.near(a.w, a.h)) size.settleAt(a.w, a.h)
+        return (
+            hold.state !== 'held' &&
+            (!releaseTrack || trackEnded(releaseTrack, hold.releaseElapsed)) &&
+            (!size.track || trackEnded(size.track, size.elapsed)) &&
+            Math.abs(hold.lastHX) <= HOLD_ORIGIN_TOL &&
+            Math.abs(hold.lastHY) <= HOLD_ORIGIN_TOL &&
+            Math.abs(size.w - a.w) <= HOLD_ORIGIN_TOL &&
+            Math.abs(size.h - a.h) <= HOLD_ORIGIN_TOL &&
+            !underMotion &&
+            !hasLiveResiduals(hold)
+        )
     }
 }
