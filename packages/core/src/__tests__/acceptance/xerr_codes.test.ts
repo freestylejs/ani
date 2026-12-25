@@ -10,7 +10,6 @@ const lin = a.timing.linear()
 const n = () => a.ani({ to: { x: 1 }, duration: 1, timing: lin })
 const clock = () => createManualClock().clock
 const line = () => a.rafTimeline(n(), { clock: clock() })
-const loose = (fn: unknown) => fn as (...args: unknown[]) => unknown
 
 type Kind = typeof TypeError | typeof RangeError
 const cases: Array<[string, string, Kind, () => unknown]> = [

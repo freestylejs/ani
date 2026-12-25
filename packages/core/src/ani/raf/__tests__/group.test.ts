@@ -495,18 +495,8 @@ describe('rafGroup', () => {
     })
 })
 
-// API.md "Errors": a wrong type is a `TypeError`; invalid input throws
-// synchronously and changes nothing.
-describe('rafGroup: a wrong-typed argument is a TypeError', () => {
-    const make = () => {
-        const group = rafGroup(
-            ani({ to: { x: 1 }, duration: 1, timing: timing.linear() }),
-            { clock: new ManualClock() }
-        )
-        group.play({ from: { x: 0 }, count: 1 })
-        return group
-    }
-
+// API.md "Errors": invalid input throws synchronously and changes nothing.
+describe('rafGroup: a bad override', () => {
     it('routes play() overrides through the same ANI_INVALID_CONFIG check', () => {
         const group = rafGroup(
             ani({ to: { x: 1 }, duration: 1, timing: timing.linear() }),
