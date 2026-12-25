@@ -87,6 +87,7 @@ function isIdentityMap(m: Map2): boolean {
 
 /** The inner map `Q` (§3.2) as a pose: authored translate/scale with a presence matrix. */
 function innerPose(au: Authored, m: Matrix): Pose {
+    if (au === IDENTITY_POSE && sameMatrix(m, IDENTITY_MATRIX)) return au
     return {
         tx: au.tx + au.sx * m.e,
         ty: au.ty + au.sy * m.f,

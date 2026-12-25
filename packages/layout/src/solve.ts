@@ -11,6 +11,7 @@ import {
     compose,
     composeMoving,
     IDENTITY_MAP,
+    IDENTITY_POSE,
     invert,
     invertMoving,
     type Map2,
@@ -205,7 +206,6 @@ export interface Solved {
 
 /** A record's values before it is first solved. */
 const IDENTITY_BOX: Box = { x: 0, y: 0, w: 0, h: 0 }
-const IDENTITY_POSE: Pose = { tx: 0, ty: 0, sx: 1, sy: 1 }
 
 type MutableBox = { -readonly [K in keyof Box]: Box[K] }
 type MutablePose = { -readonly [K in keyof Pose]: Pose[K] }
@@ -509,7 +509,8 @@ function pathAt(
     seed: number,
     t: number
 ): number {
-    if (t < 0) return from
+    // a channel with nowhere to go (a size that does not change) needs no law
+    if (t < 0 || (from === to && seed === 0)) return from
     const law = track.law
     if (law.kind === 'timing') {
         const tau = tauOf(law, t)
@@ -529,7 +530,7 @@ function pathVelocity(
     seed: number,
     t: number
 ): number {
-    if (t < 0) return 0
+    if (t < 0 || (from === to && seed === 0)) return 0
     const law = track.law
     if (law.kind === 'timing') {
         if (law.duration <= 0) return 0

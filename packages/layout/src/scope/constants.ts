@@ -1,5 +1,4 @@
 import { DEV } from '../env'
-import type { Pose } from '../geometry'
 import type { Matrix, Participant } from './model'
 
 /** One ordinary frame, seconds: a continuation shorter than this re-plans under the full motion. */
@@ -18,7 +17,6 @@ const MAX_SHADOW_DEPTH = 1000
 const UNOWNED_MAP = DEV
     ? 'a map the engine does not own (a scaled, rotated or skewed ancestor that is not a participant, 3D, or CSS zoom)'
     : 'unsupported'
-const IDENTITY_POSE: Pose = { tx: 0, ty: 0, sx: 1, sy: 1 }
 /** The origin channels' landing/settle tolerance, in px. */
 const HOLD_ORIGIN_TOL = 0.01
 /** A track that has written nothing yet (development checks). */
@@ -27,6 +25,7 @@ const IDENTITY_MATRIX: Matrix = { a: 1, d: 1, e: 0, f: 0 }
 const NO_ANCESTRY: ReadonlyMap<Participant, Matrix> = new Map()
 const NO_FLAT: ReadonlyMap<Participant, Participant['treeFlat']> = new Map()
 
+export { IDENTITY_POSE } from '../geometry'
 export {
     DEFAULT_MAX_NODES,
     DEFAULT_MAX_PARTICIPANTS,
@@ -34,7 +33,6 @@ export {
     DEFAULT_THRESHOLD,
     HOLD_ORIGIN_TOL,
     IDENTITY_MATRIX,
-    IDENTITY_POSE,
     MAX_SCALE,
     MAX_SHADOW_DEPTH,
     MIN_SCALE,

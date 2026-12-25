@@ -25,12 +25,7 @@ import { ownsRadius } from '../../motion'
 import { IDENTITY_MATRIX, IDENTITY_POSE } from '../constants'
 import type { ReadCounts } from '../ledger/read_stats'
 import type { Authored, Geometry, Participant } from '../model'
-import { innerPose, isIdentityMap, sameMatrix } from '../track_math'
-
-/** `outer ∘ inner`; a parent that draws nothing leaves the map as it is. */
-function under(outer: Map2, inner: Map2): Map2 {
-    return isIdentityMap(outer) ? inner : compose(outer, inner)
-}
+import { innerPose, sameMatrix } from '../track_math'
 
 export function resolveGeometry(
     p: Participant,
@@ -41,9 +36,7 @@ export function resolveGeometry(
     dpr: number
 ): { geometry: Geometry; full: Map2 } {
     const { scale, matrix } = m
-    const local = isIdentityMap(parentFull)
-        ? rect
-        : mapBox(invert(parentFull), rect)
+    const local = mapBox(invert(parentFull), rect)
     let unsupported = m.unsupported
     const kx = scale[0] * matrix.a
     const ky = scale[1] * matrix.d
@@ -71,7 +64,7 @@ export function resolveGeometry(
     ) {
         const own = { kx: sx, ky: sy, tx, ty, ox: originX, oy: originY }
         css = unmapOwn(local, own)
-        full = under(parentFull, ownMap(css, own))
+        full = compose(parentFull, ownMap(css, own))
         if (!p.drive)
             authored = {
                 tx: resolveLen(m.translate[0], css.w),
@@ -85,15 +78,15 @@ export function resolveGeometry(
             css.y + originY
         )
     }
-    const box = isIdentityMap(inner) ? css : mapBox(inner, css)
+    const box = mapBox(inner, css)
     return {
         geometry: {
-            a: isIdentityMap(parentRest) ? box : mapBox(parentRest, box),
+            a: mapBox(parentRest, box),
             box,
             ox: css.x + originX,
             oy: css.y + originY,
             inner,
-            rest: under(parentRest, inner),
+            rest: compose(parentRest, inner),
             fx: css.w > 0 ? m.origin[0] / css.w : 0.5,
             fy: css.h > 0 ? m.origin[1] / css.h : 0.5,
             authored,
