@@ -49,10 +49,11 @@ export function supportMatches(
 }
 
 /**
- * Whether every wanted node passes the check with each inner scale assumed 1 and no
- * computed value read: the common batch, judged without building the check.
+ * Whether every wanted node passes the check as it stands, with each inner
+ * scale not read yet assumed 1: the common batch, judged without building
+ * the check.
  */
-function passesUnread(
+function passesNow(
     list: readonly Participant[],
     parents: readonly number[],
     rects: readonly Box[],
@@ -65,19 +66,38 @@ function passesUnread(
     const expected = new Float64Array(2 * list.length)
     for (let i = 0; i < list.length; i++) {
         if (wanted && !wanted[i]) continue
-        if (styleOf.has(i)) return false
         const { sx, sy } = poses.get(list[i]!) ?? IDENTITY_POSE
+        if (!(sx > 0) || !(sy > 0)) return false
+        const parent = parents[i]!
+        let x = parent >= 0 ? expected[2 * parent]! * sx : sx
+        let y = parent >= 0 ? expected[2 * parent + 1]! * sy : sy
+        if (styleOf.has(i)) {
+            const q = innerScale(styleOf.transform(i), sx, sy)
+            if (!q) return false
+            x *= q.sx
+            y *= q.sy
+        }
         const { w, h } = rects[i]!
         const offset = offsets[i]!
-        const parent = parents[i]!
-        const x = parent >= 0 ? expected[2 * parent]! * sx : sx
-        const y = parent >= 0 ? expected[2 * parent + 1]! * sy : sy
         if (!passesAxis(x, w, offset[0]) || !passesAxis(y, h, offset[1]))
             return false
         expected[2 * i] = x
         expected[2 * i + 1] = y
     }
     return true
+}
+
+/** An inner map's scale: the computed one holds the pose the engine wrote. */
+function innerScale(
+    transform: ReturnType<StyleReader['transform']>,
+    sx: number,
+    sy: number
+): AxisScale | null {
+    if (typeof transform === 'string') return null
+    return {
+        sx: (transform.scale[0] * transform.matrix.a) / sx,
+        sy: (transform.scale[1] * transform.matrix.d) / sy,
+    }
 }
 
 /**
@@ -97,7 +117,7 @@ export function supportOf(
     styleOf: StyleReader,
     wanted?: readonly boolean[]
 ): readonly (string | null)[] {
-    if (passesUnread(list, parents, rects, offsets, poses, styleOf, wanted)) {
+    if (passesNow(list, parents, rects, offsets, poses, styleOf, wanted)) {
         return new Array<string | null>(list.length).fill(null)
     }
     const poseOf = (i: number) => poses.get(list[i]!) ?? IDENTITY_POSE
@@ -120,16 +140,11 @@ export function supportOf(
     const innerOf = (k: number): AxisScale | 'unsupported' => {
         const i = indices[k]!
         const transform = styleOf.transform(i)
-        if (typeof transform === 'string') {
-            causes[i] = transform
-            return 'unsupported'
-        }
-        // the computed scale holds the pose the engine wrote
-        const pose = poseOf(i)
-        return {
-            sx: (transform.scale[0] * transform.matrix.a) / pose.sx,
-            sy: (transform.scale[1] * transform.matrix.d) / pose.sy,
-        }
+        const { sx, sy } = poseOf(i)
+        const q = innerScale(transform, sx, sy)
+        if (q) return q
+        causes[i] = transform as string
+        return 'unsupported'
     }
     const { supported } = supportCheck(
         nodes,

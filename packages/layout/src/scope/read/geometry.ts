@@ -1,6 +1,5 @@
 import {
     animatedOwned,
-    type Len,
     type Measured,
     measure,
     normalizeUsedRadii,
@@ -23,9 +22,15 @@ import {
     usedOrigin,
 } from '../../geometry'
 import { ownsRadius } from '../../motion'
+import { IDENTITY_MATRIX, IDENTITY_POSE } from '../constants'
 import type { ReadCounts } from '../ledger/read_stats'
 import type { Authored, Geometry, Participant } from '../model'
-import { isIdentityMap } from '../track_math'
+import { innerPose, isIdentityMap, sameMatrix } from '../track_math'
+
+/** `outer ∘ inner`; a parent that draws nothing leaves the map as it is. */
+function under(outer: Map2, inner: Map2): Map2 {
+    return isIdentityMap(outer) ? inner : compose(outer, inner)
+}
 
 export function resolveGeometry(
     p: Participant,
@@ -35,26 +40,13 @@ export function resolveGeometry(
     parentRest: Map2,
     dpr: number
 ): { geometry: Geometry; full: Map2 } {
-    const atTop = isIdentityMap(parentFull) && isIdentityMap(parentRest)
-    const translated =
-        !atTop &&
-        parentFull.x.k === 1 &&
-        parentFull.y.k === 1 &&
-        parentRest.x.k === 1 &&
-        parentRest.y.k === 1
-    const local = atTop
+    const { scale, matrix } = m
+    const local = isIdentityMap(parentFull)
         ? rect
-        : translated
-          ? {
-                x: rect.x - parentFull.x.b,
-                y: rect.y - parentFull.y.b,
-                w: rect.w,
-                h: rect.h,
-            }
-          : mapBox(invert(parentFull), rect)
+        : mapBox(invert(parentFull), rect)
     let unsupported = m.unsupported
-    const kx = m.scale[0] * m.matrix.a
-    const ky = m.scale[1] * m.matrix.d
+    const kx = scale[0] * matrix.a
+    const ky = scale[1] * matrix.d
     if (!(kx > 0) || !(ky > 0))
         unsupported ??= DEV ? 'a zero or negative scale' : 'unsupported'
     const sx = kx > 0 ? kx : 1
@@ -62,90 +54,60 @@ export function resolveGeometry(
     const w = local.w / sx
     const h = local.h / sy
     const [originX, originY] = usedOrigin(m.origin, m.originPct, w, h, dpr)
-    const own = {
-        kx: sx,
-        ky: sy,
-        tx: resolveLen(m.translate[0], w) + m.scale[0] * m.matrix.e,
-        ty: resolveLen(m.translate[1], h) + m.scale[1] * m.matrix.f,
-        ox: originX,
-        oy: originY,
-    }
-    const css = unmapOwn(local, own)
-    const ownMapped = ownMap(css, own)
-    const full = atTop
-        ? ownMapped
-        : translated
-          ? {
-                x: {
-                    k: ownMapped.x.k,
-                    b: ownMapped.x.b + parentFull.x.b,
-                },
-                y: {
-                    k: ownMapped.y.k,
-                    b: ownMapped.y.b + parentFull.y.b,
-                },
+    const tx = resolveLen(m.translate[0], w) + scale[0] * matrix.e
+    const ty = resolveLen(m.translate[1], h) + scale[1] * matrix.f
+    let css = local
+    let full = parentFull
+    let inner = IDENTITY_MAP
+    let authored: Authored = p.drive?.authored ?? IDENTITY_POSE
+    // an element that draws no map of its own keeps its parent's
+    if (
+        authored !== IDENTITY_POSE ||
+        kx !== 1 ||
+        ky !== 1 ||
+        tx !== 0 ||
+        ty !== 0 ||
+        !sameMatrix(matrix, IDENTITY_MATRIX)
+    ) {
+        const own = { kx: sx, ky: sy, tx, ty, ox: originX, oy: originY }
+        css = unmapOwn(local, own)
+        full = under(parentFull, ownMap(css, own))
+        if (!p.drive)
+            authored = {
+                tx: resolveLen(m.translate[0], css.w),
+                ty: resolveLen(m.translate[1], css.h),
+                sx: scale[0],
+                sy: scale[1],
             }
-          : compose(parentFull, ownMapped)
-    const authored: Authored = p.drive?.authored ?? {
-        tx: resolveLen(m.translate[0], css.w),
-        ty: resolveLen(m.translate[1], css.h),
-        sx: m.scale[0],
-        sy: m.scale[1],
-    }
-    const ox = css.x + originX
-    const oy = css.y + originY
-    const inner = aboutOrigin(
-        {
-            tx: authored.tx + authored.sx * m.matrix.e,
-            ty: authored.ty + authored.sy * m.matrix.f,
-            sx: authored.sx * m.matrix.a,
-            sy: authored.sy * m.matrix.d,
-        },
-        ox,
-        oy
-    )
-    const box = mapBox(inner, css)
-    const rest = atTop
-        ? inner
-        : translated
-          ? {
-                x: { k: inner.x.k, b: inner.x.b + parentRest.x.b },
-                y: { k: inner.y.k, b: inner.y.b + parentRest.y.b },
-            }
-          : compose(parentRest, inner)
-    let radius: number[] | null = null
-    if (m.radius) {
-        radius = normalizeUsedRadii(
-            m.radius.map((len: Len, i) =>
-                resolveLen(len, i % 2 === 0 ? css.w : css.h)
-            ),
-            css.w,
-            css.h
+        inner = aboutOrigin(
+            innerPose(authored, matrix),
+            css.x + originX,
+            css.y + originY
         )
     }
+    const box = isIdentityMap(inner) ? css : mapBox(inner, css)
     return {
         geometry: {
-            a: atTop
-                ? box
-                : translated
-                  ? {
-                        x: box.x + parentRest.x.b,
-                        y: box.y + parentRest.y.b,
-                        w: box.w,
-                        h: box.h,
-                    }
-                  : mapBox(parentRest, box),
+            a: isIdentityMap(parentRest) ? box : mapBox(parentRest, box),
             box,
-            ox,
-            oy,
+            ox: css.x + originX,
+            oy: css.y + originY,
             inner,
-            rest,
+            rest: under(parentRest, inner),
             fx: css.w > 0 ? m.origin[0] / css.w : 0.5,
             fy: css.h > 0 ? m.origin[1] / css.h : 0.5,
             authored,
-            radius,
+            radius:
+                m.radius &&
+                normalizeUsedRadii(
+                    m.radius.map((len, i) =>
+                        resolveLen(len, i % 2 === 0 ? css.w : css.h)
+                    ),
+                    css.w,
+                    css.h
+                ),
             radiusSource: m.radius,
-            matrix: m.matrix,
+            matrix,
             unsupported,
         },
         full,

@@ -26,7 +26,6 @@ const NO_WRITES: ReadonlyMap<string, string> = new Map()
 const IDENTITY_MATRIX: Matrix = { a: 1, d: 1, e: 0, f: 0 }
 const NO_ANCESTRY: ReadonlyMap<Participant, Matrix> = new Map()
 const NO_FLAT: ReadonlyMap<Participant, Participant['treeFlat']> = new Map()
-const NO_WANTED: readonly boolean[] = []
 
 export {
     DEFAULT_MAX_NODES,
@@ -42,7 +41,6 @@ export {
     MOVER_HEADROOM,
     NO_ANCESTRY,
     NO_FLAT,
-    NO_WANTED,
     NO_WRITES,
     ONE_FRAME_S,
     UNOWNED_MAP,
