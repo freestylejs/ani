@@ -5,7 +5,7 @@ import {
     waapiFollow,
 } from '@freestylejs/ani-core'
 import type { Accessor, JSX } from 'solid-js'
-import { bindOptions, createBinder, createInitialStyle } from './bind_element'
+import { bindTo, createInitialStyle } from './bind_element'
 import { createTimeline } from './create_timeline'
 
 /**
@@ -28,11 +28,10 @@ export function createWaapiFollow<G extends Record<string, number>>(
 } {
     const { resolver, ...followOptions } = options
     const follower = createTimeline(() => waapiFollow(initial, followOptions))
-    const attach = createBinder(() => follower, false)
     const style = createInitialStyle(initial, resolver)
 
     return {
-        ref: (element) => attach((f) => f.bind(element, bindOptions(resolver))),
+        ref: bindTo(follower, resolver),
         style: () => style,
         follower,
     }

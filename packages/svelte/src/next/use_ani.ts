@@ -130,9 +130,10 @@ function asksOf(
 }
 
 /** Follows the component: `to`, and whatever its functions read. */
-function follow(link: ComponentLink, options: { to?: unknown }): void {
-    const { to, ...rest } = options
-    const { render, parts } = rest as Shown<unknown, string>
+function follow(
+    link: ComponentLink,
+    { to, render, parts }: { to?: unknown } & Shown<any, any>
+): void {
     // once the elements are there; never on a server
     onMount(() => {
         const stops: (() => void)[] = []

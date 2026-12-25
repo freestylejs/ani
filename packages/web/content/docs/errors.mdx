@@ -152,7 +152,7 @@ const clock = a.createClock({
 
 ## ANI_GESTURE_INVALID_OPTIONS
 
-Thrown by `@freestylejs/ani-gesture` as a `RangeError` whose `code` is `ANI_GESTURE_INVALID_OPTIONS`: a kinematic function received a non-finite argument or one outside its domain (a deceleration rate outside (0, 1), a non-positive rubber-band limit, a negative elapsed time, an empty snap list), or a recognizer's constructor or `update()` received an invalid option (`taps: 0`, a negative slop, `duration <= 0`, `maxPointers < 1`, a handler that is not a function). The gesture package depends on no other Ani package, so this error is a native `RangeError` with a `code`, not an `AniError`: check `error.code`. Nothing changed when it was thrown.
+Thrown by `@freestylejs/ani-gesture` as a `RangeError` whose `code` is `ANI_GESTURE_INVALID_OPTIONS`: a kinematic function received a non-finite argument or one outside its domain (a deceleration rate outside (0, 1), a non-positive rubber-band limit, a negative elapsed time, an empty snap list), or a recognizer's constructor or `update()` received an invalid option (`taps: 0`, a negative slop, `duration <= 0`, `maxPointers < 1`). The gesture package depends on no other Ani package, so this error is a native `RangeError` with a `code`, not an `AniError`: check `error.code`. Nothing changed when it was thrown.
 
 ## ANI_GESTURE_RELATION_CYCLE
 

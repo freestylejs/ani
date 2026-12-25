@@ -74,9 +74,10 @@ export interface AniItems<P extends string = never> {
 }
 
 /** Follows the component: `to`, and whatever its functions read. */
-function follow(link: ComponentLink, options: { to?: unknown }): void {
-    const { to, ...rest } = options
-    const { render, parts } = rest as Shown<unknown, string>
+function follow(
+    link: ComponentLink,
+    { to, render, parts }: { to?: unknown } & Shown<any, any>
+): void {
     const [counted, count] = createSignal(undefined, { equals: false })
     link.again = count
     // once the elements are there; never on a server

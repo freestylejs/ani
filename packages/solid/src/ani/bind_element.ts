@@ -42,6 +42,21 @@ export function bindOptions(
     return resolver === undefined ? {} : { resolver }
 }
 
+/** A ref of elements that an object which stays the same writes, each until its owner is cleaned up. */
+export function bindTo(
+    source: {
+        bind(
+            element: HTMLElement,
+            options: { resolver?: Resolver<Record<string, number>> }
+        ): () => void
+    },
+    resolver: Resolver<Record<string, number>> | undefined
+): (element: HTMLElement) => void {
+    return (element) => {
+        onCleanup(source.bind(element, bindOptions(resolver)))
+    }
+}
+
 /**
  * Binds elements to a source through core and releases each with the owner
  * that attached it. When `track` is set, a change of `source` rebinds every

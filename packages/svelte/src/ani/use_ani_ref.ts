@@ -2,10 +2,10 @@ import type { AniGroup, Groupable, RafTimeline } from '@freestylejs/ani-core'
 import type { Action } from 'svelte/action'
 import type { Readable } from 'svelte/store'
 import {
+    bindEach,
     bindOptions,
-    isReadable,
+    initialStyle,
     type StyleResolver,
-    toStyleString,
 } from './shared'
 
 export interface UseAniRefOptions<G extends Groupable> {
@@ -33,30 +33,13 @@ export function useAniRef<G extends Groupable>(
     options: UseAniRefOptions<G> = {}
 ): { action: Action<HTMLElement>; style: string | undefined } {
     const { initialValue, resolver } = options
-    const style =
-        initialValue === undefined
-            ? undefined
-            : toStyleString(initialValue, resolver)
-
-    const action: Action<HTMLElement> = (node) => {
-        let unbind: (() => void) | undefined
-        const bind = (current: RafTimeline<G>) => {
-            unbind?.()
-            unbind = current.bind(node, bindOptions(resolver))
-        }
-
-        const unsubscribe = isReadable<RafTimeline<G>>(timeline)
-            ? timeline.subscribe(bind)
-            : (bind(timeline), undefined)
-
-        return {
-            destroy() {
-                unsubscribe?.()
-                unbind?.()
-                unbind = undefined
-            },
-        }
+    return {
+        action: (node) => {
+            const bound = bindEach<RafTimeline<G>>(timeline, (current) =>
+                current.bind(node, bindOptions(resolver))
+            )
+            return { destroy: bound.stop }
+        },
+        style: initialStyle(initialValue, resolver),
     }
-
-    return { action, style }
 }

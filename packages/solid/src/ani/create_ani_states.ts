@@ -6,7 +6,7 @@ import {
     type StateProps,
 } from '@freestylejs/ani-core'
 import { type Accessor, createSignal, type JSX } from 'solid-js'
-import { bindOptions, createBinder, createInitialStyle } from './bind_element'
+import { bindTo, createInitialStyle } from './bind_element'
 import { createTimeline } from './create_timeline'
 
 /**
@@ -33,14 +33,13 @@ export function createAniStates<const S extends AnimationStateShape>(
     const [state, setState] = createSignal<keyof S>(machine.state())
     machine.onTransition((next) => setState(() => next))
 
-    const attach = createBinder(() => machine, false)
     const style = createInitialStyle(
         config.initialValue as Record<string, number>,
         resolver
     )
 
     return {
-        ref: (element) => attach((m) => m.bind(element, bindOptions(resolver))),
+        ref: bindTo(machine, resolver),
         style: () => style,
         state,
         transitionTo: (newState, timelineConfig) =>

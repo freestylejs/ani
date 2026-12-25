@@ -2,10 +2,10 @@ import type { AniGroup, Groupable, RafGroup } from '@freestylejs/ani-core'
 import type { Action } from 'svelte/action'
 import type { Readable } from 'svelte/store'
 import {
+    bindEach,
     bindOptions,
-    isReadable,
+    initialStyle,
     type StyleResolver,
-    toStyleString,
 } from './shared'
 
 export interface UseAniGroupOptions<G extends Groupable> {
@@ -33,43 +33,24 @@ export function useAniGroup<G extends Groupable>(
     options: UseAniGroupOptions<G> = {}
 ): { action: Action<HTMLElement, number>; style: string | undefined } {
     const { initialValue, resolver } = options
-    const style =
-        initialValue === undefined
-            ? undefined
-            : toStyleString(initialValue, resolver)
-
-    const action: Action<HTMLElement, number> = (node, index) => {
-        let position = index as number
-        let current: RafGroup<G> | undefined
-        let unbind: (() => void) | undefined
-        const bind = () => {
-            unbind?.()
-            unbind = current?.bindAt(position, node, bindOptions(resolver))
-        }
-
-        const unsubscribe = isReadable<RafGroup<G>>(group)
-            ? group.subscribe((next) => {
-                  current = next
-                  bind()
-              })
-            : ((current = group), bind(), undefined)
-
-        return {
-            update(next) {
-                // Svelte 4 calls update when anything the parameter reads
-                // was invalidated (an `{#each}` item's other fields), not only
-                // when the index changed: the same index keeps its binding.
-                if (next === position) return
-                position = next
-                bind()
-            },
-            destroy() {
-                unsubscribe?.()
-                unbind?.()
-                unbind = undefined
-            },
-        }
+    return {
+        action: (node, index) => {
+            let position = index as number
+            const bound = bindEach<RafGroup<G>>(group, (current) =>
+                current.bindAt(position, node, bindOptions(resolver))
+            )
+            return {
+                update(next) {
+                    // Svelte 4 calls update when anything the parameter reads
+                    // was invalidated (an `{#each}` item's other fields), not only
+                    // when the index changed: the same index keeps its binding.
+                    if (next === position) return
+                    position = next
+                    bound.again()
+                },
+                destroy: bound.stop,
+            }
+        },
+        style: initialStyle(initialValue, resolver),
     }
-
-    return { action, style }
 }

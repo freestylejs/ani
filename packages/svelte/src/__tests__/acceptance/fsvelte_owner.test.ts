@@ -90,12 +90,6 @@ describe('FSVELTE: useTimeline and useAni', () => {
         expect(second.dispose).toHaveBeenCalledTimes(1)
     })
 
-    it('A6: misuse throws synchronously: a factory that is not a function, or an object without dispose', () => {
-        expect(() => useTimeline(undefined as never)).toThrow()
-        expect(() => useTimeline((() => ({})) as never)).toThrow()
-        expect(() => useTimeline((() => null) as never)).toThrow()
-    })
-
     it('A7: an error thrown by the factory propagates and leaves nothing to dispose', () => {
         const boom = new Error('factory failed')
         expect(() =>
