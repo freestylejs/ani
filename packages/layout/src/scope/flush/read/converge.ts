@@ -1,30 +1,23 @@
 import type { Box } from '../../../geometry'
-import { type IdHistory, type PlanNode, plan } from '../../../plan'
+import { plan } from '../../../plan'
+import type { ScopeConfig } from '../../ledger/config'
+import type { RootWatch } from '../../read/root_watch'
 import type { FlushEntry } from '../pass'
-
-interface ConvergeMeasurement {
-    readonly unowned: readonly (string | null)[]
-    measure(wanted: boolean[]): number[]
-    refreshSupport(): boolean
-}
-
-interface ConvergeInput {
-    nodes(unowned: readonly (string | null)[]): (PlanNode | null)[]
-    ids(): ReadonlyMap<string, IdHistory>
-}
+import type { FlushMeasurement } from './measurement'
+import type { PlanInput } from './plan_input'
 
 interface ConvergePorts {
-    readonly config: {
-        readonly threshold: number
-        readonly maxNodes: number
-    }
-    readonly roots: { readonly sharedCount: number }
+    readonly config: Pick<ScopeConfig, 'threshold' | 'maxNodes'>
+    readonly roots: Pick<RootWatch, 'sharedCount'>
 }
 
 export function converge(
     entry: Pick<FlushEntry, 'scratch' | 'topology'>,
-    measurement: ConvergeMeasurement,
-    input: ConvergeInput,
+    measurement: Pick<
+        FlushMeasurement,
+        'unowned' | 'measure' | 'refreshSupport'
+    >,
+    input: Pick<PlanInput, 'nodes' | 'ids'>,
     ports: ConvergePorts,
     viewport: Box,
     retargetOnly: boolean

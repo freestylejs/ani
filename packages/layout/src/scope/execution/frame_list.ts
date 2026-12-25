@@ -26,6 +26,7 @@ import {
     ZERO_VELOCITY,
 } from '../../solve'
 import { IDENTITY_MATRIX } from '../constants'
+import type { ScopeConfig } from '../ledger/config'
 import type {
     DriveHold,
     EngineState,
@@ -46,14 +47,10 @@ import {
     timelinePose,
     writtenPose,
 } from '../track_math'
+import type { NativeAnimations } from './native_animations'
 
-interface NativeTime {
-    syncElapsed(): void
-}
-
-interface FrameConfig {
-    readonly waapi: boolean
-}
+type NativeTime = Pick<NativeAnimations, 'syncElapsed'>
+type FrameConfig = Pick<ScopeConfig, 'waapi'>
 
 /**
  * A held node's exact drawn box and velocity (§5.10): its origin channels

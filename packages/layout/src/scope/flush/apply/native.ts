@@ -1,37 +1,29 @@
 import { knownTransformAnchoring } from '../../../feature'
+import type { Realizer } from '../../../realize/raf'
 import { play, type WaapiTrack } from '../../../realize/waapi'
 import {
     drawnBoxes,
-    type SolveNode,
-    type Track,
     type TrackLaw,
     trackEnded,
     trackEndTime,
 } from '../../../solve'
+import type { FrameList } from '../../execution/frame_list'
+import type { FrameStepper } from '../../execution/frame_stepper'
+import type { NativeAnimations } from '../../execution/native_animations'
+import type { Settling } from '../../execution/settling'
+import type { ScopeConfig } from '../../ledger/config'
 import type { ReadCounts } from '../../ledger/read_stats'
-import type { FrameNode, Participant } from '../../model'
+import type { OwnedWrites } from '../../ledger/writes'
 
-interface NativeFrame {
-    readonly nodes: readonly FrameNode[]
-    solveNodes(at: readonly FrameNode[]): SolveNode[]
-    prune(): void
-}
-
-interface NativeTracks {
-    get(
-        p: Participant
-    ): { readonly animation: Animation; readonly track: Track } | undefined
-    stop(p: Participant): void
-    adopt(p: Participant, animation: Animation, track: Track): void
-    readonly count: number
-}
-
-interface NativeSettling {
-    settle(p: Participant): void
-}
-
-interface NativeWrites {
-    commit(): void
+export interface RealizePorts {
+    readonly config: Pick<ScopeConfig, 'waapi'>
+    readonly frame: Pick<FrameList, 'nodes' | 'solveNodes' | 'prune'>
+    readonly native: Pick<NativeAnimations, 'get' | 'stop' | 'adopt' | 'count'>
+    readonly settling: Pick<Settling, 'settle'>
+    readonly writes: Pick<OwnedWrites, 'commit'>
+    readonly stats: Pick<ReadCounts, 'tracks'>
+    readonly stepper: Pick<FrameStepper, 'step'>
+    readonly realizer: Realizer
 }
 
 function now(): number {
@@ -60,13 +52,13 @@ function nativeMotion(law: TrackLaw): Pick<WaapiTrack, 'duration' | 'curve'> {
  * One animation per track that does not have one: from the track's start
  * pose to the authored translate, keeping the running ones.
  */
-function playTracks(
-    frame: NativeFrame,
-    native: NativeTracks,
-    settling: NativeSettling,
-    writes: NativeWrites,
-    stats: Pick<ReadCounts, 'tracks'>
-): void {
+function playTracks({
+    frame,
+    native,
+    settling,
+    writes,
+    stats,
+}: RealizePorts): void {
     // §4.5: every WAAPI track starts from rest at this flush (§10)
     const origin = now()
     let settled = false
@@ -119,34 +111,14 @@ function playTracks(
     stats.tracks = native.count
 }
 
-export interface RealizePorts {
-    readonly config: { readonly waapi: boolean }
-    readonly frame: NativeFrame
-    readonly native: NativeTracks
-    readonly settling: NativeSettling
-    readonly writes: NativeWrites
-    readonly stats: Pick<ReadCounts, 'tracks'>
-    readonly stepper: { step(dt: null): boolean }
-    readonly realizer: { start(): void; stop(): void }
-}
-
 export function realize(ports: RealizePorts): void {
-    const {
-        config,
-        frame,
-        native,
-        settling,
-        writes,
-        stats,
-        stepper: frameStepper,
-        realizer,
-    } = ports
+    const { config, frame, writes, stepper, realizer } = ports
     if (config.waapi) {
         writes.commit()
-        playTracks(frame, native, settling, writes, stats)
+        playTracks(ports)
     } else {
         // the pose at each node's current time (t = 0 for a new track)
-        const running = frame.nodes.length > 0 && frameStepper.step(null)
+        const running = frame.nodes.length > 0 && stepper.step(null)
         writes.commit()
         if (running) realizer.start()
         else realizer.stop()

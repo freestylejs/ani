@@ -1,20 +1,11 @@
 import { OPACITY_PROPERTIES } from '../../dom'
+import type { OwnedWrites } from '../ledger/writes'
 import type { Drive, Participant } from '../model'
 
-interface FadeWrites {
-    queueRestore(
-        element: HTMLElement,
-        d: Drive,
-        properties: readonly string[]
-    ): void
-    writeValue(
-        element: HTMLElement,
-        d: Drive,
-        property: string,
-        value: string
-    ): void
-    releaseInert(element: HTMLElement, d: Drive): void
-}
+type FadeWrites = Pick<
+    OwnedWrites,
+    'queueRestore' | 'writeValue' | 'releaseInert'
+>
 
 /** Ends or drops a crossfade's opacity and presence ownership without settling its pose. */
 export class Fades {

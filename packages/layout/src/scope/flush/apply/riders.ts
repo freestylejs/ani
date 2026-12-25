@@ -1,43 +1,19 @@
 import { knownTransformAnchoring } from '../../../feature'
-import type { Box } from '../../../geometry'
 import { moved, type PlanNode } from '../../../plan'
-import type { BoxVelocity } from '../../../solve'
-import type { Drive, DriveHold, Geometry, Participant } from '../../model'
+import type { DriveStarter } from '../../drive/drive_starter'
+import type { ResidualPlanner } from '../../drive/residual'
+import type { Settling } from '../../execution/settling'
+import type { ConfigView } from '../../ledger/config'
+import type { DriveHold, Participant } from '../../model'
 import { isLiveHold, runs, translated } from '../../track_math'
 import type { FlushEntry, FlushReadState } from '../pass'
 import type { HoldDisplacement } from './holds'
 
 export interface UpdateRidersPorts {
-    readonly config: {
-        readonly reducedMode: FlushReadState['reduced']
-        readonly threshold: number
-        readonly waapi: boolean
-        readonly clock: { now(): number }
-    }
-    readonly settling: { settle(p: Participant): void }
-    readonly starter: {
-        ensure(
-            p: Participant,
-            kind: Drive['kind'],
-            g: Geometry,
-            properties: readonly string[],
-            reduced: FlushReadState['reduced'],
-            anchor: boolean
-        ): Drive
-    }
-    readonly residualPlanner: {
-        plan(
-            p: Participant,
-            drawn: Box | null,
-            velocity: BoxVelocity | null,
-            h: { x: number; y: number },
-            dh: { x: number; y: number },
-            reduced: FlushReadState['reduced'],
-            anchorParent: Participant | null,
-            parentVelocity: BoxVelocity | null,
-            parentDrawn: { readonly w: number; readonly h: number } | null
-        ): void
-    }
+    readonly config: ConfigView<'reducedMode' | 'threshold' | 'waapi'>
+    readonly settling: Pick<Settling, 'settle'>
+    readonly starter: Pick<DriveStarter, 'ensure'>
+    readonly residualPlanner: Pick<ResidualPlanner, 'plan'>
 }
 
 function holdAncestor(p: Participant): DriveHold | null {

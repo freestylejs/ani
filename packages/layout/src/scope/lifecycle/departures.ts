@@ -1,115 +1,55 @@
-import { type LayoutOptions, ownsRadius } from '../../motion'
-import type { Capture, FrameNode, Participant, Retained } from '../model'
+import type { LayoutDevChecks } from '../../dev'
+import { ownsRadius } from '../../motion'
+import type { Realizer } from '../../realize/raf'
+import type { FrameList } from '../execution/frame_list'
+import type { Settling } from '../execution/settling'
+import type { Transaction } from '../execution/transaction'
+import type { ConfigView } from '../ledger/config'
+import type { Diagnostics } from '../ledger/diagnostics'
+import type { LeadHistory } from '../ledger/leads'
+import type { Participants } from '../ledger/participants'
+import type { ReadCounts } from '../ledger/read_stats'
+import type { RunLedger } from '../ledger/runs'
+import type { OwnedWrites } from '../ledger/writes'
+import type { Participant } from '../model'
+import type { CaptureController } from '../read/capture'
+import type { RootWatch } from '../read/root_watch'
 import { isLiveHold } from '../track_math'
-
-interface DepartureParticipants {
-    get(element: HTMLElement): Participant | undefined
-    remove(p: Participant): void
-    releaseClaim(element: HTMLElement): void
-    readonly document: Document | null
-    values(): IterableIterator<Participant>
-    connected(): Participant[]
-}
-
-interface DepartureRoots {
-    dropRoot(p: Participant): void
-    share(options: LayoutOptions, sign: 1 | -1): void
-    sync(): void
-}
-
-interface DepartureDev {
-    removed(element: HTMLElement): void
-}
-
-interface DepartureHistory {
-    lead(id: string): Participant | undefined
-    dropLead(id: string): void
-    retain(id: string, entry: Retained): void
-    forget(id: string): void
-}
-
-interface DepartureConfig {
-    readonly retain: number
-    readonly clock: { now(): number }
-}
-
-interface DepartureCapture {
-    readonly current: Capture | null
-    forgetCaptured(p: Participant): void
-}
-
-interface DepartureSettling {
-    invalidateHold(p: Participant): void
-    settle(p: Participant, cancelled: boolean): void
-}
-
-interface DepartureFrame {
-    readonly nodes: readonly FrameNode[]
-    readonly holding: ReadonlySet<Participant>
-    release(p: Participant): void
-    rebuild(): void
-    readonly tracks: number
-    markKeyRestored(p: Participant): void
-}
-
-interface DepartureWrites {
-    discardFor(element: HTMLElement): void
-    commit(): void
-}
-
-interface DepartureStats {
-    tracks: number
-}
-
-interface DepartureRealizer {
-    stop(): void
-}
-
-interface DepartureRuns {
-    readonly deferring: boolean
-    defer(): void
-    undefer(): boolean
-    flushDeferred(): void
-    activeRunId(frame: readonly FrameNode[]): number | null
-}
-
-interface DepartureTransaction {
-    abort(
-        error: unknown,
-        id: number | null,
-        affected: readonly Participant[]
-    ): void
-}
-
-interface DepartureDiagnostics {
-    setParticipants(count: number): void
-    diagnose(
-        code: 'document-mismatch',
-        action: 'finish',
-        detail: { readonly element: HTMLElement }
-    ): void
-}
-
-interface DepartureRetention {
-    releaseDeparted(p: Participant): void
-}
+import type { ScratchRetention } from './retention'
 
 interface DeparturePorts {
-    readonly participants: DepartureParticipants
-    readonly roots: DepartureRoots
-    readonly dev: DepartureDev | null
-    readonly history: DepartureHistory
-    readonly config: DepartureConfig
-    readonly capture: DepartureCapture
-    readonly settling: DepartureSettling
-    readonly frame: DepartureFrame
-    readonly writes: DepartureWrites
-    readonly stats: DepartureStats
-    readonly realizer: DepartureRealizer
-    readonly runs: DepartureRuns
-    readonly transaction: DepartureTransaction
-    readonly diagnostics: DepartureDiagnostics
-    readonly retention: DepartureRetention
+    readonly participants: Pick<
+        Participants,
+        'get' | 'remove' | 'releaseClaim' | 'document' | 'values' | 'connected'
+    >
+    readonly roots: Pick<RootWatch, 'dropRoot' | 'share' | 'sync'>
+    readonly dev: Pick<LayoutDevChecks, 'removed'> | null
+    readonly history: Pick<
+        LeadHistory,
+        'lead' | 'dropLead' | 'retain' | 'forget'
+    >
+    readonly config: ConfigView<'retain'>
+    readonly capture: Pick<CaptureController, 'current' | 'forgetCaptured'>
+    readonly settling: Pick<Settling, 'invalidateHold' | 'settle'>
+    readonly frame: Pick<
+        FrameList,
+        | 'nodes'
+        | 'holding'
+        | 'release'
+        | 'rebuild'
+        | 'tracks'
+        | 'markKeyRestored'
+    >
+    readonly writes: Pick<OwnedWrites, 'discardFor' | 'commit'>
+    readonly stats: Pick<ReadCounts, 'tracks'>
+    readonly realizer: Pick<Realizer, 'stop'>
+    readonly runs: Pick<
+        RunLedger,
+        'deferring' | 'defer' | 'undefer' | 'flushDeferred' | 'activeRunId'
+    >
+    readonly transaction: Pick<Transaction, 'abort'>
+    readonly diagnostics: Pick<Diagnostics, 'setParticipants' | 'diagnose'>
+    readonly retention: Pick<ScratchRetention, 'releaseDeparted'>
 }
 
 /** A participant leaves or restarts its drive, with its cause and its write boundary; owns no value. */

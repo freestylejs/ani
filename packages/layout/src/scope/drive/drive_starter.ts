@@ -6,21 +6,13 @@ import {
     save,
 } from '../../dom'
 import { ownsRadius } from '../../motion'
-import type { Drive, Geometry, Participant } from '../model'
+import type { ConfigView } from '../ledger/config'
+import type { OwnedWrites } from '../ledger/writes'
+import type { Drive, Geometry, Participant, ReducedMode } from '../model'
 import type { Promotion } from './promotion'
 
-interface DriveStarterConfig {
-    readonly waapi: boolean
-    readonly clock: { now(): number }
-}
-
-interface DriveStarterWrites {
-    queueRestore(
-        element: HTMLElement,
-        drive: Drive,
-        properties: readonly string[]
-    ): void
-}
+type DriveStarterConfig = ConfigView<'waapi'>
+type DriveStarterWrites = Pick<OwnedWrites, 'queueRestore'>
 
 /** The owned declarations of a drive with no extra property. */
 const POSE_ONLY: readonly string[] = POSE_PROPERTIES
@@ -51,7 +43,7 @@ export class DriveStarter {
         kind: Drive['kind'],
         g: Geometry,
         properties: readonly string[],
-        reduced: 'jump' | 'clamp' | 'none',
+        reduced: ReducedMode,
         anchor: boolean
     ): Drive {
         const existing = p.drive

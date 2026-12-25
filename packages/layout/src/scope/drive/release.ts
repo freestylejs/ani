@@ -1,102 +1,45 @@
-import { type Measured, viewRect } from '../../dom'
+import { viewRect } from '../../dom'
 import { DEV } from '../../env'
 import type { Box } from '../../geometry'
 import { HOLD_SIZE_TOL, type TimeOrigin } from '../../held_size'
-import type { Motion } from '../../motion'
+import type { Realizer } from '../../realize/raf'
 import { createTrack, type Track, trackEnded, trackEndTime } from '../../solve'
-import type { LayoutDriveResult, LayoutDriveVector } from '../../types'
+import type { LayoutDriveVector } from '../../types'
 import { HOLD_ORIGIN_TOL } from '../constants'
+import type { FrameStepper } from '../execution/frame_stepper'
 import { hasLiveResiduals } from '../execution/frame_stepper'
+import type { HeldReads } from '../execution/held_reads'
 import { markInvalidated } from '../execution/settling'
+import type { Transaction } from '../execution/transaction'
+import type { ConfigView } from '../ledger/config'
+import type { DetailedDiagnostics, warn } from '../ledger/diagnostics'
 import type { ReadCounts } from '../ledger/read_stats'
-import type { DriveHold, Geometry, Participant } from '../model'
+import type { RunLedger } from '../ledger/runs'
+import type { OwnedWrites } from '../ledger/writes'
+import type { DriveHold } from '../model'
 import { aimHeldSize } from './held_size_aim'
 
-interface ReleaseTransaction {
-    frameBoundary<T>(work: () => T, fallback: T, hint?: number | null): T
-}
-
-interface ReleaseStepper {
-    step(dt: number | null): boolean
-    finishHold(hold: DriveHold, result: LayoutDriveResult): void
-}
-
-interface ReleaseHeldReads {
-    readLayoutOffset(element: HTMLElement): [number, number]
-    heldRectSupported(p: Participant, rect: Box): Measured | null
-    adoptPresented(
-        p: Participant,
-        hold: DriveHold,
-        rect: Box,
-        measured: Measured
-    ): Geometry
-    heldCameraShift(
-        p: Participant,
-        rect: Box,
-        last: Box,
-        dx: number,
-        dy: number,
-        was: { readonly fx: number; readonly fy: number },
-        now: { readonly fx: number; readonly fy: number }
-    ): { x: number; y: number }
-}
-
-interface ReleaseCapture {
-    readonly current: object | null
-}
-
-interface ReleaseRuns {
-    readonly deferring: boolean
-    defer(): void
-    undefer(): boolean
-    flushDeferred(): void
-}
-
-interface ReleaseDiagnostics {
-    diagnose(
-        code: 'unsupported-geometry' | 'spring-timeout' | 'reduced-no-fit',
-        action: 'snap',
-        detail: {
-            readonly element: HTMLElement
-            readonly reason: 'unsupported' | 'reduced'
-            readonly springSettleMs?: number | null
-        }
-    ): void
-}
-
-interface ReleaseConfig {
-    readonly reducedMode: 'jump' | 'clamp' | 'none'
-    motionOf(p: Participant, reduced: 'jump' | 'clamp' | 'none'): Motion
-    readonly clock: { now(): number; readonly inFrame: boolean }
-}
-
-interface ReleaseWrites {
-    commit(): void
-}
-
-interface ReleaseRealizer {
-    start(): void
-    stop(): void
-}
-
 interface ReleasePorts {
-    readonly transaction: ReleaseTransaction
-    readonly stepper: ReleaseStepper
-    readonly heldReads: ReleaseHeldReads
-    readonly capture: ReleaseCapture
-    readonly runs: ReleaseRuns
-    readonly diagnostics: ReleaseDiagnostics
-    readonly config: ReleaseConfig
+    readonly transaction: Pick<Transaction, 'frameBoundary'>
+    readonly stepper: Pick<FrameStepper, 'step' | 'finishHold'>
+    readonly heldReads: Pick<
+        HeldReads,
+        | 'readLayoutOffset'
+        | 'heldRectSupported'
+        | 'adoptPresented'
+        | 'heldCameraShift'
+    >
+    readonly capture: { readonly current: object | null }
+    readonly runs: Pick<
+        RunLedger,
+        'deferring' | 'defer' | 'undefer' | 'flushDeferred'
+    >
+    readonly diagnostics: DetailedDiagnostics<'element' | 'reason'>
+    readonly config: ConfigView<'reducedMode' | 'motionOf', 'now' | 'inFrame'>
     readonly stats: Pick<ReadCounts, 'rects'>
-    readonly writes: ReleaseWrites
-    readonly realizer: ReleaseRealizer
-    warn(
-        code:
-            | 'ANI_DEV_DRIVE_HOLD_UNSUPPORTED'
-            | 'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
-        subject: object,
-        message: string
-    ): void
+    readonly writes: Pick<OwnedWrites, 'commit'>
+    readonly realizer: Realizer
+    readonly warn: typeof warn
 }
 
 /** Plans the held origin's landing and schedules its first frame. */

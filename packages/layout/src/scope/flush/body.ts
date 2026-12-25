@@ -1,51 +1,38 @@
+import type { LayoutDevChecks } from '../../dev'
 import { adoptAuthored } from '../../dom'
 import { hasDOM } from '../../feature'
 import { resolveLayoutStatus } from '../../plan'
 import type { LayoutReport } from '../../types'
-import type { Capture, FrameNode, Participant, ParticipantTree } from '../model'
+import type { FrameList } from '../execution/frame_list'
+import type { Settling } from '../execution/settling'
+import type { Diagnostics } from '../ledger/diagnostics'
+import type { Participants } from '../ledger/participants'
+import type { RunLedger } from '../ledger/runs'
+import type { CaptureController } from '../read/capture'
+import type { ReadScratch } from '../read/scratch'
+import type { TreeReader } from '../read/tree'
 import { resolved } from '../report'
+import type { FlushApply } from './apply'
 import { type CappedPorts, cappedFlush } from './capped'
-import type { FlushDecision, FlushEntry, FlushReadState } from './pass'
-
-interface BodyParticipants {
-    readonly closed: boolean
-    values(): IterableIterator<Participant>
-}
-
-interface BodyFrame {
-    readonly nodes: readonly FrameNode[]
-    clear(): void
-}
-
-interface BodyRuns {
-    readonly touching: boolean
-    touch(p: Participant): void
-}
+import type { FlushOutcome } from './outcome'
+import type { FlushEntry } from './pass'
+import type { FlushReads } from './reads'
 
 interface BodyPorts extends CappedPorts {
-    readonly participants: BodyParticipants
-    readonly scratch: { readonly flush: FlushEntry['scratch'] }
-    readonly captures: { consume(): Capture | null }
-    readonly dev: { flushStart(): void } | null
-    readonly frame: BodyFrame & CappedPorts['frame']
-    readonly settling: { settle(p: Participant, cancelled?: boolean): void }
-    readonly tree: { pass(previous?: ParticipantTree | null): ParticipantTree }
-    readonly diagnostics: CappedPorts['diagnostics'] & {
-        setParticipants(count: number): void
-    }
-    readonly runs: BodyRuns & CappedPorts['runs']
+    readonly participants: Pick<Participants, 'closed' | 'values'>
+    readonly scratch: Pick<ReadScratch, 'flush'>
+    readonly captures: Pick<CaptureController, 'consume'>
+    readonly dev: Pick<LayoutDevChecks, 'flushStart'> | null
+    readonly frame: Pick<FrameList, 'nodes' | 'clear' | 'prune'>
+    readonly settling: Pick<Settling, 'settle'>
+    readonly tree: Pick<TreeReader, 'pass'>
+    readonly diagnostics: CappedPorts['diagnostics'] &
+        Pick<Diagnostics, 'setParticipants'>
+    readonly runs: Pick<RunLedger, 'touching' | 'touch'> & CappedPorts['runs']
     evict(): void
-    readonly reads: { readAndPlan(entry: FlushEntry): FlushReadState | null }
-    readonly outcome: {
-        evaluate(entry: FlushEntry, read: FlushReadState): FlushDecision
-    }
-    readonly apply: {
-        run(
-            entry: FlushEntry,
-            read: FlushReadState,
-            decision: FlushDecision
-        ): Promise<LayoutReport> | null
-    }
+    readonly reads: Pick<FlushReads, 'readAndPlan'>
+    readonly outcome: Pick<FlushOutcome, 'evaluate'>
+    readonly apply: Pick<FlushApply, 'run'>
 }
 
 /** Gates a flush, sampling the drawn frame before settling departed drives. */

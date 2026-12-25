@@ -1,7 +1,6 @@
 import { carriesDrawnVelocity } from '../../../drawn_velocity'
 import { DEV } from '../../../env'
 import { supportsLinearEasing } from '../../../feature'
-import type { Motion } from '../../../motion'
 import type { IdHistory, PlanNode } from '../../../plan'
 import {
     exitingPresence,
@@ -10,7 +9,10 @@ import {
 } from '../../../presence_link'
 import type { BoxVelocity } from '../../../solve'
 import { MAX_SCALE, MIN_SCALE } from '../../constants'
-import type { Mutable, Participant, Retained } from '../../model'
+import type { ScopeConfig } from '../../ledger/config'
+import type { LeadHistory } from '../../ledger/leads'
+import type { Mutable, Participant } from '../../model'
+import type { RootWatch } from '../../read/root_watch'
 import { isLiveHold, runs } from '../../track_math'
 import type { FlushEntry, FlushReadState } from '../pass'
 import type { plannedBoxes } from './planned'
@@ -45,16 +47,9 @@ interface PlanView {
 }
 
 interface PlanPorts {
-    readonly roots: { readonly sharedCount: number }
-    readonly config: {
-        readonly threshold: number
-        readonly waapi: boolean
-        motionOf(p: Participant, reduced: FlushReadState['reduced']): Motion
-    }
-    readonly history: {
-        lead(id: string): Participant | undefined
-        retained(id: string): Retained | undefined
-    }
+    readonly roots: Pick<RootWatch, 'sharedCount'>
+    readonly config: Pick<ScopeConfig, 'threshold' | 'waapi' | 'motionOf'>
+    readonly history: Pick<LeadHistory, 'lead' | 'retained'>
 }
 
 /** One flush's plan-node assembly and shared-id/presence memos. */

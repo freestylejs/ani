@@ -1,89 +1,43 @@
-import type { Clock } from '@freestylejs/ani-core'
-import { type FlatTree, readRadius, replacedOwned, viewRect } from '../../dom'
+import type { LayoutDevChecks } from '../../dev'
+import { readRadius, replacedOwned, viewRect } from '../../dom'
 import { DEV } from '../../env'
 import { hasDOM } from '../../feature'
 import { ownsRadius } from '../../motion'
 import { presenceOf } from '../../presence_link'
 import { IDENTITY_POSE, NO_FLAT, NO_WANTED } from '../constants'
+import type { ConfigView } from '../ledger/config'
+import type { Diagnostics } from '../ledger/diagnostics'
 import { warn } from '../ledger/diagnostics'
-import type { ReadCounts } from '../ledger/read_stats'
-import type {
-    Capture,
-    EngineState,
-    Participant,
-    ParticipantTree,
-    StyleReader,
-} from '../model'
+import type { Participants } from '../ledger/participants'
+import type { ReadCounts, ReadStats } from '../ledger/read_stats'
+import type { Capture, EngineState, Participant, StyleReader } from '../model'
 import { noop } from '../platform'
-import {
-    type CaptureScratch,
-    fillOffsets,
-    resetNulls,
-    resetWanted,
-} from './scratch'
+import type { RootWatch } from './root_watch'
+import type { ReadScratch } from './scratch'
+import { fillOffsets, resetNulls, resetWanted } from './scratch'
 import { styleReader, supportMatches, supportOf } from './support'
-
-interface Registry {
-    readonly closed: boolean
-    readonly document: Document | null
-    readonly sequence: number
-    get(element: HTMLElement): Participant | undefined
-    connected(): Participant[]
-}
-
-interface Config {
-    readonly clock: Pick<Clock, 'inFrame' | 'read'>
-    readonly maxParticipants: number
-}
-
-interface Tree {
-    readonly last: ParticipantTree | null
-    pass(previous?: ParticipantTree | null): ParticipantTree
-}
-
-interface Roots {
-    readonly sharedCount: number
-    scrollingAround(
-        list: readonly Participant[],
-        flat: readonly (HTMLElement | null)[],
-        tree: FlatTree,
-        into?: Map<Participant, readonly EventTarget[]>
-    ): Map<Participant, readonly EventTarget[]>
-}
-
-interface Scratch {
-    readonly support: Capture['support']
-    nextCapture(): CaptureScratch
-    retainSupport(support: NonNullable<Capture['support']>, slot: number): void
-    dropSupport(): void
-}
-
-interface Reads {
-    readonly counts: Pick<
-        ReadCounts,
-        'captures' | 'rects' | 'offsets' | 'styles'
-    >
-    mark(): void
-}
-
-interface DiagnosticsPort {
-    readonly subject: object
-    setParticipants(count: number): void
-}
-
-interface CaptureDev {
-    captureRead(list: readonly Participant[]): void
-}
+import type { TreeReader } from './tree'
 
 interface CapturePorts {
-    readonly participants: Registry
-    readonly config: Config
-    readonly tree: Tree
-    readonly roots: Roots
-    readonly scratch: Scratch
-    readonly reads: Reads
-    readonly diagnostics: DiagnosticsPort
-    readonly dev: CaptureDev | null
+    readonly participants: Pick<
+        Participants,
+        'closed' | 'document' | 'sequence' | 'get' | 'connected'
+    >
+    readonly config: ConfigView<'maxParticipants', 'inFrame' | 'read'>
+    readonly tree: Pick<TreeReader, 'last' | 'pass'>
+    readonly roots: Pick<RootWatch, 'sharedCount' | 'scrollingAround'>
+    readonly scratch: Pick<
+        ReadScratch,
+        'support' | 'nextCapture' | 'retainSupport' | 'dropSupport'
+    >
+    readonly reads: Pick<ReadStats, 'mark'> & {
+        readonly counts: Pick<
+            ReadCounts,
+            'captures' | 'rects' | 'offsets' | 'styles'
+        >
+    }
+    readonly diagnostics: Pick<Diagnostics, 'subject' | 'setParticipants'>
+    readonly dev: Pick<LayoutDevChecks, 'captureRead'> | null
     engine(): EngineState
     evict(): void
     mismatch(p: Participant): void

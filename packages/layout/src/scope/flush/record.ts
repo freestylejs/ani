@@ -3,9 +3,14 @@ import { DEV } from '../../env'
 import type { Plan } from '../../plan'
 import { MOVER_HEADROOM } from '../constants'
 import { descendantsOf } from '../drive/residual'
+import type { ScopeConfig } from '../ledger/config'
+import type { Diagnostics } from '../ledger/diagnostics'
 import { warn } from '../ledger/diagnostics'
+import type { LeadHistory } from '../ledger/leads'
+import type { Participants } from '../ledger/participants'
 import type { ReadCounts } from '../ledger/read_stats'
 import type { Participant, ParticipantTree } from '../model'
+import type { RootWatch } from '../read/root_watch'
 import { isLiveHold } from '../track_math'
 import type { FlushEntry } from './pass'
 
@@ -15,22 +20,18 @@ interface RecordView {
 }
 
 interface RecordPlanPorts {
-    readonly roots: { readonly sharedCount: number }
-    readonly history: {
-        setLead(id: string, p: Participant): void
-        lead(id: string): Participant | undefined
-    }
-    readonly diagnostics: { readonly subject: object }
+    readonly roots: Pick<RootWatch, 'sharedCount'>
+    readonly history: Pick<LeadHistory, 'setLead' | 'lead'>
+    readonly diagnostics: Pick<Diagnostics, 'subject'>
 }
 
 interface CapMoverPorts {
-    readonly participants: { values(): IterableIterator<Participant> }
-    readonly config: { readonly maxNodes: number }
-    readonly diagnostics: {
-        readonly subject: object
-        readonly movers: number
-        countMovers(count: number): void
-    }
+    readonly participants: Pick<Participants, 'values'>
+    readonly config: Pick<ScopeConfig, 'maxNodes'>
+    readonly diagnostics: Pick<
+        Diagnostics,
+        'subject' | 'movers' | 'countMovers'
+    >
     readonly stats: Pick<ReadCounts, 'lastMovers'>
 }
 

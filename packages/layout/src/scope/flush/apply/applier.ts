@@ -3,7 +3,15 @@ import type { TimeOrigin } from '../../../held_size'
 import { ownsRadius } from '../../../motion'
 import type { Action, PlanNode } from '../../../plan'
 import { exitingPresence } from '../../../presence_link'
-import { INSTANT_LAW, type RadiusBlend, type Track } from '../../../solve'
+import { INSTANT_LAW, type RadiusBlend } from '../../../solve'
+import type { DriveStarter } from '../../drive/drive_starter'
+import type { Fades } from '../../execution/fades'
+import type { FrameList } from '../../execution/frame_list'
+import type { NativeAnimations } from '../../execution/native_animations'
+import type { Settling } from '../../execution/settling'
+import type { ConfigView } from '../../ledger/config'
+import type { RunLedger } from '../../ledger/runs'
+import type { OwnedWrites } from '../../ledger/writes'
 import type { Drive, Geometry, Participant, Run, Timeline } from '../../model'
 import {
     fadeEnded,
@@ -45,50 +53,22 @@ interface ApplySamples {
 }
 
 export interface ApplierPorts {
-    readonly config: {
-        readonly threshold: number
-        readonly waapi: boolean
-        readonly clock: { now(): number }
-    }
-    readonly runs: {
-        touch(p: Participant): void
-        interrupt(run: Run): void
-    }
-    readonly settling: {
-        invalidateHold(p: Participant): void
-        settle(p: Participant): void
-        finishRunNode(p: Participant): void
-    }
-    readonly frame: { release(p: Participant): void }
-    readonly fades: {
-        endFade(p: Participant): void
-        restoreOpacity(element: HTMLElement, drive: Drive): void
-    }
-    readonly writes: {
-        writeValue(
-            element: HTMLElement,
-            drive: Drive,
-            property: string,
-            value: string
-        ): void
-        releaseInert(element: HTMLElement, drive: Drive): void
-        ownInert(p: Participant, drive: Drive): void
-        assertInert(element: HTMLElement, drive: Drive): void
-    }
+    readonly config: ConfigView<'threshold' | 'waapi'>
+    readonly runs: Pick<RunLedger, 'touch' | 'interrupt'>
+    readonly settling: Pick<
+        Settling,
+        'invalidateHold' | 'settle' | 'finishRunNode'
+    >
+    readonly frame: Pick<FrameList, 'release'>
+    readonly fades: Pick<Fades, 'endFade' | 'restoreOpacity'>
+    readonly writes: Pick<
+        OwnedWrites,
+        'writeValue' | 'releaseInert' | 'ownInert' | 'assertInert'
+    >
     readonly native: {
         get(p: Participant): { readonly animation: Animation } | undefined
-        adopt(p: Participant, animation: Animation, track: Track): void
-    }
-    readonly starter: {
-        ensure(
-            p: Participant,
-            kind: Drive['kind'],
-            g: Geometry,
-            properties: readonly string[],
-            reduced: FlushReadState['reduced'],
-            anchor: boolean
-        ): Drive
-    }
+    } & Pick<NativeAnimations, 'adopt'>
+    readonly starter: Pick<DriveStarter, 'ensure'>
 }
 
 /** Realizes one flush's actions against the sampled pre-action state. */

@@ -26,6 +26,8 @@ import type {
     LayoutReport,
 } from '../types'
 
+type ReducedMode = 'jump' | 'clamp' | 'none'
+
 interface Authored {
     readonly tx: number
     readonly ty: number
@@ -430,6 +432,7 @@ export type {
     Mutable,
     Participant,
     ParticipantTree,
+    ReducedMode,
     Retained,
     RetakeState,
     Run,

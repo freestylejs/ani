@@ -2,22 +2,15 @@ import { DriveOutcome } from '../../drive_outcome'
 import { DEV } from '../../env'
 import { invalidNumber, invalidOptions } from '../../motion'
 import type { LayoutDriveHandle, LayoutDriveVector } from '../../types'
+import type { warn } from '../ledger/diagnostics'
 import type { DriveHold } from '../model'
+import type { DriveRelease } from './release'
 
-interface HandleOperations {
+interface HandleOperations extends Pick<DriveRelease, 'release'> {
     readonly captureOpen: boolean
-    release(
-        hold: DriveHold,
-        velocity: LayoutDriveVector,
-        state: 'released' | 'cancelled'
-    ): void
 }
 
-type HandleWarn = (
-    code: 'ANI_DEV_DRIVE_TERMINAL_MOVE' | 'ANI_DEV_DRIVE_RELEASE_ORDER',
-    subject: object,
-    message: string
-) => void
+type HandleWarn = typeof warn
 
 /** The handle object shared by the live hold and the terminal snap result. */
 export class DriveHandles {

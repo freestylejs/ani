@@ -2,45 +2,24 @@ import { containsFlat } from '../../dom'
 import { DEV } from '../../env'
 import type { Box } from '../../geometry'
 import type { TimeOrigin } from '../../held_size'
-import type { LayoutAnchor, Motion } from '../../motion'
+import type { LayoutAnchor } from '../../motion'
 import {
     type AnchorPath,
     type BoxVelocity,
     createTrack,
     ZERO_VELOCITY,
 } from '../../solve'
-import type { Geometry, Participant, Run } from '../model'
+import type { ConfigView } from '../ledger/config'
+import type { Diagnostics, warn } from '../ledger/diagnostics'
+import type { Participants } from '../ledger/participants'
+import type { RunLedger } from '../ledger/runs'
+import type { Geometry, Participant, ReducedMode } from '../model'
 
-interface ResidualConfig {
-    readonly clock: { now(): number }
-    motionOf(p: Participant, reduced: 'jump' | 'clamp' | 'none'): Motion
-}
-
-interface ResidualDiagnostics {
-    diagnose(
-        code: 'spring-timeout' | 'reduced-no-fit',
-        action: 'snap',
-        detail: {
-            readonly element: HTMLElement
-            readonly reason: 'unsupported' | 'reduced'
-            readonly springSettleMs?: number | null
-        }
-    ): void
-}
-
-interface ResidualRuns {
-    interrupt(run: Run): void
-}
-
-type ResidualWarn = (
-    code: 'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
-    subject: object,
-    message: string
-) => void
-
-interface ResidualParticipants {
-    values(): IterableIterator<Participant>
-}
+type ResidualConfig = ConfigView<'motionOf'>
+type ResidualDiagnostics = Pick<Diagnostics, 'diagnose'>
+type ResidualRuns = Pick<RunLedger, 'interrupt'>
+type ResidualWarn = typeof warn
+type ResidualParticipants = Pick<Participants, 'values'>
 
 /** Plans residual tracks and owns the ordered run interruption and refusal reporting. */
 export class ResidualPlanner {
@@ -73,7 +52,7 @@ export class ResidualPlanner {
         velocity: BoxVelocity | null,
         h: { x: number; y: number },
         dh: { x: number; y: number },
-        reduced: 'jump' | 'clamp' | 'none',
+        reduced: ReducedMode,
         anchorParent: Participant | null = null,
         parentVelocity: BoxVelocity | null = null,
         parentDrawn: { readonly w: number; readonly h: number } | null = null,

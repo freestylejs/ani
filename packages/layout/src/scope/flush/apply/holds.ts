@@ -1,7 +1,6 @@
 import { originVelocity } from '../../../drawn_velocity'
 import type { Box } from '../../../geometry'
 import { HOLD_SIZE_TOL, type TimeOrigin } from '../../../held_size'
-import type { Motion } from '../../../motion'
 import type { PlanNode } from '../../../plan'
 import {
     type BoxVelocity,
@@ -11,39 +10,24 @@ import {
 } from '../../../solve'
 import type { LayoutRuntime } from '../../../types'
 import { HOLD_ORIGIN_TOL } from '../../constants'
+import type { FrameStepper } from '../../execution/frame_stepper'
+import type { HeldReads } from '../../execution/held_reads'
+import type { Settling } from '../../execution/settling'
+import type { ConfigView } from '../../ledger/config'
+import type { DetailedDiagnostics } from '../../ledger/diagnostics'
 import type { DriveHold, Geometry, Participant } from '../../model'
 import { isLiveHold, translated } from '../../track_math'
 import type { FlushDecision, FlushEntry, FlushReadState } from '../pass'
 
-interface HoldConfig {
-    readonly reducedMode: 'jump' | 'clamp' | 'none'
-    readonly clock: { now(): number }
-    motionOf(p: Participant, reduced: 'jump' | 'clamp' | 'none'): Motion
-}
-
-interface HoldDiagnostics {
-    diagnose(
-        code: 'runtime-disabled' | 'spring-timeout' | 'reduced-no-fit',
-        action: 'snap',
-        detail: {
-            readonly element: HTMLElement
-            readonly reason: 'disabled' | 'unsupported' | 'reduced'
-            readonly springSettleMs?: number | null
-        }
-    ): void
-}
+type HoldConfig = ConfigView<'reducedMode' | 'motionOf'>
+type HoldDiagnostics = DetailedDiagnostics<'element' | 'reason'>
 
 export interface RefreshHoldsPorts {
-    readonly runtime: { readonly mode: LayoutRuntime['mode'] }
-    readonly heldReads: {
-        readLayoutOffset(element: HTMLElement): [number, number]
-    }
+    readonly runtime: Pick<LayoutRuntime, 'mode'>
+    readonly heldReads: Pick<HeldReads, 'readLayoutOffset'>
     readonly config: HoldConfig
-    readonly settling: {
-        invalidateHold(p: Participant): void
-        settle(p: Participant): void
-    }
-    readonly stepper: { finishHold(hold: DriveHold, result: 'ended'): void }
+    readonly settling: Pick<Settling, 'invalidateHold' | 'settle'>
+    readonly stepper: Pick<FrameStepper, 'finishHold'>
     readonly diagnostics: HoldDiagnostics
 }
 

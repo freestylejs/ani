@@ -1,53 +1,23 @@
 import { DEV } from '../../env'
 import type { Action, SnapReason } from '../../plan'
-import type {
-    LayoutDiagnosticAction,
-    LayoutDiagnosticCode,
-    LayoutReport,
-    LayoutRuntime,
-} from '../../types'
+import type { LayoutDiagnosticCode, LayoutRuntime } from '../../types'
+import type { Settling } from '../execution/settling'
+import type { ScopeConfig } from '../ledger/config'
+import type { Diagnostics } from '../ledger/diagnostics'
 import { warn } from '../ledger/diagnostics'
-import type { Participant, Run } from '../model'
+import type { Participants } from '../ledger/participants'
+import type { RunLedger } from '../ledger/runs'
 import { isLiveHold } from '../track_math'
 import type { FlushDecision, FlushEntry, FlushReadState } from './pass'
 import { staleReports } from './stale'
 
 interface OutcomePorts {
-    readonly runtime: { readonly mode: LayoutRuntime['mode'] }
-    readonly participants: {
-        values(): IterableIterator<Participant>
-        get(element: HTMLElement): Participant | undefined
-    }
-    readonly runs: {
-        interrupt(run: Run): void
-        unresolved(): Run[]
-        resolveRun(
-            run: Run,
-            status: 'disabled',
-            snapped: LayoutReport['snapped']
-        ): void
-    }
-    readonly settling: {
-        invalidateHold(p: Participant): void
-        settle(p: Participant): void
-    }
-    readonly config: {
-        readonly threshold: number
-        readonly maxNodes: number
-    }
-    readonly diagnostics: {
-        readonly subject: object
-        diagnose(
-            code: LayoutDiagnosticCode,
-            action: LayoutDiagnosticAction,
-            detail?: {
-                readonly element?: HTMLElement
-                readonly reason?: SnapReason
-                readonly error?: unknown
-                readonly springSettleMs?: number | null
-            }
-        ): void
-    }
+    readonly runtime: Pick<LayoutRuntime, 'mode'>
+    readonly participants: Pick<Participants, 'values' | 'get'>
+    readonly runs: Pick<RunLedger, 'interrupt' | 'unresolved' | 'resolveRun'>
+    readonly settling: Pick<Settling, 'invalidateHold' | 'settle'>
+    readonly config: Pick<ScopeConfig, 'threshold' | 'maxNodes'>
+    readonly diagnostics: Pick<Diagnostics, 'subject' | 'diagnose'>
 }
 
 export class FlushOutcome {

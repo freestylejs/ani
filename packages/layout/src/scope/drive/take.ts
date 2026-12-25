@@ -16,7 +16,8 @@ import { knownTransformAnchoring, snapsReferenceBox } from '../../feature'
 import { type Box, IDENTITY_MAP, type Map2 } from '../../geometry'
 import { HeldSize } from '../../held_size'
 import { supportCheck } from '../../measure'
-import { invalidOptions, type Motion, ownsRadius } from '../../motion'
+import { invalidOptions, ownsRadius } from '../../motion'
+import type { Realizer } from '../../realize/raf'
 import { layoutRuntime } from '../../runtime'
 import {
     type BoxVelocity,
@@ -30,20 +31,28 @@ import {
     ZERO_VELOCITY,
 } from '../../solve'
 import type { LayoutDriveHandle, LayoutDriveVector } from '../../types'
+import type { FrameList } from '../execution/frame_list'
+import type { FrameStepper } from '../execution/frame_stepper'
+import type { HeldReads } from '../execution/held_reads'
 import { chainOf, unposedRead } from '../execution/held_reads'
+import type { Settling } from '../execution/settling'
 import { markInvalidated } from '../execution/settling'
+import type { Transaction } from '../execution/transaction'
+import type { ConfigView } from '../ledger/config'
+import type { DetailedDiagnostics, warn } from '../ledger/diagnostics'
+import type { Participants } from '../ledger/participants'
 import type { ReadCounts } from '../ledger/read_stats'
+import type { RunLedger } from '../ledger/runs'
+import type { OwnedWrites } from '../ledger/writes'
 import type {
-    Drive,
     DriveHold,
     EngineState,
-    FrameNode,
     Geometry,
     Participant,
-    ParticipantTree,
     RetakeState,
 } from '../model'
 import { measureGeometry, resolveGeometry } from '../read/geometry'
+import type { TreeReader } from '../read/tree'
 import {
     isLiveHold,
     runs,
@@ -51,133 +60,46 @@ import {
     timelineRemaining,
     writtenPose,
 } from '../track_math'
+import type { DriveStarter } from './drive_starter'
+import type { DriveHandles } from './handle'
 import { aimHeldSize } from './held_size_aim'
+import type { ResidualPlanner } from './residual'
 import { descendantsOf } from './residual'
-
-interface TakeParticipants {
-    get(element: HTMLElement): Participant | undefined
-    assertDocument(element: HTMLElement): void
-    readonly closed: boolean
-    values(): IterableIterator<Participant>
-}
-
-interface TakeTree {
-    pass(): Pick<ParticipantTree, 'list' | 'parents'>
-}
 
 type TakeEngine = Pick<EngineState, 'poses' | 'rates'>
 
-interface TakeFrame {
-    readonly nodes: readonly FrameNode[]
-    engineState(): TakeEngine
-    solveNodes(at: readonly FrameNode[]): SolveNode[]
-    prune(): void
-    isKeyRestored(chain: readonly Participant[]): boolean
-    hold(p: Participant): void
-}
-
-interface TakeHeldReads {
-    adoptHeldGeometry(p: Participant, g: Geometry): void
-    readLayoutOffset(element: HTMLElement): [number, number]
-    ensureFrameFor(p: Participant): void
-}
-
-interface TakeSettling {
-    invalidateHold(p: Participant): void
-    settle(p: Participant): void
-}
-
-interface TakeRuns {
-    readonly deferring: boolean
-}
-
-interface TakeWrites {
-    commit(): void
-}
-
-interface TakeDiagnostics {
-    diagnose(
-        code: 'drive-rejected' | 'runtime-disabled',
-        action: 'none' | 'snap',
-        detail: {
-            readonly element: HTMLElement
-            readonly reason?: 'disabled'
-        }
-    ): void
-}
-
-interface TakeConfig {
-    readonly waapi: boolean
-    readonly reducedMode: 'jump' | 'clamp' | 'none'
-    motionOf(p: Participant, reduced: 'jump' | 'clamp' | 'none'): Motion
-    readonly clock: { now(): number }
-}
-
-interface TakeTransaction {
-    frameBoundary<T>(work: () => T, fallback: T, hint?: number | null): T
-}
-
-interface TakeStepper {
-    step(dt: number | null): boolean
-}
-
-interface TakeRealizer {
-    start(): void
-}
-
-interface TakeStarter {
-    ensure(
-        p: Participant,
-        kind: Drive['kind'],
-        g: Geometry,
-        properties: readonly string[],
-        reduced: 'jump' | 'clamp' | 'none',
-        anchor: boolean
-    ): Drive
-}
-
-interface TakeResidual {
-    plan(
-        p: Participant,
-        drawn: Box | null,
-        velocity: BoxVelocity | null,
-        h: { x: number; y: number },
-        dh: { x: number; y: number },
-        reduced: 'jump' | 'clamp' | 'none',
-        anchorParent?: Participant | null,
-        parentVelocity?: BoxVelocity | null,
-        parentDrawn?: { readonly w: number; readonly h: number } | null,
-        restOrigin?: number | null
-    ): void
-}
-
-interface TakeHandles {
-    live(hold: DriveHold): LayoutDriveHandle
-    terminal(): LayoutDriveHandle
-}
-
 interface TakePorts {
-    readonly participants: TakeParticipants
-    readonly tree: TakeTree
-    readonly frame: TakeFrame
-    readonly heldReads: TakeHeldReads
-    readonly settling: TakeSettling
-    readonly runs: TakeRuns
-    readonly writes: TakeWrites
-    readonly diagnostics: TakeDiagnostics
-    readonly config: TakeConfig
+    readonly participants: Pick<
+        Participants,
+        'get' | 'assertDocument' | 'closed' | 'values'
+    >
+    readonly tree: Pick<TreeReader, 'pass'>
+    readonly frame: Pick<
+        FrameList,
+        | 'nodes'
+        | 'engineState'
+        | 'solveNodes'
+        | 'prune'
+        | 'isKeyRestored'
+        | 'hold'
+    >
+    readonly heldReads: Pick<
+        HeldReads,
+        'adoptHeldGeometry' | 'readLayoutOffset' | 'ensureFrameFor'
+    >
+    readonly settling: Pick<Settling, 'invalidateHold' | 'settle'>
+    readonly runs: Pick<RunLedger, 'deferring'>
+    readonly writes: Pick<OwnedWrites, 'commit'>
+    readonly diagnostics: DetailedDiagnostics<'element'>
+    readonly config: ConfigView<'waapi' | 'reducedMode' | 'motionOf'>
     readonly stats: Pick<ReadCounts, 'rects' | 'offsets' | 'styles'>
-    readonly transaction: TakeTransaction
-    readonly stepper: TakeStepper
-    readonly realizer: TakeRealizer
-    readonly starter: TakeStarter
-    readonly residual: TakeResidual
-    readonly handles: TakeHandles
-    warn(
-        code: 'ANI_DEV_DRIVE_FOLLOWER_TAKE',
-        subject: object,
-        message: string
-    ): void
+    readonly transaction: Pick<Transaction, 'frameBoundary'>
+    readonly stepper: Pick<FrameStepper, 'step'>
+    readonly realizer: Pick<Realizer, 'start'>
+    readonly starter: Pick<DriveStarter, 'ensure'>
+    readonly residual: Pick<ResidualPlanner, 'plan'>
+    readonly handles: Pick<DriveHandles, 'live' | 'terminal'>
+    readonly warn: typeof warn
 }
 
 /** Owns the ordered transition from a presented element to a drive hold. */

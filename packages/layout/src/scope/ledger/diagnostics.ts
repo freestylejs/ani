@@ -11,6 +11,22 @@ import type {
     LayoutReport,
 } from '../../types'
 
+interface DiagnosticDetail {
+    readonly element?: HTMLElement
+    readonly reason?: SnapReason
+    readonly error?: unknown
+    readonly springSettleMs?: number | null
+}
+
+/** A reporter whose detail always holds `K`. */
+interface DetailedDiagnostics<K extends keyof DiagnosticDetail> {
+    diagnose(
+        code: LayoutDiagnosticCode,
+        action: LayoutDiagnosticAction,
+        detail: DiagnosticDetail & Required<Pick<DiagnosticDetail, K>>
+    ): void
+}
+
 interface RuntimeSink {
     hasListeners(): boolean
     noteBuilt(): void
@@ -96,12 +112,7 @@ export class Diagnostics {
     diagnose(
         code: LayoutDiagnosticCode,
         action: LayoutDiagnosticAction,
-        detail: {
-            readonly element?: HTMLElement
-            readonly reason?: SnapReason
-            readonly error?: unknown
-            readonly springSettleMs?: number | null
-        } = {}
+        detail: DiagnosticDetail = {}
     ): void {
         if (!this.#runtime.hasListeners()) return
         this.#runtime.noteBuilt()
@@ -246,4 +257,10 @@ export function warn(
     devWarn(code, message, devKey(subject, code))
 }
 
-export type { FaultPoint, ReadAccounting, RuntimeSink, ScopeFacts }
+export type {
+    DetailedDiagnostics,
+    FaultPoint,
+    ReadAccounting,
+    RuntimeSink,
+    ScopeFacts,
+}

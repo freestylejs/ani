@@ -1,110 +1,56 @@
 import type { SnapReason } from '../../plan'
+import type { Realizer } from '../../realize/raf'
 import { trackEndTime } from '../../solve'
-import type { LayoutReport } from '../../types'
+import type { Fades } from '../execution/fades'
+import type { FrameList } from '../execution/frame_list'
+import type { Settling } from '../execution/settling'
 import { markInvalidated } from '../execution/settling'
-import type { FrameNode, Participant, Run } from '../model'
+import type { Transaction } from '../execution/transaction'
+import type { ScopeConfig } from '../ledger/config'
+import type { Diagnostics } from '../ledger/diagnostics'
+import type { Participants } from '../ledger/participants'
+import type { ReadCounts, ReadStats } from '../ledger/read_stats'
+import type { RunLedger } from '../ledger/runs'
+import type { OwnedWrites } from '../ledger/writes'
+import type { Participant } from '../model'
+import type { RootWatch } from '../read/root_watch'
 import { fadeEnded, isLiveHold } from '../track_math'
 
-interface EndingParticipants {
-    readonly closed: boolean
-    connected(): Participant[]
-}
-
-interface EndingFrame {
-    readonly nodes: readonly FrameNode[]
-    readonly holding: ReadonlySet<Participant>
-    prune(): void
-    releaseAll(): void
-}
-
-interface EndingRuns {
-    readonly deferring: boolean
-    defer(): void
-    undefer(): boolean
-    flushDeferred(): void
-    unresolved(): Run[]
-    resolveRun(
-        run: Run,
-        status: 'ended' | 'disposed' | 'disabled',
-        snapped: LayoutReport['snapped']
-    ): void
-    activeRunId(frame: readonly FrameNode[]): number | null
-}
-
-interface EndingWrites {
-    commit(): void
-}
-
-interface EndingSettling {
-    invalidateHold(p: Participant): void
-    settle(p: Participant): void
-}
-
-interface EndingFades {
-    endFade(p: Participant): void
-    holdFinishedFollower(p: Participant): void
-}
-
-interface EndingStepper {
-    step(dt: null): void
-}
-
-interface EndingRealizer {
-    stop(): void
-}
-
-interface EndingConfig {
-    readonly waapi: boolean
-}
-
-interface EndingDiagnostics {
-    readonly runId: number | null
-    setParticipants(count: number): void
-    enterRun(id: number | null): number | null
-    restoreRun(previous: number | null): void
-    diagnose(
-        code: 'runtime-disabled',
-        action: 'snap',
-        detail: { readonly element: HTMLElement; readonly reason: 'disabled' }
-    ): void
-    notifySnaps(snapped: LayoutReport['snapped']): void
-}
-
-interface EndingReads {
-    mark(): void
-}
-
-interface EndingStats {
-    tracks: number
-}
-
-interface EndingRoots {
-    disarm(): void
-}
-
-interface EndingTransaction {
-    abort(
-        error: unknown,
-        id: number | null,
-        affected: readonly Participant[]
-    ): void
-}
-
 interface EndingPorts {
-    readonly participants: EndingParticipants
-    readonly frame: EndingFrame
-    readonly runs: EndingRuns
-    readonly writes: EndingWrites
-    readonly settling: EndingSettling
-    readonly fades: EndingFades
-    readonly stepper: EndingStepper
-    readonly realizer: EndingRealizer
-    readonly config: EndingConfig
-    readonly diagnostics: EndingDiagnostics
-    readonly reads: EndingReads
-    readonly stats: EndingStats
-    readonly roots: EndingRoots
-    readonly transaction: EndingTransaction
+    readonly participants: Pick<Participants, 'closed' | 'connected'>
+    readonly frame: Pick<
+        FrameList,
+        'nodes' | 'holding' | 'prune' | 'releaseAll'
+    >
+    readonly runs: Pick<
+        RunLedger,
+        | 'deferring'
+        | 'defer'
+        | 'undefer'
+        | 'flushDeferred'
+        | 'unresolved'
+        | 'resolveRun'
+        | 'activeRunId'
+    >
+    readonly writes: Pick<OwnedWrites, 'commit'>
+    readonly settling: Pick<Settling, 'invalidateHold' | 'settle'>
+    readonly fades: Pick<Fades, 'endFade' | 'holdFinishedFollower'>
+    readonly stepper: { step(dt: null): unknown }
+    readonly realizer: Pick<Realizer, 'stop'>
+    readonly config: Pick<ScopeConfig, 'waapi'>
+    readonly diagnostics: Pick<
+        Diagnostics,
+        | 'runId'
+        | 'setParticipants'
+        | 'enterRun'
+        | 'restoreRun'
+        | 'diagnose'
+        | 'notifySnaps'
+    >
+    readonly reads: Pick<ReadStats, 'mark'>
+    readonly stats: Pick<ReadCounts, 'tracks'>
+    readonly roots: Pick<RootWatch, 'disarm'>
+    readonly transaction: Pick<Transaction, 'abort'>
 }
 
 /** Ends running work with its terminal status; owns no value. */

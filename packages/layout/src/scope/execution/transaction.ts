@@ -1,121 +1,77 @@
-import type { Saved } from '../../dom'
+import type { Realizer } from '../../realize/raf'
 import type { LayoutReport } from '../../types'
-import type { ReadCounts } from '../ledger/read_stats'
-import type { Drive, FrameNode, Participant, Run } from '../model'
+import type { Diagnostics } from '../ledger/diagnostics'
+import type { Participants } from '../ledger/participants'
+import type { ReadCounts, ReadStats } from '../ledger/read_stats'
+import type { RunLedger } from '../ledger/runs'
+import type { OwnedWrites } from '../ledger/writes'
+import type { ScratchRetention } from '../lifecycle/retention'
+import type { Participant } from '../model'
+import type { CaptureController } from '../read/capture'
+import type { RootWatch } from '../read/root_watch'
+import type { ReadScratch } from '../read/scratch'
 import { resolved } from '../report'
-
-interface TxnDiagnostics {
-    enterRun(id: number | null): number | null
-    restoreRun(previous: number | null): void
-    setParticipants(count: number): void
-    open(id: number): void
-    discard(): void
-    close(): void
-    takeStagedSnaps(): LayoutReport['snapped']
-    deliver(): void
-    diagnose(
-        code: 'internal-error',
-        action: 'abort',
-        detail: { readonly error: unknown }
-    ): void
-    notifySnaps(snapped: LayoutReport['snapped']): void
-}
-
-interface TxnRuns {
-    activeRunId(frame: readonly FrameNode[]): number | null
-    defer(): void
-    undefer(): boolean
-    flushDeferred(): void
-    beginTouching(): void
-    endTouching(): void
-    touch(p: Participant): void
-    touchedList(): Participant[] | null
-    unresolved(): Run[]
-    resolveNow(
-        run: Run,
-        status: 'failed',
-        snapped: LayoutReport['snapped']
-    ): void
-}
-
-interface TxnWrites {
-    discardPending(): void
-    rememberResting(element: HTMLElement, saved: Saved): void
-    queueRestore(element: HTMLElement, d: Drive): void
-    releaseInert(element: HTMLElement, d: Drive): void
-    restageResting(): void
-    drainBestEffort(): void
-    clearResting(): void
-    commit(): void
-    avertFocus(set: null): void
-}
-
-interface TxnFrame {
-    readonly nodes: readonly FrameNode[]
-    clear(): void
-}
-
-interface TxnStepper {
-    step(dt: number): boolean
-}
-
-interface TxnHeldReads {
-    readHolds(): void
-}
-
-interface TxnSettling {
-    invalidateHold(p: Participant): void
-}
-
-interface TxnAnimations {
-    stop(p: Participant): void
-}
-
-interface TxnRoots {
-    disarm(): void
-}
-
-interface TxnCapture {
-    discard(): void
-}
-
-interface TxnScratch {
-    readonly holdsDeparted: boolean
-    releaseScratch(): void
-    forgetDeparted(): void
-}
-
-interface TxnReads {
-    mark(): void
-}
-
-interface TxnParticipants {
-    readonly closed: boolean
-    readonly size: number
-    values(): IterableIterator<Participant>
-    connected(): Participant[]
-}
-
-interface TxnRealizer {
-    stop(): void
-}
+import type { FrameList } from './frame_list'
+import type { FrameStepper } from './frame_stepper'
+import type { HeldReads } from './held_reads'
+import type { NativeAnimations } from './native_animations'
+import type { Settling } from './settling'
 
 interface TxnPorts {
-    readonly diagnostics: TxnDiagnostics
-    readonly runs: TxnRuns
-    readonly writes: TxnWrites
-    readonly frame: TxnFrame
-    readonly stepper: TxnStepper
-    readonly heldReads: TxnHeldReads
-    readonly settling: TxnSettling
-    readonly animations: TxnAnimations
-    readonly roots: TxnRoots
-    readonly capture: TxnCapture
-    readonly scratch: TxnScratch
-    readonly reads: TxnReads
+    readonly diagnostics: Pick<
+        Diagnostics,
+        | 'enterRun'
+        | 'restoreRun'
+        | 'setParticipants'
+        | 'open'
+        | 'discard'
+        | 'close'
+        | 'takeStagedSnaps'
+        | 'deliver'
+        | 'diagnose'
+        | 'notifySnaps'
+    >
+    readonly runs: Pick<
+        RunLedger,
+        | 'activeRunId'
+        | 'defer'
+        | 'undefer'
+        | 'flushDeferred'
+        | 'beginTouching'
+        | 'endTouching'
+        | 'touch'
+        | 'touchedList'
+        | 'unresolved'
+        | 'resolveNow'
+    >
+    readonly writes: Pick<
+        OwnedWrites,
+        | 'discardPending'
+        | 'rememberResting'
+        | 'queueRestore'
+        | 'releaseInert'
+        | 'restageResting'
+        | 'drainBestEffort'
+        | 'clearResting'
+        | 'commit'
+        | 'avertFocus'
+    >
+    readonly frame: Pick<FrameList, 'nodes' | 'clear'>
+    readonly stepper: Pick<FrameStepper, 'step'>
+    readonly heldReads: Pick<HeldReads, 'readHolds'>
+    readonly settling: Pick<Settling, 'invalidateHold'>
+    readonly animations: Pick<NativeAnimations, 'stop'>
+    readonly roots: Pick<RootWatch, 'disarm'>
+    readonly capture: Pick<CaptureController, 'discard'>
+    readonly scratch: Pick<ReadScratch, 'holdsDeparted'> &
+        Pick<ScratchRetention, 'releaseScratch' | 'forgetDeparted'>
+    readonly reads: Pick<ReadStats, 'mark'>
     readonly stats: Pick<ReadCounts, 'tracks'>
-    readonly participants: TxnParticipants
-    readonly realizer: TxnRealizer
+    readonly participants: Pick<
+        Participants,
+        'closed' | 'size' | 'values' | 'connected'
+    >
+    readonly realizer: Pick<Realizer, 'stop'>
     nextLayoutRunId(): number
 }
 

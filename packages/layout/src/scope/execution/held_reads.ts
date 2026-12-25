@@ -24,33 +24,21 @@ import {
 import { HOLD_SIZE_TOL } from '../../held_size'
 import { supportCheck } from '../../measure'
 import { ownsRadius } from '../../motion'
-import { type SolveNode, solve } from '../../solve'
+import { solve } from '../../solve'
 import { IDENTITY_POSE, NO_ANCESTRY } from '../constants'
+import type { Participants } from '../ledger/participants'
 import type { ReadCounts } from '../ledger/read_stats'
-import type {
-    DriveHold,
-    EngineState,
-    FrameNode,
-    Geometry,
-    Matrix,
-    Participant,
-} from '../model'
+import type { DriveHold, Geometry, Matrix, Participant } from '../model'
 import { resolveGeometry } from '../read/geometry'
 import { fadeEnded, writtenPose } from '../track_math'
+import type { FrameList } from './frame_list'
 import { markInvalidated } from './settling'
 
-interface HeldFrame {
-    readonly nodes: readonly FrameNode[]
-    readonly holding: ReadonlySet<Participant>
-    replace(next: FrameNode[]): void
-    solveNodes(at: readonly FrameNode[]): SolveNode[]
-    engineState(): Pick<EngineState, 'poses'>
-}
-
-interface HeldParticipants {
-    readonly closed: boolean
-    readonly document: Document | null
-}
+type HeldFrame = Pick<
+    FrameList,
+    'nodes' | 'holding' | 'replace' | 'solveNodes' | 'engineState'
+>
+type HeldParticipants = Pick<Participants, 'closed' | 'document'>
 
 /** Reads held geometry and adopts it in the live frame without writing the DOM. */
 export class HeldReads {

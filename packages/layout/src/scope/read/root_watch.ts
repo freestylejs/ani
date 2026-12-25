@@ -7,11 +7,10 @@ import {
 } from '../../dom'
 import type { LayoutOptions } from '../../motion'
 import { MAX_SHADOW_DEPTH } from '../constants'
+import type { Participants } from '../ledger/participants'
 import type { Participant } from '../model'
 
-interface ScopeDocument {
-    readonly document: Document | null
-}
+type ScopeDocument = Pick<Participants, 'document'>
 
 interface Scheduler {
     microtask(fn: () => void): void

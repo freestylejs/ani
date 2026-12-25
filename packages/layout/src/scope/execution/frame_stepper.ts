@@ -2,6 +2,7 @@ import type { Clock } from '@freestylejs/ani-core'
 import { ANCHOR_PROPERTY, RADIUS_PROPERTIES } from '../../dom'
 import { DEV } from '../../env'
 import type { TimeOrigin } from '../../held_size'
+import type { Realizer } from '../../realize/raf'
 import {
     type Solved,
     type SolveNode,
@@ -11,8 +12,12 @@ import {
 } from '../../solve'
 import type { LayoutDriveResult } from '../../types'
 import { HOLD_ORIGIN_TOL } from '../constants'
+import type { Promotion } from '../drive/promotion'
+import type { Diagnostics, warn } from '../ledger/diagnostics'
 import type { ReadCounts } from '../ledger/read_stats'
-import type { Drive, DriveHold, FrameNode, Ghost, Participant } from '../model'
+import type { RunLedger } from '../ledger/runs'
+import type { OwnedWrites } from '../ledger/writes'
+import type { DriveHold, FrameNode, Ghost, Participant } from '../model'
 import {
     collectGhosts,
     fadeEnded,
@@ -22,77 +27,33 @@ import {
     ownLive,
     runs,
 } from '../track_math'
-
-interface StepFrame {
-    readonly nodes: readonly FrameNode[]
-    readonly holding: ReadonlySet<Participant>
-    readonly tracks: number
-    clearKeyRestored(): void
-    release(p: Participant): void
-    advanceTick(): void
-    solveNodes(at: readonly FrameNode[], into?: SolveNode[]): SolveNode[]
-    prune(): void
-    ancestorAnimates(p: Participant): boolean
-}
-
-interface StepSettling {
-    settle(p: Participant): void
-    invalidateHold(p: Participant): void
-}
-
-interface StepFades {
-    endFade(p: Participant): void
-}
-
-interface StepWrites {
-    writeValue(
-        element: HTMLElement,
-        d: Drive,
-        property: string,
-        value: string
-    ): void
-    commit(): void
-}
-
-interface StepDiagnostics {
-    diagnose(
-        code: 'unsupported-geometry',
-        action: 'snap',
-        detail: {
-            readonly element: HTMLElement
-            readonly reason: 'unsupported'
-        }
-    ): void
-}
-
-interface StepRuns {
-    readonly deferring: boolean
-}
-
-interface StepRealizer {
-    stop(): void
-}
-
-interface StepPromotion {
-    write(p: Participant, d: Drive): void
-}
+import type { Fades } from './fades'
+import type { FrameList } from './frame_list'
+import type { Settling } from './settling'
 
 interface StepPorts {
-    readonly frame: StepFrame
-    readonly settling: StepSettling
-    readonly fades: StepFades
-    readonly writes: StepWrites
-    readonly promotion: StepPromotion
-    readonly diagnostics: StepDiagnostics
+    readonly frame: Pick<
+        FrameList,
+        | 'nodes'
+        | 'holding'
+        | 'tracks'
+        | 'clearKeyRestored'
+        | 'release'
+        | 'advanceTick'
+        | 'solveNodes'
+        | 'prune'
+        | 'ancestorAnimates'
+    >
+    readonly settling: Pick<Settling, 'settle' | 'invalidateHold'>
+    readonly fades: Pick<Fades, 'endFade'>
+    readonly writes: Pick<OwnedWrites, 'writeValue' | 'commit'>
+    readonly promotion: Pick<Promotion, 'write'>
+    readonly diagnostics: Pick<Diagnostics, 'diagnose'>
     readonly stats: Pick<ReadCounts, 'tracks'>
     readonly clock: Pick<Clock, 'now' | 'startDelta'>
-    readonly runs: StepRuns
-    readonly realizer: StepRealizer
-    warn(
-        code: 'ANI_DEV_DRIVE_HOLD_UNSUPPORTED',
-        subject: object,
-        message: string
-    ): void
+    readonly runs: Pick<RunLedger, 'deferring'>
+    readonly realizer: Pick<Realizer, 'stop'>
+    readonly warn: typeof warn
 }
 
 /** The landing cannot erase a descendant's independent residual motion. */
