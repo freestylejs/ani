@@ -111,6 +111,17 @@ function within(e: number, m: AxisInterval): boolean {
     return e >= m.lo && e <= m.hi
 }
 
+/** `within(e, measuredAxis(r, o))` for a layout size `o > 1`, building no interval. */
+export function passesAxis(e: number, r: number, o: number): boolean {
+    return (
+        o > 1 &&
+        r >= 0 &&
+        e > 0 &&
+        e >= (Math.max(0, r - RECT_SLACK) / (o + 1)) * (1 - ROUNDING_SLACK) &&
+        e <= ((r + RECT_SLACK) / (o - 1)) * (1 + ROUNDING_SLACK)
+    )
+}
+
 /**
  * A computed value already read in the same check (§4.2 "Values already
  * read"): that node's inner-map scale, or 'unsupported' when its classifier
