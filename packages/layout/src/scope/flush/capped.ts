@@ -32,6 +32,20 @@ export interface CappedPorts {
     readonly warn: typeof warn
 }
 
+/** Resolves every pending report `'disabled'`, with the nodes still animating. */
+export function disableRuns(
+    runs: Pick<RunLedger, 'unresolved' | 'resolveRun'>
+): void {
+    for (const run of runs.unresolved()) {
+        if (run.resolved) continue
+        const snapped = [...run.nodes].map(({ element }) => ({
+            element,
+            reason: 'disabled' as const,
+        }))
+        runs.resolveRun(run, 'disabled', snapped)
+    }
+}
+
 /**
  * A flush over `maxParticipants` (§4.1, §9.1): no reads, the whole scope
  * snaps. Restoring the owned declarations is exactly the snap to A.
@@ -42,13 +56,11 @@ export function cappedFlush(
 ): Promise<LayoutReport> {
     const disabled = ports.runtime.mode === 'snap'
     const reason: SnapReason = disabled ? 'disabled' : 'capped'
-    if (!disabled) {
+    if (DEV && !disabled) {
         ports.warn(
             'ANI_DEV_LAYOUT_PARTICIPANT_CAP',
             ports.diagnostics.subject,
-            DEV
-                ? `more than ${ports.config.maxParticipants} connected participants; the change snaps without a read. Raise maxParticipants or narrow the scope.`
-                : ''
+            `more than ${ports.config.maxParticipants} connected participants; the change snaps without a read. Raise maxParticipants or narrow the scope.`
         )
     }
     const snapped = list.map((p) => ({
@@ -58,18 +70,7 @@ export function cappedFlush(
     if (disabled) {
         // the winning condition is the kill switch: a pending report is
         // disabled, never a cap event for a superseded condition
-        for (const run of ports.runs.unresolved()) {
-            if (run.resolved) continue
-            const nodes = [...run.nodes]
-            ports.runs.resolveRun(
-                run,
-                'disabled',
-                nodes.map((p) => ({
-                    element: p.element,
-                    reason: 'disabled' as const,
-                }))
-            )
-        }
+        disableRuns(ports.runs)
     } else {
         // the cap displaces running tracks: their reports are interrupted
         for (const run of ports.runs.unresolved()) ports.runs.interrupt(run)

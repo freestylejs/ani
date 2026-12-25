@@ -149,13 +149,13 @@ export class ResidualPlanner {
                         refusal.settle === null ? null : refusal.settle * 1000,
                 })
             } else {
-                this.#warn(
-                    'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
-                    p.element,
-                    DEV
-                        ? 'reduced motion found no residual path that fits maxDuration; the descendant residual jumps to its layout.'
-                        : ''
-                )
+                if (DEV) {
+                    this.#warn(
+                        'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
+                        p.element,
+                        'reduced motion found no residual path that fits maxDuration; the descendant residual jumps to its layout.'
+                    )
+                }
                 this.#diagnostics.diagnose('reduced-no-fit', 'snap', {
                     element: p.element,
                     reason: 'reduced',

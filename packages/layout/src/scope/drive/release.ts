@@ -121,13 +121,12 @@ export class DriveRelease {
                     markInvalidated(hold)
                     hold.invalidReason = 'unsupported'
                     hold.releaseTrack = null
-                    this.#ports.warn(
-                        'ANI_DEV_DRIVE_HOLD_UNSUPPORTED',
-                        p.element,
-                        DEV
-                            ? 'a held element cannot be drawn exactly any more; the hold ends and the element snaps to its layout.'
-                            : ''
-                    )
+                    if (DEV)
+                        this.#ports.warn(
+                            'ANI_DEV_DRIVE_HOLD_UNSUPPORTED',
+                            p.element,
+                            'a held element cannot be drawn exactly any more; the hold ends and the element snaps to its layout.'
+                        )
                     this.#ports.diagnostics.diagnose(
                         'unsupported-geometry',
                         'snap',
@@ -270,13 +269,12 @@ export class DriveRelease {
                         refusal.settle === null ? null : refusal.settle * 1000,
                 })
             } else {
-                this.#ports.warn(
-                    'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
-                    p.element,
-                    DEV
-                        ? 'reduced motion found no release path that fits maxDuration; the element lands at its layout.'
-                        : ''
-                )
+                if (DEV)
+                    this.#ports.warn(
+                        'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
+                        p.element,
+                        'reduced motion found no release path that fits maxDuration; the element lands at its layout.'
+                    )
                 this.#ports.diagnostics.diagnose('reduced-no-fit', 'snap', {
                     element: p.element,
                     reason: 'reduced',

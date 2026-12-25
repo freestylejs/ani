@@ -153,13 +153,12 @@ export class DriveTake {
         if (p.drive?.kind === 'follow' || p.drive?.kind === 'held') {
             // P4-C2: an exiting follower is inert and being removed; the
             // internal follower hold is not a drive hold
-            this.#ports.warn(
-                'ANI_DEV_DRIVE_FOLLOWER_TAKE',
-                element,
-                DEV
-                    ? 'take refused an exiting crossfade follower: it is inert and being removed.'
-                    : ''
-            )
+            if (DEV)
+                this.#ports.warn(
+                    'ANI_DEV_DRIVE_FOLLOWER_TAKE',
+                    element,
+                    'take refused an exiting crossfade follower: it is inert and being removed.'
+                )
             this.#ports.diagnostics.diagnose('drive-rejected', 'none', {
                 element,
             })

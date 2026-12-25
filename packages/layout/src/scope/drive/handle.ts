@@ -32,13 +32,12 @@ export class DriveHandles {
             velocity: hold.velocity,
             move(offset) {
                 if (hold.state !== 'held') {
-                    warn(
-                        'ANI_DEV_DRIVE_TERMINAL_MOVE',
-                        hold,
-                        DEV
-                            ? 'move() on a terminal drive handle is a no-op.'
-                            : ''
-                    )
+                    if (DEV)
+                        warn(
+                            'ANI_DEV_DRIVE_TERMINAL_MOVE',
+                            hold,
+                            'move() on a terminal drive handle is a no-op.'
+                        )
                     return
                 }
                 validateVector(offset, 'move offset')
@@ -70,13 +69,12 @@ export class DriveHandles {
             state: 'invalidated',
             velocity: { x: 0, y: 0 },
             move() {
-                warn(
-                    'ANI_DEV_DRIVE_TERMINAL_MOVE',
-                    handle,
-                    DEV
-                        ? 'move() on an invalidated drive handle is a no-op.'
-                        : ''
-                )
+                if (DEV)
+                    warn(
+                        'ANI_DEV_DRIVE_TERMINAL_MOVE',
+                        handle,
+                        'move() on an invalidated drive handle is a no-op.'
+                    )
             },
             release() {
                 return outcome.completion()
@@ -103,9 +101,7 @@ function warnReleaseOrder(
     warn(
         'ANI_DEV_DRIVE_RELEASE_ORDER',
         hold,
-        DEV
-            ? 'release() or cancel() ran while a capture was open and not flushed: the landing starts toward the old layout and the flush retargets it. Commit first (group.update(commit), or let the framework flush), then release.'
-            : ''
+        'release() or cancel() ran while a capture was open and not flushed: the landing starts toward the old layout and the flush retargets it. Commit first (group.update(commit), or let the framework flush), then release.'
     )
 }
 

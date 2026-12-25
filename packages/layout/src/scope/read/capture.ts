@@ -378,13 +378,12 @@ export class CaptureController {
                     : NO_FLAT,
         }
         if (inFrame) {
-            warn(
-                'ANI_DEV_LAYOUT_IN_FRAME_CAPTURE',
-                this.#ports.diagnostics.subject,
-                DEV
-                    ? 'capture() or update() ran while the clock runs a frame (a requestAnimationFrame callback), so its capture is aged and the change does not animate. Call it from an ordinary task: an event handler, a timer or a promise callback.'
-                    : ''
-            )
+            if (DEV)
+                warn(
+                    'ANI_DEV_LAYOUT_IN_FRAME_CAPTURE',
+                    this.#ports.diagnostics.subject,
+                    'capture() or update() ran while the clock runs a frame (a requestAnimationFrame callback), so its capture is aged and the change does not animate. Call it from an ordinary task: an event handler, a timer or a promise callback.'
+                )
         } else if (arm) {
             this.#armMarker(
                 current,

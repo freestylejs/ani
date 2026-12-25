@@ -1,13 +1,10 @@
-import {
-    type AniDevWarningCode,
-    type TimingFunction,
-    timing,
-} from '@freestylejs/ani-core'
-import { devKey, devWarn, noteOwnedWrite } from '@freestylejs/ani-core/adapter'
+import { type TimingFunction, timing } from '@freestylejs/ani-core'
+import { noteOwnedWrite } from '@freestylejs/ani-core/adapter'
 import { cssEasing } from './easing'
 import { DEV } from './env'
 import { hasDOM, reducedLayoutMotion, supportsViewTransition } from './feature'
 import { validateMotion, validateReducedMotion } from './motion'
+import { warn } from './scope/ledger/diagnostics'
 import type {
     ViewTransitionMotion,
     ViewTransitionOptions,
@@ -34,12 +31,6 @@ function defaultTiming(): TimingFunction {
         p2: { x: 0.2, y: 0 },
         p3: { x: 0, y: 1 },
     })
-}
-
-/** A coded development warning (ARCHITECTURE §7.5), once per (code, subject). */
-function warn(code: AniDevWarningCode, subject: object, message: string): void {
-    if (!DEV) return
-    devWarn(code, message, devKey(subject, code))
 }
 
 function hash(value: string): string {
@@ -192,13 +183,12 @@ export async function viewTransition(
     for (const id of ids) {
         if (names.length >= MAX_NAMES) {
             // the page-wide name registry is the subject: once per page
-            warn(
-                'ANI_DEV_VIEW_TRANSITION_NAME_LIMIT',
-                shared,
-                DEV
-                    ? `viewTransition: at most ${MAX_NAMES} shared names are allowed; extras are unnamed.`
-                    : ''
-            )
+            if (DEV)
+                warn(
+                    'ANI_DEV_VIEW_TRANSITION_NAME_LIMIT',
+                    shared,
+                    `viewTransition: at most ${MAX_NAMES} shared names are allowed; extras are unnamed.`
+                )
             break
         }
         const element = latest(id)
@@ -225,6 +215,7 @@ export async function viewTransition(
             await update()
             if (closed) return
             if (
+                DEV &&
                 started !== null &&
                 typeof performance !== 'undefined' &&
                 performance.now() - started > 100
@@ -232,9 +223,7 @@ export async function viewTransition(
                 warn(
                     'ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE',
                     update,
-                    DEV
-                        ? 'viewTransition: update took more than 100ms; load data before starting the transition.'
-                        : ''
+                    'viewTransition: update took more than 100ms; load data before starting the transition.'
                 )
             }
             for (const id of ids) {

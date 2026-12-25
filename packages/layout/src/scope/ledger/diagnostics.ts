@@ -1,6 +1,5 @@
 import type { AniDevWarningCode } from '@freestylejs/ani-core'
 import { devKey, devWarn } from '@freestylejs/ani-core/adapter'
-import { DEV } from '../../env'
 import type { SnapReason } from '../../plan'
 import type {
     LayoutDiagnostic,
@@ -253,7 +252,6 @@ export function warn(
     subject: object,
     message: string
 ): void {
-    if (!DEV) return
     devWarn(code, message, devKey(subject, code))
 }
 

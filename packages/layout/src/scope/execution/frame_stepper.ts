@@ -214,13 +214,12 @@ export class FrameStepper {
             const hold = p.hold
             if (!hold || hold.state !== 'invalidated') continue
             if (hold.invalidReason === 'unsupported') {
-                this.#ports.warn(
-                    'ANI_DEV_DRIVE_HOLD_UNSUPPORTED',
-                    p.element,
-                    DEV
-                        ? 'a held element cannot be drawn exactly any more (a map the engine does not own or a box resize); the hold ends and the element snaps to its layout.'
-                        : ''
-                )
+                if (DEV)
+                    this.#ports.warn(
+                        'ANI_DEV_DRIVE_HOLD_UNSUPPORTED',
+                        p.element,
+                        'a held element cannot be drawn exactly any more (a map the engine does not own or a box resize); the hold ends and the element snaps to its layout.'
+                    )
                 this.#ports.diagnostics.diagnose(
                     'unsupported-geometry',
                     'snap',
