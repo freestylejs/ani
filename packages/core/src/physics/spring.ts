@@ -92,11 +92,6 @@ function notFinite(t: number, x0: number, v0: number): Error {
     )
 }
 
-/** Whether all three are finite. */
-function finite(t: number, x0: number, v0: number): boolean {
-    return Number.isFinite(t) && Number.isFinite(x0) && Number.isFinite(v0)
-}
-
 /**
  * The range of a spring's duration (C-3.1): about 5e-20 s to 6e11 years. In
  * it, every power of `ω = 2π/duration` a reading or a settle query forms is a
@@ -132,12 +127,14 @@ export class PhysicalSpring implements Spring {
     }
 
     public at(t: number, x0: number, v0: number): number {
-        if (!finite(t, x0, v0)) throw notFinite(t, x0, v0)
+        if (!Number.isFinite(t) || !Number.isFinite(x0) || !Number.isFinite(v0))
+            throw notFinite(t, x0, v0)
         return t <= 0 ? x0 : this.regime.position(t, x0, v0)
     }
 
     public velocity(t: number, x0: number, v0: number): number {
-        if (!finite(t, x0, v0)) throw notFinite(t, x0, v0)
+        if (!Number.isFinite(t) || !Number.isFinite(x0) || !Number.isFinite(v0))
+            throw notFinite(t, x0, v0)
         return t <= 0 ? v0 : this.regime.velocity(t, x0, v0)
     }
 
@@ -146,7 +143,8 @@ export class PhysicalSpring implements Spring {
         v0: number,
         tolerance?: SettleTolerance
     ): number {
-        if (!finite(0, x0, v0)) throw notFinite(0, x0, v0)
+        if (!Number.isFinite(x0) || !Number.isFinite(v0))
+            throw notFinite(0, x0, v0)
         // the tolerances go straight from their fields to the query: a
         // default merged into a read would make the compiler box both
         QUERY[QUERY_X0] = x0
