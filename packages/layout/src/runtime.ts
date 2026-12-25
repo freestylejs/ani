@@ -8,11 +8,7 @@
  */
 import { DEV } from './env'
 import { layoutFault } from './fault'
-import type {
-    LayoutDiagnostic,
-    LayoutDiagnosticMetrics,
-    LayoutRuntime,
-} from './types'
+import type { LayoutDiagnostic, LayoutRuntime } from './types'
 
 export type LayoutDiagnosticListener = (event: LayoutDiagnostic) => void
 
@@ -101,56 +97,44 @@ export function emitDiagnostic(event: LayoutDiagnostic): void {
     }
     // after the event reached every other listener, so the stream's order is
     // the original event first, then `callback-error` for the thrower
-    for (const failure of failures) {
-        reportListenerError(failure.error, event, failure.source, recipients)
-    }
+    for (const { error, source } of failures)
+        reportThrown(error, event, recipients, source)
 }
 
-function reportListenerError(
+/** What a `callback-error` repeats of the event, or the scope, it happened in. */
+export type CallbackErrorBase = Pick<
+    LayoutDiagnostic,
+    'scope' | 'run' | 'engine' | 'metrics' | 'element'
+>
+
+/** Tells every listener but `source` that a user callback threw, then rethrows it. */
+function reportThrown(
     error: unknown,
-    cause: LayoutDiagnostic,
-    source: LayoutDiagnosticListener,
-    recipients: readonly LayoutDiagnosticListener[]
+    { scope, run, engine, metrics, element }: CallbackErrorBase,
+    recipients: Iterable<LayoutDiagnosticListener>,
+    source?: LayoutDiagnosticListener
 ): void {
-    const callbackError = callbackErrorEvent(error, cause)
+    const event: LayoutDiagnostic = {
+        version: 1,
+        code: 'callback-error',
+        scope,
+        run,
+        engine,
+        action: 'none',
+        ...(element !== undefined && { element }),
+        metrics,
+        error,
+    }
     for (const listener of recipients) {
         if (listener === source || !listeners.has(listener)) continue
         try {
-            listener(callbackError)
+            listener(event)
         } catch (nested) {
             // never recursively: only this listener's error leaves the boundary
             rethrowAsync(nested)
         }
     }
     rethrowAsync(error)
-}
-
-function callbackErrorEvent(
-    error: unknown,
-    cause: Pick<
-        LayoutDiagnostic,
-        'scope' | 'run' | 'engine' | 'metrics' | 'element'
-    >
-): LayoutDiagnostic {
-    return {
-        version: 1,
-        code: 'callback-error',
-        scope: cause.scope,
-        run: cause.run,
-        engine: cause.engine,
-        action: 'none',
-        ...(cause.element !== undefined && { element: cause.element }),
-        metrics: cause.metrics,
-        error,
-    }
-}
-
-export interface CallbackErrorBase {
-    readonly scope: number
-    readonly run: number | null
-    readonly engine: 'raf' | 'waapi'
-    readonly metrics: LayoutDiagnosticMetrics
-    readonly element?: HTMLElement
 }
 
 /**
@@ -162,20 +146,7 @@ export function reportCallbackError(
     error: unknown,
     base: CallbackErrorBase
 ): void {
-    if (listeners.size === 0) {
-        rethrowAsync(error)
-        return
-    }
-    const event = callbackErrorEvent(error, base)
-    for (const listener of [...listeners.keys()]) {
-        if (!listeners.has(listener)) continue
-        try {
-            listener(event)
-        } catch (nested) {
-            rethrowAsync(nested)
-        }
-    }
-    rethrowAsync(error)
+    reportThrown(error, base, [...listeners.keys()])
 }
 
 export const layoutRuntime: LayoutRuntime = {

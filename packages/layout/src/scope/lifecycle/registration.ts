@@ -38,17 +38,19 @@ export class Registration {
         this.#ports = ports
     }
 
-    add(element: HTMLElement, layoutOptions?: LayoutOptions): () => void {
-        validateLayoutOptions(layoutOptions)
-        validateMotionLayers([
-            this.#ports.config.groupMotion,
-            layoutOptions?.motion,
-        ])
-        this.#ports.participants.assertDocument(element)
-        if (this.#ports.config.waapi) {
-            validateWaapiOptions(layoutOptions)
+    #validate(element: HTMLElement, options?: LayoutOptions): void {
+        const { config, participants } = this.#ports
+        validateLayoutOptions(options)
+        validateMotionLayers([config.groupMotion, options?.motion])
+        participants.assertDocument(element)
+        if (config.waapi) {
+            validateWaapiOptions(options)
             this.#validateWaapiNesting(element)
         }
+    }
+
+    add(element: HTMLElement, layoutOptions?: LayoutOptions): () => void {
+        this.#validate(element, layoutOptions)
         if (this.#ports.participants.closed) return noop
         this.#ports.participants.claim(element)
         const nextOptions = layoutOptions ?? {}
@@ -67,16 +69,7 @@ export class Registration {
     }
 
     set(element: HTMLElement, layoutOptions: LayoutOptions): void {
-        validateLayoutOptions(layoutOptions)
-        validateMotionLayers([
-            this.#ports.config.groupMotion,
-            layoutOptions?.motion,
-        ])
-        this.#ports.participants.assertDocument(element)
-        if (this.#ports.config.waapi) {
-            validateWaapiOptions(layoutOptions)
-            this.#validateWaapiNesting(element)
-        }
+        this.#validate(element, layoutOptions)
         const p = this.#ports.participants.get(element)
         if (!p) return
         this.#updateRegistered(p, layoutOptions)

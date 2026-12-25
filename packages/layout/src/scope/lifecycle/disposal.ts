@@ -39,32 +39,46 @@ export class ScopeDisposal {
     }
 
     dispose(): void {
-        if (this.#ports.participants.closed) return
+        const {
+            capture,
+            dev,
+            ending,
+            frame,
+            history,
+            participants,
+            retention,
+            roots,
+            runs,
+            stats,
+            tree,
+            writes,
+        } = this.#ports
+        if (participants.closed) return
         try {
-            this.#ports.ending.end('disposed')
+            ending.end('disposed')
         } finally {
-            this.#ports.participants.close()
+            participants.close()
             this.#ports.unregister()
-            this.#ports.capture.discard()
-            this.#ports.participants.releaseAll(this.#ports.roots.dropRoot)
-            this.#ports.roots.reset()
+            capture.discard()
+            participants.releaseAll(roots.dropRoot)
+            roots.reset()
             try {
-                this.#ports.tree.disconnect()
-                this.#ports.dev?.dispose()
+                tree.disconnect()
+                dev?.dispose()
             } catch {
                 // disposal still completes
             }
             try {
-                this.#ports.roots.disarm()
+                roots.disarm()
             } catch {
                 // disposal still completes
             }
-            this.#ports.frame.clear()
-            this.#ports.history.clear()
-            this.#ports.writes.clearRestingStyles()
-            this.#ports.runs.endTouching()
-            this.#ports.retention.releaseScratch()
-            this.#ports.stats.tracks = 0
+            frame.clear()
+            history.clear()
+            writes.clearRestingStyles()
+            runs.endTouching()
+            retention.releaseScratch()
+            stats.tracks = 0
         }
     }
 }
