@@ -161,11 +161,13 @@ const ZERO_RATE: Map2 = { x: { k: 0, b: 0 }, y: { k: 0, b: 0 } }
 export const STILL_IDENTITY: MovingMap = { map: IDENTITY_MAP, rate: ZERO_RATE }
 
 export function still(map: Map2): MovingMap {
-    return { map, rate: ZERO_RATE }
+    return map === IDENTITY_MAP ? STILL_IDENTITY : { map, rate: ZERO_RATE }
 }
 
 /** `outer ∘ inner` and its derivative (product rule). */
 export function composeMoving(outer: MovingMap, inner: MovingMap): MovingMap {
+    if (outer === STILL_IDENTITY) return inner
+    if (inner === STILL_IDENTITY) return outer
     const rate = (o: Affine, ro: Affine, i: Affine, ri: Affine): Affine => ({
         k: ro.k * i.k + o.k * ri.k,
         b: ro.k * i.b + o.k * ri.b + ro.b,
@@ -180,6 +182,7 @@ export function composeMoving(outer: MovingMap, inner: MovingMap): MovingMap {
 }
 
 export function invertMoving(m: MovingMap): MovingMap {
+    if (m === STILL_IDENTITY) return m
     // d(1/k) = −k′/k², d(−b/k) = (b·k′ − b′·k)/k²
     const rate = (a: Affine, r: Affine): Affine => ({
         k: -r.k / (a.k * a.k),

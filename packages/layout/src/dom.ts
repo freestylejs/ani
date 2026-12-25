@@ -190,18 +190,18 @@ function parseTranslate(value: string): readonly [Len, Len] | null {
 
 function parseScale(value: string): readonly [number, number] | null {
     if (value === 'none') return UNIT_SCALE
-    const parts = value
-        .split(' ')
-        .map((part) =>
-            part.endsWith('%')
-                ? Number.parseFloat(part) / 100
-                : Number.parseFloat(part)
-        )
-    if (parts.length > 3 || parts.some((n) => !Number.isFinite(n))) return null
-    const x = parts[0]!
-    const y = parts[1] ?? x
-    if ((parts[2] ?? 1) !== 1) return null
-    return [x, y]
+    const parts = value.split(' ')
+    if (parts.length > 3) return null
+    const x = factorOf(parts[0]!)
+    const y = parts[1] === undefined ? x : factorOf(parts[1])
+    if (parts[2] !== undefined && factorOf(parts[2]) !== 1) return null
+    return Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null
+}
+
+/** A computed scale factor: a number or a percentage. */
+function factorOf(part: string): number {
+    const n = Number.parseFloat(part)
+    return part.endsWith('%') ? n / 100 : n
 }
 
 function isZeroAngle(value: string): boolean {
