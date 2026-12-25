@@ -4,6 +4,8 @@
  * API an author could instrument is called on the page's behalf.
  */
 
+import { ownedWritesOf } from '@freestylejs/ani-core/adapter'
+
 const scratches = new WeakMap<Document, CSSStyleDeclaration>()
 const expanded = new Map<string, readonly string[]>()
 
@@ -53,10 +55,7 @@ export function changedLonghands(
 }
 
 /** The longhands a written key (camelCase or hyphenated, shorthand or not) covers. */
-export function expandLonghands(
-    key: string,
-    owner: Element
-): readonly string[] {
+function expandLonghands(key: string, owner: Element): readonly string[] {
     const known = expanded.get(key)
     if (known !== undefined) return known
     const property = kebab(key)
@@ -68,4 +67,13 @@ export function expandLonghands(
     const result = list.length > 0 ? list : [property]
     expanded.set(key, result)
     return result
+}
+
+/** The longhands Ani wrote on `element` in this batch, as the write ledger tells (§7.5). */
+export function ownedLonghands(element: Element): Set<string> {
+    const longhands = new Set<string>()
+    for (const key of ownedWritesOf(element)?.keys() ?? [])
+        for (const longhand of expandLonghands(key, element))
+            longhands.add(longhand)
+    return longhands
 }

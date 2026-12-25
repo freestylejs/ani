@@ -5,10 +5,9 @@
  * participants' transform-free boxes against the last flush, so a paint-only
  * change can never warn and a real move always does.
  */
-import { ownedWritesOf } from '@freestylejs/ani-core/adapter'
 import { containsFlat } from '../dom'
 import type { DevScopeView } from './index'
-import { changedLonghands, expandLonghands } from './inline'
+import { changedLonghands, ownedLonghands } from './inline'
 import { type DevIO, describe, type LayoutBox } from './io'
 import type { OwnedWriteCheck } from './owned_write'
 
@@ -175,15 +174,7 @@ export class UncapturedChangeCheck {
             const dy = now.y - before.y
             const dw = now.w - before.w
             const dh = now.h - before.h
-            if (
-                Math.max(
-                    Math.abs(dx),
-                    Math.abs(dy),
-                    Math.abs(dw),
-                    Math.abs(dh)
-                ) < 1
-            )
-                continue
+            if ([dx, dy, dw, dh].every((d) => Math.abs(d) < 1)) continue
             this.view.warn(
                 'ANI_DEV_LAYOUT_UNCAPTURED',
                 element,
@@ -239,7 +230,7 @@ export class UncapturedChangeCheck {
             if (!root) continue
             const changed = changedLonghands(old, target)
             if (changed.size === 0) continue
-            const ani = this.ownedLonghands(target)
+            const ani = ownedLonghands(target)
             let layout = false
             let author = false
             for (const longhand of changed) {
@@ -266,16 +257,5 @@ export class UncapturedChangeCheck {
     private under(roots: ReadonlySet<Node>, element: HTMLElement): boolean {
         for (const root of roots) if (root.contains(element)) return true
         return false
-    }
-
-    /** The longhands Ani wrote on `element` whose records may be pending. */
-    private ownedLonghands(element: Element): Set<string> {
-        const written = ownedWritesOf(element)
-        const longhands = new Set<string>()
-        if (written === undefined) return longhands
-        for (const key of written.keys())
-            for (const longhand of expandLonghands(key, element))
-                longhands.add(longhand)
-        return longhands
     }
 }
