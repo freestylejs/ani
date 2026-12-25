@@ -31,7 +31,7 @@ export class Aims {
     /** Lists what `run` starts in every item it moves. */
     list(run: Run): this {
         const { core, motion, only, speeds } = run
-        const { items, one } = core
+        const { items } = core
         const count = items.length
         const how = run.how ?? core.how
         if (only >= 0) core.assertItem(only)
@@ -43,7 +43,6 @@ export class Aims {
         let dealt: readonly unknown[] | null = null
         let target = motion
         if (motion instanceof Node && motion.deal !== null) {
-            if (one || only >= 0) rejectEach()
             // a stagger over all of them needs no dealing
             if (motion.kind === 'each' && from === 0) {
                 staggered = motion
@@ -113,17 +112,9 @@ export class Aims {
         let target = motion
         let way = how
         if (target instanceof Node) {
-            if (target.deal !== null) rejectEach()
             if (target.read !== null) {
                 const { keys, span } = target.read(target, how)
                 for (const [name, plan] of keys) {
-                    if (name === SELF)
-                        fail(
-                            'ANI_INVALID_CONFIG',
-                            __ANI_DEV__
-                                ? 'this motion names no key: use it as a field, like { scale: motion }.'
-                                : ''
-                        )
                     const key = item.key(name, MOTION)
                     this.put(item, key, item.plan(key, plan), null, wait)
                 }
@@ -132,6 +123,7 @@ export class Aims {
             way = target.how ?? how
             target = target.body
         }
+        // a state looked up by a name that is none
         if (!isFields(target))
             fail(
                 'ANI_INVALID_NODE',
@@ -148,7 +140,6 @@ export class Aims {
             let goal = field
             let step = way
             if (field instanceof Node) {
-                if (field.deal !== null) rejectEach()
                 if (field.read !== null || isFields(field.body)) {
                     const span = this.field(item, key, field, way, wait)
                     if (span > longest) longest = span
@@ -220,15 +211,6 @@ export class Aims {
 
 /** Which item `only` names first: one of 0 or more is that item, `-1 - n` every item from `n` on. */
 export const firstOf = (only: number): number => (only < 0 ? -1 - only : only)
-
-export function rejectEach(): never {
-    fail(
-        'ANI_INVALID_CONFIG',
-        __ANI_DEV__
-            ? 'ani.stagger(motion, ...) moves a list: give one value the motion itself.'
-            : ''
-    )
-}
 
 /** What a function of the definition gives, asked once a timeline. */
 function once<T>(run: Run, place: number, ask: () => T): T {

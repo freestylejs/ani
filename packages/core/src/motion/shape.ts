@@ -2,7 +2,6 @@
 import { fail, MOTION, shown } from './fault'
 import { LANE_SIZE, Lane, type Rest } from './lane'
 import { compile, type Declaration, type Painter } from './look'
-import { isFields } from './node'
 import type { Plan, Step } from './read'
 import type { Run } from './run'
 
@@ -148,14 +147,7 @@ export class Item {
     lead: Item | null = null
 
     /** `like`: an item that starts from the very same values, and never moved. */
-    constructor(initial: unknown, restOf: (key: string) => Rest, like?: Item) {
-        if (!isFields(initial))
-            fail(
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? `a value starts from an object like { opacity: 0 }, received ${shown(initial)}.`
-                    : ''
-            )
+    constructor(initial: Values, restOf: (key: string) => Rest, like?: Item) {
         if (like !== undefined) {
             const block = like.block.slice()
             this.shape = like.shape
@@ -169,14 +161,14 @@ export class Item {
         const { count } = shape
         const block = new Array<number>(count * (1 + LANE_SIZE)).fill(0.5)
         const lanes: Lane[] = new Array(count)
-        const own = (slot: number, n: unknown, name: string) => {
-            if (typeof n !== 'number' || !Number.isFinite(n))
+        const own = (slot: number, n: number, name: string) => {
+            if (!Number.isFinite(n))
                 fail(
                     'ANI_INVALID_CONFIG',
                     __ANI_DEV__
                         ? `"${name}" must start from a finite number, ani.color(...) or ani.length(...), received ${shown(initial[name])}.`
                         : '',
-                    typeof n === 'number' ? RangeError : TypeError
+                    RangeError
                 )
             block[slot] = n
             const lane = new Lane(
@@ -193,14 +185,14 @@ export class Item {
             const { name, first, size, text, single } = keys[k]!
             const value = initial[name]
             if (single) {
-                own(first, value, name)
+                own(first, value as number, name)
                 continue
             }
             const numbers =
                 text === null
-                    ? (value as readonly unknown[])
+                    ? (value as readonly number[])
                     : text.encode((value as Written).value)
-            for (let i = 0; i < size; i++) own(first + i, numbers[i], name)
+            for (let i = 0; i < size; i++) own(first + i, numbers[i]!, name)
         }
         this.shape = shape
         this.lanes = lanes

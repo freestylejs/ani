@@ -3,7 +3,6 @@ import {
     type Initial,
     Link,
     ListLink,
-    optionsOf,
     type Shown,
     styleNow,
     type ValuesOf,
@@ -142,7 +141,7 @@ export function createAni<const I extends Initial, P extends string = never>(
     initial: I,
     options: CreateAniOptions<ValuesOf<I>, P> = {}
 ): AniValue<ValuesOf<I>> & AniElement & { part(name: P): AniElement } {
-    const made = value(initial, optionsOf(options) as Options<ValuesOf<I>>)
+    const made = value(initial, options as Options<ValuesOf<I>>)
     const link = new Link(made, options, true)
     follow(link, options)
     const own = elementOf(link, 0)
@@ -171,7 +170,7 @@ export function createAniList<
     initial: I | ((index: number) => I),
     options: CreateAniListOptions<ValuesOf<I>, P> = {}
 ): AniList<ValuesOf<I>> & AniItems<P> {
-    const made = list(initial, optionsOf(options) as Options<ValuesOf<I>>)
+    const made = list(initial, options as Options<ValuesOf<I>>)
     const link = new ListLink(made, options, true)
     follow(link, options)
     return Object.assign(made, {

@@ -3,7 +3,6 @@ import {
     type Initial,
     Link,
     ListLink,
-    optionsOf,
     type Shown,
     type ValuesOf,
 } from '@freestylejs/ani-core/adapter'
@@ -112,10 +111,7 @@ export function useAni<const I extends Initial, P extends string = never>(
 ): AniValue<ValuesOf<I>> & AniElement & { part(name: P): AniElement } {
     return useLinked(
         () => {
-            const made = value(
-                initial,
-                optionsOf(options) as Options<ValuesOf<I>>
-            )
+            const made = value(initial, options as Options<ValuesOf<I>>)
             const link = new Link(made, options)
             let parts: Map<string, AniElement> | null = null
             const bound = Object.assign(made, elementOf(link), {
@@ -153,10 +149,7 @@ export function useAniList<const I extends Initial, P extends string = never>(
 ): AniList<ValuesOf<I>> & AniItems<P> {
     return useLinked(
         () => {
-            const made = list(
-                initial,
-                optionsOf(options) as Options<ValuesOf<I>>
-            )
+            const made = list(initial, options as Options<ValuesOf<I>>)
             const link = new ListLink(made, options)
             const parts = new Map<string, (index: number) => AniElement>()
             const bound = Object.assign(made, {

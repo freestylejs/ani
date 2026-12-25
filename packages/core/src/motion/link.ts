@@ -5,7 +5,6 @@
  */
 import { firstOf } from './aims'
 import { type Core, REST, wayOf } from './core'
-import { fail } from './fault'
 import {
     type Painter,
     type Render,
@@ -50,14 +49,6 @@ export interface ComponentLink {
     /** Draws everything once more. */
     redraw(): void
     dispose(): void
-}
-
-/** The options of the value, without what only a binding knows. */
-export function optionsOf(said: object): object {
-    // only development reads the names of what it is given
-    if (!__ANI_DEV__) return said
-    const { to: _to, render: _render, parts: _parts, ...options } = said as Said
-    return options
 }
 
 type Drawer = Render | null
@@ -295,13 +286,6 @@ export class Link implements ComponentLink {
         let face = faces.find((one) => one.name === name)
         if (face !== undefined) return face
         const given = givenOf(draft, name)
-        if (name !== undefined && given === undefined)
-            fail(
-                'ANI_INVALID_OPTIONS',
-                __ANI_DEV__
-                    ? `there is no part "${name}" (parts: ${Object.keys(draft.parts ?? {}).join(', ')}).`
-                    : ''
-            )
         face = {
             name,
             drawer: given === undefined ? null : this.drawerOf(name, given),

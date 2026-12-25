@@ -156,16 +156,6 @@ describe('useAni', () => {
         await view.unmount()
     })
 
-    it('a part nobody drew is an error that names the parts', async () => {
-        vi.spyOn(console, 'error').mockImplementation(() => undefined)
-        function C() {
-            const m = useAni({ x: 0 }, { parts: { a: () => ({}) } })
-            // @ts-expect-error there is no part b
-            return <i {...m.part('b')} />
-        }
-        await expect(mount(<C />)).rejects.toThrow('there is no part "b"')
-    })
-
     it('`transition` follows the component; a motion under way goes on', async () => {
         const mc = createManualClock()
         function Card({ to, slow }: { to: number; slow: boolean }) {
