@@ -152,6 +152,26 @@ describe('slop (G-4.1)', () => {
 })
 
 describe('axis, lifted and the arena of one (G-4.1)', () => {
+    it('one terminal per press, also when its handler moves the Pan to another element between two samples', () => {
+        const other = mount()
+        const { el, log, pan } = panOn({
+            axis: 'x',
+            onFail: (reason) => {
+                log.push(`fail ${reason}`)
+                pan.attach(other)
+            },
+        })
+        const f = new Finger('touch')
+        f.down(el, 100, 100, 0)
+        f.move(el, 100, 130, 16, {
+            coalesced: [
+                { x: 100, y: 110, time: 8 },
+                { x: 100, y: 120, time: 12 },
+            ],
+        })
+        expect(log).toEqual(['press', 'fail axis'])
+    })
+
     it("axis 'x': the movement along x must reach the slop before the cross movement does", () => {
         const along = panOn({ axis: 'x' })
         const f = new Finger('touch')

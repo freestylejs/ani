@@ -5,7 +5,7 @@ import {
     type Resolver,
 } from '@freestylejs/ani-core'
 import type { Accessor, JSX } from 'solid-js'
-import { bindTo, createInitialStyle } from './bind_element'
+import { bindOptions, createBinder, createInitialStyle } from './bind_element'
 import { createTimeline } from './create_timeline'
 
 /**
@@ -29,10 +29,11 @@ export function createFollow<G extends Record<string, number>>(
 } {
     const { resolver, ...followOptions } = options
     const follower = createTimeline(() => follow(initial, followOptions))
+    const attach = createBinder(() => follower, false)
     const style = createInitialStyle(initial, resolver)
 
     return {
-        ref: bindTo(follower, resolver),
+        ref: (element) => attach((f) => f.bind(element, bindOptions(resolver))),
         style: () => style,
         follower,
     }
