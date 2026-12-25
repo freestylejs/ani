@@ -8,7 +8,6 @@ import {
     type LayoutMotion,
     type Motion,
     resolveMotion,
-    validateReducedMotion,
 } from '../../motion'
 import type { LayoutGroupOptions } from '../../types'
 import {
@@ -38,7 +37,8 @@ export class ScopeConfig {
 
     constructor(options: LayoutGroupOptions) {
         this.clock = options.clock ?? defaultClock
-        this.#policy = validateReducedMotion(options.reducedMotion)
+        const policy = options.reducedMotion ?? 'jump'
+        this.#policy = typeof policy === 'object' ? { ...policy } : policy
         this.threshold = options.threshold ?? DEFAULT_THRESHOLD
         this.maxNodes = options.maxNodes ?? DEFAULT_MAX_NODES
         this.maxParticipants =

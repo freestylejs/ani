@@ -1291,7 +1291,7 @@
         "rows": [
             {
                 "vitest": "packages/layout/src/__tests__/motion.test.ts",
-                "name": "validates each layer: type, bounce only on a spring, no curve on a spring"
+                "name": "validates each layer"
             },
             {
                 "vitest": "packages/react/src/layout/__tests__/layout.test.tsx",
@@ -1310,7 +1310,7 @@
         "rows": [
             {
                 "vitest": "packages/layout/src/__tests__/motion.test.ts",
-                "name": "validates each layer: type, bounce only on a spring, no curve on a spring"
+                "name": "validates each layer"
             },
             {
                 "browser": "layout_spring:L_SPRING_3"
@@ -3338,7 +3338,7 @@
         "rows": [
             {
                 "vitest": "packages/layout/src/__tests__/motion.test.ts",
-                "name": "validates each layer: type, bounce only on a spring, no curve on a spring"
+                "name": "validates each layer"
             },
             {
                 "vitest": "packages/layout/src/__tests__/caps.test.ts",
@@ -3351,10 +3351,6 @@
             {
                 "vitest": "packages/layout/src/__tests__/capture.test.ts",
                 "name": "a throwing mutate discards the capture and rethrows"
-            },
-            {
-                "vitest": "packages/layout/src/__tests__/runtime.test.ts",
-                "name": "onDiagnostic validates its argument: a non-function throws ANI_INVALID_OPTIONS"
             }
         ],
         "fit": "direct"
@@ -4928,7 +4924,7 @@
         "rows": [
             {
                 "vitest": "packages/layout/src/__tests__/motion.test.ts",
-                "name": "validates each layer: type, bounce only on a spring, no curve on a spring"
+                "name": "validates each layer"
             },
             {
                 "vitest": "packages/layout/src/__tests__/caps.test.ts",

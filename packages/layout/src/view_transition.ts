@@ -7,12 +7,7 @@ import { devKey, devWarn, noteOwnedWrite } from '@freestylejs/ani-core/adapter'
 import { cssEasing } from './easing'
 import { DEV } from './env'
 import { hasDOM, reducedLayoutMotion, supportsViewTransition } from './feature'
-import {
-    assertKeys,
-    invalidOptions,
-    validateMotion,
-    validateReducedMotion,
-} from './motion'
+import { validateMotion, validateReducedMotion } from './motion'
 import type {
     ViewTransitionMotion,
     ViewTransitionOptions,
@@ -150,7 +145,7 @@ export async function viewTransition(
 ): Promise<ViewTransitionResult> {
     // Validate before naming elements, interrupting a run, or calling update,
     // including the unsupported-API fallback.
-    validateTransitionMotion(options.motion)
+    validateMotion(options.motion, 'viewTransition.motion')
     const policy = validateReducedMotion(options.reducedMotion, true)
     if (!hasDOM() || !supportsViewTransition()) {
         await update()
@@ -397,21 +392,8 @@ export function retimeViewTransition(
     motion: ViewTransitionMotion,
     names?: readonly string[]
 ): number {
-    validateTransitionMotion(motion)
-    return retimeEffects(motion, names, null).count
-}
-
-function validateTransitionMotion(motion: unknown): void {
     validateMotion(motion, 'viewTransition.motion')
-    if (motion === undefined) return
-    const value = motion as Record<string, unknown>
-    assertKeys(value, ['type', 'duration', 'timing'], 'viewTransition.motion')
-    if (value.type !== undefined && value.type !== 'timing') {
-        throw invalidOptions(
-            'type',
-            DEV ? 'View Transitions support timing motion only.' : ''
-        )
-    }
+    return retimeEffects(motion, names, null).count
 }
 
 /** Retiming metadata stays local; no public spring fallback or second motion law. */

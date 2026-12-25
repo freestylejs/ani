@@ -107,8 +107,8 @@ is blocked) is not promised for layout; it exists only as the optional WAAPI eng
   participant in an open capture. It records the post-mount baseline without refreshing other
   participants' B. It is not a general substitute for capture/update. The hidden
   `Symbol.for('ani-layout.capture-added')` protocol is removed, not supported as a bridge.
-- View Transition motion is timing-only (`type?: 'timing'`, duration and timing). Physical
-  springs and unsupported fields are rejected before transition effects or the update callback.
+- View Transition motion is timing-only by its type (`type?: 'timing'`, duration and timing). An
+  invalid value is rejected before transition effects or the update callback.
   An active reduced-motion `{ maxDuration }` cap applies with or without explicit motion and
   overrides the ordinary 100 ms minimum; a zero cap skips animation, updating exactly once.
   These semantics do not promise physical-spring View Transitions.
@@ -635,6 +635,9 @@ each layer and on the effective motion:
 - `bounce`: finite and strictly inside (−1, 1), never on a timing layer; `timing` never on a spring
   layer;
 - a timing must be stateless with a finite initial slope `e′(0)` (§5.2).
+
+The types say what an option is called, its kind and which layer takes it, so run time checks numbers
+and combinations only.
 
 A refused track (the settle cap of §5.3, or no reduced-motion fit, §9.4) snaps its node, and a run
 in which no track ran but a node was refused by reduced motion resolves `'reduced'` (§9.3).

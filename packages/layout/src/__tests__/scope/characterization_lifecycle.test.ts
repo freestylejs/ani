@@ -384,7 +384,7 @@ it('set transfers shared listener ownership in both directions', async () => {
 it('add and set validate before terminal or missing-registration noops', () => {
     const f = fixture()
     const el = f.element(box(0))
-    const invalid = { layout: 'invalid' as never }
+    const invalid = { layoutId: '' }
     expect(() => f.group.set(el, invalid)).toThrow(/ANI_INVALID_OPTIONS/)
     f.group.dispose()
     expect(() => f.group.add(el, invalid)).toThrow(/ANI_INVALID_OPTIONS/)
@@ -395,7 +395,7 @@ it('invalid add does not bind the group to the rejected document', async () => {
     const other = document.implementation.createHTMLDocument('other')
     const rejected = other.createElement('div')
     other.body.append(rejected)
-    expect(() => f.group.add(rejected, { layout: 'invalid' as never })).toThrow(
+    expect(() => f.group.add(rejected, { layoutId: '' })).toThrow(
         /ANI_INVALID_OPTIONS/
     )
     const el = f.element(box(0))

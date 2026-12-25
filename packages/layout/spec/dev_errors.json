@@ -1,19 +1,11 @@
 [
     {
         "package": "layout",
-        "fragment": "cannot be combined with type: 'spring'; a spring is set by duration and bounce."
-    },
-    {
-        "package": "layout",
         "fragment": "must be stateless; a stateful timing such as timing.spring cannot be evaluated at an arbitrary time."
     },
     {
         "package": "layout",
         "fragment": "a spring motion needs a duration > 0 seconds; a timing motion jumps with duration 0."
-    },
-    {
-        "package": "layout",
-        "fragment": "View Transitions support timing motion only."
     },
     {
         "package": "layout",
@@ -37,19 +29,11 @@
     },
     {
         "package": "layout",
-        "fragment": "layoutRuntime.setMode expects 'animate' or 'snap'"
-    },
-    {
-        "package": "layout",
         "fragment": "must be a finite number of seconds >= 0"
     },
     {
         "package": "layout",
         "fragment": "maxParticipants must be an integer >= 0"
-    },
-    {
-        "package": "layout",
-        "fragment": "needs type: 'spring'; a timing motion has no bounce."
     },
     {
         "package": "react",

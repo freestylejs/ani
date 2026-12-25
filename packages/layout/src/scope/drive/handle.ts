@@ -1,6 +1,6 @@
 import { DriveOutcome } from '../../drive_outcome'
 import { DEV } from '../../env'
-import { invalidNumber, invalidOptions } from '../../motion'
+import { invalidOptions } from '../../motion'
 import type { LayoutDriveHandle, LayoutDriveVector } from '../../types'
 import type { warn } from '../ledger/diagnostics'
 import type { DriveHold } from '../model'
@@ -109,26 +109,10 @@ function warnReleaseOrder(
     )
 }
 
-function validateVector(
-    value: LayoutDriveVector | undefined,
-    label: string
-): void {
-    if (typeof value !== 'object' || value === null) {
-        throw invalidOptions(
-            'type',
-            DEV ? `${label} must be a finite { x, y } vector.` : ''
-        )
-    }
-    if (
-        typeof value.x !== 'number' ||
-        typeof value.y !== 'number' ||
-        !Number.isFinite(value.x) ||
-        !Number.isFinite(value.y)
-    ) {
-        throw invalidNumber(
-            DEV ? `${label} must be a finite { x, y } vector.` : '',
-            value.x,
-            value.y
-        )
-    }
+function validateVector({ x, y }: LayoutDriveVector, label: string): void {
+    if (Number.isFinite(x) && Number.isFinite(y)) return
+    throw invalidOptions(
+        'range',
+        DEV ? `${label} must be a finite { x, y } vector.` : ''
+    )
 }

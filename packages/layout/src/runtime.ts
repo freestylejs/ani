@@ -8,7 +8,6 @@
  */
 import { DEV } from './env'
 import { layoutFault } from './fault'
-import { invalidOptions } from './motion'
 import type {
     LayoutDiagnostic,
     LayoutDiagnosticMetrics,
@@ -184,30 +183,12 @@ export const layoutRuntime: LayoutRuntime = {
         return mode
     },
     setMode(next) {
-        if (next !== 'animate' && next !== 'snap') {
-            throw invalidOptions(
-                'type',
-                DEV
-                    ? `layoutRuntime.setMode expects 'animate' or 'snap', received ${String(next)}.`
-                    : ''
-            )
-        }
         if (next === mode) return
         mode = next
-        if (next !== 'snap') {
-            for (const scope of [...scopes]) {
-                try {
-                    scope.resume?.()
-                } catch (error) {
-                    // one scope's failure never stops the others (§7.2)
-                    rethrowAsync(error)
-                }
-            }
-            return
-        }
         for (const scope of [...scopes]) {
             try {
-                scope.snap()
+                if (next === 'snap') scope.snap()
+                else scope.resume?.()
             } catch (error) {
                 // one scope's failure never stops the others (§7.2)
                 rethrowAsync(error)
@@ -215,12 +196,6 @@ export const layoutRuntime: LayoutRuntime = {
         }
     },
     onDiagnostic(listener) {
-        if (typeof listener !== 'function') {
-            throw invalidOptions(
-                'type',
-                DEV ? 'onDiagnostic expects a function.' : ''
-            )
-        }
         // one call per distinct listener; subscribing the same function twice
         // is reference-counted and still delivers one event (OPS-20)
         listeners.set(listener, (listeners.get(listener) ?? 0) + 1)
