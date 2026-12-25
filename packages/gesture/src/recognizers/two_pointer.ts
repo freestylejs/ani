@@ -12,27 +12,11 @@ import type { TrackedPointer } from '../tracker/pointer'
 import type { GestureEvent } from '../types'
 import { RecognizerCore } from './core'
 import type { RecognizerOptions } from './options'
-import { validateCommon } from './validate'
 
-/** The provisional two-pointer slop (G-4.4): a 4 px relative travel of the fingers. */
-export const TWO_POINTER_SLOP = 4
-
-interface Position {
-    readonly x: number
-    readonly y: number
-}
-
-/** Wraps an angle difference into (−π, π]. */
+/** Wraps the difference of two `atan2` angles into (−π, π]. */
 function wrap(angle: number): number {
-    let a = angle % (2 * Math.PI)
-    if (a <= -Math.PI) a += 2 * Math.PI
-    else if (a > Math.PI) a -= 2 * Math.PI
-    return a
-}
-
-/** A scalar's rate (per second) under the §6.1 rules, 0 once its newest sample is stale. */
-function rate(history: SampleRing, now: number): number {
-    return history.isStaleAt(now) ? 0 : history.rateX()
+    if (angle <= -Math.PI) return angle + 2 * Math.PI
+    return angle > Math.PI ? angle - 2 * Math.PI : angle
 }
 
 export abstract class TwoPointerCore<
@@ -40,8 +24,8 @@ export abstract class TwoPointerCore<
     O extends RecognizerOptions<E> & { slop?: number },
 > extends RecognizerCore<E, O> {
     protected readonly continuous = true
-    /** Distance and raw angle at the second pointer's join; `null` until then. */
-    private base: { readonly distance: number } | null = null
+    /** The pointer distance at the second pointer's join (px); 0 until it is measured. */
+    protected baseDistance = 0
     private rawAngle = 0
     /** The current pointer distance (px). */
     protected distance = 0
@@ -50,66 +34,46 @@ export abstract class TwoPointerCore<
     protected scaleAtBegin = 1
     protected rotationAtBegin = 0
     /** Scalar histories (`x` only), fixed storage (G-11.2). */
-    private readonly scales = new SampleRing()
-    private readonly rotations = new SampleRing()
-    /**
-     * The first two pointers, picked with `forEach` and a callback made once,
-     * not an iterator: a per-sample read allocates nothing (G-11.2).
-     */
-    private first: Position | null = null
-    private second: Position | null = null
-    private readonly pick = (state: Position): void => {
-        if (this.first === null) this.first = state
-        else if (this.second === null) this.second = state
-    }
+    protected readonly scales = new SampleRing()
+    protected readonly rotations = new SampleRing()
 
+    /** The default slop is provisional (G-4.4): a 4 px relative travel of the fingers. */
     protected validate(options: O): O {
-        validateCommon(options)
-        const slop = options.slop ?? TWO_POINTER_SLOP
+        const { slop = 4 } = options
         assertAtLeast(slop, 0, 'slop')
         return { ...options, slop }
     }
 
-    protected get slop(): number {
-        return this.options.slop as number
+    /** The relative travel of the fingers that the slop is compared with (px). */
+    protected abstract travelled(): number
+
+    protected evaluate(): boolean {
+        return (
+            this.baseDistance > 0 &&
+            this.pointers.length >= 2 &&
+            this.travelled() >= (this.options.slop as number)
+        )
     }
 
-    /** The pointer distance at the second pointer's join (px). */
-    protected get baseDistance(): number {
-        return this.base?.distance ?? 0
-    }
-
-    /** Whether the second pointer has joined (the values are measured). */
-    protected get measuring(): boolean {
-        return this.base !== null && this.pointers.size >= 2
-    }
-
-    protected accepts(_pointer: TrackedPointer): boolean {
-        return this.pointers.size < 2
+    protected accepts(): boolean {
+        return this.pointers.length < 2
     }
 
     protected override recorded(time: number): void {
-        if (this.pointers.size < 2) return
-        this.pointers.forEach(this.pick)
-        const { first: a, second: b } = this
-        // not kept past the sample (G-2.7)
-        this.first = null
-        this.second = null
+        const a = this.pointers[0]
+        const b = this.pointers[1]
         if (!a || !b) return
         const distance = Math.hypot(b.x - a.x, b.y - a.y)
         const angle = Math.atan2(b.y - a.y, b.x - a.x)
-        if (this.base === null) {
+        if (this.baseDistance === 0) {
             // the second pointer's join: the origin of scale and rotation;
             // coincident fingers have no direction yet, so wait for a distance
             if (distance === 0) return
-            this.base = { distance }
-            this.rawAngle = angle
-        } else {
-            this.rotation += wrap(angle - this.rawAngle)
-            this.rawAngle = angle
-        }
+            this.baseDistance = distance
+        } else this.rotation += wrap(angle - this.rawAngle)
+        this.rawAngle = angle
         this.distance = distance
-        this.scale = distance / this.base.distance
+        this.scale = distance / this.baseDistance
         this.scales.record(this.scale, 0, time)
         this.rotations.record(this.rotation, 0, time)
     }
@@ -135,7 +99,7 @@ export abstract class TwoPointerCore<
     }
 
     protected override cleared(): void {
-        this.base = null
+        this.baseDistance = 0
         this.rawAngle = 0
         this.distance = 0
         this.scale = 1
@@ -146,23 +110,16 @@ export abstract class TwoPointerCore<
         this.rotations.clear()
     }
 
-    protected scaleVelocity(time: number): number {
-        return rate(this.scales, time)
-    }
-
-    protected rotationVelocity(time: number): number {
-        return rate(this.rotations, time)
+    /** A scalar's rate now (per second, G-6.1), 0 once its newest sample is stale. */
+    protected rate(history: SampleRing): number {
+        return history.isStaleAt(this.lastTime) ? 0 : history.rateX()
     }
 
     isDragging(): boolean {
         return true
     }
 
-    touchActionNeed(): TouchActionNeed | null {
-        return this.options.touchAction === false ? null : 'none'
-    }
-
-    slopFor(): null {
-        return null
+    protected need(): TouchActionNeed {
+        return 'none'
     }
 }

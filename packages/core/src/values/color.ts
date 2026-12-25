@@ -311,6 +311,8 @@ function parseHex(text: string): ParsedColor | null {
 }
 
 function parseNamed(keyword: string): ParsedColor | null {
+    if (keyword === 'transparent')
+        return { space: 'srgb', channels: [0, 0, 0], alpha: 0 }
     if (!Object.hasOwn(NAMED_COLORS, keyword)) return null
     const hex = NAMED_COLORS[keyword] ?? 0
     return {
@@ -410,40 +412,18 @@ function parseFunction(name: string, body: string): ParsedColor | null {
 
 function parseColor(input: string): ParsedColor {
     const text = input.trim()
-
-    if (text.startsWith('#')) {
-        const parsed = parseHex(text)
-        if (parsed === null) {
-            throw mismatch(
-                __ANI_DEV__ ? `Cannot parse "${input}" as a color.` : ''
-            )
-        }
-        return parsed
-    }
-
     const open = text.indexOf('(')
-    if (open > 0 && text.endsWith(')')) {
-        const parsed = parseFunction(
-            text.slice(0, open).toLowerCase(),
-            text.slice(open + 1, -1)
-        )
-        if (parsed === null) {
-            throw mismatch(
-                __ANI_DEV__ ? `Cannot parse "${input}" as a color.` : ''
+    const parsed = text.startsWith('#')
+        ? parseHex(text)
+        : open > 0 && text.endsWith(')')
+          ? parseFunction(
+                text.slice(0, open).toLowerCase(),
+                text.slice(open + 1, -1)
             )
-        }
-        return parsed
-    }
-
-    const keyword = text.toLowerCase()
-    if (keyword === 'transparent') {
-        return { space: 'srgb', channels: [0, 0, 0], alpha: 0 }
-    }
-    const named = parseNamed(keyword)
-    if (named === null) {
+          : parseNamed(text.toLowerCase())
+    if (parsed === null)
         throw mismatch(__ANI_DEV__ ? `Cannot parse "${input}" as a color.` : '')
-    }
-    return named
+    return parsed
 }
 
 function srgbToLinear(channel: number): number {
@@ -624,22 +604,9 @@ function formatColor(space: ColorSpace, values: readonly number[]): string {
  * else throws `AniError` with code `ANI_CODEC_MISMATCH`.
  */
 export function colorIn(space: ColorSpace): Codec<string> {
-    if (space !== 'oklab' && space !== 'srgb-linear' && space !== 'srgb') {
-        throw mismatch(
-            `Unknown color space "${String(space)}". ` +
-                'Expected "oklab", "srgb-linear" or "srgb".'
-        )
-    }
     return {
         size: COLOR_SIZE,
         encode(value) {
-            if (typeof value !== 'string') {
-                throw mismatch(
-                    __ANI_DEV__
-                        ? `A color must be a string, received ${typeof value}.`
-                        : ''
-                )
-            }
             const parsed = parseColor(value)
             const channels = toVector(parsed, space)
             return [...channels, clamp01(parsed.alpha)]
@@ -647,8 +614,9 @@ export function colorIn(space: ColorSpace): Codec<string> {
         decode(values) {
             if (values.length !== COLOR_SIZE) {
                 throw mismatch(
-                    `A color decodes ${COLOR_SIZE} numbers, ` +
-                        `received ${values.length}.`
+                    __ANI_DEV__
+                        ? `A color decodes ${COLOR_SIZE} numbers, received ${values.length}.`
+                        : ''
                 )
             }
             return formatColor(space, values)

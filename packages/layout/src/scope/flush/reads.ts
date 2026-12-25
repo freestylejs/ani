@@ -1,15 +1,13 @@
-import type { FlatTree } from '../../dom'
-import type { Motion } from '../../motion'
-import type { BoxVelocity } from '../../solve'
+import type { LayoutDevChecks } from '../../dev'
+import type { FrameList } from '../execution/frame_list'
+import type { ConfigView } from '../ledger/config'
+import type { Diagnostics } from '../ledger/diagnostics'
+import type { LeadHistory } from '../ledger/leads'
+import type { Participants } from '../ledger/participants'
 import type { ReadCounts } from '../ledger/read_stats'
-import type {
-    Drive,
-    EngineState,
-    FrameNode,
-    Geometry,
-    Participant,
-    Retained,
-} from '../model'
+import type { RunLedger } from '../ledger/runs'
+import type { OwnedWrites } from '../ledger/writes'
+import type { RootWatch } from '../read/root_watch'
 import { resetNulls } from '../read/scratch'
 import { styleReader } from '../read/support'
 import type { FlushEntry, FlushReadState } from './pass'
@@ -23,65 +21,29 @@ import { readTopology } from './read/topology'
 import { readView } from './read/view'
 import { enforceMoverCap, recordPlan } from './record'
 
-interface ReadsRoots {
-    readonly sharedCount: number
-    focusedChain(doc: Document, tree: FlatTree): Set<Element>
-}
-
-interface ReadsParticipants {
-    readonly document: Document | null
-    values(): IterableIterator<Participant>
-}
-
-interface ReadsFrame {
-    readonly nodes: readonly FrameNode[]
-    engineState(): EngineState
-    carryRates(
-        index: ReadonlyMap<Participant, number>,
-        geometry: readonly (Geometry | null)[],
-        velocity: Map<Participant, BoxVelocity>
-    ): void
-}
-
-interface ReadsWrites {
-    avertFocus(chain: ReadonlySet<Element> | null): void
-    assertInert(element: HTMLElement, drive: Drive): void
-}
-
-interface ReadsConfig {
-    readonly reducedMode: FlushReadState['reduced']
-    readonly threshold: number
-    readonly waapi: boolean
-    readonly maxNodes: number
-    readonly clock: { now(): number }
-    motionOf(p: Participant, reduced: FlushReadState['reduced']): Motion
-}
-
-interface ReadsHistory {
-    readonly hasRetained: boolean
-    expire(at: number): void
-    lead(id: string): Participant | undefined
-    retained(id: string): Retained | undefined
-    retainedValues(): IterableIterator<Retained>
-    setLead(id: string, p: Participant): void
-}
-
-interface ReadsDiagnostics {
-    readonly subject: object
-    readonly movers: number
-    countMovers(count: number): void
-}
-
 interface ReadsPorts {
-    readonly roots: ReadsRoots
-    readonly participants: ReadsParticipants
-    readonly frame: ReadsFrame
-    readonly writes: ReadsWrites
-    readonly runs: { touch(p: Participant): void }
-    readonly config: ReadsConfig
-    readonly history: ReadsHistory
-    readonly dev: { flushRead(list: readonly Participant[]): void } | null
-    readonly diagnostics: ReadsDiagnostics
+    readonly roots: Pick<RootWatch, 'sharedCount' | 'focusedChain'>
+    readonly participants: Pick<Participants, 'document' | 'values'>
+    readonly frame: Pick<FrameList, 'nodes' | 'engineState' | 'carryRates'>
+    readonly writes: Pick<OwnedWrites, 'avertFocus' | 'assertInert'>
+    readonly runs: Pick<RunLedger, 'touch'>
+    readonly config: ConfigView<
+        'reducedMode' | 'threshold' | 'waapi' | 'maxNodes' | 'motionOf'
+    >
+    readonly history: Pick<
+        LeadHistory,
+        | 'hasRetained'
+        | 'expire'
+        | 'lead'
+        | 'retained'
+        | 'retainedValues'
+        | 'setLead'
+    >
+    readonly dev: Pick<LayoutDevChecks, 'flushRead'> | null
+    readonly diagnostics: Pick<
+        Diagnostics,
+        'subject' | 'movers' | 'countMovers'
+    >
     readonly stats: Pick<
         ReadCounts,
         'rects' | 'offsets' | 'styles' | 'probes' | 'parents' | 'lastMovers'

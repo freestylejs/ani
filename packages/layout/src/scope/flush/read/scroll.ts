@@ -3,6 +3,7 @@ import { type IdHistory, leadChanges } from '../../../plan'
 import type { Participant, Retained } from '../../model'
 import { ancestorsAmong } from '../../read/root_watch'
 import type { FlushEntry } from '../pass'
+import { registeredIn } from './topology'
 
 export function readScrollActive(
     entry: Pick<FlushEntry, 'scratch' | 'topology' | 'fresh'>,
@@ -18,15 +19,8 @@ export function readScrollActive(
     }
 ) {
     const { list, parents, flat, tree } = entry.topology
+    const { fresh } = entry
     const { unmeasured } = entry.scratch
-    /**
-     * §5.8: whether each node would fly from a box measured inside an
-     * actively scrolling container that it is outside of now. A handoff
-     * takes over the departing node's box (measured at this flush's
-     * capture, or retained from the capture before its removal); a
-     * reparent takes the node out of a container. Reads (the fixed test of
-     * a lead against the document scroller) happen before any write.
-     */
     /**
      * H18-A: a late registrant is measured for handoff purposes when its
      * parent is measured, or is itself a late registrant under the same
@@ -39,30 +33,34 @@ export function readScrollActive(
     lateRegisteredNow.length = 0
     list.forEach((p, i) => {
         const parent = parents[i]!
-        const registered =
-            entry.fresh !== null &&
-            (p.order <= entry.fresh.registeredThrough ||
-                entry.fresh.added.has(p))
         lateRegisteredNow.push(
-            entry.fresh !== null &&
+            fresh !== null &&
                 !p.keyChanged &&
-                !registered &&
+                !registeredIn(fresh, p) &&
                 (parent < 0 ||
                     !unmeasured[parent] ||
                     lateRegisteredNow[parent]!)
         )
     })
+    /**
+     * §5.8: whether each node would fly from a box measured inside an
+     * actively scrolling container that it is outside of now. A handoff
+     * takes over the departing node's box (measured at this flush's
+     * capture, or retained from the capture before its removal); a
+     * reparent takes the node out of a container. Reads (the fixed test of
+     * a lead against the document scroller) happen before any write.
+     */
     const scrollActive = entry.scratch.scrollActive
     scrollActive.length = list.length
     scrollActive.fill(false)
     if (
-        entry.fresh &&
-        (entry.fresh.scrolling.size > 0 ||
+        fresh &&
+        (fresh.scrolling.size > 0 ||
             [...history.retainedValues()].some((r) => r.scrolling.length > 0))
     ) {
         // every container a departing node was inside, but the document
         const departed = new Set<EventTarget>()
-        for (const containers of entry.fresh.scrolling.values()) {
+        for (const containers of fresh.scrolling.values()) {
             for (const c of containers) departed.add(c)
         }
         for (const r of history.retainedValues()) {
@@ -103,15 +101,16 @@ export function readScrollActive(
             // node registered after the capture may still take the
             // departing lead's box (OPS-10)
             // the same late-registrant cascade as the plan (H18-A)
-            const lateWithHandoff = lateRegisteredNow[i]!
-            if (from === null || (unmeasured[i] && !lateWithHandoff)) {
+            if (
+                from === null ||
+                (unmeasured[i] && !lateRegisteredNow[i]) ||
+                (from !== 'retained' && unmeasured[from])
+            )
                 continue
-            }
-            if (from !== 'retained' && unmeasured[from]) continue
             const departing =
                 from === 'retained'
                     ? history.retained(id)?.scrolling
-                    : entry.fresh.scrolling.get(list[from]!)
+                    : fresh.scrolling.get(list[from]!)
             if (outside(departing, i)) scrollActive[i] = true
         }
         // a reparent: the participant as captured departs, the same one
@@ -119,14 +118,14 @@ export function readScrollActive(
         // scroller only by a change of its flat parent since the capture
         list.forEach((p, i) => {
             if (scrollActive[i] || unmeasured[i] || p.keyChanged) return
-            const containers = entry.fresh!.scrolling.get(p)
+            const containers = fresh.scrolling.get(p)
             if (!containers) return
-            const reparented = entry.fresh!.flat.get(p) !== flat[i]
             if (
                 outside(
-                    reparented
-                        ? containers
-                        : containers.filter((c) => c !== participants.document),
+                    // reparented since the capture
+                    fresh.flat.get(p) === flat[i]
+                        ? containers.filter((c) => c !== participants.document)
+                        : containers,
                     i
                 )
             ) {

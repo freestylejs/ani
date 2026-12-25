@@ -1,43 +1,49 @@
 import { DEV } from '../../env'
 import type { SnapReason } from '../../plan'
+import type { Realizer } from '../../realize/raf'
 import type { LayoutReport, LayoutRuntime } from '../../types'
+import type { Fades } from '../execution/fades'
+import type { FrameList } from '../execution/frame_list'
+import type { Settling } from '../execution/settling'
+import type { ScopeConfig } from '../ledger/config'
+import type { Diagnostics, warn } from '../ledger/diagnostics'
+import type { Participants } from '../ledger/participants'
 import type { ReadCounts } from '../ledger/read_stats'
-import type { Participant, Run } from '../model'
+import type { RunLedger } from '../ledger/runs'
+import type { OwnedWrites } from '../ledger/writes'
+import type { Participant } from '../model'
 import { resolved } from '../report'
 
 export interface CappedPorts {
-    readonly runtime: { readonly mode: LayoutRuntime['mode'] }
-    readonly config: { readonly maxParticipants: number }
-    readonly diagnostics: {
-        readonly subject: object
-        diagnose(
-            code: 'runtime-disabled' | 'participant-cap',
-            action: 'snap',
-            detail?: { readonly reason: 'disabled' }
-        ): void
-        stageSnaps(snapped: LayoutReport['snapped']): void
-    }
-    readonly runs: {
-        unresolved(): Run[]
-        resolveRun(
-            run: Run,
-            status: 'disabled',
-            snapped: LayoutReport['snapped']
-        ): void
-        interrupt(run: Run): void
-    }
-    readonly participants: { values(): IterableIterator<Participant> }
-    readonly fades: { holdFinishedFollower(p: Participant): void }
-    readonly settling: { settle(p: Participant): void }
-    readonly writes: { commit(): void }
-    readonly frame: { prune(): void }
-    readonly realizer: { stop(): void }
+    readonly runtime: Pick<LayoutRuntime, 'mode'>
+    readonly config: Pick<ScopeConfig, 'maxParticipants'>
+    readonly diagnostics: Pick<
+        Diagnostics,
+        'subject' | 'diagnose' | 'stageSnaps'
+    >
+    readonly runs: Pick<RunLedger, 'unresolved' | 'resolveRun' | 'interrupt'>
+    readonly participants: Pick<Participants, 'values'>
+    readonly fades: Pick<Fades, 'holdFinishedFollower'>
+    readonly settling: Pick<Settling, 'settle'>
+    readonly writes: Pick<OwnedWrites, 'commit'>
+    readonly frame: Pick<FrameList, 'prune'>
+    readonly realizer: Pick<Realizer, 'stop'>
     readonly stats: Pick<ReadCounts, 'tracks'>
-    warn(
-        code: 'ANI_DEV_LAYOUT_PARTICIPANT_CAP',
-        subject: object,
-        message: string
-    ): void
+    readonly warn: typeof warn
+}
+
+/** Resolves every pending report `'disabled'`, with the nodes still animating. */
+export function disableRuns(
+    runs: Pick<RunLedger, 'unresolved' | 'resolveRun'>
+): void {
+    for (const run of runs.unresolved()) {
+        if (run.resolved) continue
+        const snapped = [...run.nodes].map(({ element }) => ({
+            element,
+            reason: 'disabled' as const,
+        }))
+        runs.resolveRun(run, 'disabled', snapped)
+    }
 }
 
 /**
@@ -50,13 +56,11 @@ export function cappedFlush(
 ): Promise<LayoutReport> {
     const disabled = ports.runtime.mode === 'snap'
     const reason: SnapReason = disabled ? 'disabled' : 'capped'
-    if (!disabled) {
+    if (DEV && !disabled) {
         ports.warn(
             'ANI_DEV_LAYOUT_PARTICIPANT_CAP',
             ports.diagnostics.subject,
-            DEV
-                ? `more than ${ports.config.maxParticipants} connected participants; the change snaps without a read. Raise maxParticipants or narrow the scope.`
-                : ''
+            `more than ${ports.config.maxParticipants} connected participants; the change snaps without a read. Raise maxParticipants or narrow the scope.`
         )
     }
     const snapped = list.map((p) => ({
@@ -66,18 +70,7 @@ export function cappedFlush(
     if (disabled) {
         // the winning condition is the kill switch: a pending report is
         // disabled, never a cap event for a superseded condition
-        for (const run of ports.runs.unresolved()) {
-            if (run.resolved) continue
-            const nodes = [...run.nodes]
-            ports.runs.resolveRun(
-                run,
-                'disabled',
-                nodes.map((p) => ({
-                    element: p.element,
-                    reason: 'disabled' as const,
-                }))
-            )
-        }
+        disableRuns(ports.runs)
     } else {
         // the cap displaces running tracks: their reports are interrupted
         for (const run of ports.runs.unresolved()) ports.runs.interrupt(run)

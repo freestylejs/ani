@@ -3,9 +3,9 @@ import type { Action } from 'svelte/action'
 import type { Readable } from 'svelte/store'
 import {
     bindOptions,
+    initialStyle,
     isReadable,
     type StyleResolver,
-    toStyleString,
 } from './shared'
 
 export interface UseAniGroupOptions<G extends Groupable> {
@@ -33,11 +33,6 @@ export function useAniGroup<G extends Groupable>(
     options: UseAniGroupOptions<G> = {}
 ): { action: Action<HTMLElement, number>; style: string | undefined } {
     const { initialValue, resolver } = options
-    const style =
-        initialValue === undefined
-            ? undefined
-            : toStyleString(initialValue, resolver)
-
     const action: Action<HTMLElement, number> = (node, index) => {
         let position = index as number
         let current: RafGroup<G> | undefined
@@ -71,5 +66,5 @@ export function useAniGroup<G extends Groupable>(
         }
     }
 
-    return { action, style }
+    return { action, style: initialStyle(initialValue, resolver) }
 }

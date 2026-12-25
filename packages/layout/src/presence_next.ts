@@ -11,8 +11,8 @@ import type {
     Timeline,
 } from '@freestylejs/ani-core/next'
 import { DEV } from './env'
-import { ExitWatchdog, resolveMaxExit } from './exit_watchdog'
-import { linkPresence } from './presence_link'
+import { resolveMaxExit } from './exit_watchdog'
+import { PresenceLife } from './presence_life'
 import type { PresenceExitResult, PresenceHandle } from './types'
 
 type Fields = Readonly<Record<string, unknown>>
@@ -43,9 +43,6 @@ export interface PresenceOptions<G = any> extends Options<G> {
      */
     readonly maxExit?: number | undefined
 }
-
-/** The limit of an exit that never ends, in seconds. */
-const ENDLESS_MAX_EXIT = 10
 
 /** What the element starts an entrance with, and what it is like once it is there. */
 export function presenceEnds(
@@ -106,29 +103,12 @@ export function createPresence<G = any>(
     const ends = presenceEnds(motion as PresenceMotion, rest.transition)
 
     let moving: AniValue<any> | null = null
-    let phase: PresenceHandle['phase'] = 'present'
-    let disposed = false
-    /** Counts the phases: what an earlier one still answers says nothing now. */
-    let turn = 0
-    const watchdog = new ExitWatchdog(clock)
-    let leaving: {
-        readonly promise: Promise<PresenceExitResult>
-        readonly resolve: (result: PresenceExitResult) => void
-    } | null = null
-    // layout crossfades this exit must outlive (presence_link.ts)
-    const holds = new Set<Promise<void>>()
-    const unlink = linkPresence(element, {
-        // an ended exit is still leaving: the element waits for its owner to
-        // unmount it (a reduced-motion exit ends before the flush that pairs it)
-        get exiting() {
-            return phase === 'exiting' || phase === 'exited'
-        },
-        opacity: 'opacity' in ends.there,
-        hold(until) {
-            holds.add(until)
-            void until.then(() => holds.delete(until))
-        },
-    })
+    const life = new PresenceLife(
+        element,
+        'opacity' in ends.there,
+        clock,
+        maxExit
+    )
 
     const go = (motionOf: unknown, from: Fields): Timeline => {
         if (moving === null) {
@@ -139,76 +119,39 @@ export function createPresence<G = any>(
         return moving.to(motionOf as never)
     }
 
-    const left = (result: PresenceExitResult): void => {
-        if (result === 'exited' || result === 'timeout') phase = 'exited'
-        watchdog.disarm()
-        const ended = leaving
-        leaving = null
-        ended?.resolve(result)
-    }
-
     return {
         get phase() {
-            return phase
+            return life.phase
         },
 
         async enter(): Promise<RunResult> {
-            if (disposed) return 'disposed'
+            if (life.disposed) return 'disposed'
             // a motion that is rejected changes nothing
             const run = go(motion.enter, ends.from)
-            const mine = ++turn
-            if (phase === 'exiting') left('interrupted')
-            phase = 'entering'
+            const current = life.enter()
             const result = await run.finished
-            if (mine === turn && !disposed) phase = 'present'
+            if (current()) life.phase = 'present'
             return result
         },
 
         exit(): Promise<PresenceExitResult> {
-            if (disposed) return Promise.resolve('disposed')
-            if (leaving !== null) return leaving.promise
-            const run = go(motion.exit, ends.there)
-            const mine = ++turn
-            const current = () => mine === turn && !disposed
-            phase = 'exiting'
-            let resolve!: (result: PresenceExitResult) => void
-            const promise = new Promise<PresenceExitResult>((done) => {
-                resolve = done
-            })
-            leaving = { promise, resolve }
-            void run.finished.then(async (result) => {
-                // the release waits for every crossfade on this element
-                while (result === 'ended' && holds.size > 0 && current())
-                    await Promise.all(holds)
-                if (current())
-                    left(result === 'ended' ? 'exited' : 'interrupted')
-            })
-            const { duration } = run
-            watchdog.arm(
-                maxExit ??
-                    (Number.isFinite(duration)
-                        ? duration + 1
-                        : ENDLESS_MAX_EXIT),
-                () => {
-                    if (!current()) return
-                    turn++
-                    moving?.stop()
-                    left('timeout')
-                }
-            )
-            return promise
+            if (life.disposed) return Promise.resolve('disposed')
+            if (life.pending) return life.pending
+            const { finished, duration } = go(motion.exit, ends.there)
+            return life.exit(() => ({
+                finished,
+                duration,
+                stop: () => moving?.stop(),
+            }))
         },
 
         get disposed() {
-            return disposed
+            return life.disposed
         },
 
         dispose(): void {
-            if (disposed) return
-            disposed = true
-            left('disposed')
-            phase = 'exited'
-            unlink()
+            if (life.disposed) return
+            life.dispose()
             moving?.dispose()
         },
     }

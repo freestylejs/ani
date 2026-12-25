@@ -1,23 +1,16 @@
 import { DriveOutcome } from '../../drive_outcome'
 import { DEV } from '../../env'
-import { invalidNumber, invalidOptions } from '../../motion'
+import { invalidOptions } from '../../motion'
 import type { LayoutDriveHandle, LayoutDriveVector } from '../../types'
+import type { warn } from '../ledger/diagnostics'
 import type { DriveHold } from '../model'
+import type { DriveRelease } from './release'
 
-interface HandleOperations {
+interface HandleOperations extends Pick<DriveRelease, 'release'> {
     readonly captureOpen: boolean
-    release(
-        hold: DriveHold,
-        velocity: LayoutDriveVector,
-        state: 'released' | 'cancelled'
-    ): void
 }
 
-type HandleWarn = (
-    code: 'ANI_DEV_DRIVE_TERMINAL_MOVE' | 'ANI_DEV_DRIVE_RELEASE_ORDER',
-    subject: object,
-    message: string
-) => void
+type HandleWarn = typeof warn
 
 /** The handle object shared by the live hold and the terminal snap result. */
 export class DriveHandles {
@@ -39,13 +32,12 @@ export class DriveHandles {
             velocity: hold.velocity,
             move(offset) {
                 if (hold.state !== 'held') {
-                    warn(
-                        'ANI_DEV_DRIVE_TERMINAL_MOVE',
-                        hold,
-                        DEV
-                            ? 'move() on a terminal drive handle is a no-op.'
-                            : ''
-                    )
+                    if (DEV)
+                        warn(
+                            'ANI_DEV_DRIVE_TERMINAL_MOVE',
+                            hold,
+                            'move() on a terminal drive handle is a no-op.'
+                        )
                     return
                 }
                 validateVector(offset, 'move offset')
@@ -77,13 +69,12 @@ export class DriveHandles {
             state: 'invalidated',
             velocity: { x: 0, y: 0 },
             move() {
-                warn(
-                    'ANI_DEV_DRIVE_TERMINAL_MOVE',
-                    handle,
-                    DEV
-                        ? 'move() on an invalidated drive handle is a no-op.'
-                        : ''
-                )
+                if (DEV)
+                    warn(
+                        'ANI_DEV_DRIVE_TERMINAL_MOVE',
+                        handle,
+                        'move() on an invalidated drive handle is a no-op.'
+                    )
             },
             release() {
                 return outcome.completion()
@@ -110,32 +101,14 @@ function warnReleaseOrder(
     warn(
         'ANI_DEV_DRIVE_RELEASE_ORDER',
         hold,
-        DEV
-            ? 'release() or cancel() ran while a capture was open and not flushed: the landing starts toward the old layout and the flush retargets it. Commit first (group.update(commit), or let the framework flush), then release.'
-            : ''
+        'release() or cancel() ran while a capture was open and not flushed: the landing starts toward the old layout and the flush retargets it. Commit first (group.update(commit), or let the framework flush), then release.'
     )
 }
 
-function validateVector(
-    value: LayoutDriveVector | undefined,
-    label: string
-): void {
-    if (typeof value !== 'object' || value === null) {
-        throw invalidOptions(
-            'type',
-            DEV ? `${label} must be a finite { x, y } vector.` : ''
-        )
-    }
-    if (
-        typeof value.x !== 'number' ||
-        typeof value.y !== 'number' ||
-        !Number.isFinite(value.x) ||
-        !Number.isFinite(value.y)
-    ) {
-        throw invalidNumber(
-            DEV ? `${label} must be a finite { x, y } vector.` : '',
-            value.x,
-            value.y
-        )
-    }
+function validateVector({ x, y }: LayoutDriveVector, label: string): void {
+    if (Number.isFinite(x) && Number.isFinite(y)) return
+    throw invalidOptions(
+        'range',
+        DEV ? `${label} must be a finite { x, y } vector.` : ''
+    )
 }

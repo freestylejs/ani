@@ -12,14 +12,12 @@
  * free of cancellation). A spring's displacement is the response `(x0, v0)`;
  * its velocity is the response `(v0, −ω²·x0 − 2α·v0)`.
  *
- * Readings and queries work in one module scratch of doubles: a number
- * written to a typed array is never boxed, where one computed and then passed
- * to or returned from a call that is not inlined may be (C-4.5). So no method
- * or helper here takes or returns a computed double (small integers, such as
- * slots and exponents, are never boxed): inputs pass through as the caller
- * gave them, intermediates through the scratch, and a reading or a query
- * boxes at most its one result. Neither is re-entrant: no callback runs inside
- * one.
+ * A query works in one module scratch of doubles: a number written to a typed
+ * array is never boxed, where one computed and then passed to or returned from
+ * a call that is not inlined may be (C-4.5). So no method or helper here takes
+ * or returns a computed double: inputs pass through as the caller gave them,
+ * intermediates through the scratch, and a reading or a query boxes at most
+ * its one result.
  */
 
 /** Settle times beyond this many seconds are `Infinity` (C-3.2). */
@@ -46,8 +44,7 @@ export function dampingGap(bounce: number, omega2: number): number {
  * The inputs of one settle query, written by its caller right before
  * `DampingRegime.settleTime()`: displacement, velocity, position tolerance and
  * speed tolerance. A double read from an object's field and passed to a call
- * is boxed; one written here is not, so a query costs no number but its
- * result.
+ * is boxed; one written here is not.
  */
 export const QUERY = /*@__PURE__*/ new Float64Array(4)
 export const QUERY_X0 = 0
@@ -55,16 +52,13 @@ export const QUERY_V0 = 1
 export const QUERY_POSITION = 2
 export const QUERY_SPEED = 3
 
-/** Below this `|βt|` the underdamped `sin(βt)/β` is its two-term series (exact to 1e-13). */
 /*
  * Settle times already solved, by regime and query: a direct-mapped table of
  * SETTLED_SLOTS rows (regime id, x0, v0, position, speed, result), made on
  * first use; id 0 is no regime, so a fresh row matches nothing. Elements
  * launched together on one spring, toward one offset (a list, a group, a
  * follower's keys that share a change), ask the same query in the same
- * frame; the first one solves it. Exact: the result is a pure function of
- * the regime (immutable once built) and the query, and a row matches only
- * bit for bit (the sign of zero included; tolerances are positive).
+ * frame; the first one solves it.
  */
 const SETTLED_SLOTS = 512
 const SETTLED_ROW = 6
@@ -93,6 +87,7 @@ function settledSlot(
     return (h >>> 0) & (SETTLED_SLOTS - 1)
 }
 
+/** Below this `|βt|` the underdamped `sin(βt)/β` is its two-term series (exact to 1e-13). */
 const SERIES = 1e-3
 
 /** Newton steps on the crossing; it closes in a few (the ulp walk and bisection finish it). */
@@ -134,6 +129,8 @@ const STRIDE_GROWTH = 4096
 const TOP_ORDER = 1006
 /** The order `exponent` reads for a finite double at most; above it, a non-finite one. */
 const MAX_ORDER = 1023
+/** The part of a tolerance an envelope must fall below to be inside for good. */
+const ENCLOSED = 0.999999
 /**
  * Past this exponent `e^(−r)` is taken as `e^(−r/2)` twice, which stays a
  * normal double where `e^(−r)` would be subnormal (losing bits) or 0: a reading
@@ -167,23 +164,23 @@ const Z2 = 13
 const X = 14
 const V = 15
 /** A settle query as given: displacement, velocity, position and speed tolerances. */
-const QX = 23
-const QV = 24
-const POSITION = 16
-const SPEED = 17
+const QX = 16
+const QV = 17
+const POSITION = 18
+const SPEED = 19
 /**
  * The power of two each exit is searched at: 1 unless its coefficients would
  * pass TOP_ORDER as given.
  */
-const POSITION_SCALE = 25
-const SPEED_SCALE = 26
+const POSITION_SCALE = 20
+const SPEED_SCALE = 21
 /** The phase `φ` of an underdamped response, and a peak index. */
-const PHI = 18
-const PEAK = 19
-/** The exponent `r` of a decay `e^(−r)`, passed to `decay` (21 and 22 are free). */
-const RATE = 20
+const PHI = 22
+const PEAK = 23
+/** The exponent `r` of a decay `e^(−r)`, passed to `decay`. */
+const RATE = 24
 
-const S = /*@__PURE__*/ new Float64Array(27)
+const S = /*@__PURE__*/ new Float64Array(25)
 
 /*
  * The basis of the last evaluation: its regime and time, and what `evaluate`
@@ -191,9 +188,7 @@ const S = /*@__PURE__*/ new Float64Array(27)
  * spring's readings at one time (a timing's velocity then position, a
  * retarget's value and velocity, the channels of one shared spring
  * launched together) share it, so the next evaluation at the same regime and
- * time reads it back instead of computing it again: the same doubles, so the
- * same results, bit for bit. Regimes are immutable, and the basis is keyed by
- * the regime's identity and the time's bits.
+ * time reads it back instead of computing it again.
  */
 let basisOwner: DampingRegime | null = null
 const BASIS = /*@__PURE__*/ new Float64Array(8)
@@ -208,18 +203,14 @@ const BF2 = 6
 const FAR = 7
 
 // The bits of one double, read as signed 32-bit words (optimized code keeps
-// those unboxed; an unsigned word above 2³¹ would not be). The high word, the
-// one holding the exponent, is found by the platform's byte order. Each is
-// made by a call a bundler may drop (C-1.4): a property read in a module-level
-// expression would keep the whole scratch in a bundle that never settles a
-// spring.
+// those unboxed; an unsigned word above 2³¹ would not be). Each is made by a
+// call a bundler may drop (C-1.4).
 const BITS = /*@__PURE__*/ new Float64Array(1)
 const WORDS = /*@__PURE__*/ wordsOf(BITS)
 const LOW = /*@__PURE__*/ lowWord()
 const HIGH = /*@__PURE__*/ highWord()
 
-/** The 32-bit words of `bits` (a call, so a bundler can drop an unused one). */
-export function wordsOf(bits: Float64Array): Int32Array {
+function wordsOf(bits: Float64Array): Int32Array {
     return new Int32Array(bits.buffer)
 }
 
@@ -293,22 +284,26 @@ export abstract class DampingRegime {
 
     /** The displacement at `t > 0` from displacement `x0` and velocity `v0`. */
     public position(t: number, x0: number, v0: number): number {
-        S[X] = x0
-        S[V] = v0
-        this.loadPosition()
         S[T] = t
-        this.evaluate()
-        return S[F]!
+        this.ready()
+        return (
+            (x0 * BASIS[BU]! + (v0 + this.alpha * x0) * BASIS[BW]!) *
+            BASIS[BE1]! *
+            BASIS[BE2]!
+        )
     }
 
     /** The velocity at `t > 0` from displacement `x0` and velocity `v0`. */
     public velocity(t: number, x0: number, v0: number): number {
-        S[X] = x0
-        S[V] = v0
-        this.loadVelocity()
         S[T] = t
-        this.evaluate()
-        return S[F]!
+        this.ready()
+        const alpha = this.alpha
+        const slope = -this.omega2 * x0 - 2 * alpha * v0
+        return (
+            (v0 * BASIS[BU]! + (slope + alpha * v0) * BASIS[BW]!) *
+            BASIS[BE1]! *
+            BASIS[BE2]!
+        )
     }
 
     /**
@@ -323,8 +318,6 @@ export abstract class DampingRegime {
      * work, whatever the input.
      */
     public settleTime(): number {
-        // a pure function of this regime (immutable once built) and the
-        // query: a query asked before returns the time it found then
         const x0 = QUERY[QUERY_X0]!
         const v0 = QUERY[QUERY_V0]!
         const position = QUERY[QUERY_POSITION]!
@@ -333,8 +326,8 @@ export abstract class DampingRegime {
         const at = settledSlot(x0, v0, position, speed) * SETTLED_ROW
         if (
             memo[at] === this.id &&
-            sameBits(memo[at + 1]!, x0) &&
-            sameBits(memo[at + 2]!, v0) &&
+            memo[at + 1] === x0 &&
+            memo[at + 2] === v0 &&
             memo[at + 3] === position &&
             memo[at + 4] === speed
         )
@@ -354,35 +347,50 @@ export abstract class DampingRegime {
         S[QX] = QUERY[QUERY_X0]!
         S[QV] = QUERY[QUERY_V0]!
         if (S[QX] === 0 && S[QV] === 0) return 0
-        S[POSITION] = QUERY[QUERY_POSITION]!
-        S[SPEED] = QUERY[QUERY_SPEED]!
-        this.scales()
-        this.loadExit(POSITION_SCALE)
+        const position = QUERY[QUERY_POSITION]!
+        const speed = QUERY[QUERY_SPEED]!
+        S[POSITION] = position
+        S[SPEED] = speed
+        this.scaleExit(POSITION_SCALE)
+        this.scaleExit(SPEED_SCALE)
+        // the exit that is the later one as a rule comes first: where the
+        // other quantity can only be inside from there on, its own exit is
+        // earlier and is not searched
+        const rate2 =
+            this.slowRate < this.alpha ? this.slowRate ** 2 : this.omega2
+        const speedFirst = position * position * rate2 > speed * speed
+        this.loadExit(speedFirst ? SPEED_SCALE : POSITION_SCALE)
         this.exitOf()
         const settled = S[OUT]!
         if (settled === Number.POSITIVE_INFINITY) return settled
-        this.loadExit(SPEED_SCALE)
-        this.exitOf()
-        if (settled > S[OUT]!) S[OUT] = settled
+        this.loadExit(speedFirst ? POSITION_SCALE : SPEED_SCALE)
+        S[T] = settled
+        this.evaluate()
+        if (!this.enclosed()) {
+            this.exitOf()
+            if (settled > S[OUT]!) S[OUT] = settled
+        }
         if (S[OUT]! > 0 && S[OUT]! < MAX_SETTLE) this.settleBoth()
         return S[OUT]!
     }
 
     /**
-     * Each exit is homogeneous in (response, tolerance), so one whose
-     * coefficients would pass TOP_ORDER as given (its readings overflow) is
-     * searched scaled down by an exact power of two, to TOP_ORDER and no
-     * further, losing no more of the tolerance's bits than it must. Every
-     * other exit is searched as given: it is evaluated exactly as the readings
-     * `at` and `velocity` are, down to their rounding and underflow, so its
-     * bracket is a bracket on them.
+     * Whether the loaded response, just evaluated, stays within `S[EPS]` from
+     * `S[T]` on, by an envelope that only falls (ENCLOSED leaves room for the
+     * rounding of either). `false` proves nothing.
      */
-    private scales(): void {
-        this.scaleExit(POSITION_SCALE)
-        this.scaleExit(SPEED_SCALE)
-    }
+    protected abstract enclosed(): boolean
 
-    /** Finds the scale of the exit whose scale is at `slot`. */
+    /**
+     * Finds the scale of the exit whose scale is at `slot`. Each exit is
+     * homogeneous in (response, tolerance), so one whose coefficients would
+     * pass TOP_ORDER as given (its readings overflow) is searched scaled down
+     * by an exact power of two, to TOP_ORDER and no further, losing no more of
+     * the tolerance's bits than it must. Every other exit is searched as
+     * given: it is evaluated exactly as the readings `at` and `velocity` are,
+     * down to their rounding and underflow, so its bracket is a bracket on
+     * them.
+     */
     private scaleExit(slot: number): void {
         S[slot] = 1
         this.loadExit(slot)
@@ -528,16 +536,18 @@ export abstract class DampingRegime {
      * unless this regime's last evaluation was at the same time.
      */
     protected evaluate(): void {
-        // no number is passed to a call here (`sameBits` written out, the
-        // time read back from `BASIS`): one not inlined would box it
+        this.ready()
+        this.respond()
+    }
+
+    /** Leaves the basis at `S[T]` in `BASIS`. */
+    protected ready(): void {
         const t = S[T]!
-        const b = BASIS[BT]!
-        if (basisOwner !== this || !(t === b && (t !== 0 || 1 / t === 1 / b))) {
+        if (basisOwner !== this || t !== BASIS[BT]) {
             basisOwner = this
             BASIS[BT] = t
             this.basis()
         }
-        this.respond()
     }
 
     /**
@@ -731,6 +741,23 @@ export class UnderdampedRegime extends DampingRegime {
                 : Math.sin(bt) / beta
         S[RATE] = this.alpha * t
         this.decay(BE1)
+    }
+
+    protected override enclosed(): boolean {
+        const a = Math.abs(S[A]!)
+        const c = Math.abs(S[C]!) / this.beta
+        // at least √(a² + c²), by less than a tenth
+        const crest = a > c ? a + 0.4143 * c : c + 0.4143 * a
+        const eps = ENCLOSED * S[EPS]!
+        return (
+            // where it is not noise, only a later peak could pass its value now
+            this.beta * S[T]! < 1e6 &&
+            Math.abs(S[F]!) < eps &&
+            ((crest * this.beta) / Math.sqrt(this.omega2)) *
+                BASIS[BE1]! *
+                BASIS[BE2]! <
+                eps
+        )
     }
 
     protected override exit(): void {
@@ -941,6 +968,18 @@ export class CriticalRegime extends NonOscillatingRegime {
         this.decay(BE1)
     }
 
+    protected override enclosed(): boolean {
+        const t = S[T]!
+        return (
+            // from its peak on
+            this.alpha * t >= 1 &&
+            (Math.abs(S[A]!) + Math.abs(S[C]!) * t) *
+                BASIS[BE1]! *
+                BASIS[BE2]! <
+                ENCLOSED * S[EPS]!
+        )
+    }
+
     protected override zeros(): void {
         const c = S[C]!
         if (c === 0) {
@@ -1023,6 +1062,28 @@ export class OverdampedRegime extends NonOscillatingRegime {
         }
     }
 
+    public override position(t: number, x0: number, v0: number): number {
+        S[T] = t
+        this.ready()
+        if (BASIS[FAR] === 0) return super.position(t, x0, v0)
+        const slow = (this.fast * x0 + v0) / (2 * this.gamma)
+        return (
+            slow * BASIS[BE1]! * BASIS[BE2]! +
+            (x0 - slow) * BASIS[BF1]! * BASIS[BF2]!
+        )
+    }
+
+    public override velocity(t: number, x0: number, v0: number): number {
+        S[T] = t
+        this.ready()
+        if (BASIS[FAR] === 0) return super.velocity(t, x0, v0)
+        const slow = (-this.slowRate * (this.fast * x0 + v0)) / (2 * this.gamma)
+        return (
+            slow * BASIS[BE1]! * BASIS[BE2]! +
+            (v0 - slow) * BASIS[BF1]! * BASIS[BF2]!
+        )
+    }
+
     protected override respond(): void {
         if (BASIS[FAR] === 0) {
             super.respond()
@@ -1033,6 +1094,16 @@ export class OverdampedRegime extends NonOscillatingRegime {
         const fast = (S[A]! - S[SLOW]!) * BASIS[BF1]! * BASIS[BF2]!
         S[F] = slow + fast
         S[SLOPE] = -this.slowRate * slow - this.fast * fast
+    }
+
+    protected override enclosed(): boolean {
+        // past 2γt ≥ 1 only (`respond`): by then the modes hardly cancel
+        return (
+            BASIS[FAR] === 1 &&
+            Math.abs(S[SLOW]!) * BASIS[BE1]! * BASIS[BE2]! +
+                Math.abs(S[A]! - S[SLOW]!) * BASIS[BF1]! * BASIS[BF2]! <
+                ENCLOSED * S[EPS]!
+        )
     }
 
     protected override zeros(): void {
@@ -1052,14 +1123,6 @@ export class OverdampedRegime extends NonOscillatingRegime {
         const peak = S[DA]! / (this.slowRate * slow)
         S[Z2] = peak > 0 ? Math.log1p(peak) / twoGamma : Number.NaN
     }
-}
-
-/**
- * `Object.is` for two finite numbers or two of anything else, inlined: a
- * call of the builtin boxes its double arguments.
- */
-function sameBits(a: number, b: number): boolean {
-    return a === b && (a !== 0 || 1 / a === 1 / b)
 }
 
 /** The regime of the spring `{ duration, bounce }` (C-3.1), its numbers already checked. */

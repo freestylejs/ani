@@ -15,7 +15,6 @@ const ListLink: Linking
 const MAX_SETTLE: 10000
 function normalizeRepeatCount(repeat?: number | undefined): number
 function noteOwnedWrite(target: object, property: string): void
-function optionsOf(said: object): object
 function ownedWritesOf(target: object): ReadonlyMap<string, number> | undefined
 function same(a: unknown, b: unknown): boolean
 const SETTLE_POSITION: 0.1

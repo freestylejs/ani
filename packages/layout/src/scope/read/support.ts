@@ -1,6 +1,11 @@
 import { borderSize, readComputedStyle, readTransform } from '../../dom'
 import type { Box, Pose } from '../../geometry'
-import { type AxisScale, type SupportNode, supportCheck } from '../../measure'
+import {
+    type AxisScale,
+    passesAxis,
+    type SupportNode,
+    supportCheck,
+} from '../../measure'
 import { IDENTITY_POSE, UNOWNED_MAP } from '../constants'
 import type { ReadCounts } from '../ledger/read_stats'
 import type { Capture, Participant, StyleReader } from '../model'
@@ -44,6 +49,58 @@ export function supportMatches(
 }
 
 /**
+ * Whether every wanted node passes the check as it stands, with each inner
+ * scale not read yet assumed 1: the common batch, judged without building
+ * the check.
+ */
+function passesNow(
+    list: readonly Participant[],
+    parents: readonly number[],
+    rects: readonly Box[],
+    offsets: readonly (readonly [number, number])[],
+    poses: ReadonlyMap<Participant, Pose>,
+    styleOf: StyleReader,
+    wanted: readonly boolean[] | undefined
+): boolean {
+    /** The expected total scale of each node, x then y. */
+    const expected = new Float64Array(2 * list.length)
+    for (let i = 0; i < list.length; i++) {
+        if (wanted && !wanted[i]) continue
+        const { sx, sy } = poses.get(list[i]!) ?? IDENTITY_POSE
+        if (!(sx > 0) || !(sy > 0)) return false
+        const parent = parents[i]!
+        let x = parent >= 0 ? expected[2 * parent]! * sx : sx
+        let y = parent >= 0 ? expected[2 * parent + 1]! * sy : sy
+        if (styleOf.has(i)) {
+            const q = innerScale(styleOf.transform(i), sx, sy)
+            if (!q) return false
+            x *= q.sx
+            y *= q.sy
+        }
+        const { w, h } = rects[i]!
+        const offset = offsets[i]!
+        if (!passesAxis(x, w, offset[0]) || !passesAxis(y, h, offset[1]))
+            return false
+        expected[2 * i] = x
+        expected[2 * i + 1] = y
+    }
+    return true
+}
+
+/** An inner map's scale: the computed one holds the pose the engine wrote. */
+function innerScale(
+    transform: ReturnType<StyleReader['transform']>,
+    sx: number,
+    sy: number
+): AxisScale | null {
+    if (typeof transform === 'string') return null
+    return {
+        sx: (transform.scale[0] * transform.matrix.a) / sx,
+        sy: (transform.scale[1] * transform.matrix.d) / sy,
+    }
+}
+
+/**
  * The support check (§4.2) over one batch of rects and layout sizes,
  * parents first: per node, why its box shows a map the engine does not
  * own (its own computed transform's cause when that is what failed, its
@@ -60,10 +117,10 @@ export function supportOf(
     styleOf: StyleReader,
     wanted?: readonly boolean[]
 ): readonly (string | null)[] {
-    const poseOf = (i: number) => poses.get(list[i]!) ?? IDENTITY_POSE
-    if (wanted && !wanted.some(Boolean)) {
+    if (passesNow(list, parents, rects, offsets, poses, styleOf, wanted)) {
         return new Array<string | null>(list.length).fill(null)
     }
+    const poseOf = (i: number) => poses.get(list[i]!) ?? IDENTITY_POSE
     const indices: number[] = []
     const slot = new Map<number, number>()
     list.forEach((_, i) => {
@@ -83,28 +140,16 @@ export function supportOf(
     const innerOf = (k: number): AxisScale | 'unsupported' => {
         const i = indices[k]!
         const transform = styleOf.transform(i)
-        if (typeof transform === 'string') {
-            causes[i] = transform
-            return 'unsupported'
-        }
-        // the computed scale holds the pose the engine wrote
-        const pose = poseOf(i)
-        return {
-            sx: (transform.scale[0] * transform.matrix.a) / pose.sx,
-            sy: (transform.scale[1] * transform.matrix.d) / pose.sy,
-        }
+        const { sx, sy } = poseOf(i)
+        const q = innerScale(transform, sx, sy)
+        if (q) return q
+        causes[i] = transform as string
+        return 'unsupported'
     }
     const { supported } = supportCheck(
         nodes,
         innerOf,
-        (k) => {
-            const i = indices[k]!
-            const size = borderSize(styleOf(i))
-            return size
-                ? { w: size[0], h: size[1] }
-                : { w: Number.NaN, h: Number.NaN }
-        },
-        // values already read in this check are q, not assumed (§4.2)
+        (k) => exactSize(styleOf(indices[k]!)),
         (k) => (styleOf.has(indices[k]!) ? innerOf(k) : null)
     )
     const reasons: (string | null)[] = list.map(() => null)
@@ -153,4 +198,13 @@ export function styleReader(
             return transform
         },
     })
+}
+
+/** `borderSize` for the support check (§4.2): `NaN` when not computable. */
+export function exactSize(style: CSSStyleDeclaration): {
+    readonly w: number
+    readonly h: number
+} {
+    const [w, h] = borderSize(style) ?? [Number.NaN, Number.NaN]
+    return { w, h }
 }

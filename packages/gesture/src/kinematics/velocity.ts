@@ -128,12 +128,17 @@ export function sampleVelocity(samples: readonly PointerSample[]): Velocity {
     return { x: (last.x - first.x) / seconds, y: (last.y - first.y) / seconds }
 }
 
+/** `x`, `y` and `time` of each slot, side by side. */
+const STRIDE = 3
+const NONE = /*@__PURE__*/ new Float64Array(0)
+
 /**
  * A fixed-capacity sample history under the contract's rules (G-6.1), the
  * package's own storage (G-11.2, "Hot path"): {@link VELOCITY_MAX_SAMPLES}
- * positions and times in typed arrays, oldest first from `head`. Recording,
- * shifting and reading a rate allocate nothing; only {@link velocity} returns
- * a new {@link Velocity}. A scalar history (scale, angle) uses `x` alone.
+ * samples in one typed array, oldest first from `head`, allocated at the first
+ * sample, so a recognizer nobody pressed holds none. Recording, shifting and
+ * reading a rate allocate nothing else; only {@link velocity} returns a new
+ * {@link Velocity}. A scalar history (scale, angle) uses `x` alone.
  *
  * It keeps exactly what {@link recordSample} keeps in an array: a non-finite
  * sample is ignored; an equal time replaces the newest; an older time is a
@@ -142,9 +147,7 @@ export function sampleVelocity(samples: readonly PointerSample[]): Velocity {
  * dropped, always keeping the newest; at capacity the oldest goes.
  */
 export class SampleRing implements TimeSeries {
-    private readonly xs = new Float64Array(VELOCITY_MAX_SAMPLES)
-    private readonly ys = new Float64Array(VELOCITY_MAX_SAMPLES)
-    private readonly times = new Float64Array(VELOCITY_MAX_SAMPLES)
+    private data = NONE
     /** The slot of the oldest sample. */
     private head = 0
     private count = 0
@@ -154,22 +157,25 @@ export class SampleRing implements TimeSeries {
         return this.count
     }
 
-    /** The slot of the `index`-th sample, oldest first. */
-    private slot(index: number): number {
+    /** Where the `index`-th sample starts in `data`, oldest first. */
+    private at(index: number): number {
         const slot = this.head + index
-        return slot < VELOCITY_MAX_SAMPLES ? slot : slot - VELOCITY_MAX_SAMPLES
+        return (
+            (slot < VELOCITY_MAX_SAMPLES ? slot : slot - VELOCITY_MAX_SAMPLES) *
+            STRIDE
+        )
     }
 
     timeAt(index: number): number {
-        return this.times[this.slot(index)]!
+        return this.data[this.at(index) + 2]!
     }
 
     xAt(index: number): number {
-        return this.xs[this.slot(index)]!
+        return this.data[this.at(index)]!
     }
 
     yAt(index: number): number {
-        return this.ys[this.slot(index)]!
+        return this.data[this.at(index) + 1]!
     }
 
     /** Forgets every sample. */
@@ -187,40 +193,38 @@ export class SampleRing implements TimeSeries {
         )
             return
         if (this.count > 0) {
-            const newest = this.slot(this.count - 1)
-            const last = this.times[newest]!
-            if (time === last) {
-                this.xs[newest] = x
-                this.ys[newest] = y
-                return
-            }
-            if (time < last) this.clear()
-        }
+            const last = this.timeAt(this.count - 1)
+            if (time === last) this.count -= 1
+            else if (time < last) this.clear()
+        } else if (this.data === NONE)
+            this.data = new Float64Array(VELOCITY_MAX_SAMPLES * STRIDE)
         if (this.count === VELOCITY_MAX_SAMPLES) this.dropOldest()
-        const slot = this.slot(this.count)
-        this.xs[slot] = x
-        this.ys[slot] = y
-        this.times[slot] = time
+        const { data } = this
+        const at = this.at(this.count)
+        data[at] = x
+        data[at + 1] = y
+        data[at + 2] = time
         this.count += 1
         // times rise strictly, so the stale samples are the oldest ones
         while (
             this.count > 1 &&
-            this.times[this.head]! < time - VELOCITY_FALLBACK_MS
+            data[this.head * STRIDE + 2]! < time - VELOCITY_FALLBACK_MS
         )
             this.dropOldest()
     }
 
     private dropOldest(): void {
-        this.head = this.slot(1)
+        this.head = this.head + 1 === VELOCITY_MAX_SAMPLES ? 0 : this.head + 1
         this.count -= 1
     }
 
     /** Moves every kept position by (`dx`, `dy`) in place (re-anchoring, G-2.5). */
     shift(dx: number, dy: number): void {
+        const { data } = this
         for (let i = 0; i < this.count; i++) {
-            const slot = this.slot(i)
-            this.xs[slot] = this.xs[slot]! + dx
-            this.ys[slot] = this.ys[slot]! + dy
+            const at = this.at(i)
+            data[at] = data[at]! + dx
+            data[at + 1] = data[at + 1]! + dy
         }
     }
 
@@ -239,63 +243,25 @@ export class SampleRing implements TimeSeries {
     /** The `x` rate per second (a scalar history's rate); 0 when the contract reads 0. */
     rateX(): number {
         const base = windowBase(this)
-        return base < 0 ? 0 : this.rate(this.xs, base)
+        return base < 0
+            ? 0
+            : (this.xAt(this.count - 1) - this.xAt(base)) / this.seconds(base)
     }
 
     /** The velocity in px/s under the contract ({@link sampleVelocity}). */
     velocity(): Velocity {
         const base = windowBase(this)
         if (base < 0) return ZERO
-        return { x: this.rate(this.xs, base), y: this.rate(this.ys, base) }
-    }
-
-    /** The mean rate per second of `values` from the `base`-th sample to the newest. */
-    private rate(values: Float64Array, base: number): number {
         const newest = this.count - 1
-        const seconds = (this.timeAt(newest) - this.timeAt(base)) / 1000
-        return (values[this.slot(newest)]! - values[this.slot(base)]!) / seconds
-    }
-}
-
-/** A sample history with the contract's rules (see the module comment). */
-export interface VelocityEstimator {
-    /** Records one sample ({@link recordSample}). */
-    add(sample: PointerSample): void
-    /** Forgets the history (a new gesture). */
-    reset(): void
-    /** The current velocity in px/s ({@link sampleVelocity}). */
-    velocity(): Velocity
-    /** The newest recorded sample, or `null` for an empty history. */
-    readonly last: PointerSample | null
-}
-
-class SampleHistory implements VelocityEstimator {
-    private readonly ring = new SampleRing()
-
-    get last(): PointerSample | null {
-        const newest = this.ring.length - 1
-        if (newest < 0) return null
+        const seconds = this.seconds(base)
         return {
-            x: this.ring.xAt(newest),
-            y: this.ring.yAt(newest),
-            time: this.ring.timeAt(newest),
+            x: (this.xAt(newest) - this.xAt(base)) / seconds,
+            y: (this.yAt(newest) - this.yAt(base)) / seconds,
         }
     }
 
-    add(sample: PointerSample): void {
-        this.ring.record(sample.x, sample.y, sample.time)
+    /** From the `base`-th sample to the newest. */
+    private seconds(base: number): number {
+        return (this.timeAt(this.count - 1) - this.timeAt(base)) / 1000
     }
-
-    reset(): void {
-        this.ring.clear()
-    }
-
-    velocity(): Velocity {
-        return this.ring.velocity()
-    }
-}
-
-/** A new, empty {@link VelocityEstimator}. */
-export function createVelocityEstimator(): VelocityEstimator {
-    return new SampleHistory()
 }

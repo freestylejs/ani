@@ -33,10 +33,18 @@ export interface Pose {
     readonly sy: number
 }
 
+/**
+ * The identity, shared: the functions below answer with their other operand
+ * when they are handed this very object, so an element that draws no map of
+ * its own costs no arithmetic and no object on any path.
+ */
 export const IDENTITY_MAP: Map2 = { x: { k: 1, b: 0 }, y: { k: 1, b: 0 } }
+export const IDENTITY_POSE: Pose = { tx: 0, ty: 0, sx: 1, sy: 1 }
 
 /** `outer ∘ inner`: apply `inner` first. */
 export function compose(outer: Map2, inner: Map2): Map2 {
+    if (outer === IDENTITY_MAP) return inner
+    if (inner === IDENTITY_MAP) return outer
     return {
         x: { k: outer.x.k * inner.x.k, b: outer.x.k * inner.x.b + outer.x.b },
         y: { k: outer.y.k * inner.y.k, b: outer.y.k * inner.y.b + outer.y.b },
@@ -44,6 +52,7 @@ export function compose(outer: Map2, inner: Map2): Map2 {
 }
 
 export function invert(map: Map2): Map2 {
+    if (map === IDENTITY_MAP) return map
     return {
         x: { k: 1 / map.x.k, b: -map.x.b / map.x.k },
         y: { k: 1 / map.y.k, b: -map.y.b / map.y.k },
@@ -51,6 +60,7 @@ export function invert(map: Map2): Map2 {
 }
 
 export function mapBox(map: Map2, box: Box): Box {
+    if (map === IDENTITY_MAP) return box
     return {
         x: map.x.k * box.x + map.x.b,
         y: map.y.k * box.y + map.y.b,
@@ -61,6 +71,7 @@ export function mapBox(map: Map2, box: Box): Box {
 
 /** The map of `pose` about the origin point `(ox, oy)`, in that point's frame. */
 export function aboutOrigin(pose: Pose, ox: number, oy: number): Map2 {
+    if (pose === IDENTITY_POSE) return IDENTITY_MAP
     return {
         x: { k: pose.sx, b: ox + pose.tx - pose.sx * ox },
         y: { k: pose.sy, b: oy + pose.ty - pose.sy * oy },
@@ -150,11 +161,13 @@ const ZERO_RATE: Map2 = { x: { k: 0, b: 0 }, y: { k: 0, b: 0 } }
 export const STILL_IDENTITY: MovingMap = { map: IDENTITY_MAP, rate: ZERO_RATE }
 
 export function still(map: Map2): MovingMap {
-    return { map, rate: ZERO_RATE }
+    return map === IDENTITY_MAP ? STILL_IDENTITY : { map, rate: ZERO_RATE }
 }
 
 /** `outer ∘ inner` and its derivative (product rule). */
 export function composeMoving(outer: MovingMap, inner: MovingMap): MovingMap {
+    if (outer === STILL_IDENTITY) return inner
+    if (inner === STILL_IDENTITY) return outer
     const rate = (o: Affine, ro: Affine, i: Affine, ri: Affine): Affine => ({
         k: ro.k * i.k + o.k * ri.k,
         b: ro.k * i.b + o.k * ri.b + ro.b,
@@ -169,6 +182,7 @@ export function composeMoving(outer: MovingMap, inner: MovingMap): MovingMap {
 }
 
 export function invertMoving(m: MovingMap): MovingMap {
+    if (m === STILL_IDENTITY) return m
     // d(1/k) = −k′/k², d(−b/k) = (b·k′ − b′·k)/k²
     const rate = (a: Affine, r: Affine): Affine => ({
         k: -r.k / (a.k * a.k),

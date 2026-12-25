@@ -2,45 +2,31 @@ import { containsFlat } from '../../dom'
 import { DEV } from '../../env'
 import type { Box } from '../../geometry'
 import type { TimeOrigin } from '../../held_size'
-import type { LayoutAnchor, Motion } from '../../motion'
+import type { LayoutAnchor } from '../../motion'
+import type { TrackRefusalDetail } from '../../solve'
 import {
     type AnchorPath,
     type BoxVelocity,
     createTrack,
     ZERO_VELOCITY,
 } from '../../solve'
-import type { Geometry, Participant, Run } from '../model'
+import type { ConfigView } from '../ledger/config'
+import type { warn } from '../ledger/diagnostics'
+import {
+    type DetailedDiagnostics,
+    diagnoseRefusal,
+} from '../ledger/diagnostics'
+import type { Participants } from '../ledger/participants'
+import type { RunLedger } from '../ledger/runs'
+import { leaveRun } from '../ledger/runs'
+import type { Geometry, Participant, ReducedMode } from '../model'
+import { rest } from '../track_math'
 
-interface ResidualConfig {
-    readonly clock: { now(): number }
-    motionOf(p: Participant, reduced: 'jump' | 'clamp' | 'none'): Motion
-}
-
-interface ResidualDiagnostics {
-    diagnose(
-        code: 'spring-timeout' | 'reduced-no-fit',
-        action: 'snap',
-        detail: {
-            readonly element: HTMLElement
-            readonly reason: 'unsupported' | 'reduced'
-            readonly springSettleMs?: number | null
-        }
-    ): void
-}
-
-interface ResidualRuns {
-    interrupt(run: Run): void
-}
-
-type ResidualWarn = (
-    code: 'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
-    subject: object,
-    message: string
-) => void
-
-interface ResidualParticipants {
-    values(): IterableIterator<Participant>
-}
+type ResidualConfig = ConfigView<'motionOf'>
+type ResidualDiagnostics = DetailedDiagnostics<'element' | 'reason'>
+type ResidualRuns = Pick<RunLedger, 'interrupt'>
+type ResidualWarn = typeof warn
+type ResidualParticipants = Pick<Participants, 'values'>
 
 /** Plans residual tracks and owns the ordered run interruption and refusal reporting. */
 export class ResidualPlanner {
@@ -73,7 +59,7 @@ export class ResidualPlanner {
         velocity: BoxVelocity | null,
         h: { x: number; y: number },
         dh: { x: number; y: number },
-        reduced: 'jump' | 'clamp' | 'none',
+        reduced: ReducedMode,
         anchorParent: Participant | null = null,
         parentVelocity: BoxVelocity | null = null,
         parentDrawn: { readonly w: number; readonly h: number } | null = null,
@@ -81,32 +67,20 @@ export class ResidualPlanner {
     ): void {
         const d = p.drive
         const g = p.geometry
-        if (!d || !g) return
-        const a = g.a
-        if (!drawn || !velocity) return
-        const before: Box = {
-            x: drawn.x - h.x,
-            y: drawn.y - h.y,
-            w: drawn.w,
-            h: drawn.h,
-        }
+        if (!d || !g || !drawn || !velocity) return
+        const { a } = g
+        const before: Box = { ...drawn, x: drawn.x - h.x, y: drawn.y - h.y }
         if (reduced === 'jump') {
             // P4-C8/H13-10R: the jump policy settles a residual at its own A;
             // it stays a rider, so h still carries it with the parent
-            d.track = null
-            d.timeline = null
-            d.target = a
-            d.kind = 'static'
-            d.elapsed = 0
-            d.origin = this.#config.clock.now()
+            rest(d, a, this.#config.clock.now())
             d.mode = reduced
             return
         }
         const residual: BoxVelocity = {
+            ...velocity,
             x: velocity.x - dh.x,
             y: velocity.y - dh.y,
-            w: velocity.w,
-            h: velocity.h,
         }
         // §4.5 l.491: a residual no frame has drawn since it was planned from
         // rest (its time origin is still pending and its track is not a
@@ -116,13 +90,12 @@ export class ResidualPlanner {
         // passes the state it took before the caught landing settled
         const pendingRest =
             restOrigin === undefined
-                ? d.origin !== null && !(d.track?.moving ?? false)
-                    ? d.origin
-                    : null
+                ? d.track?.moving
+                    ? null
+                    : d.origin
                 : restOrigin
-        const undrawnFromRest = pendingRest !== null
         const moving =
-            !undrawnFromRest &&
+            pendingRest === null &&
             (Math.abs(residual.x) > 1e-6 ||
                 Math.abs(residual.y) > 1e-6 ||
                 Math.abs(residual.w) > 1e-6 ||
@@ -132,21 +105,21 @@ export class ResidualPlanner {
         // residual frame; the solve then rides the parent's drawn anchor
         const anchor = p.options.layoutAnchor
         const pg = anchor && anchorParent ? anchorParent.geometry : null
-        let path: AnchorPath | null = null
-        if (anchor && pg) {
-            path = residualAnchorPath(
-                anchor,
-                pg,
-                before,
-                a,
-                dh,
-                parentVelocity,
-                parentDrawn,
-                residual,
-                moving
-            )
-        }
-        const refusal: { settle: number | null } = { settle: null }
+        const path =
+            anchor && pg
+                ? residualAnchorPath(
+                      anchor,
+                      pg,
+                      before,
+                      a,
+                      dh,
+                      parentVelocity,
+                      parentDrawn,
+                      residual,
+                      moving
+                  )
+                : null
+        const refusal: TrackRefusalDetail = { settle: null }
         const track = createTrack(
             before,
             a,
@@ -162,32 +135,14 @@ export class ResidualPlanner {
             // H13-30: a refused residual is not silently ignored. Keep the
             // child riding h at its own A (a residual jump) and report the
             // typed refusal; the hold itself continues.
-            if (track === 'spring-timeout') {
-                this.#diagnostics.diagnose('spring-timeout', 'snap', {
-                    element: p.element,
-                    reason: 'unsupported',
-                    springSettleMs:
-                        refusal.settle === null ? null : refusal.settle * 1000,
-                })
-            } else {
+            if (DEV && track === 'reduced')
                 this.#warn(
                     'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
                     p.element,
-                    DEV
-                        ? 'reduced motion found no residual path that fits maxDuration; the descendant residual jumps to its layout.'
-                        : ''
+                    'reduced motion found no residual path that fits maxDuration; the descendant residual jumps to its layout.'
                 )
-                this.#diagnostics.diagnose('reduced-no-fit', 'snap', {
-                    element: p.element,
-                    reason: 'reduced',
-                })
-            }
-            d.track = null
-            d.timeline = null
-            d.target = a
-            d.kind = 'static'
-            d.elapsed = 0
-            d.origin = this.#config.clock.now()
+            diagnoseRefusal(this.#diagnostics, p.element, track, refusal)
+            rest(d, a, this.#config.clock.now())
             d.mode = reduced
             return
         }
@@ -196,15 +151,8 @@ export class ResidualPlanner {
         // rest starts from rest now
         const origin: TimeOrigin = moving
             ? d.origin
-            : undrawnFromRest
-              ? pendingRest
-              : this.#config.clock.now()
-        if (d.run) {
-            const old = d.run
-            old.nodes.delete(p)
-            d.run = null
-            this.#runs.interrupt(old)
-        }
+            : (pendingRest ?? this.#config.clock.now())
+        leaveRun(this.#runs, p)
         d.kind = 'track'
         d.track = track
         d.timeline = null
@@ -232,10 +180,9 @@ function residualAnchorPath(
 ): AnchorPath {
     const parentResidualV = parentVelocity
         ? {
+              ...parentVelocity,
               x: parentVelocity.x - dh.x,
               y: parentVelocity.y - dh.y,
-              w: parentVelocity.w,
-              h: parentVelocity.h,
           }
         : ZERO_VELOCITY
     const point = (box: Box) => ({

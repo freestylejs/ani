@@ -5,25 +5,15 @@ import {
     RADIUS_PROPERTIES,
     save,
 } from '../../dom'
+import { knownTransformAnchoring } from '../../feature'
 import { ownsRadius } from '../../motion'
-import type { Drive, Geometry, Participant } from '../model'
+import type { ConfigView, ScopeConfig } from '../ledger/config'
+import type { OwnedWrites } from '../ledger/writes'
+import type { Drive, Geometry, Participant, ReducedMode } from '../model'
 import type { Promotion } from './promotion'
 
-interface DriveStarterConfig {
-    readonly waapi: boolean
-    readonly clock: { now(): number }
-}
-
-interface DriveStarterWrites {
-    queueRestore(
-        element: HTMLElement,
-        drive: Drive,
-        properties: readonly string[]
-    ): void
-}
-
-/** The owned declarations of a drive with no extra property. */
-const POSE_ONLY: readonly string[] = POSE_PROPERTIES
+type DriveStarterConfig = ConfigView<'waapi'>
+type DriveStarterWrites = Pick<OwnedWrites, 'queueRestore'>
 
 /** Owns drive creation and the transition of its saved declarations. */
 export class DriveStarter {
@@ -51,83 +41,83 @@ export class DriveStarter {
         kind: Drive['kind'],
         g: Geometry,
         properties: readonly string[],
-        reduced: 'jump' | 'clamp' | 'none',
+        reduced: ReducedMode,
         anchor: boolean
     ): Drive {
-        const existing = p.drive
-        if (existing) {
-            // an owned property it did not save yet (opacity for a new
-            // crossfade, corners when `radius` was turned on mid-run)
-            const wanted = [...properties]
-            if (ownsRadius(p.options) && g.radius)
-                wanted.push(...RADIUS_PROPERTIES)
-            if (anchor) wanted.push(ANCHOR_PROPERTY)
-            if (this.#promotion.wants(p, existing))
-                wanted.push(PROMOTE_PROPERTY)
-            const missing = wanted.filter((prop) => !existing.saved.has(prop))
-            for (const [k, v] of save(p.element, missing))
-                existing.saved.set(k, v)
-            // corners it no longer owns go back now
-            if (
-                !ownsRadius(p.options) &&
-                existing.saved.has(RADIUS_PROPERTIES[0])
-            ) {
-                this.#writes.queueRestore(
-                    p.element,
-                    existing,
-                    RADIUS_PROPERTIES
-                )
-                for (const prop of RADIUS_PROPERTIES) {
-                    existing.saved.delete(prop)
-                    existing.written.delete(prop)
-                }
-                existing.radius = null
-            } else if (ownsRadius(p.options)) {
-                existing.radius = g.radiusSource
+        const { element, options, drive: existing } = p
+        const corners = ownsRadius(options)
+        const extra = [...properties]
+        if (corners && g.radius) extra.push(...RADIUS_PROPERTIES)
+        if (anchor) extra.push(ANCHOR_PROPERTY)
+        if (this.#promotion.wants(p, existing)) extra.push(PROMOTE_PROPERTY)
+        if (!existing) {
+            const d: Drive = {
+                kind,
+                track: null,
+                timeline: null,
+                target: null,
+                elapsed: 0,
+                origin: this.#config.clock.now(),
+                fade: null,
+                frozen: null,
+                radiusBlend: null,
+                lead: null,
+                inert: null,
+                // the WAAPI engine writes no inline style
+                saved: save(
+                    element,
+                    this.#config.waapi
+                        ? []
+                        : extra.length > 0
+                          ? [...POSE_PROPERTIES, ...extra]
+                          : POSE_PROPERTIES
+                ),
+                authored: g.authored,
+                radius: g.radiusSource,
+                mode: reduced,
+                run: null,
+                release: null,
+                written: new Map(),
             }
-            // a new action invalidates a previous frozen-follower box
-            existing.frozen = null
-            existing.kind = kind
-            return existing
+            p.drive = d
+            return d
         }
-        // the WAAPI engine writes no inline style
-        const radius = !this.#config.waapi && ownsRadius(p.options) && g.radius
-        const promote = this.#promotion.wants(p, null)
-        const extra =
-            !this.#config.waapi &&
-            (properties.length > 0 || radius || anchor || promote)
-        const all: string[] = this.#config.waapi
-            ? []
-            : extra
-              ? [...POSE_PROPERTIES, ...properties]
-              : []
-        if (radius) all.push(...RADIUS_PROPERTIES)
-        if (anchor) all.push(ANCHOR_PROPERTY)
-        if (promote) all.push(PROMOTE_PROPERTY)
-        const d: Drive = {
-            kind,
-            track: null,
-            timeline: null,
-            target: null,
-            elapsed: 0,
-            origin: this.#config.clock.now(),
-            fade: null,
-            frozen: null,
-            radiusBlend: null,
-            lead: null,
-            inert: null,
-            saved: save(
-                p.element,
-                this.#config.waapi ? [] : extra ? all : POSE_ONLY
-            ),
-            authored: g.authored,
-            radius: g.radiusSource,
-            mode: reduced,
-            run: null,
-            release: null,
-            written: new Map(),
+        const { saved, written } = existing
+        // an owned property it did not save yet (opacity for a new
+        // crossfade, corners when `radius` was turned on mid-run)
+        const missing = extra.filter((property) => !saved.has(property))
+        for (const [k, v] of save(element, missing)) saved.set(k, v)
+        if (corners) existing.radius = g.radiusSource
+        else if (saved.has(RADIUS_PROPERTIES[0])) {
+            // corners it no longer owns go back now
+            this.#writes.queueRestore(element, existing, RADIUS_PROPERTIES)
+            for (const property of RADIUS_PROPERTIES) {
+                saved.delete(property)
+                written.delete(property)
+            }
+            existing.radius = null
         }
-        p.drive = d
-        return d
+        // a new action invalidates a previous frozen-follower box
+        existing.frozen = null
+        existing.kind = kind
+        return existing
     }
+}
+
+/** A drive with no track, for a held node or its rider: only its pose is solved. */
+export function startStatic(
+    starter: Pick<DriveStarter, 'ensure'>,
+    config: Pick<ScopeConfig, 'reducedMode' | 'waapi'>,
+    p: Participant,
+    g: Geometry
+): void {
+    starter.ensure(
+        p,
+        'static',
+        g,
+        [],
+        config.reducedMode,
+        knownTransformAnchoring(p.element.ownerDocument) === true &&
+            !config.waapi
+    )
 }

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { isAniError, timing } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
 import type { Box } from '../geometry'
@@ -291,23 +291,6 @@ describe('§6 promote: will-change while layout moves the node', () => {
         await run
         expect(a.style.cssText).toBe('color: red;')
         expect(b.style.cssText).toBe('will-change: opacity;')
-        group.dispose()
-    })
-
-    it('rejects a non-boolean promote with ANI_INVALID_OPTIONS', () => {
-        const group = createLayoutGroup({})
-        const element = document.createElement('div')
-        document.body.append(element)
-        try {
-            group.add(element, { promote: 'yes' as never })
-            expect.unreachable()
-        } catch (error) {
-            expect(isAniError(error)).toBe(true)
-            expect(error).toBeInstanceOf(TypeError)
-            expect((error as { code?: string }).code).toBe(
-                'ANI_INVALID_OPTIONS'
-            )
-        }
         group.dispose()
     })
 })

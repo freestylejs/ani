@@ -16,7 +16,7 @@ import { useOwned } from './owned'
  */
 export function useTimeline<T extends { dispose(): void }>(
     factory: () => T,
-    deps: DependencyList = []
+    deps?: DependencyList
 ): T {
     return useOwned(factory, deps).value
 }

@@ -2,7 +2,8 @@ import { animatedOwned, measure, RADIUS_PROPERTIES } from '../../../dom'
 import { IDENTITY_MAP } from '../../../geometry'
 import { ownsRadius } from '../../../motion'
 import type { ReadCounts } from '../../ledger/read_stats'
-import type { EngineState, Participant, StyleReader } from '../../model'
+import type { RunLedger } from '../../ledger/runs'
+import type { EngineState, StyleReader } from '../../model'
 import { resolveGeometry } from '../../read/geometry'
 import { resetNulls } from '../../read/scratch'
 import { supportMatches, supportOf } from '../../read/support'
@@ -25,7 +26,7 @@ interface MeasureView {
 }
 
 interface MeasurePorts {
-    readonly runs: { touch(p: Participant): void }
+    readonly runs: Pick<RunLedger, 'touch'>
     readonly stats: Pick<ReadCounts, 'styles'>
 }
 

@@ -4,7 +4,7 @@ import {
     follow,
 } from '@freestylejs/ani-core'
 import type { Action } from 'svelte/action'
-import { bindOptions, type StyleResolver, toStyleString } from './shared'
+import { bindTo, type StyleResolver, toStyleString } from './shared'
 import { useTimeline } from './use_timeline'
 
 export interface UseFollowOptions extends FollowOptions {
@@ -34,10 +34,9 @@ export function useFollow<G extends Record<string, number>>(
     const { resolver, ...followOptions } = options
     const follower = useTimeline(() => follow(initial, followOptions))
 
-    const action: Action<HTMLElement> = (node) => {
-        const unbind = follower.bind(node, bindOptions(resolver))
-        return { destroy: unbind }
+    return {
+        action: bindTo(follower, resolver),
+        style: toStyleString(initial, resolver),
+        follower,
     }
-
-    return { action, style: toStyleString(initial, resolver), follower }
 }

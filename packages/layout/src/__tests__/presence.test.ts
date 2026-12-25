@@ -252,11 +252,10 @@ describe('createPresence', () => {
     it.each([
         ['negative', -1, RangeError],
         ['NaN', Number.NaN, RangeError],
-        ['a string', '1', TypeError],
     ] as const)('maxExit %s throws ANI_INVALID_OPTIONS at creation', (_label, value, kind) => {
         let error: unknown
         try {
-            createPresence(element(), motion, { maxExit: value as never })
+            createPresence(element(), motion, { maxExit: value })
         } catch (caught) {
             error = caught
         }

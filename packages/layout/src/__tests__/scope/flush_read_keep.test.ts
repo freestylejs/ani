@@ -316,24 +316,6 @@ describe('scope/flush/keepShortcut', () => {
         expect(shortcut(f)).toBe(false)
     })
 
-    it.each(nodeGuards)('rechecks participant parent $name', ({ change }) => {
-        const f = shortcutFixture([-1, 0])
-        expect(shortcut(f)).toBe(true)
-        const parent = f.frame.nodes[0]!
-        const rect = f.entry.scratch.rects[1]!
-        // The parent has already passed its own guard when the child is
-        // examined. Expose the changed live parent at the nested guard,
-        // rather than letting its own earlier guard mask this branch.
-        f.entry.scratch.rects[1] = {
-            ...rect,
-            get w() {
-                change(parent)
-                return rect.w
-            },
-        }
-        expect(shortcut(f)).toBe(false)
-    })
-
     it.each([
         { name: 'no jump', rect: box(), expected: false },
         {

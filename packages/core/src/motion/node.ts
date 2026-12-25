@@ -2,7 +2,7 @@
  * What a definition is made of. A node is a plain, unchanging value: it knows
  * no element, no clock and no motion that is playing.
  */
-import { fail, OFFSET, shown } from './fault'
+import { fail, OFFSET } from './fault'
 import { How, seconds } from './how'
 import type { Read } from './read'
 
@@ -77,43 +77,25 @@ export const isFields = (
     !(value instanceof How)
 
 function assertLeaf(value: unknown, what: string): void {
-    if (typeof value === 'string') return
-    for (const n of Array.isArray(value) ? value : [value]) {
-        if (typeof n !== 'number')
-            fail(
-                'ANI_INVALID_NODE',
-                __ANI_DEV__
-                    ? `${what} must be a number, a string or an array of numbers, received ${shown(n)}.`
-                    : ''
-            )
-        if (!Number.isFinite(n))
+    for (const n of Array.isArray(value) ? value : [value])
+        if (typeof n !== 'string' && !Number.isFinite(n))
             fail(
                 'ANI_INVALID_NODE',
                 __ANI_DEV__ ? `${what} must be finite.` : '',
                 RangeError
             )
-    }
 }
 
 /** The values of a definition, checked and copied: a later change of the object given changes nothing. */
-export function owned(value: unknown, what: string, motions: boolean): unknown {
+export function owned(value: unknown, what: string): unknown {
     if (!isFields(value)) {
         assertLeaf(value, what)
         return leaf(value)
     }
     for (const key in value) {
         const field = value[key]
-        if (field === undefined) continue
-        if (!(field instanceof Node)) assertLeaf(field, `${what}.${key}`)
-        else if (!motions || field.deal !== null)
-            fail(
-                motions ? 'ANI_INVALID_CONFIG' : 'ANI_INVALID_NODE',
-                __ANI_DEV__
-                    ? motions
-                        ? `${what}.${key} is one value: ani.stagger(motion, ...) goes around the whole motion.`
-                        : `${what}.${key} must be a value: a motion goes in ani.to(...).`
-                    : ''
-            )
+        if (field !== undefined && !(field instanceof Node))
+            assertLeaf(field, `${what}.${key}`)
     }
     return copied(value)
 }
@@ -136,7 +118,7 @@ export const pose = (value: unknown, how?: How): Node =>
     new Node('to', value, how, undefined, null)
 
 export const stepOf = (value: unknown, what: string): Node =>
-    value instanceof Node ? value : pose(owned(value, what, true))
+    value instanceof Node ? value : pose(owned(value, what))
 
 /** Whether a motion never ends. */
 export function endless(value: unknown): boolean {

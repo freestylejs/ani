@@ -19,7 +19,6 @@ import { createStyleWriter, type StyleWriter } from '~/style/writer'
 import { END_TOLERANCE } from '~/utils/time'
 import { GroupBindings } from './group_bindings'
 import {
-    assertGroupPlayConfig,
     checkGroupOffset,
     finishGroupPreparation,
     groupDuration,
@@ -301,7 +300,6 @@ class RafAniGroup<G extends Groupable>
         policy: ReducedMotionPolicy,
         reduced: boolean
     ): Prepared {
-        assertGroupPlayConfig(config)
         const requestedCount = config.count
         const count = resolveGroupCount(
             requestedCount,
@@ -699,7 +697,7 @@ class RafAniGroup<G extends Groupable>
         }
         const run = this._run
         if (!run) return
-        if (typeof time !== 'number' || Number.isNaN(time)) {
+        if (Number.isNaN(time)) {
             throw numericError(
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__

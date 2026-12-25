@@ -1,8 +1,8 @@
 import type { PlanNode } from '../../../plan'
-import { NO_ANCESTRY } from '../../constants'
+import { IDENTITY_MATRIX, NO_ANCESTRY } from '../../constants'
 import { alignNestedFades } from '../../execution/held_reads'
 import type { FrameNode, Matrix, Participant } from '../../model'
-import { keptGeometry } from '../../track_math'
+import { keptGeometry, sameMatrix } from '../../track_math'
 import type { FlushDecision, FlushEntry, FlushReadState } from '../pass'
 
 export function rebuildFrame(
@@ -64,9 +64,7 @@ export function rebuildFrame(
                 const m = geometry[k]!.matrix
                 // identity is the default an absent entry means; storing it
                 // would allocate a map per node for no information
-                if (m.a === 1 && m.d === 1 && m.e === 0 && m.f === 0) {
-                    continue
-                }
+                if (sameMatrix(m, IDENTITY_MATRIX)) continue
                 ;(now ??= new Map()).set(list[k]!, m)
             }
             ancestry = now ?? NO_ANCESTRY
@@ -78,24 +76,19 @@ export function rebuildFrame(
                   read.nodes[i]?.planned ?? kept.geometry.a
               )
             : geometry[i]!
-        const reused = p.frameNode
-        if (reused) {
-            reused.parent = parent >= 0 ? list[parent]!.frameIndex : -1
-            reused.geometry = frameGeometry
-            reused.ancestry = ancestry
-            next.push(reused)
-        } else {
-            const node: FrameNode = {
-                p,
-                parent: parent >= 0 ? list[parent]!.frameIndex : -1,
-                geometry: frameGeometry,
-                ancestry,
-                solveNode: null,
-                solved: null,
-            }
-            p.frameNode = node
-            next.push(node)
-        }
+        const above = parent >= 0 ? list[parent]!.frameIndex : -1
+        const node: FrameNode = (p.frameNode ??= {
+            p,
+            parent: above,
+            geometry: frameGeometry,
+            ancestry,
+            solveNode: null,
+            solved: null,
+        })
+        node.parent = above
+        node.geometry = frameGeometry
+        node.ancestry = ancestry
+        next.push(node)
     })
     frame.replace(next)
 }

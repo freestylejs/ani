@@ -14,14 +14,6 @@ describe('clock reducedMotion', () => {
         expect(createClock().reducedMotion).toBe(false)
     })
 
-    it('rejects null and objects without a boolean matches', () => {
-        for (const bad of [null, {}, { matches: 1 }]) {
-            expect(() => createClock({ reducedMotion: bad as never })).toThrow(
-                /reducedMotion/
-            )
-        }
-    })
-
     it('picks up matchMedia that appears after the first read', () => {
         vi.stubGlobal('matchMedia', undefined)
         const clock = createClock()

@@ -127,10 +127,10 @@ Layers merge by kind, outermost first: a layer that names `type: 'spring'`, `tim
 | `engine` | `'raf'` | `'waapi'` runs flat position moves as compositor animations, smooth while the main thread is blocked. Requirements below. |
 
 Invalid options throw a `TypeError` or `RangeError` with the code `ANI_INVALID_OPTIONS`, from
-`createLayoutGroup`, `add`, `set` or `take`, never inside a frame. The same code is thrown for
-invalid `viewTransition` / `retimeViewTransition` motion, `layoutRuntime.setMode` and
-`onDiagnostic` arguments, and, from `@freestylejs/ani-react/layout`, a `useLayoutDrive().take` that
-no scope can serve.
+`createLayoutGroup`, `add`, `set` or `take`, never inside a frame. What a type already rules out
+(an unknown option, a string for a number) is not checked again. The same code is thrown for
+invalid `viewTransition` / `retimeViewTransition` motion and, from `@freestylejs/ani-react/layout`,
+a `useLayoutDrive().take` that no scope can serve.
 
 ### `engine: 'waapi'`
 
@@ -499,8 +499,7 @@ full.
 - `viewTransition(update, { share, types, motion })`, `shareElement(element, id)` and
   `retimeViewTransition(motion, names?)` wrap the browser's View Transitions for discrete swaps
   such as route changes. `ViewTransitionMotion` accepts only `type?: 'timing'`, `duration` and
-  stateless `timing`; physical springs, bounce and delay are rejected before any update or
-  naming side effect. Ordinary duration is bounded to 0.1–0.5 seconds. When reduced motion is
+  stateless `timing`; an invalid value is rejected before any update or naming side effect. Ordinary duration is bounded to 0.1–0.5 seconds. When reduced motion is
   active, `{ maxDuration }` overrides that minimum, applies even without explicit motion, and
   removes native delays/repeats; a zero cap skips. Incomplete native retiming skips the native
   transition rather than silently exceeding the cap. Without browser support the validated

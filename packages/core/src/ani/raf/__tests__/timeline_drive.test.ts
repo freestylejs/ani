@@ -13,7 +13,6 @@ describe('rafTimeline.drive', () => {
 
         const cases: [unknown, ErrorConstructor][] = [
             [{ x: Number.NaN }, RangeError],
-            [5, TypeError],
             [[], TypeError],
         ]
         for (const [velocity, Kind] of cases) {

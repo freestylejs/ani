@@ -9,14 +9,12 @@ import { createStyleSheet } from '@freestylejs/ani-core/adapter'
 import {
     type ComputedRef,
     computed,
-    getCurrentScope,
-    onScopeDispose,
     type Ref,
     readonly,
     type StyleValue,
     shallowRef,
 } from 'vue'
-import { createElementBinder, type ElementRef, withResolver } from './element'
+import { bindOwned, type ElementRef } from './element'
 
 /**
  * State-machine animation composable. `config` is read once, at setup.
@@ -42,21 +40,12 @@ export function useAniStates<const S extends AnimationStateShape>(
         state.value = next
     })
 
-    const binder = createElementBinder((target) =>
-        machine.bind(target, withResolver(config.resolver))
-    )
+    const ref = bindOwned(machine, config.resolver)
     const initial = config.initialValue as Record<string, number>
     const style = computed(() => createStyleSheet(initial, config.resolver))
 
-    if (getCurrentScope()) {
-        onScopeDispose(() => {
-            binder.dispose()
-            machine.dispose()
-        })
-    }
-
     return {
-        ref: binder.set,
+        ref,
         style,
         state: readonly(state) as Readonly<Ref<keyof S>>,
         transitionTo: machine.transitionTo,

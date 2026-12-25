@@ -66,9 +66,9 @@ test('a Pan-only consumer bundles no other recognizer (G-11.2, sideEffects: fals
     const pan = SCENARIOS.find((s) => s.name === 'gesture-pan')
     assert.ok(pan)
     const text = await bundleText(pan)
-    // option-validation text that only Tap and LongPress carry survives minification
-    assert.doesNotMatch(text, /onRecognize must be a function/)
-    assert.doesNotMatch(text, /native must be 'suppress' or 'keep'/)
+    // option names and values that only Tap and LongPress carry survive minification
+    assert.doesNotMatch(text, /"taps"/)
+    assert.doesNotMatch(text, /"suppress"/)
     // only the Pinch/Rotation two-pointer helper measures an angle
     assert.doesNotMatch(text, /atan2/)
     // only ScrollModel validates a pair of bounds
@@ -80,7 +80,8 @@ test('a Pan-only consumer bundles no other recognizer (G-11.2, sideEffects: fals
     const all = SCENARIOS.find((s) => s.name === 'gesture')
     assert.ok(all)
     const full = await bundleText(all)
-    assert.match(full, /native must be 'suppress' or 'keep'/)
+    assert.match(full, /"taps"/)
+    assert.match(full, /"suppress"/)
     assert.match(full, /atan2/)
 })
 

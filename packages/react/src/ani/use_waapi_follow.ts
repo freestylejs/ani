@@ -4,16 +4,7 @@ import {
     waapiFollow,
 } from '@freestylejs/ani-core'
 import type { CSSProperties } from 'react'
-import { useMemo, useRef } from 'react'
-import {
-    bindOptions,
-    createElementRef,
-    type ElementRef,
-    type StyleResolver,
-    useInitialStyle,
-    useLatest,
-} from './bind_ref'
-import { useOwned } from './owned'
+import { type ElementRef, type StyleResolver, useFollowerOf } from './bind_ref'
 
 /**
  * Native follower hook: `useFollow`'s shape on the document timeline (core
@@ -41,24 +32,9 @@ export function useWaapiFollow<G extends Record<string, number>>(
     style: CSSProperties | undefined
     follower: WaapiFollower<G>
 } {
-    const first = useRef({ initial, options })
-    const { value: follower, slot } = useOwned(() => {
-        const { resolver: _resolver, ...followOptions } = first.current.options
-        return waapiFollow(first.current.initial, followOptions)
-    }, [])
-    const resolver = useLatest(options.resolver)
-    const style = useInitialStyle(first.current.initial, options.resolver)
-
-    const ref = useMemo(
-        () =>
-            createElementRef((element) => {
-                // this render's follower, disposed by a hide that outlasted
-                // the microtask: the reveal's re-created one binds instead
-                if (slot.disposed) return () => undefined
-                return follower.bind(element, bindOptions(resolver.current))
-            }),
-        [follower, resolver, slot]
+    return useFollowerOf<G, WaapiFollowOptions, WaapiFollower<G>>(
+        waapiFollow,
+        initial,
+        options
     )
-
-    return { ref, style, follower }
 }

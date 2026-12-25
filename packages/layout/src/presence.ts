@@ -9,8 +9,8 @@ import {
     type StateProps,
     timing,
 } from '@freestylejs/ani-core'
-import { ExitWatchdog, resolveMaxExit } from './exit_watchdog'
-import { linkPresence } from './presence_link'
+import { resolveMaxExit } from './exit_watchdog'
+import { PresenceLife } from './presence_life'
 import type {
     PresenceExitResult,
     PresenceHandle,
@@ -18,8 +18,6 @@ import type {
     PresenceOptions,
 } from './types'
 
-/** The watchdog's limit (s) when the exit has no finite duration (§9.6). */
-const ENDLESS_MAX_EXIT = 10
 const SNAP_DURATION = 0.01
 
 function jumpNode<G extends GroupableRecord>(present: G): AnimationNode<G> {
@@ -29,19 +27,6 @@ function jumpNode<G extends GroupableRecord>(present: G): AnimationNode<G> {
         timing: timing.linear(),
     })
     return node as unknown as AnimationNode<G>
-}
-
-function exitResult(result: RunResult): PresenceExitResult {
-    switch (result) {
-        case 'ended':
-            return 'exited'
-        case 'disposed':
-            return 'disposed'
-        case 'interrupted':
-        case 'reset':
-        case 'skipped':
-            return 'interrupted'
-    }
 }
 
 /**
@@ -73,6 +58,7 @@ export function createPresence<G extends GroupableRecord>(
         reducedMotion: options.reducedMotion,
     } as unknown as StateProps<AnimationStateShape>)
 
+    let transitioned = false
     let unbind: (() => void) | null = null
     const offTransition = machine.onTransition((_state, timeline) => {
         transitioned = true
@@ -82,136 +68,56 @@ export function createPresence<G extends GroupableRecord>(
             options.resolver ? { resolver: options.resolver } : undefined
         )
     })
+    const life = new PresenceLife(
+        element,
+        'opacity' in motion.present,
+        clock,
+        maxExit
+    )
 
-    let phase: PresenceHandle['phase'] = 'present'
-    let disposed = false
-    let transitioned = false
-    let exitGeneration = 0
-    let enterGeneration = 0
-    const watchdog = new ExitWatchdog(clock)
-    let resolveExit: ((result: PresenceExitResult) => void) | null = null
-    let exitPromise: Promise<PresenceExitResult> | null = null
-    // layout crossfades this exit must outlive (presence_link.ts)
-    const holds = new Set<Promise<void>>()
-    const unlink = linkPresence(element, {
-        // an ended exit is still leaving: the element waits for its owner to
-        // unmount it (a reduced-motion exit ends before the flush that pairs it)
-        get exiting() {
-            return phase === 'exiting' || phase === 'exited'
-        },
-        opacity: 'opacity' in motion.present,
-        hold(until) {
-            holds.add(until)
-            void until.then(() => holds.delete(until))
-        },
-    })
-
-    const finishExit = (result: PresenceExitResult): void => {
-        if (result === 'exited' || result === 'timeout') phase = 'exited'
-        watchdog.disarm()
-        const resolve = resolveExit
-        resolveExit = null
-        exitPromise = null
-        resolve?.(result)
-    }
-
-    const armWatchdog = (generation: number): void => {
-        const duration = machine.timeline().duration
-        const limit =
-            maxExit ??
-            (Number.isFinite(duration) ? duration + 1 : ENDLESS_MAX_EXIT)
-        watchdog.arm(limit, () => {
-            if (
-                disposed ||
-                phase !== 'exiting' ||
-                generation !== exitGeneration
-            ) {
-                return
-            }
-            machine.dispose()
-            finishExit('timeout')
-        })
-    }
-
-    const handle: PresenceHandle = {
+    return {
         get phase() {
-            return phase
+            return life.phase
         },
 
         enter(): Promise<RunResult> {
-            if (disposed) return Promise.resolve('disposed')
-            if (phase === 'exiting') {
-                exitGeneration++
-                finishExit('interrupted')
-            }
-            phase = 'entering'
-            const generation = ++enterGeneration
+            if (life.disposed) return Promise.resolve('disposed')
+            const current = life.enter()
             const run = transitioned
                 ? machine.transitionTo('enter')
                 : machine.transitionTo('enter', {
                       from: motion.initial ?? motion.present,
                   })
             return run.then((result) => {
-                if (
-                    !disposed &&
-                    phase === 'entering' &&
-                    generation === enterGeneration
-                ) {
-                    // a machine the watchdog disposed ran no enter (§9.6)
-                    phase = result === 'disposed' ? 'exited' : 'present'
-                }
+                // a machine the watchdog disposed ran no enter (§9.6)
+                if (current())
+                    life.phase = result === 'disposed' ? 'exited' : 'present'
                 return result
             })
         },
 
         exit(): Promise<PresenceExitResult> {
-            if (disposed) return Promise.resolve('disposed')
-            if (exitPromise) return exitPromise
-            enterGeneration++
-            const generation = ++exitGeneration
-            phase = 'exiting'
-            let resolve!: (result: PresenceExitResult) => void
-            const promise = new Promise<PresenceExitResult>((done) => {
-                resolve = done
-            })
-            exitPromise = promise
-            resolveExit = resolve
-            const current = () =>
-                !disposed &&
-                phase === 'exiting' &&
-                generation === exitGeneration
-            void machine.transitionTo('exit').then(async (result) => {
-                if (!current()) return
-                const exit = exitResult(result)
-                // the release waits for every crossfade on this element
-                while (exit === 'exited' && holds.size > 0 && current()) {
-                    await Promise.all(holds)
-                }
-                if (current()) finishExit(exit)
-            })
-            armWatchdog(generation)
-            return promise
+            if (life.disposed) return Promise.resolve('disposed')
+            return (
+                life.pending ??
+                life.exit(() => ({
+                    finished: machine.transitionTo('exit'),
+                    duration: machine.timeline().duration,
+                    stop: () => machine.dispose(),
+                }))
+            )
         },
 
         get disposed() {
-            return disposed
+            return life.disposed
         },
 
         dispose(): void {
-            if (disposed) return
-            disposed = true
-            exitGeneration++
-            enterGeneration++
-            watchdog.disarm()
-            finishExit('disposed')
-            phase = 'exited'
+            if (life.disposed) return
+            life.dispose()
             offTransition()
-            unlink()
             unbind?.()
-            unbind = null
             machine.dispose()
         },
     }
-
-    return handle
 }

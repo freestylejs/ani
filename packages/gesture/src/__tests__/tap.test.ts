@@ -75,15 +75,6 @@ describe('options (G-6.5, G-4.2)', () => {
         ['maxDuration NaN', () => new Tap({ maxDuration: Number.NaN })],
         ['interval 0', () => new Tap({ interval: 0 })],
         ['interval NaN', () => new Tap({ interval: Number.NaN })],
-        [
-            'timers without setTimeout',
-            () => new Tap({ timers: { now: () => 0 } as unknown as Timers }),
-        ],
-        [
-            'onRecognize that is not a function',
-            () => new Tap({ onRecognize: 1 as never }),
-        ],
-        ['a non-boolean enabled', () => new Tap({ enabled: 'yes' as never })],
     ]
     it.each(
         bad

@@ -153,40 +153,28 @@ describe('drive handle (§5.10)', () => {
         expect(f.handle.state).toBe('invalidated')
     })
 
-    it('validates both vector components and the object before changing any held state or reading capture', () => {
-        const invalid: readonly [
-            unknown,
-            typeof TypeError | typeof RangeError,
-        ][] = [
-            [null, TypeError],
-            [5, TypeError],
-            [Object.assign(() => 0, { x: 1, y: 2 }), TypeError],
-            [{ x: 1 }, TypeError],
-            [{ y: 1 }, TypeError],
-            [{ x: '1', y: 0 }, TypeError],
-            [{ x: 0, y: '1' }, TypeError],
-            [{ x: Number.NaN, y: 0 }, RangeError],
-            [{ x: 0, y: Number.NaN }, RangeError],
-            [{ x: Infinity, y: 0 }, RangeError],
-            [{ x: 0, y: -Infinity }, RangeError],
+    it('validates both vector components before changing any held state or reading capture', () => {
+        const invalid: readonly LayoutDriveVector[] = [
+            { x: Number.NaN, y: 0 },
+            { x: 0, y: Number.NaN },
+            { x: Infinity, y: 0 },
+            { x: 0, y: -Infinity },
         ]
         const f = fixture(true)
-        for (const [value, error] of invalid) {
-            const v = value as LayoutDriveVector
-            expectInvalidVector(() => f.handle.move(v), 'move offset', error)
+        for (const v of invalid) {
+            expectInvalidVector(
+                () => f.handle.move(v),
+                'move offset',
+                RangeError
+            )
             expectInvalidVector(
                 () => f.handle.release(v),
                 'release velocity',
-                error
+                RangeError
             )
             expect([f.hold.hx, f.hold.hy]).toEqual([25, 55])
             expect(f.handle.state).toBe('held')
         }
-        expectInvalidVector(
-            () => f.handle.move(undefined as unknown as LayoutDriveVector),
-            'move offset',
-            TypeError
-        )
         expect(f.hold.outcome.settled).toBe(false)
         expect(f.release).not.toHaveBeenCalled()
         expect(f.warn).not.toHaveBeenCalled()

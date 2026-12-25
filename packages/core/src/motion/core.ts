@@ -16,7 +16,7 @@ import {
     type TimedClock,
 } from '~/loop'
 import { Aims, firstOf } from './aims'
-import { fail, report, SET, shown } from './fault'
+import { fail, report, SET } from './fault'
 import { DEFAULT, type How, isHow } from './how'
 import { EPSILON, type Lane, type Rest, speedOf } from './lane'
 import type { Said } from './link'
@@ -24,7 +24,7 @@ import { Painter, type Render, type Style, type Target } from './look'
 import { copied, isFields } from './node'
 import type { Plan } from './read'
 import { type Drive, Run, type Speeds, type TimelineStatus } from './run'
-import { Item, type Values } from './shape'
+import { Item, itemOf, type Values } from './shape'
 
 declare const __ANI_DEV__: boolean
 
@@ -73,15 +73,6 @@ export interface CoreOptions {
         | undefined
 }
 
-const OPTIONS = [
-    'transition',
-    'engine',
-    'reducedMotion',
-    'tolerance',
-    'clock',
-    'count',
-]
-
 export type Listener = (frame: {
     readonly value: unknown
     readonly status: Status
@@ -113,7 +104,9 @@ export class Core {
     how: How
     readonly items: Item[] = []
     /** What the items of a list are copies of, when they all start alike. */
-    private seed: Item | undefined = undefined
+    seed: Item | undefined = undefined
+    /** Nothing moved yet: its items have no lanes. */
+    still = true
     disposed = false
     private readonly reducedMotion: ReducedMotion
     private readonly tolerance: Readonly<Record<string, unknown>> | undefined
@@ -181,21 +174,36 @@ export class Core {
 
     /** Adds items up to `count`. */
     protected grow(count: number): void {
-        const { items, initial } = this
-        const restOf = (key: string) => this.restOf(key)
+        const { items } = this
+        const initial = this.initial as Values | ((index: number) => Values)
         while (items.length < count) {
+            let item: Item
             if (typeof initial === 'function')
-                items.push(new Item(initial(items.length), restOf))
-            else if (this.one) items.push(new Item(initial, restOf))
+                item = itemOf(initial(items.length))
+            else if (this.one) item = itemOf(initial)
             else {
-                this.seed ??= new Item(initial, restOf)
-                items.push(new Item(initial, restOf, this.seed))
+                this.seed ??= itemOf(initial)
+                item = new Item(this.seed.shape, this.seed.block)
             }
+            if (!this.still) item.wake(this.restOf)
+            items.push(item)
+        }
+    }
+
+    /** Something is to move, or to be read as if it might. */
+    private wake(): void {
+        if (!this.still) return
+        this.still = false
+        let like: Item | undefined
+        for (const item of this.items) {
+            item.wake(this.restOf, like)
+            // they all start as the seed does
+            if (this.seed !== undefined) like = item
         }
     }
 
     /** One object a key: items that move alike are told by it. */
-    private restOf(key: string): Rest {
+    private readonly restOf = (key: string): Rest => {
         const { tolerance } = this
         if (tolerance === undefined) return REST
         this.rests ??= new Map()
@@ -267,30 +275,11 @@ export class Core {
     private make(motion: unknown, how: unknown, only: number): Run {
         if (how === undefined || isHow(how))
             return new Run(this, motion, how, undefined, only)
-        const options = isFields(how) ? how : { transition: null }
-        for (const name in options)
-            if (name !== 'transition' && name !== 'velocity')
-                fail(
-                    'ANI_INVALID_NODE',
-                    __ANI_DEV__
-                        ? `the second argument takes \`transition\` and \`velocity\`, received \`${name}\`: a way of moving is ani.spring(...) or ani.curve(...).`
-                        : ''
-                )
-        const { transition, velocity } = options
-        if (transition !== undefined && !isHow(transition))
-            fail(
-                'ANI_INVALID_NODE',
-                __ANI_DEV__
-                    ? 'the second argument is ani.spring(...), ani.curve(...) or { transition, velocity }.'
-                    : ''
-            )
-        return new Run(
-            this,
-            motion,
-            transition,
-            velocity as Speeds | undefined,
-            only
-        )
+        const { transition, velocity } = how as {
+            transition?: How
+            velocity?: Speeds
+        }
+        return new Run(this, motion, transition, velocity, only)
     }
 
     /**
@@ -329,7 +318,7 @@ export class Core {
 
     /** The timeline that is already doing exactly this. */
     private doing(aims: Aims): Run | null {
-        if (!aims.pose) return null
+        if (!aims.pose || this.still) return null
         const run = aims.items[0]!.lanes[aims.keys[0]!.first]!.run
         if (
             run === null ||
@@ -551,14 +540,7 @@ export class Core {
                   )
                 : null
         for (let i = from; i < until; i++) {
-            const own = each === null ? values : each[i - from]
-            if (!isFields(own))
-                fail(
-                    'ANI_INVALID_NODE',
-                    __ANI_DEV__
-                        ? `set() takes values like { opacity: 1 }, received ${shown(own)}.`
-                        : ''
-                )
+            const own = (each === null ? values : each[i - from]) as Values
             const item = items[i]!
             for (const name in own)
                 if (own[name] !== undefined)
@@ -629,6 +611,7 @@ export class Core {
 
     /** Before lanes go other ways: every item has its own numbers, as they are now. */
     protected open(): void {
+        this.wake()
         this.sync()
         this.stale = true
     }
@@ -904,6 +887,7 @@ export class Core {
     }
 
     get velocity(): unknown {
+        this.wake()
         this.sync()
         return this.shape((item) => {
             const { lanes } = item.lead ?? item
@@ -917,33 +901,23 @@ export class Core {
     }
 
     get target(): unknown {
+        this.wake()
         return this.shape((item) =>
             item.record((slot) => item.lanes[slot]!.last())
         )
     }
 
-    bindAt(index: number, target: Target, render?: Render | null): () => void {
-        if (typeof target?.style !== 'object')
-            fail(
-                'ANI_INVALID_OPTIONS',
-                __ANI_DEV__
-                    ? 'bind() needs an element, or an object with a `style`.'
-                    : ''
-            )
-        const own = render ?? null
-        if (own !== null && typeof own !== 'function')
-            fail(
-                'ANI_INVALID_OPTIONS',
-                __ANI_DEV__
-                    ? 'the second argument of bind() is a function from the values to styles.'
-                    : ''
-            )
+    bindAt(
+        index: number,
+        target: Target,
+        render: Render | null = null
+    ): () => void {
         if (this.disposed) {
             this.warnDisposed()
             return () => undefined
         }
         const item = this.items[index]
-        const unstyled = own === null ? item?.shape.unstyled : undefined
+        const unstyled = render === null ? item?.shape.unstyled : undefined
         if (unstyled !== undefined) throw unstyledError(unstyled.name)
         if (this.stage !== null && !('animate' in target))
             fail(
@@ -952,7 +926,7 @@ export class Core {
                     ? '`ani.browser` draws on elements: this one has no `animate`.'
                     : ''
             )
-        const painter = new Painter(target, index, own)
+        const painter = new Painter(target, index, render)
         this.attach(painter)
         return () => this.unbind(painter)
     }
@@ -1046,17 +1020,8 @@ export class Core {
 }
 
 /** The way a value moves by default, as an option gives it. */
-export function wayOf(transition: unknown): How {
-    if (transition === undefined) return DEFAULT
-    if (!isHow(transition))
-        fail(
-            'ANI_INVALID_CONFIG',
-            __ANI_DEV__
-                ? '`transition` is ani.spring(...) or ani.curve(...).'
-                : ''
-        )
-    return transition
-}
+export const wayOf = (transition: unknown): How =>
+    (transition as How | undefined) ?? DEFAULT
 
 function readInputs(this: Core): void {
     const { runs } = this
@@ -1142,28 +1107,22 @@ function stepPlan(to: unknown, how: How): Plan {
     return lastPlan!
 }
 
-function assertOptions(options: CoreOptions, policy: ReducedMotion): void {
-    if (__ANI_DEV__)
-        for (const name in options)
-            if (!OPTIONS.includes(name))
-                fail('ANI_INVALID_OPTIONS', `there is no option \`${name}\`.`)
-    const isTime = (value: unknown) =>
-        typeof value === 'number' &&
-        value > 0 &&
-        value < Number.POSITIVE_INFINITY
-    if (
-        policy !== 'jump' &&
-        policy !== 'ignore' &&
-        !isTime((policy as { maxDuration?: unknown }).maxDuration)
-    )
+const isTime = (value: unknown): boolean =>
+    (value as number) > 0 && (value as number) < Number.POSITIVE_INFINITY
+
+function assertOptions(
+    { tolerance }: CoreOptions,
+    policy: ReducedMotion
+): void {
+    if (typeof policy === 'object' && !isTime(policy.maxDuration))
         fail(
             'ANI_INVALID_OPTIONS',
             __ANI_DEV__
-                ? "`reducedMotion` is 'jump', 'ignore' or { maxDuration: seconds above 0 }."
+                ? '`reducedMotion: { maxDuration }` is seconds above 0.'
                 : ''
         )
-    const { tolerance, engine } = options
-    for (const value of Object.values(tolerance ?? {}))
+    if (tolerance === undefined) return
+    for (const value of Object.values(tolerance as object))
         for (const n of isFields(value) ? Object.values(value) : [value])
             if (!isTime(n))
                 fail(
@@ -1171,14 +1130,4 @@ function assertOptions(options: CoreOptions, policy: ReducedMotion): void {
                     __ANI_DEV__ ? '`tolerance` is numbers above 0.' : '',
                     RangeError
                 )
-    if (
-        engine !== undefined &&
-        typeof (engine as Partial<Staging> | null)?.stage !== 'function'
-    )
-        fail(
-            'ANI_INVALID_OPTIONS',
-            __ANI_DEV__
-                ? '`engine` is ani.browser, or nothing for the frame clock.'
-                : ''
-        )
 }

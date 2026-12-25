@@ -490,19 +490,4 @@ describe('viewTransition failure and validation paths (ARCHITECTURE §2.3, READM
         await expect(viewTransition(update)).rejects.toBe(updateError)
         expect(update).toHaveBeenCalledTimes(1)
     })
-
-    it('a spring motion is rejected with ANI_INVALID_OPTIONS before update runs or anything is named (README: springs are rejected before any update or naming side effect)', async () => {
-        const update = vi.fn()
-        let code: unknown
-        try {
-            await viewTransition(update, {
-                motion: { type: 'spring' } as never,
-            })
-        } catch (error) {
-            code = (error as { code?: unknown }).code
-        }
-        expect(code).toBe('ANI_INVALID_OPTIONS')
-        expect(update).not.toHaveBeenCalled()
-        expect(start).not.toHaveBeenCalled()
-    })
 })

@@ -102,19 +102,23 @@ export function supportsViewTransition(): boolean {
     )
 }
 
-export function isActiveViewTransition(): boolean {
-    if (!hasDOM()) return false
+/**
+ * The page's running View Transition; the document itself where the browser
+ * only tells by selector that one runs.
+ */
+export function activeViewTransition(): object | null {
+    if (!hasDOM()) return null
     const active = (
-        document as Document & {
-            activeViewTransition?: unknown
-        }
+        document as Document & { activeViewTransition?: object | null }
     ).activeViewTransition
-    if (active) return true
+    if (active) return active
     try {
-        return document.documentElement.matches(':active-view-transition')
+        if (document.documentElement.matches(':active-view-transition'))
+            return document
     } catch {
-        return false
+        // selector unsupported
     }
+    return null
 }
 
 export type ReducedLayoutMotion = 'none' | 'clamp' | 'skip'

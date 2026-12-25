@@ -1,8 +1,13 @@
 /** The keys of a value, and one item of them: its numbers and its lanes. */
 import { fail, MOTION, shown } from './fault'
 import { LANE_SIZE, Lane, type Rest } from './lane'
-import { compile, type Declaration, type Painter } from './look'
-import { isFields } from './node'
+import {
+    compile,
+    type Declaration,
+    type Look,
+    type Painter,
+    textsOf,
+} from './look'
 import type { Plan, Step } from './read'
 import type { Run } from './run'
 
@@ -44,14 +49,13 @@ export class Shape {
     readonly byName: ReadonlyMap<string, Key>
     /** How many numbers all its keys take. */
     readonly count: number
-    /** The numbers an element shows before it was drawn. */
-    readonly unseen: readonly number[]
     /** Every key is one number. */
     readonly plain: boolean
     /** How it is written when nobody says: each key as the style of its name. */
     readonly declarations: readonly Declaration[]
     /** Whether the browser's curves can draw it: a text (a color) goes a way of its own between two instants, a custom property none. */
     readonly fitted: boolean
+    private last: Look | null = null
 
     constructor(initial: { readonly [key: string]: unknown }) {
         let count = 0
@@ -73,12 +77,33 @@ export class Shape {
         })
         this.byName = new Map(this.keys.map((key) => [key.name, key]))
         this.count = count
-        this.unseen = Array.from({ length: count }, () => Number.NaN)
         this.plain = plain
         this.declarations = compile(this.keys)
         this.fitted = this.keys.every(
             ({ name, text }) => text === null && !name.startsWith('--')
         )
+    }
+
+    /** What `values` look like. Most elements start alike, so the last look is kept. */
+    look(values: readonly number[]): Look {
+        const { declarations, count, last } = this
+        if (last !== null) {
+            let i = 0
+            while (i < count && last.values[i] === values[i]) i++
+            if (i === count) return last
+        }
+        const near = values.slice(0, count)
+        const texts = textsOf(declarations, values, near)
+        const style: Record<string, string | number> = {}
+        for (let i = 0; i < declarations.length; i++)
+            style[declarations[i]!.name] = texts[i]!
+        this.last = {
+            values: values.slice(0, count),
+            near,
+            texts,
+            style: Object.freeze(style),
+        }
+        return this.last
     }
 
     /** A key no style is written from, unless a function says how. */
@@ -120,13 +145,42 @@ export interface Drawn {
 }
 
 const NONE: readonly Painter[] = []
+const NO_LANES: readonly Lane[] = []
+
+/** An item at rest where `initial` says. */
+export function itemOf(initial: Values): Item {
+    const shape = shapeOf(initial)
+    const block: number[] = []
+    for (const { name, size, text, single } of shape.keys) {
+        const value = initial[name]
+        const numbers = single
+            ? null
+            : text === null
+              ? (value as readonly number[])
+              : text.encode((value as Written).value)
+        for (let i = 0; i < size; i++) {
+            const x = numbers === null ? (value as number) : numbers[i]!
+            if (!Number.isFinite(x))
+                fail(
+                    'ANI_INVALID_CONFIG',
+                    __ANI_DEV__
+                        ? `"${name}" must start from a finite number, ani.color(...) or ani.length(...), received ${shown(value)}.`
+                        : '',
+                    RangeError
+                )
+            block.push(x)
+        }
+    }
+    return new Item(shape, block)
+}
 
 /** One set of keys that move: a value has one, a list one an item. */
 export class Item {
     readonly shape: Shape
-    readonly lanes: readonly Lane[]
+    /** None until something is to move (`wake`). */
+    lanes: readonly Lane[] = NO_LANES
     /** The values first, always as they are now; then each lane's own numbers. */
-    readonly block: number[]
+    block: number[]
     /** The elements that show it. */
     painters: readonly Painter[] = NONE
     /** How many of its lanes move. */
@@ -147,63 +201,38 @@ export class Item {
     /** The item this one is drawn from. */
     lead: Item | null = null
 
-    /** `like`: an item that starts from the very same values, and never moved. */
-    constructor(initial: unknown, restOf: (key: string) => Rest, like?: Item) {
-        if (!isFields(initial))
-            fail(
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? `a value starts from an object like { opacity: 0 }, received ${shown(initial)}.`
-                    : ''
-            )
+    /** `block`: its numbers. Items that start alike share them until one is to move. */
+    constructor(shape: Shape, block: number[]) {
+        this.shape = shape
+        this.block = block
+    }
+
+    /** Gives it numbers and lanes of its own: something is to move. `like`: one that woke, and started alike. */
+    wake(restOf: (key: string) => Rest, like?: Item): void {
         if (like !== undefined) {
             const block = like.block.slice()
-            this.shape = like.shape
             this.block = block
             this.lanes = like.lanes.map(
                 ({ slot, base, rest }) => new Lane(block, slot, base, rest)
             )
             return
         }
-        const shape = shapeOf(initial)
-        const { count } = shape
+        const { keys, count } = this.shape
         const block = new Array<number>(count * (1 + LANE_SIZE)).fill(0.5)
-        const lanes: Lane[] = new Array(count)
-        const own = (slot: number, n: unknown, name: string) => {
-            if (typeof n !== 'number' || !Number.isFinite(n))
-                fail(
-                    'ANI_INVALID_CONFIG',
-                    __ANI_DEV__
-                        ? `"${name}" must start from a finite number, ani.color(...) or ani.length(...), received ${shown(initial[name])}.`
-                        : '',
-                    typeof n === 'number' ? RangeError : TypeError
+        this.lanes = keys.flatMap(({ name, first, size }) =>
+            Array.from({ length: size }, (_, i) => {
+                const slot = first + i
+                const lane = new Lane(
+                    block,
+                    slot,
+                    count + slot * LANE_SIZE,
+                    restOf(name)
                 )
-            block[slot] = n
-            const lane = new Lane(
-                block,
-                slot,
-                count + slot * LANE_SIZE,
-                restOf(name)
-            )
-            lane.hold(n, 0)
-            lanes[slot] = lane
-        }
-        const { keys } = shape
-        for (let k = 0; k < keys.length; k++) {
-            const { name, first, size, text, single } = keys[k]!
-            const value = initial[name]
-            if (single) {
-                own(first, value, name)
-                continue
-            }
-            const numbers =
-                text === null
-                    ? (value as readonly unknown[])
-                    : text.encode((value as Written).value)
-            for (let i = 0; i < size; i++) own(first + i, numbers[i], name)
-        }
-        this.shape = shape
-        this.lanes = lanes
+                block[slot] = this.block[slot]!
+                lane.hold(block[slot]!, 0)
+                return lane
+            })
+        )
         this.block = block
     }
 

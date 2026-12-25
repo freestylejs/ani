@@ -270,9 +270,6 @@ describe('FSOLID: createFollow', () => {
         const m = makeClock()
         createRoot((dispose) => {
             expect(() =>
-                createFollow(null as never, { clock: m.clock })
-            ).toThrow(/initial/)
-            expect(() =>
                 createFollow({ opacity: Number.NaN } as never, {
                     clock: m.clock,
                 })

@@ -13,16 +13,6 @@ export function readVelocitySeed(
     count: number,
     label: VelocitySeedLabel
 ): number[] {
-    if (velocity === null || typeof velocity !== 'object') {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_CONFIG',
-            __ANI_DEV__
-                ? `[${label}] \`velocity\` must be an array or record shaped like \`from\`.`
-                : ''
-        )
-    }
-
     const seed = new Array<number>(count).fill(0)
     const source = velocity as Record<string, unknown>
     if (keys === null) {

@@ -8,10 +8,7 @@
  * or rejected the same way whatever ran before it (C-4.6). A lookup allocates
  * nothing: the pair is two nested number keys, never a string.
  */
-import { createAniError } from '../error'
-import { invalid, type Spring, type SpringOptions, spring } from './spring'
-
-declare const __ANI_DEV__: boolean
+import { type Spring, type SpringOptions, spring } from './spring'
 
 /** Springs by duration, then by bounce. */
 type Table = Map<number, Map<number, Spring>>
@@ -33,17 +30,16 @@ export class SpringRegistry {
     public constructor(private readonly capacity: number) {}
 
     /**
-     * The shared spring of the pair (`bounce` `undefined`, `null` and −0 are
-     * 0, as `spring()` reads them), validated by `spring()` on first use.
+     * The shared spring of the pair (an omitted `bounce` and −0 are 0),
+     * validated by `spring()` on first use.
      */
-    public get(duration: number, bounce?: number | null): Spring {
-        // −0 and an omitted bounce are the pair of 0, and are stored as it
-        const b =
-            bounce === undefined || bounce === null || bounce === 0 ? 0 : bounce
+    public get(duration: number, bounce?: number): Spring {
+        const b = bounce === undefined || bounce === 0 ? 0 : bounce
         const found = this.current.get(duration)?.get(b)
         if (found !== undefined) return found
-        const kept = this.previous.get(duration)?.get(b)
-        const value = kept ?? spring({ duration, bounce: b })
+        const value =
+            this.previous.get(duration)?.get(b) ??
+            spring({ duration, bounce: b })
         this.store(duration, b, value)
         return value
     }
@@ -82,56 +78,10 @@ export function sharedSpring(duration: number, bounce?: number): Spring {
 
 /**
  * The spring a public `spring` option names (C-3.1): a `Spring` as given,
- * `{ duration, bounce }` as the shared spring of the pair (C-3.4). The
- * removed `{ m, k, c }` form throws `ANI_REMOVED_API` (`TypeError`) naming
- * `owner`; an object that is half a `Spring` throws `ANI_INVALID_CONFIG`;
- * every other invalid input throws as `spring()` does.
+ * `{ duration, bounce }` as the shared spring of the pair (C-3.4).
  */
-export function springOf(
-    source: SpringOptions | Spring,
-    owner: string
-): Spring {
-    if (typeof source !== 'object' || source === null) {
-        // not an object: `spring()` names the wrong type
-        return spring(source as SpringOptions)
-    }
-    const candidate = source as Partial<Spring>
-    if (typeof candidate.at === 'function') {
-        if (
-            typeof candidate.velocity !== 'function' ||
-            typeof candidate.settleTime !== 'function'
-        ) {
-            throw invalid(
-                __ANI_DEV__
-                    ? `[${owner}] a Spring must provide callable "at", "velocity", and "settleTime" methods.`
-                    : '',
-                source
-            )
-        }
-        return source as Spring
-    }
-    if ('m' in source || 'k' in source || 'c' in source) {
-        throw createAniError(
-            TypeError,
-            'ANI_REMOVED_API',
-            __ANI_DEV__
-                ? `[${owner}] a spring is \`{ duration, bounce }\` (ARCHITECTURE C-3.1); the \`{ m, k, c }\` form was removed. SwiftUI \`response\` is \`duration\`, \`dampingFraction ζ\` is \`bounce = 1 − ζ\` (ζ ≤ 1) or \`1/ζ − 1\` (ζ > 1).`
-                : ''
-        )
-    }
-    if (
-        'at' in source ||
-        'velocity' in source ||
-        'settleTime' in source ||
-        'omega' in source ||
-        'zeta' in source
-    ) {
-        throw invalid(
-            __ANI_DEV__
-                ? `[${owner}] a Spring must provide callable "at", "velocity", and "settleTime" methods.`
-                : '',
-            source
-        )
-    }
-    return registry.get(source.duration, source.bounce)
+export function springOf(source: SpringOptions | Spring): Spring {
+    return 'at' in source
+        ? source
+        : registry.get(source.duration, source.bounce)
 }

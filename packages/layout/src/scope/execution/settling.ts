@@ -1,29 +1,16 @@
-import type { Saved } from '../../dom'
-import type { LayoutReport } from '../../types'
-import type { Drive, DriveHold, Participant, Run } from '../model'
+import type { RunLedger } from '../ledger/runs'
+import type { OwnedWrites } from '../ledger/writes'
+import type { DriveHold, Participant } from '../model'
+import type { FrameList } from './frame_list'
+import type { NativeAnimations } from './native_animations'
 
-interface SettleWrites {
-    rememberResting(element: HTMLElement, saved: Saved): void
-    queueRestore(element: HTMLElement, d: Drive): void
-    releaseInert(element: HTMLElement, d: Drive): void
-}
-
-interface SettleRuns {
-    touch(p: Participant): void
-    resolveRun(
-        run: Run,
-        status: 'ended' | 'disposed',
-        snapped: LayoutReport['snapped']
-    ): void
-}
-
-interface SettleAnimations {
-    stop(p: Participant): void
-}
-
-interface SettleFrame {
-    release(p: Participant): void
-}
+type SettleWrites = Pick<
+    OwnedWrites,
+    'rememberResting' | 'queueRestore' | 'releaseInert'
+>
+type SettleRuns = Pick<RunLedger, 'touch' | 'resolveRun'>
+type SettleAnimations = Pick<NativeAnimations, 'stop'>
+type SettleFrame = Pick<FrameList, 'release'>
 
 /**
  * Makes a hold terminal `invalidated` and settles its completion (§5.10):
@@ -33,6 +20,16 @@ interface SettleFrame {
 export function markInvalidated(hold: DriveHold): void {
     hold.state = 'invalidated'
     hold.outcome.settle('invalidated')
+}
+
+/** Ends a hold that is no longer drawn; `reason` is what the next step reports. */
+export function dropHold(
+    hold: DriveHold,
+    reason: DriveHold['invalidReason'] = hold.invalidReason
+): void {
+    markInvalidated(hold)
+    hold.invalidReason = reason
+    hold.releaseTrack = null
 }
 
 /** Settles drives, their holds and run membership in the base effect order. */

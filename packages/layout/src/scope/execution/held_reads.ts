@@ -1,8 +1,5 @@
 import {
-    animatedOwned,
-    borderSize,
     type Measured,
-    measure,
     ownedAnimationIn,
     readComputedStyle,
     readLayoutOffsets,
@@ -11,8 +8,10 @@ import {
     resolveLen,
     viewRect,
 } from '../../dom'
+import { DEV } from '../../env'
 import { enclosingFades, type FadeNode } from '../../fade_nesting'
-import { hasDOM, snapsReferenceBox } from '../../feature'
+import { hasDOM } from '../../feature'
+import type { Pose } from '../../geometry'
 import {
     type Box,
     IDENTITY_MAP,
@@ -23,34 +22,22 @@ import {
 } from '../../geometry'
 import { HOLD_SIZE_TOL } from '../../held_size'
 import { supportCheck } from '../../measure'
-import { ownsRadius } from '../../motion'
-import { type SolveNode, solve } from '../../solve'
-import { IDENTITY_POSE, NO_ANCESTRY } from '../constants'
+import { solve } from '../../solve'
+import { NO_ANCESTRY } from '../constants'
+import type { Participants } from '../ledger/participants'
 import type { ReadCounts } from '../ledger/read_stats'
-import type {
-    DriveHold,
-    EngineState,
-    FrameNode,
-    Geometry,
-    Matrix,
-    Participant,
-} from '../model'
-import { resolveGeometry } from '../read/geometry'
+import type { DriveHold, Geometry, Matrix, Participant } from '../model'
+import { measureNow, resolveGeometry } from '../read/geometry'
+import { exactSize } from '../read/support'
 import { fadeEnded, writtenPose } from '../track_math'
-import { markInvalidated } from './settling'
+import type { FrameList } from './frame_list'
+import { dropHold } from './settling'
 
-interface HeldFrame {
-    readonly nodes: readonly FrameNode[]
-    readonly holding: ReadonlySet<Participant>
-    replace(next: FrameNode[]): void
-    solveNodes(at: readonly FrameNode[]): SolveNode[]
-    engineState(): Pick<EngineState, 'poses'>
-}
-
-interface HeldParticipants {
-    readonly closed: boolean
-    readonly document: Document | null
-}
+type HeldFrame = Pick<
+    FrameList,
+    'nodes' | 'holding' | 'replace' | 'solveNodes' | 'engineState'
+>
+type HeldParticipants = Pick<Participants, 'closed' | 'document'>
 
 /** Reads held geometry and adopts it in the live frame without writing the DOM. */
 export class HeldReads {
@@ -82,60 +69,20 @@ export class HeldReads {
     heldRectSupported(p: Participant, rect: Box): Measured | null {
         const offset = readOffsetSize(p.element)
         this.#stats.offsets += 1
-        const style = readComputedStyle(p.element)
-        this.#stats.styles += 1
-        const measured = measure(
-            p.element,
-            ownsRadius(p.options),
-            () => animatedOwned(p.element.ownerDocument),
-            snapsReferenceBox(p.element.ownerDocument),
-            style,
-            readTransform(style)
-        )
+        const { style, measured } = measureNow(this.#stats, p)
         if (measured.unsupported !== null) return null
-        const engine = this.#frame.engineState()
-        let expectedX = 1
-        let expectedY = 1
-        for (const a of chainOf(p)) {
-            const apose = engine.poses.get(a) ?? IDENTITY_POSE
-            const ag = a.geometry
-            if (ag) {
-                expectedX *= apose.sx * ag.inner.x.k
-                expectedY *= apose.sy * ag.inner.y.k
-                continue
-            }
-            const astyle = readComputedStyle(a.element)
-            this.#stats.styles += 1
-            const at = readTransform(astyle)
-            if (typeof at === 'string') return null
-            expectedX *= apose.sx * at.scale[0] * at.matrix.a
-            expectedY *= apose.sy * at.scale[1] * at.matrix.d
-        }
-        const pose = engine.poses.get(p) ?? writtenPose(p.drive)
-        const ownX = (measured.scale[0] * measured.matrix.a) / (pose.sx || 1)
-        const ownY = (measured.scale[1] * measured.matrix.d) / (pose.sy || 1)
-        if (!(ownX > 0) || !(ownY > 0)) return null
-        const check = supportCheck(
-            [
-                {
-                    parent: -1,
-                    rect,
-                    offset,
-                    pose: {
-                        sx: expectedX * pose.sx,
-                        sy: expectedY * pose.sy,
-                    },
-                },
-            ],
-            () => ({ sx: ownX, sy: ownY }),
-            () => {
-                const exact = borderSize(style)
-                return exact
-                    ? { w: exact[0], h: exact[1] }
-                    : { w: Number.NaN, h: Number.NaN }
-            }
-        )
-        return check.supported[0] === true ? measured : null
+        const { poses } = this.#frame.engineState()
+        return unsupportedNow(
+            this.#stats,
+            p,
+            rect,
+            offset,
+            style,
+            measured,
+            poses
+        ) === null
+            ? measured
+            : null
     }
 
     /**
@@ -145,33 +92,13 @@ export class HeldReads {
      * the node is held, so the release/landing target is the new box.
      */
     #heldTakeGeometry(p: Participant, rect: Box, measured: Measured): Geometry {
-        let parentFull: Map2 = IDENTITY_MAP
-        let parentRest: Map2 = IDENTITY_MAP
-        if (p.parent) {
-            parentRest = p.parent.geometry?.rest ?? IDENTITY_MAP
-            if (this.#frame.nodes.length > 0) {
-                const nodes = this.#frame.solveNodes(this.#frame.nodes)
-                const solved = solve(nodes)
-                const i = this.#frame.nodes.findIndex(
-                    (node) => node.p === p.parent
-                )
-                parentFull =
-                    i >= 0 ? (solved[i]!.map ?? parentRest) : parentRest
-            } else {
-                parentFull = parentRest
-            }
+        let parentFull = p.parent?.geometry?.rest ?? IDENTITY_MAP
+        if (p.parent && this.#frame.nodes.length > 0) {
+            const solved = solve(this.#frame.solveNodes(this.#frame.nodes))
+            const i = this.#frame.nodes.findIndex((n) => n.p === p.parent)
+            if (i >= 0) parentFull = solved[i]!.map
         }
-        const doc = p.element.ownerDocument
-        const dpr = doc.defaultView?.devicePixelRatio ?? 1
-        const read = unposedRead(p, rect, measured, parentFull, dpr)
-        return resolveGeometry(
-            p,
-            read.rect,
-            read.measured,
-            parentFull,
-            parentRest,
-            dpr
-        ).geometry
+        return presentedGeometry(p, rect, measured, parentFull)
     }
 
     /** Adopts a held node's re-resolved geometry in its frame node too. */
@@ -265,142 +192,95 @@ export class HeldReads {
         if (this.#participants.closed || !hasDOM()) return
         for (const p of this.#frame.holding) {
             const hold = p.hold
-            if (!hold || hold.state !== 'held') continue
-            // removal, adoption or an invalid handle stops the read
-            if (!p.element.isConnected) {
-                markInvalidated(hold)
-                hold.releaseTrack = null
-                continue
-            }
-            if (
-                this.#participants.document &&
-                p.element.ownerDocument !== this.#participants.document
-            ) {
-                markInvalidated(hold)
-                hold.releaseTrack = null
-                continue
-            }
-            // P4-C7: the held read uses the animated-owned probe on the held
-            // element, its participant ancestors and its subtree.
-            let animatedOwnedNow = ownedAnimationIn(p.element, true)
-            for (let a = p.parent; a && !animatedOwnedNow; a = a.parent) {
-                animatedOwnedNow = ownedAnimationIn(a.element, false)
-            }
-            if (animatedOwnedNow) {
-                markInvalidated(hold)
-                hold.invalidReason = 'unsupported'
-                hold.releaseTrack = null
-                continue
-            }
-            const rect = viewRect(p.element)
-            this.#stats.rects += 1
-            const last = hold.lastDrawn
-            // a key restore since the last frame is not camera motion (R6)
-            const rebase = hold.keyRebase
-            hold.keyRebase = false
-            if (!last) {
-                hold.lastDrawn = rect
-                hold.shiftX = 0
-                hold.shiftY = 0
-                continue
-            }
-            // H18-C: a pending `move` changes H, not the presented rect, so
-            // the presented screen delta is the only thing that can have
-            // changed. A layout offset is read only when the screen moved: a
-            // flush has already recorded the offset it adopted, so a
-            // flush-compensated move is not re-detected here (and adds no
-            // held-frame read: H18-F).
-            const deltaX = rect.x - last.x
-            const deltaY = rect.y - last.y
-            const was = p.geometry ?? { fx: 0.5, fy: 0.5 }
-            if (Math.abs(deltaX) > 0.01 || Math.abs(deltaY) > 0.01) {
-                const [layoutLeft, layoutTop] = this.readLayoutOffset(p.element)
-                if (
-                    layoutLeft !== hold.layoutLeft ||
-                    layoutTop !== hold.layoutTop
-                ) {
-                    const measured = this.heldRectSupported(p, rect)
-                    if (measured !== null) {
-                        // a re-layout that moves the box can resize it too
-                        // (a centred element): the hold takes the presented
-                        // size like a resize in place
-                        const g = this.adoptPresented(p, hold, rect, measured)
-                        const dx = layoutLeft - hold.layoutLeft
-                        const dy = layoutTop - hold.layoutTop
-                        hold.layoutLeft = layoutLeft
-                        hold.layoutTop = layoutTop
-                        // only the camera shift is removed from H: the
-                        // drawn origin stays at H through the re-layout
-                        const shift = this.heldCameraShift(
-                            p,
-                            rect,
-                            last,
-                            dx,
-                            dy,
-                            was,
-                            g
-                        )
-                        hold.shiftX = rebase ? 0 : shift.x
-                        hold.shiftY = rebase ? 0 : shift.y
-                        continue
-                    }
-                }
-            }
-            let dx = 0
-            let dy = 0
-            if (!hold.size.near(rect.w, rect.h)) {
-                const measured = this.heldRectSupported(p, rect)
-                if (measured === null) {
-                    markInvalidated(hold)
-                    hold.invalidReason = 'unsupported'
-                    hold.releaseTrack = null
-                    continue
-                }
-                // H13-02R: adopt the new A too, not only the presented size;
-                // a release must land at the re-laid-out box and restore it
-                this.adoptPresented(p, hold, rect, measured)
-                const [layoutLeft, layoutTop] = this.readLayoutOffset(p.element)
-                dx = layoutLeft - hold.layoutLeft
-                dy = layoutTop - hold.layoutTop
-                hold.layoutLeft = layoutLeft
-                hold.layoutTop = layoutTop
-            } else if (!hold.size.track) {
-                // one hold size tolerance: a sub-threshold presented size is
-                // snapped into the state (A stays the target, so a size
-                // frozen at the take keeps its continuation for the release)
-                hold.size.adoptPresented(rect.w, rect.h)
-                // a re-layout in place within that tolerance: the rect's size
-                // moved since the frame drew it. A size frozen away from A is
-                // drawn as the last frame drew it and costs no further read
-                if (
-                    Math.abs(rect.w - last.w) > 0.01 ||
-                    Math.abs(rect.h - last.h) > 0.01
-                ) {
-                    const measured = this.heldRectSupported(p, rect)
-                    if (measured !== null) {
-                        this.adoptPresented(p, hold, rect, measured)
-                        const [layoutLeft, layoutTop] = this.readLayoutOffset(
-                            p.element
-                        )
-                        dx = layoutLeft - hold.layoutLeft
-                        dy = layoutTop - hold.layoutTop
-                        hold.layoutLeft = layoutLeft
-                        hold.layoutTop = layoutTop
-                    }
-                }
-            }
-            const shift = this.heldCameraShift(
-                p,
-                rect,
-                last,
-                dx,
-                dy,
-                was,
-                p.geometry ?? was
-            )
-            hold.shiftX = rebase ? 0 : shift.x
-            hold.shiftY = rebase ? 0 : shift.y
+            if (hold?.state === 'held') this.#readHold(p, hold)
         }
+    }
+
+    #readHold(p: Participant, hold: DriveHold): void {
+        const { element } = p
+        const { document } = this.#participants
+        // removal or adoption stops the read
+        if (
+            !element.isConnected ||
+            (document && element.ownerDocument !== document)
+        ) {
+            dropHold(hold)
+            return
+        }
+        // P4-C7: the held read uses the animated-owned probe on the held
+        // element, its participant ancestors and its subtree.
+        let animated = ownedAnimationIn(element, true)
+        for (let a = p.parent; a && !animated; a = a.parent) {
+            animated = ownedAnimationIn(a.element, false)
+        }
+        if (animated) {
+            dropHold(hold, 'unsupported')
+            return
+        }
+        const rect = viewRect(element)
+        this.#stats.rects += 1
+        const last = hold.lastDrawn
+        // a key restore since the last frame is not camera motion (R6)
+        const rebase = hold.keyRebase
+        hold.keyRebase = false
+        if (!last) {
+            hold.lastDrawn = rect
+            hold.shiftX = 0
+            hold.shiftY = 0
+            return
+        }
+        const was = p.geometry ?? { fx: 0.5, fy: 0.5 }
+        /** Takes in the element's re-layout; returns its offset's move, or `null` when unsupported. */
+        const adopt = (offset?: [number, number]) => {
+            const measured = this.heldRectSupported(p, rect)
+            if (measured === null) return null
+            // H13-02R: A too, not only the presented size: a release must
+            // land at the re-laid-out box and restore it
+            this.adoptPresented(p, hold, rect, measured)
+            return rebaseLayout(hold, offset ?? this.readLayoutOffset(element))
+        }
+        let moved: [number, number] | null = null
+        // H18-C: a pending `move` changes H, not the presented rect, so
+        // the presented screen delta is the only thing that can have
+        // changed. A layout offset is read only when the screen moved: a
+        // flush has already recorded the offset it adopted, so a
+        // flush-compensated move is not re-detected here (and adds no
+        // held-frame read: H18-F).
+        if (
+            Math.abs(rect.x - last.x) > 0.01 ||
+            Math.abs(rect.y - last.y) > 0.01
+        ) {
+            const offset = this.readLayoutOffset(element)
+            if (offset[0] !== hold.layoutLeft || offset[1] !== hold.layoutTop)
+                moved = adopt(offset)
+        }
+        if (moved === null && !hold.size.near(rect.w, rect.h)) {
+            moved = adopt()
+            if (moved === null) {
+                dropHold(hold, 'unsupported')
+                return
+            }
+        } else if (moved === null && !hold.size.track) {
+            // one hold size tolerance: a sub-threshold presented size is
+            // snapped into the state (A stays the target, so a size
+            // frozen at the take keeps its continuation for the release)
+            hold.size.adoptPresented(rect.w, rect.h)
+            // a re-layout in place within that tolerance: the rect's size
+            // moved since the frame drew it. A size frozen away from A is
+            // drawn as the last frame drew it and costs no further read
+            if (
+                Math.abs(rect.w - last.w) > 0.01 ||
+                Math.abs(rect.h - last.h) > 0.01
+            )
+                moved = adopt()
+        }
+        // only the camera shift is removed from H: the drawn origin stays at
+        // H through a re-layout
+        const [dx, dy] = moved ?? [0, 0]
+        const now = p.geometry ?? was
+        const shift = this.heldCameraShift(p, rect, last, dx, dy, was, now)
+        hold.shiftX = rebase ? 0 : shift.x
+        hold.shiftY = rebase ? 0 : shift.y
     }
 
     /**
@@ -411,53 +291,36 @@ export class HeldReads {
     ensureFrameFor(p: Participant): void {
         if (p.drive === null || p.geometry === null) return
         if (this.#frame.nodes.some((node) => node.p === p)) return
-        const wanted = new Set<Participant>([
-            ...this.#frame.nodes.map((n) => n.p),
-        ])
+        const wanted = new Set(this.#frame.nodes.map((n) => n.p))
         for (const q of [p, ...chainOf(p)]) {
             if (q.geometry !== null && !q.removed) wanted.add(q)
         }
         const depth = new Map<Participant, number>()
         const depthOf = (q: Participant): number => {
-            const known = depth.get(q)
-            if (known !== undefined) return known
-            const value =
-                q.parent && wanted.has(q.parent) ? depthOf(q.parent) + 1 : 0
-            depth.set(q, value)
-            return value
+            let known = depth.get(q)
+            if (known === undefined) {
+                known =
+                    q.parent && wanted.has(q.parent) ? depthOf(q.parent) + 1 : 0
+                depth.set(q, known)
+            }
+            return known
         }
-        const nodes = [...wanted].map((q) => ({ q, depth: depthOf(q) }))
-        nodes.sort((a, b) => a.depth - b.depth || a.q.order - b.q.order)
-        const index = new Map<Participant, number>()
-        nodes.forEach(({ q }, i) => index.set(q, i))
+        const list = [...wanted].sort(
+            (a, b) => depthOf(a) - depthOf(b) || a.order - b.order
+        )
+        const index = new Map(list.map((q, i) => [q, i]))
         const kept = new Map(this.#frame.nodes.map((node) => [node.p, node]))
         this.#frame.replace(
-            nodes.map(({ q }) => {
+            list.map((q) => {
+                const parent = (q.parent && index.get(q.parent)) ?? -1
                 const was = kept.get(q)
-                if (was) {
-                    return {
-                        p: q,
-                        parent:
-                            q.parent && index.has(q.parent)
-                                ? index.get(q.parent)!
-                                : -1,
-                        geometry: was.geometry,
-                        ancestry: was.ancestry,
-                        solveNode: was.solveNode,
-                        solved: was.solved,
-                    }
-                }
+                if (was) return { ...was, parent }
                 const ancestry = new Map<Participant, Matrix>()
-                for (const a of chainOf(q)) {
-                    const g = a.geometry
-                    if (g) ancestry.set(a, g.matrix)
-                }
+                for (const a of chainOf(q))
+                    if (a.geometry) ancestry.set(a, a.geometry.matrix)
                 return {
                     p: q,
-                    parent:
-                        q.parent && index.has(q.parent)
-                            ? index.get(q.parent)!
-                            : -1,
+                    parent,
                     geometry: q.geometry!,
                     ancestry: ancestry.size > 0 ? ancestry : NO_ANCESTRY,
                     solveNode: null,
@@ -466,6 +329,101 @@ export class HeldReads {
             })
         )
     }
+}
+
+/** Records a hold's layout offset as read now; returns how far it moved. */
+export function rebaseLayout(
+    hold: DriveHold,
+    [left, top]: [number, number]
+): [number, number] {
+    const moved: [number, number] = [
+        left - hold.layoutLeft,
+        top - hold.layoutTop,
+    ]
+    hold.layoutLeft = left
+    hold.layoutTop = top
+    return moved
+}
+
+/**
+ * Why one element cannot be driven as it is presented now (§4.2), or `null`:
+ * its rect against `E = E_π · p · q`, the exact scales of its participant
+ * ancestors folded into its own pose.
+ */
+export function unsupportedNow(
+    stats: Pick<ReadCounts, 'styles'>,
+    p: Participant,
+    rect: Box,
+    offset: [number, number],
+    style: CSSStyleDeclaration,
+    measured: Measured,
+    poses: ReadonlyMap<Participant, Pose>
+): string | null {
+    const poseOf = (q: Participant) => poses.get(q) ?? writtenPose(q.drive)
+    let ex = 1
+    let ey = 1
+    for (const a of chainOf(p)) {
+        const pose = poseOf(a)
+        if (a.geometry) {
+            const { inner } = a.geometry
+            ex *= pose.sx * inner.x.k
+            ey *= pose.sy * inner.y.k
+            continue
+        }
+        // an undriven ancestor has no geometry: its computed scale is its
+        // inner map (the §4.2 check would read it too)
+        const at = readTransform(readComputedStyle(a.element))
+        stats.styles += 1
+        if (typeof at === 'string') {
+            return DEV
+                ? `a participant ancestor cannot be measured (${at})`
+                : 'unsupported'
+        }
+        ex *= pose.sx * at.scale[0] * at.matrix.a
+        ey *= pose.sy * at.scale[1] * at.matrix.d
+    }
+    const pose = poseOf(p)
+    // the computed scale holds the pose the engine wrote: q is divided out
+    const sx = (measured.scale[0] * measured.matrix.a) / (pose.sx || 1)
+    const sy = (measured.scale[1] * measured.matrix.d) / (pose.sy || 1)
+    if (!(sx > 0) || !(sy > 0))
+        return DEV ? 'the element has a zero or negative scale' : 'unsupported'
+    const { supported } = supportCheck(
+        [
+            {
+                parent: -1,
+                rect,
+                offset,
+                pose: { sx: ex * pose.sx, sy: ey * pose.sy },
+            },
+        ],
+        () => ({ sx, sy }),
+        () => exactSize(style)
+    )
+    return supported[0]
+        ? null
+        : DEV
+          ? 'the element geometry is not supported'
+          : 'unsupported'
+}
+
+/** The geometry of a node read as it is presented: its pose and `parentFull` are divided out (P4-C9). */
+export function presentedGeometry(
+    p: Participant,
+    rect: Box,
+    measured: Measured,
+    parentFull: Map2
+): Geometry {
+    const dpr = p.element.ownerDocument.defaultView?.devicePixelRatio ?? 1
+    const read = unposedRead(p, rect, measured, parentFull, dpr)
+    return resolveGeometry(
+        p,
+        read.rect,
+        read.measured,
+        parentFull,
+        p.parent?.geometry?.rest ?? IDENTITY_MAP,
+        dpr
+    ).geometry
 }
 
 /**

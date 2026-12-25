@@ -1,38 +1,26 @@
+import type { FrameList } from '../execution/frame_list'
+import type { Diagnostics } from '../ledger/diagnostics'
+import type { Participants } from '../ledger/participants'
 import type { Participant } from '../model'
-
-interface RetentionParticipants {
-    values(): IterableIterator<Participant>
-    readonly size: number
-}
-
-interface RetentionFrame {
-    unmarkKeyRestored(p: Participant): boolean
-    markKeyRestored(p: Participant): void
-    dropStaleLayers(): void
-    clearKeyRestored(): void
-    clearEpochs(): void
-}
-
-interface RetentionScratch {
-    noteDeparted(p: Participant): void
-    forgetDeparted(): void
-    release(): void
-}
-
-interface RetentionTree {
-    invalidate(): void
-}
-
-interface RetentionDiagnostics {
-    readonly buffering: boolean
-}
+import type { ReadScratch } from '../read/scratch'
+import type { TreeReader } from '../read/tree'
 
 interface RetentionPorts {
-    readonly participants: RetentionParticipants
-    readonly frame: RetentionFrame
-    readonly scratch: RetentionScratch
-    readonly tree: RetentionTree
-    readonly diagnostics: RetentionDiagnostics
+    readonly participants: Pick<Participants, 'values' | 'size'>
+    readonly frame: Pick<
+        FrameList,
+        | 'unmarkKeyRestored'
+        | 'markKeyRestored'
+        | 'dropStaleLayers'
+        | 'clearKeyRestored'
+        | 'clearEpochs'
+    >
+    readonly scratch: Pick<
+        ReadScratch,
+        'noteDeparted' | 'forgetDeparted' | 'release'
+    >
+    readonly tree: Pick<TreeReader, 'invalidate'>
+    readonly diagnostics: Pick<Diagnostics, 'buffering'>
 }
 
 /** Coordinates the owners' scratch and cache release (§9.5 Retention); owns no value. */

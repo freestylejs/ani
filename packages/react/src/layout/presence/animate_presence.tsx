@@ -43,7 +43,6 @@ export function AnimatePresence(props: AnimatePresenceProps): ReactNode {
         []
     )
     const entriesRef = useRef(entries)
-    const childMap = useRef(new Map<PresenceKey, ReactNode>())
     const willEnter = useRef(new Map<PresenceKey, boolean>())
     const initialRender = useRef(true)
     const committedKeys = useRef(new Set<PresenceKey>())
@@ -59,7 +58,6 @@ export function AnimatePresence(props: AnimatePresenceProps): ReactNode {
                     setEntries(next)
                 },
                 forget: (key) => {
-                    childMap.current.delete(key)
                     willEnter.current.delete(key)
                 },
                 onExitComplete: (key) => onExitComplete.current?.(String(key)),
@@ -72,10 +70,7 @@ export function AnimatePresence(props: AnimatePresenceProps): ReactNode {
 
     const rawPairs = childrenEntries(props.children)
     const pairs = retainForWait(entries, rawPairs, props.mode)
-    for (const [key, child] of pairs) childMap.current.set(key, child)
-    const previousPresent = new Map(
-        entries.map((entry) => [entry.key, entry.present] as const)
-    )
+    const leaving = entries.filter((entry) => !entry.present)
     const nextEntries = reconcilePresence(entries, pairs)
     for (const [key] of pairs) {
         if (!willEnter.current.has(key)) {
@@ -83,7 +78,7 @@ export function AnimatePresence(props: AnimatePresenceProps): ReactNode {
                 key,
                 !initialRender.current || props.initial === true
             )
-        } else if (previousPresent.get(key) === false) {
+        } else if (leaving.some((entry) => entry.key === key)) {
             willEnter.current.set(key, true)
             registry.reenter(key)
         }

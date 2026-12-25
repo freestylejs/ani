@@ -1,5 +1,10 @@
 import type { LayoutReport } from '../../types'
-import type { FrameNode, Participant, Retained, Run } from '../model'
+import type { Fades } from '../execution/fades'
+import type { FrameList } from '../execution/frame_list'
+import type { Diagnostics } from '../ledger/diagnostics'
+import type { RunLedger } from '../ledger/runs'
+import type { Retained, Run } from '../model'
+import type { RootWatch } from '../read/root_watch'
 import { ActionApplier, type ApplierPorts } from './apply/applier'
 import { replannedAncestors, settleFocus } from './apply/focus'
 import { rebuildFrame } from './apply/frame'
@@ -18,28 +23,14 @@ type ApplyPorts = RefreshHoldsPorts &
     UpdateRidersPorts &
     RealizePorts &
     ApplierPorts & {
-        readonly roots: { readonly sharedCount: number }
+        readonly roots: Pick<RootWatch, 'sharedCount'>
         readonly history: {
             retained(id: string): Pick<Retained, 'radius'> | undefined
         }
-        readonly runs: {
-            track(run: Run): void
-            resolveRun(
-                run: Run,
-                status: 'ended',
-                snapped: LayoutReport['snapped']
-            ): void
-        }
-        readonly frame: { replace(next: FrameNode[]): void }
-        readonly fades: { dropCrossfade(p: Participant): void }
-        readonly diagnostics: {
-            diagnose(
-                code: 'focus-in-follower',
-                action: 'none',
-                detail: { readonly element: HTMLElement }
-            ): void
-            stageSnaps(snapped: LayoutReport['snapped']): void
-        }
+        readonly runs: Pick<RunLedger, 'track' | 'resolveRun'>
+        readonly frame: Pick<FrameList, 'replace'>
+        readonly fades: Pick<Fades, 'dropCrossfade'>
+        readonly diagnostics: Pick<Diagnostics, 'diagnose' | 'stageSnaps'>
     }
 
 /** Realizes a flush's effective actions and stages its report. */

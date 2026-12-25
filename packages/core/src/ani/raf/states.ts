@@ -137,9 +137,7 @@ interface StateBaseProps<AnimationStates extends AnimationStateShape> {
     reducedMotion?: ReducedMotionPolicy
 }
 
-/**
- * Props of `createStates`. A missing `initialValue` throws a `TypeError`.
- */
+/** Props of `createStates`. */
 export type StateProps<AnimationStates extends AnimationStateShape> =
     StateBaseProps<AnimationStates> & {
         /**
@@ -168,22 +166,6 @@ function copyGroup(group: Groupable | null): Groupable | null {
 export function createStates<AnimationStates extends AnimationStateShape>(
     config: StateProps<AnimationStates>
 ): StateController<AnimationStates> {
-    if ((config as { initialFrom?: unknown }).initialFrom !== undefined) {
-        throw createAniError(
-            TypeError,
-            'ANI_REMOVED_API',
-            __ANI_DEV__
-                ? '[createStates] `initialFrom` was renamed `initialValue`.'
-                : ''
-        )
-    }
-    if (config.initialValue === undefined) {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_OPTIONS',
-            __ANI_DEV__ ? '[createStates] `initialValue` is required.' : ''
-        )
-    }
     if (!Object.hasOwn(config.states, config.initial as string)) {
         throw createAniError(
             RangeError,
@@ -304,16 +286,7 @@ export function createStates<AnimationStates extends AnimationStateShape>(
                 )
             ),
         onTransition,
-        transitionTo(newState, timelineConfig, ...extra: unknown[]) {
-            if (extra.length > 0) {
-                throw createAniError(
-                    TypeError,
-                    'ANI_REMOVED_API',
-                    __ANI_DEV__
-                        ? '[createStates] `transitionTo` takes two arguments. Pass `interrupt` in the config: `transitionTo(state, { ...config, interrupt })`.'
-                        : ''
-                )
-            }
+        transitionTo(newState, timelineConfig) {
             if (disposed) {
                 if (__ANI_DEV__) {
                     devWarn(

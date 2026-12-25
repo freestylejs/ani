@@ -183,15 +183,10 @@ export class Run {
                     ? '`scrub` follows an input every frame: it needs the frame engine.'
                     : ''
             )
-        if (
-            typeof progress !== 'function' ||
-            this.duration === Number.POSITIVE_INFINITY
-        )
+        if (this.duration === Number.POSITIVE_INFINITY)
             fail(
                 'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? 'scrub(progress) needs a function that returns 0 to 1, and a motion that ends.'
-                    : ''
+                __ANI_DEV__ ? 'scrub(progress) needs a motion that ends.' : ''
             )
         core.follow(this, progress)
         return this

@@ -1,122 +1,87 @@
-import type { Saved } from '../../dom'
+import type { Realizer } from '../../realize/raf'
 import type { LayoutReport } from '../../types'
-import type { ReadCounts } from '../ledger/read_stats'
-import type { Drive, FrameNode, Participant, Run } from '../model'
+import type { Diagnostics } from '../ledger/diagnostics'
+import type { Participants } from '../ledger/participants'
+import type { ReadCounts, ReadStats } from '../ledger/read_stats'
+import type { RunLedger } from '../ledger/runs'
+import type { OwnedWrites } from '../ledger/writes'
+import type { ScratchRetention } from '../lifecycle/retention'
+import type { Participant } from '../model'
+import type { CaptureController } from '../read/capture'
+import type { RootWatch } from '../read/root_watch'
+import type { ReadScratch } from '../read/scratch'
 import { resolved } from '../report'
-
-interface TxnDiagnostics {
-    enterRun(id: number | null): number | null
-    restoreRun(previous: number | null): void
-    setParticipants(count: number): void
-    open(id: number): void
-    discard(): void
-    close(): void
-    takeStagedSnaps(): LayoutReport['snapped']
-    deliver(): void
-    diagnose(
-        code: 'internal-error',
-        action: 'abort',
-        detail: { readonly error: unknown }
-    ): void
-    notifySnaps(snapped: LayoutReport['snapped']): void
-}
-
-interface TxnRuns {
-    activeRunId(frame: readonly FrameNode[]): number | null
-    defer(): void
-    undefer(): boolean
-    flushDeferred(): void
-    beginTouching(): void
-    endTouching(): void
-    touch(p: Participant): void
-    touchedList(): Participant[] | null
-    unresolved(): Run[]
-    resolveNow(
-        run: Run,
-        status: 'failed',
-        snapped: LayoutReport['snapped']
-    ): void
-}
-
-interface TxnWrites {
-    discardPending(): void
-    rememberResting(element: HTMLElement, saved: Saved): void
-    queueRestore(element: HTMLElement, d: Drive): void
-    releaseInert(element: HTMLElement, d: Drive): void
-    restageResting(): void
-    drainBestEffort(): void
-    clearResting(): void
-    commit(): void
-    avertFocus(set: null): void
-}
-
-interface TxnFrame {
-    readonly nodes: readonly FrameNode[]
-    clear(): void
-}
-
-interface TxnStepper {
-    step(dt: number): boolean
-}
-
-interface TxnHeldReads {
-    readHolds(): void
-}
-
-interface TxnSettling {
-    invalidateHold(p: Participant): void
-}
-
-interface TxnAnimations {
-    stop(p: Participant): void
-}
-
-interface TxnRoots {
-    disarm(): void
-}
-
-interface TxnCapture {
-    discard(): void
-}
-
-interface TxnScratch {
-    readonly holdsDeparted: boolean
-    releaseScratch(): void
-    forgetDeparted(): void
-}
-
-interface TxnReads {
-    mark(): void
-}
-
-interface TxnParticipants {
-    readonly closed: boolean
-    readonly size: number
-    values(): IterableIterator<Participant>
-    connected(): Participant[]
-}
-
-interface TxnRealizer {
-    stop(): void
-}
+import type { FrameList } from './frame_list'
+import type { FrameStepper } from './frame_stepper'
+import type { HeldReads } from './held_reads'
+import type { NativeAnimations } from './native_animations'
+import type { Settling } from './settling'
 
 interface TxnPorts {
-    readonly diagnostics: TxnDiagnostics
-    readonly runs: TxnRuns
-    readonly writes: TxnWrites
-    readonly frame: TxnFrame
-    readonly stepper: TxnStepper
-    readonly heldReads: TxnHeldReads
-    readonly settling: TxnSettling
-    readonly animations: TxnAnimations
-    readonly roots: TxnRoots
-    readonly capture: TxnCapture
-    readonly scratch: TxnScratch
-    readonly reads: TxnReads
+    readonly diagnostics: Pick<
+        Diagnostics,
+        | 'enterRun'
+        | 'restoreRun'
+        | 'setParticipants'
+        | 'open'
+        | 'discard'
+        | 'close'
+        | 'takeStagedSnaps'
+        | 'deliver'
+        | 'diagnose'
+        | 'notifySnaps'
+    >
+    readonly runs: Pick<
+        RunLedger,
+        | 'activeRunId'
+        | 'defer'
+        | 'undefer'
+        | 'flushDeferred'
+        | 'beginTouching'
+        | 'endTouching'
+        | 'touch'
+        | 'touchedList'
+        | 'unresolved'
+        | 'resolveNow'
+    >
+    readonly writes: Pick<
+        OwnedWrites,
+        | 'discardPending'
+        | 'rememberResting'
+        | 'queueRestore'
+        | 'releaseInert'
+        | 'restageResting'
+        | 'drainBestEffort'
+        | 'clearResting'
+        | 'commit'
+        | 'avertFocus'
+    >
+    readonly frame: Pick<FrameList, 'nodes' | 'clear'>
+    readonly stepper: Pick<FrameStepper, 'step'>
+    readonly heldReads: Pick<HeldReads, 'readHolds'>
+    readonly settling: Pick<Settling, 'invalidateHold'>
+    readonly animations: Pick<NativeAnimations, 'stop'>
+    readonly roots: Pick<RootWatch, 'disarm'>
+    readonly capture: Pick<CaptureController, 'discard'>
+    readonly scratch: Pick<ReadScratch, 'holdsDeparted'> &
+        Pick<ScratchRetention, 'releaseScratch' | 'forgetDeparted'>
+    readonly reads: Pick<ReadStats, 'mark'>
     readonly stats: Pick<ReadCounts, 'tracks'>
-    readonly participants: TxnParticipants
-    readonly realizer: TxnRealizer
+    readonly participants: Pick<
+        Participants,
+        'closed' | 'size' | 'values' | 'connected'
+    >
+    readonly realizer: Pick<Realizer, 'stop'>
     nextLayoutRunId(): number
+}
+
+/** One guarded cleanup step: its failure never skips the remaining ones (§9.2). */
+function attempt(step: () => void): void {
+    try {
+        step()
+    } catch {
+        // the first error is the one reported
+    }
 }
 
 /** Every affected node as `'failed'` (§9.2 step 4). */
@@ -147,42 +112,46 @@ export class Transaction {
      * `'failed'` and reports `internal-error`.
      */
     flush(body: (id: number) => Promise<LayoutReport>): Promise<LayoutReport> {
-        if (this.#ports.participants.closed) return resolved('disposed')
+        const {
+            diagnostics,
+            frame,
+            participants,
+            reads,
+            runs,
+            scratch,
+            writes,
+        } = this.#ports
+        if (participants.closed) return resolved('disposed')
         const id = this.#ports.nextLayoutRunId()
-        this.#ports.reads.mark()
-        this.#ports.diagnostics.open(id)
-        this.#ports.runs.defer()
-        this.#ports.runs.beginTouching()
-        if (this.#ports.frame.nodes.length > 0) {
-            for (const p of this.#ports.participants.values()) {
-                if (p.drive) this.#ports.runs.touch(p)
-            }
+        reads.mark()
+        diagnostics.open(id)
+        runs.defer()
+        runs.beginTouching()
+        if (frame.nodes.length > 0) {
+            for (const p of participants.values()) if (p.drive) runs.touch(p)
         }
         try {
             const report = body(id)
-            this.#ports.runs.flushDeferred()
-            const snaps = this.#ports.diagnostics.takeStagedSnaps()
-            this.#ports.diagnostics.deliver()
+            runs.flushDeferred()
+            const snaps = diagnostics.takeStagedSnaps()
+            diagnostics.deliver()
             // no user callback runs while the transaction is open (§9.2);
             // a reentrant flush/dispose/setMode here sees consistent state
-            if (!this.#ports.participants.closed)
-                this.#ports.diagnostics.notifySnaps(snaps)
+            if (!participants.closed) diagnostics.notifySnaps(snaps)
             return report
         } catch (error) {
-            const affected = this.#ports.runs.touchedList() ?? []
-            this.#ports.diagnostics.discard()
+            const affected = runs.touchedList() ?? []
+            diagnostics.discard()
             this.abort(error, id, affected)
             return resolved('failed', failedSnaps(affected))
         } finally {
-            if (this.#ports.runs.undefer()) this.#ports.runs.flushDeferred()
-            this.#ports.runs.endTouching()
-            this.#ports.diagnostics.close()
-            this.#ports.writes.avertFocus(null)
+            if (runs.undefer()) runs.flushDeferred()
+            runs.endTouching()
+            diagnostics.close()
+            writes.avertFocus(null)
             // the capture that saw a departure is consumed (§9.5 Retention)
-            if (this.#ports.participants.size === 0)
-                this.#ports.scratch.releaseScratch()
-            else if (this.#ports.scratch.holdsDeparted)
-                this.#ports.scratch.forgetDeparted()
+            if (participants.size === 0) scratch.releaseScratch()
+            else if (scratch.holdsDeparted) scratch.forgetDeparted()
         }
     }
 
@@ -201,94 +170,76 @@ export class Transaction {
     ): void {
         if (this.#aborting) return
         this.#aborting = true
+        const {
+            animations,
+            capture,
+            diagnostics,
+            frame,
+            participants,
+            realizer,
+            roots,
+            runs,
+            settling,
+            stats,
+            writes,
+        } = this.#ports
         const affectedSet = new Set(
-            affected ??
-                this.#ports.runs.touchedList() ??
-                this.#ports.participants.connected()
+            affected ?? runs.touchedList() ?? participants.connected()
         )
-        const runReport = failedSnaps([...affectedSet])
-        let callbacks = false
+        const report = failedSnaps([...affectedSet])
+        let closed = false
+        const close = () => {
+            if (closed) return
+            closed = true
+            runs.endTouching()
+            writes.clearResting()
+            this.#aborting = false
+        }
         try {
-            this.#ports.capture.discard()
+            capture.discard()
             // clear writes, then restore every owned declaration below
-            this.#ports.writes.discardPending()
-            for (const p of this.#ports.participants.values()) {
+            writes.discardPending()
+            for (const p of participants.values()) {
                 const d = p.drive
                 if (!d) continue
-                try {
-                    this.#ports.animations.stop(p)
-                } catch {
-                    // a browser animation that cannot cancel must not stop us
-                }
-                try {
-                    d.release?.()
-                } catch {
-                    // presence's hold is already resolved at worst
-                }
+                attempt(() => animations.stop(p))
+                attempt(() => d.release?.())
                 d.release = null
-                this.#ports.settling.invalidateHold(p)
+                settling.invalidateHold(p)
                 p.drive = null
                 if (p.geometry) p.lastBox = p.geometry.a
-                try {
-                    this.#ports.writes.rememberResting(p.element, d.saved)
-                    this.#ports.writes.queueRestore(p.element, d)
-                } catch {
-                    // the direct saved write below still runs
-                }
-                this.#ports.writes.releaseInert(p.element, d)
+                attempt(() => {
+                    writes.rememberResting(p.element, d.saved)
+                    writes.queueRestore(p.element, d)
+                })
+                writes.releaseInert(p.element, d)
             }
-            this.#ports.writes.restageResting()
-            this.#ports.writes.drainBestEffort()
-            this.#ports.frame.clear()
-            this.#ports.stats.tracks = 0
-            try {
-                this.#ports.roots.disarm()
-            } catch {
-                // listeners are best effort too
-            }
-            try {
-                this.#ports.realizer.stop()
-            } catch {
-                // no clock subscription can survive a failed stop anyway
-            }
+            writes.restageResting()
+            writes.drainBestEffort()
+            frame.clear()
+            stats.tracks = 0
+            attempt(() => roots.disarm())
+            attempt(() => realizer.stop())
             // every affected report resolves `'failed'`; report only its
             // affected run nodes, never every connected participant (§9.2)
-            const report = runReport
-            for (const run of this.#ports.runs.unresolved()) {
+            for (const run of runs.unresolved()) {
                 if (run.resolved) continue
                 const nodes = [...run.all].filter((p) => affectedSet.has(p))
                 const at = nodes.length > 0 ? nodes : [...run.all]
-                this.#ports.runs.resolveNow(run, 'failed', failedSnaps(at))
+                runs.resolveNow(run, 'failed', failedSnaps(at))
             }
-            this.#ports.diagnostics.setParticipants(
-                this.#ports.participants.connected().length
-            )
+            diagnostics.setParticipants(participants.connected().length)
             // state is consistent and this transaction's state is closed
             // before any user callback can re-enter the engine
-            this.#ports.runs.endTouching()
-            this.#ports.writes.clearResting()
-            this.#aborting = false
-            callbacks = true
-            const previous = this.#ports.diagnostics.enterRun(id)
-            try {
-                this.#ports.diagnostics.diagnose('internal-error', 'abort', {
-                    error,
-                })
-            } catch {
-                // a listener failure is isolated by the stream
-            }
-            try {
-                this.#ports.diagnostics.notifySnaps(report)
-            } catch {
-                // onSnap is isolated; this is only a last-resort guard
-            }
-            this.#ports.diagnostics.restoreRun(previous)
+            close()
+            const previous = diagnostics.enterRun(id)
+            attempt(() =>
+                diagnostics.diagnose('internal-error', 'abort', { error })
+            )
+            attempt(() => diagnostics.notifySnaps(report))
+            diagnostics.restoreRun(previous)
         } finally {
-            if (!callbacks) {
-                this.#ports.runs.endTouching()
-                this.#ports.writes.clearResting()
-                this.#aborting = false
-            }
+            close()
         }
     }
 

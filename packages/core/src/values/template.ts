@@ -27,15 +27,6 @@ export function template(
     strings: TemplateStringsArray,
     ...units: string[]
 ): Codec<string> {
-    for (const unit of units) {
-        if (typeof unit !== 'string') {
-            throw mismatch(
-                __ANI_DEV__
-                    ? 'Every template interpolation must be a unit string.'
-                    : ''
-            )
-        }
-    }
     const size = units.length
     let source = ''
     for (let index = 0; index < size; index++) {
@@ -48,13 +39,6 @@ export function template(
     return {
         size,
         encode(value) {
-            if (typeof value !== 'string') {
-                throw mismatch(
-                    __ANI_DEV__
-                        ? `A template value must be a string, received ${typeof value}.`
-                        : ''
-                )
-            }
             const match = matcher.exec(value)
             if (match === null) {
                 throw mismatch(
@@ -80,8 +64,9 @@ export function template(
         decode(values) {
             if (values.length !== size) {
                 throw mismatch(
-                    `This template decodes ${size} numbers, ` +
-                        `received ${values.length}.`
+                    __ANI_DEV__
+                        ? `This template decodes ${size} numbers, received ${values.length}.`
+                        : ''
                 )
             }
             assertFiniteValues(values)

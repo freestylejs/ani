@@ -1,19 +1,11 @@
 [
     {
         "package": "layout",
-        "fragment": "cannot be combined with type: 'spring'; a spring is set by duration and bounce."
-    },
-    {
-        "package": "layout",
         "fragment": "must be stateless; a stateful timing such as timing.spring cannot be evaluated at an arbitrary time."
     },
     {
         "package": "layout",
         "fragment": "a spring motion needs a duration > 0 seconds; a timing motion jumps with duration 0."
-    },
-    {
-        "package": "layout",
-        "fragment": "View Transitions support timing motion only."
     },
     {
         "package": "layout",
@@ -25,19 +17,15 @@
     },
     {
         "package": "layout",
-        "fragment": "take: the element is not registered in this layout group."
+        "fragment": "the element is not registered in this layout group."
     },
     {
         "package": "layout",
-        "fragment": "take: a held element cannot have a held ancestor or descendant."
+        "fragment": "a held element cannot have a held ancestor or descendant."
     },
     {
         "package": "layout",
-        "fragment": "take: an exiting crossfade follower is inert and cannot be taken."
-    },
-    {
-        "package": "layout",
-        "fragment": "layoutRuntime.setMode expects 'animate' or 'snap'"
+        "fragment": "an exiting crossfade follower is inert and cannot be taken."
     },
     {
         "package": "layout",
@@ -48,27 +36,11 @@
         "fragment": "maxParticipants must be an integer >= 0"
     },
     {
-        "package": "layout",
-        "fragment": "needs type: 'spring'; a timing motion has no bounce."
-    },
-    {
         "package": "react",
         "fragment": "take: no layout scope owns the element. Register it with useLayout first."
     },
     {
-        "package": "react",
-        "fragment": "take: there is no DOM to drive."
-    },
-    {
         "package": "vue",
         "fragment": "must be a non-negative integer, received"
-    },
-    {
-        "package": "svelte",
-        "fragment": "must be a function, received"
-    },
-    {
-        "package": "svelte",
-        "fragment": "must return an object with a"
     }
 ]

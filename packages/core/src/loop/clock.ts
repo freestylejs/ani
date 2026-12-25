@@ -1,6 +1,5 @@
 import { AniError } from '../error/ani_error'
 import { numericError } from '../error/numeric'
-import { getterOf, guardEpoch, OBJECT_PROTOTYPE } from '../utils/array'
 
 declare const __ANI_DEV__: boolean
 
@@ -12,11 +11,6 @@ import {
     requestFrame as requestSourceFrame,
     resolveFrameSource,
 } from './frame_source'
-import {
-    assertCreateClockOptions,
-    resolveReducedMotion,
-    resolveVisibility,
-} from './options'
 import { TimeBase } from './time_base'
 import type {
     Animatable,
@@ -55,20 +49,12 @@ export function isTimedClock(
  * Consecutive failing ticks after which a subscriber is unsubscribed.
  */
 const QUARANTINE_AFTER = 3
-// Marks "did not throw this tick" in the per-tick failure slots.
-const NO_ERROR = /*@__PURE__*/ Symbol('no-error')
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
 
 function rethrowAsync(error: unknown): void {
-    if (typeof queueMicrotask === 'function') {
-        queueMicrotask(() => {
-            throw error
-        })
-    } else {
-        setTimeout(() => {
-            throw error
-        }, 0)
-    }
+    queueMicrotask(() => {
+        throw error
+    })
 }
 
 /**
@@ -85,44 +71,10 @@ function rethrowAsync(error: unknown): void {
  * - subscribing always (re)starts the loop when no live frame is pending;
  * - without a frame source (SSR, plain workers) subscribing is a no-op.
  */
-/*
- * Quiet turns: a clock's update phase calls its subscribers one after
- * another, and between two of them runs only its own loop. When a subscriber
- * ends its update having run no user code since its last window opened
- * (`endQuiet`), and the next one starts its update before any user code
- * (`takeQuiet`), the next one's windows continue that epoch
- * (utils/array: guard windows): the subscribers of one frame that share a
- * spring, a tolerance and the prototypes ask the guards once. Only the
- * update loop below passes the turn, to the subscriber it is about to call
- * and only when the subscriber it called before ended quiet; a turn names
- * its subscriber and is taken once. The loop sets these two itself rather
- * than through calls, which would spend the inlining budget its
- * `subscriber.update(delta)` call needs to pass `delta` unboxed.
- */
-let quietTurn: unknown = null
-let quietEnd: unknown = null
-
-/** Whether the turn names `subscriber`; taken once. */
-export function takeQuiet(subscriber: unknown): boolean {
-    const quiet = quietTurn === subscriber
-    quietTurn = null
-    return quiet
-}
-
-/** Says that `subscriber` ends its update having run no user code since its last window opened. */
-export function endQuiet(subscriber: unknown): void {
-    quietEnd = subscriber
-}
-
-/** Clocks whose options are their own `{}` (made without options). */
-const OWN_OPTIONS = /*@__PURE__*/ new WeakSet<object>()
-
 class AnimationClock implements Clock {
     readonly #subscribers: Set<Animatable> = new Set()
     // Reused per-tick snapshot, avoids a per-frame allocation.
     readonly #snapshot: (Animatable | undefined)[] = []
-    // Parallel to `snapshot`: whether the subscriber's update ran this tick.
-    readonly #updated: boolean[] = []
     // One-shot read callbacks: two reusable arrays swapped every tick.
     #readQueue: ((() => void) | undefined)[] = []
     #readCount = 0
@@ -131,22 +83,19 @@ class AnimationClock implements Clock {
     // Subscribe time of animatables that joined while the loop was already
     // running; their first update only advances by the time since joining.
     readonly #joinedAt: Map<Animatable, number> = new Map()
-    // Parallel to `snapshot`: the last error thrown this tick, or NO_ERROR.
-    readonly #failures: unknown[] = []
+    // The last error each subscriber threw this tick.
+    readonly #failures: Map<Animatable, unknown> = new Map()
     // Consecutive failing ticks per subscriber; touched only on errors.
     readonly #strikes: Map<Animatable, number> = new Map()
-    // Monotonic counts of removed subscribers and of failure records. A tick
-    // compares them with their value at its snapshot: unchanged, every
-    // snapshot subscriber is still subscribed and no slot holds an error.
-    // Never reset, so a re-entrant tick only ever makes them differ.
+    // Removed subscribers so far. A tick compares it with its value at its
+    // snapshot: unchanged, every snapshot subscriber is still subscribed.
+    // Never reset, so a re-entrant tick only ever makes it differ.
     #removals = 0
-    #failureCount = 0
 
     #isPaused = false
     readonly #time: TimeBase
     readonly #options: CreateClockOptions
     readonly #visibility: VisibilityWatch
-    readonly #reducedMotionOption: 'system' | boolean | ReducedMotionSource
     // Created once, on the first read of the 'system' preference.
     #systemQuery: ReducedMotionSource | null = null
 
@@ -162,29 +111,17 @@ class AnimationClock implements Clock {
     #armedSource: FrameSource | null = null
     #armedAt = 0
 
-    public constructor(options?: CreateClockOptions) {
-        // options the clock made itself are a `{}` no other code can reach
-        if (options === undefined) OWN_OPTIONS.add(this)
-        this.#options = options ?? {}
-        const visibility = resolveVisibility(this.#options.visibility)
-        this.#visibility = new VisibilityWatch(visibility, (error) =>
-            this.#report(error)
-        )
-        this.#reducedMotionOption = resolveReducedMotion(
-            this.#options.reducedMotion
+    public constructor(options: CreateClockOptions = {}) {
+        this.#options = options
+        this.#visibility = new VisibilityWatch(
+            options.visibility ?? true,
+            (error) => this.#report(error)
         )
         this.#time = new TimeBase(() => this.now())
-        if (this.#options.timeScale !== undefined) {
-            this.#time.scale = this.#options.timeScale
+        if (options.timeScale !== undefined) {
+            this.#time.scale = options.timeScale
         }
-        const timing: ClockTimingOptions = {}
-        if (this.#options.lagThreshold !== undefined) {
-            timing.lagThreshold = this.#options.lagThreshold
-        }
-        if (this.#options.maxDeltaTime !== undefined) {
-            timing.maxDeltaTime = this.#options.maxDeltaTime
-        }
-        this.configure(timing)
+        this.configure(options)
     }
 
     /**
@@ -204,7 +141,7 @@ class AnimationClock implements Clock {
     }
 
     public get reducedMotion(): boolean {
-        const option = this.#reducedMotionOption
+        const option = this.#options.reducedMotion ?? 'system'
         if (typeof option === 'boolean') return option
         if (option !== 'system') return option.matches
         if (this.#systemQuery === null) {
@@ -459,9 +396,8 @@ class AnimationClock implements Clock {
             const subscriber = snapshot[i]!
             // unsubscribed meanwhile: its count is already gone
             if (!this.#subscribers.has(subscriber)) continue
-            const error = failures[i]
-            if (error === NO_ERROR) {
-                if (strikes.size > 0) strikes.delete(subscriber)
+            if (!failures.has(subscriber)) {
+                strikes.delete(subscriber)
                 continue
             }
             const failed = (strikes.get(subscriber) ?? 0) + 1
@@ -476,7 +412,7 @@ class AnimationClock implements Clock {
                     __ANI_DEV__
                         ? `A subscriber threw in ${QUARANTINE_AFTER} consecutive ticks and was unsubscribed.`
                         : '',
-                    { cause: error }
+                    { cause: failures.get(subscriber) }
                 )
             )
         }
@@ -492,17 +428,14 @@ class AnimationClock implements Clock {
         const dt = this.#time.beginFrame(timestamp, suspended)
 
         const snapshot = this.#snapshot
-        const updated = this.#updated
         const failures = this.#failures
+        // a tick inside a tick starts over
+        if (failures.size > 0) failures.clear()
         let count = 0
         for (const subscriber of this.#subscribers) {
-            snapshot[count] = subscriber
-            failures[count] = NO_ERROR
-            updated[count++] = false
+            snapshot[count++] = subscriber
         }
-
         const removals = this.#removals
-        const failureCount = this.#failureCount
 
         // Reads queued from now on belong to the next tick.
         const reads = this.#readQueue
@@ -529,13 +462,11 @@ class AnimationClock implements Clock {
                 try {
                     subscriber.read()
                 } catch (error) {
-                    failures[i] = error
-                    this.#failureCount++
+                    failures.set(subscriber, error)
                     this.#report(error)
                 }
             }
 
-            let carry = false
             for (let i = 0; i < count; i++) {
                 const subscriber = snapshot[i]!
                 // unsubscribed by an earlier subscriber in this very tick (a
@@ -544,6 +475,8 @@ class AnimationClock implements Clock {
                     (this.#removals !== removals || subscriber === undefined) &&
                     !this.#subscribers.has(subscriber)
                 ) {
+                    // and so out of the commit phase
+                    snapshot[i] = undefined
                     continue
                 }
                 let delta = dt
@@ -558,50 +491,34 @@ class AnimationClock implements Clock {
                         )
                     }
                 }
-                updated[i] = true
-                // the turn passes on only from a subscriber that ended quiet,
-                // through this loop's own code (quiet turns, above)
-                quietTurn = carry ? subscriber : null
-                quietEnd = null
                 try {
                     subscriber.update(delta)
-                    carry = quietEnd === subscriber
-                    quietEnd = null
                 } catch (error) {
-                    carry = false
-                    failures[i] = error
-                    this.#failureCount++
+                    failures.set(subscriber, error)
                     this.#report(error)
                 }
             }
-            quietTurn = null
-            quietEnd = null
 
             for (let i = 0; i < count; i++) {
-                if (!updated[i]) continue
-                const subscriber = snapshot[i]!
-                if (!subscriber.commit) continue
+                const subscriber = snapshot[i]
+                if (!subscriber?.commit) continue
                 try {
                     subscriber.commit()
                 } catch (error) {
-                    failures[i] = error
-                    this.#failureCount++
+                    failures.set(subscriber, error)
                     this.#report(error)
                 }
             }
 
             // nothing failed and nobody holds a strike: nothing to settle
-            if (this.#failureCount !== failureCount || this.#strikes.size > 0) {
+            if (failures.size > 0 || this.#strikes.size > 0) {
                 this.#settleStrikes(count)
             }
         } finally {
             // Clear the slots (no retention) but keep the capacity:
             // `length = 0` drops the backing store, re-allocated every frame.
-            for (let i = 0; i < count; i++) {
-                snapshot[i] = undefined
-                failures[i] = NO_ERROR
-                updated[i] = false
-            }
+            for (let i = 0; i < count; i++) snapshot[i] = undefined
+            if (failures.size > 0) failures.clear()
             for (let i = 0; i < readCount; i++) reads[i] = undefined
             this.#readRunningCount = 0
             this.#ticking = false
@@ -631,7 +548,6 @@ class AnimationClock implements Clock {
  * wall-clock semantics (`lagThreshold: Infinity`).
  */
 export function createClock(options?: CreateClockOptions): Clock {
-    if (options !== undefined) assertCreateClockOptions(options)
     return new AnimationClock(options)
 }
 
@@ -653,102 +569,4 @@ const sharedClock = defaultClock as AnimationClock
  */
 export function resetDefaultClock(): void {
     sharedClock.restoreDefaults()
-}
-
-const hasOwn = Object.hasOwn
-const prototypeOf = Object.getPrototypeOf
-const ORIGINAL_NOW = /*@__PURE__*/ ownNow()
-
-function ownNow(): unknown {
-    return AnimationClock.prototype.now
-}
-
-/*
- * The platform's time source as it was when this module loaded, the time a
- * clock without `now` reads (`frameNow`): `globalThis.performance`, an own
- * property of the global (an accessor in a browser, whose getter is the
- * host's), and the `now` its prototype holds. As with every built-in the
- * engine captured at load, what stood then is the platform.
- */
-interface PlatformNow {
-    readonly getter: unknown
-    readonly performance: object
-    readonly proto: object
-    readonly now: unknown
-}
-const PLATFORM_NOW = /*@__PURE__*/ platformNow()
-
-function platformNow(): PlatformNow | null {
-    const g = globalThis as Record<string, unknown>
-    if (!hasOwn(g, 'performance')) return null
-    const getter = getterOf(g, 'performance')
-    const performance = g.performance
-    if (typeof performance !== 'object' || performance === null) return null
-    const proto = prototypeOf(performance) as object | null
-    if (proto === null || hasOwn(performance, 'now')) return null
-    if (!hasOwn(proto, 'now') || getterOf(proto, 'now') !== undefined)
-        return null
-    return {
-        getter,
-        performance,
-        proto,
-        now: (proto as Record<string, unknown>).now,
-    }
-}
-
-function holds(o: object, key: string, value: unknown): boolean {
-    return (
-        hasOwn(o, key) &&
-        getterOf(o, key) === undefined &&
-        (o as Record<string, unknown>)[key] === value
-    )
-}
-
-// `quietNow`'s answer kept for one guard window
-let nowEpoch = -1
-let nowClock: unknown = null
-let nowKept = false
-
-/**
- * Whether `clock.now()` runs no user code: a clock made without options
- * (its `{}` unreachable, and `Object.prototype` without `now`), whose `now`
- * is this module's, reading the platform's time source as it was at load
- * (looked at without running a getter but the host's). Kept for a window.
- */
-export function quietNow(clock: unknown): boolean {
-    const epoch = guardEpoch()
-    if (epoch !== -1 && epoch === nowEpoch && clock === nowClock) return nowKept
-    const quiet = readsPlatformNow(clock)
-    if (epoch !== -1) {
-        nowEpoch = epoch
-        nowClock = clock
-        nowKept = quiet
-    }
-    return quiet
-}
-
-function readsPlatformNow(clock: unknown): boolean {
-    const p = PLATFORM_NOW
-    if (p === null || typeof clock !== 'object' || clock === null) return false
-    if (!OWN_OPTIONS.has(clock)) return false
-    const proto = AnimationClock.prototype
-    if (
-        prototypeOf(clock) !== proto ||
-        hasOwn(clock, 'now') ||
-        !holds(proto, 'now', ORIGINAL_NOW) ||
-        hasOwn(OBJECT_PROTOTYPE, 'now')
-    )
-        return false
-    const g = globalThis as Record<string, unknown>
-    if (!hasOwn(g, 'performance')) return false
-    const getter = getterOf(g, 'performance')
-    if (getter !== p.getter) return false
-    // a data property is read without running code; the host's getter
-    // returns the platform's object
-    if (getter === undefined && g.performance !== p.performance) return false
-    return (
-        !hasOwn(p.performance, 'now') &&
-        prototypeOf(p.performance) === p.proto &&
-        holds(p.proto, 'now', p.now)
-    )
 }

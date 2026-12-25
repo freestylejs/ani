@@ -3,7 +3,6 @@ import {
     type Initial,
     Link,
     ListLink,
-    optionsOf,
     type Shown,
     styleNow,
     type ValuesOf,
@@ -19,10 +18,8 @@ import type {
 } from '@freestylejs/ani-core/next'
 import {
     getCurrentInstance,
-    getCurrentScope,
     markRaw,
     onMounted,
-    onScopeDispose,
     type Ref,
     type StyleValue,
     shallowRef,
@@ -32,6 +29,7 @@ import {
 } from 'vue'
 import {
     type ElementRef,
+    onDispose,
     resolveTarget,
     type StyleTarget,
 } from '../ani/element'
@@ -91,9 +89,10 @@ const isPlain = (value: unknown): boolean =>
     Object.getPrototypeOf(value) === Object.prototype
 
 /** Follows the component: `to`, and whatever its functions read. */
-function follow(link: ComponentLink, options: { to?: unknown }): void {
-    const { to, ...rest } = options
-    const { render, parts } = rest as Shown<unknown, string>
+function follow(
+    link: ComponentLink,
+    { to, render, parts }: { to?: unknown } & Shown<any, any>
+): void {
     const counted = shallowRef(0)
     link.again = () => counted.value++
     const asked = () => {
@@ -128,11 +127,10 @@ function follow(link: ComponentLink, options: { to?: unknown }): void {
     // once the elements are there; never on a server
     if (getCurrentInstance()) onMounted(start)
     else start()
-    if (getCurrentScope())
-        onScopeDispose(() => {
-            for (const stop of stops) stop()
-            link.dispose()
-        })
+    onDispose(() => {
+        for (const stop of stops) stop()
+        link.dispose()
+    })
 }
 
 /**
@@ -198,7 +196,7 @@ export function useAni<const I extends Initial, P extends string = never>(
     initial: I,
     options: UseAniOptions<ValuesOf<I>, P> = {}
 ): AniValue<ValuesOf<I>> & AniElement & { part(name: P): AniElement } {
-    const made = value(initial, optionsOf(options) as Options<ValuesOf<I>>)
+    const made = value(initial, options as Options<ValuesOf<I>>)
     const link = new Link(made, options, true)
     const refAt = refsOf(link)
     follow(link, options)
@@ -232,7 +230,7 @@ export function useAniList<const I extends Initial, P extends string = never>(
     initial: I | ((index: number) => I),
     options: UseAniListOptions<ValuesOf<I>, P> = {}
 ): AniList<ValuesOf<I>> & AniItems<P> {
-    const made = list(initial, optionsOf(options) as Options<ValuesOf<I>>)
+    const made = list(initial, options as Options<ValuesOf<I>>)
     const link = new ListLink(made, options, true)
     const refAt = refsOf(link)
     follow(link, options)

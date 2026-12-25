@@ -1,13 +1,16 @@
+import type { LayoutDevChecks } from '../../../dev'
 import { viewportBox, viewRect } from '../../../dom'
 import {
     knownTransformAnchoring,
     probeTransformAnchoring,
     snapsReferenceBox,
 } from '../../../feature'
+import type { FrameList } from '../../execution/frame_list'
+import type { ScopeConfig } from '../../ledger/config'
 import type { ReadCounts } from '../../ledger/read_stats'
-import type { FrameNode, Participant, ParticipantTree } from '../../model'
+import type { ParticipantTree } from '../../model'
 import { fillOffsets } from '../../read/scratch'
-import type { FlushEntry, FlushReadState } from '../pass'
+import type { FlushEntry } from '../pass'
 
 interface ViewEntry {
     readonly fresh: FlushEntry['fresh']
@@ -16,10 +19,10 @@ interface ViewEntry {
 }
 
 interface ViewPorts {
-    readonly config: { readonly reducedMode: FlushReadState['reduced'] }
-    readonly frame: { readonly nodes: readonly FrameNode[] }
+    readonly config: Pick<ScopeConfig, 'reducedMode'>
+    readonly frame: Pick<FrameList, 'nodes'>
     readonly stats: Pick<ReadCounts, 'rects' | 'offsets' | 'probes'>
-    readonly dev: { flushRead(list: readonly Participant[]): void } | null
+    readonly dev: Pick<LayoutDevChecks, 'flushRead'> | null
 }
 
 export function readView(doc: Document, entry: ViewEntry, ports: ViewPorts) {

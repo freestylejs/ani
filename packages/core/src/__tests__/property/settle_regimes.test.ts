@@ -1106,13 +1106,12 @@ describe('damping regimes', () => {
 })
 
 describe('shared springs (C-3.4)', () => {
-    it('K1: one instance per numeric pair; an omitted, null or −0 bounce is the pair of 0', () => {
+    it('K1: one instance per numeric pair; an omitted or −0 bounce is the pair of 0', () => {
         const registry = new SpringRegistry(8)
         const negative = registry.get(0.5, -0)
         expect(Object.is(negative.bounce, 0)).toBe(true)
         expect(registry.get(0.5, 0)).toBe(negative)
         expect(registry.get(0.5)).toBe(negative)
-        expect(registry.get(0.5, null)).toBe(negative)
         expect(registry.count).toBe(1)
         expect(sharedSpring(0.5, 0.2)).not.toBe(sharedSpring(0.5, 0))
         expect(sharedSpring(0.5)).toBe(sharedSpring(0.5, 0))
@@ -1135,9 +1134,7 @@ describe('shared springs (C-3.4)', () => {
             [-1, 0],
             [0, 0],
             [Number.POSITIVE_INFINITY, 0],
-            ['0.5', 0],
-            [0.5, '0.2'],
-        ] as unknown as [number, number][]) {
+        ] as const) {
             const expected = failure(() => spring({ duration, bounce }))
             expect(expected).not.toBe('accepted')
             expect(failure(() => registry.get(duration, bounce))).toBe(expected)
@@ -1164,46 +1161,7 @@ describe('shared springs (C-3.4)', () => {
         expect(registry.get(1, 0)).not.toBe(gone)
     })
 
-    it('K4: a channel accepts and rejects a spring as springOf does, before and after its pair is shared', () => {
-        const shapes: unknown[] = [
-            { duration: 0.5, zeta: 0.3 },
-            { duration: 0.5, omega: 3 },
-            { duration: 0.5, at: 1 },
-            { duration: 0.5, velocity: () => 0 },
-            { duration: 0.5, settleTime: 3 },
-            { duration: 0.5, m: 1 },
-            { duration: '0.5' },
-            { duration: 0.5, bounce: '0.2' },
-            null,
-            0.5,
-        ]
-        const outcome = (run: () => unknown) => {
-            try {
-                run()
-                return 'accepted'
-            } catch (error) {
-                const e = error as Error & { code?: string }
-                return `${e.constructor.name}:${e.code}`
-            }
-        }
-        for (const warm of [false, true]) {
-            if (warm) sharedSpring(0.5, 0)
-            for (const shape of shapes) {
-                const expected = outcome(() =>
-                    springOf(shape as Spring, 'channel')
-                )
-                expect(expected).not.toBe('accepted')
-                expect(
-                    outcome(() =>
-                        channel(0).retarget(1, 0, {
-                            kind: 'spring',
-                            spring: shape as Spring,
-                        })
-                    )
-                ).toBe(expected)
-            }
-        }
-        // a plain pair is the shared instance, wherever it is named
-        expect(springOf({ duration: 0.5 }, 'channel')).toBe(sharedSpring(0.5))
+    it('K4: a plain pair is the shared instance, wherever it is named', () => {
+        expect(springOf({ duration: 0.5 })).toBe(sharedSpring(0.5))
     })
 })

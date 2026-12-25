@@ -10,6 +10,7 @@ import {
     type BoxVelocity,
     channelsOf,
     createTrack,
+    settleMs,
     type Track,
     type TrackRefusalDetail,
 } from './solve'
@@ -246,6 +247,11 @@ export interface Plan {
      * not: tracks, kept tracks and followers; culled nodes are not movers.
      */
     readonly movers: number
+}
+
+/** Whether a node draws a movement of its own under this action (it counts against `maxNodes`). */
+export function moves({ kind }: Action): boolean {
+    return kind === 'track' || kind === 'keep' || kind === 'follow'
 }
 
 const NONE: Action = { kind: 'none' }
@@ -537,114 +543,112 @@ export function retargetEligible(nodes: readonly (PlanNode | null)[]): boolean {
  * the general `decide` branch it replaces.
  */
 function planRetarget(input: PlanInput): Plan {
-    const { nodes, threshold } = input
+    const { nodes, threshold, viewport } = input
+    const notes: Notes = { snapped: [], warnings: [] }
     const actions: Action[] = []
-    const snapped: { index: number; reason: SnapReason }[] = []
-    const warnings: PlanWarning[] = []
     const animated: boolean[] = []
     const ancestorAnimated: boolean[] = []
-    let movers = 0
+    const retarget = (node: PlanNode, i: number): Action => {
+        const b = node.before
+        if (
+            !node.moving &&
+            (b === null || !(moved(b, node.a, node) >= threshold))
+        )
+            return NONE
+        const from = b ?? node.a
+        const track = startTrack(node, i, from, node.velocity, null, notes)
+        if (track === null) return NONE
+        if (!visible(from, node.a, viewport)) {
+            notes.snapped.push({ index: i, reason: 'culled' })
+            return NONE
+        }
+        return {
+            kind: 'track',
+            track,
+            fadeLead: false,
+            handoffFrom: undefined,
+        }
+    }
     for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i]
-        if (!node) {
-            actions.push(NONE)
-            animated.push(false)
-            ancestorAnimated.push(false)
-            continue
-        }
-        const p = node.parent
+        const p = node ? node.parent : -1
         const underMotion = p >= 0 && (animated[p]! || ancestorAnimated[p]!)
         ancestorAnimated.push(underMotion)
-        const b = node.before
-        let own: Action = NONE
-        if (
-            node.moving ||
-            (b !== null &&
-                moved(b, node.a, node, undefined, undefined) >= threshold)
-        ) {
-            const from = b ?? node.a
-            const velocity = node.velocity
-            const motion = velocity ? { ...node.motion, delay: 0 } : node.motion
-            const refusal: TrackRefusalDetail = { settle: null }
-            const track = createTrack(
-                from,
-                node.a,
-                velocity,
-                node.fx,
-                node.fy,
-                node.mode,
-                motion,
-                null,
-                refusal
-            )
-            if (typeof track === 'string') {
-                snapped.push({
-                    index: i,
-                    reason: track === 'reduced' ? 'reduced' : 'unsupported',
-                })
-                if (track === 'spring-timeout')
-                    warnings.push({
-                        kind: 'spring-timeout',
-                        index: i,
-                        settleMs:
-                            refusal.settle === null
-                                ? null
-                                : refusal.settle * 1000,
-                    })
-                const action = underMotion ? STATIC : NONE
-                actions.push(action)
-                animated.push(false)
-                continue
-            }
-            own = {
-                kind: 'track',
-                track,
-                fadeLead: false,
-                handoffFrom: undefined,
-            }
-        }
-        if (own.kind === 'none') {
-            const action = underMotion ? STATIC : NONE
-            actions.push(action)
-            animated.push(false)
-            continue
-        }
-        if (!visible(b ?? node.a, node.a, input.viewport)) {
-            snapped.push({ index: i, reason: 'culled' })
-            const action = underMotion ? STATIC : NONE
-            actions.push(action)
-            animated.push(false)
-            continue
-        }
-        actions.push(own)
-        animated.push(true)
-        movers += 1
+        const own = node ? retarget(node, i) : NONE
+        animated.push(own !== NONE)
+        actions.push(own === NONE && underMotion ? STATIC : own)
     }
-    if (movers > input.maxNodes) {
-        const capped = actions.flatMap((action, index) =>
-            action.kind === 'track'
-                ? [{ index, reason: 'capped' as const }]
-                : []
-        )
-        return {
-            status: 'capped',
-            actions: nodes.map(() => NONE),
-            snapped: [...snapped, ...capped],
-            degraded: [],
-            leads: new Map(),
-            handoffs: new Map(),
-            warnings,
-            movers,
-        }
-    }
-    return {
-        status: 'run',
+    return withinCap(input, {
         actions,
-        snapped,
+        ...notes,
         degraded: [],
         leads: new Map(),
         handoffs: new Map(),
-        warnings,
+    })
+}
+
+/** What a plan notes as it decides each node. */
+interface Notes {
+    readonly snapped: { index: number; reason: SnapReason }[]
+    readonly warnings: PlanWarning[]
+}
+
+/** The track of a node from `from`, or `null` when it is refused, with its snap noted. */
+function startTrack(
+    node: PlanNode,
+    index: number,
+    from: Box,
+    velocity: BoxVelocity | null,
+    path: AnchorPath | null,
+    notes: Notes
+): Track | null {
+    const refusal: TrackRefusalDetail = { settle: null }
+    const track = createTrack(
+        from,
+        node.a,
+        velocity,
+        node.fx,
+        node.fy,
+        node.mode,
+        // a moving node starts at once so its velocity is never dropped
+        velocity ? { ...node.motion, delay: 0 } : node.motion,
+        path,
+        refusal
+    )
+    if (typeof track !== 'string') return track
+    // reduced motion found no fit, or the spring would run too long
+    const reduced = track === 'reduced'
+    notes.snapped.push({ index, reason: reduced ? 'reduced' : 'unsupported' })
+    if (!reduced)
+        notes.warnings.push({
+            kind: 'spring-timeout',
+            index,
+            settleMs: settleMs(refusal),
+        })
+    return null
+}
+
+/** The plan as decided, or a snap of every mover when there are more than `maxNodes`. */
+function withinCap(
+    { nodes, maxNodes }: PlanInput,
+    decided: Omit<Plan, 'status' | 'movers'>
+): Plan {
+    const { actions, snapped } = decided
+    let movers = 0
+    for (const action of actions) if (moves(action)) movers += 1
+    if (movers <= maxNodes) return { status: 'run', ...decided, movers }
+    return {
+        status: 'capped',
+        ...decided,
+        actions: nodes.map(() => NONE),
+        snapped: [
+            ...snapped,
+            ...actions.flatMap((action, index) =>
+                moves(action) ? [{ index, reason: 'capped' as const }] : []
+            ),
+        ],
+        // the whole flush snaps 'capped': nothing degrades on its own
+        degraded: [],
         movers,
     }
 }
@@ -654,8 +658,8 @@ export function plan(input: PlanInput): Plan {
         return planRetarget(input)
     }
     const { nodes, threshold } = input
-    const warnings: PlanWarning[] = []
-    const snapped: { index: number; reason: SnapReason }[] = []
+    const notes: Notes = { snapped: [], warnings: [] }
+    const { snapped, warnings } = notes
     const degraded: Degraded[] = []
     // H18-A: a late registrant's handoff can only be judged after its parent's
     // (parents first, as the plan array is ordered). Resolving the leads in
@@ -669,15 +673,16 @@ export function plan(input: PlanInput): Plan {
     // effective before-box and carried velocity: a new lead starts from the
     // box it takes over, moving if that node was moving. Without a valid
     // measurement nothing is taken over (§4.4)
-    const before = nodes.map((node) => node?.before ?? null)
-    const carried: (BoxVelocity | null)[] = nodes.map(
-        (node) => node?.velocity ?? null
-    )
+    const takes = new Map<
+        number,
+        { readonly box: Box; readonly velocity: BoxVelocity | null }
+    >()
+    const beforeOf = (i: number) => takes.get(i)?.box ?? nodes[i]!.before
+    /** A late-registered lead becomes measured by the handoff it takes. */
+    const measured = (i: number) => takes.has(i) || nodes[i]?.measured === true
     const fadeLead = new Set<number>()
     const handoffFrom = new Map<number, number>()
     const newFollower = new Map<number, number>()
-    /** A late-registered lead becomes measured by the handoff it takes. */
-    const measuredForPlan = nodes.map((node) => node?.measured ?? false)
     /**
      * §8: focus inside a handoff's exiting follower. When the pair would
      * otherwise crossfade, it is not coupled at all: no handoff box, no
@@ -692,8 +697,7 @@ export function plan(input: PlanInput): Plan {
         // under an unmeasured, non-late parent may not.
         const eligible =
             node.measured ||
-            (node.lateRegistered &&
-                (node.parent < 0 || measuredForPlan[node.parent]))
+            (node.lateRegistered && (node.parent < 0 || measured(node.parent)))
         if (
             lead.handoff === null ||
             !eligible ||
@@ -719,13 +723,7 @@ export function plan(input: PlanInput): Plan {
                 kind: 'presence-opacity',
                 index: node.presenceOpacity ? lead.index : lead.follower,
             })
-            before[lead.index] = lead.handoff
-            measuredForPlan[lead.index] = true
-            carried[lead.index] = lead.handoffVelocity
-            handoffFrom.set(lead.index, lead.follower)
-            continue
-        }
-        if (crosses && follower.focusInside) {
+        } else if (crosses && follower.focusInside) {
             // §8, C5: focus inside the exiting follower skips the crossfade
             // and the handoff; the pair is not made inert
             degraded.push({
@@ -735,55 +733,45 @@ export function plan(input: PlanInput): Plan {
             noMotion.add(lead.index)
             noMotion.add(lead.follower)
             continue
+        } else if (crosses) {
+            fadeLead.add(lead.index)
+            newFollower.set(lead.follower, lead.index)
         }
-        before[lead.index] = lead.handoff
-        measuredForPlan[lead.index] = true
-        carried[lead.index] = lead.handoffVelocity
+        takes.set(lead.index, {
+            box: lead.handoff,
+            velocity: lead.handoffVelocity,
+        })
         handoffFrom.set(lead.index, lead.follower)
-        if (follower === null || !crosses) continue
-        fadeLead.add(lead.index)
-        newFollower.set(lead.follower, lead.index)
     }
 
     const actions: Action[] = []
     const unsupported: boolean[] = []
     const animated: boolean[] = []
     const ancestorAnimated: boolean[] = []
-    let movers = 0
     for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i]
-        if (!node) {
-            unsupported.push(false)
-            ancestorAnimated.push(false)
-            actions.push(NONE)
-            animated.push(false)
-            continue
-        }
-        const p = node.parent
-        unsupported.push(node.unsupported || (p >= 0 && unsupported[p]!))
-        ancestorAnimated.push(p >= 0 && (animated[p]! || ancestorAnimated[p]!))
-        const action = decide(i)
+        const p = node ? node.parent : -1
+        const underMotion = p >= 0 && (animated[p]! || ancestorAnimated[p]!)
+        unsupported.push(
+            node ? node.unsupported || (p >= 0 && unsupported[p]!) : false
+        )
+        ancestorAnimated.push(underMotion)
+        const action = node
+            ? decide(node, i, underMotion ? STATIC : NONE)
+            : NONE
         actions.push(action)
-        animated.push(action.kind !== 'none' && action.kind !== 'static')
-        if (
-            action.kind === 'track' ||
-            action.kind === 'keep' ||
-            action.kind === 'follow'
-        ) {
-            movers += 1
-        }
+        animated.push(moves(action))
     }
 
-    function decide(i: number): Action {
-        const node = nodes[i]!
-        const b = before[i]!
-        const underMotion = ancestorAnimated[i]!
+    /** The action of node `i`; `rest` when it draws no movement of its own. */
+    function decide(node: PlanNode, i: number, rest: Action): Action {
+        const b = beforeOf(i)
         const parentIndex = node.parent
         // an anchor needs a participant parent; without one it is ignored
         const anchored = node.anchor !== null && parentIndex >= 0
         const parentNode = anchored ? nodes[parentIndex]! : null
         const parentBefore = parentNode
-            ? (before[parentIndex] ?? parentNode.a)
+            ? (beforeOf(parentIndex) ?? parentNode.a)
             : undefined
         const parentAfter = parentNode?.a
         // without parent boxes `moved` ignores the anchor
@@ -799,13 +787,11 @@ export function plan(input: PlanInput): Plan {
             // §5.8: it does not fly from where the scrolling container drew
             // it; it appears at A, reported as a degradation, not a snap
             degraded.push({ index: i, reason: 'handoff-scroll-active' })
-            return underMotion ? STATIC : NONE
+            return rest
         }
-        if (noMotion.has(i)) {
-            // §8: focus is inside the exiting follower; the pair does not
-            // crossfade and neither node animates (reported, not a snap)
-            return underMotion ? STATIC : NONE
-        }
+        // §8: focus is inside the exiting follower; the pair does not
+        // crossfade and neither node animates (reported, not a snap)
+        if (noMotion.has(i)) return rest
         const lead = newFollower.get(i)
         if (lead !== undefined) return { kind: 'follow', lead, start: true }
         if (
@@ -816,11 +802,11 @@ export function plan(input: PlanInput): Plan {
         ) {
             return { kind: 'follow', lead: node.following, start: false }
         }
-        if (node.skip) return underMotion ? STATIC : NONE
+        if (node.skip) return rest
         const parentMoves =
             anchored &&
             (animated[parentIndex]! || ancestorAnimated[parentIndex]!)
-        let own: Action = NONE
+        let own: Action
         if (
             node.moving &&
             node.track &&
@@ -833,17 +819,15 @@ export function plan(input: PlanInput): Plan {
             if (b === null) return own
         } else if (
             // without a valid measurement nothing starts: the node appears at A
-            measuredForPlan[i] &&
+            measured(i) &&
             (node.moving ||
                 (b !== null && movedFrom(b) >= threshold) ||
                 parentMoves ||
                 fadeLead.has(i))
         ) {
             const from = b ?? node.a
-            const velocity = carried[i]!
-            // a moving node starts at once so its velocity is never dropped
-            const motion = velocity ? { ...node.motion, delay: 0 } : node.motion
-            const refusal: TrackRefusalDetail = { settle: null }
+            const take = takes.get(i)
+            const velocity = take ? take.velocity : node.velocity
             const path = parentNode
                 ? anchorPath(
                       node.anchor!,
@@ -855,79 +839,29 @@ export function plan(input: PlanInput): Plan {
                       parentNode.velocity
                   )
                 : null
-            const track = createTrack(
-                from,
-                node.a,
-                velocity,
-                node.fx,
-                node.fy,
-                node.mode,
-                motion,
-                path,
-                refusal
-            )
-            if (typeof track === 'string') {
-                // reduced motion found no fit, or the spring would run too long
-                snapped.push({
-                    index: i,
-                    reason: track === 'reduced' ? 'reduced' : 'unsupported',
-                })
-                if (track === 'spring-timeout')
-                    warnings.push({
-                        kind: 'spring-timeout',
-                        index: i,
-                        settleMs:
-                            refusal.settle === null
-                                ? null
-                                : refusal.settle * 1000,
-                    })
-                return underMotion ? STATIC : NONE
-            }
+            const track = startTrack(node, i, from, velocity, path, notes)
+            if (track === null) return rest
             own = {
                 kind: 'track',
                 track,
                 fadeLead: fadeLead.has(i),
                 handoffFrom: handoffFrom.get(i),
             }
-        }
-        if (own.kind === 'none') return underMotion ? STATIC : NONE
+        } else return rest
         // a path wholly outside the viewport jumps, uncounted; under a moving
         // ancestor it is still counter-projected
         if (!visible(b ?? node.a, node.a, input.viewport)) {
             snapped.push({ index: i, reason: 'culled' })
-            return underMotion ? STATIC : NONE
+            return rest
         }
         return own
     }
 
-    if (movers > input.maxNodes) {
-        const capped = actions.flatMap((action, index) =>
-            action.kind === 'track' ||
-            action.kind === 'keep' ||
-            action.kind === 'follow'
-                ? [{ index, reason: 'capped' as const }]
-                : []
-        )
-        return {
-            status: 'capped',
-            actions: nodes.map(() => NONE),
-            snapped: [...snapped, ...capped],
-            // the whole flush snaps 'capped': nothing degrades on its own
-            degraded: [],
-            leads,
-            handoffs: handoffFrom,
-            warnings,
-            movers,
-        }
-    }
-    return {
-        status: 'run',
+    return withinCap(input, {
         actions,
-        snapped,
+        ...notes,
         degraded,
         leads,
         handoffs: handoffFrom,
-        warnings,
-        movers,
-    }
+    })
 }

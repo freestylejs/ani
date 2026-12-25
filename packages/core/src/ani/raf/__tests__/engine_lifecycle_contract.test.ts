@@ -470,44 +470,6 @@ describe.each(ENGINES)('%s lifecycle contract', (kind) => {
         h.reset()
     })
 
-    it('reports the exact velocity validation code and development text', () => {
-        const h = makeHarness(kind)
-        let error: unknown
-        try {
-            void h.play({ velocity: 'bad' })
-        } catch (caught) {
-            error = caught
-        }
-
-        expect(error).toBeInstanceOf(TypeError)
-        expect((error as { code?: string }).code).toBe('ANI_INVALID_CONFIG')
-        expect((error as Error).message).toBe(
-            `[ANI_INVALID_CONFIG] [${kind === 'timeline' ? 'Timeline' : 'Group'}] \`velocity\` must be an array or record shaped like \`from\`.`
-        )
-    })
-
-    it('keeps velocity: null as the documented engine asymmetry', () => {
-        const h = makeHarness(kind)
-        if (kind === 'timeline') {
-            const run = h.play({ velocity: null })
-            expect(h.status()).toBe('PLAYING')
-            h.reset()
-            return expect(run).resolves.toBe('reset')
-        }
-
-        let error: unknown
-        try {
-            void h.play({ velocity: null })
-        } catch (caught) {
-            error = caught
-        }
-        expect(error).toBeInstanceOf(TypeError)
-        expect((error as { code?: string }).code).toBe('ANI_INVALID_CONFIG')
-        expect((error as Error).message).toBe(
-            '[ANI_INVALID_CONFIG] [Group] `velocity` must be an array or record shaped like `from`.'
-        )
-    })
-
     it('pins reducedMotion getter order and multi-fault validation precedence', () => {
         const h = makeHarness(kind)
         let error: unknown

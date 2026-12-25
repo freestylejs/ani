@@ -103,15 +103,6 @@ describe('createTimelineController', () => {
         expect(writes).toEqual([0, 50])
     })
 
-    it('bind() rejects an invalid target synchronously and registers nothing', () => {
-        const { line } = make()
-        const target = line()
-        target.play({ from: { x: 0 } })
-        expect(() => target.bind(null as never)).toThrow(TypeError)
-        expect(() => target.bind({} as never)).toThrow(TypeError)
-        expect(() => target.seek(0.5)).not.toThrow()
-    })
-
     it('forwards the interrupt flag of the config', async () => {
         const { line, advance } = make()
         const target = line()
@@ -124,29 +115,6 @@ describe('createTimelineController', () => {
         await expect(skipped).resolves.toBe('skipped')
         // rejected: still the earlier run
         expect(target.value).toEqual({ x: 50 })
-    })
-
-    it('forwards extra arguments so that the timeline throws, hooks untouched', () => {
-        const { line } = make()
-        const target = line()
-        const onPlay = vi.fn()
-        const onReset = vi.fn()
-        const controller = createTimelineController(() => target, {
-            onPlay,
-            onReset,
-        })
-        const play = controller.play as (...args: unknown[]) => unknown
-        const reset = controller.reset as (...args: unknown[]) => unknown
-
-        expect(() => play({ from: { x: 0 } }, false)).toThrow(TypeError)
-        expect(() => play({ from: { x: 0 }, context: 1 })).toThrow(TypeError)
-        expect(() => play({ from: { x: 0 }, propertyResolver: {} })).toThrow(
-            TypeError
-        )
-        expect(() => reset(true)).toThrow(TypeError)
-        expect(target.status).toBe('IDLE')
-        expect(onPlay).not.toHaveBeenCalled()
-        expect(onReset).not.toHaveBeenCalled()
     })
 
     it('runs the hooks around play and reset', () => {

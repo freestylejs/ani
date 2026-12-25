@@ -1,8 +1,12 @@
-import type { Box } from '../../../geometry'
 import { presenceOf } from '../../../presence_link'
-import type { EngineState, FrameNode, Geometry, Participant } from '../../model'
+import type { Capture, EngineState, FrameNode, Participant } from '../../model'
 import { isLiveHold } from '../../track_math'
 import type { FlushEntry } from '../pass'
+
+/** Whether `p` was registered when `capture` was taken, or given a B by it since. */
+export function registeredIn(capture: Capture, p: Participant): boolean {
+    return p.order <= capture.registeredThrough || capture.added.has(p)
+}
 
 /** Classify capture validity and snapshot the previous participant and frame state. */
 export function readTopology(
@@ -10,6 +14,7 @@ export function readTopology(
     frame: { readonly nodes: readonly FrameNode[]; engineState(): EngineState }
 ) {
     const { list, parents } = entry.topology
+    const { fresh } = entry
     const hasChild = entry.scratch.hasChild
     hasChild.length = list.length
     hasChild.fill(false)
@@ -42,35 +47,23 @@ export function readTopology(
         if (p.ride !== null) anyRide = true
         if (p.drive !== null) anyDrive = true
         const parent = parents[i]!
-        const registered =
-            entry.fresh !== null &&
-            (p.order <= entry.fresh.registeredThrough ||
-                entry.fresh.added.has(p))
-        const b = entry.fresh?.rects.get(p) ?? null
-        // a participant that mounts under a presence enter is animated by
-        // that enter; layout has no B and must not add a stale report
-        const newPresence =
-            entry.fresh !== null &&
-            !registered &&
-            presenceOf(p.element) !== undefined
+        const b = fresh?.rects.get(p) ?? null
         const un =
-            !entry.fresh ||
+            !fresh ||
             (parent >= 0 && unmeasured[parent]!) ||
-            (!newPresence &&
-                (!entry.fresh || !registered || (!p.keyChanged && b === null)))
+            (registeredIn(fresh, p)
+                ? !p.keyChanged && b === null
+                : // a participant that mounts under a presence enter is animated
+                  // by that enter; layout has no B and must not add a stale report
+                  presenceOf(p.element) === undefined)
         unmeasured.push(un)
         beforeRects.push(p.keyChanged || un ? null : b)
     })
-    /** Each node's A at its previous flush, before this one replaces it. */
     const stale = unmeasured.some(Boolean)
-    let lastBoxes: (Box | null)[] | null = null
-    /** Each node's geometry and participant parent at its previous flush. */
-    let lastGeometry: (Geometry | null)[] | null = null
-    let lastParent: (Participant | null)[] | null = null
     if (stale) {
-        lastBoxes = entry.scratch.lastBoxes
-        lastGeometry = entry.scratch.lastGeometry
-        lastParent = entry.scratch.lastParent
+        // each node's A, geometry and participant parent at its previous
+        // flush, before this one replaces them
+        const { lastBoxes, lastGeometry, lastParent } = entry.scratch
         for (let i = 0; i < list.length; i++) {
             const p = list[i]!
             lastBoxes[i] = p.lastBox
@@ -84,7 +77,7 @@ export function readTopology(
 
     // the engine's own state at t_k: the fresh capture's, or now when there
     // is none (its last writes describe the presented frame either way)
-    const engine = entry.fresh?.engine ?? frame.engineState()
+    const engine = fresh?.engine ?? frame.engineState()
     /** Each frame node as its running track was planned. */
     const frozen = new Map<Participant, FrameNode>()
     if (frame.nodes.length > 0)

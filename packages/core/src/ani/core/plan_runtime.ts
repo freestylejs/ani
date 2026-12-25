@@ -6,8 +6,8 @@ import {
     TimingFunction,
     type TimingFunctionContext,
 } from '~/timing'
-import { intoStep, STEP_IO, stepInto } from '~/timing/step_into'
-import { defineAt } from '~/utils/array'
+import { STEP_IO, stepInto, steppedClass } from '~/timing/step_into'
+import { filledArray } from '~/utils/array'
 import { END_TOLERANCE, INSTANT_TOLERANCE } from '~/utils/time'
 import type {
     ExecutionPlan,
@@ -66,8 +66,8 @@ export interface CompiledPlan {
     readonly laneOff: readonly number[]
     /**
      * Per entry, `ENTRY` numbers: start, duration, `to`, and flags (bit 0:
-     * stateful; above it the kind, 0 = generic `step`, 1 = built-in linear,
-     * 2 = built-in bezier).
+     * stateful; above it the kind: 0 = generic `step`, 1 = built-in linear,
+     * 2 = built-in bezier, 3 = built-in spring).
      */
     readonly eNum: readonly number[]
     readonly eTiming: TimingFunction[]
@@ -96,42 +96,23 @@ export interface CompiledPlan {
 
 /*
  * Every table here is a plain array made at its exact size, never a typed
- * array (a typed array costs a buffer object besides its elements). The
- * typed arrays converted what was stored (ToNumber, ToInt32, ToUint8): each
- * store of a value that may not be a number converts it with unary `+` at
- * the point the typed array did (same ToNumber, same `valueOf` call, same
- * error for a BigInt or a Symbol); every other store is a small integer or
- * a number already. The tables are only read below their length, never hold
- * a hole (an array made at its size is filled at once, by definition, see
- * `defineAt`), and are never written after the compile: a plan whose lanes
- * have no fold shares read-only fold tables with every plan of its lane
- * count. Arrays of doubles are defined as `-0` first, so they hold doubles
- * from the start (see `filledArray`), each kind at its own allocation site.
+ * array (which costs a buffer object besides its elements), and is never
+ * written after the compile: plans whose lanes have no fold share their fold
+ * tables per lane count.
  */
-const ArrayOf = Array
-
-/** `length` doubles, each `value`. */
-function doubleTable(length: number, value: number): number[] {
-    const table: number[] = new ArrayOf(length)
-    for (let i = 0; i < length; i++) defineAt(table, i, -0)
-    for (let i = 0; i < length; i++) table[i] = value
-    return table
-}
 
 /** `length` small integers, each `value`. */
 function intTable(length: number, value: number): number[] {
-    const table: number[] = new ArrayOf(length)
-    for (let i = 0; i < length; i++) defineAt(table, i, value)
+    const table: number[] = new Array(length)
+    for (let i = 0; i < length; i++) table[i] = value
     return table
 }
 
 const EMPTY_TABLE: readonly number[] = []
 /** Lane counts up to this share their fold tables. */
 const SHARED_LANES = 64
-// by lane count; no prototype, so an index-like key reads nothing inherited
-type TablesByLanes = Record<number, readonly number[]>
-const NO_FOLDS = /*@__PURE__*/ Object.create(null) as TablesByLanes
-const NO_FIRST_END = /*@__PURE__*/ Object.create(null) as TablesByLanes
+const NO_FOLDS: (readonly number[])[] = []
+const NO_FIRST_END: (readonly number[])[] = []
 
 /** `foldOff` of a plan without folds: `laneCount + 1` zeros. */
 function noFolds(laneCount: number): readonly number[] {
@@ -141,8 +122,8 @@ function noFolds(laneCount: number): readonly number[] {
 
 /** `firstEnd` of a plan without an endless loop: `laneCount` NaNs. */
 function noFirstEnd(laneCount: number): readonly number[] {
-    if (laneCount > SHARED_LANES) return doubleTable(laneCount, Number.NaN)
-    return (NO_FIRST_END[laneCount] ??= doubleTable(laneCount, Number.NaN))
+    if (laneCount > SHARED_LANES) return filledArray(laneCount, Number.NaN)
+    return (NO_FIRST_END[laneCount] ??= filledArray(laneCount, Number.NaN))
 }
 
 /*
@@ -267,8 +248,8 @@ function compileLoops(
             for (const lane of lanes) {
                 byLane[lane]!.push(fold)
                 if (end === Infinity) {
-                    firstEnd ??= doubleTable(laneCount, Number.NaN)
-                    firstEnd[lane] = +(loop.startTime + loop.period)
+                    firstEnd ??= filledArray(laneCount, Number.NaN)
+                    firstEnd[lane] = loop.startTime + loop.period
                 }
             }
         }
@@ -295,7 +276,7 @@ function compileLoops(
     const foldOff = shared ? noFolds(laneCount) : intTable(laneCount + 1, 0)
     // written only when not shared: a shared table holds no fold
     const fNum = (
-        shared ? EMPTY_TABLE : doubleTable(FOLD * total, 0)
+        shared ? EMPTY_TABLE : filledArray(FOLD * total, 0)
     ) as number[]
     const fParent = (shared ? EMPTY_TABLE : intTable(total, -1)) as number[]
     let next = 0
@@ -307,11 +288,11 @@ function compileLoops(
         for (const fold of folds) {
             const f = next++
             const at = FOLD * f
-            fNum[at] = +fold.start
-            fNum[at + 1] = +fold.end
-            fNum[at + 2] = +fold.period
-            fNum[at + 3] = +fold.origin
-            fNum[at + 4] = +fold.count
+            fNum[at] = fold.start
+            fNum[at + 1] = fold.end
+            fNum[at + 2] = fold.period
+            fNum[at + 3] = fold.origin
+            fNum[at + 4] = fold.count
             // folds of one lane nest or follow each other, they never cross
             while (open.length > 0) {
                 const top = FOLD * open[open.length - 1]!
@@ -474,7 +455,7 @@ export function compilePlan(
     }
     const fill = counts
     for (let k = 0; k < laneCount; k++) fill[k] = laneOff[k]!
-    const eNum = doubleTable(ENTRY * entryCount, 0)
+    const eNum = filledArray(ENTRY * entryCount, 0)
     const eTiming = new Array<TimingFunction>(entryCount)
     let hardEnd = 0
 
@@ -496,8 +477,8 @@ export function compilePlan(
                 s
             )
             const at = ENTRY * e
-            eNum[at + E_START] = +startTime
-            eNum[at + E_DUR] = +node.duration
+            eNum[at + E_START] = startTime
+            eNum[at + E_DUR] = node.duration
             eNum[at + E_TO] = tos[j]!
             eTiming[e] = fn
             const stateful = fn.stateful ? E_STATEFUL : 0
@@ -507,7 +488,9 @@ export function compilePlan(
                     ? 1
                     : fn.constructor === BezierTimingFunction
                       ? 2
-                      : 0
+                      : fn.constructor === steppedClass
+                        ? 3
+                        : 0
             eNum[at + E_FLAGS] = stateful | (kind << 1)
             if (!fn.stateful) hard = true
         }
@@ -538,19 +521,6 @@ export function compilePlan(
         many.set(sig, compiled)
     }
     return compiled
-}
-
-/** `step.call(self, …)` without reading `call` (bound at load). */
-const callMethod = /*@__PURE__*/ boundCall()
-
-function boundCall(): (
-    method: unknown,
-    self: unknown,
-    time: number,
-    context: TimingFunctionContext
-) => { value: number; endOfAnimation: boolean } {
-    const call = Function.prototype.call
-    return call.bind(call) as never
 }
 
 /** The time and frame delta of the run being started (`evaluate`). */
@@ -609,7 +579,7 @@ export class PlanRuntime {
             }
         }
         const E = compiled.eTiming.length
-        this.at = doubleTable(L + E, 0)
+        this.at = filledArray(L + E, 0)
         this.eState = new Array(E).fill(null)
         this.resolveFrom()
         this.reset()
@@ -640,7 +610,6 @@ export class PlanRuntime {
     /**
      * `from` of every lane entry = the lane's value at the entry's own start
      * (fixed snapshot). Entries finished by then simply hold their `to`.
-     * Stored as a number, as the typed array it once was converted it.
      */
     private resolveFrom(): void {
         const { laneCount, laneOff, eNum } = this.c
@@ -649,16 +618,16 @@ export class PlanRuntime {
         for (let k = 0; k < laneCount; k++) {
             for (let e = laneOff[k]!; e < laneOff[k + 1]!; e++) {
                 if (e === laneOff[k]) {
-                    from[F + e] = +this.initial[k]!
+                    from[F + e] = this.initial[k]!
                     continue
                 }
                 const p = e - 1
                 const local =
                     eNum[ENTRY * e + E_START]! - eNum[ENTRY * p + E_START]!
-                from[F + e] = +(local >=
-                eNum[ENTRY * p + E_DUR]! - END_TOLERANCE
-                    ? eNum[ENTRY * p + E_TO]!
-                    : this.sampleDetached(p, local, k))
+                from[F + e] =
+                    local >= eNum[ENTRY * p + E_DUR]! - END_TOLERANCE
+                        ? eNum[ENTRY * p + E_TO]!
+                        : this.sampleDetached(p, local, k)
             }
         }
     }
@@ -890,7 +859,7 @@ export class PlanRuntime {
             }
 
             const kind = flags >> 1
-            if (kind !== 0) {
+            if (kind === 1 || kind === 2) {
                 const fn = eTiming[c]!
                 if (fn !== memoFn || local !== memoLocal || dur !== memoDur) {
                     memoFn = fn
@@ -914,25 +883,18 @@ export class PlanRuntime {
             ctx.duration = dur
             ctx.state = eState[c] ?? undefined
             ctx.velocity = this.seedFor(c, k)
-            // `eTiming[c].step(local, ctx)`: the method read once, then
-            // called; the built-in spring step leaves its result in STEP_IO
-            // in place of an object (timing/step_into.ts)
             const fn = eTiming[c]!
-            const step = fn.step
             let ended: boolean
             let value: number
-            if (step === intoStep && stepInto !== null) {
+            if (kind === 3) {
                 STEP_IO[0] = local
-                stepInto(fn, ctx)
+                stepInto!(fn, ctx)
                 ended = STEP_IO[2] === 1
                 value = STEP_IO[1]!
             } else {
-                const r =
-                    typeof step === 'function'
-                        ? callMethod(step, fn, local, ctx)
-                        : fn.step(local, ctx)
+                const r = fn.step(local, ctx)
                 ended = r.endOfAnimation
-                value = ended ? 0 : r.value
+                value = r.value
             }
             if (ended) {
                 values[k] = ctx.to

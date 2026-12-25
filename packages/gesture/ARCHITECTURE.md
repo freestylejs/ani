@@ -837,14 +837,15 @@ dimension `D`, equals `c · rubberBand(d, D/c)` (= `rubberBand(c·d, D)`): its s
 `rubberBand` alone has slope 1. The identity is documented and tested.
 
 ### 6.5 Validation (G-6.5)
-Every kinematic function throws `RangeError` for a non-finite argument, a wrong type, or a parameter outside
-its domain (`r ∉ (0, 1)`, `limit ≤ 0`). Every thrown `RangeError` carries `.code`
-`ANI_GESTURE_INVALID_OPTIONS` (§8). Constructors and `update()` of every recognizer validate their options and
-throw the same `RangeError` (for example `taps: 0`, a negative slop, `duration <= 0`, `maxPointers < 1`).
-A finite duration option above 30 (`LongPress.duration`, `Tap.maxDuration`, `Tap.interval`,
-`ScrollModelOptions.bounceDuration`) throws the same `RangeError` with the message "durations are in seconds"
-(G-1.5); of the duration options only `Tap.maxDuration` accepts `Infinity` (no limit); `Pan.maxPointers` accepts `Infinity` as well (no cap). A `timers` value that lacks `now`, `setTimeout` or
-`clearTimeout` throws the same error.
+Every kinematic function throws `RangeError` for a non-finite argument or a parameter outside its domain
+(`r ∉ (0, 1)`, `limit ≤ 0`). Every thrown `RangeError` carries `.code` `ANI_GESTURE_INVALID_OPTIONS` (§8).
+Constructors and `update()` of every recognizer validate their options and throw the same `RangeError` (for example
+`taps: 0`, a negative slop, `duration <= 0`, `maxPointers < 1`, an empty `promote`). A finite duration option above 30
+(`LongPress.duration`, `Tap.maxDuration`, `Tap.interval`, `ScrollModelOptions.bounceDuration`) throws the same
+`RangeError` with the message "durations are in seconds" (G-1.5); of the duration options only `Tap.maxDuration`
+accepts `Infinity` (no limit); `Pan.maxPointers` accepts `Infinity` as well (no cap). What the option types rule out
+(an unknown `axis`, a handler that is no function, a partial `timers`) is the compiler's to report: it is not checked
+at run time.
 
 ## 7. Scroll model (G3)
 

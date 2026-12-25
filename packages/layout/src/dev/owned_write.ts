@@ -13,7 +13,7 @@ import { ownedWritesOf } from '@freestylejs/ani-core/adapter'
 import { lastAttributeWrite, lastStyleWrite, OWNED_PRIORITY } from '../dom'
 import { presenceOf } from '../presence_link'
 import type { DevScopeView, LiveTrack } from './index'
-import { changedLonghands, expandLonghands } from './inline'
+import { changedLonghands, ownedLonghands } from './inline'
 import { describe } from './io'
 
 export class OwnedWriteCheck {
@@ -46,7 +46,7 @@ export class OwnedWriteCheck {
         for (const [element, old] of styles) {
             named.add(element)
             const track = tracks.get(element)!
-            const ledger = this.ledger(element)
+            const ledger = ownedLonghands(element)
             for (const longhand of changedLonghands(old, element)) {
                 if (!this.reserved(track, longhand) || ledger.has(longhand))
                     continue
@@ -151,17 +151,5 @@ export class OwnedWriteCheck {
                   ? `A layout participant (${subject}) had its \`opacity\` changed by code that is not Ani while presence animates it. Presence writes that opacity every frame of its enter or exit, so the change is overwritten; animate the opacity of a child, or leave it to presence.`
                   : `A layout participant (${subject}) had its \`${property}\` changed by code that is not Ani at layout's own \`!important\` priority while layout owns it. Layout cannot take that value in as the author's: its next write replaces it and the settle restores the authored value. Replace a translate, scale or radius with a plain inline write (taken in at the next flush), or animate transform, filter, clip-path or custom properties instead.`
         this.view.warn('ANI_DEV_LAYOUT_OWNED_WRITE', element, message)
-    }
-
-    /** The longhands the ledger says Ani wrote on `element` in this batch. */
-    private ledger(element: Element): Set<string> {
-        const written = ownedWritesOf(element)
-        const longhands = new Set<string>()
-        if (written === undefined) return longhands
-        for (const key of written.keys()) {
-            for (const longhand of expandLonghands(key, element))
-                longhands.add(longhand)
-        }
-        return longhands
     }
 }

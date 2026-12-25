@@ -1,53 +1,33 @@
-import { containsFlat, flatTree, type KnownRoots } from '../../dom'
+import type { LayoutDevChecks } from '../../dev'
+import { containsFlat, flatTree } from '../../dom'
 import { DEV } from '../../env'
 import {
     invalidOptions,
-    type LayoutMotion,
     type LayoutOptions,
     sameTrackOptions,
     validateLayoutOptions,
     validateMotionLayers,
 } from '../../motion'
+import type { ScopeConfig } from '../ledger/config'
+import type { Participants } from '../ledger/participants'
 import type { Participant } from '../model'
 import { validateWaapiOptions } from '../options'
 import { noop } from '../platform'
-
-interface RegistrationParticipants {
-    assertDocument(element: HTMLElement): void
-    readonly closed: boolean
-    claim(element: HTMLElement): void
-    get(element: HTMLElement): Participant | undefined
-    register(element: HTMLElement, options: LayoutOptions): Participant
-    keys(): IterableIterator<HTMLElement>
-}
-
-interface RegistrationRoots {
-    trackRoot(p: Participant): void
-    share(options: LayoutOptions, sign: 1 | -1): void
-    sync(): void
-    rootsWith(element: HTMLElement): KnownRoots
-}
-
-interface RegistrationConfig {
-    readonly groupMotion: LayoutMotion | undefined
-    readonly waapi: boolean
-}
-
-interface RegistrationDev {
-    added(element: HTMLElement): void
-}
-
-interface RegistrationDepartures {
-    remove(self: Participant, element: HTMLElement): void
-    resetKey(p: Participant): void
-}
+import type { RootWatch } from '../read/root_watch'
+import type { Departures } from './departures'
 
 interface RegistrationPorts {
-    readonly participants: RegistrationParticipants
-    readonly roots: RegistrationRoots
-    readonly config: RegistrationConfig
-    readonly dev: RegistrationDev | null
-    readonly departures: RegistrationDepartures
+    readonly participants: Pick<
+        Participants,
+        'assertDocument' | 'closed' | 'claim' | 'get' | 'register' | 'keys'
+    >
+    readonly roots: Pick<
+        RootWatch,
+        'trackRoot' | 'share' | 'sync' | 'rootsWith'
+    >
+    readonly config: Pick<ScopeConfig, 'groupMotion' | 'waapi'>
+    readonly dev: Pick<LayoutDevChecks, 'added'> | null
+    readonly departures: Pick<Departures, 'remove' | 'resetKey'>
 }
 
 /** Registers and re-registers participants with their options; owns no value. */
@@ -58,17 +38,19 @@ export class Registration {
         this.#ports = ports
     }
 
-    add(element: HTMLElement, layoutOptions?: LayoutOptions): () => void {
-        validateLayoutOptions(layoutOptions)
-        validateMotionLayers([
-            this.#ports.config.groupMotion,
-            layoutOptions?.motion,
-        ])
-        this.#ports.participants.assertDocument(element)
-        if (this.#ports.config.waapi) {
-            validateWaapiOptions(layoutOptions)
+    #validate(element: HTMLElement, options?: LayoutOptions): void {
+        const { config, participants } = this.#ports
+        validateLayoutOptions(options)
+        validateMotionLayers([config.groupMotion, options?.motion])
+        participants.assertDocument(element)
+        if (config.waapi) {
+            validateWaapiOptions(options)
             this.#validateWaapiNesting(element)
         }
+    }
+
+    add(element: HTMLElement, layoutOptions?: LayoutOptions): () => void {
+        this.#validate(element, layoutOptions)
         if (this.#ports.participants.closed) return noop
         this.#ports.participants.claim(element)
         const nextOptions = layoutOptions ?? {}
@@ -87,16 +69,7 @@ export class Registration {
     }
 
     set(element: HTMLElement, layoutOptions: LayoutOptions): void {
-        validateLayoutOptions(layoutOptions)
-        validateMotionLayers([
-            this.#ports.config.groupMotion,
-            layoutOptions?.motion,
-        ])
-        this.#ports.participants.assertDocument(element)
-        if (this.#ports.config.waapi) {
-            validateWaapiOptions(layoutOptions)
-            this.#validateWaapiNesting(element)
-        }
+        this.#validate(element, layoutOptions)
         const p = this.#ports.participants.get(element)
         if (!p) return
         this.#updateRegistered(p, layoutOptions)

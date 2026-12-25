@@ -105,14 +105,10 @@ describe('update() with any other change (G-6.5)', () => {
         expect(refresh).toHaveBeenCalledTimes(1)
     })
 
-    it('is validated: a bad value or a handler that is not a function throws and changes nothing', () => {
+    it('is validated: a bad value throws and changes nothing', () => {
         const { el, options, pan, seen } = bound()
         expect(
             invalid(() => pan.update({ ...options('bad'), slop: -1 })).code
-        ).toBe('ANI_GESTURE_INVALID_OPTIONS')
-        expect(
-            invalid(() => pan.update({ onChange: 3 as unknown as () => void }))
-                .code
         ).toBe('ANI_GESTURE_INVALID_OPTIONS')
         const f = new Finger('touch')
         f.down(el, 0, 0, 0)

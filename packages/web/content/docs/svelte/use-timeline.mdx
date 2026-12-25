@@ -28,7 +28,7 @@ Whoever creates an object disposes it. `useTimeline` creates the object with you
 -   The factory is called once, synchronously. Its result is returned as is.
 -   `dispose()` runs in `onDestroy` (which also runs during server rendering). A disposed `rafTimeline` leaves the clock and settles its run as `'disposed'`.
 -   Every other primitive (`useAni`, `useAniRef`, `useAniGroup`) only *detaches* from the timeline or group you pass in. `useAniStates` and `useFollow` create their object themselves and dispose it the same way.
--   Misuse throws synchronously: a factory that is not a function, or one that returns something without `dispose()`. An error thrown by the factory propagates and nothing is registered.
+-   An error thrown by the factory propagates and nothing is registered.
 
 ### API Reference
 

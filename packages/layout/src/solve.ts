@@ -11,6 +11,7 @@ import {
     compose,
     composeMoving,
     IDENTITY_MAP,
+    IDENTITY_POSE,
     invert,
     invertMoving,
     type Map2,
@@ -205,7 +206,6 @@ export interface Solved {
 
 /** A record's values before it is first solved. */
 const IDENTITY_BOX: Box = { x: 0, y: 0, w: 0, h: 0 }
-const IDENTITY_POSE: Pose = { tx: 0, ty: 0, sx: 1, sy: 1 }
 
 type MutableBox = { -readonly [K in keyof Box]: Box[K] }
 type MutablePose = { -readonly [K in keyof Pose]: Pose[K] }
@@ -259,6 +259,8 @@ export type BoxVelocity = Box
 
 export const ZERO_VELOCITY: BoxVelocity = { x: 0, y: 0, w: 0, h: 0 }
 
+const NO_CHANNELS: Channels = [0, 0, 0, 0]
+
 export function channelsOf(box: Box, fx: number, fy: number): Channels {
     return [box.x + fx * box.w, box.y + fy * box.h, box.w, box.h]
 }
@@ -283,6 +285,11 @@ export interface TrackRefusalDetail {
     settle: number | null
 }
 
+/** A refusal's settle time as the `springSettleMs` of its diagnostic. */
+export function settleMs({ settle }: TrackRefusalDetail): number | null {
+    return settle === null ? null : settle * 1000
+}
+
 /**
  * A track from visual box `b` to visual box `a`, interpolating the point at
  * fractions `(fx, fy)` of the box (its transform origin) and the size. A node
@@ -303,121 +310,75 @@ export function createTrack(
 ): Track | TrackRefusal {
     const from = channelsOf(b, fx, fy)
     const to = channelsOf(a, fx, fy)
-    const v = velocity && channelsOf(velocity, fx, fy)
+    const v = velocity ? channelsOf(velocity, fx, fy) : NO_CHANNELS
     const pinOrigin = mode === 'size' || anchor !== null
     const pinSize = mode === 'position'
-    const start: number[] = []
-    const incoming: number[] = []
-    const free: boolean[] = []
-    for (let i = 0; i < 4; i++) {
-        const pinned = i < 2 ? pinOrigin : pinSize
-        free.push(!pinned)
-        start.push(pinned ? to[i]! : from[i]!)
-        incoming.push(pinned || !v ? 0 : v[i]!)
-    }
-    const bc = start as unknown as Channels
+    const start: Channels = [
+        pinOrigin ? to[0] : from[0],
+        pinOrigin ? to[1] : from[1],
+        pinSize ? to[2] : from[2],
+        pinSize ? to[3] : from[3],
+    ]
     if (motion.kind === 'timing') {
         // k = v·D + (B − A)·e′(0) for a moving node; zero for a pinned channel
         // or a node at rest, whose path is exactly the curve
+        const { duration, curve } = motion
         const k = (x: number, target: number, w: number) =>
-            w * motion.duration + (x - target) * motion.curve.slope0
-        const seed = start.map((x, i) =>
-            v && free[i] ? k(x, to[i]!, incoming[i]!) : 0
-        ) as unknown as Channels
+            w * duration + (x - target) * curve.slope0
         return {
-            b: bc,
+            b: start,
             a: to,
-            seed,
+            seed: velocity
+                ? [
+                      pinOrigin ? 0 : k(start[0], to[0], v[0]),
+                      pinOrigin ? 0 : k(start[1], to[1], v[1]),
+                      pinSize ? 0 : k(start[2], to[2], v[2]),
+                      pinSize ? 0 : k(start[3], to[3], v[3]),
+                  ]
+                : NO_CHANNELS,
             fx,
             fy,
             delay: motion.delay,
-            law: {
-                kind: 'timing',
-                duration: motion.duration,
-                curve: motion.curve,
-            },
-            anchor: anchor && {
-                u: anchor.u,
-                v: anchor.v,
-                fromX: anchor.fromX,
-                fromY: anchor.fromY,
-                toX: anchor.toX,
-                toY: anchor.toY,
-                seedX: anchor.velocity
-                    ? k(anchor.fromX, anchor.toX, anchor.velocity.x)
-                    : 0,
-                seedY: anchor.velocity
-                    ? k(anchor.fromY, anchor.toY, anchor.velocity.y)
-                    : 0,
-            },
+            law: { kind: 'timing', duration, curve },
+            anchor: anchor && anchorRule(anchor, k),
             moving: velocity !== null,
         }
     }
-    // the spring: displacements and incoming velocities of every channel
-    // (the anchor offset replaces the origin channels)
-    const x0 = start.map((x, i) => x - to[i]!)
-    // The visible box edges, from the track's actual start size (a pinned
-    // channel starts at A's size, not at B's): the last step to A must land
-    // under 0.1 px on every edge, not only on the origin point and size.
-    const startBox = {
-        x: start[0]! - fx * start[2]!,
-        y: start[1]! - fy * start[3]!,
-        w: start[2]!,
-        h: start[3]!,
-    }
-    const endBox = {
-        x: to[0]! - fx * to[2]!,
-        y: to[1]! - fy * to[3]!,
-        w: to[2]!,
-        h: to[3]!,
-    }
-    const edges = [
-        {
-            x0: startBox.x - endBox.x,
-            v0: incoming[0]! - fx * incoming[2]!,
-        },
-        {
-            x0: startBox.x + startBox.w - (endBox.x + endBox.w),
-            v0: incoming[0]! + (1 - fx) * incoming[2]!,
-        },
-        {
-            x0: startBox.y - endBox.y,
-            v0: incoming[1]! - fy * incoming[3]!,
-        },
-        {
-            x0: startBox.y + startBox.h - (endBox.y + endBox.h),
-            v0: incoming[1]! + (1 - fy) * incoming[3]!,
-        },
+    const incoming: Channels = [
+        pinOrigin ? 0 : v[0],
+        pinOrigin ? 0 : v[1],
+        pinSize ? 0 : v[2],
+        pinSize ? 0 : v[3],
     ]
-    const ax0 = anchor
-        ? [anchor.fromX - anchor.toX, anchor.fromY - anchor.toY]
-        : []
-    const av0 = anchor?.velocity
-        ? [anchor.velocity.x, anchor.velocity.y]
-        : [0, 0]
+    // the spring settles when every channel does (the anchor offset replaces
+    // the origin channels), and every visible edge: §5.3 and the oracle judge
+    // the edges too, since a composed edge can still be 0.1 px off its target
+    // when both of its channels are inside their own tolerances (a fractional
+    // transform origin). The edges start at the track's own size: a pinned
+    // channel starts at A's, not at B's.
     const settleOf = (s: Spring, carry: boolean): number => {
+        const v0 = carry ? incoming : NO_CHANNELS
         QUERIES.clear()
-        for (let i = 0; i < 4; i++) {
-            QUERIES.add(x0[i]!, carry ? incoming[i]! : 0)
-        }
-        // The oracle and §5.3 judge the settle on every visible edge, not
-        // only on the origin point and the size: a composed edge can still be
-        // 0.1 px off its target when both channels are inside their own
-        // tolerances (a fractional transform origin).
-        for (let j = 0; j < 4; j++) {
-            const edge = edges[j]!
-            const v = carry ? edge.v0 : 0
+        for (let i = 0; i < 4; i++) QUERIES.add(start[i]! - to[i]!, v0[i]!)
+        for (let i = 0; i < 2; i++) {
+            const f = i === 0 ? fx : fy
+            const x = start[i]! - to[i]!
+            const v = v0[i]!
+            const vw = v0[i + 2]!
+            const low = start[i]! - f * start[i + 2]!
+            const lowEnd = to[i]! - f * to[i + 2]!
+            const near = low - lowEnd
+            const far = low + start[i + 2]! - (lowEnd + to[i + 2]!)
+            const nearV = v - f * vw
+            const farV = v + (1 - f) * vw
             // an edge of an unchanged size is its origin channel, already asked
-            const channel = j < 2 ? 0 : 1
-            if (
-                edge.x0 === x0[channel] &&
-                v === (carry ? incoming[channel]! : 0)
-            )
-                continue
-            QUERIES.add(edge.x0, v)
+            if (near !== x || nearV !== v) QUERIES.add(near, nearV)
+            if (far !== x || farV !== v) QUERIES.add(far, farV)
         }
-        for (let i = 0; i < ax0.length; i++) {
-            QUERIES.add(ax0[i]!, carry ? av0[i]! : 0)
+        if (anchor) {
+            const av = carry ? anchor.velocity : null
+            QUERIES.add(anchor.fromX - anchor.toX, av ? av.x : 0)
+            QUERIES.add(anchor.fromY - anchor.toY, av ? av.y : 0)
         }
         return QUERIES.latest(s)
     }
@@ -426,25 +387,16 @@ export function createTrack(
         delay: number,
         carry: boolean,
         settle: number,
-        s: Spring
+        spring: Spring
     ): Track => ({
-        b: bc,
+        b: start,
         a: to,
-        seed: (carry ? incoming : [0, 0, 0, 0]) as unknown as Channels,
+        seed: carry ? incoming : NO_CHANNELS,
         fx,
         fy,
         delay,
-        law: { kind: 'spring', duration, spring: s, settle },
-        anchor: anchor && {
-            u: anchor.u,
-            v: anchor.v,
-            fromX: anchor.fromX,
-            fromY: anchor.fromY,
-            toX: anchor.toX,
-            toY: anchor.toY,
-            seedX: carry ? av0[0]! : 0,
-            seedY: carry ? av0[1]! : 0,
-        },
+        law: { kind: 'spring', duration, spring, settle },
+        anchor: anchor && anchorRule(anchor, (_, __, w) => (carry ? w : 0)),
         // `moving` keeps its meaning (time continues from the last painted
         // frame) even when reduced motion drops the carried velocity
         moving: velocity !== null,
@@ -477,6 +429,23 @@ export function createTrack(
         }
     }
     return 'reduced'
+}
+
+/** An anchor path under its law: `seed` turns an incoming velocity into the law's term. */
+function anchorRule(
+    { u, v, fromX, fromY, toX, toY, velocity }: AnchorPath,
+    seed: (from: number, to: number, velocity: number) => number
+): AnchorRule {
+    return {
+        u,
+        v,
+        fromX,
+        fromY,
+        toX,
+        toY,
+        seedX: velocity ? seed(fromX, toX, velocity.x) : 0,
+        seedY: velocity ? seed(fromY, toY, velocity.y) : 0,
+    }
 }
 
 /** Seconds of the track's own time (after its delay) at `elapsed`. */
@@ -540,7 +509,8 @@ function pathAt(
     seed: number,
     t: number
 ): number {
-    if (t < 0) return from
+    // a channel with nowhere to go (a size that does not change) needs no law
+    if (t < 0 || (from === to && seed === 0)) return from
     const law = track.law
     if (law.kind === 'timing') {
         const tau = tauOf(law, t)
@@ -560,7 +530,7 @@ function pathVelocity(
     seed: number,
     t: number
 ): number {
-    if (t < 0) return 0
+    if (t < 0 || (from === to && seed === 0)) return 0
     const law = track.law
     if (law.kind === 'timing') {
         if (law.duration <= 0) return 0
@@ -624,8 +594,17 @@ export function trackSize(
     }
 }
 
-function isHolding(track: Track, elapsed: number): boolean {
-    return elapsed - track.delay < 0
+/** The velocity of a track's own box; zero during its delay and at its end. */
+function ownVelocity(track: Track, elapsed: number): BoxVelocity {
+    const t = localTime(track, elapsed)
+    const w = channelVelocity(track, 2, t)
+    const h = channelVelocity(track, 3, t)
+    return {
+        x: channelVelocity(track, 0, t) - track.fx * w,
+        y: channelVelocity(track, 1, t) - track.fy * h,
+        w,
+        h,
+    }
 }
 
 function ownBox(track: Track, elapsed: number): Box {
@@ -784,6 +763,37 @@ function onto(css: Box, drawn: Box): Map2 {
     }
 }
 
+/** `onto`, with its rate as `drawn` moves at `velocity`. */
+function movingFull(css: Box, drawn: Box, velocity: BoxVelocity): MovingMap {
+    const kx = css.w > 0 ? velocity.w / css.w : 0
+    const ky = css.h > 0 ? velocity.h / css.h : 0
+    return {
+        map: onto(css, drawn),
+        rate: {
+            x: { k: kx, b: velocity.x - kx * css.x },
+            y: { k: ky, b: velocity.y - ky * css.y },
+        },
+    }
+}
+
+/** The own pose of a node with its rate: `parent⁻¹ ∘ full ∘ inner⁻¹`. */
+function movingPose(node: SolveNode, parent: MovingMap, full: MovingMap) {
+    return composeMoving(
+        composeMoving(invertMoving(parent), full),
+        still(invert(node.inner))
+    )
+}
+
+/** A pose's rate as written: about its origin, x ↦ s·(x − o) + o + t, so t′ = b′ + s′·o. */
+function writtenRate({ ox, oy }: SolveNode, { rate }: MovingMap): Pose {
+    return {
+        tx: rate.x.b + rate.x.k * ox,
+        ty: rate.y.b + rate.y.k * oy,
+        sx: rate.x.k,
+        sy: rate.y.k,
+    }
+}
+
 /**
  * Drawn boxes of every node and, with `rates`, their analytic velocities. A
  * follower is drawn at its lead and an anchored node relative to its parent,
@@ -805,23 +815,9 @@ function drawnMotion(
     )
     let maps: ReturnType<typeof epochs<MovingMap>> | null = null
     const full = (i: number): MovingMap => {
-        const css = cssOf(nodes[i]!)
         const box = boxAt(i)
         const v = rates ? velocityAt(i) : ZERO_VELOCITY
-        const kx = css.w > 0 ? box.w / css.w : 1
-        const ky = css.h > 0 ? box.h / css.h : 1
-        const rx = css.w > 0 ? v.w / css.w : 0
-        const ry = css.h > 0 ? v.h / css.h : 0
-        return {
-            map: {
-                x: { k: kx, b: box.x - kx * css.x },
-                y: { k: ky, b: box.y - ky * css.y },
-            },
-            rate: {
-                x: { k: rx, b: v.x - rx * css.x },
-                y: { k: ry, b: v.y - ry * css.y },
-            },
-        }
+        return movingFull(cssOf(nodes[i]!), box, v)
     }
     let spans: ReturnType<typeof treeSpans> | null = null
     /** Whether `a` is `j` or one of its ancestors. */
@@ -903,6 +899,16 @@ function drawnMotion(
             y: drawn.y + fy * drawn.h,
         }
     }
+    /**
+     * Whether a descendant of a held node adds the common displacement: a
+     * kept pose and a follower whose lead is inside the same hold already
+     * include h through the parent/lead map (H13-09).
+     */
+    const addsRide = ({ ride = -1, posed, follow }: SolveNode): boolean => {
+        if (ride < 0 || posed) return false
+        const lead = follow >= 0 ? nodes[follow]! : null
+        return lead === null || (!lead.override && lead.ride !== ride)
+    }
     const boxAt = (i: number): Box => {
         const known = boxes[i]
         if (known) return known
@@ -933,24 +939,10 @@ function drawnMotion(
         } else {
             box = node.a
         }
-        // A descendant of a held node rides one common displacement. An
-        // anchored own track already rides the parent's drawn anchor point; a
-        // kept pose and a follower whose lead is inside the same hold already
-        // include h through the parent/lead map (H13-09).
-        if (node.ride !== undefined && node.ride >= 0 && !anchored) {
-            const lead = node.follow >= 0 ? nodes[node.follow]! : null
-            const includesH =
-                node.posed !== undefined && node.posed !== null
-                    ? true
-                    : lead === null
-                      ? false
-                      : lead.override !== undefined && lead.override !== null
-                        ? true
-                        : lead.ride === node.ride
-            if (!includesH) {
-                const h = rideOffset(i)
-                box = { ...box, x: box.x + h.x, y: box.y + h.y }
-            }
+        // an anchored own track already rides the parent's drawn anchor point
+        if (!anchored && addsRide(node)) {
+            const h = rideOffset(i)
+            box = { ...box, x: box.x + h.x, y: box.y + h.y }
         }
         boxes[i] = box
         return box
@@ -972,55 +964,48 @@ function drawnMotion(
                 ZERO_VELOCITY
             ).velocity
         } else if (track) {
-            const holding = isHolding(track, node.elapsed)
-            const t = localTime(track, node.elapsed)
-            const w = holding ? 0 : channelVelocity(track, 2, t)
-            const h = holding ? 0 : channelVelocity(track, 3, t)
+            v = ownVelocity(track, node.elapsed)
             const rule = track.anchor
             if (rule && node.parent >= 0) {
+                // an anchored track rides its parent's drawn anchor point
+                const { w, h } = v
                 const parent = seenFrom(i, node.parent).velocity
-                const ox = holding
-                    ? 0
-                    : pathVelocity(track, rule.fromX, rule.toX, rule.seedX, t)
-                const oy = holding
-                    ? 0
-                    : pathVelocity(track, rule.fromY, rule.toY, rule.seedY, t)
+                const t = localTime(track, node.elapsed)
                 v = {
-                    x: parent.x + rule.u * parent.w - rule.u * w + ox,
-                    y: parent.y + rule.v * parent.h - rule.v * h + oy,
+                    x:
+                        parent.x +
+                        rule.u * parent.w -
+                        rule.u * w +
+                        pathVelocity(
+                            track,
+                            rule.fromX,
+                            rule.toX,
+                            rule.seedX,
+                            t
+                        ),
+                    y:
+                        parent.y +
+                        rule.v * parent.h -
+                        rule.v * h +
+                        pathVelocity(
+                            track,
+                            rule.fromY,
+                            rule.toY,
+                            rule.seedY,
+                            t
+                        ),
                     w,
                     h,
                 }
-                // an anchored track rides its parent's drawn anchor point
                 velocities[i] = v
                 return v
-            } else if (holding) {
-                v = ZERO_VELOCITY
-            } else {
-                v = {
-                    x: channelVelocity(track, 0, t) - track.fx * w,
-                    y: channelVelocity(track, 1, t) - track.fy * h,
-                    w,
-                    h,
-                }
             }
         } else {
             v = ZERO_VELOCITY
         }
-        if (node.ride !== undefined && node.ride >= 0) {
-            const lead = node.follow >= 0 ? nodes[node.follow]! : null
-            const includesH =
-                node.posed !== undefined && node.posed !== null
-                    ? true
-                    : lead === null
-                      ? false
-                      : lead.override !== undefined && lead.override !== null
-                        ? true
-                        : lead.ride === node.ride
-            if (!includesH) {
-                const hv = rideVelocity(i)
-                v = { ...v, x: v.x + hv.x, y: v.y + hv.y }
-            }
+        if (addsRide(node)) {
+            const hv = rideVelocity(i)
+            v = { ...v, x: v.x + hv.x, y: v.y + hv.y }
         }
         velocities[i] = v
         return v
@@ -1029,16 +1014,10 @@ function drawnMotion(
         boxAt(i)
         if (rates) velocityAt(i)
     }
-    /** The own pose of `i` with its rate: `parent⁻¹ ∘ full ∘ inner⁻¹`. */
-    const pose = (i: number): MovingMap =>
-        composeMoving(
-            composeMoving(invertMoving(parentOf(i)), full(i)),
-            still(invert(nodes[i]!.inner))
-        )
     return {
         boxes: boxes as Box[],
         velocities: velocities as BoxVelocity[],
-        pose,
+        pose: (i) => movingPose(nodes[i]!, parentOf(i), full(i)),
     }
 }
 
@@ -1073,25 +1052,13 @@ function simpleRates(nodes: readonly SolveNode[]): boolean {
 /** Analytic velocity of every node's drawn box (see `drawnMotion`). */
 export function drawnVelocities(nodes: readonly SolveNode[]): BoxVelocity[] {
     if (!simpleRates(nodes)) return drawnMotion(nodes, true).velocities
-    const velocities: BoxVelocity[] = []
-    for (const node of nodes) {
-        const track = node.track
-        let velocity = ZERO_VELOCITY
-        if (track) {
-            const holding = isHolding(track, node.elapsed)
-            const t = localTime(track, node.elapsed)
-            const w = holding ? 0 : channelVelocity(track, 2, t)
-            const h = holding ? 0 : channelVelocity(track, 3, t)
-            velocity = {
-                x: channelVelocity(track, 0, t) - track.fx * w,
-                y: channelVelocity(track, 1, t) - track.fy * h,
-                w,
-                h,
-            }
-        }
-        velocities.push(velocity)
-    }
-    return velocities
+    return simpleVelocities(nodes)
+}
+
+function simpleVelocities(nodes: readonly SolveNode[]): BoxVelocity[] {
+    return nodes.map(({ track, elapsed }) =>
+        track ? ownVelocity(track, elapsed) : ZERO_VELOCITY
+    )
 }
 
 /**
@@ -1103,69 +1070,24 @@ export function drawnRates(nodes: readonly SolveNode[]): {
     poses: Pose[]
 } {
     if (simpleRates(nodes)) {
-        const velocities: BoxVelocity[] = []
-        const fulls: MovingMap[] = []
-        for (const node of nodes) {
-            const track = node.track
-            const box = track ? ownBox(track, node.elapsed) : node.a
-            let velocity = ZERO_VELOCITY
-            if (track) {
-                const holding = isHolding(track, node.elapsed)
-                const t = localTime(track, node.elapsed)
-                const w = holding ? 0 : channelVelocity(track, 2, t)
-                const h = holding ? 0 : channelVelocity(track, 3, t)
-                velocity = {
-                    x: channelVelocity(track, 0, t) - track.fx * w,
-                    y: channelVelocity(track, 1, t) - track.fy * h,
-                    w,
-                    h,
-                }
-            }
-            velocities.push(velocity)
-            const css = cssOf(node)
-            const kx = css.w > 0 ? box.w / css.w : 1
-            const ky = css.h > 0 ? box.h / css.h : 1
-            const rx = css.w > 0 ? velocity.w / css.w : 0
-            const ry = css.h > 0 ? velocity.h / css.h : 0
-            fulls.push({
-                map: {
-                    x: { k: kx, b: box.x - kx * css.x },
-                    y: { k: ky, b: box.y - ky * css.y },
-                },
-                rate: {
-                    x: { k: rx, b: velocity.x - rx * css.x },
-                    y: { k: ry, b: velocity.y - ry * css.y },
-                },
-            })
-        }
+        const velocities = simpleVelocities(nodes)
+        const fulls = nodes.map((node, i) => {
+            const { track, elapsed, a } = node
+            const box = track ? ownBox(track, elapsed) : a
+            return movingFull(cssOf(node), box, velocities[i]!)
+        })
         const poses = nodes.map((node, i) => {
             const parent =
                 node.parent >= 0 ? fulls[node.parent]! : STILL_IDENTITY
-            const pose = composeMoving(
-                composeMoving(invertMoving(parent), fulls[i]!),
-                still(invert(node.inner))
-            )
-            return {
-                tx: pose.rate.x.b + pose.rate.x.k * node.ox,
-                ty: pose.rate.y.b + pose.rate.y.k * node.oy,
-                sx: pose.rate.x.k,
-                sy: pose.rate.y.k,
-            }
+            return writtenRate(node, movingPose(node, parent, fulls[i]!))
         })
         return { velocities, poses }
     }
-    const motion = drawnMotion(nodes, true)
-    const poses = nodes.map((node, i) => {
-        // x ↦ s·(x − o) + o + t: b = o − s·o + t, so t′ = b′ + s′·o
-        const { rate } = motion.pose(i)
-        return {
-            tx: rate.x.b + rate.x.k * node.ox,
-            ty: rate.y.b + rate.y.k * node.oy,
-            sx: rate.x.k,
-            sy: rate.y.k,
-        }
-    })
-    return { velocities: motion.velocities, poses }
+    const { velocities, pose } = drawnMotion(nodes, true)
+    return {
+        velocities,
+        poses: nodes.map((node, i) => writtenRate(node, pose(i))),
+    }
 }
 
 /** Whether a crossfade's timeline has ended (the lead's perceptual end for a spring). */
@@ -1287,17 +1209,12 @@ export function solve(
         const pose = poseFor(local, node.box, node.ox, node.oy)
         const opacity = node.fade ? fadeOpacity(node.fade) : null
         let radius: readonly number[] | null = null
-        const onScreenRadius = node.radiusBlend
-            ? (() => {
-                  const p = trackProgress(
-                      node.radiusBlend.track,
-                      node.radiusBlend.elapsed
-                  )
-                  return node.radiusBlend.from.map(
-                      (r, j) => r + (node.radiusBlend!.to[j]! - r) * p
-                  )
-              })()
-            : node.radius
+        let onScreenRadius = node.radius
+        if (node.radiusBlend) {
+            const { from, to, track, elapsed } = node.radiusBlend
+            const p = trackProgress(track, elapsed)
+            onScreenRadius = from.map((r, j) => r + (to[j]! - r) * p)
+        }
         if (onScreenRadius) {
             const kx = node.a.w / box.w
             const ky = node.a.h / box.h

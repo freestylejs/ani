@@ -46,19 +46,25 @@ const ORIGIN: readonly [number, number] = [0, 0]
  */
 const platformStyle =
     typeof window === 'undefined' ? null : window.getComputedStyle.bind(window)
-function platformGetter<T>(name: string): ((element: HTMLElement) => T) | null {
-    if (typeof HTMLElement === 'undefined') return null
-    const get = Object.getOwnPropertyDescriptor(
-        HTMLElement.prototype,
-        name
-    )?.get
-    return get ? (element) => get.call(element) as T : null
+type Offset =
+    | 'offsetLeft'
+    | 'offsetTop'
+    | 'offsetWidth'
+    | 'offsetHeight'
+    | 'offsetParent'
+function platformGetter<K extends Offset>(name: K) {
+    const get =
+        typeof HTMLElement === 'undefined'
+            ? undefined
+            : Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)?.get
+    return (element: HTMLElement): HTMLElement[K] =>
+        get ? get.call(element) : element[name]
 }
-const offsetLeft = platformGetter<number>('offsetLeft')
-const offsetTop = platformGetter<number>('offsetTop')
-const offsetWidth = platformGetter<number>('offsetWidth')
-const offsetHeight = platformGetter<number>('offsetHeight')
-const offsetParent = platformGetter<Element | null>('offsetParent')
+const offsetLeft = platformGetter('offsetLeft')
+const offsetTop = platformGetter('offsetTop')
+const offsetWidth = platformGetter('offsetWidth')
+const offsetHeight = platformGetter('offsetHeight')
+const offsetParent = platformGetter('offsetParent')
 
 function computed(element: Element): CSSStyleDeclaration {
     const view = element.ownerDocument.defaultView
@@ -72,34 +78,18 @@ function offsetElement(node: Element | null): HTMLElement | null {
 }
 
 export function browserIO(): DevIO {
-    const style = (element: Element): DevStyle => {
-        const values = computed(element)
-        return {
-            transform: values.transform,
-            scale: values.scale,
-            rotate: values.rotate,
-            position: values.position,
-        }
-    }
     const position = (
         element: HTMLElement,
         memo: Map<Element, readonly [number, number]>
     ): readonly [number, number] => {
         const known = memo.get(element)
         if (known !== undefined) return known
-        const parent = offsetElement(
-            offsetParent ? offsetParent(element) : element.offsetParent
-        )
+        const parent = offsetElement(offsetParent(element))
         const base = parent === null ? ORIGIN : position(parent, memo)
         const sticky = computed(element).position === 'sticky'
         const at: readonly [number, number] = sticky
             ? base
-            : [
-                  base[0] +
-                      (offsetLeft ? offsetLeft(element) : element.offsetLeft),
-                  base[1] +
-                      (offsetTop ? offsetTop(element) : element.offsetTop),
-              ]
+            : [base[0] + offsetLeft(element), base[1] + offsetTop(element)]
         memo.set(element, at)
         return at
     }
@@ -107,11 +97,8 @@ export function browserIO(): DevIO {
         Observer:
             typeof MutationObserver === 'undefined' ? null : MutationObserver,
         position,
-        size: (element) => [
-            offsetWidth ? offsetWidth(element) : element.offsetWidth,
-            offsetHeight ? offsetHeight(element) : element.offsetHeight,
-        ],
-        style,
+        size: (element) => [offsetWidth(element), offsetHeight(element)],
+        style: computed,
     }
 }
 

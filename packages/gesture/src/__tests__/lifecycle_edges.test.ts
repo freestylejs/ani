@@ -6,7 +6,7 @@
 // of a two-pointer release.
 import { describe, expect, it } from 'vitest'
 import type { PinchEvent, RotationEvent } from '../index'
-import { Pan, Pinch, Rotation, snapTarget, Tap } from '../index'
+import { Pan, Pinch, Rotation, Tap } from '../index'
 import { Finger, handlers, installDomCleanup, mount, use } from './harness'
 import { stubPointerCapture } from './pointer'
 
@@ -213,25 +213,6 @@ describe('a disconnected participant at the lift (G-2.1)', () => {
         finger.up(parent, 30, 0, 16)
         expect(log).toContain('outer.end 30,0')
         expect(log).not.toContain('outer.cancel unmount')
-    })
-})
-
-describe('wrong-type kinematic input is a coded error (G-6.5)', () => {
-    it.each([
-        null,
-        undefined,
-        42,
-        'points',
-        { length: 1, 0: 1 },
-    ])('snapTarget(0, 0, %o) throws ANI_GESTURE_INVALID_OPTIONS', (points) => {
-        let error: unknown
-        try {
-            snapTarget(0, 0, points as unknown as number[])
-        } catch (caught) {
-            error = caught
-        }
-        expect(error).toBeInstanceOf(RangeError)
-        expect(error).toHaveProperty('code', 'ANI_GESTURE_INVALID_OPTIONS')
     })
 })
 

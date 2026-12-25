@@ -14,7 +14,6 @@ export { endOf } from './motion/end'
 export {
     type Asked,
     type ComponentLink,
-    optionsOf,
     styleOf,
 } from './motion/link'
 export { Link, ListLink, styleNow, watchLooks } from './motion/link_face'

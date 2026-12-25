@@ -17,14 +17,7 @@ import { bundleText, SCENARIOS } from '../../bench/size/measure.ts'
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 
 /** The packages with a development build (`dist/dev`) and registered text. */
-const DEV_PACKAGES = [
-    'core',
-    'gesture',
-    'layout',
-    'react',
-    'vue',
-    'svelte',
-] as const
+const DEV_PACKAGES = ['core', 'gesture', 'layout', 'react', 'vue'] as const
 type DevPackage = (typeof DEV_PACKAGES)[number]
 
 interface Row {

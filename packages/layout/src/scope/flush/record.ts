@@ -1,11 +1,16 @@
 import { devKey } from '@freestylejs/ani-core/adapter'
 import { DEV } from '../../env'
-import type { Plan } from '../../plan'
+import { moves, type Plan } from '../../plan'
 import { MOVER_HEADROOM } from '../constants'
 import { descendantsOf } from '../drive/residual'
+import type { ScopeConfig } from '../ledger/config'
+import type { Diagnostics } from '../ledger/diagnostics'
 import { warn } from '../ledger/diagnostics'
+import type { LeadHistory } from '../ledger/leads'
+import type { Participants } from '../ledger/participants'
 import type { ReadCounts } from '../ledger/read_stats'
 import type { Participant, ParticipantTree } from '../model'
+import type { RootWatch } from '../read/root_watch'
 import { isLiveHold } from '../track_math'
 import type { FlushEntry } from './pass'
 
@@ -15,22 +20,18 @@ interface RecordView {
 }
 
 interface RecordPlanPorts {
-    readonly roots: { readonly sharedCount: number }
-    readonly history: {
-        setLead(id: string, p: Participant): void
-        lead(id: string): Participant | undefined
-    }
-    readonly diagnostics: { readonly subject: object }
+    readonly roots: Pick<RootWatch, 'sharedCount'>
+    readonly history: Pick<LeadHistory, 'setLead' | 'lead'>
+    readonly diagnostics: Pick<Diagnostics, 'subject'>
 }
 
 interface CapMoverPorts {
-    readonly participants: { values(): IterableIterator<Participant> }
-    readonly config: { readonly maxNodes: number }
-    readonly diagnostics: {
-        readonly subject: object
-        readonly movers: number
-        countMovers(count: number): void
-    }
+    readonly participants: Pick<Participants, 'values'>
+    readonly config: Pick<ScopeConfig, 'maxNodes'>
+    readonly diagnostics: Pick<
+        Diagnostics,
+        'subject' | 'movers' | 'countMovers'
+    >
     readonly stats: Pick<ReadCounts, 'lastMovers'>
 }
 
@@ -67,38 +68,32 @@ export function recordPlan(
                 ports.history.setLead(id, p)
             }
         }
+    if (!DEV) return
     for (const warning of result.warnings) {
         if (warning.kind === 'duplicate-id') {
-            warn(
-                'ANI_DEV_LAYOUT_DUPLICATE_ID',
-                devKey(ports.diagnostics.subject, warning.id),
-                DEV
-                    ? `two live participants share layoutId "${warning.id}"; the newest leads and the other animates on its own.`
-                    : ''
-            )
+            if (DEV)
+                warn(
+                    'ANI_DEV_LAYOUT_DUPLICATE_ID',
+                    devKey(ports.diagnostics.subject, warning.id),
+                    `two live participants share layoutId "${warning.id}"; the newest leads and the other animates on its own.`
+                )
         } else if (warning.kind === 'spring-timeout') {
             const m = list[warning.index]!.motion?.value
-            warn(
-                'ANI_DEV_LAYOUT_SPRING_TIMEOUT',
-                list[warning.index]!.element,
-                DEV
-                    ? `a spring would take longer than 10 s to settle${m?.kind === 'spring' ? ` (duration ${m.duration} s, bounce ${m.bounce})` : ''}, so the node snaps 'unsupported'. Lower the bounce or the duration.`
-                    : ''
-            )
+            if (DEV)
+                warn(
+                    'ANI_DEV_LAYOUT_SPRING_TIMEOUT',
+                    list[warning.index]!.element,
+                    `a spring would take longer than 10 s to settle${m?.kind === 'spring' ? ` (duration ${m.duration} s, bounce ${m.bounce})` : ''}, so the node snaps 'unsupported'. Lower the bounce or the duration.`
+                )
         } else {
-            warn(
-                'ANI_DEV_LAYOUT_PRESENCE_OPACITY',
-                list[warning.index]!.element,
-                DEV
-                    ? 'presence animates opacity on a layoutId participant, so it hands off without a crossfade. Animate opacity on a child instead.'
-                    : ''
-            )
+            if (DEV)
+                warn(
+                    'ANI_DEV_LAYOUT_PRESENCE_OPACITY',
+                    list[warning.index]!.element,
+                    'presence animates opacity on a layoutId participant, so it hands off without a crossfade. Animate opacity on a child instead.'
+                )
         }
     }
-    // §5.8 degradations are not snaps: `report.snapped` does not list
-    // them; their reason names the diagnostic
-    // §5.8 degradations are not snaps: `report.snapped` does not list
-    // them; their diagnostic names the degradation (emitted at outcome)
 }
 
 export function enforceMoverCap(
@@ -114,60 +109,44 @@ export function enforceMoverCap(
      * plan), so fold them into the mover cap here; exceeding it caps the
      * whole flush and invalidates every hold.
      */
-    const holdMoverIndices = new Set<number>()
+    const held = new Set<number>()
     if (anyHold)
-        for (let i = 0; i < list.length; i++) {
-            const held = isLiveHold(list[i]!.hold)
-            if (!held) continue
-            holdMoverIndices.add(i)
-            for (const q of descendantsOf(
-                list[i]!.element,
-                ports.participants
-            )) {
-                const qi = index.get(q)
-                if (qi !== undefined) holdMoverIndices.add(qi)
+        list.forEach((p, i) => {
+            if (!isLiveHold(p.hold)) return
+            held.add(i)
+            for (const q of descendantsOf(p.element, ports.participants)) {
+                const at = index.get(q)
+                if (at !== undefined) held.add(at)
             }
-        }
-    const actionMovers = result.actions.filter(
-        (action) =>
-            action.kind === 'track' ||
-            action.kind === 'keep' ||
-            action.kind === 'follow'
-    ).length
+        })
     if (
         result.status !== 'capped' &&
-        holdMoverIndices.size > 0 &&
-        actionMovers + holdMoverIndices.size > ports.config.maxNodes
+        held.size > 0 &&
+        result.actions.filter(moves).length + held.size > ports.config.maxNodes
     ) {
-        const cappedSnaps = [...result.snapped]
-        const seen = new Set(cappedSnaps.map((entry) => entry.index))
-        for (let i = 0; i < result.actions.length; i++) {
-            const kind = result.actions[i]!.kind
-            if (
-                (kind === 'track' || kind === 'keep' || kind === 'follow') &&
-                !seen.has(i)
-            ) {
-                seen.add(i)
-                cappedSnaps.push({ index: i, reason: 'capped' })
-            }
+        const snapped = [...result.snapped]
+        const seen = new Set(snapped.map((entry) => entry.index))
+        const cap = (index: number) => {
+            if (seen.has(index)) return
+            seen.add(index)
+            snapped.push({ index, reason: 'capped' })
         }
-        for (const i of holdMoverIndices) {
-            if (seen.has(i)) continue
-            seen.add(i)
-            cappedSnaps.push({ index: i, reason: 'capped' })
-        }
+        result.actions.forEach((action, i) => {
+            if (moves(action)) cap(i)
+        })
+        for (const i of held) cap(i)
         result = {
             ...result,
             status: 'capped',
             actions: list.map(() => ({ kind: 'none' as const })),
-            snapped: cappedSnaps,
+            snapped,
             degraded: [],
         }
     }
 
     // §9.1: the visible movers this flush counted against maxNodes (the
     // plan's and the held ones), and its headroom
-    ports.diagnostics.countMovers(result.movers + holdMoverIndices.size)
+    ports.diagnostics.countMovers(result.movers + held.size)
     ports.stats.lastMovers = ports.diagnostics.movers
     if (
         DEV &&
@@ -178,9 +157,7 @@ export function enforceMoverCap(
         warn(
             'ANI_DEV_LAYOUT_MOVER_HEADROOM',
             ports.diagnostics.subject,
-            DEV
-                ? `a flush moved ${ports.diagnostics.movers} visible participants, at least 80 % of maxNodes (${ports.config.maxNodes}); past ${ports.config.maxNodes} the whole change jumps instead of animating. Narrow the scope (one LayoutGroup per region) or raise maxNodes after measuring on your slowest device.`
-                : ''
+            `a flush moved ${ports.diagnostics.movers} visible participants, at least 80 % of maxNodes (${ports.config.maxNodes}); past ${ports.config.maxNodes} the whole change jumps instead of animating. Narrow the scope (one LayoutGroup per region) or raise maxNodes after measuring on your slowest device.`
         )
     }
     return result

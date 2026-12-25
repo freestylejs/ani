@@ -1,102 +1,48 @@
-import { type Measured, viewRect } from '../../dom'
+import { viewRect } from '../../dom'
 import { DEV } from '../../env'
 import type { Box } from '../../geometry'
 import { HOLD_SIZE_TOL, type TimeOrigin } from '../../held_size'
-import type { Motion } from '../../motion'
+import type { Realizer } from '../../realize/raf'
+import type { TrackRefusalDetail } from '../../solve'
 import { createTrack, type Track, trackEnded, trackEndTime } from '../../solve'
-import type { LayoutDriveResult, LayoutDriveVector } from '../../types'
+import type { LayoutDriveVector } from '../../types'
 import { HOLD_ORIGIN_TOL } from '../constants'
+import type { FrameStepper } from '../execution/frame_stepper'
 import { hasLiveResiduals } from '../execution/frame_stepper'
-import { markInvalidated } from '../execution/settling'
+import type { HeldReads } from '../execution/held_reads'
+import { rebaseLayout } from '../execution/held_reads'
+import { dropHold } from '../execution/settling'
+import type { Transaction } from '../execution/transaction'
+import type { ConfigView } from '../ledger/config'
+import type { DetailedDiagnostics, warn } from '../ledger/diagnostics'
+import { diagnoseRefusal } from '../ledger/diagnostics'
 import type { ReadCounts } from '../ledger/read_stats'
-import type { DriveHold, Geometry, Participant } from '../model'
+import type { RunLedger } from '../ledger/runs'
+import type { OwnedWrites } from '../ledger/writes'
+import type { DriveHold } from '../model'
 import { aimHeldSize } from './held_size_aim'
 
-interface ReleaseTransaction {
-    frameBoundary<T>(work: () => T, fallback: T, hint?: number | null): T
-}
-
-interface ReleaseStepper {
-    step(dt: number | null): boolean
-    finishHold(hold: DriveHold, result: LayoutDriveResult): void
-}
-
-interface ReleaseHeldReads {
-    readLayoutOffset(element: HTMLElement): [number, number]
-    heldRectSupported(p: Participant, rect: Box): Measured | null
-    adoptPresented(
-        p: Participant,
-        hold: DriveHold,
-        rect: Box,
-        measured: Measured
-    ): Geometry
-    heldCameraShift(
-        p: Participant,
-        rect: Box,
-        last: Box,
-        dx: number,
-        dy: number,
-        was: { readonly fx: number; readonly fy: number },
-        now: { readonly fx: number; readonly fy: number }
-    ): { x: number; y: number }
-}
-
-interface ReleaseCapture {
-    readonly current: object | null
-}
-
-interface ReleaseRuns {
-    readonly deferring: boolean
-    defer(): void
-    undefer(): boolean
-    flushDeferred(): void
-}
-
-interface ReleaseDiagnostics {
-    diagnose(
-        code: 'unsupported-geometry' | 'spring-timeout' | 'reduced-no-fit',
-        action: 'snap',
-        detail: {
-            readonly element: HTMLElement
-            readonly reason: 'unsupported' | 'reduced'
-            readonly springSettleMs?: number | null
-        }
-    ): void
-}
-
-interface ReleaseConfig {
-    readonly reducedMode: 'jump' | 'clamp' | 'none'
-    motionOf(p: Participant, reduced: 'jump' | 'clamp' | 'none'): Motion
-    readonly clock: { now(): number; readonly inFrame: boolean }
-}
-
-interface ReleaseWrites {
-    commit(): void
-}
-
-interface ReleaseRealizer {
-    start(): void
-    stop(): void
-}
-
 interface ReleasePorts {
-    readonly transaction: ReleaseTransaction
-    readonly stepper: ReleaseStepper
-    readonly heldReads: ReleaseHeldReads
-    readonly capture: ReleaseCapture
-    readonly runs: ReleaseRuns
-    readonly diagnostics: ReleaseDiagnostics
-    readonly config: ReleaseConfig
+    readonly transaction: Pick<Transaction, 'frameBoundary'>
+    readonly stepper: Pick<FrameStepper, 'step' | 'finishHold'>
+    readonly heldReads: Pick<
+        HeldReads,
+        | 'readLayoutOffset'
+        | 'heldRectSupported'
+        | 'adoptPresented'
+        | 'heldCameraShift'
+    >
+    readonly capture: { readonly current: object | null }
+    readonly runs: Pick<
+        RunLedger,
+        'deferring' | 'defer' | 'undefer' | 'flushDeferred'
+    >
+    readonly diagnostics: DetailedDiagnostics<'element' | 'reason'>
+    readonly config: ConfigView<'reducedMode' | 'motionOf', 'now' | 'inFrame'>
     readonly stats: Pick<ReadCounts, 'rects'>
-    readonly writes: ReleaseWrites
-    readonly realizer: ReleaseRealizer
-    warn(
-        code:
-            | 'ANI_DEV_DRIVE_HOLD_UNSUPPORTED'
-            | 'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
-        subject: object,
-        message: string
-    ): void
+    readonly writes: Pick<OwnedWrites, 'commit'>
+    readonly realizer: Realizer
+    readonly warn: typeof warn
 }
 
 /** Plans the held origin's landing and schedules its first frame. */
@@ -118,12 +64,12 @@ export class DriveRelease {
         velocity: LayoutDriveVector,
         reason: 'released' | 'cancelled'
     ): void {
+        const { heldReads, config, diagnostics, stepper } = this.#ports
         const p = hold.owner
         const d = p.drive
         let g = p.geometry
         if (!d || !g) {
-            markInvalidated(hold)
-            hold.releaseTrack = null
+            dropHold(hold)
             return
         }
         // one last read before the release: the current screen shift, the
@@ -147,12 +93,8 @@ export class DriveRelease {
                     Math.abs(rect.w - last.w) > 0.01 ||
                     Math.abs(rect.h - last.h) > 0.01)
             ) {
-                const [layoutLeft, layoutTop] =
-                    this.#ports.heldReads.readLayoutOffset(p.element)
-                dx = layoutLeft - hold.layoutLeft
-                dy = layoutTop - hold.layoutTop
-                hold.layoutLeft = layoutLeft
-                hold.layoutTop = layoutTop
+                const offset = heldReads.readLayoutOffset(p.element)
+                ;[dx, dy] = rebaseLayout(hold, offset)
             }
             const sizeMoved = last !== null && !hold.size.near(rect.w, rect.h)
             // a re-layout that moves the box at its size (as the held read
@@ -170,43 +112,28 @@ export class DriveRelease {
                 layoutMoved ||
                 (!hold.size.track && layoutDelta > 0.01)
             ) {
-                const measured = this.#ports.heldReads.heldRectSupported(
-                    p,
-                    rect
-                )
+                const measured = heldReads.heldRectSupported(p, rect)
                 if (measured === null) {
-                    markInvalidated(hold)
-                    hold.invalidReason = 'unsupported'
-                    hold.releaseTrack = null
-                    this.#ports.warn(
-                        'ANI_DEV_DRIVE_HOLD_UNSUPPORTED',
-                        p.element,
-                        DEV
-                            ? 'a held element cannot be drawn exactly any more; the hold ends and the element snaps to its layout.'
-                            : ''
-                    )
-                    this.#ports.diagnostics.diagnose(
-                        'unsupported-geometry',
-                        'snap',
-                        {
-                            element: p.element,
-                            reason: 'unsupported',
-                        }
-                    )
-                    this.#ports.stepper.finishHold(hold, 'invalidated')
+                    dropHold(hold, 'unsupported')
+                    if (DEV)
+                        this.#ports.warn(
+                            'ANI_DEV_DRIVE_HOLD_UNSUPPORTED',
+                            p.element,
+                            'a held element cannot be drawn exactly any more; the hold ends and the element snaps to its layout.'
+                        )
+                    diagnostics.diagnose('unsupported-geometry', 'snap', {
+                        element: p.element,
+                        reason: 'unsupported',
+                    })
+                    stepper.finishHold(hold, 'invalidated')
                     return
                 }
                 // H13-02R: release/landing target from the take read
-                g = this.#ports.heldReads.adoptPresented(
-                    p,
-                    hold,
-                    rect,
-                    measured
-                )
+                g = heldReads.adoptPresented(p, hold, rect, measured)
             }
             if (last) {
                 // camera motion since the last write
-                const shift = this.#ports.heldReads.heldCameraShift(
+                const shift = heldReads.heldCameraShift(
                     p,
                     rect,
                     last,
@@ -220,14 +147,12 @@ export class DriveRelease {
             }
         }
         hold.state = reason
-        const reduced = this.#ports.config.reducedMode
+        const reduced = config.reducedMode
         const target = g.a
         // §4.5: a hold a frame has drawn continues that frame's time; one no
         // frame has drawn starts from rest at this instant. Its size
         // continuation starts in step with it.
-        const origin: TimeOrigin = hold.painted
-            ? null
-            : this.#ports.config.clock.now()
+        const origin: TimeOrigin = hold.painted ? null : config.clock.now()
         // H18-E, §4.5: the release starts at the presented origin of the last
         // painted frame, moved by the camera since, not at the last finger
         // target H and not at a pose written since without a frame (a flush,
@@ -240,12 +165,15 @@ export class DriveRelease {
         const originY = painted
             ? painted.y + g.fy * painted.h + hold.shiftY
             : hold.hy - hold.shiftY
-        if (reduced === 'jump') {
-            // jump: land at A with no motion; the size snaps too
+        /** Lands at A with no motion; the size snaps too. */
+        const land = () => {
             hold.size.settleAt(target.w, target.h)
             hold.releaseTrack = null
             hold.releaseTarget = target
-            this.#ports.stepper.finishHold(hold, 'ended')
+            stepper.finishHold(hold, 'ended')
+        }
+        if (reduced === 'jump') {
+            land()
             return
         }
         // the size continuation is independent of the release origin: plan it
@@ -256,7 +184,7 @@ export class DriveRelease {
         } else {
             const continued = hold.size.track
             aimHeldSize(
-                this.#ports.config,
+                config,
                 p,
                 hold.size,
                 target,
@@ -267,7 +195,7 @@ export class DriveRelease {
                 continued ? trackEndTime(continued) - hold.size.elapsed : null
             )
         }
-        const size = { w: hold.size.w, h: hold.size.h }
+        const { size } = hold
         const before: Box = {
             x: originX - g.fx * size.w,
             y: originY - g.fy * size.h,
@@ -289,26 +217,19 @@ export class DriveRelease {
             sizeDistance <= HOLD_SIZE_TOL &&
             !hasLiveResiduals(hold)
         ) {
-            hold.releaseTrack = null
-            hold.releaseTarget = target
-            this.#ports.stepper.finishHold(hold, 'ended')
+            land()
             return
         }
         const moving =
             speed > 1e-9 ||
             Math.abs(hold.size.vw) > 1e-6 ||
             Math.abs(hold.size.vh) > 1e-6
-        const motion = this.#ports.config.motionOf(p, reduced)
-        const refusal: { settle: number | null } = { settle: null }
+        const motion = config.motionOf(p, reduced)
+        const refusal: TrackRefusalDetail = { settle: null }
         const track = createTrack(
             before,
             target,
-            {
-                x: velocity.x,
-                y: velocity.y,
-                w: 0,
-                h: 0,
-            },
+            { x: velocity.x, y: velocity.y, w: 0, h: 0 },
             g.fx,
             g.fy,
             true,
@@ -319,30 +240,14 @@ export class DriveRelease {
         if (typeof track === 'string') {
             // P4-C8: a reduced no-fit is a released jump, not invalidation;
             // a spring refusal is a typed snap
-            if (track === 'spring-timeout') {
-                this.#ports.diagnostics.diagnose('spring-timeout', 'snap', {
-                    element: p.element,
-                    reason: 'unsupported',
-                    springSettleMs:
-                        refusal.settle === null ? null : refusal.settle * 1000,
-                })
-            } else {
+            if (DEV && track === 'reduced')
                 this.#ports.warn(
                     'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
                     p.element,
-                    DEV
-                        ? 'reduced motion found no release path that fits maxDuration; the element lands at its layout.'
-                        : ''
+                    'reduced motion found no release path that fits maxDuration; the element lands at its layout.'
                 )
-                this.#ports.diagnostics.diagnose('reduced-no-fit', 'snap', {
-                    element: p.element,
-                    reason: 'reduced',
-                })
-            }
-            hold.releaseTrack = null
-            hold.releaseTarget = target
-            hold.size.settleAt(target.w, target.h)
-            this.#ports.stepper.finishHold(hold, 'ended')
+            diagnoseRefusal(diagnostics, p.element, track, refusal)
+            land()
             return
         }
         hold.releaseTrack = track

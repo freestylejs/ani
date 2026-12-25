@@ -439,18 +439,11 @@ describe.each(
     const make = (options: Record<string, unknown> = {}) =>
         c.kind === 'pinch' ? new Pinch(options) : new Rotation(options)
 
-    it('rejects an invalid slop or common option with ANI_GESTURE_INVALID_OPTIONS', () => {
+    it('rejects an invalid slop with ANI_GESTURE_INVALID_OPTIONS', () => {
         const bad: Record<string, unknown>[] = [
             { slop: -1 },
             { slop: Number.NaN },
             { slop: Infinity },
-            { slop: '4' },
-            { enabled: 1 },
-            { touchAction: true },
-            { simultaneousWith: 1 },
-            { requireFailureOf: {} },
-            { onChange: 'x' },
-            { shouldReceive: 5 },
         ]
         for (const options of bad) {
             let error: GestureRangeError | undefined
