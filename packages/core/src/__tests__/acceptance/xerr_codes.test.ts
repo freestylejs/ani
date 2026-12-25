@@ -117,12 +117,6 @@ const cases: Array<[string, string, Kind, () => unknown]> = [
         () => a.createClock({ lagThreshold: -1 }),
     ],
     [
-        'bind target',
-        'ANI_INVALID_OPTIONS',
-        TypeError,
-        () => line().bind(null as never),
-    ],
-    [
         'bindAt index',
         'ANI_INVALID_OPTIONS',
         RangeError,

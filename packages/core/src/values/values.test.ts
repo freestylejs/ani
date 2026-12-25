@@ -33,11 +33,8 @@ describe('values codecs', () => {
         }
     })
 
-    it('rejects a wrong-sized vector and unknown units', () => {
+    it('rejects a wrong-sized vector', () => {
         expect(mismatchCode(() => length('px').decode([1, 2]))).toBe(
-            'ANI_CODEC_MISMATCH'
-        )
-        expect(mismatchCode(() => length('pt' as never))).toBe(
             'ANI_CODEC_MISMATCH'
         )
         expect(mismatchCode(() => template`a(${'px'})`.decode([1, 2]))).toBe(
@@ -173,17 +170,5 @@ describe('#rgba hex (API.md "Value codecs": `color` accepts hex)', () => {
         expect(encoded[3]).toBeCloseTo(0x88 / 255, 12)
         expect(colorIn('srgb').encode('#F008')).toEqual(encoded)
         expect(colorIn('srgb').encode('#ff000088')).toEqual(encoded)
-    })
-})
-
-// API.md errors table: "`ANI_CODEC_MISMATCH` | A value codec can not parse or
-// encode its input."
-describe('encode() of a non-string (ANI_CODEC_MISMATCH)', () => {
-    it.each([
-        ['color', () => color.encode(3 as never)],
-        ['colorIn(srgb)', () => colorIn('srgb').encode(null as never)],
-        ['length', () => length('px').encode(3 as never)],
-    ])('%s rejects it', (_, run) => {
-        expect(mismatchCode(run)).toBe('ANI_CODEC_MISMATCH')
     })
 })

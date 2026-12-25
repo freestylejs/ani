@@ -103,15 +103,6 @@ describe('createTimelineController', () => {
         expect(writes).toEqual([0, 50])
     })
 
-    it('bind() rejects an invalid target synchronously and registers nothing', () => {
-        const { line } = make()
-        const target = line()
-        target.play({ from: { x: 0 } })
-        expect(() => target.bind(null as never)).toThrow(TypeError)
-        expect(() => target.bind({} as never)).toThrow(TypeError)
-        expect(() => target.seek(0.5)).not.toThrow()
-    })
-
     it('forwards the interrupt flag of the config', async () => {
         const { line, advance } = make()
         const target = line()

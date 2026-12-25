@@ -57,7 +57,6 @@ export const VALUE_NUMBER = 0
 export const VALUE_PX = 1
 export const VALUE_PROPERTY = 2
 export const VALUE_TRANSFORM = 3
-export const VALUE_OPACITY = 4
 
 /**
  * Steps per unit of the grid the frame-clock writer rounds a lane to before it
@@ -93,7 +92,7 @@ export interface ValueStylePart {
 export interface ValueStyleDeclaration {
     readonly key: string
     readonly lane: number
-    /** `VALUE_NUMBER`, `VALUE_PX`, `VALUE_PROPERTY`, `VALUE_TRANSFORM` or `VALUE_OPACITY`. */
+    /** `VALUE_NUMBER`, `VALUE_PX`, `VALUE_PROPERTY` or `VALUE_TRANSFORM`. */
     readonly kind: number
     /** Steps per unit of the lane's rounding grid (`STEPS_*`); unused by `VALUE_TRANSFORM`. */
     readonly steps: number
@@ -131,11 +130,7 @@ const PLAN_LIMIT = 256
  * layout, in the same insertion order. Interned by signature.
  */
 export function createValueStylePlan(keys: readonly string[]): ValueStylePlan {
-    const signature = keys.join('\u0000')
-    for (let i = 0; i < keys.length; i++) {
-        if (keys[i]!.includes('\u0000'))
-            return compileValueStylePlan(keys, signature)
-    }
+    const signature = JSON.stringify(keys)
     let plan = PLANS.get(signature)
     if (plan === undefined) {
         if (PLANS.size >= PLAN_LIMIT) PLANS.clear()
@@ -171,9 +166,7 @@ function compileValueStylePlan(
                 ? { key, lane, kind: VALUE_PX, steps }
                 : key.includes('-')
                   ? { key, lane, kind: VALUE_PROPERTY, steps }
-                  : key === 'opacity'
-                    ? { key, lane, kind: VALUE_OPACITY, steps }
-                    : { key, lane, kind: VALUE_NUMBER, steps }
+                  : { key, lane, kind: VALUE_NUMBER, steps }
         if (key === 'transform') transform = declaration
         declarations.push(declaration)
     }
@@ -346,14 +339,7 @@ export function createStyleSheet(
     let transform = ''
 
     for (const key in animeStyleValue) {
-        if (!Object.hasOwn(animeStyleValue, key)) {
-            continue
-        }
-        const value = animeStyleValue[key]
-
-        if (typeof value !== 'number') {
-            continue
-        }
+        const value = animeStyleValue[key]!
 
         // Custom Resolver
         const styleResolver = resolver?.[key]

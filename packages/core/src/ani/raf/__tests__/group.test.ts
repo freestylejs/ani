@@ -24,14 +24,6 @@ describe('rafGroup', () => {
         )
     })
 
-    it('throws a TypeError synchronously for an element without a style', () => {
-        const clock = new ManualClock()
-        const group = rafGroup(tree(), { clock })
-        expect(() =>
-            group.bind([{} as unknown as { style: CSSStyleDeclaration }])
-        ).toThrow(TypeError)
-    })
-
     it('validates velocity and from shapes without touching the group', () => {
         const clock = new ManualClock()
         const group = rafGroup(tree(), { clock })

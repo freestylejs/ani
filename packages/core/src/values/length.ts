@@ -14,16 +14,6 @@ declare const __ANI_DEV__: boolean
  */
 export type LengthUnit = 'px' | 'rem' | 'em' | '%' | 'vw' | 'vh' | 'deg'
 
-const LENGTH_UNITS: readonly LengthUnit[] = [
-    'px',
-    'rem',
-    'em',
-    '%',
-    'vw',
-    'vh',
-    'deg',
-]
-
 /**
  * Codec for a length string with a fixed unit:
  * `length('rem').encode('12.5rem')` is `[12.5]` and
@@ -35,24 +25,11 @@ const LENGTH_UNITS: readonly LengthUnit[] = [
  * `ANI_CODEC_MISMATCH`.
  */
 export function length(unit: LengthUnit): Codec<string> {
-    if (!LENGTH_UNITS.includes(unit)) {
-        throw mismatch(
-            `Unknown length unit "${String(unit)}". ` +
-                `Expected one of: ${LENGTH_UNITS.join(', ')}.`
-        )
-    }
     const withUnit = new RegExp(`^(${NUMBER_SOURCE})${unit}$`)
     const unitless = new RegExp(`^(${NUMBER_SOURCE})$`)
     return {
         size: 1,
         encode(value) {
-            if (typeof value !== 'string') {
-                throw mismatch(
-                    __ANI_DEV__
-                        ? `A length must be a string, received ${typeof value}.`
-                        : ''
-                )
-            }
             const text = value.trim().toLowerCase()
             const match = withUnit.exec(text)
             if (match !== null) {
@@ -64,7 +41,8 @@ export function length(unit: LengthUnit): Codec<string> {
                             : ''
                     )
                 }
-                return [normalizeZero(parsed)]
+                // -0 is 0
+                return [parsed === 0 ? 0 : parsed]
             }
             const zero = unitless.exec(text)
             if (zero !== null && Number(zero[1]) === 0) return [0]
@@ -86,8 +64,4 @@ export function length(unit: LengthUnit): Codec<string> {
             return `${formatNumber(values[0]!)}${unit}`
         },
     }
-}
-
-function normalizeZero(value: number): number {
-    return value === 0 ? 0 : value
 }

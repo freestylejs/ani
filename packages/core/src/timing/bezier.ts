@@ -25,7 +25,8 @@ const SAMPLE_TABLE_SIZE = 11
 const SAMPLE_STEP_SIZE = 0.1
 
 export class BezierTimingFunction extends TimingFunction {
-    private sampleValues: Float64Array | null = null
+    /** x at every sample of t; `null` when the curve is linear. */
+    private sampleValues: number[] | null = null
     // coefficients of c(t) = ((a * t + b) * t + c) * t, per axis
     private readonly ax: number
     private readonly bx: number
@@ -38,47 +39,37 @@ export class BezierTimingFunction extends TimingFunction {
         super()
         // x coordinates must stay within [0, 1] (CSS cubic-bezier contract),
         // otherwise x(t) is non-monotonic and the inverse lookup is invalid.
-        const x2: unknown = this.opt.p2.x
-        const x3: unknown = this.opt.p3.x
-        if (
-            typeof x2 !== 'number' ||
-            typeof x3 !== 'number' ||
-            !(x2 >= 0 && x2 <= 1) ||
-            !(x3 >= 0 && x3 <= 1)
-        ) {
+        const { p2, p3 } = opt
+        if (!(p2.x >= 0 && p2.x <= 1 && p3.x >= 0 && p3.x <= 1)) {
             throw numericError(
                 'ANI_INVALID_NODE',
                 __ANI_DEV__
                     ? '[BezierTimingFunction] control point x values must be within [0, 1].'
                     : '',
-                this.opt.p2.x,
-                this.opt.p3.x
+                p2.x,
+                p3.x
             )
         }
-        const y2: unknown = this.opt.p2.y
-        const y3: unknown = this.opt.p3.y
-        if (!Number.isFinite(y2) || !Number.isFinite(y3)) {
+        if (!Number.isFinite(p2.y) || !Number.isFinite(p3.y)) {
             throw numericError(
                 'ANI_INVALID_NODE',
                 __ANI_DEV__
                     ? '[BezierTimingFunction] control point y values must be finite numbers.'
                     : '',
-                y2,
-                y3
+                p2.y,
+                p3.y
             )
         }
-        const { p2, p3 } = this.opt
         this.ax = 1 - 3 * p3.x + 3 * p2.x
         this.bx = 3 * p3.x - 6 * p2.x
         this.cx = 3 * p2.x
         this.ay = 1 - 3 * p3.y + 3 * p2.y
         this.by = 3 * p3.y - 6 * p2.y
         this.cy = 3 * p2.y
-        // Pre-calculate sample table
         if (p2.x !== p2.y || p3.x !== p3.y) {
-            this.sampleValues = new Float64Array(SAMPLE_TABLE_SIZE)
+            this.sampleValues = []
             for (let i = 0; i < SAMPLE_TABLE_SIZE; ++i) {
-                this.sampleValues[i] = this.calcX(i * SAMPLE_STEP_SIZE)
+                this.sampleValues.push(this.calcX(i * SAMPLE_STEP_SIZE))
             }
         }
     }
@@ -143,17 +134,9 @@ export class BezierTimingFunction extends TimingFunction {
      * Eased progress for normalized time `x` in `[0, 1]`.
      */
     public ease(x: number): number {
-        // If linear (p2.x=p2.y, p3.x=p3.y), skip solving.
-        // Otherwise solve x(t) = time for t.
-        if (
-            this.opt.p2.x === this.opt.p2.y &&
-            this.opt.p3.x === this.opt.p3.y
-        ) {
-            return x
-        }
+        if (this.sampleValues === null) return x
         if (x <= 0) return 0
         if (x >= 1) return 1
-        // Solve for t given x, then calculate y(t)
         const t = this.getTForX(x)
         return ((this.ay * t + this.by) * t + this.cy) * t
     }
