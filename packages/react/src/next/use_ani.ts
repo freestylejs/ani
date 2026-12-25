@@ -82,7 +82,7 @@ function perIndex<T>(make: (index: number) => T): (index: number) => T {
 }
 
 function useLinked<T>(make: () => Made<T>, said: object, initial: unknown): T {
-    const { value: made, slot } = useOwned(make, [])
+    const { value: made, slot } = useOwned(make)
     const { link } = made
     link.renders(said, initial)
     // before the elements of the commit have their refs, and after

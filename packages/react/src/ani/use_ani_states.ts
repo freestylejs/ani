@@ -40,7 +40,7 @@ export function useAniStates<const S extends AnimationStateShape>(
     const owned = useOwned(() => {
         const { resolver: _resolver, ...props } = first.current
         return createStates<S>(props as StateProps<S>)
-    }, [])
+    })
     const { value: machine, committed } = owned
     const ref = useOwnedRef(owned, config.resolver)
     const style = useInitialStyle(

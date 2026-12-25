@@ -89,7 +89,7 @@ export function useFollowerOf<
     const owned = useOwned(() => {
         const { resolver: _resolver, ...rest } = first.current.options
         return make(first.current.initial, rest as unknown as O)
-    }, [])
+    })
     const style = useInitialStyle(initial, options.resolver)
     const ref = useOwnedRef(owned, options.resolver)
     return { ref, style, follower: owned.value }

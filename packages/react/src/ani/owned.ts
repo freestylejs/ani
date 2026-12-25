@@ -29,9 +29,12 @@ interface PendingDisposal<T> {
 }
 
 function sameDeps(a: DependencyList, b: DependencyList): boolean {
-    return (
-        a.length === b.length && a.every((value, i) => Object.is(value, b[i]))
-    )
+    if (a === b) return true
+    if (a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) {
+        if (!Object.is(a[i], b[i])) return false
+    }
+    return true
 }
 
 function disposeSlot<T extends { dispose(): void }>(slot: OwnedSlot<T>): void {
@@ -72,9 +75,11 @@ export interface Owned<T> {
     readonly committed: RefObject<OwnedSlot<T>>
 }
 
+const NO_DEPS: DependencyList = []
+
 export function useOwned<T extends { dispose(): void }>(
     factory: () => T,
-    deps: DependencyList
+    deps: DependencyList = NO_DEPS
 ): Owned<T> {
     const create = (): OwnedSlot<T> => ({
         value: factory(),
