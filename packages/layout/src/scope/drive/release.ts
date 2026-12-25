@@ -3,16 +3,19 @@ import { DEV } from '../../env'
 import type { Box } from '../../geometry'
 import { HOLD_SIZE_TOL, type TimeOrigin } from '../../held_size'
 import type { Realizer } from '../../realize/raf'
+import type { TrackRefusalDetail } from '../../solve'
 import { createTrack, type Track, trackEnded, trackEndTime } from '../../solve'
 import type { LayoutDriveVector } from '../../types'
 import { HOLD_ORIGIN_TOL } from '../constants'
 import type { FrameStepper } from '../execution/frame_stepper'
 import { hasLiveResiduals } from '../execution/frame_stepper'
 import type { HeldReads } from '../execution/held_reads'
-import { markInvalidated } from '../execution/settling'
+import { rebaseLayout } from '../execution/held_reads'
+import { dropHold } from '../execution/settling'
 import type { Transaction } from '../execution/transaction'
 import type { ConfigView } from '../ledger/config'
 import type { DetailedDiagnostics, warn } from '../ledger/diagnostics'
+import { diagnoseRefusal } from '../ledger/diagnostics'
 import type { ReadCounts } from '../ledger/read_stats'
 import type { RunLedger } from '../ledger/runs'
 import type { OwnedWrites } from '../ledger/writes'
@@ -61,12 +64,12 @@ export class DriveRelease {
         velocity: LayoutDriveVector,
         reason: 'released' | 'cancelled'
     ): void {
+        const { heldReads, config, diagnostics, stepper } = this.#ports
         const p = hold.owner
         const d = p.drive
         let g = p.geometry
         if (!d || !g) {
-            markInvalidated(hold)
-            hold.releaseTrack = null
+            dropHold(hold)
             return
         }
         // one last read before the release: the current screen shift, the
@@ -90,12 +93,8 @@ export class DriveRelease {
                     Math.abs(rect.w - last.w) > 0.01 ||
                     Math.abs(rect.h - last.h) > 0.01)
             ) {
-                const [layoutLeft, layoutTop] =
-                    this.#ports.heldReads.readLayoutOffset(p.element)
-                dx = layoutLeft - hold.layoutLeft
-                dy = layoutTop - hold.layoutTop
-                hold.layoutLeft = layoutLeft
-                hold.layoutTop = layoutTop
+                const offset = heldReads.readLayoutOffset(p.element)
+                ;[dx, dy] = rebaseLayout(hold, offset)
             }
             const sizeMoved = last !== null && !hold.size.near(rect.w, rect.h)
             // a re-layout that moves the box at its size (as the held read
@@ -113,42 +112,28 @@ export class DriveRelease {
                 layoutMoved ||
                 (!hold.size.track && layoutDelta > 0.01)
             ) {
-                const measured = this.#ports.heldReads.heldRectSupported(
-                    p,
-                    rect
-                )
+                const measured = heldReads.heldRectSupported(p, rect)
                 if (measured === null) {
-                    markInvalidated(hold)
-                    hold.invalidReason = 'unsupported'
-                    hold.releaseTrack = null
+                    dropHold(hold, 'unsupported')
                     if (DEV)
                         this.#ports.warn(
                             'ANI_DEV_DRIVE_HOLD_UNSUPPORTED',
                             p.element,
                             'a held element cannot be drawn exactly any more; the hold ends and the element snaps to its layout.'
                         )
-                    this.#ports.diagnostics.diagnose(
-                        'unsupported-geometry',
-                        'snap',
-                        {
-                            element: p.element,
-                            reason: 'unsupported',
-                        }
-                    )
-                    this.#ports.stepper.finishHold(hold, 'invalidated')
+                    diagnostics.diagnose('unsupported-geometry', 'snap', {
+                        element: p.element,
+                        reason: 'unsupported',
+                    })
+                    stepper.finishHold(hold, 'invalidated')
                     return
                 }
                 // H13-02R: release/landing target from the take read
-                g = this.#ports.heldReads.adoptPresented(
-                    p,
-                    hold,
-                    rect,
-                    measured
-                )
+                g = heldReads.adoptPresented(p, hold, rect, measured)
             }
             if (last) {
                 // camera motion since the last write
-                const shift = this.#ports.heldReads.heldCameraShift(
+                const shift = heldReads.heldCameraShift(
                     p,
                     rect,
                     last,
@@ -162,14 +147,12 @@ export class DriveRelease {
             }
         }
         hold.state = reason
-        const reduced = this.#ports.config.reducedMode
+        const reduced = config.reducedMode
         const target = g.a
         // §4.5: a hold a frame has drawn continues that frame's time; one no
         // frame has drawn starts from rest at this instant. Its size
         // continuation starts in step with it.
-        const origin: TimeOrigin = hold.painted
-            ? null
-            : this.#ports.config.clock.now()
+        const origin: TimeOrigin = hold.painted ? null : config.clock.now()
         // H18-E, §4.5: the release starts at the presented origin of the last
         // painted frame, moved by the camera since, not at the last finger
         // target H and not at a pose written since without a frame (a flush,
@@ -182,12 +165,15 @@ export class DriveRelease {
         const originY = painted
             ? painted.y + g.fy * painted.h + hold.shiftY
             : hold.hy - hold.shiftY
-        if (reduced === 'jump') {
-            // jump: land at A with no motion; the size snaps too
+        /** Lands at A with no motion; the size snaps too. */
+        const land = () => {
             hold.size.settleAt(target.w, target.h)
             hold.releaseTrack = null
             hold.releaseTarget = target
-            this.#ports.stepper.finishHold(hold, 'ended')
+            stepper.finishHold(hold, 'ended')
+        }
+        if (reduced === 'jump') {
+            land()
             return
         }
         // the size continuation is independent of the release origin: plan it
@@ -198,7 +184,7 @@ export class DriveRelease {
         } else {
             const continued = hold.size.track
             aimHeldSize(
-                this.#ports.config,
+                config,
                 p,
                 hold.size,
                 target,
@@ -209,7 +195,7 @@ export class DriveRelease {
                 continued ? trackEndTime(continued) - hold.size.elapsed : null
             )
         }
-        const size = { w: hold.size.w, h: hold.size.h }
+        const { size } = hold
         const before: Box = {
             x: originX - g.fx * size.w,
             y: originY - g.fy * size.h,
@@ -231,26 +217,19 @@ export class DriveRelease {
             sizeDistance <= HOLD_SIZE_TOL &&
             !hasLiveResiduals(hold)
         ) {
-            hold.releaseTrack = null
-            hold.releaseTarget = target
-            this.#ports.stepper.finishHold(hold, 'ended')
+            land()
             return
         }
         const moving =
             speed > 1e-9 ||
             Math.abs(hold.size.vw) > 1e-6 ||
             Math.abs(hold.size.vh) > 1e-6
-        const motion = this.#ports.config.motionOf(p, reduced)
-        const refusal: { settle: number | null } = { settle: null }
+        const motion = config.motionOf(p, reduced)
+        const refusal: TrackRefusalDetail = { settle: null }
         const track = createTrack(
             before,
             target,
-            {
-                x: velocity.x,
-                y: velocity.y,
-                w: 0,
-                h: 0,
-            },
+            { x: velocity.x, y: velocity.y, w: 0, h: 0 },
             g.fx,
             g.fy,
             true,
@@ -261,29 +240,14 @@ export class DriveRelease {
         if (typeof track === 'string') {
             // P4-C8: a reduced no-fit is a released jump, not invalidation;
             // a spring refusal is a typed snap
-            if (track === 'spring-timeout') {
-                this.#ports.diagnostics.diagnose('spring-timeout', 'snap', {
-                    element: p.element,
-                    reason: 'unsupported',
-                    springSettleMs:
-                        refusal.settle === null ? null : refusal.settle * 1000,
-                })
-            } else {
-                if (DEV)
-                    this.#ports.warn(
-                        'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
-                        p.element,
-                        'reduced motion found no release path that fits maxDuration; the element lands at its layout.'
-                    )
-                this.#ports.diagnostics.diagnose('reduced-no-fit', 'snap', {
-                    element: p.element,
-                    reason: 'reduced',
-                })
-            }
-            hold.releaseTrack = null
-            hold.releaseTarget = target
-            hold.size.settleAt(target.w, target.h)
-            this.#ports.stepper.finishHold(hold, 'ended')
+            if (DEV && track === 'reduced')
+                this.#ports.warn(
+                    'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
+                    p.element,
+                    'reduced motion found no release path that fits maxDuration; the element lands at its layout.'
+                )
+            diagnoseRefusal(diagnostics, p.element, track, refusal)
+            land()
             return
         }
         hold.releaseTrack = track

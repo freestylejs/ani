@@ -5,6 +5,8 @@ import type { PlanNode } from '../../../plan'
 import {
     type BoxVelocity,
     createTrack,
+    type Track,
+    type TrackRefusalDetail,
     trackOrigin,
     ZERO_VELOCITY,
 } from '../../../solve'
@@ -12,9 +14,11 @@ import type { LayoutRuntime } from '../../../types'
 import { HOLD_ORIGIN_TOL } from '../../constants'
 import type { FrameStepper } from '../../execution/frame_stepper'
 import type { HeldReads } from '../../execution/held_reads'
+import { rebaseLayout } from '../../execution/held_reads'
 import type { Settling } from '../../execution/settling'
 import type { ConfigView } from '../../ledger/config'
 import type { DetailedDiagnostics } from '../../ledger/diagnostics'
+import { diagnoseRefusal } from '../../ledger/diagnostics'
 import type { DriveHold, Geometry, Participant } from '../../model'
 import { isLiveHold, translated } from '../../track_math'
 import type { FlushDecision, FlushEntry, FlushReadState } from '../pass'
@@ -79,33 +83,22 @@ export function refreshHolds(
             // current layout offset. The next held read must not treat
             // this already-adopted move as a new layout move (which would
             // re-apply its delta and read an offset pair + style again).
-            const [layoutLeft, layoutTop] = heldReads.readLayoutOffset(
-                p.element
-            )
-            hold.layoutLeft = layoutLeft
-            hold.layoutTop = layoutTop
+            rebaseLayout(hold, heldReads.readLayoutOffset(p.element))
             const riders = [...hold.rides]
             hold.rides.clear()
-            const g = geometry[index.get(p)!]
-            if (!g || read.unowned[index.get(p)!] || g.unsupported) {
+            const i = index.get(p)!
+            const g = geometry[i]
+            if (!g || read.unowned[i] || g.unsupported) {
                 // the node follows the failed support check's rule; its
                 // diagnostic comes from the plan's snapped list, once
-                if (
-                    !decision.snapped.some(
-                        (entry) => entry.element === p.element
-                    )
-                ) {
-                    decision.snapped.push({
-                        element: p.element,
-                        reason: 'unsupported',
-                    })
-                }
+                const { element } = p
+                if (!decision.snapped.some((s) => s.element === element))
+                    decision.snapped.push({ element, reason: 'unsupported' })
                 for (const rider of riders) hold.rides.add(rider)
                 settling.invalidateHold(p)
                 settling.settle(p)
                 continue
             }
-            const i = index.get(p)!
             const reducedNow = config.reducedMode
             // a released landing follows a policy change at the next flush;
             // a held phase never does (§5.10, §9.4)
@@ -192,25 +185,12 @@ function adoptSize(
             // a new one starts from rest now
             const origin: TimeOrigin =
                 hold.size.track === null ? config.clock.now() : hold.size.origin
-            const refusal: { settle: number | null } = {
-                settle: null,
-            }
+            const refusal: TrackRefusalDetail = { settle: null }
+            const { size } = hold
             const track = createTrack(
-                {
-                    x: g.a.x,
-                    y: g.a.y,
-                    w: hold.size.w,
-                    h: hold.size.h,
-                },
+                { x: g.a.x, y: g.a.y, w: size.w, h: size.h },
                 g.a,
-                moving
-                    ? {
-                          x: 0,
-                          y: 0,
-                          w: hold.size.vw,
-                          h: hold.size.vh,
-                      }
-                    : null,
+                moving ? { x: 0, y: 0, w: size.vw, h: size.vh } : null,
                 g.fx,
                 g.fy,
                 true,
@@ -219,21 +199,13 @@ function adoptSize(
                 refusal
             )
             if (typeof track === 'string') {
-                if (track === 'spring-timeout') {
-                    diagnostics.diagnose('spring-timeout', 'snap', {
-                        element: p.element,
-                        reason: 'unsupported',
-                        springSettleMs:
-                            refusal.settle === null
-                                ? null
-                                : refusal.settle * 1000,
-                    })
-                }
+                if (track === 'spring-timeout')
+                    diagnoseRefusal(diagnostics, p.element, track, refusal)
                 // a size refusal snaps the size channel to A; the
                 // hold itself continues (the policy never ends it)
-                hold.size.settleAt(g.a.w, g.a.h)
+                size.settleAt(g.a.w, g.a.h)
             } else {
-                hold.size.continueAlong(track, origin, g.a.w, g.a.h)
+                size.continueAlong(track, origin, g.a.w, g.a.h)
             }
         }
         hold.size.retarget(g.a.w, g.a.h)
@@ -262,126 +234,82 @@ function retargetLanding(
     stepper: RefreshHoldsPorts['stepper'],
     diagnostics: HoldDiagnostics
 ): void {
-    if (hold.state !== 'held') {
-        const target = hold.releaseTarget
-        const targetOrigin = target
-            ? {
-                  x: target.x + g.fx * target.w,
-                  y: target.y + g.fy * target.h,
-              }
-            : null
-        const nowOrigin = {
-            x: g.a.x + g.fx * g.a.w,
-            y: g.a.y + g.fy * g.a.h,
+    const { a, fx, fy } = g
+    const { releaseTrack: old, releaseTarget: target, size } = hold
+    if (hold.state === 'held' || !old) return
+    const moved =
+        !target ||
+        Math.max(
+            Math.abs(a.x + fx * a.w - (target.x + fx * target.w)),
+            Math.abs(a.y + fy * a.h - (target.y + fy * target.h))
+        ) >= HOLD_ORIGIN_TOL
+    if (!moved && !planNode.optionsChanged && hold.releaseMode === reducedNow)
+        return
+    // §5.10: a later flush retargeted the landing
+    hold.outcome.settle('interrupted')
+    // a landing no frame has drawn re-plans from its own start box and
+    // incoming velocity: the capture's rect shows a pose or re-layout never on
+    // screen (5.A R8). A box rate: its origin rate is the release's
+    const start = hold.releaseDrawn ? null : trackOrigin(old, 0)
+    const b: Box | null | undefined = start
+        ? {
+              x: start.x - old.fx * size.w,
+              y: start.y - old.fy * size.h,
+              w: size.w,
+              h: size.h,
+          }
+        : entry.fresh?.rects.get(p)
+    const v: BoxVelocity | null | undefined = start
+        ? {
+              x: start.vx - old.fx * size.vw,
+              y: start.vy - old.fy * size.vh,
+              w: size.vw,
+              h: size.vh,
+          }
+        : read.velocity.get(p)
+    const d = p.drive
+    let track: Track
+    if (b && v) {
+        const motion = config.motionOf(p, reducedNow)
+        const refusal: TrackRefusalDetail = { settle: null }
+        const next = createTrack(
+            b,
+            a,
+            v,
+            fx,
+            fy,
+            true,
+            Math.hypot(v.x, v.y) > 1e-9 ? { ...motion, delay: 0 } : motion,
+            null,
+            refusal
+        )
+        if (typeof next === 'string') {
+            diagnoseRefusal(diagnostics, p.element, next, refusal)
+            // A refusal is terminal: use the same finalizer as a
+            // completed landing so the old track, owner and riders
+            // are released together. The earlier interrupted result
+            // remains the hold's one-shot outcome.
+            for (const rider of riders) hold.rides.add(rider)
+            stepper.finishHold(hold, 'ended')
+            return
         }
-        const originDelta = targetOrigin
-            ? Math.max(
-                  Math.abs(nowOrigin.x - targetOrigin.x),
-                  Math.abs(nowOrigin.y - targetOrigin.y)
-              )
-            : Number.POSITIVE_INFINITY
-        const modeChanged = hold.releaseMode !== reducedNow
-        if (
-            hold.releaseTrack &&
-            (originDelta >= HOLD_ORIGIN_TOL ||
-                planNode.optionsChanged ||
-                modeChanged)
-        ) {
-            // §5.10: a later flush retargeted the landing
-            hold.outcome.settle('interrupted')
-            // a landing no frame has drawn re-plans from its own
-            // start box and incoming velocity: the capture's rect
-            // shows a pose or re-layout never on screen (5.A R8)
-            const start = hold.releaseDrawn
-                ? null
-                : trackOrigin(hold.releaseTrack, 0)
-            const b: Box | null = start
-                ? {
-                      x: start.x - hold.releaseTrack.fx * hold.size.w,
-                      y: start.y - hold.releaseTrack.fy * hold.size.h,
-                      w: hold.size.w,
-                      h: hold.size.h,
-                  }
-                : (entry.fresh?.rects.get(p) ?? null)
-            const v: BoxVelocity | null = start
-                ? {
-                      // a box rate: its origin rate is the release's
-                      x: start.vx - hold.releaseTrack.fx * hold.size.vw,
-                      y: start.vy - hold.releaseTrack.fy * hold.size.vh,
-                      w: hold.size.vw,
-                      h: hold.size.vh,
-                  }
-                : (read.velocity.get(p) ?? null)
-            // the landing keeps its time origin (§4.5)
-            const origin = hold.releaseOrigin
-            if (b && v) {
-                const motion = config.motionOf(p, reducedNow)
-                const speed = Math.hypot(v.x, v.y)
-                const refusal: { settle: number | null } = { settle: null }
-                const track = createTrack(
-                    b,
-                    g.a,
-                    v,
-                    g.fx,
-                    g.fy,
-                    true,
-                    speed > 1e-9 ? { ...motion, delay: 0 } : motion,
-                    null,
-                    refusal
-                )
-                if (typeof track === 'string') {
-                    if (track === 'spring-timeout') {
-                        diagnostics.diagnose('spring-timeout', 'snap', {
-                            element: p.element,
-                            reason: 'unsupported',
-                            springSettleMs:
-                                refusal.settle === null
-                                    ? null
-                                    : refusal.settle * 1000,
-                        })
-                    } else {
-                        diagnostics.diagnose('reduced-no-fit', 'snap', {
-                            element: p.element,
-                            reason: 'reduced',
-                        })
-                    }
-                    // A refusal is terminal: use the same finalizer as a
-                    // completed landing so the old track, owner and riders
-                    // are released together. The earlier interrupted result
-                    // remains the hold's one-shot outcome.
-                    for (const rider of riders) hold.rides.add(rider)
-                    stepper.finishHold(hold, 'ended')
-                    return
-                }
-                hold.releaseTrack = track
-                hold.releaseElapsed = 0
-                hold.releaseOrigin = origin
-                hold.releaseTarget = g.a
-                hold.releaseMode = reducedNow
-                const d = p.drive
-                if (d) {
-                    d.track = track
-                    d.target = g.a
-                    d.elapsed = 0
-                    d.origin = origin
-                    d.mode = reducedNow
-                }
-            } else {
-                hold.releaseTrack = translated(
-                    hold.releaseTrack,
-                    g.a.x - (target?.x ?? g.a.x),
-                    g.a.y - (target?.y ?? g.a.y)
-                )
-                hold.releaseTarget = g.a
-                hold.releaseMode = reducedNow
-                const d = p.drive
-                if (d) {
-                    d.track = hold.releaseTrack
-                    d.target = g.a
-                    d.mode = reducedNow
-                }
-            }
+        track = next
+        // the landing keeps its time origin (§4.5)
+        hold.releaseElapsed = 0
+        if (d) {
+            d.elapsed = 0
+            d.origin = hold.releaseOrigin
         }
+    } else {
+        track = translated(old, a.x - (target ?? a).x, a.y - (target ?? a).y)
+    }
+    hold.releaseTrack = track
+    hold.releaseTarget = a
+    hold.releaseMode = reducedNow
+    if (d) {
+        d.track = track
+        d.target = a
+        d.mode = reducedNow
     }
 }
 

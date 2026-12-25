@@ -24,7 +24,9 @@ import {
     fadeLatched,
     format,
     isLiveHold,
+    needsClock,
     ownLive,
+    rest,
     runs,
 } from '../track_math'
 import type { Fades } from './fades'
@@ -159,13 +161,7 @@ export class FrameStepper {
         hold.rides.clear()
         this.#ports.frame.prune()
         this.#ports.stats.tracks = this.#ports.frame.tracks
-        if (
-            !this.#ports.frame.nodes.some(
-                (node) => node.p.drive !== null && node.p.drive.kind !== 'held'
-            )
-        ) {
-            this.#ports.realizer.stop()
-        }
+        if (!needsClock(this.#ports.frame.nodes)) this.#ports.realizer.stop()
         // a release that lands at once happens outside a flush/frame: its
         // byte-exact restores must reach the DOM now, not in a later commit
         if (!this.#ports.runs.deferring) this.#ports.writes.commit()
@@ -183,12 +179,7 @@ export class FrameStepper {
             this.#ports.settling.settle(p)
             return
         }
-        d.kind = 'static'
-        d.track = null
-        d.timeline = null
-        d.target = p.geometry?.a ?? null
-        d.elapsed = 0
-        d.origin = this.#ports.clock.now()
+        rest(d, p.geometry?.a ?? null, this.#ports.clock.now())
     }
 
     /**

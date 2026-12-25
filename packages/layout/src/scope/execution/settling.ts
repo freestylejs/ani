@@ -22,6 +22,16 @@ export function markInvalidated(hold: DriveHold): void {
     hold.outcome.settle('invalidated')
 }
 
+/** Ends a hold that is no longer drawn; `reason` is what the next step reports. */
+export function dropHold(
+    hold: DriveHold,
+    reason: DriveHold['invalidReason'] = hold.invalidReason
+): void {
+    markInvalidated(hold)
+    hold.invalidReason = reason
+    hold.releaseTrack = null
+}
+
 /** Settles drives, their holds and run membership in the base effect order. */
 export class Settling {
     readonly #writes: SettleWrites

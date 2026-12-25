@@ -14,7 +14,7 @@ import type { OwnedWrites } from '../ledger/writes'
 import type { Participant } from '../model'
 import type { CaptureController } from '../read/capture'
 import type { RootWatch } from '../read/root_watch'
-import { isLiveHold } from '../track_math'
+import { isLiveHold, needsClock } from '../track_math'
 import type { ScratchRetention } from './retention'
 
 interface DeparturePorts {
@@ -114,15 +114,8 @@ export class Departures {
                 // unsubscribe once this task's microtasks have run,
                 // unless a flush among them (a handoff) started a run
                 queueMicrotask(() => {
-                    if (
-                        !this.#ports.frame.nodes.some(
-                            (node) =>
-                                node.p.drive !== null &&
-                                node.p.drive.kind !== 'held'
-                        )
-                    ) {
+                    if (!needsClock(this.#ports.frame.nodes))
                         this.#ports.realizer.stop()
-                    }
                 })
             }, [self])
         }
@@ -161,14 +154,8 @@ export class Departures {
             this.#ports.writes.commit()
             this.#ports.frame.rebuild()
             this.#ports.stats.tracks = this.#ports.frame.tracks
-            if (
-                !this.#ports.frame.nodes.some(
-                    (node) =>
-                        node.p.drive !== null && node.p.drive.kind !== 'held'
-                )
-            ) {
+            if (!needsClock(this.#ports.frame.nodes))
                 this.#ports.realizer.stop()
-            }
         }, [p])
     }
 

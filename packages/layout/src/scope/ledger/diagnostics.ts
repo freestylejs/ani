@@ -1,6 +1,11 @@
 import type { AniDevWarningCode } from '@freestylejs/ani-core'
 import { devKey, devWarn } from '@freestylejs/ani-core/adapter'
 import type { SnapReason } from '../../plan'
+import {
+    settleMs,
+    type TrackRefusal,
+    type TrackRefusalDetail,
+} from '../../solve'
 import type {
     LayoutDiagnostic,
     LayoutDiagnosticAction,
@@ -253,6 +258,26 @@ export function warn(
     message: string
 ): void {
     devWarn(code, message, devKey(subject, code))
+}
+
+/** Reports a refused track of a hold (§5.10): a spring too long, or no reduced-motion fit. */
+export function diagnoseRefusal(
+    diagnostics: DetailedDiagnostics<'element' | 'reason'>,
+    element: HTMLElement,
+    refused: TrackRefusal,
+    detail: TrackRefusalDetail
+): void {
+    if (refused === 'spring-timeout')
+        diagnostics.diagnose('spring-timeout', 'snap', {
+            element,
+            reason: 'unsupported',
+            springSettleMs: settleMs(detail),
+        })
+    else
+        diagnostics.diagnose('reduced-no-fit', 'snap', {
+            element,
+            reason: 'reduced',
+        })
 }
 
 export type {

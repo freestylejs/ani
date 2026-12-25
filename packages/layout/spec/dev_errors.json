@@ -17,15 +17,15 @@
     },
     {
         "package": "layout",
-        "fragment": "take: the element is not registered in this layout group."
+        "fragment": "the element is not registered in this layout group."
     },
     {
         "package": "layout",
-        "fragment": "take: a held element cannot have a held ancestor or descendant."
+        "fragment": "a held element cannot have a held ancestor or descendant."
     },
     {
         "package": "layout",
-        "fragment": "take: an exiting crossfade follower is inert and cannot be taken."
+        "fragment": "an exiting crossfade follower is inert and cannot be taken."
     },
     {
         "package": "layout",

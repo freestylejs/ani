@@ -5,7 +5,6 @@ import {
     measure,
     normalizeUsedRadii,
     readComputedStyle,
-    readTransform,
     resolveLen,
     viewRect,
 } from '../../dom'
@@ -153,6 +152,24 @@ export function resolveGeometry(
     }
 }
 
+/** A participant's computed style and values, read outside a flush (§4.3). */
+export function measureNow(
+    stats: Pick<ReadCounts, 'styles'>,
+    { element, options }: Participant
+): { readonly style: CSSStyleDeclaration; readonly measured: Measured } {
+    const doc = element.ownerDocument
+    const style = readComputedStyle(element)
+    stats.styles += 1
+    const measured = measure(
+        element,
+        ownsRadius(options),
+        () => animatedOwned(doc),
+        snapsReferenceBox(doc),
+        style
+    )
+    return { style, measured }
+}
+
 /**
  * A participant's geometry from one take read, through the same
  * `resolveGeometry` a flush uses (§5.10). A rest descendant has no
@@ -179,16 +196,7 @@ export function measureGeometry(
     }
     const rect = viewRect(element)
     stats.rects += 1
-    const style = readComputedStyle(element)
-    stats.styles += 1
-    const measured = measure(
-        element,
-        ownsRadius(p.options),
-        () => animatedOwned(doc),
-        snapsReferenceBox(doc),
-        style,
-        readTransform(style)
-    )
+    const { measured } = measureNow(stats, p)
     if (measured.unsupported || !(rect.w > 0) || !(rect.h > 0)) return null
     const dpr = doc.defaultView?.devicePixelRatio ?? 1
     const g = resolveGeometry(

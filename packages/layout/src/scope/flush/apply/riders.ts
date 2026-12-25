@@ -5,7 +5,7 @@ import type { ResidualPlanner } from '../../drive/residual'
 import type { Settling } from '../../execution/settling'
 import type { ConfigView } from '../../ledger/config'
 import type { DriveHold, Participant } from '../../model'
-import { isLiveHold, runs, translated } from '../../track_math'
+import { isLiveHold, rest, runs, translated } from '../../track_math'
 import type { FlushEntry, FlushReadState } from '../pass'
 import type { HoldDisplacement } from './holds'
 
@@ -89,12 +89,7 @@ export function updateRiders(
                 // the stale residual must still settle at its own A
                 const d = p.drive
                 if (read.reduced === 'jump' && d) {
-                    d.track = null
-                    d.timeline = null
-                    d.target = g.a
-                    d.kind = 'static'
-                    d.elapsed = 0
-                    d.origin = config.clock.now()
+                    rest(d, g.a, config.clock.now())
                     d.mode = read.reduced
                 }
                 continue

@@ -97,14 +97,7 @@ export function supportOf(
     const { supported } = supportCheck(
         nodes,
         innerOf,
-        (k) => {
-            const i = indices[k]!
-            const size = borderSize(styleOf(i))
-            return size
-                ? { w: size[0], h: size[1] }
-                : { w: Number.NaN, h: Number.NaN }
-        },
-        // values already read in this check are q, not assumed (§4.2)
+        (k) => exactSize(styleOf(indices[k]!)),
         (k) => (styleOf.has(indices[k]!) ? innerOf(k) : null)
     )
     const reasons: (string | null)[] = list.map(() => null)
@@ -153,4 +146,13 @@ export function styleReader(
             return transform
         },
     })
+}
+
+/** `borderSize` for the support check (§4.2): `NaN` when not computable. */
+export function exactSize(style: CSSStyleDeclaration): {
+    readonly w: number
+    readonly h: number
+} {
+    const [w, h] = borderSize(style) ?? [Number.NaN, Number.NaN]
+    return { w, h }
 }

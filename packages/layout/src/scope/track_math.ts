@@ -33,6 +33,21 @@ import type {
     Timeline,
 } from './model'
 
+/** Puts a drive at rest on `a`: no track, still projected under what moves around it. */
+function rest(d: Drive, a: Box | null, now: number): void {
+    d.kind = 'static'
+    d.track = null
+    d.timeline = null
+    d.target = a
+    d.elapsed = 0
+    d.origin = now
+}
+
+/** Whether any node of a frame still needs the clock. */
+function needsClock(nodes: readonly FrameNode[]): boolean {
+    return nodes.some(({ p }) => p.drive !== null && p.drive.kind !== 'held')
+}
+
 /** A hold whose direct manipulation or landing is still live (§5.10). */
 function isLiveHold(hold: DriveHold | null | undefined): hold is DriveHold {
     return (
@@ -403,8 +418,10 @@ export {
     isIdentityMap,
     isLiveHold,
     keptGeometry,
+    needsClock,
     ownLive,
     rebased,
+    rest,
     runs,
     sameMatrix,
     secondComponent,

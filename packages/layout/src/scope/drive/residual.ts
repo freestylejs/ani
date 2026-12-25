@@ -3,6 +3,7 @@ import { DEV } from '../../env'
 import type { Box } from '../../geometry'
 import type { TimeOrigin } from '../../held_size'
 import type { LayoutAnchor } from '../../motion'
+import type { TrackRefusalDetail } from '../../solve'
 import {
     type AnchorPath,
     type BoxVelocity,
@@ -10,13 +11,18 @@ import {
     ZERO_VELOCITY,
 } from '../../solve'
 import type { ConfigView } from '../ledger/config'
-import type { Diagnostics, warn } from '../ledger/diagnostics'
+import type { warn } from '../ledger/diagnostics'
+import {
+    type DetailedDiagnostics,
+    diagnoseRefusal,
+} from '../ledger/diagnostics'
 import type { Participants } from '../ledger/participants'
 import type { RunLedger } from '../ledger/runs'
 import type { Geometry, Participant, ReducedMode } from '../model'
+import { rest } from '../track_math'
 
 type ResidualConfig = ConfigView<'motionOf'>
-type ResidualDiagnostics = Pick<Diagnostics, 'diagnose'>
+type ResidualDiagnostics = DetailedDiagnostics<'element' | 'reason'>
 type ResidualRuns = Pick<RunLedger, 'interrupt'>
 type ResidualWarn = typeof warn
 type ResidualParticipants = Pick<Participants, 'values'>
@@ -72,12 +78,7 @@ export class ResidualPlanner {
         if (reduced === 'jump') {
             // P4-C8/H13-10R: the jump policy settles a residual at its own A;
             // it stays a rider, so h still carries it with the parent
-            d.track = null
-            d.timeline = null
-            d.target = a
-            d.kind = 'static'
-            d.elapsed = 0
-            d.origin = this.#config.clock.now()
+            rest(d, a, this.#config.clock.now())
             d.mode = reduced
             return
         }
@@ -125,7 +126,7 @@ export class ResidualPlanner {
                 moving
             )
         }
-        const refusal: { settle: number | null } = { settle: null }
+        const refusal: TrackRefusalDetail = { settle: null }
         const track = createTrack(
             before,
             a,
@@ -141,32 +142,14 @@ export class ResidualPlanner {
             // H13-30: a refused residual is not silently ignored. Keep the
             // child riding h at its own A (a residual jump) and report the
             // typed refusal; the hold itself continues.
-            if (track === 'spring-timeout') {
-                this.#diagnostics.diagnose('spring-timeout', 'snap', {
-                    element: p.element,
-                    reason: 'unsupported',
-                    springSettleMs:
-                        refusal.settle === null ? null : refusal.settle * 1000,
-                })
-            } else {
-                if (DEV) {
-                    this.#warn(
-                        'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
-                        p.element,
-                        'reduced motion found no residual path that fits maxDuration; the descendant residual jumps to its layout.'
-                    )
-                }
-                this.#diagnostics.diagnose('reduced-no-fit', 'snap', {
-                    element: p.element,
-                    reason: 'reduced',
-                })
-            }
-            d.track = null
-            d.timeline = null
-            d.target = a
-            d.kind = 'static'
-            d.elapsed = 0
-            d.origin = this.#config.clock.now()
+            if (DEV && track === 'reduced')
+                this.#warn(
+                    'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
+                    p.element,
+                    'reduced motion found no residual path that fits maxDuration; the descendant residual jumps to its layout.'
+                )
+            diagnoseRefusal(this.#diagnostics, p.element, track, refusal)
+            rest(d, a, this.#config.clock.now())
             d.mode = reduced
             return
         }
