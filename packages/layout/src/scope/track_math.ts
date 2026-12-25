@@ -11,6 +11,7 @@ import {
     STILL_IDENTITY,
 } from '../geometry'
 import {
+    fadeEnded,
     fadeOpacity,
     type Layer,
     poseMotion,
@@ -379,11 +380,6 @@ function keptGeometry(was: Geometry, now: Geometry, a: Box): Geometry {
     return { ...now, a, box: mapBox(inner, css), inner, matrix: was.matrix }
 }
 
-function fadeEnded(fade: DriveFade): boolean {
-    return fade.elapsed >= fade.law.duration
-}
-
-/** Current opacity of a running fade layer, sampled for reversal continuity. */
 function currentFadeOpacity(fade: DriveFade): number {
     return fadeOpacity({
         role: fade.role,
