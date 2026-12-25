@@ -17,7 +17,6 @@ import {
     drawnBoxes,
     drawnRates,
     drawnVelocities,
-    type Fade,
     type Layer,
     movingParents,
     type SolveNode,
@@ -60,46 +59,35 @@ type FrameConfig = Pick<ScopeConfig, 'waapi'>
  */
 function heldOverride(
     hold: DriveHold,
-    p: Participant
+    { geometry }: Participant
 ): { readonly box: Box; readonly velocity: BoxVelocity } | null {
-    const g = p.geometry
-    if (!g) return null
-    const fx = g.fx
-    const fy = g.fy
-    let x: number
-    let y: number
-    let vx = 0
-    let vy = 0
-    if (hold.state === 'held') {
-        x = hold.hx - hold.shiftX
-        y = hold.hy - hold.shiftY
-        vx = 0
-        vy = 0
-    } else if (
-        (hold.state === 'released' || hold.state === 'cancelled') &&
-        hold.releaseTrack
-    ) {
-        const origin = trackOrigin(hold.releaseTrack, hold.releaseElapsed)
-        x = origin.x
-        y = origin.y
-        vx = origin.vx
-        vy = origin.vy
-    } else {
-        return null
-    }
-    const override = (hold.override ??= {
+    if (!geometry) return null
+    const { fx, fy } = geometry
+    let origin: ReturnType<typeof trackOrigin>
+    if (hold.state === 'held')
+        origin = {
+            x: hold.hx - hold.shiftX,
+            y: hold.hy - hold.shiftY,
+            vx: 0,
+            vy: 0,
+        }
+    else if (hold.releaseTrack)
+        origin = trackOrigin(hold.releaseTrack, hold.releaseElapsed)
+    else return null
+    const { w, h, vw, vh } = hold.size
+    const { box, velocity } = (hold.override ??= {
         box: { x: 0, y: 0, w: 0, h: 0 },
         velocity: { x: 0, y: 0, w: 0, h: 0 },
     })
-    override.box.x = x - fx * hold.size.w
-    override.box.y = y - fy * hold.size.h
-    override.box.w = hold.size.w
-    override.box.h = hold.size.h
-    override.velocity.x = vx - fx * hold.size.vw
-    override.velocity.y = vy - fy * hold.size.vh
-    override.velocity.w = hold.size.vw
-    override.velocity.h = hold.size.vh
-    return override
+    box.x = origin.x - fx * w
+    box.y = origin.y - fy * h
+    box.w = w
+    box.h = h
+    velocity.x = origin.vx - fx * vw
+    velocity.y = origin.vy - fy * vh
+    velocity.w = vw
+    velocity.h = vh
+    return hold.override
 }
 
 /** Owns the current frame array, solve epochs, clock tick, holds and key-restore marks. */
@@ -196,36 +184,28 @@ export class FrameList {
      * so a steady frame allocates neither.
      */
     solveNodes(at: readonly FrameNode[], into?: SolveNode[]): SolveNode[] {
-        let simple = true
-        for (let i = 0; i < at.length && simple; i++) {
-            const p = at[i]!.p
-            simple =
-                p.hold === null &&
-                p.ride === null &&
-                !(p.drive?.kind === 'follow' && p.drive.lead)
+        let index: Map<Participant, number> | null = null
+        /** The frame position of a lead or a held owner; built when one is asked for. */
+        const positionOf = (p: Participant): number => {
+            if (index === null) {
+                index = new Map()
+                for (let i = 0; i < at.length; i++) index.set(at[i]!.p, i)
+            }
+            return index.get(p) ?? -1
         }
-        const index = simple ? null : new Map<Participant, number>()
-        if (index) at.forEach((node, i) => index.set(node.p, i))
         const layers = this.#layersOf(at)
         const out: SolveNode[] = into ?? new Array(at.length)
         if (out.length !== at.length) out.length = at.length
         for (let i = 0; i < at.length; i++) {
             const node = at[i]!
-            const d = node.p.drive
-            const g = node.geometry
-            const live = d !== null && d.kind !== 'held'
-            const hold = node.p.hold
-            const held = isLiveHold(hold)
-            const ride = node.p.ride
-            const fade: Fade | null =
-                live && d.fade
-                    ? {
-                          role: d.fade.role,
-                          from: d.fade.from,
-                          elapsed: Math.max(0, d.fade.elapsed),
-                          law: d.fade.law,
-                      }
-                    : null
+            const { p, geometry: g } = node
+            const { hold, ride } = p
+            // a held drive draws a frozen box: nothing of its own moves
+            const d = p.drive?.kind === 'held' ? null : p.drive
+            const track = d?.kind === 'track' ? d.track : null
+            const timeline = d?.kind === 'track' ? d.timeline : null
+            const lead = d?.kind === 'follow' ? d.lead : null
+            const radius = d !== null && ownsRadius(p.options)
             const s = (node.solveNode ??= {} as SolveNode) as Mutable<SolveNode>
             s.parent = node.parent
             s.a = g.a
@@ -235,34 +215,36 @@ export class FrameList {
             s.fx = g.fx
             s.fy = g.fy
             s.inner = g.inner
-            s.track = live && d.kind === 'track' && !d.timeline ? d.track : null
-            s.elapsed = d?.elapsed ?? 0
-            s.posed =
-                live && d.kind === 'track' && d.timeline
-                    ? timelinePose(d.timeline, this.#tick, g.ox, g.oy)
-                    : null
-            s.follow =
-                live && d.kind === 'follow' && d.lead
-                    ? (index?.get(d.lead) ?? -1)
-                    : -1
-            s.fade = fade
-            s.radius = live && ownsRadius(node.p.options) ? g.radius : null
-            if (!live || !ownsRadius(node.p.options) || !d.radiusBlend) {
-                s.radiusBlend = null
-            } else {
-                const leadDrive = d.kind === 'follow' ? d.lead?.drive : d
-                const track = leadDrive?.track
-                s.radiusBlend = track
-                    ? {
-                          ...d.radiusBlend,
-                          track,
-                          elapsed: leadDrive.elapsed,
-                      }
-                    : null
+            s.track = timeline ? null : track
+            s.elapsed = p.drive?.elapsed ?? 0
+            s.posed = timeline
+                ? timelinePose(timeline, this.#tick, g.ox, g.oy)
+                : null
+            s.follow = lead ? positionOf(lead) : -1
+            s.fade = d?.fade
+                ? {
+                      role: d.fade.role,
+                      from: d.fade.from,
+                      elapsed: Math.max(0, d.fade.elapsed),
+                      law: d.fade.law,
+                  }
+                : null
+            s.radius = radius ? g.radius : null
+            s.radiusBlend = null
+            if (radius && d.radiusBlend) {
+                const source = d.kind === 'follow' ? d.lead?.drive : d
+                if (source?.track)
+                    s.radiusBlend = {
+                        ...d.radiusBlend,
+                        track: source.track,
+                        elapsed: source.elapsed,
+                    }
             }
             s.layers = layers[i] ?? null
-            s.override = held ? heldOverride(hold, node.p) : (d?.frozen ?? null)
-            s.ride = isLiveHold(ride) ? (index?.get(ride.owner) ?? -1) : -1
+            s.override = isLiveHold(hold)
+                ? heldOverride(hold, p)
+                : (p.drive?.frozen ?? null)
+            s.ride = isLiveHold(ride) ? positionOf(ride.owner) : -1
             out[i] = s
         }
         return out
@@ -291,15 +273,15 @@ export class FrameList {
         // a WAAPI track writes no declaration: its pose is its animation's value
         const solved = this.#config.waapi ? solve(nodes) : null
         frameAt.forEach((node, i) => {
-            const d = node.p.drive
-            poses.set(node.p, solved ? solved[i]!.pose : writtenPose(d))
-            rates.set(node.p, velocities[i]!)
+            const { p } = node
+            const d = p.drive
+            poses.set(p, solved ? solved[i]!.pose : writtenPose(d))
+            rates.set(p, velocities[i]!)
             if (
                 runs(d) &&
                 (d!.timeline !== null || d!.elapsed >= d!.track!.delay)
-            ) {
-                moving.add(node.p)
-            }
+            )
+                moving.add(p)
         })
         let poseRates: Map<Participant, Pose> | null = null
         return {
@@ -415,24 +397,17 @@ export class FrameList {
 
     get tracks(): number {
         let tracks = 0
-        for (const node of this.#frame) {
-            const d = node.p.drive
-            if (runs(d)) tracks += 1
-        }
+        for (const { p } of this.#frame) if (runs(p.drive)) tracks += 1
         return tracks
     }
 
     /** An ancestor of `p` in the frame keeps animating (§4.5). */
     ancestorAnimates(p: Participant): boolean {
-        const i = this.#frame.findIndex((node) => node.p === p)
-        if (i < 0) return false
-        for (
-            let k = this.#frame[i]!.parent;
-            k >= 0;
-            k = this.#frame[k]!.parent
-        ) {
-            const q = this.#frame[k]!.p
-            if (ownLive(q) || fadeLatched(q)) return true
+        const frame = this.#frame
+        let node = frame.find((one) => one.p === p)
+        while (node && node.parent >= 0) {
+            node = frame[node.parent]!
+            if (ownLive(node.p) || fadeLatched(node.p)) return true
         }
         return false
     }
@@ -450,16 +425,14 @@ export class FrameList {
     prune(): void {
         const frame = this.#frame
         const keep = frame.map((node) => node.p.drive !== null)
-        let leads: Set<Participant> | null = null
-        for (const node of frame) {
-            const d = node.p.drive
-            if (d?.kind === 'follow' && d.lead)
-                (leads ??= new Set()).add(d.lead)
-        }
-        if (leads !== null) {
-            for (let i = 0; i < frame.length; i++)
-                if (leads.has(frame[i]!.p)) keep[i] = true
-        }
+        const leads = new Set<Participant>()
+        for (const { p } of frame)
+            if (p.drive?.kind === 'follow' && p.drive.lead)
+                leads.add(p.drive.lead)
+        if (leads.size > 0)
+            frame.forEach(({ p }, i) => {
+                if (leads.has(p)) keep[i] = true
+            })
         // parents precede their children, so a kept node's chain is marked
         // before any ancestor on it is visited
         for (let i = 0; i < frame.length; i++) {
@@ -475,11 +448,12 @@ export class FrameList {
         const position: number[] = []
         const next: FrameNode[] = []
         frame.forEach((node, i) => {
-            position[i] = keep[i] ? next.length : -1
-            if (keep[i]) next.push(node)
+            if (!keep[i]) return
+            position[i] = next.length
+            // a parent precedes its children, and is kept with them
+            if (node.parent >= 0) node.parent = position[node.parent]!
+            next.push(node)
         })
-        for (const node of next)
-            node.parent = node.parent >= 0 ? position[node.parent]! : -1
         this.#frame = next
     }
 
