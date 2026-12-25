@@ -11,6 +11,7 @@ import type { NativeAnimations } from '../../execution/native_animations'
 import type { Settling } from '../../execution/settling'
 import type { ConfigView } from '../../ledger/config'
 import type { RunLedger } from '../../ledger/runs'
+import { leaveRun } from '../../ledger/runs'
 import type { OwnedWrites } from '../../ledger/writes'
 import type { Drive, Geometry, Participant, Run, Timeline } from '../../model'
 import {
@@ -69,6 +70,14 @@ export interface ApplierPorts {
         get(p: Participant): { readonly animation: Animation } | undefined
     } & Pick<NativeAnimations, 'adopt'>
     readonly starter: Pick<DriveStarter, 'ensure'>
+}
+
+/** A drive that follows another node, or nothing: no path of its own. */
+function clearTrack(d: Drive): void {
+    d.track = null
+    d.timeline = null
+    d.target = null
+    d.radiusBlend = null
 }
 
 /** Realizes one flush's actions against the sampled pre-action state. */
@@ -189,13 +198,9 @@ export class ActionApplier {
             ) {
                 continue
             }
-            if (p.hold !== null) {
-                // the hold owns this node's origin; its event rule already ran
-                this.#ports.runs.touch(p)
-                continue
-            }
-            if (p.ride !== null) {
-                // a residual is drawn at its own box plus h; no normal action
+            // a hold owns its node's origin (its event rule already ran), and a
+            // residual is drawn at its own box plus h: no normal action
+            if (p.hold !== null || p.ride !== null) {
                 this.#ports.runs.touch(p)
                 continue
             }
@@ -340,11 +345,7 @@ export class ActionApplier {
             this.#ports.settling.finishRunNode(p)
             d.run = null
         }
-        const drive = this.#startDrive(p, 'static', g!, [])
-        drive.track = null
-        drive.timeline = null
-        drive.target = null
-        drive.radiusBlend = null
+        clearTrack(this.#startDrive(p, 'static', g!, []))
     }
 
     #track(
@@ -354,12 +355,7 @@ export class ActionApplier {
         i: number,
         action: Extract<Action, { kind: 'track' }>
     ): void {
-        if (d?.run) {
-            const old = d.run
-            old.nodes.delete(p)
-            d.run = null
-            this.#ports.runs.interrupt(old)
-        }
+        leaveRun(this.#ports.runs, p)
         const wasFollower = d?.kind === 'follow' || d?.kind === 'held'
         // a lead retargeted mid-crossfade keeps its fade: the pair
         // stays on the same asymmetric timeline and release (§5.6)
@@ -385,9 +381,7 @@ export class ActionApplier {
         // of the last painted frame; a drive no frame has drawn yet
         // keeps its origin; a node at rest starts from rest now
         const origin: TimeOrigin = action.track.moving
-            ? d
-                ? d.origin
-                : null
+            ? (d?.origin ?? null)
             : this.#ports.config.clock.now()
         drive.release?.()
         drive.release = null
@@ -409,9 +403,8 @@ export class ActionApplier {
               }
             : keptFade
         drive.run = this.#run
-        const startedRun = this.#run as Run | null
-        startedRun?.nodes.add(p)
-        startedRun?.all.add(p)
+        this.#run?.nodes.add(p)
+        this.#run?.all.add(p)
         this.#ports.runs.touch(p)
     }
 
@@ -433,25 +426,17 @@ export class ActionApplier {
             }
             return
         }
-        if (d?.run) {
-            const old = d.run
-            old.nodes.delete(p)
-            d.run = null
-            this.#ports.runs.interrupt(old)
-        }
+        leaveRun(this.#ports.runs, p)
         if (this.#read.reduced === 'jump') {
             // §9.4: jump ends the crossfade at once. The pair has
             // no track; the exiting follower is held at its
             // presented box, invisible, inert, drawing the lead's
             // endpoint radius, and presence releases immediately.
             const drive = this.#startDrive(p, 'held', g!, OPACITY_PROPERTIES)
-            drive.track = null
-            drive.timeline = null
-            drive.target = null
+            clearTrack(drive)
             drive.elapsed = 0
             drive.origin = null
             drive.lead = null
-            drive.radiusBlend = null
             drive.fade = null
             this.#ports.writes.writeValue(p.element, drive, 'opacity', '0')
             this.#writeJumpRadius(
@@ -471,19 +456,11 @@ export class ActionApplier {
         // in step with the lead's fade: its new drive's origin, or
         // (not planned yet) the lead's own rule from its previous one
         const origin: TimeOrigin =
-            track === null
-                ? this.#ports.config.clock.now()
-                : lead.drive?.track === track
-                  ? lead.drive.origin
-                  : track.moving
-                    ? lead.drive
-                        ? lead.drive.origin
-                        : null
-                    : this.#ports.config.clock.now()
+            track !== null && (lead.drive?.track === track || track.moving)
+                ? (lead.drive?.origin ?? null)
+                : this.#ports.config.clock.now()
         const drive = this.#startDrive(p, 'follow', g!, OPACITY_PROPERTIES)
-        drive.track = null
-        drive.timeline = null
-        drive.target = null
+        clearTrack(drive)
         drive.elapsed = 0
         drive.origin = this.#ports.config.clock.now()
         drive.lead = lead

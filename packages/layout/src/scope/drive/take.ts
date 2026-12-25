@@ -2,7 +2,7 @@ import { containsFlat, readOffsetSize, viewRect } from '../../dom'
 import { originVelocity } from '../../drawn_velocity'
 import { DriveOutcome } from '../../drive_outcome'
 import { DEV } from '../../env'
-import { knownTransformAnchoring, snapsReferenceBox } from '../../feature'
+import { snapsReferenceBox } from '../../feature'
 import { type Box, IDENTITY_MAP, type Map2 } from '../../geometry'
 import { HeldSize } from '../../held_size'
 import { invalidOptions } from '../../motion'
@@ -45,8 +45,9 @@ import type {
 } from '../model'
 import { measureGeometry, measureNow } from '../read/geometry'
 import type { TreeReader } from '../read/tree'
-import { isLiveHold, runs, timelineRemaining } from '../track_math'
+import { isLiveHold, restSize, runs, timelineRemaining } from '../track_math'
 import type { DriveStarter } from './drive_starter'
+import { startStatic } from './drive_starter'
 import type { DriveHandles } from './handle'
 import { aimHeldSize } from './held_size_aim'
 import type { ResidualPlanner } from './residual'
@@ -257,7 +258,7 @@ export class DriveTake {
         const drawnVelocity = engine.rates.get(p) ?? ZERO_VELOCITY
         const velocity = this.#takeVelocity(p, g, retake, engine, drawnVelocity)
         const size = this.#continueSize(p, g, rect, retake, drawnVelocity)
-        if (!p.drive) this.#startStatic(p, g)
+        if (!p.drive) startStatic(this.#ports.starter, config, p, g)
         const [holdLayoutLeft, holdLayoutTop] =
             heldReads.readLayoutOffset(element)
         const hold: DriveHold = {
@@ -311,17 +312,11 @@ export class DriveTake {
         ): { w: number; h: number } | null =>
             parent === p
                 ? ((retake && drawn.get(p)) ?? rect)
-                : (drawn.get(parent) ??
-                  (parent.hold && {
-                      w: parent.hold.size.w,
-                      h: parent.hold.size.h,
-                  }) ??
-                  parent.geometry?.a ??
-                  null)
+                : (drawn.get(parent) ?? restSize(parent))
         for (const q of descendantsOf(element, participants)) {
             const qg = measureGeometry(stats, q, frameMaps)
             if (!qg) continue
-            if (!q.drive) this.#startStatic(q, qg)
+            if (!q.drive) startStatic(this.#ports.starter, config, q, qg)
             q.ride = hold
             hold.rides.add(q)
             heldReads.ensureFrameFor(q)
@@ -360,19 +355,6 @@ export class DriveTake {
             )
         }
         return handle
-    }
-
-    #startStatic(p: Participant, g: Geometry): void {
-        const { starter, config } = this.#ports
-        starter.ensure(
-            p,
-            'static',
-            g,
-            [],
-            config.reducedMode,
-            knownTransformAnchoring(p.element.ownerDocument) === true &&
-                !config.waapi
-        )
     }
 
     #assertNoNestedHold(p: Participant, element: HTMLElement): void {

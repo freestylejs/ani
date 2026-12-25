@@ -43,6 +43,14 @@ function rest(d: Drive, a: Box | null, now: number): void {
     d.origin = now
 }
 
+/** A participant's size with no frame to draw it: its hold's, else its A's. */
+function restSize({
+    hold,
+    geometry,
+}: Participant): { readonly w: number; readonly h: number } | null {
+    return hold ? { w: hold.size.w, h: hold.size.h } : (geometry?.a ?? null)
+}
+
 /** Whether any node of a frame still needs the clock. */
 function needsClock(nodes: readonly FrameNode[]): boolean {
     return nodes.some(({ p }) => p.drive !== null && p.drive.kind !== 'held')
@@ -422,6 +430,7 @@ export {
     ownLive,
     rebased,
     rest,
+    restSize,
     runs,
     sameMatrix,
     secondComponent,

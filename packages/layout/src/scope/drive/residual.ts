@@ -18,6 +18,7 @@ import {
 } from '../ledger/diagnostics'
 import type { Participants } from '../ledger/participants'
 import type { RunLedger } from '../ledger/runs'
+import { leaveRun } from '../ledger/runs'
 import type { Geometry, Participant, ReducedMode } from '../model'
 import { rest } from '../track_math'
 
@@ -161,12 +162,7 @@ export class ResidualPlanner {
             : undrawnFromRest
               ? pendingRest
               : this.#config.clock.now()
-        if (d.run) {
-            const old = d.run
-            old.nodes.delete(p)
-            d.run = null
-            this.#runs.interrupt(old)
-        }
+        leaveRun(this.#runs, p)
         d.kind = 'track'
         d.track = track
         d.timeline = null

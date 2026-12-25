@@ -5,8 +5,9 @@ import {
     RADIUS_PROPERTIES,
     save,
 } from '../../dom'
+import { knownTransformAnchoring } from '../../feature'
 import { ownsRadius } from '../../motion'
-import type { ConfigView } from '../ledger/config'
+import type { ConfigView, ScopeConfig } from '../ledger/config'
 import type { OwnedWrites } from '../ledger/writes'
 import type { Drive, Geometry, Participant, ReducedMode } from '../model'
 import type { Promotion } from './promotion'
@@ -101,4 +102,22 @@ export class DriveStarter {
         existing.kind = kind
         return existing
     }
+}
+
+/** A drive with no track, for a held node or its rider: only its pose is solved. */
+export function startStatic(
+    starter: Pick<DriveStarter, 'ensure'>,
+    config: Pick<ScopeConfig, 'reducedMode' | 'waapi'>,
+    p: Participant,
+    g: Geometry
+): void {
+    starter.ensure(
+        p,
+        'static',
+        g,
+        [],
+        config.reducedMode,
+        knownTransformAnchoring(p.element.ownerDocument) === true &&
+            !config.waapi
+    )
 }
