@@ -19,107 +19,82 @@ import { resetNulls } from '../../read/scratch'
 import { innerPose } from '../../track_math'
 import type { FlushEntry } from '../pass'
 
+/** A running track that alone draws its node: no layer, hold, kept pose, fade, lead or anchor. */
+function plainTrack({ p, ancestry }: FrameNode): boolean {
+    const d = p.drive
+    return (
+        ancestry.size === 0 &&
+        p.hold === null &&
+        p.ride === null &&
+        d !== null &&
+        d.kind === 'track' &&
+        d.timeline === null &&
+        d.fade === null &&
+        d.radiusBlend === null &&
+        d.lead === null &&
+        d.track !== null &&
+        d.track.anchor === null
+    )
+}
+
+/**
+ * A measured jump of at least `threshold` on every running track
+ * proves the keep test fails: with no presence layer and no anchor, the
+ * new A cannot equal the presented layout box. In that case the
+ * presentation maps, `L_k` recovery and keep-path machinery are not
+ * needed; every track retargets from its measured B. This is exact for
+ * the same reason `keepPath` says 'retarget' for the measured jump.
+ */
 export function keepShortcut(
-    entry: Pick<FlushEntry, 'fresh' | 'topology' | 'scratch'>,
+    {
+        fresh,
+        topology,
+        scratch,
+    }: Pick<FlushEntry, 'fresh' | 'topology' | 'scratch'>,
     stale: boolean,
     unowned: readonly (string | null)[],
-    frame: { readonly nodes: readonly FrameNode[] },
+    { nodes }: { readonly nodes: readonly FrameNode[] },
     history: { readonly hasRetained: boolean },
     roots: { readonly sharedCount: number },
-    config: { readonly threshold: number }
+    { threshold }: { readonly threshold: number }
 ): boolean {
-    const { index } = entry.topology
-    const { unmeasured, rects } = entry.scratch
-    /**
-     * A measured jump of at least `threshold` on every running track
-     * proves the keep test fails: with no presence layer and no anchor, the
-     * new A cannot equal the presented layout box. In that case the
-     * presentation maps, `L_k` recovery and keep-path machinery are not
-     * needed; every track retargets from its measured B. This is exact for
-     * the same reason `keepPath` says 'retarget' for the measured jump.
-     */
-    let skipsKeeps = false
-    if (entry.fresh && frame.nodes.length > 0 && !stale) {
+    return (
+        fresh !== null &&
+        nodes.length > 0 &&
+        !stale &&
         // Scroll and retained-lead runs use the presented/scroll paths;
         // a shared id can hand a track over. None is a plain top-level
         // retarget, so the measured-jump shortcut stays off.
-        skipsKeeps =
-            entry.fresh.scrolling.size === 0 &&
-            !history.hasRetained &&
-            roots.sharedCount === 0
-        if (skipsKeeps) {
-            for (const node of frame.nodes) {
-                const p = node.p
-                const i = index.get(p)
-                const d = p.drive
-                const b =
-                    i === undefined ? null : (entry.fresh.rects.get(p) ?? null)
-                if (
-                    i === undefined ||
-                    b === null ||
-                    unmeasured[i] ||
-                    unowned[i] !== null ||
-                    p.keyChanged ||
-                    node.ancestry.size !== 0 ||
-                    p.hold !== null ||
-                    p.ride !== null ||
-                    d === null ||
-                    d.kind !== 'track' ||
-                    d.timeline !== null ||
-                    d.fade !== null ||
-                    d.radiusBlend !== null ||
-                    d.lead !== null ||
-                    d.track === null ||
-                    d.track.anchor !== null
-                ) {
-                    skipsKeeps = false
-                    break
-                }
-                const r = rects[i]!
+        fresh.scrolling.size === 0 &&
+        !history.hasRetained &&
+        roots.sharedCount === 0 &&
+        // every node is asked, so a nested one's participant parent is a plain
+        // running track too
+        nodes.every((node) => {
+            const { p } = node
+            const i = topology.index.get(p)
+            const b = fresh.rects.get(p)
+            if (
+                i === undefined ||
+                !b ||
+                scratch.unmeasured[i] ||
+                unowned[i] !== null ||
+                p.keyChanged ||
+                !plainTrack(node)
+            )
+                return false
+            const r = scratch.rects[i]!
+            return (
                 // A size change moves the transform origin relative to the
                 // layout box; keep the full path rather than assuming the
                 // jump is an exact translation.
-                if (
-                    Math.abs(r.w - b.w) >= config.threshold ||
-                    Math.abs(r.h - b.h) >= config.threshold
-                ) {
-                    skipsKeeps = false
-                    break
-                }
-                // A nested node may skip only when its participant parent
-                // is itself a plain running track. An undriven or held
-                // parent keeps the full path.
-                if (node.parent >= 0) {
-                    const parent = frame.nodes[node.parent]!
-                    const pd = parent.p.drive
-                    if (
-                        parent.ancestry.size !== 0 ||
-                        parent.p.hold !== null ||
-                        parent.p.ride !== null ||
-                        pd === null ||
-                        pd.kind !== 'track' ||
-                        pd.timeline !== null ||
-                        pd.fade !== null ||
-                        pd.radiusBlend !== null ||
-                        pd.lead !== null ||
-                        pd.track === null ||
-                        pd.track.anchor !== null
-                    ) {
-                        skipsKeeps = false
-                        break
-                    }
-                }
-                if (
-                    Math.abs(r.x - b.x) < config.threshold &&
-                    Math.abs(r.y - b.y) < config.threshold
-                ) {
-                    skipsKeeps = false
-                    break
-                }
-            }
-        }
-    }
-    return skipsKeeps
+                Math.abs(r.w - b.w) < threshold &&
+                Math.abs(r.h - b.h) < threshold &&
+                (Math.abs(r.x - b.x) >= threshold ||
+                    Math.abs(r.y - b.y) >= threshold)
+            )
+        })
+    )
 }
 
 export function recoverPresented(
