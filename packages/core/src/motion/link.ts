@@ -55,6 +55,7 @@ export interface Asked {
 }
 const NOWHERE: Asked = { goal: undefined, answers: undefined, count: 0 }
 
+const NO_FACES: readonly Face[] = []
 const NOTHING: Style = /*@__PURE__*/ Object.freeze({})
 
 /** Whether the items `only` names stand where `asked` says and nothing holds them: most components start like that. */
@@ -118,7 +119,7 @@ interface Face {
     /** One function an element binds with, whatever the component gives by then; `null`: a style a key. */
     drawer: Drawer
     /** The styles elements start with. */
-    starts: Style[]
+    starts: Style[] | null
 }
 
 /** What a component gives to draw a face. */
@@ -151,7 +152,9 @@ export class Link implements ComponentLink {
     /** Whether the application may change what it said in place: a proxy that is watched. */
     readonly live: boolean
     /** Asks again where to go: the number of its items is another. A binding that watches what is read does it there. */
-    again: () => void = () => this.go(this.ask(this.said.to))
+    again(): void {
+        this.go(this.ask(this.said.to))
+    }
     said: Said
     /** What the render that goes on says: the page it makes may never be shown. */
     private draft: Said
@@ -159,7 +162,7 @@ export class Link implements ComponentLink {
     private before: Said | null = null
     /** Where it went last. */
     protected asked = NOWHERE
-    private readonly faces: Face[] = []
+    private faces: readonly Face[] = NO_FACES
     /** Nothing happened to it yet. */
     private fresh = true
     constructor(value: unknown, said: object, live = false) {
@@ -282,33 +285,36 @@ export class Link implements ComponentLink {
         const face: Face = {
             name,
             drawer: given === undefined ? null : this.drawerOf(name, given),
-            starts: [],
+            starts: null,
         }
-        faces.push(face)
+        this.faces = faces.length === 0 ? [face] : [...faces, face]
         return face
     }
 
     /** The style an element starts with, before the value draws it: also what a server sends. */
     style(index = 0, name?: string): Style {
         const { core } = this
-        const { drawer, starts } = this.face(name)
+        const face = this.face(name)
+        const { drawer, starts } = face
         const each = typeof core.initial === 'function'
         // one that starts like the others and is not asked for by its index
         const at = each || (drawer !== null && drawer.length > 1) ? index : 0
-        const known = starts[at]
+        const known = starts?.[at]
         if (known !== undefined) return known
         // before anything was said, a value still is as it starts
         const item =
             core.one && this.fresh ? core.items[0]! : startOf(core.initial, at)
         const style = lookOf(item, givenOf(this.draft, name) ?? null, at)
-        starts[at] = style
+        // an array written out takes the room it needs, one that grows more
+        if (starts === null && at === 0) face.starts = [style]
+        else (face.starts ??= [])[at] = style
         return style
     }
 
     /** Items from `count` on are gone: others may come in their place. */
     protected forget(count: number): void {
-        for (const face of this.faces)
-            if (face.starts.length > count) face.starts.length = count
+        for (const { starts } of this.faces)
+            if (starts !== null && starts.length > count) starts.length = count
     }
 
     /* ───────────── its elements ───────────── */

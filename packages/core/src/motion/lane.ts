@@ -102,6 +102,13 @@ export class Lane {
         this.plan = null
     }
 
+    /** At rest at `x`, where it rests already. */
+    stand(x: number): void {
+        const { block, base } = this
+        block[base + TO] = x
+        block[base + X0] = x
+    }
+
     /** Where its leg goes. */
     get to(): number {
         return this.block[this.base + TO]!

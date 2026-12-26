@@ -58,6 +58,8 @@ export class Shape {
     /** A key no style is written from, unless a function says how. */
     readonly unstyled: Key | undefined
     private last: Look | null = null
+    /** The numbers of an item whose lanes rest, once there was one. */
+    resting: readonly number[] | null = null
 
     constructor(initial: { readonly [key: string]: unknown }) {
         let count = 0
@@ -119,7 +121,26 @@ const isText = (value: unknown): value is Written =>
 const SHAPES = /*@__PURE__*/ new Map<string, Shape>()
 const SHAPE_LIMIT = 256
 
+/** What was asked for last: a component's elements start with the same keys. */
+let latest: Shape | null = null
+
+/** Whether `initial` starts with the very keys of `shape`, each one number. */
+function fits(shape: Shape, initial: Values): boolean {
+    const { keys, plain } = shape
+    if (!plain) return false
+    let i = 0
+    for (const name in initial)
+        if (
+            i === keys.length ||
+            keys[i++]!.name !== name ||
+            typeof initial[name] !== 'number'
+        )
+            return false
+    return i === keys.length
+}
+
 function shapeOf(initial: { readonly [key: string]: unknown }): Shape {
+    if (latest !== null && fits(latest, initial)) return latest
     let signature = ''
     for (const name in initial) {
         const value = initial[name]
@@ -134,6 +155,7 @@ function shapeOf(initial: { readonly [key: string]: unknown }): Shape {
         if (SHAPES.size >= SHAPE_LIMIT) SHAPES.clear()
         SHAPES.set(signature, shape)
     }
+    latest = shape
     return shape
 }
 
@@ -208,32 +230,36 @@ export class Item {
         this.block = block
     }
 
-    /** Gives it numbers and lanes of its own: something is to move. `like`: one that woke, and started alike. */
-    wake(restOf: (key: string) => Rest, like?: Item): void {
-        if (like !== undefined) {
-            const block = like.block.slice()
-            this.block = block
-            this.lanes = like.lanes.map(
-                ({ slot, base, rest }) => new Lane(block, slot, base, rest)
-            )
-            return
-        }
-        const { keys, count } = this.shape
-        const block = new Array<number>(count * (1 + LANE_SIZE)).fill(0.5)
-        this.lanes = keys.flatMap(({ name, first, size }) =>
-            Array.from({ length: size }, (_, i) => {
-                const slot = first + i
+    /** Gives it numbers and lanes of its own: something is to move. */
+    wake(core: { restOf(key: string): Rest }): void {
+        const { shape } = this
+        const { keys, count, resting } = shape
+        // lanes that rest differ in where they do: those of the first are everyone's
+        const block =
+            resting === null
+                ? // doubles from the start: a first integer would have it made twice
+                  new Array<number>(count * (1 + LANE_SIZE)).fill(0.5)
+                : resting.slice()
+        const lanes = new Array<Lane>(count)
+        for (let k = 0; k < keys.length; k++) {
+            const { name, first, size } = keys[k]!
+            const rest = core.restOf(name)
+            for (let slot = first; slot < first + size; slot++) {
+                const x = this.block[slot]!
                 const lane = new Lane(
                     block,
                     slot,
                     count + slot * LANE_SIZE,
-                    restOf(name)
+                    rest
                 )
-                block[slot] = this.block[slot]!
-                lane.hold(block[slot]!, 0)
-                return lane
-            })
-        )
+                lanes[slot] = lane
+                block[slot] = x
+                if (resting === null) lane.hold(x, 0)
+                else lane.stand(x)
+            }
+        }
+        shape.resting ??= block.slice()
+        this.lanes = lanes
         this.block = block
     }
 

@@ -41,7 +41,7 @@ export class List extends Core {
             // it stays as it is
             this.show(item)
             this.stage?.land(item)
-            for (const lane of item.lanes) this.free(lane)
+            for (const lane of item.lanes) this.free(item, lane)
             // an item that comes back finds its elements again
             for (const painter of item.painters) early.add(painter)
         }
