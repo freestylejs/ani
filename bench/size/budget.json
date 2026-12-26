@@ -1,12 +1,12 @@
 {
     "core-raf-minimal": {
         "measured": {
-            "gzip": 13259,
-            "brotli": 12122
+            "gzip": 13253,
+            "brotli": 12086
         },
         "budget": {
-            "gzip": 13657,
-            "brotli": 12486
+            "gzip": 13651,
+            "brotli": 12449
         },
         "approvedBy": ".changeset/core-engine-efficiency-size.md"
     },
@@ -62,23 +62,23 @@
     },
     "layout": {
         "measured": {
-            "gzip": 70541,
-            "brotli": 62187
+            "gzip": 70418,
+            "brotli": 62178
         },
         "budget": {
-            "gzip": 72658,
-            "brotli": 64053
+            "gzip": 72531,
+            "brotli": 64044
         },
         "approvedBy": ".changeset/core-live-loop-size.md"
     },
     "react-layout": {
         "measured": {
-            "gzip": 62722,
-            "brotli": 55509
+            "gzip": 62619,
+            "brotli": 55383
         },
         "budget": {
-            "gzip": 64604,
-            "brotli": 57175
+            "gzip": 64498,
+            "brotli": 57045
         },
         "approvedBy": ".changeset/perf-native-grade-size.md"
     },
@@ -94,12 +94,12 @@
     },
     "everything": {
         "measured": {
-            "gzip": 99187,
-            "brotli": 86757
+            "gzip": 99062,
+            "brotli": 86632
         },
         "budget": {
-            "gzip": 102163,
-            "brotli": 89360
+            "gzip": 102034,
+            "brotli": 89231
         },
         "approvedBy": ".changeset/core-waapi-linear-follow-rest-size.md"
     },
