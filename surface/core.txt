@@ -154,6 +154,7 @@ reached abstract class AnimationNode<G extends Groupable>
   readonly id?: AnimationId;
   constructor(id?: AnimationId);
   abstract construct(plan: ExecutionPlan<G>, startTime: number): void;
+reached type Axis = '' | 'X' | 'Y' | 'Z';
 reached type BindTarget = Parameters<RafTimeline<Groupable>['bind']>[0];
 reached abstract class CompositionNode$1<const Children extends CompositionChildren> extends AnimationNode$1<ExtractAnimationNode<Children[number]>>
   readonly children: Children;
@@ -203,8 +204,7 @@ reached class StaggerNode$1<const Children extends CompositionChildren> extends 
   construct(plan: CompositionPlan<Children>, startTime: number): void;
 reached interface StateBaseProps<AnimationStates extends AnimationStateShape> { initial: keyof AnimationStates; states: AnimationStates; clock?: AnimationClockInterface; reducedMotion?: ReducedMotionPolicy; }
 reached type StateUpdateCallback<AnimationStates extends AnimationStateShape> = Parameters<GetTimeline<AnimationStates>['onUpdate']>[0];
-reached const TransformFunctionMap: { readonly rotate: { readonly fn: "rotate"; readonly unit: "deg"; }; readonly rotateX: { readonly fn: "rotateX"; readonly unit: "deg"; }; readonly rotateY: { readonly fn: "rotateY"; readonly unit: "deg"; }; readonly rotateZ: { readonly fn: "rotateZ"; readonly unit: "deg"; }; readonly skew: { readonly fn: "skew"; readonly unit: "deg"; }; readonly skewX: { readonly fn: "skewX"; readonly unit: "deg"; }; readonly skewY: { readonly fn: "skewY"; readonly unit: "deg"; }; readonly translate: { readonly fn: "translate"; readonly unit: "px"; }; readonly translateX: { readonly fn: "translateX"; readonly unit: "px"; }; readonly translateY: { readonly fn: "translateY"; readonly unit: "px"; }; readonly translateZ: { readonly fn: "translateZ"; readonly unit: "px"; }; readonly scale: { readonly fn: "scale"; }; readonly scaleX: { readonly fn: "scaleX"; }; readonly scaleY: { readonly fn: "scaleY"; }; readonly scaleZ: { readonly fn: "scaleZ"; }; }
-reached type TransformPropertiesLiteral = keyof typeof TransformFunctionMap;
+reached type TransformPropertiesLiteral = `${'rotate' | 'translate' | 'scale'}${Axis}` | `skew${Exclude<Axis, 'Z'>}`;
 reached type TransitionCallback<AnimationStates extends AnimationStateShape> = (state: keyof AnimationStates, timeline: GetTimeline<AnimationStates>) => void;
 reached type UnionToIntersection<Union> = (Union extends any ? (k: Union) => void : never) extends (k: infer I) => void ? I : never;
 reached type UnitlessPropertiesLiteral = 'opacity' | 'zIndex' | 'lineHeight' | 'fontWeight';

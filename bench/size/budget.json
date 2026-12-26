@@ -1,12 +1,12 @@
 {
     "core-raf-minimal": {
         "measured": {
-            "gzip": 13561,
-            "brotli": 12376
+            "gzip": 13259,
+            "brotli": 12122
         },
         "budget": {
-            "gzip": 13968,
-            "brotli": 12748
+            "gzip": 13657,
+            "brotli": 12486
         },
         "approvedBy": ".changeset/core-engine-efficiency-size.md"
     },
@@ -32,12 +32,12 @@
     },
     "motion-react": {
         "measured": {
-            "gzip": 18680,
-            "brotli": 17043
+            "gzip": 18618,
+            "brotli": 16962
         },
         "budget": {
-            "gzip": 19241,
-            "brotli": 17555
+            "gzip": 19177,
+            "brotli": 17471
         }
     },
     "motion-react-all": {
@@ -52,33 +52,33 @@
     },
     "motion-react-layout": {
         "measured": {
-            "gzip": 76951,
-            "brotli": 67871
+            "gzip": 76758,
+            "brotli": 67615
         },
         "budget": {
-            "gzip": 79260,
-            "brotli": 69908
+            "gzip": 79061,
+            "brotli": 69644
         }
     },
     "layout": {
         "measured": {
-            "gzip": 70958,
-            "brotli": 62582
+            "gzip": 70541,
+            "brotli": 62187
         },
         "budget": {
-            "gzip": 73087,
-            "brotli": 64460
+            "gzip": 72658,
+            "brotli": 64053
         },
         "approvedBy": ".changeset/core-live-loop-size.md"
     },
     "react-layout": {
         "measured": {
-            "gzip": 63026,
-            "brotli": 55738
+            "gzip": 62722,
+            "brotli": 55509
         },
         "budget": {
-            "gzip": 64917,
-            "brotli": 57411
+            "gzip": 64604,
+            "brotli": 57175
         },
         "approvedBy": ".changeset/perf-native-grade-size.md"
     },
@@ -94,12 +94,12 @@
     },
     "everything": {
         "measured": {
-            "gzip": 99424,
-            "brotli": 86976
+            "gzip": 99187,
+            "brotli": 86757
         },
         "budget": {
-            "gzip": 102407,
-            "brotli": 89586
+            "gzip": 102163,
+            "brotli": 89360
         },
         "approvedBy": ".changeset/core-waapi-linear-follow-rest-size.md"
     },
@@ -148,12 +148,12 @@
     },
     "adapter-vue": {
         "measured": {
-            "gzip": 564,
-            "brotli": 510
+            "gzip": 548,
+            "brotli": 493
         },
         "budget": {
-            "gzip": 581,
-            "brotli": 526
+            "gzip": 565,
+            "brotli": 508
         }
     },
     "adapter-solid": {
