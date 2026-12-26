@@ -1411,9 +1411,9 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 grid: Number.POSITIVE_INFINITY,
             }
             /**
-             * The card's two snapshots as drawn in each frame: their computed
-             * opacity (0 when hidden) and what they cover together, for the
-             * direction running.
+             * The card's two snapshots: their computed opacity (0 when hidden)
+             * and what they cover together, for the direction running. Taken
+             * in each frame drawn, and once along the whole flight.
              */
             let direction: 'open' | 'close' = 'open'
             const cover: Record<
@@ -1426,6 +1426,37 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                     `::view-transition-${part}(${name})`
                 )
                 return style.visibility === 'hidden' ? 0 : Number(style.opacity)
+            }
+            const take = (name: string) => {
+                const old = snapshot('old', name)
+                const arriving = snapshot('new', name)
+                cover[direction].push({
+                    old,
+                    new: arriving,
+                    both: 1 - (1 - old) * (1 - arriving),
+                })
+            }
+            /**
+             * The whole flight, by the animations' own time: a slow machine
+             * draws too few frames of it to judge. The times go back in the
+             * same task, so nothing ends early and nothing is drawn.
+             */
+            const sweep = (name: string, duration: number) => {
+                const flight = document
+                    .getAnimations()
+                    .filter((a) =>
+                        (
+                            a.effect as KeyframeEffect | null
+                        )?.pseudoElement?.startsWith('::view-transition')
+                    )
+                const at = flight.map((a) => a.currentTime)
+                for (let i = 0; i < 20; i++) {
+                    for (const a of flight) a.currentTime = (duration * i) / 20
+                    take(name)
+                }
+                flight.forEach((a, i) => {
+                    a.currentTime = at[i]!
+                })
             }
             const watch = () => {
                 seen.grid = Math.min(
@@ -1463,13 +1494,8 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                             radius: style.borderTopLeftRadius,
                             z: style.zIndex,
                         }
-                        const old = snapshot('old', name)
-                        const arriving = snapshot('new', name)
-                        cover[direction].push({
-                            old,
-                            new: arriving,
-                            both: 1 - (1 - old) * (1 - arriving),
-                        })
+                        if (cover[direction].length === 0) sweep(name, duration)
+                        take(name)
                     } else if (
                         part === 'old' &&
                         name !== 'root' &&
@@ -1547,7 +1573,7 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             await settle()
             if (scene.querySelector('[data-store-detail]'))
                 throw new Error('the article is still mounted')
-            // Coverage, both ways: in every sampled frame of the card's flight
+            // Coverage, both ways: at every sampled time of the card's flight
             // its snapshots together cover it (no empty frame), the arriving one
             // is drawn opaque, and the open's frames include the time after the
             // leaving image has faded out.
