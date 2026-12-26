@@ -171,7 +171,7 @@ export interface RafGroup<G extends Groupable> {
 
 type Listener<G extends Groupable> = (frame: RafGroupFrame<G>) => void
 /** Largest array index: `bindAt` keeps its writer at that position of a sparse array. */
-const MAX_INDEX = 2 ** 32 - 2
+const MAX_INDEX = 0xffff_fffe
 
 class RafAniGroup<G extends Groupable>
     extends TimelineBase<G>

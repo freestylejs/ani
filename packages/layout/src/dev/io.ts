@@ -45,7 +45,9 @@ const ORIGIN: readonly [number, number] = [0, 0]
  * `getComputedStyle`, a counted `offsetWidth`) never sees them.
  */
 const platformStyle =
-    typeof window === 'undefined' ? null : window.getComputedStyle.bind(window)
+    typeof window === 'undefined'
+        ? null
+        : /*@__PURE__*/ window.getComputedStyle.bind(window)
 type Offset =
     | 'offsetLeft'
     | 'offsetTop'
@@ -60,11 +62,11 @@ function platformGetter<K extends Offset>(name: K) {
     return (element: HTMLElement): HTMLElement[K] =>
         get ? get.call(element) : element[name]
 }
-const offsetLeft = platformGetter('offsetLeft')
-const offsetTop = platformGetter('offsetTop')
-const offsetWidth = platformGetter('offsetWidth')
-const offsetHeight = platformGetter('offsetHeight')
-const offsetParent = platformGetter('offsetParent')
+const offsetLeft = /*@__PURE__*/ platformGetter('offsetLeft')
+const offsetTop = /*@__PURE__*/ platformGetter('offsetTop')
+const offsetWidth = /*@__PURE__*/ platformGetter('offsetWidth')
+const offsetHeight = /*@__PURE__*/ platformGetter('offsetHeight')
+const offsetParent = /*@__PURE__*/ platformGetter('offsetParent')
 
 function computed(element: Element): CSSStyleDeclaration {
     const view = element.ownerDocument.defaultView

@@ -1,4 +1,4 @@
-import { AniError } from '../error/ani_error'
+import { createAniError } from '../error/ani_error'
 import { numericError } from '../error/numeric'
 
 declare const __ANI_DEV__: boolean
@@ -406,15 +406,16 @@ class AnimationClock implements Clock {
                 continue
             }
             this.unsubscribe(subscriber)
-            this.#report(
-                new AniError(
-                    'ANI_SUBSCRIBER_QUARANTINED',
-                    __ANI_DEV__
-                        ? `A subscriber threw in ${QUARANTINE_AFTER} consecutive ticks and was unsubscribed.`
-                        : '',
-                    { cause: failures.get(subscriber) }
-                )
+            const error = createAniError(
+                Error,
+                'ANI_SUBSCRIBER_QUARANTINED',
+                __ANI_DEV__
+                    ? `A subscriber threw in ${QUARANTINE_AFTER} consecutive ticks and was unsubscribed.`
+                    : '',
+                { cause: failures.get(subscriber) }
             )
+            error.name = 'AniError'
+            this.#report(error)
         }
     }
 

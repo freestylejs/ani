@@ -54,7 +54,7 @@ export type AniDevWarningCode =
     | 'ANI_DEV_VIEW_TRANSITION_NAME_LIMIT'
     | 'ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE'
 
-const CODES: ReadonlySet<string> = new Set<AniErrorCode>([
+const CODES: ReadonlySet<string> = /*@__PURE__*/ new Set<AniErrorCode>([
     'ANI_INVALID_NODE',
     'ANI_UNREACHABLE_NODE',
     'ANI_INVALID_CONFIG',

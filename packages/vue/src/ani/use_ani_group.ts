@@ -21,7 +21,7 @@ import {
 import type { VueAniRefOptions } from './use_ani_ref'
 
 /** Largest index `group.bindAt` accepts (largest array index). */
-const MAX_INDEX = 2 ** 32 - 2
+const MAX_INDEX = 0xffff_fffe
 
 /** One index of the group and the element it writes, if any. */
 interface Slot {
