@@ -11,6 +11,9 @@ const entry = {
     ani: 'src/motion/namespace.ts',
 }
 
+/** The same numbers by a name an application's bundler writes in three letters. */
+const short = { 'Number.POSITIVE_INFINITY': 'Infinity', 'Number.NaN': 'NaN' }
+
 /**
  * Leaves `export * as ani from './ani.js'` as it is. Bundled, the namespace
  * becomes one object of getters, which no bundler of an application can drop
@@ -41,7 +44,7 @@ export default defineConfig((options) => [
         format: ['cjs', 'esm'],
         sourcemap: false,
         // production: DEV folds to false, long error text is removed
-        define: { __ANI_DEV__: 'false' },
+        define: { __ANI_DEV__: 'false', ...short },
         // fold the dead `if (false)` branches, so the shipped file itself
         // carries no development text (the sentinel greps it)
         minifySyntax: true,

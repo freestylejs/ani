@@ -19,7 +19,11 @@ export default defineConfig((options) => [
         format: ['cjs', 'esm'],
         sourcemap: false,
         // production: DEV folds to false, every development message is removed
-        define: { __ANI_DEV__: 'false' },
+        define: {
+            __ANI_DEV__: 'false',
+            // the same number by a name a bundler writes in three letters
+            'Number.POSITIVE_INFINITY': 'Infinity',
+        },
         minifySyntax: true,
         // drop the never-constructed development modules
         treeshake: true,
