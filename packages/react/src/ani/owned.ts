@@ -4,7 +4,6 @@ import {
     useEffect,
     useInsertionEffect,
     useLayoutEffect,
-    useRef,
     useState,
 } from 'react'
 
@@ -19,7 +18,15 @@ export const useIsoInsertionEffect =
 export interface OwnedSlot<T> {
     readonly value: T
     readonly deps: DependencyList
+    readonly owner: Owner<T>
     disposed: boolean
+}
+
+/** What every slot of one hook shares: one state in place of a ref each, which a render pays for. */
+interface Owner<T> {
+    /** The committed slot. */
+    current: OwnedSlot<T>
+    pending: PendingDisposal<T> | undefined
 }
 
 /** A disposal that the next effect setup of the same hook may still cancel. */
@@ -81,17 +88,20 @@ export function useOwned<T extends { dispose(): void }>(
     factory: () => T,
     deps: DependencyList = NO_DEPS
 ): Owned<T> {
-    const create = (): OwnedSlot<T> => ({
+    const create = (owner: Owner<T>): OwnedSlot<T> => ({
         value: factory(),
         deps,
+        owner,
         disposed: false,
     })
-    let [slot, setSlot] = useState(create)
-    const committed = useRef(slot)
-    const pending = useRef<PendingDisposal<T> | null>(null)
+    let [slot, setSlot] = useState(() => {
+        const owner = {} as Owner<T>
+        return (owner.current = create(owner))
+    })
+    const { owner } = slot
 
     if (slot.disposed || !sameDeps(slot.deps, deps)) {
-        slot = create()
+        slot = create(owner)
         // Conditional render-state adjustment is local to this work-in-progress
         // render. React retries before committing children; it rolls this state
         // back if the render is abandoned. No committed resource is disposed here.
@@ -99,9 +109,9 @@ export function useOwned<T extends { dispose(): void }>(
     }
 
     useIsoLayoutEffect(() => {
-        const previous = pending.current
-        pending.current = null
-        if (previous !== null) {
+        const previous = owner.pending
+        owner.pending = undefined
+        if (previous !== undefined) {
             // the same slot reconnects (replay): keep it; another one replaced it
             previous.cancelled = true
             if (previous.slot !== slot) disposeSlot(previous.slot)
@@ -109,22 +119,20 @@ export function useOwned<T extends { dispose(): void }>(
         if (slot.disposed) {
             // Revealed after a hide that outlasted the microtask: re-create,
             // then rebind through the following render.
-            const replacement = create()
-            committed.current = replacement
-            setSlot(replacement)
+            setSlot((owner.current = create(owner)))
             return undefined
         }
-        committed.current = slot
+        owner.current = slot
         return () => {
             const disposal: PendingDisposal<T> = { slot, cancelled: false }
-            pending.current = disposal
+            owner.pending = disposal
             queueMicrotask(() => {
                 if (disposal.cancelled) return
-                if (pending.current === disposal) pending.current = null
+                if (owner.pending === disposal) owner.pending = undefined
                 disposeSlot(slot)
             })
         }
     }, [slot])
 
-    return { value: slot.value, slot, committed }
+    return { value: slot.value, slot, committed: owner }
 }
