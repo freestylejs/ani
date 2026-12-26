@@ -1089,7 +1089,13 @@ function start(
         const to = numberOf(goal, part)
         // the same step goes on as it is
         if (onItsWay && now.goes(to, how)) lane.shift(run.at, pace / run.pace)
-        else lane.go(to, how, x, (given ?? speedOf(now)) / pace)
+        else
+            lane.go(
+                to,
+                how,
+                x,
+                how.spring === null ? 0 : (given ?? speedOf(now)) / pace
+            )
         return
     }
     // until its first step it goes on as it did

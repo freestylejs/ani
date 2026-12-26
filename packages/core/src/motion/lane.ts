@@ -294,7 +294,8 @@ export class Lane {
                 step.how,
                 at,
                 this.read(at),
-                this.speed(at)
+                // only a spring leaves with the speed it finds
+                step.how?.spring ? this.speed(at) : 0
             )
             if (++course.next === n + (cycle?.steps.length ?? 0) && cycle) {
                 course.next = n
