@@ -91,12 +91,12 @@ export class ListLink extends Link {
         if (this.count === undefined && index >= list.count)
             list.resize(index + 1)
         this.recount()
-        const undo = super.attach(target, index, name)
+        const painter = list.hang(index, target, this.face(name).drawer)
         let attached = true
         return () => {
             if (!attached) return
             attached = false
-            undo()
+            list.unbind(painter)
             shown[index]!--
             this.recount()
         }

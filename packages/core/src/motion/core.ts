@@ -916,6 +916,12 @@ export class Core {
             this.warnDisposed()
             return () => undefined
         }
+        const painter = this.hang(index, target, render)
+        return () => this.unbind(painter)
+    }
+
+    /** `bindAt` for one that calls `unbind` itself, while it is not disposed. */
+    hang(index: number, target: Target, render: Render | null): Painter {
         const item = this.items[index]
         const unstyled = render === null ? item?.shape.unstyled : undefined
         if (unstyled !== undefined) throw unstyledError(unstyled.name)
@@ -928,7 +934,7 @@ export class Core {
             )
         const painter = new Painter(target, index, render)
         this.attach(painter)
-        return () => this.unbind(painter)
+        return painter
     }
 
     /** An element shows its item from now on. */
@@ -939,11 +945,12 @@ export class Core {
         item.painters =
             painters.length === 0 ? [painter] : [...painters, painter]
         this.show(item.lead ?? item)
+        if (this.stage === null) return
         item.changed = true
         this.draw()
     }
 
-    protected unbind(painter: Painter): void {
+    unbind(painter: Painter): void {
         const item = this.items[painter.index]
         if (!item?.painters.includes(painter)) return
         // it keeps what it shows now

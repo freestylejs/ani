@@ -55,6 +55,8 @@ export class Shape {
     readonly declarations: readonly Declaration[]
     /** Whether the browser's curves can draw it: a text (a color) goes a way of its own between two instants, a custom property none. */
     readonly fitted: boolean
+    /** A key no style is written from, unless a function says how. */
+    readonly unstyled: Key | undefined
     private last: Look | null = null
 
     constructor(initial: { readonly [key: string]: unknown }) {
@@ -79,6 +81,9 @@ export class Shape {
         this.count = count
         this.plain = plain
         this.declarations = compile(this.keys)
+        this.unstyled = this.keys.find(
+            (key) => !key.single && key.text === null
+        )
         this.fitted = this.keys.every(
             ({ name, text }) => text === null && !name.startsWith('--')
         )
@@ -101,14 +106,10 @@ export class Shape {
             values: values.slice(0, count),
             near,
             texts,
+            read: texts.map(String),
             style: Object.freeze(style),
         }
         return this.last
-    }
-
-    /** A key no style is written from, unless a function says how. */
-    get unstyled(): Key | undefined {
-        return this.keys.find((key) => !key.single && key.text === null)
     }
 }
 

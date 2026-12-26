@@ -1,6 +1,7 @@
 /** What a value looks like, and what writes it on an element. */
 import { noteOwnedWrite, noteWriter, releaseWriter } from '~/dev'
 import { formOf, quantize } from '~/style/create_sheet'
+import { decimal } from '~/style/decimal'
 import type { Key, Shape, Values } from './shape'
 
 declare const __ANI_DEV__: boolean
@@ -15,6 +16,9 @@ export interface Part {
     readonly close: string
     /** Its grid, in steps per unit; 0: it is not rounded. */
     readonly steps: number
+    /** The number last written, and its text: many elements move alike. */
+    near: number
+    text: string
 }
 
 /** One declaration, and the numbers it is made of. */
@@ -39,13 +43,22 @@ export function compile(keys: readonly Key[]): readonly Declaration[] {
                 steps: 0,
                 open: '',
                 close: '',
+                near: Number.NaN,
+                text: '',
             }))
             const decode = (values: readonly number[]) => text.decode(values)
             out.push({ name, parts, bare: false, decode })
             continue
         }
         const { open, close, steps, transform: joins } = formOf(name)
-        const part = { lane: first, open, close, steps }
+        const part = {
+            lane: first,
+            open: joins && transform.length > 0 ? ` ${open}` : open,
+            close,
+            steps,
+            near: Number.NaN,
+            text: '',
+        }
         if (joins) transform.push(part)
         else
             out.push({
@@ -65,6 +78,13 @@ export function compile(keys: readonly Key[]): readonly Declaration[] {
     return out
 }
 
+/** `near`, on its grid, as one part of a declaration. */
+function partOf(part: Part, near: number): string {
+    if (near === part.near) return part.text
+    part.near = near
+    return (part.text = part.open + decimal(near) + part.close)
+}
+
 /** A declaration's text from numbers already on their grid. */
 export function textOf(
     d: Declaration,
@@ -75,11 +95,9 @@ export function textOf(
     if (d.decode !== null)
         return d.decode(parts.map((part) => values[part.lane]!))
     if (d.bare) return values[first.lane]!
-    let text = first.open + values[first.lane]! + first.close
-    for (let i = 1; i < parts.length; i++) {
-        const part = parts[i]!
-        text += ` ${part.open}${values[part.lane]!}${part.close}`
-    }
+    let text = partOf(first, values[first.lane]!)
+    for (let i = 1; i < parts.length; i++)
+        text += partOf(parts[i]!, values[parts[i]!.lane]!)
     return text
 }
 
@@ -98,6 +116,8 @@ export interface Look {
     /** The values on their grids. */
     readonly near: number[]
     readonly texts: readonly (string | number)[]
+    /** The texts as an element says them. */
+    readonly read: readonly string[]
     readonly style: Style
 }
 
@@ -164,11 +184,12 @@ export class Painter {
             let text: string | number
             if (parts.length === 1 && d.decode === null) {
                 // most have one number
-                const { lane, steps, open, close } = parts[0]!
+                const part = parts[0]!
+                const { lane, steps } = part
                 const near = quantize(values[lane]!, steps)
                 if (near === seen[lane]) continue
                 seen[lane] = near
-                text = d.bare ? near : open + near + close
+                text = d.bare ? near : partOf(part, near)
             } else {
                 let changed = false
                 for (let p = 0; p < parts.length; p++) {
@@ -193,7 +214,7 @@ export class Painter {
     private open(shape: Shape, values: readonly number[]): void {
         const { declarations } = shape
         const look = shape.look(values)
-        const { texts } = look
+        const { texts, read } = look
         this.texts = texts
         this.first = look
         const { style } = this
@@ -202,8 +223,8 @@ export class Painter {
             const text = texts[i]!
             // a component's page starts with it, and asking costs less than writing
             const there =
-                (name === 'transform' && style.transform === text) ||
-                (name === 'opacity' && style.opacity === String(text))
+                (name === 'transform' && style.transform === read[i]) ||
+                (name === 'opacity' && style.opacity === read[i])
             if (!there) write(this, name, text)
             else if (__ANI_DEV__) {
                 noteWriter(this.target, this, name)

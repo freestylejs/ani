@@ -15,7 +15,7 @@ import type {
     Options,
 } from '@freestylejs/ani-core/next'
 import type { CSSProperties } from 'react'
-import { createElementRef, type ElementRef } from '../ani/bind_ref'
+import type { ElementRef } from '../ani/bind_ref'
 import {
     useIsoInsertionEffect,
     useIsoLayoutEffect,
@@ -65,12 +65,21 @@ interface Made<T> {
     dispose(): void
 }
 
+/** Shows an item on the element it is given, until it is given another or none. */
+function refOf(link: ComponentLink, index?: number, name?: string): ElementRef {
+    let leave: (() => void) | null = null
+    return (element) => {
+        leave?.()
+        leave = element && link.attach(element, index, name)
+    }
+}
+
 const elementOf = (
     link: ComponentLink,
     index?: number,
     name?: string
 ): AniElement => ({
-    ref: createElementRef((element) => link.attach(element, index, name)),
+    ref: refOf(link, index, name),
     style: link.style(index, name) as CSSProperties,
 })
 
@@ -153,9 +162,7 @@ export function useAniList<const I extends Initial, P extends string = never>(
             const link = new ListLink(made, options)
             const parts = new Map<string, (index: number) => AniElement>()
             const bound = Object.assign(made, {
-                ref: perIndex((index) =>
-                    createElementRef((element) => link.attach(element, index))
-                ),
+                ref: perIndex((index) => refOf(link, index)),
                 style: (index: number) => link.style(index),
                 part(name: string, index: number) {
                     let part = parts.get(name)

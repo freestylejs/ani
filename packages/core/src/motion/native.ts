@@ -19,8 +19,6 @@ import type { Item, Shape } from './shape'
 import { type Frames, framesOf, paceOf, timeOf } from './trace'
 import { draw, viewsOf } from './views'
 
-/** The most a first frame advances, in ms: work after a call does not eat its motion. */
-const FIRST_FRAME = 1000 / 60
 /** How much of a movement is worked out at once, in seconds: sampled, and fitted. */
 const HORIZON = 10
 const FAR_HORIZON = 60
@@ -228,7 +226,7 @@ function frame(time: number): void {
 /** A piece of a long movement is replaced this long before it ends, in seconds. */
 const OVERLAP = 0.1
 /** The longest a page can set an alarm for. */
-const LONGEST = 2 ** 31 - 1
+const LONGEST = 0x7fff_ffff
 
 class BrowserStage implements Stage {
     private readonly core: Core
@@ -384,7 +382,8 @@ class BrowserStage implements Stage {
     ): void {
         const asked = this.asked!
         this.asked = null
-        const held = Math.min(Math.max(0, time - asked), FIRST_FRAME)
+        // work after a call does not eat its motion: a first frame advances by one at most
+        const held = Math.min(Math.max(0, time - asked), 1000 / 60)
         const timers: Animation[] = []
         for (let i = 0; i < started.length; i++) {
             const animation = started[i]!

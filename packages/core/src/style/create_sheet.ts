@@ -1,25 +1,8 @@
-const TransformFunctionMap = {
-    // deg
-    rotate: { fn: 'rotate', unit: 'deg' },
-    rotateX: { fn: 'rotateX', unit: 'deg' },
-    rotateY: { fn: 'rotateY', unit: 'deg' },
-    rotateZ: { fn: 'rotateZ', unit: 'deg' },
-    skew: { fn: 'skew', unit: 'deg' },
-    skewX: { fn: 'skewX', unit: 'deg' },
-    skewY: { fn: 'skewY', unit: 'deg' },
-    // px
-    translate: { fn: 'translate', unit: 'px' },
-    translateX: { fn: 'translateX', unit: 'px' },
-    translateY: { fn: 'translateY', unit: 'px' },
-    translateZ: { fn: 'translateZ', unit: 'px' },
-    // unitless
-    scale: { fn: 'scale' },
-    scaleX: { fn: 'scaleX' },
-    scaleY: { fn: 'scaleY' },
-    scaleZ: { fn: 'scaleZ' },
-} as const satisfies Record<string, { fn: string; unit?: string }>
+type Axis = '' | 'X' | 'Y' | 'Z'
 
-type TransformPropertiesLiteral = keyof typeof TransformFunctionMap
+type TransformPropertiesLiteral =
+    | `${'rotate' | 'translate' | 'scale'}${Axis}`
+    | `skew${Exclude<Axis, 'Z'>}`
 
 type PxPropertiesLiteral =
     | 'width'
@@ -198,27 +181,6 @@ export type Resolver<T> = {
     }
 }
 
-const PX_KEYS = [
-    'width',
-    'height',
-    'margin',
-    'marginTop',
-    'marginBottom',
-    'marginLeft',
-    'marginRight',
-    'padding',
-    'paddingTop',
-    'paddingBottom',
-    'paddingLeft',
-    'paddingRight',
-    'top',
-    'left',
-    'right',
-    'bottom',
-    'borderWidth',
-    'borderRadius',
-] as const
-
 type StylesheetValueTarget = Record<string, number>
 
 interface TransformKind {
@@ -238,22 +200,33 @@ const PX = /*@__PURE__*/ Symbol('px')
  */
 function classifyKeys(): Record<string, TransformKind | typeof PX> {
     const kinds: Record<string, TransformKind | typeof PX> = Object.create(null)
-    for (const [key, def] of Object.entries(TransformFunctionMap)) {
-        const unit = 'unit' in def ? def.unit : ''
-        kinds[key] = {
-            open: `${def.fn}(`,
-            close: `${unit})`,
-            steps:
-                unit === 'px'
-                    ? STEPS_PX
-                    : unit === 'deg'
-                      ? STEPS_ANGLE
-                      : STEPS_SCALE,
-        }
+    const functions = (fn: string, unit: string, steps: number): void => {
+        for (const axis of ['', 'X', 'Y', 'Z'])
+            kinds[fn + axis] = {
+                open: `${fn}${axis}(`,
+                close: `${unit})`,
+                steps,
+            }
     }
-    for (const key of PX_KEYS) {
+    functions('rotate', 'deg', STEPS_ANGLE)
+    functions('skew', 'deg', STEPS_ANGLE)
+    // CSS has no such function
+    delete kinds.skewZ
+    functions('translate', 'px', STEPS_PX)
+    functions('scale', '', STEPS_SCALE)
+    for (const side of ['', 'Top', 'Bottom', 'Left', 'Right'])
+        kinds[`margin${side}`] = kinds[`padding${side}`] = PX
+    for (const key of [
+        'width',
+        'height',
+        'top',
+        'left',
+        'right',
+        'bottom',
+        'borderWidth',
+        'borderRadius',
+    ])
         kinds[key] = PX
-    }
     return kinds
 }
 

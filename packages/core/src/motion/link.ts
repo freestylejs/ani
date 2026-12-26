@@ -276,10 +276,10 @@ export class Link implements ComponentLink {
 
     face(name: string | undefined): Face {
         const { faces, draft } = this
-        let face = faces.find((one) => one.name === name)
-        if (face !== undefined) return face
+        for (let i = 0; i < faces.length; i++)
+            if (faces[i]!.name === name) return faces[i]!
         const given = givenOf(draft, name)
-        face = {
+        const face: Face = {
             name,
             drawer: given === undefined ? null : this.drawerOf(name, given),
             starts: [],
@@ -318,7 +318,8 @@ export class Link implements ComponentLink {
         const { core } = this
         // a component that comes back attaches its elements before it has a new value
         if (core.disposed) return () => undefined
-        return core.bindAt(index, target, this.face(name).drawer)
+        const painter = core.hang(index, target, this.face(name).drawer)
+        return () => core.unbind(painter)
     }
 
     redraw(): void {

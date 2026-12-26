@@ -64,7 +64,7 @@ export class List extends Core {
         else this.early.add(painter)
     }
 
-    protected override unbind(painter: Painter): void {
+    override unbind(painter: Painter): void {
         if (this.early.delete(painter)) painter.release()
         else super.unbind(painter)
     }
