@@ -65,6 +65,7 @@
         "@biomejs/biome": "2.4.9",
         "@changesets/cli": "2.30.0",
         "@freestylejs/config": "1.2.5",
+        "@solidjs/babel-plugin": "2.0.5",
         "@types/babel__core": "7.20.5",
         "@types/istanbul-lib-coverage": "2.0.6",
         "@types/node": "25.5.0",

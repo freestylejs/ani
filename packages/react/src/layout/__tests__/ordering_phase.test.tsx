@@ -6,8 +6,8 @@
 // between the commit's microtasks and states what the marker may see.
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createLayoutScope } from '../../../../binding/src/scopes'
 import { createManualClock } from '../../../../core/src/testing/index'
-import { createLayoutScope } from '../context'
 import { settle } from './ordering_harness'
 import { tallies } from './ordering_tally'
 

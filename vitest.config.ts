@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import tsconfigPaths from 'vite-tsconfig-paths'
 import { configDefaults, defineConfig } from 'vitest/config'
+import { solidJsx } from './scripts/solid_jsx'
 
 const packageFloor = {
     statements: 92,
@@ -11,7 +12,7 @@ const packageFloor = {
 
 export default defineConfig({
     root: process.cwd(),
-    plugins: [tsconfigPaths()],
+    plugins: [solidJsx(), tsconfigPaths()],
     test: {
         root: 'packages',
         // React 18 only: run by `pnpm test:react18` (vitest.react18.config.mts)
@@ -26,9 +27,9 @@ export default defineConfig({
         testTimeout: 60_000,
         hookTimeout: 30_000,
         retry: 0,
-        // Solid's hyperscript (`solid-js/h`, used by the docs runtime of the Solid examples) imports
-        // `solid-js/web`: processed here, it takes the browser build the aliases name, not the server one
-        server: { deps: { inline: [/solid-js/] } },
+        // Solid's packages import each other: processed here, they take the browser builds the aliases
+        // name, not the server ones
+        server: { deps: { inline: [/solid-js/, /@solidjs/] } },
         coverage: {
             provider: 'v8',
             reporter: ['html', 'text', 'json-summary'],
@@ -114,6 +115,15 @@ export default defineConfig({
             '@freestylejs/ani-codemod': fileURLToPath(
                 new URL('./packages/codemod/src/index.ts', import.meta.url)
             ),
+            '@freestylejs/ani-solid/layout': fileURLToPath(
+                new URL('./packages/solid/src/layout/index.ts', import.meta.url)
+            ),
+            '@freestylejs/ani-solid/gesture': fileURLToPath(
+                new URL(
+                    './packages/solid/src/gesture/index.ts',
+                    import.meta.url
+                )
+            ),
             '@freestylejs/ani-solid': fileURLToPath(
                 new URL('./packages/solid/src/index.ts', import.meta.url)
             ),
@@ -139,6 +149,15 @@ export default defineConfig({
             '@freestylejs/ani-gesture': fileURLToPath(
                 new URL('./packages/gesture/src/index.ts', import.meta.url)
             ),
+            '@freestylejs/ani-react/next/layout': fileURLToPath(
+                new URL(
+                    './packages/react/src/next/layout/index.ts',
+                    import.meta.url
+                )
+            ),
+            '@freestylejs/ani-react/next': fileURLToPath(
+                new URL('./packages/react/src/next/index.ts', import.meta.url)
+            ),
             '@freestylejs/ani-react/gesture': fileURLToPath(
                 new URL('./packages/react/src/gesture/index.ts', import.meta.url)
             ),
@@ -155,24 +174,29 @@ export default defineConfig({
                     import.meta.url
                 )
             ),
-            // the more specific aliases first: a string alias matches by prefix
-            'solid-js/h': fileURLToPath(
-                new URL('./node_modules/solid-js/h/dist/h.js', import.meta.url)
-            ),
-            'solid-js/store': fileURLToPath(
+            '@solidjs/web': fileURLToPath(
                 new URL(
-                    './node_modules/solid-js/store/dist/store.js',
+                    './node_modules/@solidjs/web/dist/web.dev.js',
                     import.meta.url
                 )
             ),
-            'solid-js/web': fileURLToPath(
+            '@solidjs/signals': fileURLToPath(
                 new URL(
-                    './node_modules/solid-js/web/dist/web.js',
+                    './node_modules/@solidjs/signals/dist/dev.js',
+                    import.meta.url
+                )
+            ),
+            'solid-js/internal': fileURLToPath(
+                new URL(
+                    './node_modules/solid-js/dist/internal.js',
                     import.meta.url
                 )
             ),
             'solid-js': fileURLToPath(
-                new URL('./node_modules/solid-js/dist/solid.js', import.meta.url)
+                new URL(
+                    './node_modules/solid-js/dist/solid.dev.js',
+                    import.meta.url
+                )
             ),
         },
     },

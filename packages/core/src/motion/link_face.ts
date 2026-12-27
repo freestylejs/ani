@@ -27,7 +27,7 @@ export const styleNow: (
 export const watchLooks: (
     link: ComponentLink,
     asks: () => void
-) => () => number = watch.watchLooks as never
+) => (said?: object) => number = watch.watchLooks as never
 
 const STYLE = /*@__PURE__*/ Symbol()
 /** One getter for every value: with one each, no two would be alike to the engine that runs them. */

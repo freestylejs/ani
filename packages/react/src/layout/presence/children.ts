@@ -1,4 +1,4 @@
-import type { PresenceEntry, PresenceKey } from '@freestylejs/ani-layout'
+import type { PresenceKey } from '@freestylejs/ani-layout'
 import {
     Fragment,
     isValidElement,
@@ -30,20 +30,4 @@ export function childrenEntries(
     }
     visit(children)
     return result
-}
-
-export function retainForWait(
-    entries: readonly PresenceEntry<ReactNode>[],
-    rawPairs: Array<readonly [PresenceKey, ReactNode]>,
-    mode: 'sync' | 'popLayout' | 'wait' | undefined
-): Array<readonly [PresenceKey, ReactNode]> {
-    const willExit =
-        mode === 'wait' &&
-        entries.some(
-            (entry) =>
-                entry.present && !rawPairs.some(([key]) => key === entry.key)
-        )
-    return willExit
-        ? rawPairs.filter(([key]) => entries.some((entry) => entry.key === key))
-        : rawPairs
 }

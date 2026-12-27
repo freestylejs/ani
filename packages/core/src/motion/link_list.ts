@@ -25,11 +25,21 @@ export class ListLink extends Link {
         this.count = (said as SaidOfList).count
     }
 
-    override say(said: SaidOfList): void {
+    override say(said: SaidOfList, asked?: Asked): void {
         const { list } = this
         this.count = said.count
         if (!list.disposed && said.count !== undefined) this.fit(said.count)
-        super.say(said)
+        super.say(said, asked)
+    }
+
+    override plan(said: SaidOfList): Asked {
+        const { count } = this
+        this.count = said.count
+        try {
+            return super.plan(said)
+        } finally {
+            this.count = count
+        }
     }
 
     protected override get counts(): number {

@@ -5,7 +5,7 @@
     "description": "Ani for solid.",
     "license": "MIT",
     "engines": {
-        "node": ">=18"
+        "node": ">=22.12"
     },
     "type": "module",
     "keywords": ["solid", "animation"],
@@ -20,6 +20,16 @@
     "types": "./dist/index.d.ts",
     "exports": {
         ".": {
+            "development": {
+                "import": {
+                    "types": "./dist/index.d.ts",
+                    "default": "./dist/dev/index.js"
+                },
+                "require": {
+                    "types": "./dist/index.d.cts",
+                    "default": "./dist/dev/index.cjs"
+                }
+            },
             "import": {
                 "types": "./dist/index.d.ts",
                 "default": "./dist/index.js"
@@ -29,14 +39,44 @@
                 "default": "./dist/index.cjs"
             }
         },
-        "./next": {
+        "./layout": {
+            "development": {
+                "import": {
+                    "types": "./dist/layout.d.ts",
+                    "default": "./dist/dev/layout.js"
+                },
+                "require": {
+                    "types": "./dist/layout.d.cts",
+                    "default": "./dist/dev/layout.cjs"
+                }
+            },
             "import": {
-                "types": "./dist/next.d.ts",
-                "default": "./dist/next.js"
+                "types": "./dist/layout.d.ts",
+                "default": "./dist/layout.js"
             },
             "require": {
-                "types": "./dist/next.d.cts",
-                "default": "./dist/next.cjs"
+                "types": "./dist/layout.d.cts",
+                "default": "./dist/layout.cjs"
+            }
+        },
+        "./gesture": {
+            "development": {
+                "import": {
+                    "types": "./dist/gesture.d.ts",
+                    "default": "./dist/dev/gesture.js"
+                },
+                "require": {
+                    "types": "./dist/gesture.d.cts",
+                    "default": "./dist/dev/gesture.cjs"
+                }
+            },
+            "import": {
+                "types": "./dist/gesture.d.ts",
+                "default": "./dist/gesture.js"
+            },
+            "require": {
+                "types": "./dist/gesture.d.cts",
+                "default": "./dist/gesture.cjs"
             }
         }
     },
@@ -48,10 +88,25 @@
     },
     "peerDependencies": {
         "@freestylejs/ani-core": "^2.0.0",
-        "solid-js": ">=1.8.0"
+        "@freestylejs/ani-gesture": "^0.1.0",
+        "@freestylejs/ani-layout": "^0.2.0",
+        "@solidjs/web": "^2.0.0",
+        "solid-js": "^2.0.0"
+    },
+    "peerDependenciesMeta": {
+        "@freestylejs/ani-gesture": {
+            "optional": true
+        },
+        "@freestylejs/ani-layout": {
+            "optional": true
+        }
     },
     "devDependencies": {
+        "@freestylejs/ani-binding": "workspace:^",
         "@freestylejs/ani-core": "workspace:^",
-        "solid-js": "^1.9.10"
+        "@freestylejs/ani-gesture": "workspace:^",
+        "@freestylejs/ani-layout": "workspace:^",
+        "@solidjs/web": "^2.0.6",
+        "solid-js": "^2.0.6"
     }
 }

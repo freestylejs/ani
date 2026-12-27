@@ -1,12 +1,9 @@
-import { devKey, devWarn } from '@freestylejs/ani-core/adapter'
-import type { PresenceEntry, PresenceKey } from '@freestylejs/ani-layout'
-import { reconcilePresence } from '@freestylejs/ani-layout/adapter'
+import { existingScopes, PresenceList } from '@freestylejs/ani-binding'
+import type { PresenceEntry } from '@freestylejs/ani-layout'
 import { type ReactNode, useContext, useEffect, useRef, useState } from 'react'
 import { useIsoLayoutEffect } from '../../ani/owned'
-import { existingScopes, LayoutContext, PresenceContext } from '../context'
-import { DEV } from '../env'
-import { childrenEntries, retainForWait } from './children'
-import { ExitRegistry } from './exit_registry'
+import { LayoutContext, PresenceContext } from '../context'
+import { childrenEntries } from './children'
 import { PresenceValues } from './presence_values'
 
 export interface AnimatePresenceProps {
@@ -28,114 +25,60 @@ export interface AnimatePresenceProps {
  */
 export function AnimatePresence(props: AnimatePresenceProps): ReactNode {
     const layout = useContext(LayoutContext)
-    /** The documents its children's elements registered from. */
-    const documents = useRef(new Set<Document>())
+    const [entries, setEntries] = useState<readonly PresenceEntry<ReactNode>[]>(
+        []
+    )
+    const onExitComplete = useRef(props.onExitComplete)
+    onExitComplete.current = props.onExitComplete
+    const [list] = useState(
+        () =>
+            new PresenceList<ReactNode>(setEntries, (key) =>
+                onExitComplete.current?.(String(key))
+            )
+    )
+    const [values] = useState(() => new PresenceValues(list))
     // render: the before-boxes of the scopes its children live in (§4.1),
     // also in a render that only settles an exit and renders no participant
-    const touched = existingScopes(layout, documents.current)
+    const touched = existingScopes(layout, list.documents)
     for (const scope of touched) scope.touch()
     const touchedRef = useRef(touched)
     touchedRef.current = touched
     useIsoLayoutEffect(() => {
         for (const scope of touchedRef.current) scope.commit()
     })
-    const [entries, setEntries] = useState<readonly PresenceEntry<ReactNode>[]>(
-        []
-    )
-    const entriesRef = useRef(entries)
-    const willEnter = useRef(new Map<PresenceKey, boolean>())
-    const initialRender = useRef(true)
-    const committedKeys = useRef(new Set<PresenceKey>())
-    const onExitComplete = useRef(props.onExitComplete)
-    onExitComplete.current = props.onExitComplete
 
-    const [registry] = useState(
-        () =>
-            new ExitRegistry<ReactNode>({
-                entries: () => entriesRef.current,
-                commit: (next) => {
-                    entriesRef.current = next
-                    setEntries(next)
-                },
-                forget: (key) => {
-                    willEnter.current.delete(key)
-                },
-                onExitComplete: (key) => onExitComplete.current?.(String(key)),
-            })
+    const {
+        entries: nextEntries,
+        visible,
+        waiting,
+    } = list.render(
+        entries,
+        childrenEntries(props.children),
+        props.mode,
+        props.initial
     )
-
-    const [values] = useState(
-        () => new PresenceValues(registry, documents.current)
-    )
-
-    const rawPairs = childrenEntries(props.children)
-    const pairs = retainForWait(entries, rawPairs, props.mode)
-    const leaving = entries.filter((entry) => !entry.present)
-    const nextEntries = reconcilePresence(entries, pairs)
-    for (const [key] of pairs) {
-        if (!willEnter.current.has(key)) {
-            willEnter.current.set(
-                key,
-                !initialRender.current || props.initial === true
-            )
-        } else if (leaving.some((entry) => entry.key === key)) {
-            willEnter.current.set(key, true)
-            registry.reenter(key)
-        }
-    }
     if (nextEntries !== entries) setEntries(nextEntries)
-    entriesRef.current = nextEntries
-    const waiting =
-        props.mode === 'wait' && nextEntries.some((entry) => !entry.present)
-    const visibleEntries = waiting
-        ? nextEntries.filter((entry) => committedKeys.current.has(entry.key))
-        : nextEntries
+
+    useEffect(() => list.shown(), [list])
 
     useEffect(() => {
-        initialRender.current = false
-    }, [])
-
-    useEffect(() => {
-        if (!waiting) {
-            committedKeys.current = new Set(
-                nextEntries
-                    .filter((entry) => entry.present)
-                    .map((entry) => entry.key)
-            )
-        }
-    }, [nextEntries, waiting])
+        if (!waiting) list.settled(nextEntries)
+    }, [nextEntries, waiting, list])
 
     useIsoLayoutEffect(() => {
-        for (const entry of nextEntries) {
-            if (!entry.present && registry.registrantCount(entry.key) === 0) {
-                if (DEV && committedKeys.current.has(entry.key)) {
-                    // once per (AnimatePresence, departing key)
-                    devWarn(
-                        'ANI_DEV_PRESENCE_NO_REGISTRANT',
-                        DEV
-                            ? `AnimatePresence has no usePresence registrant for "${String(entry.key)}"; releasing it now.`
-                            : '',
-                        devKey(
-                            registry,
-                            `ANI_DEV_PRESENCE_NO_REGISTRANT:${String(entry.key)}`
-                        )
-                    )
-                }
-                registry.settle(entry.key, entry.token)
-            }
-        }
-    }, [nextEntries, registry])
+        list.commit(nextEntries)
+    }, [nextEntries, list])
 
     values.begin()
     const popLayout = props.mode === 'popLayout'
     return (
         <>
-            {visibleEntries.map((entry) => (
+            {visible.map((entry) => (
                 <PresenceContext.Provider
                     key={String(entry.key)}
                     value={values.take(
                         entry,
-                        willEnter.current.get(entry.key) ?? true,
+                        list.enters(entry.key),
                         popLayout,
                         props.custom
                     )}

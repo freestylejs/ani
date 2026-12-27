@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
 
+import type {
+    LayoutScope,
+    PresenceContextValue,
+} from '@freestylejs/ani-binding'
 import * as a from '@freestylejs/ani-core'
 import { ownedWritesOf } from '@freestylejs/ani-core/adapter'
 import * as layout from '@freestylejs/ani-layout'
@@ -21,12 +25,7 @@ import {
     usePresence,
     usePresenceControl,
 } from '../..'
-import {
-    LayoutContext,
-    type LayoutScope,
-    PresenceContext,
-    type PresenceContextValue,
-} from '../../context'
+import { LayoutContext, PresenceContext } from '../../context'
 import {
     createLoggedManualClock,
     createPresenceContextSpy,

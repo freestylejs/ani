@@ -21,6 +21,7 @@ import {
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createLayoutScope, rootScope } from '../../../../binding/src/scopes'
 import { createManualClock } from '../../../../core/src/testing/index'
 import { act, mount } from '../../__tests__/helpers'
 import {
@@ -32,7 +33,6 @@ import {
     useLayoutTrigger,
     usePresence,
 } from '..'
-import { createLayoutScope, rootScope } from '../context'
 
 /** A recording stand-in for the core group: the adapter calls only its public API. */
 interface Fake {

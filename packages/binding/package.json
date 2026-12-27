@@ -1,0 +1,20 @@
+{
+    "name": "@freestylejs/ani-binding",
+    "author": "freestyle",
+    "version": "0.0.0",
+    "description": "What the React and Solid adapters of layout and presence share, bundled into each. Never published.",
+    "license": "MIT",
+    "type": "module",
+    "sideEffects": false,
+    "private": true,
+    "exports": {
+        ".": "./src/index.ts"
+    },
+    "scripts": {
+        "ts:typecheck": "tsc --noEmit --skipLibCheck"
+    },
+    "devDependencies": {
+        "@freestylejs/ani-core": "workspace:^",
+        "@freestylejs/ani-layout": "workspace:^"
+    }
+}

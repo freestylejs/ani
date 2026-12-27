@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
 
+import type {
+    LayoutContextValue,
+    PresenceContextValue,
+} from '@freestylejs/ani-binding'
 import type { Clock } from '@freestylejs/ani-core'
 import * as a from '@freestylejs/ani-core'
 import type {
@@ -9,14 +13,9 @@ import type {
 import * as layout from '@freestylejs/ani-layout'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { PresencePhaseClock } from '../../../../../binding/src/phase_clock'
 import { act, mount } from '../../../__tests__/helpers'
-import {
-    LayoutContext,
-    type LayoutContextValue,
-    PresenceContext,
-    type PresenceContextValue,
-} from '../../context'
-import { PresencePhaseClock } from '../../presence/phase_clock'
+import { LayoutContext, PresenceContext } from '../../context'
 import {
     type UsePresenceResult,
     usePresence,

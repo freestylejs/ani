@@ -1,10 +1,10 @@
+import type { PresenceContextValue } from '@freestylejs/ani-binding'
 import type { Animatable } from '@freestylejs/ani-core'
 import {
     createManualClock,
     type ManualClock,
     type ManualClockOptions,
 } from '../../../../../core/src/testing/index'
-import type { PresenceContextValue } from '../../context'
 
 export interface PresenceContextSpy {
     readonly value: PresenceContextValue

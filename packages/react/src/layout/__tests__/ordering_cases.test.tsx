@@ -16,10 +16,14 @@ import {
 import { createPortal, flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+    createLayoutScope,
+    peekRootScope,
+    rootScope,
+} from '../../../../binding/src/scopes'
 import { createManualClock } from '../../../../core/src/testing/index'
 import { act, mount } from '../../__tests__/helpers'
 import { AnimatePresence, LayoutGroup } from '..'
-import { createLayoutScope, peekRootScope, rootScope } from '../context'
 import {
     type Env,
     listen,

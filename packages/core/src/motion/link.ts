@@ -32,8 +32,16 @@ export interface ComponentLink {
     renders(now: object, initial: unknown): void
     /** `now` is what the page shows, before its elements are given. */
     commits(now: object): void
-    /** What the component says now, once its elements are there. */
-    say(now: object): void
+    /**
+     * What the component says now, once its elements are there. `asked`: what
+     * {@link plan} answered for it.
+     */
+    say(now: object, asked?: Asked): void
+    /**
+     * Where `now` goes, for whoever watches what it reads before the page
+     * changes: nothing goes anywhere yet.
+     */
+    plan(now: object): Asked
     /** What a goal says now, for whoever watches what it reads. */
     ask(goal: unknown): Asked
     /** Goes there, when it says something else than before. */
@@ -205,7 +213,7 @@ export class Link implements ComponentLink {
     }
 
     /** What the component says now, once its elements are there. */
-    say(now: object): void {
+    say(now: object, asked?: Asked): void {
         this.commits(now)
         const { core, said, before } = this
         this.before = null
@@ -221,7 +229,14 @@ export class Link implements ComponentLink {
             )
                 core.redraw()
         }
-        this.go(this.ask(said.to))
+        this.go(
+            // elements that came since are asked for too
+            asked?.count === this.counts ? asked : this.ask(said.to)
+        )
+    }
+
+    plan(now: object): Asked {
+        return this.ask((now as Said).to)
     }
 
     get asks(): boolean {

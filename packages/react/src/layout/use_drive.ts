@@ -1,23 +1,7 @@
-import { createAniError } from '@freestylejs/ani-core/adapter'
+import { layoutDrive } from '@freestylejs/ani-binding'
 import type { LayoutDrive } from '@freestylejs/ani-layout'
-import { ownerOf } from './context'
-import { DEV } from './env'
 
-const DRIVE: LayoutDrive = {
-    take(element) {
-        const scope = ownerOf(element)
-        if (!scope) {
-            throw createAniError(
-                TypeError,
-                'ANI_INVALID_OPTIONS',
-                DEV
-                    ? '[ani-react/layout] take: no layout scope owns the element. Register it with useLayout first.'
-                    : ''
-            )
-        }
-        return scope.take(element)
-    },
-}
+const DRIVE = /*@__PURE__*/ layoutDrive('ani-react')
 
 /**
  * The layout side of a gesture (§5.10): a dispatcher that routes `take(el)`

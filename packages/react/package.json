@@ -145,6 +145,7 @@
         }
     },
     "devDependencies": {
+        "@freestylejs/ani-binding": "workspace:^",
         "@freestylejs/ani-core": "workspace:^",
         "@freestylejs/ani-gesture": "workspace:^",
         "@freestylejs/ani-layout": "workspace:^",

@@ -1,8 +1,8 @@
+import { presenceClock } from '@freestylejs/ani-binding'
 import { ExitWatchdog, resolveMaxExit } from '@freestylejs/ani-layout/adapter'
 import { useContext, useRef } from 'react'
 import { useIsoLayoutEffect } from '../../ani/owned'
 import { LayoutContext, PresenceContext } from '../context'
-import { presenceClock } from './phase_clock'
 
 /** `usePresenceControl`'s watchdog limit (s) without `maxExit` (§9.6). */
 const CONTROL_MAX_EXIT = 10
