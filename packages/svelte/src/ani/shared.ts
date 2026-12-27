@@ -53,10 +53,15 @@ export function bindTo(
     return (node) => ({ destroy: source.bind(node, bindOptions(resolver)) })
 }
 
+/** The styles written last, and their text: the rows of a list mostly look alike. */
+let last: object | null = null
+let text = ''
+
 /** Styles by camelCase name or custom property, as the text of a `style` attribute. */
 export function toDeclarations(
     sheet: Readonly<Record<string, string | number>>
 ): string {
+    if (sheet === last) return text
     const declarations: string[] = []
     for (const key in sheet) {
         const name = key.includes('-')
@@ -64,5 +69,6 @@ export function toDeclarations(
             : key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
         declarations.push(`${name}: ${String(sheet[key])}`)
     }
-    return declarations.join('; ')
+    last = sheet
+    return (text = declarations.join('; '))
 }
