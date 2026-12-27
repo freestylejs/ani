@@ -1,70 +1,40 @@
 'use client'
 
-import * as a from '@freestylejs/ani-core'
-import { useMemo, useRef } from 'react'
-import { useAppear } from './timeline'
+import { ani } from '@freestylejs/ani-core/next'
+import { useAniList } from '@freestylejs/ani-react/next'
+import { APPEAR, HIDDEN } from './appear'
+
+const COUNT = 5
+
+/** One dot's way: a step each second. */
+const wander = ani.stagger(
+    [
+        { translateX: 20, translateY: -20 },
+        { translateX: -20, translateY: 20 },
+        { translateX: 0, translateY: 0 },
+    ],
+    1
+)
+const springy = ani.spring({ duration: 0.2, bounce: 0.78 })
 
 export const StaggerDemo = () => {
-    const refs = [
-        useRef<HTMLDivElement>(null),
-        useRef<HTMLDivElement>(null),
-        useRef<HTMLDivElement>(null),
-        useRef<HTMLDivElement>(null),
-        useRef<HTMLDivElement>(null),
-    ]
-
-    const timelines = useMemo(() => {
-        return refs.map(() => {
-            const spring = a.timing.spring({ duration: 0.2034, bounce: 0.7764 })
-            return a.waapiTimeline(
-                a.stagger(
-                    [
-                        a.ani({
-                            to: { translateY: -20, translateX: 20 },
-                            duration: 1,
-                            timing: spring,
-                        }),
-                        a.ani({
-                            to: { translateY: +20, translateX: -20 },
-                            duration: 1,
-                            timing: spring,
-                        }),
-                        a.ani({
-                            to: { translateY: 0, translateX: 0 },
-                            duration: 0.6,
-                            timing: spring,
-                        }),
-                    ],
-                    { offset: 1 }
-                )
-            )
-        })
-    }, [])
-
-    const handleClick = () => {
-        timelines.forEach((timeline, i) => {
-            const ref = refs[i]
-            if (ref?.current) {
-                timeline.play(ref.current, {
-                    from: { translateX: 0, translateY: 0 },
-                    delay: (i * 50) / 1000,
-                })
-            }
-        })
-    }
-
-    refs.forEach((ref) => useAppear(ref))
+    const dots = useAniList(
+        { ...HIDDEN, translateX: 0, translateY: 0 },
+        { count: COUNT, to: APPEAR, engine: ani.browser }
+    )
 
     return (
         <div
             className="flex size-full items-center justify-center space-x-2"
-            onClick={handleClick}
+            // each dot sets off a little after the one before
+            onClick={() => dots.to(ani.stagger(wander, 0.05), springy)}
         >
-            {refs.map((ref, i) => (
+            {Array.from({ length: COUNT }, (_, i) => (
                 <div
                     key={i}
-                    ref={ref}
-                    className="size-7 cursor-pointer rounded-full bg-green-500 opacity-100 transition-colors duration-200 hover:bg-green-400 hover:opacity-90"
+                    ref={dots.ref(i)}
+                    style={dots.style(i)}
+                    className="size-7 cursor-pointer rounded-full bg-green-500 transition-colors duration-200 hover:bg-green-400"
                 />
             ))}
         </div>
@@ -72,67 +42,37 @@ export const StaggerDemo = () => {
 }
 
 export const staggerCode = `
+const COUNT = 5
+
+/** One dot's way: a step each second. */
+const wander = ani.stagger(
+    [
+        { translateX: 20, translateY: -20 },
+        { translateX: -20, translateY: 20 },
+        { translateX: 0, translateY: 0 },
+    ],
+    1
+)
+const springy = ani.spring({ duration: 0.2, bounce: 0.78 })
+
 export const StaggerDemo = () => {
-    const refs = [
-        useRef<HTMLDivElement>(null),
-        useRef<HTMLDivElement>(null),
-        useRef<HTMLDivElement>(null),
-        useRef<HTMLDivElement>(null),
-        useRef<HTMLDivElement>(null),
-    ]
-
-    const timelines = useMemo(() => {
-        return refs.map(() => {
-            const spring = a.timing.spring({ duration: 0.2034, bounce: 0.7764 })
-            return a.waapiTimeline(
-                a.stagger(
-                    [
-                        a.ani({
-                            to: { translateY: -20, translateX: 20 },
-                            duration: 1,
-                            timing: spring,
-                        }),
-                        a.ani({
-                            to: { translateY: +20, translateX: -20 },
-                            duration: 1,
-                            timing: spring,
-                        }),
-                        a.ani({
-                            to: { translateY: 0, translateX: 0 },
-                            duration: 0.6,
-                            timing: spring,
-                        }),
-                    ],
-                    {
-                        offset: 1,
-                    }
-                )
-            )
-        })
-    }, [])
-
-    const handleClick = () => {
-        timelines.forEach((timeline, i) => {
-            const ref = refs[i]
-            if (ref?.current) {
-                timeline.play(ref.current, {
-                    from: { translateX: 0, translateY: 0 },
-                    delay: (i * 50) / 1000,
-                })
-            }
-        })
-    }
+    const dots = useAniList(
+        { translateX: 0, translateY: 0 },
+        { count: COUNT, engine: ani.browser }
+    )
 
     return (
         <div
             className="flex size-full items-center justify-center space-x-2"
-            onClick={handleClick}
+            // each dot sets off a little after the one before
+            onClick={() => dots.to(ani.stagger(wander, 0.05), springy)}
         >
-            {refs.map((ref, i) => (
+            {Array.from({ length: COUNT }, (_, i) => (
                 <div
                     key={i}
-                    ref={ref}
-                    className="size-7 cursor-pointer rounded-full bg-green-500 opacity-100 transition-colors duration-200 hover:bg-green-400 hover:opacity-90"
+                    ref={dots.ref(i)}
+                    style={dots.style(i)}
+                    className="size-7 cursor-pointer rounded-full bg-green-500"
                 />
             ))}
         </div>

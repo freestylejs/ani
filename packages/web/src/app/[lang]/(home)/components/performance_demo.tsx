@@ -1,151 +1,81 @@
 'use client'
 
-import * as a from '@freestylejs/ani-core'
-import { useAniRef, useTimeline } from '@freestylejs/ani-react'
+import { ani } from '@freestylejs/ani-core/next'
+import { useAni } from '@freestylejs/ani-react/next'
 import Link from 'fumadocs-core/link'
 import { Loader } from 'lucide-react'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 
 const STRESS_DURATION = 1000 // ms to block thread
 
-export const performanceCode = `
-// 1. Standard JS Animation (Main Thread)
-const jsTimeline = useTimeline(() =>
-    a.rafTimeline(
-        a.sequence([
-            a.ani({
-                to: { translateX: 200, rotate: 180, scale: 1.2 },
-                duration: 1
-            }),
-            a.ani({
-                to: { translateX: 0, rotate: 0, scale: 1 },
-                duration: 1
-            })
-        ])
+const START = { translateX: 0, rotate: 0, scale: 1 }
+
+/** To the end of the track and back, for ever. */
+const shuttle = (track: number) =>
+    ani.to(
+        ani.loop(
+            ani.sequence([
+                { translateX: track, rotate: 180, scale: 1.5 },
+                START,
+            ])
+        ),
+        ani.curve({ duration: 1, ease: 'linear' })
     )
-)
 
-// 2. Web Animation API (Compositor Thread)
-const webAniTimeline = a.waapiTimeline(
-    a.sequence([
-        a.ani({ 
-            to: { translateX: 200, rotate: 180, scale: 1.2 }, 
-            duration: 1 
-        }),
-        a.ani({ 
-            to: { translateX: 0, rotate: 0, scale: 1 }, 
-            duration: 1 
-        })
-    ])
-)
+export const performanceCode = `
+const START = { translateX: 0, rotate: 0, scale: 1 }
 
-const webRef = useRef(null)
+/** To the end of the track and back, for ever. */
+const shuttle = (track: number) =>
+    ani.to(
+        ani.loop(
+            ani.sequence([
+                { translateX: track, rotate: 180, scale: 1.5 },
+                START,
+            ])
+        ),
+        ani.curve({ duration: 1, ease: 'linear' })
+    )
 
-// Element ref: the timeline writes the element, no renders per frame
-const { ref: jsRef, style: jsStyle } = useAniRef(jsTimeline, {
-    initialValue: { translateX: 0, rotate: 0, scale: 1 }
-})
+// 1. Every frame, by JavaScript (main thread)
+const frames = useAni(START)
+// 2. The same definition, by the browser (compositor thread)
+const native = useAni(START, { engine: ani.browser })
 
 useEffect(() => {
-    // Raf start
-    jsTimeline.play({
-        from: { translateX: 0, rotate: 0, scale: 1 },
-        repeat: Infinity 
-    })
+    frames.to(shuttle(200))
+    native.to(shuttle(200))
+}, [frames, native])
 
-    // Native start
-    if (webRef.current) {
-        webAniTimeline.play(webRef.current, { 
-            from: { translateX: 0, rotate: 0, scale: 1 },
-            repeat: Infinity 
-        })
-    }
-}, [])
+return (
+    <>
+        <div ref={frames.ref} style={frames.style} />
+        <div ref={native.ref} style={native.style} />
+    </>
+)
 `
 
 export function PerformanceDemo() {
-    const webRef = useRef<HTMLDivElement>(null)
-    const trackRef = useRef<HTMLDivElement>(null)
+    const track = useRef<HTMLDivElement>(null)
 
-    // 1. JS Based
-    const jsTimeline = useTimeline(() =>
-        a.rafTimeline(
-            a.sequence(
-                [
-                    a.ani({
-                        to: { translateX: 240, rotate: 180, scale: 1.2 },
-                        duration: 1,
-                    }),
-                    a.ani({
-                        to: { translateX: 0, rotate: 0, scale: 1 },
-                        duration: 1,
-                    }),
-                ],
-                { timing: a.timing.linear() }
-            )
-        )
-    )
-    const { ref: jsRef, style: jsStyle } = useAniRef(jsTimeline, {
-        initialValue: { translateX: 0, rotate: 0, scale: 1 },
-    })
-
-    // 2. Web Ani Based
-    const waapiLine = useMemo(
-        () =>
-            a.waapiTimeline(
-                a.sequence(
-                    [
-                        a.ani({
-                            to: { translateX: 240, rotate: 180, scale: 1.2 },
-                            duration: 1,
-                        }),
-                        a.ani({
-                            to: { translateX: 0, rotate: 0, scale: 1 },
-                            duration: 1,
-                        }),
-                    ],
-                    { timing: a.timing.linear() }
-                )
-            ),
-        []
-    )
+    // 1. Every frame, by JavaScript (main thread)
+    const frames = useAni(START)
+    // 2. The same definition, by the browser (compositor thread)
+    const native = useAni(START, { engine: ani.browser })
 
     useEffect(() => {
-        const handleAnimation = () => {
-            if (!trackRef.current) return
-
-            const trackSize = trackRef.current.offsetWidth
-            // Auto play
-            jsTimeline.play({
-                from: { translateX: 0, rotate: 0, scale: 1 },
-                repeat: Infinity,
-                keyframes: [
-                    { translateX: trackSize, rotate: 180, scale: 1.5 },
-                    { translateX: 0, rotate: 0, scale: 1 },
-                ],
-            })
-            if (webRef.current) {
-                waapiLine.play(webRef.current, {
-                    from: { translateX: 0, rotate: 0, scale: 1 },
-                    repeat: Infinity,
-                    keyframes: [
-                        { translateX: trackSize, rotate: 180, scale: 1.5 },
-                        { translateX: 0, rotate: 0, scale: 1 },
-                    ],
-                })
+        const start = () => {
+            if (!track.current) return
+            const motion = shuttle(track.current.offsetWidth)
+            for (const box of [frames, native]) {
+                box.set(START)
+                box.to(motion)
             }
         }
-
-        handleAnimation()
-
-        window.addEventListener('resize', handleAnimation)
-
-        return () => {
-            jsTimeline.pause()
-            waapiLine.pause()
-            window.removeEventListener('resize', handleAnimation)
-        }
-    }, [jsTimeline, waapiLine])
+        start()
+        window.addEventListener('resize', start)
+        return () => window.removeEventListener('resize', start)
+    }, [frames, native])
 
     const blockMainThread = () => {
         const start = performance.now()
@@ -156,7 +86,7 @@ export function PerformanceDemo() {
 
     return (
         <div className="flex size-full flex-col items-center justify-center gap-8 p-4">
-            <div ref={trackRef} className="w-full max-w-md space-y-6">
+            <div ref={track} className="w-full max-w-md space-y-6">
                 {/* JS Track */}
                 <div className="space-y-2">
                     <div className="flex items-center justify-between font-medium text-muted-foreground text-xs uppercase tracking-wider">
@@ -165,8 +95,8 @@ export function PerformanceDemo() {
                     </div>
                     <div className="relative h-3 w-full rounded-full bg-secondary/30">
                         <div
-                            ref={jsRef}
-                            style={jsStyle}
+                            ref={frames.ref}
+                            style={frames.style}
                             className="absolute -top-2.5 size-8 rounded-lg bg-linear-to-br from-red-500 to-pink-600 shadow-lg dark:from-red-500 dark:to-pink-600"
                         />
                     </div>
@@ -187,7 +117,8 @@ export function PerformanceDemo() {
                     </div>
                     <div className="relative h-3 w-full rounded-full bg-secondary/30">
                         <div
-                            ref={webRef}
+                            ref={native.ref}
+                            style={native.style}
                             className="absolute -top-2.5 size-8 rounded-lg bg-linear-to-br from-green-500 to-emerald-600 shadow-lg dark:from-green-500 dark:to-emerald-600"
                         />
                     </div>

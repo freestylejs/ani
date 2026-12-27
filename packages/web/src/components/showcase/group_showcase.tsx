@@ -1,7 +1,6 @@
 'use client'
 
-import type { RafGroup, RunResult, WaapiTimeline } from '@freestylejs/ani-core'
-import * as a from '@freestylejs/ani-core'
+import { ani, type Timeline } from '@freestylejs/ani-core/next'
 import { Cpu, Pause, Play, RotateCcw, Waves, Zap } from 'lucide-react'
 import {
     type CSSProperties,
@@ -15,44 +14,28 @@ const COLS = 12
 const TILE_COUNT = 36
 const TAU = Math.PI * 2
 
-type Tile = {
-    opacity: number
-    scale: number
-    translateX: number
-    translateY: number
-    rotate: number
-}
+const REST = { opacity: 1, scale: 1, translateX: 0, translateY: 0, rotate: 0 }
+type Tile = typeof REST
 
 type Engine = 'raf' | 'waapi'
 type Phase = 'playing' | 'paused' | 'ended'
 
 /**
- * The immutable description. Both engines read this same value: it contains
+ * The immutable description. Both engines play this same value: it contains
  * no DOM, no clock and no target count, so it is safe to replay forever.
  */
-const tree = a.sequence([
-    a.ani({
-        to: {
-            opacity: 1,
-            scale: 1.06,
-            translateX: 0,
-            translateY: 0,
-            rotate: 0,
-        },
-        duration: 0.8,
-        timing: a.timing.easeOut(),
-    }),
-    a.ani({
-        to: { opacity: 1, scale: 1, translateX: 0, translateY: 0, rotate: 0 },
-        duration: 0.45,
-        timing: a.timing.easeInOut(),
-    }),
-])
+const gather = ani.stagger(
+    ani.sequence([
+        ani.to(
+            { ...REST, scale: 1.06 },
+            ani.curve({ duration: 0.8, ease: 'out' })
+        ),
+        ani.to(REST, ani.curve({ duration: 0.45, ease: 'inOut' })),
+    ]),
+    (index) => (index % COLS) * 0.022 + Math.floor(index / COLS) * 0.05
+)
 
-const stagger = (index: number) =>
-    (index % COLS) * 0.022 + Math.floor(index / COLS) * 0.05
-
-/** Deterministic scatter: a new seed produces a new, repeatable `from`. */
+/** Deterministic scatter: a new seed produces a new, repeatable start. */
 function noise(index: number, seed: number): number {
     const value = Math.sin(index * 12.9898 + seed * 78.233) * 43758.5453
     return value - Math.floor(value)
@@ -73,10 +56,9 @@ function fromFor(index: number, seed: number): Tile {
 }
 
 type Realizer = {
-    play: (seed: number) => Promise<RunResult>
+    play: (seed: number) => Timeline['finished']
     pause: () => void
     resume: () => void
-    dispose: () => void
 }
 
 function tilesIn(field: HTMLElement): HTMLElement[] {
@@ -157,38 +139,22 @@ export function GroupShowcase() {
         // A switch must not inherit inline declarations from the old engine.
         clearTiles(tiles)
 
-        let raf: RafGroup<Tile> | null = null
-        let waapi: WaapiTimeline<Tile> | null = null
-        let unbind: () => void = () => undefined
-
-        if (engine === 'raf') {
-            raf = a.rafGroup(tree, { stagger })
-            unbind = raf.bind(tiles)
-        } else {
-            waapi = a.waapiTimeline(tree)
+        const list = ani.list(REST, {
+            count: tiles.length,
+            ...(engine === 'waapi' && { engine: ani.browser }),
+        })
+        list.bind(tiles)
+        let run: Timeline | undefined
+        const play = (seed: number) => {
+            list.set((index) => fromFor(index, seed))
+            run = list.to(gather)
+            return run.finished
         }
-
-        const play = (seed: number): Promise<RunResult> =>
-            raf === null
-                ? waapi!.play(tiles, {
-                      from: (index) => fromFor(index, seed),
-                      stagger,
-                      // Apply `from` during each target's stagger delay too,
-                      // so WAAPI and RAF show the same state before start.
-                      effect: { fill: 'both' },
-                  })
-                : raf.play({ from: (index) => fromFor(index, seed) })
 
         const realizer: Realizer = {
             play,
-            pause: () => (raf === null ? waapi!.pause() : raf.pause()),
-            resume: () => (raf === null ? waapi!.resume() : raf.resume()),
-            dispose: () => {
-                unbind()
-                raf?.dispose()
-                waapi?.dispose()
-                clearTiles(tiles)
-            },
+            pause: () => run?.pause(),
+            resume: () => run?.play(),
         }
         realizerRef.current = realizer
 
@@ -203,17 +169,13 @@ export function GroupShowcase() {
 
         return () => {
             runTokenRef.current++
-            realizer.dispose()
+            list.dispose()
+            clearTiles(tiles)
             if (realizerRef.current === realizer) realizerRef.current = null
         }
     }, [engine])
 
     const begin = (realizer: Realizer, seed: number) => {
-        // A replay starts from a clean slate; natural end keeps fill forwards.
-        if (engine === 'waapi') {
-            const field = fieldRef.current
-            if (field !== null) clearTiles(tilesIn(field))
-        }
         const token = ++runTokenRef.current
         setPhase('playing')
         void realizer.play(seed).then((result) => {
@@ -264,7 +226,7 @@ export function GroupShowcase() {
             index: '01',
             label: 'DESCRIPTION',
             value: '1 tree',
-            detail: '2 ani · 1 sequence',
+            detail: '1 stagger · 1 sequence',
         },
         {
             index: '02',

@@ -193,7 +193,7 @@ const tile = useLayout({
 })
 const item = useLayout({ layout: 'position', ref: itemPresence.ref })
 
-<LayoutGroup motion={{ type: 'spring', duration: 0.5, bounce: 0.15 }}>
+<LayoutGroup transition={ani.spring({ duration: 0.5, bounce: 0.15 })}>
     <AnimatePresence mode="popLayout">
         {open ? <Panel ref={surface} /> : <Folder ref={surface} />}
     </AnimatePresence>

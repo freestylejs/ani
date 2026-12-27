@@ -8,7 +8,8 @@
  * checks every frame of every marked element (`data-lk`) against the
  * independent oracle, so what the showcase shows is what is tested.
  */
-import { ani, type Clock, delay, sequence, timing } from '@freestylejs/ani-core'
+import type { Clock } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import { type GestureEvent, usePan } from '@freestylejs/ani-react/gesture'
 import {
     AnimatePresence,
@@ -17,7 +18,7 @@ import {
     useLayout,
     useLayoutDrive,
     usePresence,
-} from '@freestylejs/ani-react/layout'
+} from '@freestylejs/ani-react/next/layout'
 import {
     type CSSProperties,
     type KeyboardEvent as ReactKeyboardEvent,
@@ -33,7 +34,7 @@ import {
     CARD,
     type FixtureProps,
     INK,
-    LAYOUT_MOTION,
+    LAYOUT_SPRING,
     MUTED,
     presenceClock,
     SPRING,
@@ -41,8 +42,8 @@ import {
     TILE_COLORS,
 } from './layout_fixtures'
 
-/** The layout motion of every example but the switch. */
-export const MOTION = LAYOUT_MOTION
+/** The layout spring of every example but the switch. */
+export const MOTION = LAYOUT_SPRING
 
 const SOFT = 'var(--color-fd-muted-foreground, #71717a)'
 /** A fill under white text or a white knob: the same in both themes. */
@@ -63,14 +64,14 @@ export interface ExampleProps extends FixtureProps {
 function Group({
     clock,
     onSnap,
-    motion = MOTION,
+    transition = MOTION,
     children,
 }: ExampleProps & {
-    motion?: LayoutGroupProps['motion']
+    transition?: LayoutGroupProps['transition']
     children: ReactNode
 }) {
     return (
-        <LayoutGroup clock={clock} onSnap={onSnap} motion={motion}>
+        <LayoutGroup clock={clock} onSnap={onSnap} transition={transition}>
             {children}
         </LayoutGroup>
     )
@@ -85,11 +86,7 @@ export const SWITCH = {
     pad: 3,
     knob: 26,
     /** A bouncier spring: the knob overshoots its end a little. */
-    motion: {
-        type: 'spring',
-        duration: 0.45,
-        bounce: 0.35,
-    } as const,
+    spring: ani.spring({ duration: 0.45, bounce: 0.35 }),
 }
 
 function Switch({
@@ -152,7 +149,7 @@ export function SwitchFixture({
     onToggle?: ((i: number) => void) | undefined
 }) {
     return (
-        <Group {...group} motion={SWITCH.motion}>
+        <Group {...group} transition={SWITCH.spring}>
             <Stage name="switch" width={280} height={168}>
                 <div
                     style={{
@@ -205,18 +202,15 @@ export const TABS = {
 }
 
 const PANEL_MOTION = {
-    present: { opacity: 1, translateY: 0 },
     initial: { opacity: 0, translateY: 8 },
-    enter: ani({
-        to: { opacity: 1, translateY: 0 },
-        duration: 0.2,
-        timing: timing.easeOut(),
-    }),
-    exit: ani({
-        to: { opacity: 0, translateY: -8 },
-        duration: 0.12,
-        timing: timing.easeIn(),
-    }),
+    enter: ani.to(
+        { opacity: 1, translateY: 0 },
+        ani.curve({ duration: 0.2, ease: 'out' })
+    ),
+    exit: ani.to(
+        { opacity: 0, translateY: -8 },
+        ani.curve({ duration: 0.12, ease: 'in' })
+    ),
 }
 
 function Underline() {
@@ -1036,18 +1030,11 @@ export interface Todo {
 export const TODO = { width: 320, height: 44, gap: 6 }
 
 const TODO_MOTION = {
-    present: { opacity: 1, scale: 1 },
-    initial: { opacity: 0, scale: 0.94 },
-    enter: ani({
-        to: { opacity: 1, scale: 1 },
-        duration: 0.3,
-        timing: SPRING,
-    }),
-    exit: ani({
-        to: { opacity: 0, scale: 0.94 },
-        duration: 0.18,
-        timing: timing.easeIn(),
-    }),
+    enter: ani.to({ opacity: 1, scale: 1 }, SPRING),
+    exit: ani.to(
+        { opacity: 0, scale: 0.94 },
+        ani.curve({ duration: 0.18, ease: 'in' })
+    ),
 }
 
 /** Open items first, then done ones; each part keeps its order. */
@@ -1216,22 +1203,12 @@ export const DIALOG = {
 }
 
 const STEP_MOTION = {
-    present: { opacity: 1, scale: 1 },
-    initial: { opacity: 0, scale: 0.96 },
     // the new step waits for the old one to fade, so their text never overlaps
-    enter: sequence([
-        delay(0.12),
-        ani({
-            to: { opacity: 1, scale: 1 },
-            duration: 0.3,
-            timing: SPRING,
-        }),
-    ]),
-    exit: ani({
-        to: { opacity: 0, scale: 0.96 },
-        duration: 0.12,
-        timing: timing.easeIn(),
-    }),
+    enter: ani.delay(0.12, ani.to({ opacity: 1, scale: 1 }, SPRING)),
+    exit: ani.to(
+        { opacity: 0, scale: 0.96 },
+        ani.curve({ duration: 0.12, ease: 'in' })
+    ),
 }
 
 function DialogStep({
@@ -1394,18 +1371,11 @@ export const STACK = {
 }
 
 const STACK_MOTION = {
-    present: { opacity: 1, translateY: 0 },
-    initial: { opacity: 0, translateY: 24 },
-    enter: ani({
-        to: { opacity: 1, translateY: 0 },
-        duration: 0.35,
-        timing: SPRING,
-    }),
-    exit: ani({
-        to: { opacity: 0, translateY: 24 },
-        duration: 0.2,
-        timing: timing.easeIn(),
-    }),
+    enter: ani.to({ opacity: 1, translateY: 0 }, SPRING),
+    exit: ani.to(
+        { opacity: 0, translateY: 24 },
+        ani.curve({ duration: 0.2, ease: 'in' })
+    ),
 }
 
 /** A toast's box in the stack: index 0 is the newest, in front. */

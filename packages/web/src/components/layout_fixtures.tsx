@@ -6,35 +6,22 @@
  * renders exactly these, and the browser tests drive the same components on a
  * manual clock and check every frame.
  */
-import {
-    ani,
-    type Clock,
-    delay,
-    sequence,
-    type TimingFunction,
-    timing,
-} from '@freestylejs/ani-core'
+import type { Clock } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import {
     AnimatePresence,
     LayoutGroup,
     type LayoutGroupProps,
     useLayout,
     usePresence,
-} from '@freestylejs/ani-react/layout'
+} from '@freestylejs/ani-react/next/layout'
 import type { CSSProperties, ReactNode } from 'react'
 
-/** Authored finite timing spring used only by presence choreography. */
-export const SPRING: TimingFunction = timing.spring({
-    duration: 0.2302,
-    bounce: 0.1563,
-})
+/** The spring of the presence choreography. */
+export const SPRING = ani.spring({ duration: 0.2302, bounce: 0.1563 })
 export const DURATION = 0.5
-/** Native-grade layout motion: the physical layout solver, not `timing.spring`. */
-export const LAYOUT_MOTION = {
-    type: 'spring',
-    duration: DURATION,
-    bounce: 0.15,
-} as const
+/** The spring of the layout. */
+export const LAYOUT_SPRING = ani.spring({ duration: DURATION, bounce: 0.15 })
 
 export const INK = 'var(--color-fd-foreground, #1d1d1f)'
 export const CARD = 'var(--color-fd-card, #ffffff)'
@@ -53,12 +40,8 @@ export const TILE_COLORS = [
 
 /** A presence that only waits: crossfading nodes must not animate opacity (§5.6). */
 export const HOLD = {
-    present: { translateY: 0 },
-    exit: ani({
-        to: { translateY: 0 },
-        duration: 0.01,
-        timing: timing.linear(),
-    }),
+    enter: { translateY: 0 },
+    exit: ani.to({ translateY: 0 }, ani.curve({ duration: 0.01 })),
 }
 
 /** Presence options for a fixture's clock (absent: the default clock). */
@@ -108,7 +91,7 @@ function AnchorParent({ expanded }: { expanded: boolean }) {
     const child = useLayout<HTMLDivElement>({
         layoutAnchor: { x: 0.5, y: 0.5 },
         radius: true,
-        motion: { delay: E1.delay },
+        delay: E1.delay,
     })
     const cross = useLayout<HTMLDivElement>({
         layoutAnchor: { x: 0.5, y: 0.5 },
@@ -160,7 +143,7 @@ export function AnchorFixture({
     clock,
 }: FixtureProps & { expanded: boolean }) {
     return (
-        <LayoutGroup clock={clock} motion={LAYOUT_MOTION}>
+        <LayoutGroup clock={clock} transition={LAYOUT_SPRING}>
             <Stage name="anchor" width={E1.large} height={E1.large}>
                 <AnchorParent expanded={expanded} />
             </Stage>
@@ -287,7 +270,7 @@ export function CreateFixture({
     clock,
 }: FixtureProps & { open: boolean }) {
     return (
-        <LayoutGroup clock={clock} motion={LAYOUT_MOTION}>
+        <LayoutGroup clock={clock} transition={LAYOUT_SPRING}>
             <Stage name="create" width={240} height={180}>
                 <AnimatePresence initial={false} mode="popLayout">
                     <CreateWrapper
@@ -311,8 +294,6 @@ export const E3 = {
     /** Seconds between two non-shared items' enters. */
     stagger: 0.04,
     enterScale: 0.2,
-    /** Seconds of one non-shared item's enter (after its stagger delay). */
-    enterDuration: 0.35,
 }
 
 /** A tile's box in the stage, closed (inside the folder) or open. */
@@ -369,23 +350,10 @@ function FolderItem({ i, clock }: { i: number; clock: Clock | undefined }) {
     const folder = E3.closed.size / 2
     const presence = usePresence(
         {
-            present: { scale: 1, opacity: 1 },
-            initial: { scale: E3.enterScale, opacity: 0 },
-            enter: sequence([
-                delay(k * E3.stagger),
-                ani({
-                    to: { scale: 1, opacity: 1 },
-                    duration: E3.enterDuration,
-                    timing: SPRING,
-                }),
-            ]),
-            exit: ani({
-                to: { scale: E3.enterScale, opacity: 0 },
-                duration: 0.2,
-                timing: SPRING,
-            }),
+            enter: ani.delay(k * E3.stagger, { scale: 1, opacity: 1 }),
+            exit: { scale: E3.enterScale, opacity: 0 },
         },
-        presenceClock(clock)
+        { ...presenceClock(clock), transition: SPRING }
     )
     const ref = useLayout<HTMLDivElement>({
         layout: 'position',
@@ -493,7 +461,7 @@ export function FolderFixture({
     onSnap?: LayoutGroupProps['onSnap']
 }) {
     return (
-        <LayoutGroup clock={clock} onSnap={onSnap} motion={LAYOUT_MOTION}>
+        <LayoutGroup clock={clock} onSnap={onSnap} transition={LAYOUT_SPRING}>
             <Stage name="folder" width={340} height={260}>
                 <AnimatePresence initial={false} mode="popLayout">
                     {open ? (
@@ -663,7 +631,7 @@ export function CardFixture({
 }) {
     const { card } = E4
     return (
-        <LayoutGroup clock={clock} motion={LAYOUT_MOTION}>
+        <LayoutGroup clock={clock} transition={LAYOUT_SPRING}>
             <Stage name="card" width={480} height={404}>
                 <div style={{ display: 'flex', gap: card.gap }}>
                     {E4.cards.map((_, i) =>
@@ -699,30 +667,13 @@ export const E5 = {
     height: 48,
     gap: 8,
     enter: { translateY: 14, scaleX: 0.8 },
-    exit: { translateY: 10, scaleX: 0.9, duration: 0.2 },
+    exit: { translateY: 10, scaleX: 0.9 },
 }
 
 const TOAST_MOTION = {
-    present: { opacity: 1, translateY: 0, scaleX: 1 },
-    initial: {
-        opacity: 0,
-        translateY: E5.enter.translateY,
-        scaleX: E5.enter.scaleX,
-    },
-    enter: ani({
-        to: { opacity: 1, translateY: 0, scaleX: 1 },
-        duration: 0.35,
-        timing: SPRING,
-    }),
-    exit: ani({
-        to: {
-            opacity: 0,
-            translateY: E5.exit.translateY,
-            scaleX: E5.exit.scaleX,
-        },
-        duration: E5.exit.duration,
-        timing: SPRING,
-    }),
+    initial: { opacity: 0, ...E5.enter },
+    enter: ani.to({ opacity: 1, translateY: 0, scaleX: 1 }, SPRING),
+    exit: ani.to({ opacity: 0, ...E5.exit }, SPRING),
 }
 
 function Toast({ id, clock }: { id: string; clock: Clock | undefined }) {
@@ -767,7 +718,7 @@ export function ToastFixture({
     onExitComplete?: (id: string) => void
 }) {
     return (
-        <LayoutGroup clock={clock} motion={LAYOUT_MOTION}>
+        <LayoutGroup clock={clock} transition={LAYOUT_SPRING}>
             <Stage
                 name="toasts"
                 width={E5.width}
@@ -909,7 +860,7 @@ export function GalleryFixture({
               }
             : { display: 'flex', flexDirection: 'column', gap: list.gap }
     return (
-        <LayoutGroup clock={clock} onSnap={onSnap} motion={LAYOUT_MOTION}>
+        <LayoutGroup clock={clock} onSnap={onSnap} transition={LAYOUT_SPRING}>
             <Stage
                 name="gallery"
                 width={list.width}

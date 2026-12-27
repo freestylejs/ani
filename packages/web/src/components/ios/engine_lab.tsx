@@ -1,6 +1,6 @@
 'use client'
 
-import { physics, waapiFollow } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import { animate } from 'motion'
 import { useRef, useState } from 'react'
 
@@ -11,8 +11,8 @@ import { useRef, useState } from 'react'
  * - rate: requestAnimationFrame intervals over 5 s with nothing animating.
  * - idle: the longest frame gap over 5 s with nothing animating.
  * - baseline: the longest frame gap after starting a 2-keyframe animation.
- * - springs: the longest frame gap after one `waapiFollow.set`, every
- *   keyframe versus `keyframeTolerance: 0.1`, three interleaved rounds.
+ * - springs: the longest frame gap after one `to` of a value the browser
+ *   draws, and how many keyframes it took; three rounds.
  * - many: the same for 150 elements set at once.
  * - curves: the longest frame gap after starting 150 elements with the same
  *   spring as 2 keyframes, as chords within 0.1 px, and as the chords and
@@ -39,7 +39,6 @@ const SPRINGS = [
     { name: '1/0.6', spring: { duration: 1, bounce: 0.6 } },
 ] as const
 
-const TOLERANCE = 0.1
 const DISTANCE = 300
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -110,13 +109,21 @@ function springForms(
     to: number,
     limit = 0.1
 ) {
-    const sp = physics.spring(spring)
-    const x0 = from - to
-    const T = sp.settleTime(x0, 0, { position: limit, speed: 1 })
+    const moved = ani.value(
+        { x: from },
+        { tolerance: { position: limit, speed: 1 } }
+    )
+    const flight = moved.timeline({ x: to }, ani.spring(spring))
+    const T = flight.duration
     const n = Math.ceil(T * 120)
     const t = (k: number) => Math.min(k / 120, T)
-    const val = (q: number) => to + sp.at(q, x0, 0)
-    const der = (q: number) => sp.velocity(q, x0, 0)
+    const val = (q: number) => {
+        flight.seek(q)
+        return moved.value.x
+    }
+    // a held value has no speed: the slope around it
+    const der = (q: number) =>
+        (val(q + 1e-4) - val(Math.max(0, q - 1e-4))) / (q < 1e-4 ? 1e-4 : 2e-4)
     const frame = (k: number) => (k === n ? to : val(t(k)))
     const hermite = (a: number, b: number) => {
         const ta = t(a)
@@ -225,18 +232,18 @@ function rival(
     to: (i: number) => number
 ) {
     if (name === 'ani') {
-        const followers = els.map((el) => {
-            const f = waapiFollow({ translateX: 0 }, { spring })
-            f.bind(el)
-            return f
+        const values = els.map((el) => {
+            const value = ani.value({ translateX: 0 }, { engine: ani.browser })
+            value.bind(el)
+            return value
         })
         return {
             start: () => {
-                for (const [i, f] of followers.entries())
-                    void f.set({ translateX: to(i) })
+                for (const [i, value] of values.entries())
+                    value.to({ translateX: to(i) }, ani.spring(spring))
             },
             stop: () => {
-                for (const f of followers) f.dispose()
+                for (const value of values) value.dispose()
             },
         }
     }
@@ -332,27 +339,29 @@ export function EngineLab() {
         box.replaceChildren()
     }
 
-    /** One `set` on `count` followers; returns the gap and the first element's keyframes. */
-    const runFollow = async (
+    /** One `to` on `count` values; returns the gap and the first element's keyframes. */
+    const runSprings = async (
         count: number,
-        spring: (typeof SPRINGS)[number]['spring'],
-        tolerance: number
+        spring: (typeof SPRINGS)[number]['spring']
     ) => {
         const els = dots(count)
-        const followers = els.map((el) => {
-            const f = waapiFollow(
+        const values = els.map((el) => {
+            const value = ani.value(
                 { translateX: 0 },
-                { ...(spring && { spring }), keyframeTolerance: tolerance }
+                {
+                    engine: ani.browser,
+                    ...(spring && { transition: ani.spring(spring) }),
+                }
             )
-            f.bind(el)
-            return f
+            value.bind(el)
+            return value
         })
         const gap = await gapAfter(() => {
-            for (const [i, f] of followers.entries())
-                void f.set({ translateX: DISTANCE + (i % 7) })
+            for (const [i, value] of values.entries())
+                value.to({ translateX: DISTANCE + (i % 7) })
         })
         const keyframes = keyframeCount(els[0]!)
-        for (const f of followers) f.dispose()
+        for (const value of values) value.dispose()
         clear()
         await wait(300)
         return { gap, keyframes }
@@ -408,39 +417,21 @@ export function EngineLab() {
         }
         out.baseline = baseline
 
-        const springs: Record<
-            string,
-            { keyframes: number[]; full: number[]; thin: number[] }
-        > = {}
+        const springs: Record<string, { keyframes: number; gaps: number[] }> =
+            {}
         let step = 0
         for (let round = 0; round < 3; round++) {
             for (const { name, spring } of SPRINGS) {
                 setStatus(`Springs ${++step}/${SPRINGS.length * 3}: ${name}`)
-                const entry = (springs[name] ??= {
-                    keyframes: [],
-                    full: [],
-                    thin: [],
-                })
-                const order = round % 2 === 0 ? [0, TOLERANCE] : [TOLERANCE, 0]
-                for (const tolerance of order) {
-                    const { gap, keyframes } = await runFollow(
-                        1,
-                        spring,
-                        tolerance
-                    )
-                    if (tolerance === 0) entry.full.push(gap)
-                    else entry.thin.push(gap)
-                    if (round === 0) entry.keyframes.push(keyframes)
-                }
+                const { gap, keyframes } = await runSprings(1, spring)
+                const entry = (springs[name] ??= { keyframes, gaps: [] })
+                entry.gaps.push(gap)
             }
         }
         out.springs = springs
 
         setStatus('150 elements')
-        const many = { full: 0, thin: 0 }
-        many.full = (await runFollow(150, SPRINGS[1].spring, 0)).gap
-        many.thin = (await runFollow(150, SPRINGS[1].spring, TOLERANCE)).gap
-        out.many = many
+        out.many = (await runSprings(150, SPRINGS[1].spring)).gap
 
         const forms = springForms(SPRINGS[1].spring, 0, DISTANCE)
         const curves: Record<string, number[] | number> = {

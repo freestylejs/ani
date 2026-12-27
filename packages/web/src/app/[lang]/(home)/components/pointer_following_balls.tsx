@@ -1,58 +1,15 @@
 'use client'
-import * as a from '@freestylejs/ani-core'
-import { useAniRef, useTimeline } from '@freestylejs/ani-react'
-import { useCallback, useRef } from 'react'
+
+import { ani } from '@freestylejs/ani-core/next'
+import { useAniList } from '@freestylejs/ani-react/next'
+import type { PointerEvent } from 'react'
 import { cn } from '@/lib/utils'
 
 const BALL_SIZE = 25
-const THROTTLE_DELAY = 32
+const COLORS = ['#4285F4', '#DB4437', '#F4B400', '#0F9D58', '#4285F4']
 
-const colors = ['#4285F4', '#DB4437', '#F4B400', '#0F9D58', '#4285F4']
-
-type BallTimeline = ReturnType<typeof createBallTimeline>
-
-const createBallTimeline = () =>
-    a.rafTimeline(
-        a.ani({
-            to: { translateX: 0, translateY: 0, scale: 1 },
-            duration: 200,
-            timing: {
-                translateX: a.timing.spring({
-                    duration: 0.8886,
-                    bounce: 0.5757,
-                }),
-                translateY: a.timing.spring({
-                    duration: 0.8886,
-                    bounce: 0.5757,
-                }),
-                scale: a.timing.spring({ duration: 0.6283, bounce: 0.25 }),
-            },
-        })
-    )
-
-const Ball = ({
-    timeline,
-    color,
-}: {
-    timeline: BallTimeline
-    color: string
-}) => {
-    const { ref } = useAniRef(timeline)
-
-    return (
-        <div
-            ref={ref}
-            className="absolute rounded-full"
-            style={{
-                width: BALL_SIZE,
-                height: BALL_SIZE,
-                backgroundColor: color,
-                left: -BALL_SIZE / 2,
-                top: -BALL_SIZE / 2,
-            }}
-        />
-    )
-}
+const follow = ani.spring({ duration: 0.89, bounce: 0.58 })
+const press = ani.spring({ duration: 0.63, bounce: 0.25 })
 
 export const PointerFollowingBalls = ({
     ballCount,
@@ -61,93 +18,34 @@ export const PointerFollowingBalls = ({
     ballCount: number
     className?: string
 }) => {
-    const containerRef = useRef<HTMLDivElement>(null)
-
-    const timelines = useTimeline(() => {
-        const items = Array.from({ length: ballCount }, createBallTimeline)
-        return {
-            items,
-            dispose: () => items.forEach((item) => item.dispose()),
-        }
-    }, [ballCount]).items
-
-    const throttleTimeout = useRef<NodeJS.Timeout | null>(null)
-    const latestEventRef = useRef<React.MouseEvent<HTMLDivElement> | null>(null)
-
-    const updatePositions = useCallback(
-        (e: React.MouseEvent<HTMLDivElement>) => {
-            if (!containerRef.current) return
-            const rect = containerRef.current.getBoundingClientRect()
-
-            const x = e.clientX - rect.left
-            const y = e.clientY - rect.top
-
-            const numItems = timelines.length
-            const size = Math.ceil(Math.sqrt(numItems))
-
-            const spacing = BALL_SIZE * 1.25
-            const offset = ((size - 1) * spacing) / 2
-
-            timelines.forEach((timeline, i) => {
-                const curr = timeline.value ?? {
-                    translateX: 0,
-                    translateY: 0,
-                    scale: 1,
-                }
-
-                const col = i % size
-                const row = Math.floor(i / size)
-                const targetX = x + col * spacing - offset
-                const targetY = y + row * spacing - offset
-
-                timeline.play({
-                    from: curr,
-                    delay: i / 1000,
-                    keyframes: [
-                        { translateX: targetX, translateY: targetY, scale: 1 },
-                    ],
-                })
-            })
-        },
-        [timelines] // Dependencies for the callback
+    const balls = useAniList(
+        { translateX: 0, translateY: 0, scale: 1 },
+        { count: ballCount }
     )
 
-    const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-        // Store the latest event in the ref
-        latestEventRef.current = e
-        if (throttleTimeout.current) {
-            return
-        }
+    // Springs keep their speed: each move only says where they go now.
+    const gather = (event: PointerEvent<HTMLDivElement>) => {
+        const area = event.currentTarget.getBoundingClientRect()
+        const x = event.clientX - area.left
+        const y = event.clientY - area.top
+        const columns = Math.ceil(Math.sqrt(ballCount))
+        const spacing = BALL_SIZE * 1.25
+        const offset = ((columns - 1) * spacing) / 2
 
-        throttleTimeout.current = setTimeout(() => {
-            if (latestEventRef.current) {
-                updatePositions(latestEventRef.current)
-                latestEventRef.current = null
-            }
-            throttleTimeout.current = null
-        }, THROTTLE_DELAY)
-    }
-
-    const handlePointerDown = () => {
-        timelines.forEach((timeline) => {
-            const curr = timeline.value ?? {
-                translateX: 0,
-                translateY: 0,
-                scale: 1,
-            }
-
-            timeline.play({
-                from: curr,
-                keyframes: [{ ...curr, scale: 0.5 }],
-            })
-        })
+        balls.to(
+            (i) => ({
+                translateX: x + (i % columns) * spacing - offset,
+                translateY: y + Math.floor(i / columns) * spacing - offset,
+                scale: ani.to(1, press),
+            }),
+            follow
+        )
     }
 
     return (
         <div
-            ref={containerRef}
-            onPointerMove={handleMouseMove}
-            onPointerDown={handlePointerDown}
+            onPointerMove={gather}
+            onPointerDown={() => balls.to({ scale: 0.5 }, press)}
             className={cn(
                 className,
                 'glass-3 group relative h-full min-h-52 w-full cursor-pointer rounded-xl border border-transparent border-dashed transition-colors duration-200 hover:border-zinc-200 hover:bg-zinc-50 dark:hover:border-zinc-800 hover:dark:bg-transparent'
@@ -158,11 +56,19 @@ export const PointerFollowingBalls = ({
                 <p>The balls will follow you.</p>
             </div>
 
-            {timelines.map((timeline, i) => (
-                <Ball
+            {Array.from({ length: ballCount }, (_, i) => (
+                <div
                     key={i}
-                    timeline={timeline}
-                    color={colors[i % colors.length]}
+                    ref={balls.ref(i)}
+                    className="absolute rounded-full"
+                    style={{
+                        ...balls.style(i),
+                        width: BALL_SIZE,
+                        height: BALL_SIZE,
+                        backgroundColor: COLORS[i % COLORS.length],
+                        left: -BALL_SIZE / 2,
+                        top: -BALL_SIZE / 2,
+                    }}
                 />
             ))}
         </div>
@@ -170,133 +76,52 @@ export const PointerFollowingBalls = ({
 }
 
 export const pointerFollowingCode = `
-const createBallTimeline = () =>
-    a.rafTimeline(
-        a.ani({
-            to: { translateX: 0, translateY: 0, scale: 1 },
-            duration: 200,
-            timing: {
-                translateX: a.timing.spring({ duration: 0.8886, bounce: 0.5757 }),
-                translateY: a.timing.spring({ duration: 0.8886, bounce: 0.5757 }),
-                scale: a.timing.spring({ duration: 0.6283, bounce: 0.25 }),
-            },
-        })
+const follow = ani.spring({ duration: 0.89, bounce: 0.58 })
+const press = ani.spring({ duration: 0.63, bounce: 0.25 })
+
+export const PointerFollowingBalls = ({ ballCount }: { ballCount: number }) => {
+    const balls = useAniList(
+        { translateX: 0, translateY: 0, scale: 1 },
+        { count: ballCount }
     )
 
-// One ref per ball: the timeline writes the element, React never renders per frame.
-const Ball = ({ timeline, color }) => {
-    const { ref } = useAniRef(timeline)
+    // Springs keep their speed: each move only says where they go now.
+    const gather = (event: PointerEvent<HTMLDivElement>) => {
+        const area = event.currentTarget.getBoundingClientRect()
+        const x = event.clientX - area.left
+        const y = event.clientY - area.top
+        const columns = Math.ceil(Math.sqrt(ballCount))
+        const spacing = BALL_SIZE * 1.25
+        const offset = ((columns - 1) * spacing) / 2
 
-    return (
-        <div
-            ref={ref}
-            className="absolute"
-            style={{
-                width: BALL_SIZE,
-                height: BALL_SIZE,
-                backgroundColor: color,
-                left: -BALL_SIZE / 2,
-                top: -BALL_SIZE / 2,
-            }}
-        />
-    )
-}
-
-export const PointerFollowingBalls = () => {
-    const containerRef = useRef<HTMLDivElement>(null)
-
-    // The component owns the timelines and disposes them on unmount.
-    const timelines = useTimeline(() => {
-        const items = Array.from({ length: NUM_BALLS }, createBallTimeline)
-        return {
-            items,
-            dispose: () => items.forEach((item) => item.dispose()),
-        }
-    }, [NUM_BALLS]).items
-
-    const throttleTimeout = useRef<NodeJS.Timeout | null>(null)
-    const latestEventRef = useRef<React.MouseEvent<HTMLDivElement> | null>(null)
-
-    const updatePositions = useCallback(
-        (e: React.MouseEvent<HTMLDivElement>) => {
-            if (!containerRef.current) return
-            const rect = containerRef.current.getBoundingClientRect()
-
-            const x = e.clientX - rect.left
-            const y = e.clientY - rect.top
-
-            const numItems = timelines.length
-            const size = Math.ceil(Math.sqrt(numItems))
-
-            const spacing = BALL_SIZE * 1.25
-            const offset = ((size - 1) * spacing) / 2
-
-            timelines.forEach((timeline, i) => {
-                const curr = timeline.value ?? {
-                    translateX: 0,
-                    translateY: 0,
-                    scale: 1,
-                }
-
-                const col = i % size
-                const row = Math.floor(i / size)
-                const targetX = x + col * spacing - offset
-                const targetY = y + row * spacing - offset
-
-                timeline.play({
-                    from: curr,
-                    delay: i / 1000,
-                    keyframes: [
-                        { translateX: targetX, translateY: targetY, scale: 1 },
-                    ],
-                })
-            })
-        },
-        [timelines]
-    )
-
-    const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-        // Store the latest event in the ref
-        latestEventRef.current = e
-        if (throttleTimeout.current) {
-            return
-        }
-
-        throttleTimeout.current = setTimeout(() => {
-            if (latestEventRef.current) {
-                updatePositions(latestEventRef.current)
-                latestEventRef.current = null
-            }
-            throttleTimeout.current = null
-        }, THROTTLE_DELAY)
-    }
-
-    const handlePointerDown = () => {
-        timelines.forEach((timeline) => {
-            const curr = timeline.value ?? {
-                translateX: 0,
-                translateY: 0,
-                scale: 1,
-            }
-
-            timeline.play({
-                from: curr,
-                keyframes: [{ ...curr, scale: 0.5 }],
-            })
-        })
+        balls.to(
+            (i) => ({
+                translateX: x + (i % columns) * spacing - offset,
+                translateY: y + Math.floor(i / columns) * spacing - offset,
+                scale: ani.to(1, press),
+            }),
+            follow
+        )
     }
 
     return (
         <div
-            ref={containerRef}
-            onPointerMove={handleMouseMove}
-            onPointerDown={handlePointerDown}
+            onPointerMove={gather}
+            onPointerDown={() => balls.to({ scale: 0.5 }, press)}
         >
-            {timelines.map((timeline, i) => (
-                <Ball
+            {Array.from({ length: ballCount }, (_, i) => (
+                <div
                     key={i}
-                    timeline={timeline}
-                    color={colors[i % colors.length]}
+                    ref={balls.ref(i)}
+                    className="absolute rounded-full"
+                    style={{
+                        ...balls.style(i),
+                        width: BALL_SIZE,
+                        height: BALL_SIZE,
+                        backgroundColor: COLORS[i % COLORS.length],
+                        left: -BALL_SIZE / 2,
+                        top: -BALL_SIZE / 2,
+                    }}
                 />
             ))}
         </div>

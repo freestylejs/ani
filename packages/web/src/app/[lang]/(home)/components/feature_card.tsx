@@ -10,7 +10,6 @@ import {
     CardShow,
     CardTitle,
 } from '@/components/ui/card'
-import { Glow } from '@/components/ui/glow'
 import { tw } from '@/lib/utils'
 
 interface FeatureCardProps {
@@ -39,8 +38,6 @@ export function FeatureCard({
                     : 'min-h-[350px] lg:min-h-[375px]'
             )}
         >
-            <Glow />
-
             <CardLink href={link} aria-label="Read more" />
             <CardShow
                 show={showCode}
